@@ -1,5 +1,6 @@
 import { WorkspaceDocumentsProvider } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
 import { createWorkspaceDocumentService } from '@/features/workspace-runtime/workspaceDocumentService';
+import { EditorTabsProvider } from '@/features/editor/core/hooks/useEditorTabs';
 import { signedInProductAuth } from '@test/features/auth/_testProductRuntime';
 import { env } from '@/env';
 vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
@@ -58,6 +59,10 @@ vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({
   // the Token store, which these tests deliberately do not stand up.
   CanvasTokensModule: () => null,
 }));
+vi.mock('@/features/tokens/panel', () => ({
+  TokensTitlebarActions: () => null,
+  TokensView: () => null,
+}));
 vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
   // The canvas column reads the same store for itself now: a module with
   // nothing to scale offers no rule, and only the Token store knows whether
@@ -105,7 +110,7 @@ vi.mock('@/features/editor/core/hooks', () => ({
     own: false,
     setBackground: vi.fn(),
   }),
-  useSceneRootIds: () => [],
+  useSceneHasRootNodes: () => false,
   useSelectedIds: () => [],
   useSelectionActions: () => ({ setSelection: vi.fn() }),
   useSceneGraph: () => null,
@@ -217,7 +222,13 @@ async function renderEditorAheadOfItsCatalog() {
         })}
       >
         <WorkspacePreviewRuntimeProvider service={previewService()}>
-          <PrimaryLayout workspaceId={workspaceId} />
+          <EditorTabsProvider
+            ownerId='test'
+            createBrowser={() => null}
+            createCanvas={() => null}
+          >
+            <PrimaryLayout workspaceId={workspaceId} />
+          </EditorTabsProvider>
         </WorkspacePreviewRuntimeProvider>
       </WorkspaceDocumentsProvider>
     </WorkspaceCatalogProvider>,

@@ -4,7 +4,7 @@ import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOp
 import { useWorkspaceSceneContext } from '@/features/editor/core/hooks/useWorkspaceSceneContext';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import { nodeSceneTargets } from '@repo/engine/scene';
-import { useRef } from 'react';
+import { memo, useRef } from 'react';
 import {
   ChevronDown,
   Component,
@@ -27,10 +27,17 @@ import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocCo
 import { useSceneGraph } from '@/features/editor/core/hooks/useSelectedScene';
 import { renameFromSelection } from '@/features/editor/core/operations/interactive/renameFromSelection';
 import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode';
-import { useLayersContext } from '../context/LayersContext';
+import {
+  useLayersContext,
+  type LayersContextValue,
+} from '../context/LayersContext';
 import { useImportPlaceholder } from '@/features/editor/core/hooks/useImportPlaceholder';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
-import { sceneTargetKey, type SceneTarget } from '@repo/engine/scene';
+import {
+  sceneTargetKey,
+  type SceneTarget,
+  type SceneTargetKey,
+} from '@repo/engine/scene';
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
 import { layerRowIndent } from '../layerRowMetrics';
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
@@ -80,7 +87,33 @@ export interface LayersRowProps {
 }
 
 /** Single layer row with selection, hover, collapse toggle, and depth indent. */
-export function LayersRow({
+export function LayersRow(props: LayersRowProps) {
+  const { state, actions } = useLayersContext();
+  const key = sceneTargetKey(props.target);
+  const renamingNodeId =
+    props.target.kind === 'node' && state.renamingNodeId === props.target.nodeId
+      ? props.target.nodeId
+      : null;
+  return (
+    <LayersRowContent
+      {...props}
+      rowKey={key}
+      isCollapsed={state.collapsedKeys.has(key)}
+      renamingNodeId={renamingNodeId}
+      actions={actions}
+    />
+  );
+}
+
+interface LayersRowContentProps extends LayersRowProps {
+  rowKey: SceneTargetKey;
+  isCollapsed: boolean;
+  renamingNodeId: string | null;
+  actions: LayersContextValue['actions'];
+}
+
+// Collapse changes in hidden branches leave a mounted row's scalars unchanged.
+const LayersRowContent = memo(function LayersRowContent({
   target,
   node,
   depth,
@@ -88,13 +121,16 @@ export function LayersRow({
   isDropTarget,
   posInSet,
   setSize,
-}: LayersRowProps) {
+  rowKey: key,
+  isCollapsed,
+  renamingNodeId,
+  actions: { toggleCollapse, setRenamingNodeId, setLastInteractedRowId },
+}: LayersRowContentProps) {
   const ports = useCanvasPorts();
   const session = useOptionalCanvasSession();
   const context = useWorkspaceSceneContext();
   const doc = useWorkspaceDoc();
   const graph = useSceneGraph();
-  const key = sceneTargetKey(target);
   // Subscribe to this row's own selected state, not to the selection itself.
   // The selection object is rebuilt on every write, so reading it whole would
   // re-render every mounted row on every marquee pointermove — the enclosing
@@ -107,11 +143,6 @@ export function LayersRow({
   // would buy nothing and cost a subscriber per row per write — read them at
   // the moment they are used instead.
   const { select, toggleSelect, setHovered } = ports.selection.getState();
-  const {
-    state: { collapsedKeys, renamingNodeId },
-    actions: { toggleCollapse, setRenamingNodeId, setLastInteractedRowId },
-  } = useLayersContext();
-
   const importing = useImportPlaceholder(target.kind === 'node' ? target.nodeId : null);
   const nodeName = node.name;
   const isVisible = node.components.appearance.visible;
@@ -119,9 +150,7 @@ export function LayersRow({
   const visibilityActionClass = isVisible
     ? 'w-0 overflow-hidden opacity-0 pointer-events-none transition-opacity group-hover/layer-row:w-auto group-hover/layer-row:opacity-100 group-hover/layer-row:pointer-events-auto group-focus-visible/layer-row:w-auto group-focus-visible/layer-row:opacity-100 has-[:focus-visible]:w-auto has-[:focus-visible]:opacity-100 has-[:focus-visible]:pointer-events-auto'
     : '';
-  const isCollapsed = collapsedKeys.has(key);
   const nodeId = target.kind === 'node' ? target.nodeId : null;
-  const isRenaming = nodeId !== null && renamingNodeId === nodeId;
 
   /**
    * Snapshot of the multi-selection at the start of a possible dblclick
@@ -241,10 +270,10 @@ export function LayersRow({
             </span>
           );
         })()}
-        {isRenaming && nodeName != null ? (
+        {renamingNodeId !== null && nodeName != null ? (
           <RenameInput
             name={nodeName}
-            nodeId={nodeId}
+            nodeId={renamingNodeId}
             onComplete={() => setRenamingNodeId(null)}
           />
         ) : (
@@ -304,7 +333,7 @@ export function LayersRow({
       </span>
     </div>
   );
-}
+});
 
 /**
  * Inline rename input. Branches on selection size at commit time:

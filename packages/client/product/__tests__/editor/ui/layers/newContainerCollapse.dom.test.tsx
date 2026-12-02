@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen } from '@testing-library/react';
 import { createTestNode } from '@repo/engine/testing';
 import { nodeSceneTarget, type SceneGraph } from '@repo/engine/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { Layers } from '@/features/editor/ui/layers';
+import * as layerRowMetrics from '@/features/editor/ui/layers/layerRowMetrics';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import {
   attachSceneGraph,
@@ -15,6 +16,7 @@ import { renderWithDoc } from '../../../_test-utils';
 const docs: WorkspaceDoc[] = [];
 const detachments: Array<() => void> = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   cleanup();
   for (const detach of detachments.splice(0)) detach();
   useSelectionStore.getState().clearSelection();
@@ -23,7 +25,7 @@ afterEach(async () => {
   for (const doc of docs.splice(0)) await doc.destroy();
 });
 
-async function mountTree() {
+async function mountTree(seed?: (graph: SceneGraph) => void) {
   const rendered = await renderWithDoc(
     <Layers.Provider>
       <Layers.Tree />
@@ -33,6 +35,7 @@ async function mountTree() {
         const page = doc.getPages()[0]!;
         // A seeded page: the one-time "only roots visible" collapse has run.
         page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'seed', name: 'Seed' });
+        if (seed) page.sceneGraph.batchUpdate(() => seed(page.sceneGraph));
         detachments.push(attachSceneGraph(page.sceneGraph));
         useActivePageStore.setState({ activePageId: page.id });
       },
@@ -107,5 +110,25 @@ describe('Layers collapse of new containers', () => {
     expect(visible('Agent frame')).toBe(true);
     expect(visible('Agent rect')).toBe(false);
     expect(visible('User leaf')).toBe(true);
+  });
+
+  it('leaves mounted rows alone when an agent adds a container inside a collapsed branch', async () => {
+    const renders = vi.spyOn(layerRowMetrics, 'layerRowIndent');
+    const { doc, graph } = await mountTree((scene) => {
+      for (let i = 0; i < 48; i++) addNest(scene, `Existing ${i}`, null);
+    });
+    expect(screen.getAllByRole('treeitem')).toHaveLength(49);
+    renders.mockClear();
+
+    act(() =>
+      doc.ydoc.transact(
+        () => addNest(graph, 'Duplicate', 'Existing 0-card'),
+        AGENT,
+      ),
+    );
+
+    expect(visible('Duplicate board')).toBe(false);
+    expect(screen.getAllByRole('treeitem')).toHaveLength(49);
+    expect(renders.mock.calls).toHaveLength(0);
   });
 });

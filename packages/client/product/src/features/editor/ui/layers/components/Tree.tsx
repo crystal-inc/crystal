@@ -99,12 +99,13 @@ function LayersTreeContent({
 
   // The tree owns its own scrolling so the virtualizer has a viewport it can
   // measure without the panel above having to hand one down.
+  // Fixed-height slots keep their measurements by index. React rows below
+  // keep their layer key when a row moves to a different slot.
   const virtualizer = useVirtualizer({
     count: flatItems.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => LAYER_ROW_SLOT_PX,
     overscan: LAYER_ROW_OVERSCAN,
-    getItemKey: (index) => flatItems[index]!.key,
   });
   const virtualRows = virtualizer.getVirtualItems();
   const revealIndex =

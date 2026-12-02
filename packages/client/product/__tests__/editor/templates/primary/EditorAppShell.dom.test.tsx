@@ -17,7 +17,10 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PrimaryLayout as PrimaryLayoutView } from '@/features/editor/templates/primary/Layout';
 import { EDITOR_STORAGE_KEYS } from '@/features/editor/core/storage/editorStorage';
-import { APP_SHELL_STORAGE_KEYS } from '@/shared/app-shell';
+import {
+  APP_SHELL_STORAGE_KEYS,
+  TITLEBAR_LEADING_OFFSET,
+} from '@/shared/app-shell';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { createFakeAgentSessionService } from '../../../features/agent/_fakeAgentSessionService';
@@ -116,7 +119,7 @@ vi.mock('@/features/editor/core/hooks', () => ({
     own: false,
     setBackground: vi.fn(),
   }),
-  useSceneRootIds: () => [],
+  useSceneHasRootNodes: () => false,
   useSelectedIds: () => [],
   useSelectionActions: () => ({ setSelection: vi.fn() }),
   useSceneGraph: () => null,
@@ -162,7 +165,7 @@ vi.mock('@/features/tokens/panel', () => ({
 }));
 
 vi.mock('@/features/editor/templates/primary/TopBarPages', () => ({
-  TopBarPages: () => null,
+  TopBarPages: () => <div role='tablist' aria-label='Open views' />,
 }));
 
 vi.mock('@/features/editor/templates/primary/TopBarResources', () => ({
@@ -250,22 +253,27 @@ describe('primary editor AppShell composition', () => {
     expect(shell.style.getPropertyValue('--app-shell-bg')).toBe('');
   });
 
-  it('paints the pages titlebar and keeps workspace actions inside the canvas surface', () => {
+  it('paints the titlebar above the canvas with the workspace controls and page strip', () => {
     const { container } = render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    const pagesTitlebar = screen.getByRole('banner', {
-      name: 'Editor titlebar',
-    });
+    const titlebar = screen.getByRole('banner', { name: 'Editor titlebar' });
     const canvasSurface = container.querySelector<HTMLElement>(
       '[data-work-surface-frame-surface]',
-    );
-    const workspaceActions = screen.getByRole('group', {
-      name: 'Workspace actions',
-    });
+    )!;
 
-    expect(pagesTitlebar.style.height).toBe('42px');
-    expect(pagesTitlebar.classList.contains('bg-app-shell')).toBe(true);
-    expect(canvasSurface?.contains(workspaceActions)).toBe(true);
+    expect(titlebar.style.height).toBe('42px');
+    expect(titlebar.classList.contains('bg-app-shell')).toBe(true);
+    expect(
+      titlebar.compareDocumentPosition(canvasSurface) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(titlebar).getByRole('button', { name: 'Tokens' })).toBeTruthy();
+    expect(
+      within(titlebar).getByRole('button', { name: 'Components' }),
+    ).toBeTruthy();
+    expect(
+      within(titlebar).getByRole('tablist', { name: 'Open views' }),
+    ).toBeTruthy();
   });
 
   it('fills the rounded canvas masks with the shell around the white card', () => {
@@ -372,10 +380,11 @@ describe('primary editor AppShell composition', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
     const titlebar = screen.getByRole('banner', { name: 'Editor titlebar' });
-    const syncStatus = within(titlebar).getByRole('status').parentElement;
-    const trailing = syncStatus?.nextElementSibling;
-    const pagesRail = syncStatus?.previousElementSibling;
-    const pagesViewport = pagesRail?.firstElementChild;
+    const pages = within(titlebar).getByRole('tablist', { name: 'Open views' });
+    const agents = within(titlebar).getByRole('button', { name: 'Agents' });
+    const pagesViewport = pages.parentElement;
+    const pagesRail = pagesViewport?.parentElement;
+    const trailing = agents.parentElement?.parentElement;
     const workspaceDivider = pagesRail?.previousElementSibling;
 
     expect(workspaceDivider?.getAttribute('role')).toBe('separator');
@@ -387,9 +396,11 @@ describe('primary editor AppShell composition', () => {
     expect(pagesViewport?.classList.contains('flex-1')).toBe(true);
     expect(pagesViewport?.classList.contains('min-w-0')).toBe(true);
     expect(pagesViewport?.classList.contains('max-w-[50vw]')).toBe(false);
+    expect(trailing?.parentElement).toBe(pagesRail?.parentElement);
     expect(
-      trailing?.contains(screen.getByRole('button', { name: 'Agents' })),
-    ).toBe(true);
+      pagesRail!.compareDocumentPosition(trailing!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(trailing?.classList.contains('shrink-0')).toBe(true);
     expect(trailing?.classList.contains('gap-1.5')).toBe(true);
     expect(trailing?.classList.contains('mx-3')).toBe(true);
@@ -402,7 +413,7 @@ describe('primary editor AppShell composition', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
     const back = screen.getByRole('button', { name: 'Go to dashboard' });
-    expect(back.parentElement?.style.marginLeft).toBe('89px');
+    expect(back.parentElement?.style.marginLeft).toBe(TITLEBAR_LEADING_OFFSET);
 
     await user.click(back);
 
@@ -413,13 +424,17 @@ describe('primary editor AppShell composition', () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    expect(useNavigation).toHaveBeenCalledOnce();
+    const tokens = screen.getByRole('button', { name: 'Tokens' });
+    expect(tokens.getAttribute('aria-pressed')).toBe('false');
 
-    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    await user.click(tokens);
+    expect(tokens.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Close Tokens' }));
+    expect(tokens.getAttribute('aria-pressed')).toBe('false');
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
+    expect(navigation.navigate).not.toHaveBeenCalled();
   });
 
   it('keeps the same hover surface on the Tokens and Components toggles', () => {
@@ -471,18 +486,15 @@ describe('primary editor AppShell composition', () => {
     expect(surface).not.toBeNull();
     const canvasPane = screen.getByRole('region', { name: 'Main canvas pane' });
     expect(canvasLayer.dataset.canvasSurface).toBe('window');
-    expect(canvasLayer.parentElement).toBe(canvasPane);
+    expect(canvasPane.contains(canvasLayer)).toBe(true);
     expect(canvasPane.parentElement).toBe(shell);
     expect(main.contains(canvas)).toBe(false);
     expect(content.contains(canvas)).toBe(false);
     expect(frame?.contains(canvas)).toBe(false);
 
-    const workspaceActions = screen.getByRole('group', {
-      name: 'Workspace actions',
-    });
-    expect(surface?.contains(workspaceActions)).toBe(true);
+    const titlebar = within(main).getByRole('banner', { name: 'Editor titlebar' });
 
-    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    await user.click(within(titlebar).getByRole('button', { name: 'Tokens' }));
     expect(screen.getByRole('button', { name: 'Close Tokens' })).toBeTruthy();
   });
 
@@ -755,8 +767,7 @@ describe('the editor chrome entrance', () => {
         .getByRole('region', { name: 'Editor shell' })
         .hasAttribute('data-editor-chrome-entrance'),
     ).toBe(false);
-    expect(
-      screen.getByRole('group', { name: 'Workspace actions' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Tokens' })).toBeTruthy();
+    expect(screen.getByText('Editor toolbar')).toBeTruthy();
   });
 });

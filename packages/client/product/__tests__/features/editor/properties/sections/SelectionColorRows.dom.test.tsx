@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { SelectionColorRows } from '@/features/editor/ui/properties/sections/SelectionColorRows';
 import type { SelectionColor } from '@/features/editor/core/operations/selection-colors/collectSelectionColors';
@@ -25,34 +25,56 @@ it('keeps only a viewport of color controls mounted and preserves an open picker
       occurrences: [],
     }),
   );
+  const content = (entries: readonly SelectionColor[]) => (
+    <div
+      data-properties-scroll=''
+      data-testid='viewport'
+      ref={(node) => {
+        if (node)
+          Object.defineProperties(node, {
+            offsetWidth: { value: 240 },
+            offsetHeight: { value: 320 },
+          });
+      }}
+    >
+      <SelectionColorRows colors={entries} pinnedIndex={0}>
+        {({ key }) => <button type='button'>Color {key}</button>}
+      </SelectionColorRows>
+    </div>
+  );
   try {
-    render(
-      <div
-        data-properties-scroll=''
-        data-testid='viewport'
-        ref={(node) => {
-          if (node)
-            Object.defineProperties(node, {
-              offsetWidth: { value: 240 },
-              offsetHeight: { value: 320 },
-            });
-        }}
-      >
-        <SelectionColorRows colors={colors} pinnedIndex={0}>
-          {({ key }) => <button type='button'>Color {key}</button>}
-        </SelectionColorRows>
-      </div>,
-    );
+    const mounted = render(content(colors));
     const anchor = await screen.findByRole('button', { name: 'Color 0' });
     expect(screen.getAllByRole('button').length).toBeLessThan(30);
     expect(screen.queryByRole('button', { name: 'Color 3019' })).toBeNull();
 
+    const last = colors.at(-1)!;
+    const readOffscreenKey = vi.fn(() => last.key);
+    mounted.rerender(
+      content([
+        ...colors.slice(0, -1),
+        {
+          ...last,
+          get key() {
+            return readOffscreenKey();
+          },
+        },
+      ]),
+    );
+    expect(readOffscreenKey.mock.calls).toHaveLength(0);
+
     const viewport = screen.getByTestId('viewport');
     viewport.scrollTop = colors.length * 32 - 320;
-    fireEvent.scroll(viewport);
-    expect(
-      await screen.findByRole('button', { name: 'Color 3019' }),
-    ).toBeTruthy();
+    vi.useFakeTimers();
+    try {
+      fireEvent.scroll(viewport);
+      act(() => {
+        vi.runOnlyPendingTimers();
+      });
+      expect(screen.getByRole('button', { name: 'Color 3019' })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
     expect(screen.getByRole('button', { name: 'Color 0' })).toBe(anchor);
     expect(screen.getAllByRole('button').length).toBeLessThan(30);
   } finally {

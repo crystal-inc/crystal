@@ -39,7 +39,7 @@ const pageView = vi.hoisted(() => ({
     activePageId: 'page-1',
   },
 }));
-const sceneRootIds = vi.hoisted(() => ({ current: [] as string[] }));
+const sceneHasRootNodes = vi.hoisted(() => ({ current: false }));
 const spaceView = vi.hoisted(() => ({
   current: null as { anchor: string; panes: readonly EditorPane[] } | null,
 }));
@@ -113,7 +113,7 @@ vi.mock('@/features/editor/core/hooks', () => ({
     own: false,
     setBackground: vi.fn(),
   }),
-  useSceneRootIds: () => sceneRootIds.current,
+  useSceneHasRootNodes: () => sceneHasRootNodes.current,
   useSelectedIds: () => [],
   useSelectionActions: () => ({ setSelection: vi.fn() }),
   useSceneGraph: () => null,
@@ -229,7 +229,7 @@ afterEach(() => {
     pages: [{ id: 'page-1', name: 'Page 1', emptyCanvasIntroPending: false }],
     activePageId: 'page-1',
   };
-  sceneRootIds.current = [];
+  sceneHasRootNodes.current = false;
   spaceView.current = null;
 });
 

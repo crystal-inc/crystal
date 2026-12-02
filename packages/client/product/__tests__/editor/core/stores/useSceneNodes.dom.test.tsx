@@ -6,6 +6,7 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph, useSceneNodes } from '@/features/editor/core/stores/scene';
 import { createTestNode } from '@repo/engine/testing';
+import { useSceneHasRootNodes } from '@/features/editor/core/hooks/useSceneHasRootNodes';
 
 async function setup(): Promise<{ doc: WorkspaceDoc; wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element }> {
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
@@ -50,4 +51,29 @@ describe('useSceneNodes', () => {
     const { result } = renderHook(() => useSceneNodes(['ghost']), { wrapper });
     expect(result.current).toEqual([]);
   });
+});
+
+it('updates root emptiness without re-rendering consumers while the scene stays non-empty', async () => {
+  const { doc, wrapper } = await setup();
+  const graph = doc.getPages()[0]!.sceneGraph;
+  const renders: boolean[] = [];
+  const { result, unmount } = renderHook(() => {
+    const hasRoots = useSceneHasRootNodes();
+    renders.push(hasRoots);
+    return hasRoots;
+  }, { wrapper });
+  try {
+    expect(result.current).toBe(false);
+    act(() => { graph.addNode({ ...createTestNode('frame'), id: 'a' }); });
+    expect(result.current).toBe(true);
+    const withFirstRoot = renders.length;
+    act(() => { graph.addNode({ ...createTestNode('frame'), id: 'b' }); });
+    act(() => { graph.removeNode('a'); });
+    expect(renders).toHaveLength(withFirstRoot);
+    act(() => { graph.removeNode('b'); });
+    expect(result.current).toBe(false);
+  } finally {
+    unmount();
+    await doc.destroy();
+  }
 });

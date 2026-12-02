@@ -60,7 +60,7 @@ jobs:
           CHANGED=$(git diff --name-only "origin/$BASE_REF...HEAD")
           # Herestring, never `echo |`: `grep -q` closes the pipe on its first
           # match, and under pipefail that SIGPIPE reads as "no match".
-          if grep -qE '^(packages/(engine|renderer|render-core|workspace|paint|shared|crystal-format|design-render|client/product)/|testing/perf/|patches/yjs@.*\.patch$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)' <<< "$CHANGED"; then
+          if grep -qE '^(apps/native/((src|__tests__)/host/|src-tauri/src/platform/macos/camera_gesture\.rs$)|packages/(engine|renderer|render-core|workspace|paint|shared|crystal-format|design-render|client/product)/|testing/perf/|patches/yjs@.*\.patch$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/workflows/perf-pr\.yml$)' <<< "$CHANGED"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -81,22 +81,28 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Check agent geometry, presentation and font work during canvas edits
+      - name: Check agent geometry, frame delivery, animation and font work during canvas edits
         if: steps.scope.outputs.run == 'true'
         run: |
           pnpm --filter @repo/product exec vitest run \
             __tests__/features/agent/local/editor-requests/liveLocalLook.dom.test.ts \
+            __tests__/features/agent/local/localAgentDocuments.test.ts \
             __tests__/features/agent/local/editor-requests/measureLocalGeometry.test.ts \
             __tests__/features/agent/local/editor-requests/isolatedGeometrySession.test.ts \
             __tests__/features/agent/agentCanvasGeometry.dom.test.ts \
             __tests__/features/agent/agentCanvasPresentation.dom.test.ts \
+            __tests__/features/agent/agentCanvasSectionReveal.realtime.dom.test.ts \
             __tests__/features/agent/agentFrameGrowth.test.ts \
             __tests__/features/workspace-preview/generation/previewFontSource.test.ts
           pnpm --filter @repo/engine exec vitest run __tests__/geometry/affine.test.ts
+          pnpm --filter @repo/shared exec vitest run __tests__/canonicalJson.test.ts
+          pnpm --filter @repo/workspace exec vitest run __tests__/design-document/workspaceUpdateParts.test.ts
           pnpm --filter @repo/renderer exec vitest run \
             __tests__/geometry-projection/dependencyGraph.test.ts \
             __tests__/geometry-projection/invariants/dependencyGraphOrder.invariants.test.ts \
-            __tests__/render-core/chrome/ChromeProducer.test.ts
+            __tests__/render-core/chrome/ChromeProducer.test.ts \
+            __tests__/shapes/text/fonts/fontLoadObserver.test.ts
+          pnpm --filter native exec vitest run __tests__/host/tauriRenderCoreHost.test.ts
           pnpm --filter @repo/crystal-format exec vitest run __tests__/model/attrs.test.ts
           pnpm --filter @repo/renderer exec vitest run __tests__/render-core/RenderCoreCanvasEngine.test.ts -t 'reflows a ready font'
 

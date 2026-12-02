@@ -342,18 +342,18 @@ function tanStackLocationViolations(): readonly string[] {
     .sort();
 }
 
-function sceneRootIdsStoreBoundaryViolations(): readonly string[] {
+function sceneRootPresenceStoreBoundaryViolations(): readonly string[] {
   return typeScriptSources(SOURCE_ROOT)
     .filter((sourceFile) =>
       importedBindings(sourceFile).some(
         ({ imported, specifier }) =>
-          imported === 'useSceneRootIds' &&
+          imported === 'useSceneHasRootNodes' &&
           specifier === '@/features/editor/core/stores/scene',
       ),
     )
     .map(
       (sourceFile) =>
-        `${relative(SOURCE_ROOT, sourceFile)} imports useSceneRootIds from the scene store`,
+        `${relative(SOURCE_ROOT, sourceFile)} imports useSceneHasRootNodes from the scene store`,
     )
     .sort();
 }
@@ -376,7 +376,7 @@ describe('product test ownership architecture', () => {
 
 describe('product data hook ownership architecture', () => {
   it('keeps root-layer subscriptions behind the editor domain-hook boundary', () => {
-    expect(sceneRootIdsStoreBoundaryViolations()).toEqual([]);
+    expect(sceneRootPresenceStoreBoundaryViolations()).toEqual([]);
   });
 
   it('keeps feature queries and workspace catalog keys in their owned query boundary', () => {

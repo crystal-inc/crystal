@@ -31,6 +31,7 @@ import { createSceneSelection } from '@/features/editor/core/selection/sceneSele
 import { renderWithDoc } from '../../../_test-utils';
 
 let projection: MockInstance<LayerTreeProjector['project']>;
+const projectRows = LayerTreeProjector.prototype.project;
 beforeEach(() => {
   projection = vi.spyOn(LayerTreeProjector.prototype, 'project');
 });
@@ -158,12 +159,16 @@ describe('Layers canonical metadata revision', () => {
     await rendered.user.keyboard('{ArrowRight}');
     const graph = rendered.doc.getPages()[0]!.sceneGraph;
     projection.mockClear();
+    const first = screen.getByRole('treeitem', { name: 'First' });
+    const second = screen.getByRole('treeitem', { name: 'Second' });
     act(() => graph.reorderChildren('parent', ['b', 'a']));
     expect(projection).toHaveBeenCalled();
     const ordered = screen
       .getAllByRole('treeitem')
       .map((r) => r.getAttribute('aria-label'));
     expect(ordered.indexOf('First')).toBeLessThan(ordered.indexOf('Second'));
+    expect(screen.getByRole('treeitem', { name: 'First' })).toBe(first);
+    expect(screen.getByRole('treeitem', { name: 'Second' })).toBe(second);
     act(() =>
       graph.batchUpdate(() => {
         graph.removeNodeOnly('a');
@@ -181,6 +186,49 @@ describe('Layers canonical metadata revision', () => {
         .getByRole('treeitem', { name: 'Recreated' })
         .getAttribute('aria-level'),
     ).toBe('1');
+  });
+
+  it('updates a layer name without remeasuring off-screen fixed-height rows', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(
+      function (this: HTMLElement) {
+        return this.getAttribute('role') === 'tree' ? 120 : 50_000;
+      },
+    );
+    const readOffscreenKey = vi.fn();
+    projection.mockImplementation(function (this: LayerTreeProjector, ...args) {
+      const rows = projectRows.call(this, ...args);
+      const last = rows.length - 1;
+      const row = rows[last];
+      if (row)
+        rows[last] = {
+          ...row,
+          get key() {
+            readOffscreenKey();
+            return row.key;
+          },
+        };
+      return rows;
+    });
+    const { doc } = await mountTree((workspace) => {
+      const graph = workspace.getPages()[0]!.sceneGraph;
+      graph.batchUpdate(() => {
+        for (let i = 0; i < 48; i++)
+          graph.addNode({
+            ...createTestNode('frame'),
+            id: 'frame-' + i,
+            name: 'Frame ' + i,
+          });
+      });
+    });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const first = screen.getByRole('treeitem', { name: 'Frame 47' });
+    expect(screen.queryByRole('treeitem', { name: 'Frame 0' })).toBeNull();
+    readOffscreenKey.mockClear();
+
+    act(() => graph.updateNode('frame-47', { name: 'Renamed' }));
+
+    expect(screen.getByRole('treeitem', { name: 'Renamed' })).toBe(first);
+    expect(readOffscreenKey.mock.calls).toHaveLength(0);
   });
 
   it('refreshes foreign virtual names and keeps position-only batches free on instance pages', async () => {

@@ -40,7 +40,7 @@ import {
   useDisableBrowserZoom,
   useInspectorContent,
   usePages,
-  useSceneRootIds,
+  useSceneHasRootNodes,
   useZoomKeyboard,
 } from '@/features/editor/core/hooks';
 import {
@@ -277,7 +277,7 @@ function PrimaryEditorBody({
   const availableModels = modelDiscovery?.models ?? EMPTY_AGENT_MODELS;
   const agentAvailabilityDiagnostics =
     modelDiscovery?.diagnostics ?? EMPTY_AGENT_DIAGNOSTICS;
-  const rootIds = useSceneRootIds();
+  const hasRootNodes = useSceneHasRootNodes();
   const inspectorPanel = useAppShellRightOverlayPanelController({
     persistence: editorPanelPersistence({
       sizeKey: EDITOR_STORAGE_KEYS.inspectorWidth,
@@ -400,7 +400,7 @@ function PrimaryEditorBody({
     !mainIsBrowser &&
     mainTokens.eligible &&
     activePage?.emptyCanvasIntroPending === true &&
-    rootIds.length === 0;
+    !hasRootNodes;
   const navigateLink = useEditorLinkNavigation();
 
   return (

@@ -30,12 +30,8 @@ export function SelectionColorRows({
     list?.closest<HTMLElement>('[data-properties-scroll]') ?? null;
   const windowed = viewport !== null && colors.length > ROWS_UNTIL_MEASURED;
   const getScrollElement = useCallback(() => viewport, [viewport]);
-  const getItemKey = useCallback(
-    (index: number) => colors[index]!.key,
-    [colors],
-  );
   // Keep the picker anchor and the focused form control mounted when the user
-  // scrolls. A stable key also keeps the anchor when colors regroup in an edit.
+  // scrolls. The JSX key also keeps the anchor when colors regroup in an edit.
   const rangeExtractor = useCallback(
     (range: Range) => {
       const indexes = new Set(defaultRangeExtractor(range));
@@ -45,11 +41,11 @@ export function SelectionColorRows({
     },
     [colors.length, focusedIndex, pinnedIndex],
   );
+  // The slot height is fixed, so its measurement belongs to the index.
   const virtual = useVirtualizer({
     count: colors.length,
     enabled: windowed,
     getScrollElement,
-    getItemKey,
     estimateSize,
     gap: ROW_GAP,
     overscan: OVERSCAN,
@@ -75,8 +71,7 @@ export function SelectionColorRows({
   const rows = windowed
     ? virtual.getVirtualItems()
     : (list ? colors : colors.slice(0, ROWS_UNTIL_MEASURED)).map(
-        (color, index) => ({
-          key: color.key,
+        (_, index) => ({
           index,
           start: 0,
         }),
@@ -99,7 +94,7 @@ export function SelectionColorRows({
     >
       {rows.map((row) => (
         <div
-          key={row.key}
+          key={colors[row.index]!.key}
           data-selection-color-index={row.index}
           className={windowed ? 'absolute inset-x-0 top-0' : undefined}
           style={
