@@ -23,7 +23,7 @@ import type { ValueSource } from '@repo/engine/nodes';
 import {
   compositePropertySourceTargetForBinding,
   compositePropertySourceTargetForToken,
-  findReferences,
+  diffTokenResolutionEnvironments,
   isPropertySourceTarget,
   preparePropertySource,
   resolvePropertySourceNode,
@@ -32,9 +32,9 @@ import {
   asPureReference,
   type TokenPreviewOwner,
   type TokenPreviewSelection,
+  type TokenResolutionEnvironment,
   type TokenResolutionSnapshot,
   type TokenStore,
-  type TokenValue,
 } from '@repo/engine/tokens';
 import { compositeSourceKey } from './compositeSourceKey';
 import type { ValueSourceWorkspace } from '../../design-document/WorkspaceSceneView';
@@ -61,7 +61,7 @@ export interface ValueSourcePropagationOptions {
   ) => void;
 }
 
-export type ValueSourceResolutionSnapshot = ReadonlyMap<string, string>;
+export type ValueSourceResolutionSnapshot = TokenResolutionEnvironment;
 
 /**
  * Re-resolve every node whose value sources reference one of `changedPaths`.
@@ -91,9 +91,11 @@ export function consumersForChangedPaths(
 }
 
 /**
- * Re-resolve every indexed consumer. Use after a mode or environment switch,
- * where any authored source may resolve differently even without a changed
- * Token path. This walks the reverse index, never the document graph.
+ * Re-resolve every indexed consumer. A Token store change goes through
+ * `captureValueSourceResolutions` + `propagateChangedValueSources`, which fall
+ * back to this only when the change can move every value; this is for settling
+ * a document whose consumers were never resolved. Walks the reverse index,
+ * never the document graph.
  */
 export function propagateAllValueSources(
   doc: ValueSourceWorkspace,
@@ -188,30 +190,19 @@ function prepareConsumerPropagation(
   };
 }
 
-/** Capture only the Token dependency state visible at each indexed consumer. */
+/**
+ * Capture what every resolution context reads, before a Token Set, Token
+ * Theme, status, order or base-font-size change. O(Tokens), independent of
+ * how many consumers the document holds.
+ */
 export function captureValueSourceResolutions(
   doc: ValueSourceWorkspace,
   options: ValueSourcePropagationOptions = {},
 ): ValueSourceResolutionSnapshot {
-  const captured = new Map<string, string>();
-  for (const address of doc.valueSourceIndex.getAllConsumers()) {
-    const source = doc.valueSourceIndex.getSource(address);
-    if (!source) continue;
-    const snapshot = getNodeAwareResolutionSnapshot(
-      doc,
-      address.pageId,
-      address.sceneTarget,
-      options,
-    );
-    captured.set(
-      consumerAddressKey(address),
-      consumerResolutionFingerprint(source, snapshot),
-    );
-  }
-  return captured;
+  return doc.tokenStore.captureResolutionEnvironment(resolutionLens(options));
 }
 
-/** Re-resolve precisely the consumers whose effective Theme dependency state changed. */
+/** Re-resolve the consumers whose resolution inputs can differ since `before`. */
 export function propagateChangedValueSources(
   doc: ValueSourceWorkspace,
   mutation: WorkspaceMutationContext,
@@ -221,69 +212,66 @@ export function propagateChangedValueSources(
   return propagateConsumerValueSources(doc, mutation, consumersForChangedContext(doc, before, options), options);
 }
 
+/**
+ * The consumers reachable, through the reverse Token reference closure, from
+ * every path the change can make resolve differently in any context. Only a
+ * change that can move every value (the base font size, Token Theme validity)
+ * answers every consumer.
+ */
 export function consumersForChangedContext(
   doc: ValueSourceWorkspace,
   before: ValueSourceResolutionSnapshot,
   options: ValueSourcePropagationOptions = {},
 ): ConsumerAddress[] {
-  return doc.valueSourceIndex.getAllConsumers().filter((address) => {
-    const source = doc.valueSourceIndex.getSource(address);
-    if (!source) return false;
-    const key = consumerAddressKey(address);
-    if (!before.has(key)) return true;
-    const snapshot = getNodeAwareResolutionSnapshot(doc, address.pageId, address.sceneTarget, options);
-    return before.get(key) !== consumerResolutionFingerprint(source, snapshot);
-  });
+  const change = diffTokenResolutionEnvironments(
+    before,
+    doc.tokenStore.captureResolutionEnvironment(resolutionLens(options)),
+  );
+  if (change.kind === 'all') return [...doc.valueSourceIndex.getAllConsumers()];
+  if (change.paths.size === 0) return [];
+  return consumersForChangedPaths(doc, new Set(change.paths), options);
 }
 
-function consumerResolutionFingerprint(
-  source: ValueSource,
-  snapshot: TokenResolutionSnapshot,
-): string {
-  const dependencies: unknown[] = [];
+/**
+ * The consumers whose Token Theme override chain can pass through `roots`:
+ * each root's subtree and, when that subtree sits in or holds a component set,
+ * every instance of the set, transitively. Use after a node's own override or
+ * its place in the tree changes — the store is untouched, the scope moved.
+ */
+export function consumersInTokenThemeScope(
+  doc: ValueSourceWorkspace,
+  roots: Iterable<{ readonly pageId: string; readonly nodeId: string }>,
+): ConsumerAddress[] {
+  const consumers: ConsumerAddress[] = [];
   const visited = new Set<string>();
-  const visit = (path: string): void => {
-    if (visited.has(path)) return;
-    visited.add(path);
-    const token = snapshot.flatContext.get(path);
-    dependencies.push([
-      path,
-      snapshot.enabledPaths.has(path),
-      token?.type ?? null,
-      token?.value ?? null,
-    ]);
-    if (!token) return;
-    for (const reference of referencesInTokenValue(token.value))
-      visit(reference);
+  const queue = [...roots];
+  const visitSet = (pageId: string, nodeId: string) => {
+    for (const instance of doc.componentIndex.getInstances({ pageId, nodeId })) queue.push(instance);
   };
-  for (const reference of findReferences(source.source)) visit(reference);
-  if (source.modifier) {
-    for (const value of Object.values(source.modifier)) {
-      if (typeof value === 'string') {
-        for (const reference of findReferences(value)) visit(reference);
-      }
+  for (let index = 0; index < queue.length; index++) {
+    const { pageId, nodeId } = queue[index]!;
+    const key = `${pageId}\u0000${nodeId}`;
+    if (visited.has(key)) continue;
+    visited.add(key);
+    const graph = doc.getPage(pageId)?.sceneGraph;
+    const root = graph?.getNode(nodeId);
+    if (!graph || !root) continue;
+    for (const ancestor of graph.getAncestors(nodeId)) {
+      if (ancestor.components.componentSet) visitSet(pageId, ancestor.id);
+    }
+    for (const node of [root, ...graph.getDescendants(nodeId)]) {
+      if (node.components.componentSet) visitSet(pageId, node.id);
+      consumers.push(...doc.valueSourceIndex.getConsumersForNode(pageId, node.id));
     }
   }
-  return JSON.stringify(dependencies);
+  return consumers;
 }
 
-function referencesInTokenValue(value: TokenValue): readonly string[] {
-  const references: string[] = [];
-  const visit = (candidate: unknown): void => {
-    if (typeof candidate === 'string') {
-      references.push(...findReferences(candidate));
-      return;
-    }
-    if (Array.isArray(candidate)) {
-      for (const item of candidate) visit(item);
-      return;
-    }
-    if (candidate && typeof candidate === 'object') {
-      for (const item of Object.values(candidate)) visit(item);
-    }
+function resolutionLens(options: ValueSourcePropagationOptions) {
+  return {
+    ...(options.excludePreviewOwner === undefined ? {} : { excludePreviewOwner: options.excludePreviewOwner }),
+    ...(options.previewSelection === undefined ? {} : { previewSelection: options.previewSelection }),
   };
-  visit(value);
-  return references;
 }
 
 /**

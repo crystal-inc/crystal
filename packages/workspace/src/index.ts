@@ -259,6 +259,7 @@ export {
   propagateAllValueSources,
   captureValueSourceResolutions,
   propagateChangedValueSources,
+  consumersInTokenThemeScope,
   reconcileValueSources,
   reconcileValueSourcesInSlices,
   type ValueSourceInvalidation,

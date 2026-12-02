@@ -14,6 +14,7 @@ import {
 export type ValueSourceInvalidation =
   | { readonly kind: 'paths'; readonly paths: Set<string>; readonly consumers?: readonly ConsumerAddress[] }
   | { readonly kind: 'context'; readonly before: ValueSourceResolutionSnapshot; readonly consumers?: readonly ConsumerAddress[] }
+  /** Every consumer: settle a document whose consumers were never resolved. */
   | { readonly kind: 'environment' }
   | { readonly kind: 'consumers'; readonly consumers: readonly ConsumerAddress[] };
 

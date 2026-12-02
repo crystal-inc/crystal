@@ -68,6 +68,7 @@ import {
   type TokenPreviewOwner,
 } from './preview/TokenPreviewStore';
 import { TokenDependencyIndex } from './TokenDependencyIndex';
+import type { TokenResolutionEnvironment } from './resolutionEnvironment';
 import {
   createMutableTokenStoreChange,
   materializeTokenStoreChange,
@@ -717,19 +718,41 @@ export class TokenStore {
     return this.resolutionCache.getResolutionSnapshot(options);
   }
 
+  /**
+   * The inputs every resolution context reads, for `diffTokenResolutionEnvironments`.
+   * O(Tokens + Token Themes); read before and after a change in one task.
+   */
+  captureResolutionEnvironment(
+    options: Pick<TokenResolutionSnapshotOptions, 'excludePreviewOwner' | 'previewSelection'> = {},
+  ): TokenResolutionEnvironment {
+    const setOrder = this.getSetOrder();
+    return {
+      baseFontSize: this.getBaseFontSize(),
+      setOrder,
+      manualStatuses: new Map(setOrder.map((setId) => [setId, this.getManualTokenSetStatus(setId)])),
+      tokensBySet: this.resolutionCache.effectiveTokensBySet(options),
+      themes: new Map(this.getTokenThemes()),
+      groups: new Map(this.getTokenThemeGroups()),
+      activeThemes: new Map(this.getActiveTokenThemes()),
+    };
+  }
+
   getAffectedTokenPaths(
     changedPaths: Iterable<string>,
     options?: TokenResolutionSnapshotOptions,
   ): readonly string[] {
-    if (options?.previewSelection) {
+    const selection = options?.previewSelection;
+    // The live index follows every draft; a lens that excludes one reads that owner's canonical references.
+    if (selection || (options?.excludePreviewOwner !== undefined && this.getPreviewStore().hasPreviews())) {
       const index = new TokenDependencyIndex();
-      const selection = options.previewSelection;
       index.rebuild(
         [...this.getSets()].flatMap(([, set]) =>
           [...set.tokens.values()].map((token) =>
-            selection.kind === 'canonical'
+            selection?.kind === 'canonical'
               ? token
-              : this.getPreviewStore().getForOwner(token, selection.owner),
+              : selection?.kind === 'owner'
+                ? this.getPreviewStore().getForOwner(token, selection.owner)
+                : this.getPreviewStore().getEffective(token, options?.excludePreviewOwner),
           ),
         ),
       );

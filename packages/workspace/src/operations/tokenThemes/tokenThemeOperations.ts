@@ -12,7 +12,10 @@ import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
 import type { WorkspaceMutationContext } from '../../mutations';
 import {
   captureValueSourceResolutions,
+  consumersForChangedContext,
+  consumersInTokenThemeScope,
   propagateChangedValueSources,
+  propagateConsumerValueSources,
   type ValueSourcePropagationOptions,
 } from '../values/propagateValueSources';
 
@@ -133,13 +136,17 @@ export function setNodeTokenThemeOverride(
   const next = { ...current };
   if (input.themeId === null) delete next[input.groupId];
   else next[input.groupId] = input.themeId;
-  const before = captureValueSourceResolutions(doc, options);
   if (Object.keys(next).length === 0) {
     graph.removeComponent(nodeId, 'themeOverrides');
   } else {
     graph.updateComponent(nodeId, 'themeOverrides', { overrides: next });
   }
-  propagateChangedValueSources(doc, mutation, before, options);
+  propagateConsumerValueSources(
+    doc,
+    mutation,
+    consumersInTokenThemeScope(doc, [{ pageId: input.pageId, nodeId }]),
+    options,
+  );
   return { ok: true };
 }
 
@@ -159,13 +166,13 @@ export function deleteTokenTheme(
     // keyed by GROUP — so an override naming that Group has to go in the same
     // action, or it survives pointing at nothing.
     const removedGroupId = result.removedGroupId;
-    removeNodeOverrides(
+    const scopes = removeNodeOverrides(
       doc,
       mutation,
       (groupId, candidate) =>
         candidate === themeId || groupId === removedGroupId,
     );
-    propagateChangedValueSources(doc, mutation, before, options);
+    propagateThemeRemoval(doc, mutation, before, scopes, options);
   }
   return result;
 }
@@ -182,17 +189,34 @@ export function deleteTokenThemeGroup(
   const before = captureValueSourceResolutions(doc, options);
   const result = mutation.themes().deleteGroup(groupId);
   if (result.ok) {
-    removeNodeOverrides(doc, mutation, (candidate) => candidate === groupId);
-    propagateChangedValueSources(doc, mutation, before, options);
+    const scopes = removeNodeOverrides(doc, mutation, (candidate) => candidate === groupId);
+    propagateThemeRemoval(doc, mutation, before, scopes, options);
   }
   return result;
+}
+
+/** The store change and every override scope it took away, resolved once. */
+function propagateThemeRemoval(
+  doc: WorkspaceDoc,
+  mutation: WorkspaceMutationContext,
+  before: ReturnType<typeof captureValueSourceResolutions>,
+  scopes: readonly { readonly pageId: string; readonly nodeId: string }[],
+  options: ValueSourcePropagationOptions,
+): void {
+  propagateConsumerValueSources(
+    doc,
+    mutation,
+    [...consumersForChangedContext(doc, before, options), ...consumersInTokenThemeScope(doc, scopes)],
+    options,
+  );
 }
 
 function removeNodeOverrides(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
   remove: (groupId: string, themeId: string) => boolean,
-): void {
+): { pageId: string; nodeId: string }[] {
+  const scopes: { pageId: string; nodeId: string }[] = [];
   for (const page of doc.getPages()) {
     const graph = mutation.scene(page.id);
     graph.batchUpdate(() => {
@@ -203,6 +227,7 @@ function removeNodeOverrides(
           Object.entries(current).filter(([groupId, themeId]) => !remove(groupId, themeId)),
         );
         if (Object.keys(next).length === Object.keys(current).length) continue;
+        scopes.push({ pageId: page.id, nodeId: node.id });
         if (Object.keys(next).length === 0) {
           graph.removeComponent(node.id, 'themeOverrides');
         } else {
@@ -211,6 +236,7 @@ function removeNodeOverrides(
       }
     });
   }
+  return scopes;
 }
 
 function tokenThemeFailure(

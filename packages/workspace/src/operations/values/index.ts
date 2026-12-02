@@ -3,6 +3,7 @@ export {
   propagateAllValueSources,
   captureValueSourceResolutions,
   propagateChangedValueSources,
+  consumersInTokenThemeScope,
   type ValueSourcePropagationOptions,
   type ValueSourceResolutionSnapshot,
 } from './propagateValueSources';
