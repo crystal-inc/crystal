@@ -109,7 +109,7 @@ export {
   type LocalOrigin,
   type LocalOriginKind,
 } from '../crdt/transact';
-export { projectParentLinks } from './hierarchyProjection';
+export { projectParentLinks, projectParentLinksInSteps } from './hierarchyProjection';
 export { rebuildShadow } from './shadow';
 export { SceneSchemaError, type SceneSchemaIssue } from './errors';
 // Key constants + fractional-index helpers — re-exported so `@repo/workspace`
