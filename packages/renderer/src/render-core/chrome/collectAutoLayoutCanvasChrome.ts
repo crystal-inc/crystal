@@ -11,7 +11,6 @@ import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { FlatAutoLayoutMark, FlatChromeLabel } from './encodeChrome';
 import { visibleSceneRead } from '../../rendering/helpers/visibleSceneRead';
 import type { RendererSceneRead } from '../../selection/projectSceneSelection';
-import type { AutoLayoutCanvasSegment } from './autoLayoutCanvasGeometry';
 import {
   isEditableAutoLayoutHandle,
   resolveAutoLayoutCanvasState,
@@ -45,12 +44,14 @@ export function collectAutoLayoutCanvasChrome(
   const insertion = inputs.readOnly
     ? null
     : readAutoLayoutInsertion(inputs.context);
-  if (insertion?.presentation === 'arrow') {
-    result.marks = dropArrow(
-      insertion.segment,
-      inputs.context.state.getViewport().scale,
-      selectionColor,
-    );
+  const insertionMark: FlatAutoLayoutMark | null = insertion && {
+    kind: 'insertion-slot',
+    points: [...insertion.segment, ...insertion.segment],
+    color: selectionColor,
+    state: 'emphasized',
+  };
+  if (insertion?.enteringParent && insertionMark) {
+    result.marks.push(insertionMark);
     return result;
   }
   const parentOutline = inputs.readOnly
@@ -88,15 +89,7 @@ export function collectAutoLayoutCanvasChrome(
       text: preview.label,
     });
   }
-  if (insertion) {
-    const [a, b] = insertion.segment;
-    result.marks.push({
-      kind: 'insertion-slot',
-      points: [a, b, a, b],
-      color: selectionColor,
-      state: 'emphasized',
-    });
-  }
+  if (insertionMark) result.marks.push(insertionMark);
   const state = resolveAutoLayoutCanvasState(
     inputs.context,
     inputs.pointer,
@@ -246,31 +239,6 @@ export function collectAutoLayoutCanvasChrome(
     scale,
   );
   return result;
-}
-
-/** A screen-sized arrow aimed into the seam between the destination's cards. */
-function dropArrow(
-  [tip, end]: AutoLayoutCanvasSegment,
-  scale: number,
-  color: number,
-): FlatAutoLayoutMark[] {
-  const dx = end.x - tip.x;
-  const dy = end.y - tip.y;
-  const length = Math.hypot(dx, dy);
-  const x = length > 0 ? dx / length / scale : 0;
-  const y = length > 0 ? dy / length / scale : 1 / scale;
-  const tail = { x: tip.x - 12 * x, y: tip.y - 12 * y };
-  const head = { x: tip.x - 5 * x, y: tip.y - 5 * y };
-  return [
-    tail,
-    { x: head.x - 4 * y, y: head.y + 4 * x },
-    { x: head.x + 4 * y, y: head.y - 4 * x },
-  ].map((point) => ({
-    kind: 'insertion-slot',
-    points: [point, tip, point, tip],
-    color,
-    state: 'emphasized',
-  }));
 }
 
 /** Selection context is independent of hover and can persist off canvas. */

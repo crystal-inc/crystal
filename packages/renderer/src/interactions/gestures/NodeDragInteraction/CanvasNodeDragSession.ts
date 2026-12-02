@@ -73,9 +73,9 @@ import {
   chooseAutoLayoutReorderSlot,
   findCanvasInsertionTarget,
   publishAutoLayoutInsertion,
+  type AutoLayoutInsertionLayout,
   type AutoLayoutInsertionPreview,
 } from '../../../render-core/chrome/AutoLayoutInsertionPreview';
-import type { AutoLayoutCanvasInput } from '../../../render-core/chrome/autoLayoutCanvasGeometry';
 import {
   buildDragPlacementPlan,
   type DragMode,
@@ -1159,7 +1159,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       this.dwell.cancel();
       if (this.context.state.getSelection().dropTargetFrameId !== null)
         this.dropHighlight.set(null);
-      active.pendingAutoLayout = { ...arrival, presentation: 'arrow' };
+      active.pendingAutoLayout = { ...arrival, enteringParent: true };
       publishAutoLayoutInsertion(this.context, active.pendingAutoLayout);
     } else if (targetParentId !== null && active.pendingParents.size > 0) {
       this.dwell.schedule(targetParentId);
@@ -1681,8 +1681,10 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       active.reorderIntent = { parentId, order: newOrder };
     }
 
-    // The reflow already holds the carried run at `flowSlot`; its seam is the slot.
-    const publishSlot = (input: AutoLayoutCanvasInput | null) => {
+    const publishReflow = () => {
+      const layout = this.reflowSiblings(parentId, graph);
+      if (!layout || !enteringParent) return;
+      const input = autoLayoutInsertionInput(this.context, parentId, { layout });
       const preview =
         input &&
         carriedAutoLayoutInsertion(
@@ -1691,11 +1693,15 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
           slot,
           newOrder.indexOf(nodeId),
         );
-      if (preview) publishAutoLayoutInsertion(this.context, preview);
+      if (preview)
+        publishAutoLayoutInsertion(this.context, {
+          ...preview,
+          enteringParent: true,
+        });
     };
     // Re-publish even when the structural order is already identical.
     if (newOrder.every((id, index) => siblings[index] === id)) {
-      publishSlot(this.publishSiblingReflow(parentId, graph));
+      publishReflow();
       return;
     }
 
@@ -1731,19 +1737,18 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     });
     active.reorderIntent = { parentId, order: newOrder };
 
-    publishSlot(this.publishSiblingReflow(parentId, graph));
+    publishReflow();
   }
 
   /**
    * Lay out the merged (reorder-aware) child order and record displaced
    * siblings' parent-local positions. Carried nodes are skipped so they keep
-   * floating; the frame's own size is not overridden mid-drag. Returns that
-   * order's insertion input, so the slot is drawn where the carried run sits.
+   * floating; the frame's own size is not overridden mid-drag.
    */
-  private publishSiblingReflow(
+  private reflowSiblings(
     parentId: string,
     graph: SceneGraphLike,
-  ): AutoLayoutCanvasInput | null {
+  ): AutoLayoutInsertionLayout | null {
     const active = this.active;
     if (!active) return null;
     const frame = graph.getNode(parentId);
@@ -1779,9 +1784,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       reflow.set(childId, { x: result.x, y: result.y });
     }
     active.siblingReflow = reflow;
-    return autoLayoutInsertionInput(this.context, parentId, {
-      layout: { children, resolution },
-    });
+    return { children, resolution };
   }
 
   private setRootPreviewParent(

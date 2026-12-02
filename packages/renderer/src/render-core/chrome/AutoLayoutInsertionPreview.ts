@@ -52,7 +52,7 @@ export interface AutoLayoutInsertionPreview {
   readonly flowSlot: number;
   readonly structuralIndex: number;
   readonly segment: AutoLayoutCanvasSegment;
-  readonly presentation?: 'arrow';
+  readonly enteringParent?: true;
 }
 
 // Context lifetime bounds this transient channel; gestures own its terminal clear.

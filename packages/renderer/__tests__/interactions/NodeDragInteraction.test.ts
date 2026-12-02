@@ -631,9 +631,7 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     moveBy(step - 1);
     expect(order()).toEqual(original);
     moveBy(step + 1);
-    expect(readAutoLayoutInsertion(context)?.structuralIndex).toBe(
-      next.indexOf(card),
-    );
+    expect(readAutoLayoutInsertion(context)).toBeNull();
     await drag.onPointerUp(pup());
     expect(graph.getChildIds('al')).toEqual(next);
   });
@@ -660,7 +658,7 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
       { x: 135, y: 50 },
       canvasRect,
     );
-    expect(readAutoLayoutInsertion(context)?.parentId).toBe('al');
+    expect(readAutoLayoutInsertion(context)).toBeNull();
     await drag.onPointerUp(pup());
     expect(graph.getChildIds('al')).toEqual(['card', 'c1', 'c3']);
   });
@@ -687,7 +685,7 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     expect(graph.getNode('c1')?.parentId).toBeNull();
   });
 
-  it('shows a blue slot for an unchanged order and clears it on cancellation', async () => {
+  it('shows no insertion line for a move within the same parent', async () => {
     const { drag, context, canvasRect } = setup({
       autoLayout: true,
       select: ['c1'],
@@ -696,14 +694,14 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     drag.onPointerMove(pmove(65, 50), { x: 65, y: 50 }, canvasRect);
     const marks = () =>
       collectAutoLayoutCanvasChrome({ context, pointer: null }).marks;
-    expect(marks()).toContainEqual(
-      expect.objectContaining({ kind: 'insertion-slot', color: 0x0d99ffff }),
-    );
-    await drag.onPointerUp(new PointerEvent('pointercancel'));
-    // The selected child's parent outline persists; only the drag slot clears.
-    expect(marks()).toEqual([
+    const parentOutline = [
       expect.objectContaining({ kind: 'content-dash', color: 0x0d99ffff }),
-    ]);
+    ];
+    expect(marks()).toEqual(parentOutline);
+    drag.onPointerMove(pmove(150, 50), { x: 150, y: 50 }, canvasRect);
+    expect(marks()).toEqual(parentOutline);
+    await drag.onPointerUp(new PointerEvent('pointercancel'));
+    expect(marks()).toEqual(parentOutline);
   });
 
   it.each([
@@ -711,32 +709,20 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
       direction: 'horizontal' as const,
       wrap: false,
       point: { x: 350, y: 50 },
-      segment: [
-        { x: 215, y: 0 },
-        { x: 215, y: 100 },
-      ],
     },
     {
       direction: 'vertical' as const,
       wrap: false,
       point: { x: 50, y: 350 },
-      segment: [
-        { x: 0, y: 215 },
-        { x: 100, y: 215 },
-      ],
     },
     {
       direction: 'horizontal' as const,
       wrap: true,
       point: { x: 150, y: 150 },
-      segment: [
-        { x: 0, y: 110 },
-        { x: 0, y: 210 },
-      ],
     },
   ])(
-    'keeps $direction Wrap=$wrap marker, live order and commit on one slot',
-    async ({ direction, wrap, point, segment }) => {
+    'keeps $direction Wrap=$wrap live order and commit on one slot without an insertion line',
+    async ({ direction, wrap, point }) => {
       const { drag, graph, context, localScene, canvasRect } = setup({
         autoLayout: true,
         select: ['c1'],
@@ -760,17 +746,12 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
         graph.updateComponent('c3', 'transform', { x: 0, y: 110 });
       press(drag, 'c1', 50, 50);
       drag.onPointerMove(pmove(point.x, point.y), point, canvasRect);
-      const marker = readAutoLayoutInsertion(context)!;
-      expect(marker).toMatchObject({
-        flowSlot: 2,
-        structuralIndex: 2,
-        segment,
-      });
+      expect(readAutoLayoutInsertion(context)).toBeNull();
       expect(
         localScene.getEffectiveChildEntries('al').map(({ id }) => id),
       ).toEqual(['c2', 'c3', 'c1']);
       await drag.onPointerUp(pup());
-      expect(graph.getChildIds('al')[marker.structuralIndex]).toBe('c1');
+      expect(graph.getChildIds('al')).toEqual(['c2', 'c3', 'c1']);
       expect(readAutoLayoutInsertion(context)).toBeNull();
     },
   );
@@ -792,11 +773,9 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     graph.updateComponent('c3', 'transform', { x: 0, y: 0 });
     press(drag, 'c1', 50, 50);
     drag.onPointerMove(pmove(75, 50), { x: 75, y: 50 }, canvasRect);
-    const marker = readAutoLayoutInsertion(context)!;
-    expect(marker).toMatchObject({ flowSlot: 1, structuralIndex: 1 });
+    expect(readAutoLayoutInsertion(context)).toBeNull();
     await drag.onPointerUp(pup());
     expect(graph.getChildIds('al')).toEqual(['c2', 'c1', 'c3']);
-    expect(graph.getChildIds('al')[marker.structuralIndex]).toBe('c1');
   });
 
   it('uses transformed parent axes for target, slot, sibling preview and commit', async () => {
@@ -815,31 +794,18 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     const point = mapAffinePoint(affine, { x: 350, y: 50 });
     press(drag, 'c1', start.x, start.y);
     drag.onPointerMove(pmove(point.x, point.y), point, canvasRect);
-    const marker = readAutoLayoutInsertion(context)!;
-    expect(marker).toMatchObject({
-      parentId: 'al',
-      flowSlot: 2,
-      structuralIndex: 2,
-    });
-    const expected = [
-      { x: 215, y: 0 },
-      { x: 215, y: 100 },
-    ].map((point) => mapAffinePoint(affine, point));
-    marker.segment.forEach((point, index) => {
-      expect(point.x).toBeCloseTo(expected[index]!.x);
-      expect(point.y).toBeCloseTo(expected[index]!.y);
-    });
+    expect(readAutoLayoutInsertion(context)).toBeNull();
     const center = mapAffinePoint(affine, { x: 50, y: 50 });
     expect(presence.current!.overrides.get('c2')!.transform!.x).toBeCloseTo(
       center.x - 50,
     );
     await drag.onPointerUp(pup());
-    expect(graph.getChildIds('al')[marker.structuralIndex]).toBe('c1');
+    expect(graph.getChildIds('al')).toEqual(['c2', 'c3', 'c1']);
     expect(graph.getNode('c2')!.components.transform.x).toBeCloseTo(0);
     expect(graph.getNode('c2')!.components.transform.y).toBeCloseTo(0);
   });
 
-  it('shows only an arrow for a different Auto Layout and delays destination reflow until release', async () => {
+  it('shows only a line for a different Auto Layout and delays destination reflow until release', async () => {
     vi.useFakeTimers();
     try {
       const { drag, graph, context, localScene, presence, canvasRect } = setup({
@@ -869,20 +835,26 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
       );
       press(drag, 'c1', 50, 50);
       drag.onPointerMove(pmove(70, 50), { x: 70, y: 50 }, canvasRect);
-      expect(readAutoLayoutInsertion(context)?.parentId).toBe('al');
+      expect(readAutoLayoutInsertion(context)).toBeNull();
       drag.onPointerMove(pmove(530, 50), { x: 530, y: 50 }, canvasRect);
       const marker = readAutoLayoutInsertion(context)!;
       expect(marker).toMatchObject({
         parentId: 'destination',
         flowSlot: 0,
         structuralIndex: 0,
-        presentation: 'arrow',
+        enteringParent: true,
       });
+      const [start, end] = marker.segment;
       expect(
-        collectAutoLayoutCanvasChrome({ context, pointer: null }).marks.map(
-          ({ kind }) => kind,
-        ),
-      ).toEqual(['insertion-slot', 'insertion-slot', 'insertion-slot']);
+        collectAutoLayoutCanvasChrome({ context, pointer: null }).marks,
+      ).toEqual([
+        {
+          kind: 'insertion-slot',
+          points: [start, end, start, end],
+          color: 0x0d99ffff,
+          state: 'emphasized',
+        },
+      ]);
       vi.advanceTimersByTime(50);
       expect(localScene.getEffectiveChildIds('destination')).toEqual([
         'destination-child',
@@ -948,7 +920,7 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     expect(graph.getNode('c1')?.parentId).toBe(parentId);
   });
 
-  it('clears a destination arrow on return and restores the original reorder preview', async () => {
+  it('clears the destination line on return and restores the original reorder preview', async () => {
     const { drag, graph, context, localScene, canvasRect } = setup({
       autoLayout: true,
       select: ['c1'],
@@ -967,10 +939,9 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     });
     press(drag, 'c1', 50, 50);
     drag.onPointerMove(pmove(550, 50), { x: 550, y: 50 }, canvasRect);
-    expect(readAutoLayoutInsertion(context)?.presentation).toBe('arrow');
+    expect(readAutoLayoutInsertion(context)?.enteringParent).toBe(true);
     drag.onPointerMove(pmove(100, 50), { x: 100, y: 50 }, canvasRect);
-    expect(readAutoLayoutInsertion(context)?.parentId).toBe('al');
-    expect(readAutoLayoutInsertion(context)?.presentation).toBeUndefined();
+    expect(readAutoLayoutInsertion(context)).toBeNull();
     expect(localScene.getEffectiveChildIds('al')).toEqual(['c2', 'c1', 'c3']);
     await drag.onPointerUp(pcancel());
     expect(readAutoLayoutInsertion(context)).toBeNull();
@@ -1004,13 +975,20 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
   });
 
   it.each(['lock', 'instance', 'instance-ancestor'] as const)(
-    'suppresses structural slots for %s',
+    'suppresses destination insertion lines for %s',
     (restriction) => {
-      const { drag, graph, context, canvasRect } = setup({
+      const { drag, graph, context, selectedIds, canvasRect } = setup({
         autoLayout: true,
-        select: ['c1'],
+        select: [],
       });
-      press(drag, 'c1', 50, 50);
+      graph.addNode({
+        ...createNode('rect', {
+          transform: { x: 500, y: 0, width: 100, height: 100 },
+        }),
+        id: 'external',
+      });
+      selectedIds.add('external');
+      press(drag, 'external', 550, 50);
       drag.onPointerMove(pmove(70, 50), { x: 70, y: 50 }, canvasRect);
       expect(readAutoLayoutInsertion(context)).not.toBeNull();
       if (restriction === 'lock')
@@ -1163,7 +1141,7 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
           parentId: 'al',
           flowSlot,
           structuralIndex,
-          presentation: 'arrow',
+          enteringParent: true,
           segment: [
             { x: markerX, y: 0 },
             { x: markerX, y: 100 },
@@ -1270,10 +1248,8 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
 
     press(drag, 'c1', 50, 50);
     drag.onPointerMove(pmove(360, 50), { x: 360, y: 50 }, canvasRect);
-    const marker = readAutoLayoutInsertion(context)!;
-    expect(marker).toMatchObject({ flowSlot: 2, structuralIndex: 4 });
+    expect(readAutoLayoutInsertion(context)).toBeNull();
     await drag.onPointerUp(pup());
-    expect(graph.getChildIds('al')[marker.structuralIndex]).toBe('c1');
 
     expect(graph.getChildIds('al')).toEqual([
       'absolute-before',
