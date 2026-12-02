@@ -28,7 +28,7 @@ The scene channel is one-way. Renderer-to-TypeScript results are explicit readba
 
 ## Architectural invariants
 
-- **One paint model.** Both hosts execute the same `RenderState` and Skia drawing code. Platform-specific code is limited to context and surface creation.
+- **One paint model.** Both hosts execute the same `RenderState` and Skia drawing code. Platform-specific code is limited to context and surface creation, presentation, and the desktop camera fallback below, which moves finished pixels and never paints the scene.
 - **Corners come from the model.** Every rounded or smoothed corner — rectangle, polygon, star — is built by `render/geometry/corner_kernel`, a transcription of `@repo/engine`'s corner kernel, and held to it by committed corpora the model writes. The renderer owns no corner mathematics of its own. The one stated exception is that a box without smoothing is painted as a Skia `RRect` — the exact circular arc the kernel emits as a cubic — which the box corpus bounds rather than assumes.
 - **Flat scene mirror.** Shapes live in pooled vectors and indexes rather than per-node retained display objects.
 - **Cached tiles.** Dirty tiles are scheduled, painted, and retained under a byte-budgeted LRU. Scene traversal is culled to relevant tiles.
@@ -206,7 +206,9 @@ The first time a canvas draws a family it has not drawn before — a drop shadow
 `FrameTarget` is the per-frame surface seam:
 
 - `OffscreenTarget` retains and flushes an offscreen surface for tests and benchmarks;
-- `LayerTarget` acquires a `CAMetalLayer` drawable, swaps it into the screen surface, and presents it.
+- `LayerTarget` renders into a persistent screen surface, then acquires a `CAMetalLayer` drawable and presents a copy of the screen.
+
+On macOS a `LayerTarget` also runs a camera fallback (`platform/metal/camera_presentation`). The render thread still presents every exact frame itself, straight from the screen, on the scene queue. When a camera owner is attached and the frame has a background, one more GPU copy of the screen follows the present on the same queue, off its latency path, into a pool of at most two textures; the spare is released after one idle second and the pool entirely when the canvas is hidden. A worker thread holds native camera input (`native_api::CameraPresentation`). When the scene renderer misses its refresh while the camera moves (9 ms after the input, and at least 24 ms after the last exact frame), it draws the last completed copy at the newer camera with the canvas background around it, so content already loaded keeps following the gesture until the new frame is ready. It also retries an exact frame whose drawable was skipped. Exact frames and projections reach the GPU through one Metal event chain taken under one lock, so frames are shown in the order they were submitted, and an exact frame of an older camera is never shown after a projection of a newer one. Projection is pan-only when the frame has zoom-fixed chrome or a pixel grid. A bulk delta starts a new scene scope: no copy from before it is projected after it, and camera input waits until it is applied. Native motions not yet acknowledged by the editor are replayed onto each receipt, up to 4096 of them.
 
 `shutdown()` is idempotent and `Drop` joins the render thread. Channel failure is reported as `HostDead` to the application host.
 
