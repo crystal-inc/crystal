@@ -387,11 +387,15 @@ export function createTauriRenderCoreHost(
   let pendingCameraSceneReset: number | null = null;
   const syncGesture = (receipt: GestureReceipt | null, generation = cameraGeneration): void => {
     if (cameraQueue === null || visibleCameraOwner === null || dead || disposed) return;
+    // A later wheel receipt must not overwrite the end of a drag.
+    const coalesce =
+      receipt !== null &&
+      (receipt.kind === 'wheel' || receipt.dragButton !== null);
     void cameraQueue.invoke('sync_camera_gesture', {
       owner: visibleCameraOwner,
       cameraGeneration: generation,
       receipt,
-    }, receipt === null ? null : 'sync_camera_gesture').catch(() => {});
+    }, coalesce ? 'sync_camera_gesture' : null).catch(() => {});
   };
   const beginSceneReplacement = (): number => {
     const retiringGeneration = cameraGeneration;

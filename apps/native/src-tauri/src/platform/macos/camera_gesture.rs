@@ -1,6 +1,7 @@
 //! AppKit may continue a canvas drag already accepted by the editor. Wheel
 //! events need the DOM hit target and reach presentation as exact receipts.
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::ptr::NonNull;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -14,8 +15,10 @@ use render_core::native_api::{CameraActivation, CameraMotion, RenderHost};
 use serde::Deserialize;
 use tauri::Manager;
 
-// DOM event timestamps in the editor are rounded to whole milliseconds.
+// DOM event timestamps in the editor are rounded to whole milliseconds. Use
+// this margin to match a pointer sample, never to consume more native events.
 const EVENT_CLOCK_MARGIN_MS: f64 = 2.;
+const MAX_PENDING_POINTS: usize = 128;
 
 thread_local! {
     static REGISTRATION: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
@@ -60,6 +63,8 @@ pub(crate) struct GestureRoutes(Mutex<InputRoutes>);
 struct InputRoutes {
     current: Option<Route>,
     valid_from: f64,
+    press: Option<Press>,
+    release_at: Option<f64>,
 }
 
 fn event_clock_origin_ms() -> f64 {
@@ -87,10 +92,119 @@ struct Route {
     drag: Option<Drag>,
 }
 
-struct Drag {
-    button: u8,
+#[derive(Clone, Copy)]
+struct PointerSample {
     point: [f32; 2],
     at: f64,
+}
+
+impl PointerSample {
+    fn matches(self, point: [f32; 2], dom_time: f64) -> bool {
+        // The two APIs may round the same CSS position to an adjacent fraction.
+        (self.at - dom_time).abs() <= EVENT_CLOCK_MARGIN_MS
+            && (self.point[0] - point[0]).abs() <= 0.5
+            && (self.point[1] - point[1]).abs() <= 0.5
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Press {
+    button: u8,
+    sample: PointerSample,
+}
+
+struct Drag {
+    button: u8,
+    confirmed: PointerSample,
+    pending: VecDeque<PointerSample>,
+    last_native_at: f64,
+}
+
+impl Drag {
+    fn new(button: u8, confirmed: PointerSample) -> Self {
+        Self {
+            button,
+            confirmed,
+            pending: VecDeque::new(),
+            last_native_at: confirmed.at,
+        }
+    }
+
+    fn latest(&self) -> PointerSample {
+        self.pending.back().copied().unwrap_or(self.confirmed)
+    }
+
+    fn record(&mut self, mut sample: PointerSample) -> Option<(f64, CameraMotion)> {
+        let previous = self.latest();
+        if sample.at < self.last_native_at || sample.at < self.confirmed.at {
+            return None;
+        }
+        self.last_native_at = sample.at;
+        // Preserve the AppKit dispatch order even when its clock also ties.
+        sample.at = sample.at.max(previous.at.next_up());
+        if self.pending.len() == MAX_PENDING_POINTS {
+            self.pending.pop_front();
+        }
+        self.pending.push_back(sample);
+        Some((
+            sample.at,
+            CameraMotion {
+                delta: [
+                    sample.point[0] - previous.point[0],
+                    sample.point[1] - previous.point[1],
+                ],
+            },
+        ))
+    }
+
+    fn receipt_frontier(&self, receipt: PointerSample) -> Option<f64> {
+        if let Some(sample) = self
+            .pending
+            .iter()
+            .copied()
+            .filter(|sample| sample.matches(receipt.point, receipt.at))
+            .min_by(|a, b| {
+                let score = |sample: &PointerSample| {
+                    (sample.point[0] - receipt.point[0]).abs()
+                        + (sample.point[1] - receipt.point[1]).abs()
+                };
+                score(a).total_cmp(&score(b)).then_with(|| {
+                    (a.at - receipt.at)
+                        .abs()
+                        .total_cmp(&(b.at - receipt.at).abs())
+                })
+            })
+        {
+            return Some(sample.at);
+        }
+        // A dropped native sample can leave a delta spanning more than one DOM
+        // event. Without a matching point we cannot split that delta safely.
+        self.frontier_after_native_tail(receipt.at)
+    }
+
+    fn frontier_after_native_tail(&self, at: f64) -> Option<f64> {
+        (self.pending.is_empty() || at > self.latest().at + EVENT_CLOCK_MARGIN_MS)
+            .then(|| at.max(self.confirmed.at))
+    }
+
+    fn acknowledge_wheel(&mut self, through: f64) {
+        // A wheel position does not identify a mouse-drag endpoint.
+        self.acknowledge(PointerSample {
+            at: through,
+            point: self.latest().point,
+        });
+    }
+
+    fn acknowledge(&mut self, sample: PointerSample) {
+        self.confirmed = sample;
+        while self
+            .pending
+            .front()
+            .is_some_and(|point| point.at <= sample.at)
+        {
+            self.pending.pop_front();
+        }
+    }
 }
 
 impl Route {
@@ -104,26 +218,14 @@ impl Route {
         }
     }
 
-    fn observe(&mut self, event: &NSEvent, point: [f32; 2], at: f64) -> Option<CameraMotion> {
-        if at <= self.last_receipt + EVENT_CLOCK_MARGIN_MS {
-            return None;
-        }
+    fn observe(&mut self, event: &NSEvent, sample: PointerSample) -> Option<(f64, CameraMotion)> {
         match event.r#type() {
             NSEventType::LeftMouseDragged | NSEventType::OtherMouseDragged => {
                 let drag = self.drag.as_mut()?;
                 if !matches!((drag.button, event.buttonNumber()), (0, 0) | (1, 2)) {
                     return None;
                 }
-                let previous = drag.point;
-                drag.point = point;
-                drag.at = at;
-                Some(CameraMotion {
-                    delta: [point[0] - previous[0], point[1] - previous[1]],
-                })
-            }
-            NSEventType::LeftMouseUp | NSEventType::OtherMouseUp => {
-                self.drag = None;
-                None
+                drag.record(sample)
             }
             _ => None,
         }
@@ -140,6 +242,8 @@ impl GestureRoutes {
     ) {
         let mut routes = self.0.lock().unwrap_or_else(|error| error.into_inner());
         let valid_from = routes.valid_from;
+        let press = routes.press;
+        let release_at = routes.release_at;
         let current = &mut routes.current;
         let Some(receipt) = receipt else {
             if current.as_ref().is_some_and(|route| {
@@ -151,28 +255,70 @@ impl GestureRoutes {
             host.cancel_camera_gesture(owner, camera_generation);
             return;
         };
+        let terminal_drag =
+            matches!(receipt.kind, GestureKind::Drag) && receipt.drag_button.is_none();
+        let live_drag = matches!(receipt.kind, GestureKind::Drag) && !terminal_drag;
+        let sample = PointerSample {
+            point: receipt.point,
+            at: receipt.time_ms,
+        };
+        let pressed_here = press.filter(|press| {
+            live_drag
+                && receipt.drag_button == Some(press.button)
+                && press.sample.matches(sample.point, sample.at)
+        });
+        // AppKit already observed the release of this press. Pair its time
+        // with the terminal receipt even if DOM rounds its pointer differently.
+        let released_here = release_at.filter(|released_at| {
+            terminal_drag && (released_at - sample.at).abs() <= EVENT_CLOCK_MARGIN_MS
+        });
         if !receipt.valid()
-            || receipt.time_ms + EVENT_CLOCK_MARGIN_MS < valid_from
+            || (sample.at < valid_from && pressed_here.is_none() && released_here.is_none())
+            || (live_drag && release_at.is_some())
             || current
                 .as_ref()
-                .is_some_and(|route| receipt.time_ms <= route.last_receipt)
+                .is_some_and(|route| receipt.time_ms < route.last_receipt)
         {
             return;
         }
-        if !host.acknowledge_camera_gesture(
-            owner,
-            camera_generation,
-            receipt.time_ms + EVENT_CLOCK_MARGIN_MS,
-            receipt.camera,
-        ) {
+        let drag = current.as_ref().and_then(|route| {
+            (route.matches(host, owner)
+                && route.camera_generation == camera_generation
+                && route.bounds == receipt.bounds)
+                .then_some(route.drag.as_ref())
+                .flatten()
+        });
+        let through = if terminal_drag {
+            // Native mouse-up bounds the same drag. If its monitor was busy,
+            // the editor's terminal receipt still covers every observed delta.
+            drag.map(|drag| drag.latest().at)
+                .into_iter()
+                .chain(released_here)
+                .fold(sample.at, f64::max)
+        } else if let Some(drag) = drag {
+            let frontier = if live_drag {
+                drag.receipt_frontier(sample)
+            } else {
+                // Wheel has no matching raw drag point. Don't split a native
+                // delta around an ambiguous wheel receipt; the ordered frame
+                // still applies the exact wheel camera.
+                drag.frontier_after_native_tail(sample.at)
+            };
+            let Some(through) = frontier else {
+                return;
+            };
+            through
+        } else if let Some(press) = pressed_here {
+            press.sample.at
+        } else {
+            receipt.time_ms
+        };
+        if !host.acknowledge_camera_gesture(owner, camera_generation, through, receipt.camera) {
             return;
         }
-        if current
-            .as_ref()
-            .is_none_or(|route| {
-                !route.matches(host, owner) || route.camera_generation != camera_generation
-            })
-        {
+        if current.as_ref().is_none_or(|route| {
+            !route.matches(host, owner) || route.camera_generation != camera_generation
+        }) {
             if let Some(previous) = current.take() {
                 previous.cancel();
             }
@@ -191,19 +337,21 @@ impl GestureRoutes {
         }
         route.bounds = receipt.bounds;
         route.last_receipt = receipt.time_ms;
-        if let GestureKind::Drag = receipt.kind {
-            if let Some(button) = receipt.drag_button {
-                if route
-                    .drag
-                    .as_ref()
-                    .is_none_or(|drag| drag.at <= receipt.time_ms + EVENT_CLOCK_MARGIN_MS)
-                {
-                    route.drag = Some(Drag {
-                        button,
-                        point: receipt.point,
-                        at: receipt.time_ms,
-                    });
-                }
+        let confirmed = PointerSample {
+            at: through,
+            ..sample
+        };
+        if terminal_drag {
+            route.drag = None;
+        } else if let Some(drag) = route.drag.as_mut() {
+            if live_drag {
+                drag.acknowledge(confirmed);
+            } else {
+                drag.acknowledge_wheel(through);
+            }
+        } else if live_drag {
+            if let Some(press) = press.filter(|press| receipt.drag_button == Some(press.button)) {
+                route.drag = Some(Drag::new(press.button, confirmed));
             }
         }
     }
@@ -211,6 +359,8 @@ impl GestureRoutes {
     pub(crate) fn cancel(&self) {
         let mut routes = self.0.lock().unwrap_or_else(|error| error.into_inner());
         routes.valid_from = event_clock_now_ms();
+        routes.press = None;
+        routes.release_at = None;
         if let Some(route) = routes.current.take() {
             route.cancel();
         }
@@ -222,11 +372,18 @@ impl GestureRoutes {
         let Ok(mut routes) = self.0.try_lock() else {
             return;
         };
+        let sample = PointerSample { point, at };
         if matches!(
             event.r#type(),
             NSEventType::LeftMouseDown | NSEventType::RightMouseDown | NSEventType::OtherMouseDown
         ) {
             routes.valid_from = at;
+            routes.press = match event.buttonNumber() {
+                0 => Some(Press { button: 0, sample }),
+                2 => Some(Press { button: 1, sample }),
+                _ => None,
+            };
+            routes.release_at = None;
             if let Some(route) = routes.current.take() {
                 route.cancel();
             }
@@ -235,8 +392,17 @@ impl GestureRoutes {
         if matches!(
             event.r#type(),
             NSEventType::LeftMouseUp | NSEventType::OtherMouseUp
-        ) {
+        ) && routes
+            .press
+            .is_some_and(|press| matches!((press.button, event.buttonNumber()), (0, 0) | (1, 2)))
+        {
             routes.valid_from = at;
+            routes.press = None;
+            routes.release_at = Some(at);
+            return;
+        }
+        if routes.press.is_none() {
+            return;
         }
         let current = &mut routes.current;
         let Some(route) = current.as_mut() else {
@@ -246,8 +412,8 @@ impl GestureRoutes {
             *current = None;
             return;
         };
-        if let Some(motion) = route.observe(event, point, at) {
-            host.offer_camera_gesture_motion(route.owner, route.camera_generation, at, motion);
+        if let Some((through, motion)) = route.observe(event, sample) {
+            host.offer_camera_gesture_motion(route.owner, route.camera_generation, through, motion);
         }
     }
 }
@@ -317,5 +483,52 @@ pub(crate) fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent
         if let Some(routes) = window.try_state::<GestureRoutes>() {
             routes.cancel();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(at: f64, x: f32) -> PointerSample {
+        PointerSample { point: [x, 0.], at }
+    }
+
+    #[test]
+    fn rounded_dom_receipts_only_cover_the_matching_appkit_sample() {
+        let mut drag = Drag::new(0, sample(100., 0.));
+        assert_eq!(drag.record(sample(101.25, 10.)).unwrap().1.delta, [10., 0.]);
+        assert_eq!(drag.record(sample(101.75, 30.)).unwrap().1.delta, [20., 0.]);
+
+        assert_eq!(drag.receipt_frontier(sample(101., 10.)), Some(101.25));
+        drag.acknowledge(sample(101.25, 10.));
+        assert_eq!(drag.latest().point, [30., 0.]);
+        assert_eq!(drag.receipt_frontier(sample(101., 30.)), Some(101.75));
+        drag.acknowledge(sample(101.75, 30.));
+        assert!(drag.pending.is_empty());
+        assert_eq!(drag.record(sample(102., 40.)).unwrap().1.delta, [10., 0.]);
+    }
+
+    #[test]
+    fn unmatched_receipt_cannot_split_a_delta_to_a_newer_native_point() {
+        let mut drag = Drag::new(0, sample(100., 0.));
+        drag.record(sample(103., 30.));
+
+        // The native monitor missed x=10. A receipt at x=10 cannot safely
+        // rebase the already-published native delta from x=0 to x=30.
+        assert_eq!(drag.receipt_frontier(sample(101., 10.)), None);
+        assert_eq!(drag.receipt_frontier(sample(103., 30.)), Some(103.));
+        assert_eq!(drag.receipt_frontier(sample(106., 40.)), Some(106.));
+    }
+
+    #[test]
+    fn wheel_waits_for_a_safe_frontier_and_keeps_the_native_drag_point() {
+        let mut drag = Drag::new(0, sample(100., 0.));
+        drag.record(sample(103., 30.));
+        assert_eq!(drag.frontier_after_native_tail(101.), None);
+        let through = drag.frontier_after_native_tail(106.).unwrap();
+        drag.acknowledge_wheel(through);
+        assert!(drag.pending.is_empty());
+        assert_eq!(drag.record(sample(108., 40.)).unwrap().1.delta, [10., 0.]);
     }
 }

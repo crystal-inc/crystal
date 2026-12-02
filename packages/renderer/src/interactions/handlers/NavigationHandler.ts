@@ -147,30 +147,45 @@ export class NavigationHandler extends BaseInputHandler {
 
   onPointerMove(e: PointerEvent, _canvas: HTMLCanvasElement): void {
     if (!this.isPanning) return;
-
-    const dx = e.clientX - this.lastPointerX;
-    const dy = e.clientY - this.lastPointerY;
-    this.lastPointerX = e.clientX;
-    this.lastPointerY = e.clientY;
-
-    const { x, y } = this.context.state.getViewport();
-    this.context.state.setViewport({ x: x + dx, y: y + dy });
+    this.panTo(e);
     if (this.cameraDragBounds) {
       this.acknowledgeCamera('drag', e, this.cameraDragBounds);
     }
   }
 
-  onPointerUp(_e: PointerEvent, _canvas: HTMLCanvasElement): void {
+  private panTo({ clientX, clientY }: MouseEvent): void {
+    const dx = clientX - this.lastPointerX;
+    const dy = clientY - this.lastPointerY;
+    if (dx === 0 && dy === 0) return;
+    this.lastPointerX = clientX;
+    this.lastPointerY = clientY;
+    const { x, y } = this.context.state.getViewport();
+    this.context.state.setViewport({ x: x + dx, y: y + dy });
+  }
+
+  private finishPan(event?: PointerEvent): void {
     if (!this.isPanning) return;
     this.isPanning = false;
+    const bounds = this.cameraDragBounds;
     this.cameraDragBounds = null;
     this.cameraDragButton = null;
-    this.context.cameraGesturePreview?.cancel();
+    // Keep an exact final pose available while its scene frame is in flight.
+    // A real release ends native prediction without dropping that pose.
+    if (event?.type === 'pointerup' && event.isTrusted && bounds) {
+      this.panTo(event);
+      this.acknowledgeCamera('drag', event, bounds);
+    } else {
+      this.context.cameraGesturePreview?.cancel();
+    }
     this.getCursorManager()?.resetTemporary();
   }
 
-  onEscape({ pointerEvent, canvas }: EscapeContext): EscapeResolution {
-    this.onPointerUp(pointerEvent, canvas);
+  onPointerUp(event: PointerEvent, _canvas: HTMLCanvasElement): void {
+    this.finishPan(event);
+  }
+
+  onEscape(_context: EscapeContext): EscapeResolution {
+    this.finishPan();
     return { handled: true, releasePointer: true };
   }
 

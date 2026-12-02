@@ -16,14 +16,7 @@ impl CameraMotion {
     pub(super) fn project(self, pose: CameraPose) -> Option<CameraPose> {
         let [tx, ty, scale, width, height, dpr] = pose.values();
         let [x, y] = self.delta;
-        CameraPose::new([
-            tx + x / scale,
-            ty + y / scale,
-            scale,
-            width,
-            height,
-            dpr,
-        ])
+        CameraPose::new([tx + x / scale, ty + y / scale, scale, width, height, dpr])
     }
 }
 
@@ -38,8 +31,8 @@ struct CameraAnchor {
     projected: CameraPose,
 }
 
-/// All times use the same event clock. A receipt establishes the exact
-/// editor camera through its timestamp, including any WebKit coalescing.
+/// A receipt establishes the exact editor camera through its reconciled event
+/// time, including any WebKit coalescing.
 #[derive(Default)]
 pub(super) struct CameraGesture {
     anchor: Option<CameraAnchor>,
@@ -53,7 +46,7 @@ impl CameraGesture {
             || self
                 .anchor
                 .as_ref()
-                .is_some_and(|anchor| through <= anchor.acknowledged_through)
+                .is_some_and(|anchor| through < anchor.acknowledged_through)
         {
             return None;
         }
@@ -81,7 +74,9 @@ impl CameraGesture {
         }
 
         let projected = if self.discarded_through.is_some() {
-            exact
+            // Until the editor covers the discarded interval, neither its
+            // older pose nor a partial replay can replace the last projection.
+            self.anchor.as_ref()?.projected
         } else {
             self.pending.iter().fold(exact, |current, sample| {
                 sample.motion.project(current).unwrap_or(current)
@@ -108,12 +103,11 @@ impl CameraGesture {
             return None;
         }
         if self.pending.len() == MAX_PENDING_MOTIONS {
-            // A partial history cannot be rebased safely. Display the exact
-            // pose until an editor receipt covers the discarded interval.
+            // Hold the last published projection until an editor receipt
+            // covers the discarded interval. The older anchor can rewind it.
             self.pending.clear();
             self.discarded_through = Some(at);
-            anchor.projected = anchor.exact;
-            return Some(anchor.exact);
+            return None;
         }
         let projected = motion.project(anchor.projected)?;
         self.pending.push_back(MotionSample { at, motion });
@@ -125,9 +119,11 @@ impl CameraGesture {
     }
 
     pub(super) fn is_projecting(&self) -> bool {
-        self.anchor
-            .as_ref()
-            .is_some_and(|anchor| anchor.projected != anchor.exact)
+        self.discarded_through.is_some()
+            || self
+                .anchor
+                .as_ref()
+                .is_some_and(|anchor| anchor.projected != anchor.exact)
     }
 }
 
@@ -167,7 +163,7 @@ mod tests {
     }
 
     #[test]
-    fn recovers_from_overflow_only_after_acknowledgement_and_discards_motion_on_resize() {
+    fn holds_the_last_projection_through_overflow_until_a_covering_receipt() {
         let mut gesture = CameraGesture::default();
         let base = pose(0., 1., 600.);
         gesture.acknowledge(0., base);
@@ -177,17 +173,18 @@ mod tests {
                 Some(pose(at as f32, 1., 600.))
             );
         }
-        assert_eq!(gesture.push(129., pan(1.)), Some(base));
+        assert_eq!(gesture.push(129., pan(1.)), None);
         assert_eq!(gesture.push(130., pan(1.)), None);
         assert_eq!(
-            gesture.acknowledge(129., pose(10., 1., 600.)),
-            Some(pose(10., 1., 600.))
+            gesture.acknowledge(129., pose(129., 1., 600.)),
+            Some(pose(128., 1., 600.))
         );
+        assert!(gesture.is_projecting());
         assert_eq!(
-            gesture.acknowledge(130., pose(20., 1., 600.)),
-            Some(pose(20., 1., 600.))
+            gesture.acknowledge(130., pose(130., 1., 600.)),
+            Some(pose(130., 1., 600.))
         );
-        assert_eq!(gesture.push(133., pan(5.)), Some(pose(25., 1., 600.)));
+        assert_eq!(gesture.push(133., pan(5.)), Some(pose(135., 1., 600.)));
         assert_eq!(
             gesture.acknowledge(131., pose(0., 1., 700.)),
             Some(pose(0., 1., 700.))
@@ -203,6 +200,21 @@ mod tests {
         assert_eq!(
             gesture.acknowledge(1., pose(-60., 2., 600.)),
             Some(pose(-50., 2., 600.))
+        );
+    }
+
+    #[test]
+    fn serial_editor_receipts_can_share_a_rounded_timestamp() {
+        let mut gesture = CameraGesture::default();
+        gesture.acknowledge(100., pose(0., 1., 600.));
+        gesture.push(102., pan(20.));
+        assert_eq!(
+            gesture.acknowledge(101., pose(10., 1., 600.)),
+            Some(pose(30., 1., 600.))
+        );
+        assert_eq!(
+            gesture.acknowledge(101., pose(11., 1., 600.)),
+            Some(pose(31., 1., 600.))
         );
     }
 }

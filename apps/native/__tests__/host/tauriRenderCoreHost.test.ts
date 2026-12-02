@@ -821,6 +821,49 @@ describe('createTauriRenderCoreHost — render / context / resize', () => {
     host.teardown();
   });
 
+  it('delivers the drag release before a wheel receipt when IPC is backlogged', async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let gestures = 0;
+    const invoke = vi.fn<TauriInvoke>((command) => {
+      if (command === 'set_canvas_active') return Promise.resolve('7');
+      if (command === 'sync_camera_gesture' && ++gestures === 1) return pending;
+      return Promise.resolve(undefined);
+    });
+    const host = createTauriRenderCoreHost({
+      invoke,
+      enableCameraPresentation: true,
+      textMeasurement: inertTextMeasurement(),
+    });
+    const preview = requireCapability(host.cameraGesturePreview);
+    host.setCanvasActive(true);
+    await flush();
+    const drag = {
+      kind: 'drag',
+      timeMs: 1,
+      dragButton: 0,
+      point: [10, 10],
+      bounds: [0, 0, 480, 300],
+      camera: [0, 0, 1, 960, 600, 2],
+    } as const;
+    const end = { ...drag, timeMs: 2, dragButton: null } as const;
+    const wheel = { ...drag, kind: 'wheel', timeMs: 3, dragButton: null } as const;
+    preview.acknowledge(drag);
+    preview.acknowledge(end);
+    preview.acknowledge(wheel);
+    release();
+    await flush();
+    const receipts = invoke.mock.calls.filter(([cmd]) => cmd === 'sync_camera_gesture');
+    expect(receipts).toEqual([
+      ['sync_camera_gesture', { owner: '7', cameraGeneration: 0, receipt: drag }],
+      ['sync_camera_gesture', { owner: '7', cameraGeneration: 0, receipt: end }],
+      ['sync_camera_gesture', { owner: '7', cameraGeneration: 0, receipt: wheel }],
+    ]);
+    host.teardown();
+  });
+
   it('waits for the replacement scene before offering new camera previews', async () => {
     let acceptReplacement!: (status: number) => void;
     const replacement = new Promise<number>((resolve) => { acceptReplacement = resolve; });
