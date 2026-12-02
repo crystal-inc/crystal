@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import {
   collectAggregatedBehaviorSteps,
   collectInstanceLayerBehaviorSteps,
@@ -9,7 +9,10 @@ import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocCo
 import type { PropertyPanelSelection } from '@/features/editor/ui/properties/propertyPanelRegistry';
 import { isBehaviorEditable } from './useBehaviorEntries';
 import { useBehaviorCommand } from './useBehaviorCommand';
-import { createSceneDependencies } from '../engine/sceneDependencies';
+import {
+  collectSelectionSubtreeDependencies,
+  createSceneDependencies,
+} from '../engine/sceneDependencies';
 import { createSceneDependencyTracker } from './sceneDependencies';
 import { useSceneGraph, useScenePageId } from './useSelectedScene';
 import { useSelectionActions } from './useSelection';
@@ -40,8 +43,9 @@ export function useAggregatedBehavior(selection: PropertyPanelSelection): {
   const command = useBehaviorCommand(selection.key);
   const editable = isBehaviorEditable(selection);
   const { targets, nodeIds, key: selectionKey } = selection;
-  // What the COMMITTED rows read. A render collects into its own set; only a
-  // committed render adopts it, so a discarded render cannot replace it.
+  // What the running walk reads. It starts from the selected subtrees and
+  // grows as the walk records more (navigate targets, component sources), so
+  // a change during a sliced walk is judged against everything read so far.
   const tracker = useMemo(
     () =>
       createSceneDependencyTracker(doc, graph, { ignorePositionOnly: true }),
@@ -53,47 +57,44 @@ export function useAggregatedBehavior(selection: PropertyPanelSelection): {
     tracker.getRevision,
   );
 
-  const aggregation = useMemo(() => {
-    void revision;
-    return createInspectorWork(
-      function* () {
+  const aggregation = useMemo(
+    () =>
+      createInspectorWork(function* () {
+        if (!graph || !pageId) return NO_BEHAVIOR;
         const dependencies = createSceneDependencies();
-        const stamp = tracker.stamp();
-        let rows = NO_BEHAVIOR;
-        if (graph && pageId) {
-          const single = targets.length === 1 ? targets[0]?.target : undefined;
-          const scope = {
-            pageId,
-            graph,
-            components: doc.componentIndex,
-            dependencies,
-          };
-          rows =
-            single?.kind === 'instance-layer'
-              ? yield* collectInstanceLayerBehaviorSteps({
-                  ...scope,
-                  target: single,
-                })
-              : yield* collectAggregatedBehaviorSteps({
-                  ...scope,
-                  rootIds: nodeIds,
-                  includeRoots: targets.length > 1 || !editable,
-                });
-        }
-        return { rows, dependencies, stamp };
-      },
-      () => `${graph?.getVersion()}:${doc.componentRegistry.getRevision()}`,
-    );
+        collectSelectionSubtreeDependencies(
+          graph,
+          targets.map(({ target }) => target),
+          dependencies,
+        );
+        tracker.adopt(dependencies, tracker.stamp());
+        const single = targets.length === 1 ? targets[0]?.target : undefined;
+        const scope = {
+          pageId,
+          graph,
+          components: doc.componentIndex,
+          dependencies,
+        };
+        return single?.kind === 'instance-layer'
+          ? yield* collectInstanceLayerBehaviorSteps({
+              ...scope,
+              target: single,
+            })
+          : yield* collectAggregatedBehaviorSteps({
+              ...scope,
+              rootIds: nodeIds,
+              includeRoots: targets.length > 1 || !editable,
+            });
+      }),
     // `selectionKey` is the exact ordered address of `targets` / `nodeIds`;
     // re-resolved target objects for the same addresses carry nothing the
     // tracker does not already cover, so their identity must not recompute.
+    // `revision` restarts this work, keeping the last rows on screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tracker, revision, doc, graph, pageId, selectionKey, editable]);
-  const { value: collected, pending } = useInspectorWork(aggregation);
-  useLayoutEffect(() => {
-    if (collected) tracker.adopt(collected.dependencies, collected.stamp);
-  }, [tracker, collected]);
-  const rows = collected?.rows ?? NO_BEHAVIOR;
+    [tracker, doc, graph, pageId, selectionKey, editable],
+  );
+  const { value, pending } = useInspectorWork(aggregation, revision);
+  const rows = value ?? NO_BEHAVIOR;
 
   return {
     rows,

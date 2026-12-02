@@ -4,7 +4,13 @@ import { sceneTargetKey } from '@repo/engine/scene';
 import type { Paint } from '@repo/paint';
 import type { ValueSource } from '@repo/engine/nodes';
 import { notify } from '@repo/ui-kit/feedback/notify';
-import { useSelectedScene, useScenePageId } from '@/features/editor/core/hooks';
+import {
+  useSceneGraph,
+  useSelectedScene,
+  useScenePageId,
+} from '@/features/editor/core/hooks';
+import { useSceneDependencyRevision } from '@/features/editor/core/hooks/sceneDependencies';
+import { collectSelectionSubtreeDependencies } from '@/features/editor/core/engine/sceneDependencies';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { getCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import {
@@ -38,26 +44,34 @@ export function useSelectionColors() {
   const selectionKey = `${pageId}:${addresses.map(sceneTargetKey).join('|')}`;
   const session = useRef<SelectionColorEditSession | null>(null);
   const tokenEditor = useTokenEditor();
+  // Moves only for a change inside the selected subtrees or a component
+  // source they render: what the color walk reads.
+  const committedGraph = useSceneGraph();
+  const revision = useSceneDependencyRevision(
+    doc,
+    committedGraph,
+    selectionKey,
+    (dependencies, current) =>
+      collectSelectionSubtreeDependencies(current, addresses, dependencies),
+    true,
+  );
   const colorWork = useMemo(
     () =>
-      createInspectorWork(
-        function* () {
-          if (!graph || !pageId) return NO_COLORS;
-          return yield* collectSelectionColorSteps({
-            pageId,
-            graph,
-            components: doc.componentIndex,
-            targets: addresses,
-          });
-        },
-        () => `${graph?.getVersion()}:${doc.componentRegistry.getRevision()}`,
-      ),
-    // The address values are identical for this key. A new resolved snapshot
-    // refreshes the same work so the mounted rows retain their last result.
+      createInspectorWork(function* () {
+        if (!graph || !pageId) return NO_COLORS;
+        return yield* collectSelectionColorSteps({
+          pageId,
+          graph,
+          components: doc.componentIndex,
+          targets: addresses,
+        });
+      }),
+    // The address values are identical for this key, and `revision` restarts
+    // the same work, so the mounted rows keep their last result meanwhile.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [doc, graph, pageId, selectionKey],
   );
-  const { value, pending } = useInspectorWork(colorWork, addresses);
+  const { value, pending } = useInspectorWork(colorWork, revision);
   const colors = value ?? NO_COLORS;
   useMountEffect(() => () => session.current?.cancel());
   const report = (error: unknown) =>
