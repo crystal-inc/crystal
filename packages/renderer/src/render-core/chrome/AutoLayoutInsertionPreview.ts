@@ -133,9 +133,16 @@ export function findCanvasInsertionTarget(
   point: Point,
   options: CanvasInsertionTargetOptions = {},
 ): string | null {
+  // Edits that landed after the index was stamped (a peer or an agent writing
+  // between frames) leave every other entry exact: search the index and visit
+  // the changed subtrees live, as previews are below.
+  const indexed = context.insertionIndexGraph === context.state.getGraph();
+  const changed =
+    indexed && context.insertionIndexVersion !== graph.getVersion()
+      ? (context.insertionIndexChanges?.() ?? null)
+      : null;
   const index =
-    context.insertionIndexGraph === context.state.getGraph() &&
-    context.insertionIndexVersion === graph.getVersion()
+    indexed && (context.insertionIndexVersion === graph.getVersion() || changed)
       ? context.insertionIndex
       : null;
   const pointWindow = {
@@ -196,6 +203,7 @@ export function findCanvasInsertionTarget(
     // to discard those excluded ids repeats work on every pointer sample.
     // Derived background geometry is already in the index (it holds settled
     // bounds); only previews can move a container away from its entry.
+    for (const id of changed ?? []) visitLive(id);
     const previews = { normalOnly: true } as const;
     for (const id of context.localScene.overriddenIds(previews)) visitLive(id);
     for (const id of context.localScene.reparentedIds(previews)) visitLive(id);
