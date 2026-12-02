@@ -383,6 +383,8 @@ export interface DirtyFlags {
   readonly stagedNodes?: ReadonlySet<string>;
   /** Deleted while a landing still owned the node. It may never have entered the geometry index. */
   readonly removedLandingNodes?: ReadonlySet<string>;
+  /** Parents gaining visible Flex children this frame, even when the graph did not change. */
+  readonly revealedFlexParents?: ReadonlySet<string>;
   readonly viewport: boolean;
   readonly selection: boolean;
   readonly background: boolean;

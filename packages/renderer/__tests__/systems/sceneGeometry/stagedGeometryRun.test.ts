@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createInstanceNode,
   createNode,
@@ -11,13 +11,10 @@ import {
   type StagedRunHost,
 } from '../../../src/systems/sceneGeometry/stagedGeometryRun';
 
-function busy(ms: number): void {
-  const until = performance.now() + ms;
-  while (performance.now() < until);
-}
+afterEach(() => vi.restoreAllMocks());
 
 /** A landing of `count` rects, each moved by its projection. */
-function host(count: number, publishMs: (call: number) => number) {
+function host(count: number, spendTimePublishing: (call: number) => void) {
   const nodes = new Map<string, BaseNode>();
   for (let i = 0; i < count; i += 1) {
     const node = createNode('rect', {
@@ -59,7 +56,7 @@ function host(count: number, publishMs: (call: number) => number) {
     }),
     owns: () => true,
     publish: (plan) => {
-      busy(publishMs(calls++));
+      spendTimePublishing(calls++);
       published.push(...plan.keys());
     },
     keepPrivate: () => {},
@@ -73,8 +70,12 @@ describe('StagedGeometryRun', () => {
   it('writes on every step, however slow a write once was', () => {
     // The first write is slow enough that its cost per node, times the
     // smallest write, no longer fits any step's budget.
-    const h = host(2000, (call) => (call === 0 ? 40 : 0));
-    const run = new StagedGeometryRun(h.value, h.order);
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const h = host(2000, (call) => {
+      now += call === 0 ? 40 : 0.1;
+    });
+    const run = new StagedGeometryRun(h.value, h.order, []);
     let steps = 0;
     let status = run.step(performance.now() + 4);
     while (status === 'more' && steps < 500) {
@@ -88,6 +89,8 @@ describe('StagedGeometryRun', () => {
   });
 
   it('resolves each instance before projecting, in the first half of a step', () => {
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
     const nodes = new Map<string, BaseNode>();
     for (let i = 0; i < 6; i += 1) {
       const node =
@@ -113,7 +116,7 @@ describe('StagedGeometryRun', () => {
             baseReads.set(id, (baseReads.get(id) ?? 0) + 1);
             if (nodes.get(id)?.components.instance) {
               starts.push(performance.now() - stepStart);
-              busy(3); // an instance walk
+              now += 3; // an instance walk
             }
             return nodes.get(id);
           },
@@ -137,9 +140,10 @@ describe('StagedGeometryRun', () => {
       adopt: () => {},
       getNode: (id) => nodes.get(id),
     };
-    const run = new StagedGeometryRun(value, [...nodes.keys()]);
+    const run = new StagedGeometryRun(value, [...nodes.keys()], []);
     let status = 'more';
     for (let i = 0; status === 'more' && i < 100; i += 1) {
+      now += budget;
       stepStart = performance.now();
       status = run.step(stepStart + budget);
     }

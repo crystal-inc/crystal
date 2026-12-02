@@ -163,6 +163,7 @@ import {
   StagedGeometryRun,
   type StagedRunHost,
 } from './sceneGeometry/stagedGeometryRun';
+import { flexFlowParent } from '../core/arrivalStaging/ArrivalStaging';
 import type {
   LandingPreparer,
   StagedGeometryPort,
@@ -521,6 +522,22 @@ function placedInFlexFlow(read: GeometryReadView, id: string): boolean {
   return (
     read.getNode(id)?.components.layoutChild?.participation !== 'absolute'
   );
+}
+
+/** Layout of the visible scene omits incoming Flex children until their reveal frame. */
+function visibleFlexRead(
+  read: GeometryReadView,
+  hiddenChildren: ReadonlyMap<string, ReadonlySet<string>>,
+): GeometryReadView {
+  if (hiddenChildren.size === 0) return read;
+  return {
+    ...read,
+    getChildIds(parentId) {
+      const children = read.getChildIds(parentId);
+      const hidden = hiddenChildren.get(parentId);
+      return hidden ? children.filter((id) => !hidden.has(id)) : children;
+    },
+  };
 }
 
 /** Widenings after which an incremental projection simply opens every container. */
@@ -2134,8 +2151,8 @@ export class SceneGeometrySystem implements EngineSystem {
   };
   /** The landing side of `core/arrivalStaging`: geometry in bounded steps. */
   readonly stagedGeometry: StagedGeometryPort = {
-    step: (landingId, _roots, members, deadline) =>
-      this.stepStaged(landingId, members, deadline),
+    step: (landingId, roots, members, deadline) =>
+      this.stepStaged(landingId, roots, members, deadline),
     noteChanges: (ids) => {
       if (this.stagedRuns.size === 0) return;
       for (const id of ids)
@@ -2254,11 +2271,7 @@ export class SceneGeometrySystem implements EngineSystem {
     this.unsubscribeDependencyPreparer =
       context.staging?.addPreparer(this.dependencyPreparer) ?? null;
     this.unsubscribeRevealed =
-      context.staging?.onRevealed((rootIds) => {
-        this.indexRevealed(rootIds);
-        this.relayRevealedFlexParents(rootIds);
-      }) ??
-      null;
+      context.staging?.onRevealed((rootIds) => this.indexRevealed(rootIds)) ?? null;
     this.rebind(context.state.getGraph());
   }
 
@@ -2403,11 +2416,11 @@ export class SceneGeometrySystem implements EngineSystem {
         ? dirtyInvalidations
         : [...dirtyInvalidations, ...textContentInvalidations(reopenedTextIds)];
     // A subtree off the canvas (one being removed) is not laid out again.
-    const staging = this.context.staging;
+    const departing = this.context.staging?.departureFilter;
     const invalidations =
-      withTail === undefined || !staging
+      withTail === undefined || !departing
         ? withTail
-        : withTail.filter(({ nodeId }) => !staging.isStaged(nodeId));
+        : withTail.filter(({ nodeId }) => !departing(nodeId));
     // Geometry dependencies follow topology, text membership, Flex configuration,
     // and child participation. An edit that changes none of those — a drag, a
     // fill, typing into a text — keeps the same graph instead of rebuilding
@@ -2430,15 +2443,16 @@ export class SceneGeometrySystem implements EngineSystem {
         return touches?.size === 1 && touches.has('transform');
       });
     const preservesDependencies =
-      transformOnly ||
-      (dependencyFrame &&
-        [...dirty.nodes].every((id) =>
-          touchesPreserveGeometryDependencies(
-            dependencyIndex,
-            graph.getNode(id),
-            dirty.nodeTouches.get(id),
-          ),
-        ));
+      !dirty?.revealedFlexParents?.size &&
+      (transformOnly ||
+        (dependencyFrame &&
+          [...dirty.nodes].every((id) =>
+            touchesPreserveGeometryDependencies(
+              dependencyIndex,
+              graph.getNode(id),
+              dirty.nodeTouches.get(id),
+            ),
+          )));
     if (
       transformOnly &&
       invalidations?.length === 0 &&
@@ -2477,6 +2491,8 @@ export class SceneGeometrySystem implements EngineSystem {
               : undefined,
           );
     const readVersion = graph.getVersion();
+    const hiddenChildren = this.hiddenFlexChildren(graph);
+    const canvasRead = visibleFlexRead(graphGeometryRead(readGraph), hiddenChildren);
     const sizesKnown =
       this.containerSizes !== null &&
       dirty !== undefined &&
@@ -2522,11 +2538,10 @@ export class SceneGeometrySystem implements EngineSystem {
       }
     }
     if (!preservesDependencies) {
-      const read = graphGeometryRead(readGraph);
       if (invalidations === undefined) {
         // Only a whole-scene projection walks the ordered task vector.
         this.dependencyGraph = buildGeometryDependencyGraph(
-          read,
+          canvasRead,
           compareCodeUnits,
         );
         this.dependencyForest = null;
@@ -2534,8 +2549,9 @@ export class SceneGeometrySystem implements EngineSystem {
         // Edges read structure alone: an instance root's resolved occurrence
         // differs from its effective root only in its box, so the subtrees
         // are indexed without laying every instance out.
-        const structure = graphGeometryRead(
-          this.dependencyStructureGraph(graph, readGraph),
+        const structure = visibleFlexRead(
+          graphGeometryRead(this.dependencyStructureGraph(graph, readGraph)),
+          hiddenChildren,
         );
         // The index a whole-scene projection left is this page before the
         // frame's changes: its forest needs only the touched roots re-indexed.
@@ -2574,12 +2590,12 @@ export class SceneGeometrySystem implements EngineSystem {
     const sourceChanged = [...this.sourceChangedConsumers];
     for (const id of sourceChanged) this.sourceChangedConsumers.delete(id);
     const outputs = new GeometryOutputCollector(this.inputLedger, graph, (id) =>
-      hasUnprovedInstanceGeometry(readGraph, id),
+      hiddenChildren.has(id) || hasUnprovedInstanceGeometry(readGraph, id),
     );
     const result = withInstanceTextDiagnostics(
       readGraph,
       this.projection.project(
-        graphGeometryRead(readGraph),
+        canvasRead,
         {
           textMeasurementAdmission: (
             readGraph as Partial<ResolvedInstanceGeometryGraph>
@@ -2598,13 +2614,11 @@ export class SceneGeometrySystem implements EngineSystem {
           initialPatches: versionChanged
             ? undefined
             : resumeGeometryPlan(
-                graphGeometryRead(readGraph),
+                canvasRead,
                 withoutIds(this.privatePatches.snapshot(), sourceChanged),
               ),
           settledPatches: this.privatePatches.snapshot(),
-          ...(this.context.staging
-            ? { offCanvas: (id: string) => this.context.staging!.isStaged(id) }
-            : {}),
+          ...(departing ? { offCanvas: departing } : {}),
           outputTracking: outputs,
           constraintBaselines: this.pendingConstraints.read(),
           measureStages: this.measureStages,
@@ -3213,36 +3227,20 @@ export class SceneGeometrySystem implements EngineSystem {
     return true;
   }
 
-  /**
-   * A landing in a Flex parent was settled within the extent the parent hands
-   * it; its parent now lays it out among its siblings. Only the parent is
-   * re-solved: the landing's own geometry joins as it was settled.
-   */
-  private relayRevealedFlexParents(rootIds: readonly string[]): void {
-    const graph = this.graph;
-    const tracker = this.context.dirtyTracker;
-    if (graph === null || !tracker) return;
-    for (const id of rootIds) {
-      const node = graph.getNode(id);
-      const parent = node?.parentId ? graph.getNode(node.parentId) : undefined;
-      if (
-        parent?.components.children?.flexLayout &&
-        node!.components.layoutChild?.participation !== 'absolute'
-      )
-        if (tracker.markNodeComponents)
-          tracker.markNodeComponents(parent.id, ['children']);
-        else tracker.markNode(parent.id);
-    }
-  }
-
   /** A revealed landing joins the index: no frame saw it arrive, and an unindexed removal projects the page. */
   private indexRevealed(rootIds: readonly string[]): void {
     const graph = this.graph;
     if (graph === null || this.dependencyGraph === null || this.geometryDeferred)
       return;
-    const structure = graphGeometryRead(this.dependencyStructureGraph(graph, graph));
+    const structure = visibleFlexRead(
+      graphGeometryRead(this.dependencyStructureGraph(graph, graph)),
+      this.hiddenFlexChildren(graph),
+    );
     const roots = new Set<string>();
     for (const id of rootIds) {
+      // Flex reveal marks the parent in this frame's dirtiness. The ordinary
+      // systems pass indexes the arrival with that parent.
+      if (flexFlowParent(graph, id) !== null) continue;
       const root = geometryRootOf(structure, id);
       if (root !== undefined) roots.add(root);
     }
@@ -3255,6 +3253,19 @@ export class SceneGeometrySystem implements EngineSystem {
     new Set(rootIds));
     this.dependencyForest = forest;
     this.dependencyGraph = forest.index;
+  }
+
+  /** Parents with incoming children withheld from the visible layout, by child id. */
+  private hiddenFlexChildren(graph: SceneGraphLike): ReadonlyMap<string, ReadonlySet<string>> {
+    const children = new Map<string, Set<string>>();
+    for (const root of this.context.staging?.stagedRoots() ?? []) {
+      const parent = flexFlowParent(graph, root);
+      if (parent === null) continue;
+      const hidden = children.get(parent) ?? new Set<string>();
+      hidden.add(root);
+      children.set(parent, hidden);
+    }
+    return children;
   }
 
   /** The subtree of `rootId` indexed ahead, when it still stands in `read`. */
@@ -3273,6 +3284,7 @@ export class SceneGeometrySystem implements EngineSystem {
 
   private stepStaged(
     landingId: number,
+    roots: readonly string[],
     members: ReadonlySet<string>,
     deadline: number,
   ): StagedGeometryStep {
@@ -3285,7 +3297,7 @@ export class SceneGeometrySystem implements EngineSystem {
       return 'fallback';
     let run = this.stagedRuns.get(landingId);
     if (run === undefined) {
-      run = new StagedGeometryRun(this.stagedRunHost(graph), [...members]);
+      run = new StagedGeometryRun(this.stagedRunHost(graph), [...members], roots);
       this.stagedRuns.set(landingId, run);
     }
     const status = run.step(deadline);

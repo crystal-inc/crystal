@@ -218,6 +218,7 @@ export class StagedGeometryRun {
   private readonly host: StagedRunHost;
   readonly members: ReadonlySet<string>;
   private readonly order: readonly string[];
+  private readonly roots: readonly string[];
   private read: PinnedGeometryRead | null = null;
   private readonly steps: Generator<void, StagedRunStatus, void>;
   private publishing = false;
@@ -244,9 +245,10 @@ export class StagedGeometryRun {
   /** Members that hold text: a measurement may have no answer yet. */
   private readonly holdsText: boolean;
 
-  constructor(host: StagedRunHost, order: readonly string[]) {
+  constructor(host: StagedRunHost, order: readonly string[], roots: readonly string[]) {
     this.host = host;
     this.order = order;
+    this.roots = roots;
     this.members = new Set(order);
     const instances: string[] = [];
     let text = false;
@@ -330,9 +332,16 @@ export class StagedGeometryRun {
     this.publishing = false;
     const prepared = this.host.prepare();
     this.read = new PinnedGeometryRead(prepared.read, this.members);
+    // An instance's resolution is one unpausable walk: start each in the first
+    // half of a step. Reuse those reads for the root and projection below.
+    for (const id of this.instanceIds) {
+      if (performance.now() >= (this.stepStarted + this.deadline) / 2) yield;
+      this.read.getNode(id);
+    }
     // A root in a Flex parent is laid out within the extent the parent hands it.
     const initialPatches = new Map(prepared.options.initialPatches ?? []);
-    for (const id of this.order) {
+    for (const id of this.roots) {
+      if (this.pause()) yield;
       const parentId = this.read.getParentId(id);
       if (parentId == null || this.members.has(parentId)) continue;
       const node = this.read.getNode(id);
@@ -345,12 +354,6 @@ export class StagedGeometryRun {
           transform: { ...node.components.transform, ...allocation },
         }),
       );
-    }
-    // An instance's resolution is one unpausable walk: start each in the first
-    // half of a step. The pinned read keeps them for the projection.
-    for (const id of this.instanceIds) {
-      if (performance.now() >= (this.stepStarted + this.deadline) / 2) yield;
-      this.read.getNode(id);
     }
     // Instance geometry resolved from a source proves no authorship, and a
     // box read from an unanswered measurement is not settled: what reads

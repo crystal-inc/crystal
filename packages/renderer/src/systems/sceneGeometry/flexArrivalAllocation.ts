@@ -3,7 +3,7 @@ import {
   createRuntimeFlexState,
   resolveFlexLayout,
 } from '@repo/engine/layout';
-import type { BaseNode } from '@repo/engine/nodes';
+import { flexAllocationIsKnown } from '../../core/arrivalStaging/ArrivalStaging';
 import type { GeometryReadView } from './types';
 
 /**
@@ -11,8 +11,8 @@ import type { GeometryReadView } from './types';
  * ordinary projection solves the parent, or `null` when the child does not
  * fill its parent's cross axis. A landing settles its subtree within that
  * extent off-screen, so revealing it re-lays the parent and nothing under the
- * child. The cross axis reads no sibling's main-axis size, so the child's own
- * unsettled box cannot move the answer.
+ * child. An admitted flow child has a fixed parent cross size and no wrap or
+ * baseline alignment, so the cross extent is identical with the child alone.
  */
 export function flexArrivalAllocation(
   read: GeometryReadView,
@@ -22,18 +22,16 @@ export function flexArrivalAllocation(
   const parentId = read.getParentId(childId);
   const parent = parentId ? read.getNode(parentId) : undefined;
   const flex = parent?.components.children?.flexLayout;
-  if (!child || !parent || !flex) return null;
+  if (
+    !child || !parent || !flex || !flexAllocationIsKnown(parent, child) ||
+    child.components.layoutChild?.participation === 'absolute'
+  ) return null;
   const cross = flex.direction === 'horizontal' ? 'vertical' : 'horizontal';
   if (child.components.layoutChild?.sizing[cross] !== 'fill') return null;
-  const children: BaseNode[] = [];
-  for (const id of read.getChildIds(parent.id)) {
-    const node = read.getNode(id);
-    if (node) children.push(node);
-  }
   const grandparentId = read.getParentId(parent.id);
   const authored = createRuntimeFlexState(
     parent,
-    children,
+    [child],
     { surface: 'native-scene', revision: 'crystal-flex-1' },
     true,
     new Map(),

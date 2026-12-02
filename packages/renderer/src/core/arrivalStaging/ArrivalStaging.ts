@@ -373,12 +373,15 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       }
     }
     this.prepare(dirty);
+    const revealedFlexParents = this.revealFlexLandings(graph, dirty);
+    touched = revealedFlexParents.size > 0 || touched;
     if (!touched) return flags;
     return {
       ...flags,
       isEmpty: flags.isEmpty && dirty.nodes.size === 0,
       ...(diverted.size > 0 ? { stagedNodes: diverted } : {}),
       ...(removedLandingNodes?.size ? { removedLandingNodes } : {}),
+      ...(revealedFlexParents.size ? { revealedFlexParents } : {}),
     };
   }
 
@@ -474,20 +477,59 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     if (this.landings.length === 0) return shown;
     const graph = this.host.getGraph();
     for (const landing of [...this.landings]) {
-      if (graph === null || !this.readyToReveal(landing)) continue;
-      const roots = [...landing.roots];
-      // Members a slice did not send prepared (a bulk re-seed sent them early) go now.
-      const missing = subtreeOrder(graph, roots, landing).filter(
-        (id) => !landing.roots.has(id) && !landing.sentPrepared.has(id),
-      );
-      this.unstage(landing);
-      landing.phase = 'revealing';
-      this.notify(landing);
-      shown.push(...roots, ...missing);
-      for (const listener of [...this.revealListeners]) listener(roots);
-      this.finish(landing, landing.outcome);
+      if (
+        graph === null ||
+        !landing.ended ||
+        [...landing.roots].some((id) => flexFlowParent(graph, id) !== null) ||
+        !this.readyToReveal(landing)
+      ) continue;
+      this.revealPrepared(graph, landing, shown);
     }
     return shown;
+  }
+
+  /**
+   * A Flex landing joins its parent's flow before the systems pass. Its last
+   * hidden slice must have reached the wire in an earlier frame.
+   */
+  private revealFlexLandings(graph: StagingGraph, dirty: MutableDirty): ReadonlySet<string> {
+    const revealedParents = new Set<string>();
+    for (const landing of [...this.landings]) {
+      if (!landing.ended || landing.geometryFrame === null) continue;
+      const parents = new Set<string>();
+      for (const id of landing.roots) {
+        const parent = flexFlowParent(graph, id);
+        if (parent !== null) parents.add(parent);
+      }
+      if (parents.size === 0 || !this.readyToReveal(landing, false)) continue;
+      for (const parent of parents) {
+        // The layout's child list changed in this view even if the canonical
+        // graph did not change since the preceding frame.
+        const touches = dirty.nodeTouches.get(parent);
+        if (touches) touches.add('children');
+        else if (!dirty.nodes.has(parent))
+          dirty.nodeTouches.set(parent, new Set(['children']));
+        dirty.nodes.add(parent);
+        dirty.transformPositionOnly?.delete(parent);
+        revealedParents.add(parent);
+      }
+      this.revealPrepared(graph, landing, this.owed);
+    }
+    return revealedParents;
+  }
+
+  private revealPrepared(graph: StagingGraph, landing: Landing, shown: string[]): void {
+    const roots = [...landing.roots];
+    // Members a slice did not send prepared (a bulk re-seed sent them early) go now.
+    const missing = subtreeOrder(graph, roots, landing).filter(
+      (id) => !landing.roots.has(id) && !landing.sentPrepared.has(id),
+    );
+    this.unstage(landing);
+    landing.phase = 'revealing';
+    this.notify(landing);
+    shown.push(...roots, ...missing);
+    for (const listener of [...this.revealListeners]) listener(roots);
+    this.finish(landing, landing.outcome);
   }
 
   /**
@@ -647,12 +689,12 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     );
   }
 
-  private readyToReveal(landing: Landing): boolean {
+  private readyToReveal(landing: Landing, includeInFlight = true): boolean {
     landing.awaitingRelease = false;
     if (landing.roots.size === 0) return false;
     if (!landing.ended || landing.geometryFrame === null) return false;
     if (this.frame <= landing.geometryFrame) return false;
-    if (landing.pending.length > 0 || !this.emittedAll(landing)) return false;
+    if (landing.pending.length > 0 || !this.emittedAll(landing, includeInFlight)) return false;
     if (this.preparers.size > 0 && !landing.prepared) return false;
     if (!this.host.isGeometrySettled(landing.members)) {
       landing.waitFrames += 1;
@@ -667,9 +709,9 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   }
 
   /** Every root on the wire; the emission walk covers what is under them. */
-  private emittedAll(landing: Landing): boolean {
+  private emittedAll(landing: Landing, includeInFlight: boolean): boolean {
     const onWire = (id: string): boolean =>
-      this.inFlight.has(id) || this.host.isEmitted(id);
+      (includeInFlight && this.inFlight.has(id)) || this.host.isEmitted(id);
     for (const root of landing.roots) if (!onWire(root)) return false;
     return landing.pending.every(
       (id) => this.memberOf.get(id) !== landing || onWire(id),
@@ -1209,6 +1251,17 @@ function replacesDrawnContent(dirty: MutableDirty, parentId: string): boolean {
   return touched === undefined || touched.has('instance');
 }
 
+/** A node positioned by its Flex parent, whose layout must agree with the reveal. */
+export function flexFlowParent(graph: StagingGraph, id: string): string | null {
+  const node = graph.getNode(id);
+  const parentId = node?.parentId;
+  return parentId != null &&
+    node?.components.layoutChild?.participation !== 'absolute' &&
+    graph.getNode(parentId)?.components.children?.flexLayout
+    ? parentId
+    : null;
+}
+
 /** The landing's members under its roots, parents first. */
 function subtreeOrder(
   graph: StagingGraph,
@@ -1235,8 +1288,9 @@ function subtreeOrder(
  * staged run takes that cross extent from the parent (`flexArrivalAllocation`);
  * the reveal re-lays the parent alone.
  */
-function flexAllocationIsKnown(parent: BaseNode, root: BaseNode): boolean {
-  const flex = parent.components.children!.flexLayout!;
+export function flexAllocationIsKnown(parent: BaseNode, root: BaseNode): boolean {
+  const flex = parent.components.children?.flexLayout;
+  if (!flex) return false;
   const horizontal = flex.direction === 'horizontal';
   const transform = root.components.transform;
   const item = root.components.layoutChild?.sizing;
