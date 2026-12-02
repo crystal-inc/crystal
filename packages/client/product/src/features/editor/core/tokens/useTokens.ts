@@ -46,7 +46,8 @@ import {
   type WorkspaceDoc,
   type WorkspaceMutationContext,
   propagateValueSources,
-  propagateAllValueSources,
+  captureValueSourceResolutions,
+  propagateChangedValueSources,
   createToken as createWorkspaceToken,
   createTokenTheme as createWorkspaceTokenTheme,
   createTokenThemeGroup as createWorkspaceTokenThemeGroup,
@@ -164,8 +165,9 @@ export function useTokenActions() {
 
       reorderTokenSets: (newOrder: string[]) =>
         transact('Reorder token sets', (store, mutation) => {
+          const before = captureValueSourceResolutions(doc, TOKEN_GEOMETRY_PROPAGATION);
           assertMutationSucceeded(store.reorderSets(newOrder));
-          propagateAllValueSources(doc, mutation, TOKEN_GEOMETRY_PROPAGATION);
+          propagateChangedValueSources(doc, mutation, before, TOKEN_GEOMETRY_PROPAGATION);
         }),
 
       setTokenSetStatus: (id: string, status: SetStatus) =>
@@ -585,8 +587,9 @@ export function useTokenActions() {
 
       setBaseFontSize: (value: number) =>
         transact('Change base font size', (store, mutation) => {
+          const before = captureValueSourceResolutions(doc, TOKEN_GEOMETRY_PROPAGATION);
           store.setBaseFontSize(value);
-          propagateAllValueSources(doc, mutation, TOKEN_GEOMETRY_PROPAGATION);
+          propagateChangedValueSources(doc, mutation, before, TOKEN_GEOMETRY_PROPAGATION);
         }),
     };
   }, [doc]);

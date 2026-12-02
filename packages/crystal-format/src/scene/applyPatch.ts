@@ -14,6 +14,7 @@ import { validateProgramDefinition } from '@repo/paint';
 import {
   AtomicError,
   captureValueSourceResolutions,
+  consumersInTokenThemeScope,
   reconcileValueSources,
   reconcileValueSourcesInSlices,
   type ValueSourceInvalidation,
@@ -746,7 +747,7 @@ export async function applyPatch(workspace: WritableCrystalWorkspace, patch: Cry
   try {
     let before: ValueSourceResolutionSnapshot | null = null;
     const begin = () => {
-      before = patch.some((op) => op.op === 'tokenSet' || op.op === 'themes')
+      before = patch.some((op) => op.op === 'tokenSet' || op.op === 'themes' || op.op === 'baseFontSize')
         ? captureValueSourceResolutions(workspace)
         : null;
       writer.prepareTokenSetRenames(patch);
@@ -754,9 +755,11 @@ export async function applyPatch(workspace: WritableCrystalWorkspace, patch: Cry
     const finish = (): ValueSourceInvalidation | null => {
       // A local theme or reparent changes the context inherited by the subtree, not only its owner.
       // Resolve those consumers through the same canonical source pipeline as UI edits.
+      const scopeRoots: { pageId: string; nodeId: string }[] = [];
       for (const rootId of writer.tokenScopeRoots) {
         const found = writer.locate(rootId);
         if (!found) continue;
+        scopeRoots.push({ pageId: found.pageId, nodeId: rootId });
         writer.writtenNodes.add(rootId);
         for (const node of found.graph.getDescendants(rootId)) writer.writtenNodes.add(node.id);
       }
@@ -768,11 +771,15 @@ export async function applyPatch(workspace: WritableCrystalWorkspace, patch: Cry
       }
       refreshSourceIndex();
       // Resolve the union once: an authored slot can also be affected by its Token or Theme.
-      if (writer.tokenEnvironmentChanged) return { kind: 'environment' };
-      const consumers = sourceNodes.flatMap(({ pageId, nodeId }) =>
-        workspace.valueSourceIndex.getConsumersForNode(pageId, nodeId));
-      if (writer.tokenContextChanged && before !== null)
+      // Instances of a moved or re-themed subtree's component set inherit its scope too.
+      const consumers = [
+        ...sourceNodes.flatMap(({ pageId, nodeId }) =>
+          workspace.valueSourceIndex.getConsumersForNode(pageId, nodeId)),
+        ...consumersInTokenThemeScope(workspace, scopeRoots),
+      ];
+      if ((writer.tokenContextChanged || writer.tokenEnvironmentChanged) && before !== null)
         return { kind: 'context', before, consumers };
+      if (writer.tokenEnvironmentChanged) return { kind: 'environment' };
       if (writer.changedTokenPaths.size)
         return { kind: 'paths', paths: writer.changedTokenPaths, consumers };
       return consumers.length ? { kind: 'consumers', consumers } : null;
