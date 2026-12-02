@@ -23,7 +23,7 @@ import { WireFontIds } from '../delta/wireFontIds';
 import { WireProgramIds } from '../delta/wireProgramIds';
 import { applyDeltaWithRecovery } from '../delta/deltaApplyRecovery';
 import { DELTA_APPLY_OK } from '../delta/deltaApplyStatus';
-import { DELTA_V2_VERSION, HEADER_SIZE } from '../generated/deltaLayoutV2';
+import { DELTA_V2_VERSION, HEADER_OFFSETS, HEADER_SIZE } from '../generated/deltaLayoutV2';
 import { createPresenceModifierBridge } from '../preview/PresenceModifierBridge';
 import { createPresenceModifierResolvers } from '../preview/presenceModifierResolvers';
 import {
@@ -78,14 +78,14 @@ export interface RenderCoreGraphBindingHost {
 
 function isEmptyIncrementalDelta(buffer: ArrayBuffer): boolean {
   if (buffer.byteLength !== HEADER_SIZE) return false;
-  return new DataView(buffer).getUint16(10, true) === 0;
+  return new DataView(buffer).getUint16(HEADER_OFFSETS.flags, true) === 0;
 }
 
 /** Records a delta carries (the header's count). */
 function deltaRecordCount(buffer: ArrayBuffer): number {
   return buffer.byteLength < HEADER_SIZE
     ? 0
-    : new DataView(buffer).getUint32(6, true);
+    : new DataView(buffer).getUint32(HEADER_OFFSETS.count, true);
 }
 
 /** Owns the graph-bound render-core serializers, overlays, and resource pushes. */

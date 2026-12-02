@@ -14,7 +14,7 @@
  */
 import { inheritInputLatencyHost } from '../latency/activeInputLatencyProbe';
 import type { RenderCoreHost } from '../RenderCoreHost';
-import { HEADER_FLAGS, HEADER_SIZE } from '../generated/deltaLayoutV2';
+import { HEADER_FLAGS, HEADER_OFFSETS, HEADER_SIZE } from '../generated/deltaLayoutV2';
 
 export interface SceneMirrorFont {
   readonly familyId: number;
@@ -82,8 +82,8 @@ function deltaHeader(
   if (bytes.byteLength < HEADER_SIZE) return null;
   const view = new DataView(bytes);
   return {
-    bulk: (view.getUint16(10, true) & HEADER_FLAGS.BULK) !== 0,
-    wireVersion: view.getUint16(4, true),
+    bulk: (view.getUint16(HEADER_OFFSETS.flags, true) & HEADER_FLAGS.BULK) !== 0,
+    wireVersion: view.getUint16(HEADER_OFFSETS.version, true),
   };
 }
 

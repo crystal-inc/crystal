@@ -383,6 +383,9 @@ function rustF32(n: number): string {
 }
 
 function emitTsV2(): string {
+  const headerOffsetEntries = headerV2.fields
+    .map((f) => `  ${f.name}: ${f.offset},`)
+    .join("\n");
   const positionOffsetEntries = positionV2.fields
     .map((f) => `  ${f.name}: ${f.offset},`)
     .join("\n");
@@ -487,6 +490,9 @@ export const DELTA_MAGIC_BYTES: readonly number[] = [${magicLiteral}];
 export const DELTA_V2_VERSION = ${schemaV2.version};
 
 export const HEADER_SIZE = ${HEADER_V2_SIZE};
+export const HEADER_OFFSETS = {
+${headerOffsetEntries}
+} as const;
 export const RECORD_TAG_V2_SIZE = ${RECORD_TAG_V2_SIZE};
 export const UPSERT_CORE_SIZE = ${UPSERT_CORE_SIZE};
 export const REMOVE_SIZE = ${REMOVE_V2_SIZE};

@@ -6,6 +6,12 @@ export const DELTA_MAGIC_BYTES: readonly number[] = [0x47, 0x4c, 0x5a, 0x44];
 export const DELTA_V2_VERSION = 16;
 
 export const HEADER_SIZE = 12;
+export const HEADER_OFFSETS = {
+  magic: 0,
+  version: 4,
+  count: 6,
+  flags: 10,
+} as const;
 export const RECORD_TAG_V2_SIZE = 8;
 export const UPSERT_CORE_SIZE = 68;
 export const REMOVE_SIZE = 4;

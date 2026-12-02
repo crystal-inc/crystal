@@ -2,6 +2,7 @@ import type { LocalScene, SceneGraph } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { BlendMode } from '@repo/paint';
 import {
+  HEADER_OFFSETS,
   HEADER_SIZE,
   RECORD_TAG_V2_SIZE,
   UPSERT_CORE_SIZE,
@@ -180,10 +181,10 @@ function writeCore(
 
 /** Write the 12 B header at offset 0. Little-endian. */
 function writeHeaderV2(view: DataView, count: number, flags: number): void {
-  DELTA_MAGIC_BYTES.forEach((byte, i) => view.setUint8(i, byte));
-  view.setUint16(4, DELTA_V2_VERSION, true);
-  view.setUint32(6, count, true);
-  view.setUint16(10, flags, true);
+  DELTA_MAGIC_BYTES.forEach((byte, i) => view.setUint8(HEADER_OFFSETS.magic + i, byte));
+  view.setUint16(HEADER_OFFSETS.version, DELTA_V2_VERSION, true);
+  view.setUint32(HEADER_OFFSETS.count, count, true);
+  view.setUint16(HEADER_OFFSETS.flags, flags, true);
 }
 
 /**

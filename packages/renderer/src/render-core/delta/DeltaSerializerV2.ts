@@ -17,7 +17,7 @@ import {
   owningComponentSetIds,
 } from '../../systems/sceneGeometry/componentSourceConsumers';
 import { autoLayoutPaintOrder } from '@repo/engine/layout';
-import { OPS, HEADER_FLAGS, HEADER_SIZE } from '../generated/deltaLayoutV2';
+import { OPS, HEADER_FLAGS, HEADER_OFFSETS, HEADER_SIZE } from '../generated/deltaLayoutV2';
 import {
   mergedEntries,
   orderedEffectiveChildEntries,
@@ -75,7 +75,7 @@ export { CONTAINER_WIRE_KINDS, coreBlendMode } from './coreBlendWire';
 export function isBulkSceneDelta(buffer: ArrayBuffer): boolean {
   return (
     buffer.byteLength >= HEADER_SIZE &&
-    (new DataView(buffer).getUint16(10, true) & HEADER_FLAGS.BULK) !== 0
+    (new DataView(buffer).getUint16(HEADER_OFFSETS.flags, true) & HEADER_FLAGS.BULK) !== 0
   );
 }
 
