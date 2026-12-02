@@ -41,7 +41,8 @@ export function createNavigateMcpTool(session: CanvasSession): EditorMcpTool {
       if (session.signal.aborted || !session.binding.isCurrent())
         throw new McpToolError('editor-closed: this canvas is not shown.');
       context.signal.throwIfAborted();
-      const pages = doc.getPages();
+      // Only pages a user works on can be shown; a library page is internal.
+      const pages = doc.getUserPages();
       const named = [
         ...(request.select ?? []),
         ...(Array.isArray(request.zoomTo) ? request.zoomTo : []),
@@ -49,7 +50,13 @@ export function createNavigateMcpTool(session: CanvasSession): EditorMcpTool {
       const owners = new Set<WorkspacePage>();
       const missing: string[] = [];
       for (const id of new Set(named)) {
-        const owner = pages.find((page) => page.sceneGraph.getNode(id));
+        const owner = doc
+          .getPages()
+          .find((page) => page.sceneGraph.getNode(id));
+        if (owner && !pages.includes(owner))
+          throw new McpToolError(
+            `internal-page: ${id} is on an internal page (${owner.name}) that is not shown to the user.`,
+          );
         if (owner) owners.add(owner);
         else missing.push(id);
       }
@@ -63,7 +70,7 @@ export function createNavigateMcpTool(session: CanvasSession): EditorMcpTool {
         );
       const nodePage = [...owners][0];
       const requested = request.pageId
-        ? doc.getPage(request.pageId)
+        ? pages.find((page) => page.id === request.pageId)
         : undefined;
       if (request.pageId && !requested)
         throw new McpToolError(
@@ -122,7 +129,7 @@ export function createNavigateMcpTool(session: CanvasSession): EditorMcpTool {
     const result: NavigateResult = {
       page: page ? { id: page.id, name: page.name } : null,
       pages: doc
-        .getPages()
+        .getUserPages()
         .slice(0, NAVIGATE_TOOL_LIMITS.maxPages)
         .map((entry) => ({ id: entry.id, name: entry.name })),
       selection: [

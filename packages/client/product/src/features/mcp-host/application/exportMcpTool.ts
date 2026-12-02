@@ -73,9 +73,11 @@ export function createExportMcpTool(deps: ExportMcpToolDeps): EditorMcpTool {
           .getPages()
           .find((page) => page.sceneGraph.getNode(nodeId));
         throw new McpToolError(
-          owner
-            ? `not-on-shown-page: ${nodeId} is on page ${owner.name} (${owner.id}). Call navigate with that pageId, then export again.`
-            : `missing-node: ${nodeId} does not exist in this document.`,
+          !owner
+            ? `missing-node: ${nodeId} does not exist in this document.`
+            : doc.getUserPages().includes(owner)
+              ? `not-on-shown-page: ${nodeId} is on page ${owner.name} (${owner.id}). Call navigate with that pageId, then export again.`
+              : `internal-page: ${nodeId} is on an internal page (${owner.name}) that is not shown to the user.`,
         );
       }
 

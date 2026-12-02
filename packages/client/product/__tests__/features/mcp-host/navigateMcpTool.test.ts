@@ -30,7 +30,9 @@ describe('navigate', () => {
   it('reports the shown page, selection and visible world area without changing anything', async () => {
     const { page, session } = fixture;
     addRect(page, 'a', { x: 0, y: 0, width: 50, height: 50 });
-    session.binding.state.viewport.getState().setViewport({ x: 100, y: 50, scale: 2 });
+    session.binding.state.viewport
+      .getState()
+      .setViewport({ x: 100, y: 50, scale: 2 });
     const tool = createNavigateMcpTool(session);
 
     const result = await call(tool, {});
@@ -51,7 +53,10 @@ describe('navigate', () => {
     const animateTo = animations();
     const tool = createNavigateMcpTool(session);
 
-    const result = await call(tool, { select: ['a', 'b'], zoomTo: 'selection' });
+    const result = await call(tool, {
+      select: ['a', 'b'],
+      zoomTo: 'selection',
+    });
 
     const target = fitBoundsToViewport(
       { x: 100, y: 100, width: 400, height: 300 },
@@ -77,7 +82,12 @@ describe('navigate', () => {
   it('shows the page that holds the named elements', async () => {
     const { doc, session } = fixture;
     const otherId = doc.addPage('Variants');
-    addRect(doc.getPage(otherId)!, 'far', { x: 0, y: 0, width: 10, height: 10 });
+    addRect(doc.getPage(otherId)!, 'far', {
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+    });
     animations();
     const tool = createNavigateMcpTool(session);
 
@@ -110,7 +120,9 @@ describe('navigate', () => {
     expect(await failure(tool, { select: ['ghost'] })).toMatch(
       /^missing-nodes: ghost/,
     );
-    expect(await failure(tool, { select: ['a', 'b'] })).toMatch(/^pages-differ:/);
+    expect(await failure(tool, { select: ['a', 'b'] })).toMatch(
+      /^pages-differ:/,
+    );
     expect(await failure(tool, { pageId: 'nope' })).toMatch(/^missing-page:/);
     expect(await failure(tool, { pageId: otherId, select: ['a'] })).toMatch(
       /^pages-differ:/,
@@ -118,6 +130,32 @@ describe('navigate', () => {
     expect(await failure(tool, { zoomTo: 'selection' })).toMatch(
       /^nothing-to-frame: nothing is selected/,
     );
+    expect(session.binding.state.page.getState().activePageId).toBe(page.id);
+  });
+
+  it('never shows or lists an internal library page', async () => {
+    const { doc, page, session } = fixture;
+    const libraryId = doc.ensureLibraryPage();
+    addRect(doc.getPage(libraryId)!, 'kept', {
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+    });
+    const tool = createNavigateMcpTool(session);
+
+    expect(await failure(tool, { pageId: libraryId })).toMatch(
+      /^missing-page:/,
+    );
+    expect(await failure(tool, { select: ['kept'] })).toMatch(
+      /^internal-page:/,
+    );
+    const result = await call(tool, {});
+    expect(
+      (result.structuredContent as { pages: { id: string }[] }).pages.map(
+        (entry) => entry.id,
+      ),
+    ).toEqual([page.id]);
     expect(session.binding.state.page.getState().activePageId).toBe(page.id);
   });
 });
