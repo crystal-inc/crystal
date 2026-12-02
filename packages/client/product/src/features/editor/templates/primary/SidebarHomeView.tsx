@@ -404,7 +404,9 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
                   style={{ paddingBottom: LAYERS_CONTENT_BOTTOM_PADDING }}
                 >
                   <TooltipSizeProvider size='compact'>
-                    <SharedLayers contentRef={layersTreeRef} />
+                    <ReactProfilerBoundary id='layers'>
+                      <SharedLayers contentRef={layersTreeRef} />
+                    </ReactProfilerBoundary>
                   </TooltipSizeProvider>
                 </div>
               ) : null}

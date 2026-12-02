@@ -11,6 +11,7 @@ import { useAgentChat } from '@/features/agent/hooks/useAgentChat';
 import type { UseAgentChatInput } from '@/features/agent/hooks/useAgentChatCore';
 import { useAgentLookImage } from '@/features/agent/queries/useAgentLookImage';
 import { AgentChat } from '@/features/editor/ui/agent-chat/AgentChat';
+import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { useChatFileDrop } from '@/features/editor/ui/agent-chat/useChatFileDrop';
 import { useAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { AgentChatImageInspection } from '@/features/editor/ui/agent-chat/AgentChatImageInspection';
@@ -251,12 +252,16 @@ export function AgentChatPanel({
           },
         }}
       >
-        <AgentChat.Timeline key={input.sessionId ?? 'draft'} />
+        <ReactProfilerBoundary id='agent-timeline'>
+          <AgentChat.Timeline key={input.sessionId ?? 'draft'} />
+        </ReactProfilerBoundary>
         {/* The composer keeps the conversation's side margin (the messages'
             12px edge) and stands as far off the bottom as the header does
             off the top. */}
         <div className='shrink-0 px-3 pb-3'>
-          <AgentChat.Composer />
+          <ReactProfilerBoundary id='agent-composer'>
+            <AgentChat.Composer />
+          </ReactProfilerBoundary>
         </div>
       </AgentChat.Provider>
     </section>
