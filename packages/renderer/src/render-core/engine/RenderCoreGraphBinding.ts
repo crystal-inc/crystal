@@ -17,6 +17,7 @@ import { createFontPushChannel } from '../channels/fontPushChannel';
 import { createProgramPushChannel } from '../channels/programPushChannel';
 import type { ContainerLabelSource } from '../../rendering/helpers/containerLabelPresentation';
 import { ChromeProducer } from '../chrome/ChromeProducer';
+import type { LabelHit } from '../../interactions/helpers/chromeHitTest';
 import { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
 import { WireFontIds } from '../delta/wireFontIds';
 import { WireProgramIds } from '../delta/wireProgramIds';
@@ -724,16 +725,12 @@ export class RenderCoreGraphBinding {
     this.bridge?.apply(presence);
   }
 
-  hitTestLabel(x: number, y: number): string | null {
+  hitTestLabel(x: number, y: number): LabelHit | null {
     return this.chromeProducer?.hitTestLabel(x, y) ?? null;
   }
 
   hitTestWorkingIndicator(x: number, y: number): string | null {
     return this.chromeProducer?.hitTestWorkingIndicator(x, y) ?? null;
-  }
-
-  hitTestLabelDistance(x: number, y: number): number | null {
-    return this.chromeProducer?.hitTestLabelDistance(x, y) ?? null;
   }
 
   internedId(id: string): number | undefined {

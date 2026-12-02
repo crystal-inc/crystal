@@ -305,7 +305,7 @@ describe('resolveBoxLabelPlacement — edge-selection and readability boundaries
           x: xs.reduce((sum, x) => sum + x, 0) / 4,
           y: ys.reduce((sum, y) => sum + y, 0) / 4,
         };
-        expect(hitTestLabel(centre.x, centre.y, hitTargets)).toBe(nodeId);
+        expect(hitTestLabel(centre.x, centre.y, hitTargets)?.nodeId).toBe(nodeId);
 
         // Paint is the slanted quad. Its click target additionally forgives
         // ten screen pixels, so nearby AABB corners can legitimately hit it.
@@ -322,7 +322,7 @@ describe('resolveBoxLabelPlacement — edge-selection and readability boundaries
         const normal = { x: (bottomLeft.x - topLeft.x) / edgeHeight, y: (bottomLeft.y - topLeft.y) / edgeHeight };
         const midpoint = { x: (topLeft.x + topRight.x) / 2, y: (topLeft.y + topRight.y) / 2 };
         for (const [padding, expected] of [[GRAB_HIT_PADDING - 1, nodeId], [GRAB_HIT_PADDING + 1, null]] as const) {
-          expect(hitTestLabel(midpoint.x - normal.x * padding, midpoint.y - normal.y * padding, hitTargets)).toBe(expected);
+          expect(hitTestLabel(midpoint.x - normal.x * padding, midpoint.y - normal.y * padding, hitTargets)?.nodeId ?? null).toBe(expected);
         }
       });
     }

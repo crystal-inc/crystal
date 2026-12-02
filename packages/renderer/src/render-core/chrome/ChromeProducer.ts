@@ -66,7 +66,7 @@ import {
 } from './collectContainerLabelsChrome';
 import {
   hitTestLabel as pickLabelAt,
-  labelHitDistance,
+  type LabelHit,
   type LabelHitInfo,
 } from '../../interactions/helpers/chromeHitTest';
 import type {
@@ -1166,15 +1166,8 @@ export class ChromeProducer {
     return null;
   }
 
-  hitTestLabel(screenX: number, screenY: number): string | null {
+  hitTestLabel(screenX: number, screenY: number): LabelHit | null {
     return pickLabelAt(screenX, screenY, this.labelHitQuads());
-  }
-
-  hitTestLabelDistance(screenX: number, screenY: number): number | null {
-    const quads = this.labelHitQuads();
-    const id = pickLabelAt(screenX, screenY, quads);
-    const label = quads.find((item) => item.nodeId === id);
-    return label ? labelHitDistance(screenX, screenY, label.quad) : null;
   }
 
   /** Build + encode the per-frame chrome buffer for `core.setChrome(bytes)`. */

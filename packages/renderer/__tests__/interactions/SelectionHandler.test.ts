@@ -262,7 +262,6 @@ function setup(
   opts: {
     hitTestLabel?: (x: number, y: number) => string | null;
     hitTestWorkingIndicator?: (x: number, y: number) => string | null;
-    hitTestLabelDistance?: (x: number, y: number) => number | null;
     editingPath?: boolean;
     initializeHandler?: boolean;
     undoable?: boolean;
@@ -417,8 +416,10 @@ function setup(
       name === 'containerLabels' &&
       (opts.hitTestLabel || opts.hitTestWorkingIndicator)
         ? {
-            hitTestLabel: opts.hitTestLabel ?? (() => null),
-            hitTestLabelDistance: opts.hitTestLabelDistance,
+            hitTestLabel: (x: number, y: number) => {
+              const nodeId = opts.hitTestLabel?.(x, y);
+              return nodeId ? { nodeId, distancePx: 0 } : null;
+            },
             hitTestWorkingIndicator: opts.hitTestWorkingIndicator,
           }
         : undefined,
@@ -2431,7 +2432,7 @@ describe('SelectionHandler Auto Layout spacing', () => {
     const originalPlugin = t.ctx.getPlugin;
     t.ctx.getPlugin = (name) =>
       name === 'containerLabels'
-        ? ({ hitTestLabel: () => 'other', hitTestLabelDistance: () => 0 } as never)
+        ? ({ hitTestLabel: () => ({ nodeId: 'other', distancePx: 0 }) } as never)
         : originalPlugin(name);
     // Off the knob centre but within its reach, so a label at distance 0
     // would otherwise be the nearer target.
@@ -2951,7 +2952,7 @@ describe('SelectionHandler Auto Layout spacing', () => {
     const original = t.ctx.getPlugin;
     t.ctx.getPlugin = (name) =>
       name === 'containerLabels'
-        ? ({ hitTestLabel: () => 'f', hitTestLabelDistance: () => 6 } as never)
+        ? ({ hitTestLabel: () => ({ nodeId: 'f', distancePx: 6 }) } as never)
         : original(name);
     await send(t, 'pointerdown', 410, 500);
     await send(t, 'pointermove', 425, 500);

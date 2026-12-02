@@ -12,6 +12,7 @@
 import { vi } from 'vitest';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
+import type { ContainerLabelHitProvider } from '../../src/interactions/helpers/chromeHitTest';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
@@ -54,9 +55,9 @@ export function makeHarness(
   const keydownListeners = new Set<(e: KeyboardEvent) => void>();
   const keyupListeners = new Set<(e: KeyboardEvent) => void>();
 
-  const containerLabelsPlugin = {
-    hitTestLabel(_x: number, _y: number): string | null {
-      return labelHit;
+  const containerLabelsPlugin: ContainerLabelHitProvider = {
+    hitTestLabel() {
+      return labelHit === null ? null : { nodeId: labelHit, distancePx: 0 };
     },
   };
 

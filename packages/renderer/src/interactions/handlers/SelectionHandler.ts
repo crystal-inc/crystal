@@ -54,6 +54,7 @@ import {
   type MarqueeState,
 } from '../gestures/MarqueeInteraction';
 import { hitTestGrab } from '../helpers/hitTestGrab';
+import type { ContainerLabelHitProvider, LabelHit } from '../helpers/chromeHitTest';
 import {
   findInstanceLayerHit,
   resolveInstanceClickTarget,
@@ -103,6 +104,12 @@ interface InstanceBodyHit {
   readonly distance: number;
   readonly target: SceneTarget;
   readonly childEntry: SceneTarget | null;
+}
+
+interface PointerHits {
+  readonly scene: DrawnScene;
+  readonly bodyId: string | null;
+  readonly label: LabelHit | null;
 }
 
 /** Logical selections enter their concrete instance branch without selecting its root. */
@@ -587,36 +594,38 @@ export class SelectionHandler extends BaseInputHandler {
    * wins over it, except the label's owner and its ancestors, which the label
    * sits on by construction. Content within grab reach only still loses.
    */
-  private labelYieldsTo(
+  private labelHitAt(
+    canvasPoint: Point,
     graph: SceneGraphLike,
-    labelId: string,
     rawHitId: string | null,
     worldPoint: Point,
     selectedIds: ReadonlySet<string>,
-  ): boolean {
-    if (rawHitId === null || rawHitId === labelId) return false;
-    if (graph.getAncestors(labelId).some((node) => node.id === rawHitId))
-      return false;
+  ): LabelHit | null {
+    const labels =
+      this.context.getPlugin<ContainerLabelHitProvider>('containerLabels');
+    const label = labels?.hitTestLabel(canvasPoint.x, canvasPoint.y) ?? null;
+    if (label === null || rawHitId === null || rawHitId === label.nodeId)
+      return label;
+    if (graph.getAncestors(label.nodeId).some((node) => node.id === rawHitId))
+      return label;
     const viewport = this.context.state.getViewport();
-    return (
-      nodeHitDistance(
-        graph,
-        rawHitId,
-        worldPoint,
-        SLICE_OUTLINE_HIT_PX / viewport.scale,
-        selectedIds,
-        0,
-        this.instanceEffectiveBox(),
-      ) === 0
+    const distance = nodeHitDistance(
+      graph,
+      rawHitId,
+      worldPoint,
+      SLICE_OUTLINE_HIT_PX / viewport.scale,
+      selectedIds,
+      0,
+      this.instanceEffectiveBox(),
     );
+    return distance === 0 ? null : label;
   }
 
   /** The spacing knob a press here would pick, with the arbitration it wins or loses. */
   private spacingPressAt(
     worldPoint: Point,
     canvasPoint: Point,
-    bodyId?: string | null,
-    scene?: ReturnType<SelectionHandler['pointingScene']>,
+    hits?: PointerHits,
   ): { state: AutoLayoutCanvasState; winner: AutoLayoutCompetitor } | null {
     const state = resolveAutoLayoutCanvasState(this.context, worldPoint);
     if (!state?.editHit) return null;
@@ -626,8 +635,7 @@ export class SelectionHandler extends BaseInputHandler {
         state.editHit,
         worldPoint,
         canvasPoint,
-        bodyId,
-        scene,
+        hits,
       ),
     };
   }
@@ -636,14 +644,15 @@ export class SelectionHandler extends BaseInputHandler {
     spacingHit: AutoLayoutCanvasHit,
     worldPoint: Point,
     canvasPoint: Point,
-    bodyId?: string | null,
-    scene = this.pointingScene(),
+    hits?: PointerHits,
   ): AutoLayoutCompetitor {
+    const scene = hits?.scene ?? this.pointingScene();
     const viewport = this.context.state.getViewport();
     const selectedIds = selectedNodeIds(this.context.state.getSelection());
     const rawHitId =
-      bodyId === undefined
-        ? hitTestGrab(
+      hits
+        ? hits.bodyId
+        : hitTestGrab(
             scene.graph,
             worldPoint,
             viewport,
@@ -651,12 +660,7 @@ export class SelectionHandler extends BaseInputHandler {
             selectedIds,
             this.instanceEffectiveBox(),
             scene.unindexed,
-          )
-        : bodyId;
-    const labels = this.context.getPlugin<{
-      hitTestLabel(x: number, y: number): string | null;
-      hitTestLabelDistance?(x: number, y: number): number | null;
-    }>('containerLabels');
+          );
     const { x, y } = canvasPoint;
     const candidates: Array<{
       kind: AutoLayoutCompetitor;
@@ -670,16 +674,16 @@ export class SelectionHandler extends BaseInputHandler {
       candidates.push({ kind: 'corner', distancePx: corner });
     // A label that yields to the content under the pointer is no surface here
     // either, as for the press and the hover.
-    const labelId = labels?.hitTestLabel(x, y) ?? null;
-    if (
-      labels &&
-      labelId &&
-      !this.labelYieldsTo(scene.graph, labelId, rawHitId, worldPoint, selectedIds)
-    )
-      candidates.push({
-        kind: 'label',
-        distancePx: labels.hitTestLabelDistance?.(x, y) ?? 0,
-      });
+    const label = hits
+      ? hits.label
+      : this.labelHitAt(
+          canvasPoint,
+          scene.graph,
+          rawHitId,
+          worldPoint,
+          selectedIds,
+        );
+    if (label) candidates.push({ kind: 'label', distancePx: label.distancePx });
     // A broad-phase instance id stands for every virtual descendant. Compare
     // exact scene targets before excluding the active frame's own body.
     const instanceBody = this.resolveInstanceBodyHit(rawHitId, worldPoint);
@@ -756,23 +760,14 @@ export class SelectionHandler extends BaseInputHandler {
     const textEditing = this.context.textEditing;
     const editingState = this.context.state.getEditingState();
 
-    // 1. Label hit (screen-space) — clicking a container's name label always
-    //    selects that container, regardless of drill scope. Ordinary
-    //    top-level frames with children have label-only bodies; sections and
-    //    Auto Layout frames also offer their body as a selection surface.
-    const labels = this.context.getPlugin<{
-      hitTestLabel(x: number, y: number): string | null;
-      hitTestLabelDistance?(x: number, y: number): number | null;
-    }>('containerLabels');
-    let labelHitId = labels?.hitTestLabel(canvasX, canvasY) ?? null;
-
-    // 2. Body grab resolver (world-space, deepest visible). Every element is
+    // Body grab resolver (world-space, deepest visible). Every element is
     //    grabbable from within GRAB_HIT_PADDING of the shape it draws; the
     //    current selection is passed so an already-selected slice is grabbable
     //    from its interior instead of falling through to the node underneath.
     //    Asked of the scene as DRAWN, so a press lands on what the user can see
     //    even while a gesture holds an element away from its committed place.
-    const { graph, unindexed } = this.pointingScene();
+    const scene = this.pointingScene();
+    const { graph, unindexed } = scene;
     const selectedIds = selectedNodeIds(this.context.state.getSelection());
     const rawHitId = hitTestGrab(
       graph,
@@ -783,25 +778,25 @@ export class SelectionHandler extends BaseInputHandler {
       this.instanceEffectiveBox(),
       unindexed,
     );
-    if (
-      labelHitId &&
-      this.labelYieldsTo(graph, labelHitId, rawHitId, worldPoint, selectedIds)
-    )
-      labelHitId = null;
+    const canvasPoint = { x: canvasX, y: canvasY };
+    const label = this.labelHitAt(
+      canvasPoint,
+      graph,
+      rawHitId,
+      worldPoint,
+      selectedIds,
+    );
+    let labelHitId = label?.nodeId ?? null;
 
     // Arbitrate only when a visible AL control overlaps the press. Other
     // selections retain the established control/label dispatch untouched.
     const spacingPress =
       this.context.state.isEditable() && this.isAutoLayoutPointerRelevant()
-        ? this.spacingPressAt(
-            worldPoint,
-            { x: canvasX, y: canvasY },
-            rawHitId,
-            {
-              graph,
-              unindexed,
-            },
-          )
+        ? this.spacingPressAt(worldPoint, canvasPoint, {
+            scene,
+            bodyId: rawHitId,
+            label,
+          })
         : null;
     const spacingHit = spacingPress?.state.editHit;
     let spacingWinner: AutoLayoutCompetitor | null = null;
@@ -1403,13 +1398,12 @@ export class SelectionHandler extends BaseInputHandler {
     // The scene as DRAWN — see `pointingScene`. Hover is the reason it exists:
     // the outline is built from the live gesture, so the question of what is
     // under the pointer has to be asked of the same picture.
-    const { graph, unindexed } = this.pointingScene();
+    const scene = this.pointingScene();
+    const { graph, unindexed } = scene;
 
     // 1. The name and working indicator both highlight their owning frame.
-    const labels = this.context.getPlugin<{
-      hitTestLabel(x: number, y: number): string | null;
-      hitTestWorkingIndicator?(x: number, y: number): string | null;
-    }>('containerLabels');
+    const labels =
+      this.context.getPlugin<ContainerLabelHitProvider>('containerLabels');
     const indicatorId = labels?.hitTestWorkingIndicator?.(canvasX, canvasY);
     if (indicatorId) {
       this.setHoverTarget(nodeSceneTarget(indicatorId));
@@ -1426,19 +1420,23 @@ export class SelectionHandler extends BaseInputHandler {
       this.instanceEffectiveBox(),
       unindexed,
     );
-    let labelId = labels?.hitTestLabel(canvasX, canvasY) ?? null;
-    if (
-      labelId &&
-      this.labelYieldsTo(graph, labelId, rawId, worldPoint, selectedIds)
-    )
-      labelId = null;
+    const canvasPoint = { x: canvasX, y: canvasY };
+    const label = this.labelHitAt(
+      canvasPoint,
+      graph,
+      rawId,
+      worldPoint,
+      selectedIds,
+    );
+    const labelId = label?.nodeId ?? null;
     // A control owns its full hit allowance, not only the painted handle.
     // Reuse press arbitration so labels and overlapping AL bodies keep priority.
     const spacing =
       state.isEditable() && this.autoLayoutPointerRelevant
-        ? this.spacingPressAt(worldPoint, { x: canvasX, y: canvasY }, rawId, {
-            graph,
-            unindexed,
+        ? this.spacingPressAt(worldPoint, canvasPoint, {
+            scene,
+            bodyId: rawId,
+            label,
           })
         : null;
     if (

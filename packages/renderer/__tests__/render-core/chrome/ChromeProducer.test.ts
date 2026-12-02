@@ -2634,6 +2634,56 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
     return { producer, id, aabb: labelBounds(graph, id).aabb };
   }
 
+  it('hovers, selects and drags the same adjacent frame label at 1% zoom', () => {
+    const graph = createStandaloneSceneGraph();
+    const left = addFrame(graph, 'A', {
+      x: 1000,
+      y: 5000,
+      width: 900,
+      height: 4000,
+    });
+    const right = addFrame(graph, 'B', {
+      x: 2000,
+      y: 5000,
+      width: 900,
+      height: 3000,
+    });
+    const harness = makeHarness(graph);
+    const canvas = makeCanvas();
+    const handler = new SelectionHandler();
+    harness.ctx.state.getViewport = () => ({ x: 0, y: 0, scale: 0.01 });
+    const context: SharedEngineContext = {
+      ...harness.ctx,
+      canvas,
+      lodFlags: { ...FULL_DETAIL, showContainerLabels: false },
+      interactionTasks: new InteractionTaskScope(),
+      getPlugin: <T>(name: string): T | undefined =>
+        name === 'containerLabels'
+          ? (producer as unknown as T)
+          : harness.ctx.getPlugin<T>(name),
+    };
+    const producer = new ChromeProducer(context, hitMeasure);
+    handler.init(context);
+    try {
+      expect(producer.build().labels.map(({ text }) => text)).toEqual([
+        'A',
+        'B',
+      ]);
+      handler.onPointerMove(move(21, 38), canvas);
+      expect(harness.selection.hoveredId).toBe(right);
+      handler.onPointerMove(move(17, 38), canvas);
+      expect(harness.selection.hoveredId).toBe(left);
+      handler.onPointerDown(down(17, 38), canvas);
+      expect([...harness.selection.selectedIds]).toEqual([left]);
+      handler.onPointerMove(move(40, 38), canvas);
+      expect(context.presence.getLocalPresence()?.nodeIds).toEqual([left]);
+    } finally {
+      handler.onCancel('pointer-cancel');
+      handler.destroy();
+      producer.dispose();
+    }
+  });
+
   it('accepts reveal records and an animation callback on its public serialize method', () => {
     const producer = new ChromeProducer(makeContext());
     const reveals = [{ id: 12, clip: 0.25, opacity: 0.5 }];
@@ -2657,7 +2707,7 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
     expect(producer.hitTestLabel(...point)).toBeNull();
     canvas.width = 800;
     expect(producer.build({ ...emptyDirty(), viewport: true }).labels.map(({ text }) => text)).toEqual(['Far']);
-    expect(producer.hitTestLabel(...point)).toBe(id);
+    expect(producer.hitTestLabel(...point)?.nodeId).toBe(id);
     producer.dispose();
   });
 
@@ -2679,7 +2729,7 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
     const producer = new ChromeProducer(makeContext({}, opts), hitMeasure);
     const { aabb } = labelBounds(graph, large);
     const hit = () =>
-      producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height / 2);
+      producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height / 2)?.nodeId;
     const names = (dirty: DirtyFlags) =>
       producer
         .build(dirty)
@@ -2736,7 +2786,7 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
 
   it('selects the frame when the click lands on its name text', () => {
     const { producer, id, aabb } = producerWithFrame();
-    expect(producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height / 2)).toBe(
+    expect(producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height / 2)?.nodeId).toBe(
       id,
     );
   });
@@ -2772,7 +2822,7 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
       hitMeasure,
     );
     const { aabb } = labelBounds(graph, id);
-    expect(producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height / 2)).toBe(
+    expect(producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height / 2)?.nodeId).toBe(
       id,
     );
   });
@@ -2808,7 +2858,7 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
       x: (quad[0].x + quad[1].x + quad[2].x + quad[3].x) / 4,
       y: (quad[0].y + quad[1].y + quad[2].y + quad[3].y) / 4,
     };
-    expect(producer.hitTestLabel(centre.x, centre.y)).toBe(id);
+    expect(producer.hitTestLabel(centre.x, centre.y)?.nodeId).toBe(id);
 
     // The two AABB corners off the bar's diagonal, pulled 2px inside the box so
     // they are unambiguously points the old upright rect contained. That each

@@ -19,6 +19,7 @@ import {
 import type { DirtyFlags } from '../types';
 import { SystemLayer } from '../systems/SystemLayer';
 import { InteractionLayer } from '../interactions/InteractionLayer';
+import type { ContainerLabelHitProvider } from '../interactions/helpers/chromeHitTest';
 import type {
   LocalScene,
   LocalSceneChange,
@@ -662,19 +663,13 @@ export class RenderCoreCanvasEngine {
     // clicking its name label. The label-layout owner (`ChromeProducer`) answers
     // the hit test. Registered as
     // the same-named provider so the shared handler needs no engine-specific branch.
-    const labelHitProvider: EnginePlugin & {
-      hitTestLabel(x: number, y: number): string | null;
-      hitTestLabelDistance(x: number, y: number): number | null;
-      hitTestWorkingIndicator(x: number, y: number): string | null;
-    } = {
+    const labelHitProvider: EnginePlugin & ContainerLabelHitProvider = {
       name: 'containerLabels',
       init: () => {},
       destroy: () => {},
       hitTestLabel: (x, y) => this.graphBinding.hitTestLabel(x, y),
       hitTestWorkingIndicator: (x, y) =>
         this.graphBinding.hitTestWorkingIndicator(x, y),
-      hitTestLabelDistance: (x, y) =>
-        this.graphBinding.hitTestLabelDistance(x, y),
     };
     this.plugins.set('containerLabels', labelHitProvider);
 

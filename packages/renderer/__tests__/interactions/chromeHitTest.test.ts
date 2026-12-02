@@ -288,8 +288,8 @@ describe('hitTestLabel', () => {
     { nodeId: 'a', quad: uprightQuad(10, 20, 40, 12) },
   ];
 
-  it('returns the node id for a point inside the label quad', () => {
-    expect(hitTestLabel(30, 15, labels)).toBe('a');
+  it('returns the node id and zero distance inside the label quad', () => {
+    expect(hitTestLabel(30, 15, labels)).toEqual({ nodeId: 'a', distancePx: 0 });
   });
 
   it('returns null for a point outside every label', () => {
@@ -298,7 +298,10 @@ describe('hitTestLabel', () => {
 
   it('accepts a point just outside the text but within the hit padding', () => {
     // 1px inside the left pad (text left edge is 10; padded edge 10 - pad).
-    expect(hitTestLabel(10 - (GRAB_HIT_PADDING - 1), 15, labels)).toBe('a');
+    expect(hitTestLabel(10 - (GRAB_HIT_PADDING - 1), 15, labels)).toEqual({
+      nodeId: 'a',
+      distancePx: GRAB_HIT_PADDING - 1,
+    });
   });
 
   it('rejects a point beyond the hit padding', () => {
@@ -315,7 +318,21 @@ describe('hitTestLabel', () => {
       { nodeId: 'front', quad: uprightQuad(0, 20, 50, 12) },
       { nodeId: 'back', quad: uprightQuad(0, 20, 50, 12) },
     ];
-    expect(hitTestLabel(10, 15, overlapping)).toBe('front');
+    expect(hitTestLabel(10, 15, overlapping)?.nodeId).toBe('front');
+  });
+
+  it.each([
+    { x: 17, nodeId: 'back', distancePx: 0 },
+    { x: 18.5, nodeId: 'back', distancePx: 0.5 },
+    { x: 19, nodeId: 'front', distancePx: 1 },
+    { x: 19.5, nodeId: 'front', distancePx: 0.5 },
+    { x: 21, nodeId: 'front', distancePx: 0 },
+  ])('picks the nearest visible label at screen x=$x', ({ x, nodeId, distancePx }) => {
+    const adjacent: LabelHitInfo[] = [
+      { nodeId: 'front', quad: uprightQuad(20, 44, 8, 10) },
+      { nodeId: 'back', quad: uprightQuad(10, 44, 8, 10) },
+    ];
+    expect(hitTestLabel(x, 38, adjacent)).toEqual({ nodeId, distancePx });
   });
 
   it('follows a TURNED label round its own corners, not the box it fits into', () => {
@@ -334,7 +351,15 @@ describe('hitTestLabel', () => {
     ];
 
     // The bar's own middle — a hit.
-    expect(hitTestLabel(at(20, 6).x, at(20, 6).y, turned)).toBe('turned');
+    const point = at(20, 6);
+    const nearby = {
+      nodeId: 'nearby',
+      quad: uprightQuad(point.x + 3, point.y + 6, 8, 12),
+    };
+    expect(hitTestLabel(point.x, point.y, [nearby, ...turned])).toEqual({
+      nodeId: 'turned',
+      distancePx: 0,
+    });
 
     // A corner of the upright box the bar fits into: the old axis-aligned rect
     // would have taken this, and it is 14px clear of the bar's nearest edge —
