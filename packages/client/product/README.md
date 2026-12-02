@@ -456,6 +456,29 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   "This file is too large for AI on this device." The composer offers no
   attachments on a local document; the device agent takes none yet.
 
+## MCP tools the editor runs itself
+
+An external agent connected over MCP (Codex, Claude Code, Cursor) reaches the
+open document through `features/mcp-host`. Most tools are the document tools
+the server or the on-device helper executes; `McpWorkspaceAttachment` adds the
+ones only the open editor can answer (`createEditorMcpTools`), each appended to
+the catalog and answering its own calls (`withEditorMcpTools`). A tool whose
+capability this host lacks is left out of the catalog rather than refused.
+
+- `export`: Crystal's own export (`produceExport`, the export panel's
+  pipeline) as PNG, JPG, SVG or PDF. PNG/JPG come back as images and SVG as
+  text, bounded per call (`EXPORT_TOOL_LIMITS`); PDF, or `destination: "save"`,
+  goes to the save flow. It writes nothing to the document.
+- `navigate`: show a page, select nodes, and frame nodes, the selection or the
+  page; it answers the page, the selection and the visible world rectangle.
+- `comments`: list, read, reply to, resolve and reopen comment threads through
+  the document's `CommentStore`, under its write guard. A connection may edit
+  or delete only the messages it wrote itself. Off on the compact store.
+
+`export` and `navigate` need the canvas, so a document open without one offers
+only `comments`. Their input contracts live in `@repo/api-contracts`
+(`mcp-host/editor-tools`).
+
 ## Behind one auth boundary
 
 `ProductApp` wraps the product in `AuthBoundary`. Signed-out visitors see the
