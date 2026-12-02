@@ -9,6 +9,7 @@ import {
   subtreeIds,
 } from '@repo/design-render/rasterScene';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
+import { abortableWriteSlices, MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 import {
   agentSceneSourceMatcher,
   matchLiveAgentScene,
@@ -145,7 +146,14 @@ export async function measureLocalGeometry(
       if (live) return live;
       work.start('build', 'async');
     }
-    return await measureIsolatedGeometryScope(scope, geometryDeps, work);
+    return await measureIsolatedGeometryScope(
+      scope,
+      {
+        ...geometryDeps,
+        buildSlices: deps.signal ? abortableWriteSlices(deps.signal) : MAIN_THREAD_WRITE_SLICES,
+      },
+      work,
+    );
   } finally {
     work.fail();
   }

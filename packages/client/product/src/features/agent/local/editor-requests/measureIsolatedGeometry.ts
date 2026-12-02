@@ -17,6 +17,7 @@ import {
 import type { CrystalLocalBox } from '@repo/design-render/types';
 import type { UsedFontUsage } from '@repo/engine/nodes';
 import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
+import type { WriteSlices } from '@repo/workspace/operations';
 import { LocalAgentEditorRequestError } from '../../../../platform/localAgentEditorRequestError';
 import { localAgentEditorWork } from './localAgentEditorWork';
 import {
@@ -65,6 +66,7 @@ export interface IsolatedGeometryDeps {
   ): Promise<GeometryFontContext>;
   signal?: AbortSignal;
   observer?: LocalAgentEditorWorkObserver;
+  buildSlices?: WriteSlices;
 }
 
 export function boundedDiagnostics(diagnostics: Iterable<string>): string[] {
@@ -90,10 +92,11 @@ type ReadGeometryScene = (
   scope: RasterSceneScope,
   maxNodes: number,
   consume: (outcome: GeometrySceneOutcome) => Promise<LocalAgentGeometryResult>,
+  slices?: WriteSlices,
 ) => Promise<LocalAgentGeometryResult>;
 
-const readFreshScene: ReadGeometryScene = async (scope, maxNodes, consume) => {
-  const built = await materializeRasterScene(scope, maxNodes);
+const readFreshScene: ReadGeometryScene = async (scope, maxNodes, consume, slices) => {
+  const built = await materializeRasterScene(scope, maxNodes, slices);
   try {
     return await consume(built);
   } finally {
@@ -191,7 +194,7 @@ export async function measureIsolatedGeometryScope(
       context,
       work,
     );
-  });
+  }, deps.buildSlices);
 }
 
 export async function loadGeometryFonts(
