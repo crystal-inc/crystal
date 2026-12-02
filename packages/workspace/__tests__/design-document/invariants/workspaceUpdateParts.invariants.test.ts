@@ -165,4 +165,95 @@ describe('workspace update parts', () => {
     },
     120_000,
   );
+
+  const BULK = Array.from({ length: 96 }, (_, index) => `b${index}`);
+  it.prop(
+    [
+      fc.array(op, { minLength: 1, maxLength: 8 }),
+      fc.integer({ min: 1, max: 4 }),
+      fc.array(
+        fc.oneof(
+          op.map((step) => ({ kind: 'op' as const, step })),
+          fc.nat(BULK.length - 1).map((index) => ({ kind: 'removeBulk' as const, index })),
+          fc.nat(1000).map((at) => ({ kind: 'split' as const, at })),
+        ),
+        { minLength: 1, maxLength: 40 },
+      ),
+      fc.integer({ min: 1, max: 40 }),
+    ],
+    { numRuns: 40 },
+  )(
+    'converges with a whole apply whatever local transactions run between parts',
+    async (remoteSteps, removeEvery, localSteps, minStructs) => {
+      const base = await WorkspaceTesting.open({ workspaceId: 'parts-interleaved-base' });
+      const graph = base.getPages()[0]!.sceneGraph;
+      // Runs of values written before the frames: removing one from the
+      // middle of a run splits a struct ahead of every frame's structs.
+      const host = createNode('frame', {});
+      host.id = 'host';
+      graph.addNode(host);
+      const page = base.ydoc.getMap<Y.Map<unknown>>('pages').get(base.getPages()[0]!.id)!;
+      const runs = new Y.Array<number>();
+      (page.get('nodes') as Y.Map<Y.Map<unknown>>).get('host')!.set('test:runs', runs);
+      for (let index = 0; index < 64; index += 1) runs.push([1, 2, 3, 4, 5, 6, 7, 8]);
+      graph.batchUpdate(() => {
+        for (const [index, id] of [...EXISTING, ...BULK].entries()) {
+          const node = createNode('frame', {
+            transform: { x: index, y: 0, width: 10, height: 10 },
+            fills: { fills: [fill((index % 10) / 10)] },
+          });
+          node.id = id;
+          graph.addNode(node, index > 0 && index % 3 === 0 ? (EXISTING[index - 1] ?? BULK[0]!) : null);
+        }
+      });
+      const seed = Y.encodeStateAsUpdate(base.ydoc);
+      const writer = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-interleaved-writer' }, seed);
+      const whole = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-interleaved-whole' }, seed);
+      try {
+        const before = Y.encodeStateVector(writer.ydoc);
+        const writerGraph = writer.getPages()[0]!.sceneGraph;
+        writer.ydoc.transact(() => {
+          for (const step of remoteSteps) run(writerGraph, step);
+          for (const [index, id] of BULK.entries())
+            if (index % removeEvery === 0 && writerGraph.getNode(id)) writerGraph.removeNode(id);
+        });
+        const update = Y.encodeStateAsUpdate(writer.ydoc, before);
+
+        const remote = { remote: true };
+        const local: Uint8Array[] = [];
+        base.ydoc.on('update', (bytes: Uint8Array, origin: unknown) => {
+          if (origin !== remote) local.push(bytes);
+        });
+        let next = 0;
+        const interleave = () => {
+          const local = localSteps[next++ % localSteps.length]!;
+          if (local.kind === 'op') run(graph, local.step);
+          else if (local.kind === 'split') {
+            // Several splits at once: positions shift by more than one.
+            for (let split = 0; split < 3 && runs.length > 1; split += 1)
+              runs.delete((local.at + split * 7) % runs.length, 1);
+          } else if (graph.getNode(BULK[local.index]!)) graph.removeNode(BULK[local.index]!);
+        };
+        const parts = createWorkspaceUpdateParts(base.ydoc, update);
+        for (let part = parts.next(minStructs); part; part = parts.next(minStructs)) {
+          interleave();
+          part.apply?.(remote);
+        }
+
+        Y.applyUpdate(whole.ydoc, update);
+        for (const bytes of local) Y.applyUpdate(whole.ydoc, bytes);
+        const wholeGraph = whole.getPages()[0]!.sceneGraph;
+        expect(contents(graph)).toEqual(contents(wholeGraph));
+        const nodes = (scene: SceneGraph) =>
+          [...scene.getAllNodes()]
+            .map(([id, node]) => JSON.stringify([id, node.parentId, node.name, node.components]))
+            .sort();
+        expect(nodes(graph)).toEqual(nodes(wholeGraph));
+        expect(Y.equalSnapshots(Y.snapshot(base.ydoc), Y.snapshot(whole.ydoc))).toBe(true);
+      } finally {
+        for (const doc of [base, writer, whole]) await doc.destroy();
+      }
+    },
+    120_000,
+  );
 });

@@ -473,6 +473,45 @@ describe('workspace update parts', () => {
       await base.destroy();
     }
   });
+  it('keeps a node id the update removes and creates again whole between parts', async () => {
+    const base = await WorkspaceTesting.open({ workspaceId: 'parts-recreated' });
+    const graph = base.getPages()[0]!.sceneGraph;
+    graph.batchUpdate(() => {
+      for (const id of ['parent', 'child', 'other']) {
+        const node = createNode('frame', {});
+        node.id = id;
+        graph.addNode(node, id === 'child' ? 'parent' : null);
+      }
+    });
+    const writer = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: 'parts-recreated-writer' },
+      Y.encodeStateAsUpdate(base.ydoc),
+    );
+    try {
+      const before = Y.encodeStateVector(writer.ydoc);
+      const target = writer.getPages()[0]!.sceneGraph;
+      writer.ydoc.transact(() => {
+        target.removeNode('parent');
+        // The same id twice more: created, removed with its parent, created.
+        for (const parentId of ['other', null]) {
+          const node = createNode('frame', {});
+          node.id = 'child';
+          node.name = 'Again';
+          target.addNode(node, parentId);
+          if (parentId) target.removeNode(parentId);
+        }
+      });
+      const parts = createWorkspaceUpdateParts(base.ydoc, Y.encodeStateAsUpdate(writer.ydoc, before));
+      for (let part = parts.next(1); part; part = parts.next(1)) {
+        part.apply?.();
+        expect(graph.getNode('child')).toBeDefined();
+      }
+      expect(shape(base)).toEqual(shape(writer));
+    } finally {
+      for (const doc of [base, writer]) await doc.destroy();
+    }
+  });
+
   it('starts a large departure at the effective root of a parent cycle', async () => {
     const base = await WorkspaceTesting.open({ workspaceId: 'parts-cycle' });
     try {
