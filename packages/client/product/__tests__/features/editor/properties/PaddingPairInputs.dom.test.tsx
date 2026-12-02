@@ -111,6 +111,36 @@ describe('PaddingPairInputs', () => {
     expect(onCommit).toHaveBeenCalledExactlyOnceWith({ left: 20, right: 20 });
   });
 
+  it('rounds unequal sides like a single value, and shows one value when they round alike', async () => {
+    // Imported web pages carry float noise such as 56.0001 / 56.0002 and a
+    // bottom of 3/8192; the pair must read like every other field.
+    await renderWithDoc(
+      <PaddingPairInputs
+        layout={{
+          paddingLeft: 56.00012923339844,
+          paddingRight: 56.000244140625,
+          paddingTop: 14,
+          paddingBottom: 0.0003662109375,
+        }}
+        onCommit={vi.fn()}
+      />,
+    );
+    expect(
+      (
+        screen.getByRole('textbox', {
+          name: 'Padding left and right',
+        }) as HTMLInputElement
+      ).value,
+    ).toBe('56');
+    expect(
+      (
+        screen.getByRole('textbox', {
+          name: 'Padding top and bottom',
+        }) as HTMLInputElement
+      ).value,
+    ).toBe('14, 0');
+  });
+
   it('marks both pairs Mixed when selected nodes differ by each pair', async () => {
     const onCommit = vi.fn();
     await renderWithDoc(
