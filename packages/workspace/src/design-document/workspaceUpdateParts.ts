@@ -174,28 +174,51 @@ class UpdateParts implements WorkspaceUpdateParts {
     return true;
   }
 
-  /** Roles of structs that refer to structs read after them. */
+  /**
+   * Roles of structs that refer to structs read after them, in one pass: a
+   * struct is resolved once what it refers to is, its dependents after it.
+   */
   private resolveDeferred(): void {
-    let progress = true;
-    while (this.deferred.length > 0 && progress) {
-      progress = false;
-      for (let at = 0; at < this.deferred.length; ) {
-        const index = this.deferred[at]!;
-        const role = this.roleOf(this.structs[index]!);
-        if (role === PENDING) {
-          at += 1;
-          continue;
-        }
-        this.roles[index] = role;
-        if (role.owner !== undefined)
-          this.lastIndex.set(role.owner, Math.max(this.lastIndex.get(role.owner) ?? -1, index));
-        this.deferred.splice(at, 1);
-        progress = true;
+    const waiting = new Map<number, number[]>();
+    const ready: number[] = [];
+    for (const index of this.deferred) {
+      const dependency = this.dependencyOf(this.structs[index]!);
+      if (dependency !== undefined && this.roles[dependency] === PENDING) {
+        const dependents = waiting.get(dependency);
+        if (dependents) dependents.push(index);
+        else waiting.set(dependency, [index]);
+      } else ready.push(index);
+    }
+    this.deferred.length = 0;
+    for (let next = 0; next < ready.length; next += 1) {
+      const index = ready[next]!;
+      const role = this.roleOf(this.structs[index]!) ?? OTHER;
+      this.roles[index] = role;
+      if (role.owner !== undefined)
+        this.lastIndex.set(role.owner, Math.max(this.lastIndex.get(role.owner) ?? -1, index));
+      const dependents = waiting.get(index);
+      if (dependents) {
+        waiting.delete(index);
+        for (const dependent of dependents) ready.push(dependent);
       }
     }
     // Whatever still refers to nothing this update or the document holds.
-    for (const index of this.deferred) this.roles[index] = OTHER;
-    this.deferred.length = 0;
+    for (const dependents of waiting.values())
+      for (const index of dependents) this.roles[index] = OTHER;
+  }
+
+  /** Index of the struct in this update that `struct`'s role is read from. */
+  private dependencyOf(struct: Struct): number | undefined {
+    if (!(struct instanceof Y.Item) || typeof struct.parent === 'string') return undefined;
+    const id =
+      struct.parent instanceof Y.ID ? struct.parent : (struct.origin ?? struct.rightOrigin);
+    if (!id || id.clock < Y.getState(this.ydoc.store, id.client)) return undefined;
+    const indexes = this.byClient.get(id.client);
+    if (!indexes) return undefined;
+    return (
+      this.atClock.get(id.client)!.get(id.clock) ??
+      findStructIndex(this.structs, indexes, id.clock)
+    );
   }
 
   private roleOf(struct: Struct): ItemRole | typeof PENDING {

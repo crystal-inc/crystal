@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { createNode, nodeSurfaceImageUses } from '@repo/engine/nodes';
 import { FILLS, NODES, SceneSchemaError, STROKES } from '@repo/engine/scene';
@@ -29,6 +29,39 @@ describe('workspace update parts', () => {
       expect(update.byteLength).toBeLessThan(64 * 1024);
       expect(workspaceUpdatePartsIfLarge(target, update, 128)).not.toBeNull();
       expect(workspaceUpdatePartsIfLarge(target, update, 129)).toBeNull();
+    } finally {
+      source.destroy();
+      target.destroy();
+    }
+  });
+
+  it('resolves a long chain of forward references in linear work', () => {
+    const CHAIN = 6000;
+    // Two clients take turns appending, each item following the other's
+    // last one. The higher client's block is read first, so each of its
+    // items waits on one read later, which waits on the item before: a
+    // chain as long as the update.
+    const source = new Y.Doc();
+    const target = new Y.Doc();
+    try {
+      const values = source.getArray<number>('values');
+      for (let index = 0; index < CHAIN; index += 1) {
+        source.clientID = index % 2 === 0 ? 1 : 2;
+        values.push([index]);
+      }
+      const update = Y.encodeStateAsUpdate(source);
+      const parts = createWorkspaceUpdateParts(target, update);
+      const prototype = Object.getPrototypeOf(parts) as { roleOf: unknown };
+      const roleOf = vi.spyOn(prototype as { roleOf: () => unknown }, 'roleOf');
+      try {
+        // Preparing reads the update whole and resolves every role.
+        let part = parts.next(256);
+        while (part && !part.apply) part = parts.next(256);
+        expect(part?.apply).toBeDefined();
+        expect(roleOf.mock.calls.length).toBeLessThan(3 * CHAIN);
+      } finally {
+        roleOf.mockRestore();
+      }
     } finally {
       source.destroy();
       target.destroy();
