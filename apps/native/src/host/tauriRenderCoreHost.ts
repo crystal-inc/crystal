@@ -379,7 +379,10 @@ export function createTauriRenderCoreHost(
   let visibleCameraOwner: string | null = null;
   let visibleCameraActivation = 0n;
   let cameraSequence = 0;
-  const cameraQueue = opts.enableCameraPresentation
+  // The slot's Vite frontend can reload before its native binary. Only the
+  // binary can authorize stamped viewport records and paired camera receipts.
+  const cameraQueue = opts.enableCameraPresentation &&
+    Reflect.get(globalThis, '__CRYSTAL_ORDERED_CAMERA__') === true
     ? new NativeInvokeQueue(invoke, (command) => command)
     : null;
   type GesturePreview = NonNullable<NativeRenderCoreHost['cameraGesturePreview']>;

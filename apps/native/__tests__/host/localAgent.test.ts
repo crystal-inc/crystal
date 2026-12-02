@@ -558,6 +558,32 @@ const GEOMETRY_RESULT = {
   diagnostics: [],
 } as const;
 
+it('answers geometry requests on a dev shell with named editor response arguments', async () => {
+  const { host, invoke, channels } = nativeBridge((command, args) => {
+    if (command === 'local_agent_editor_response' && args instanceof Uint8Array) {
+      return Promise.reject('invalid args `requestToken` for command `local_agent_editor_response`: command local_agent_editor_response expected a value for key requestToken but the IPC call used a bytes payload');
+    }
+  });
+  host.subscribeAgentUpdates(() => {});
+  host.handleEditorRequests(async () => GEOMETRY_RESULT);
+  const responseCalls = () => invoke.mock.calls.filter(([name]) => name === 'local_agent_editor_response');
+  frames(channels[0]!, 'native-1', [{
+    kind: 'editor-request', requestToken: 'first', libraryId: 'library-1', request: GEOMETRY_REQUEST,
+  }]);
+  await vi.waitFor(() => expect(responseCalls()).toHaveLength(2));
+  expect(responseCalls()[1]?.[1]).toEqual({
+    requestToken: 'first', libraryId: 'library-1', result: GEOMETRY_RESULT, error: null,
+  });
+
+  channels[0]!.onmessage({ version: 1, requestId: 'native-1', sequence: 1, payload: {
+    kind: 'editor-request', requestToken: 'second', request: GEOMETRY_REQUEST,
+  } });
+  await vi.waitFor(() => expect(responseCalls()).toHaveLength(3));
+  expect(responseCalls()[2]?.[1]).toEqual({
+    requestToken: 'second', result: GEOMETRY_RESULT, error: null,
+  });
+});
+
 function editorResponses(invoke: ReturnType<typeof nativeBridge>['invoke']) {
   // The answer travels as raw JSON bytes with its routing in headers.
   return invoke.mock.calls

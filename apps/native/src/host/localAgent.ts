@@ -162,6 +162,8 @@ export function createNativeLocalAgentHost(
   const agentParts = createLocalAgentUpdateAssembler();
   /** The one handler answering the helper's editor requests, or none. */
   let editorHandler: EditorRequestHandler | null = null;
+  // The WebView can hot-reload against a dev binary that still uses named args.
+  let usesNamedEditorResponses = false;
   /** Owned in-flight requests only; completed and cancelled tokens retain no state. */
   const editorWork = new Map<
     string,
@@ -213,15 +215,37 @@ export function createNativeLocalAgentHost(
       answer: 'result' in answer ? 'result' : answer.error.code,
     });
     devTrace('design-agent.local-editor-response-posting', metadata);
-    // Raw JSON bytes: an argument object is rebuilt as a value tree on the app's main thread.
-    const json = JSON.stringify('result' in answer ? answer.result : answer.error);
-    void invoke('local_agent_editor_response', new TextEncoder().encode(json), {
-      headers: {
-        'x-crystal-request-token': requestToken,
-        'x-crystal-answer': 'result' in answer ? 'result' : 'error',
-        ...(libraryId ? { 'x-crystal-library-id': libraryId } : {}),
-      },
-    })
+    const command = 'local_agent_editor_response';
+    const post = async () => {
+      if (!usesNamedEditorResponses) {
+        // Raw JSON avoids rebuilding a whole-document value on the app's main thread.
+        const json = JSON.stringify('result' in answer ? answer.result : answer.error);
+        try {
+          await invoke(command, new TextEncoder().encode(json), {
+            headers: {
+              'x-crystal-request-token': requestToken,
+              'x-crystal-answer': 'result' in answer ? 'result' : 'error',
+              ...(libraryId ? { 'x-crystal-library-id': libraryId } : {}),
+            },
+          });
+          return;
+        } catch (error) {
+          // Tauri rejected the bytes before dispatch. Retrying an error from
+          // inside the handler could otherwise post the same answer twice.
+          const legacyError = `invalid args \`requestToken\` for command \`${command}\`: ` +
+            `command ${command} expected a value for key requestToken but the IPC call used a bytes payload`;
+          if (errorDetail(error) !== legacyError) throw error;
+          usesNamedEditorResponses = true;
+        }
+      }
+      await invoke(command, {
+        requestToken,
+        ...(libraryId ? { libraryId } : {}),
+        result: 'result' in answer ? answer.result : null,
+        error: 'error' in answer ? answer.error : null,
+      });
+    };
+    void post()
       .then(() => {
         devTrace('design-agent.local-editor-response-posted', metadata);
         onPosted?.(true);

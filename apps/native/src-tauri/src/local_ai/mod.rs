@@ -124,23 +124,46 @@ pub async fn local_ai_browser_response(webview: tauri::Webview, request_token: S
     Ok(())
 }
 
-/// The editor's one answer to an `editor-request`, as raw JSON bytes with its routing in
-/// headers: an argument object (a whole-document snapshot) was parsed on the app's main thread.
+/// A dev WebView can still send the original named arguments after switching frontend branches.
+fn named_editor_response(
+    body: &Value,
+) -> Result<(String, Option<String>, process::EditorAnswer, Vec<u8>), String> {
+    const INVALID: &str = "LOCAL_AGENT_INVALID_EDITOR_RESPONSE";
+    let token = body.get("requestToken").and_then(Value::as_str).ok_or(INVALID)?;
+    let library_id = match body.get("libraryId") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(value.as_str().ok_or(INVALID)?.to_owned()),
+    };
+    let result = body.get("result").ok_or(INVALID)?;
+    let error = body.get("error").ok_or(INVALID)?;
+    let (answer, value) = match (result.is_null(), error.is_null()) {
+        (false, true) => (process::EditorAnswer::Result, result),
+        (true, false) => (process::EditorAnswer::Error, error),
+        _ => return Err(INVALID.into()),
+    };
+    let bytes = serde_json::to_vec(value).map_err(|_| INVALID)?;
+    Ok((token.to_owned(), library_id, answer, bytes))
+}
+
+/// The editor's one answer to an `editor-request`. Raw JSON preserves the
+/// fast path for a whole-document result while the dev bridge accepts named args.
 #[tauri::command]
 pub async fn local_agent_editor_response(webview: tauri::Webview, request: tauri::ipc::Request<'_>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
     crate::browser::trusted_caller(&webview)?;
-    let header = |name: &str| request.headers().get(name).and_then(|value| value.to_str().ok()).map(str::to_owned);
-    let token = header("x-crystal-request-token").ok_or("LOCAL_AGENT_INVALID_EDITOR_RESPONSE_TOKEN")?;
-    let library_id = header("x-crystal-library-id");
-    let answer = match header("x-crystal-answer").as_deref() {
-        Some("result") => process::EditorAnswer::Result,
-        Some("error") => process::EditorAnswer::Error,
-        _ => return Err("LOCAL_AGENT_INVALID_EDITOR_RESPONSE_ANSWER".into()),
+    let (token, library_id, answer, json) = match request.body() {
+        tauri::ipc::InvokeBody::Json(body) => named_editor_response(body)?,
+        tauri::ipc::InvokeBody::Raw(json) => {
+            let header = |name: &str| request.headers().get(name).and_then(|value| value.to_str().ok());
+            let token = header("x-crystal-request-token").ok_or("LOCAL_AGENT_INVALID_EDITOR_RESPONSE_TOKEN")?;
+            let library_id = header("x-crystal-library-id").map(str::to_owned);
+            let answer = match header("x-crystal-answer") {
+                Some("result") => process::EditorAnswer::Result,
+                Some("error") => process::EditorAnswer::Error,
+                _ => return Err("LOCAL_AGENT_INVALID_EDITOR_RESPONSE_ANSWER".into()),
+            };
+            (token.to_owned(), library_id, answer, json.clone())
+        }
     };
-    let tauri::ipc::InvokeBody::Raw(json) = request.body() else {
-        return Err("LOCAL_AGENT_INVALID_EDITOR_RESPONSE_BODY".into());
-    };
-    let json = json.clone();
     state.editor_response_entered(&token);
     let result = state.editor_response(token, library_id, answer, json).await?;
     if result["kind"] != "ok" { return Err("LOCAL_AI_INVALID_RESPONSE".into()); }
@@ -316,6 +339,29 @@ mod tests {
         let quoted = frame("a\"b", Some("c\\d"), EditorAnswer::Result, "{}").unwrap();
         assert_eq!(quoted["payload"]["requestToken"], "a\"b");
         assert_eq!(quoted["payload"]["libraryId"], "c\\d");
+    }
+
+    #[test]
+    fn named_editor_response_uses_the_same_helper_frame() {
+        use super::{named_editor_response, process::editor_response_frame};
+        use serde_json::{json, Value};
+
+        let body = json!({
+            "requestToken": "t-1", "libraryId": "lib-1", "result": null,
+            "error": {"code": "failed", "detail": "line one\nline two"},
+        });
+        let (token, library, answer, bytes) = named_editor_response(&body).unwrap();
+        let (_, sent) = editor_response_frame("r", &token, library.as_deref(), answer, &bytes).unwrap();
+        let frame = serde_json::from_slice::<Value>(&sent).unwrap();
+        assert_eq!(frame["payload"]["requestToken"], body["requestToken"]);
+        assert_eq!(frame["payload"]["libraryId"], body["libraryId"]);
+        assert_eq!(frame["payload"]["error"], body["error"]);
+        assert!(frame["payload"]["result"].is_null());
+
+        let mut double = body.clone();
+        double["result"] = json!({"op": "geometry"});
+        assert!(named_editor_response(&double).is_err());
+        assert!(named_editor_response(&json!({"requestToken": "t-1"})).is_err());
     }
 
     #[test]

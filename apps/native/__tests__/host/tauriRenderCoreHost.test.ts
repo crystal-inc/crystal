@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import type { NativeQueueAdmission } from '@repo/product/platform';
 import { FRAME_METRICS_BYTES } from '@repo/renderer';
 import {
@@ -707,7 +707,37 @@ describe('createTauriRenderCoreHost — acknowledged readiness', () => {
   });
 });
 
-describe('createTauriRenderCoreHost — render / context / resize', () => {
+it('keeps the legacy viewport record when the dev shell has no ordered camera decoder', async () => {
+  const onHostDead = vi.fn();
+  const invoke = vi.fn<TauriInvoke>((command, body) => {
+    if (command === 'set_canvas_active') return Promise.resolve('7');
+    if (command === 'frame_commit') {
+      const viewport = decodeFrame(body).find(({ tag }) => tag === FRAME_RECORD.SET_VIEWPORT);
+      return Promise.resolve(viewport?.body.byteLength === 24 ? 0 : -24);
+    }
+    return Promise.resolve(0);
+  });
+  const host = createTauriRenderCoreHost({
+    invoke,
+    enableCameraPresentation: true,
+    onHostDead,
+    textMeasurement: inertTextMeasurement(),
+  });
+  host.setCanvasActive(true);
+  await flush();
+  host.setViewport(30, 20, 1.5, 960, 600, 2);
+  host.render(0, 16);
+  await flush();
+  expect(theFrame(invoke)[0]?.body.byteLength).toBe(24);
+  expect(onHostDead).not.toHaveBeenCalled();
+  expect(host.cameraGesturePreview).toBeUndefined();
+  host.teardown();
+});
+
+describe('createTauriRenderCoreHost — ordered camera', () => {
+  beforeEach(() => vi.stubGlobal('__CRYSTAL_ORDERED_CAMERA__', true));
+  afterEach(() => vi.unstubAllGlobals());
+
   it('carries the same camera intent on the independent receipt and the ordered viewport', async () => {
     const invoke = vi.fn<TauriInvoke>((command) =>
       Promise.resolve(command === 'set_canvas_active' ? '7' : 0),
@@ -998,6 +1028,9 @@ describe('createTauriRenderCoreHost — render / context / resize', () => {
     host.teardown();
   });
 
+});
+
+describe('createTauriRenderCoreHost — render / context / resize', () => {
   it('sends the latest viewport over IPC while WebKit stops dispatching animation frames', () => {
     vi.useFakeTimers();
     const webkitFrame = vi.fn<(callback: FrameRequestCallback) => number>().mockReturnValue(1);
