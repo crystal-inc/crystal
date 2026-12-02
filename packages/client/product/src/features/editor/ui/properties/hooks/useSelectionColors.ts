@@ -35,6 +35,7 @@ export function useSelectionColors() {
   const presence = useWorkspacePresence();
   const { targets, addresses, graph } = useSelectedScene('except-position');
   const pageId = useScenePageId();
+  const selectionKey = `${pageId}:${addresses.map(sceneTargetKey).join('|')}`;
   const session = useRef<SelectionColorEditSession | null>(null);
   const tokenEditor = useTokenEditor();
   const colorWork = useMemo(
@@ -51,9 +52,13 @@ export function useSelectionColors() {
         },
         () => `${graph?.getVersion()}:${doc.componentRegistry.getRevision()}`,
       ),
-    [doc, graph, pageId, addresses],
+    // The address values are identical for this key. A new resolved snapshot
+    // refreshes the same work so the mounted rows retain their last result.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [doc, graph, pageId, selectionKey],
   );
-  const colors = useInspectorWork(colorWork) ?? NO_COLORS;
+  const { value, pending } = useInspectorWork(colorWork, addresses);
+  const colors = value ?? NO_COLORS;
   useMountEffect(() => () => session.current?.cancel());
   const report = (error: unknown) =>
     notify(
@@ -75,6 +80,7 @@ export function useSelectionColors() {
   };
   return {
     colors,
+    pending,
     colorsForPinned(entry: SelectionColor) {
       return graph && pageId
         ? remainingSelectionColors({
@@ -87,7 +93,7 @@ export function useSelectionColors() {
     tokenEditor,
     // Not for one layer whose colours are all its own Fill / Stroke rows.
     visible: graph !== null && offersSelectionColors(targets, graph, colors),
-    selectionKey: `${pageId}:${targets.map(({ target }) => sceneTargetKey(target)).join('|')}`,
+    selectionKey,
     begin(entry: SelectionColor) {
       session.current?.cancel();
       session.current = createSession(entry);

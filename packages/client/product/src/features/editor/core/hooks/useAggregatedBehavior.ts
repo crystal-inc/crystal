@@ -61,7 +61,7 @@ export function useAggregatedBehavior(selection: PropertyPanelSelection): {
         const stamp = tracker.stamp();
         let rows = NO_BEHAVIOR;
         if (graph && pageId) {
-          const single = targets.length === 1 ? targets[0] : undefined;
+          const single = targets.length === 1 ? targets[0]?.target : undefined;
           const scope = {
             pageId,
             graph,
@@ -69,10 +69,10 @@ export function useAggregatedBehavior(selection: PropertyPanelSelection): {
             dependencies,
           };
           rows =
-            single?.target.kind === 'instance-layer'
+            single?.kind === 'instance-layer'
               ? yield* collectInstanceLayerBehaviorSteps({
                   ...scope,
-                  layer: single,
+                  target: single,
                 })
               : yield* collectAggregatedBehaviorSteps({
                   ...scope,
@@ -89,7 +89,7 @@ export function useAggregatedBehavior(selection: PropertyPanelSelection): {
     // tracker does not already cover, so their identity must not recompute.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tracker, revision, doc, graph, pageId, selectionKey, editable]);
-  const collected = useInspectorWork(aggregation);
+  const { value: collected, pending } = useInspectorWork(aggregation);
   useLayoutEffect(() => {
     if (collected) tracker.adopt(collected.dependencies, collected.stamp);
   }, [tracker, collected]);
@@ -97,7 +97,7 @@ export function useAggregatedBehavior(selection: PropertyPanelSelection): {
 
   return {
     rows,
-    pending: collected === undefined,
+    pending,
     failure: command.failure,
     select(row) {
       setSelection(row.owners.map((owner) => owner.target));

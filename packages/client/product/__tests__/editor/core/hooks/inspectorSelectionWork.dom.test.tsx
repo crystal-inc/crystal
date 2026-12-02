@@ -49,33 +49,42 @@ it('shows the frame fields before walking its descendants, then shows descendant
     ],
   });
   const childReads = vi.spyOn(fixture.graph, 'getChildIds');
+  const tasks: (() => void)[] = [];
+  const schedule = vi
+    .spyOn(MAIN_THREAD_WRITE_SLICES, 'yield')
+    .mockImplementation(() => new Promise((resolve) => tasks.push(resolve)));
+  // Charge one millisecond per work check to make the first budget reproducible.
+  let time = performance.now();
+  let measureFirstSlice = true;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() =>
+    (measureFirstSlice ? time++ : time),
+  );
   try {
-    // Charge one millisecond per work check to make the budget reproducible.
-    let time = performance.now();
-    const clock = vi.spyOn(performance, 'now').mockImplementation(() => time++);
-    try {
-      act(() =>
-        useSelectionStore.getState().setSelection([nodeSceneTarget('frame')]),
-      );
-      expect(screen.getByLabelText<HTMLInputElement>('X').value).toBe('23');
-      const readLayers = new Set(
-        childReads.mock.calls.flatMap(([id]) =>
-          id?.startsWith('layer-') ? [id] : [],
-        ),
-      );
-      expect(readLayers.size).toBeLessThan(childCount);
-    } finally {
-      clock.mockRestore();
+    act(() =>
+      useSelectionStore.getState().setSelection([nodeSceneTarget('frame')]),
+    );
+    expect(screen.getByLabelText<HTMLInputElement>('X').value).toBe('23');
+    const readLayers = new Set(
+      childReads.mock.calls.flatMap(([id]) =>
+        id?.startsWith('layer-') ? [id] : [],
+      ),
+    );
+    expect(readLayers.size).toBeLessThan(childCount);
+    measureFirstSlice = false;
+    while (tasks.length) {
+      await act(async () => { tasks.shift()!(); });
     }
     expect(
-      await screen.findByRole('button', {
+      screen.getByRole('button', {
         name: 'Edit selection color 00FF00',
       }),
     ).toBeTruthy();
     expect(
-      await screen.findByRole('group', { name: 'Lift last layer' }),
+      screen.getByRole('group', { name: 'Lift last layer' }),
     ).toBeTruthy();
   } finally {
+    clock.mockRestore();
+    schedule.mockRestore();
     childReads.mockRestore();
     await fixture.close();
   }
@@ -109,7 +118,10 @@ it('restarts an in-progress read after a document change and stops work after un
     await Promise.resolve();
     tasks.shift()!();
     await Promise.resolve();
-    expect(store.getSnapshot()).toEqual({ value: ['second', 'second'] });
+    expect(store.getSnapshot()).toEqual({
+      request: undefined,
+      value: ['second', 'second'],
+    });
     expect(notify).toHaveBeenCalledTimes(1);
 
     unsubscribe();

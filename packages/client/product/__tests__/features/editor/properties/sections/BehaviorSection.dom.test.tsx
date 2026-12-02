@@ -238,7 +238,7 @@ describe('BehaviorSection', () => {
       graph.updateComponent('cta', 'appearance', { locked: true }),
     );
     await user.click(
-      screen.getByRole('button', { name: 'Remove broken behavior on cta' }),
+      await screen.findByRole('button', { name: 'Remove broken behavior on cta' }),
     );
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
@@ -252,7 +252,7 @@ describe('BehaviorSection', () => {
       graph.updateComponent('cta', 'appearance', { locked: true }),
     );
     await user.click(
-      screen.getByRole('button', { name: 'Remove broken behavior on cta' }),
+      await screen.findByRole('button', { name: 'Remove broken behavior on cta' }),
     );
     expect(await screen.findByRole('alert')).toBeTruthy();
 

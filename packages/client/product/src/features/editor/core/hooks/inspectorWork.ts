@@ -1,31 +1,34 @@
-import { useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 
 // Color and behavior aggregation can both run on one selection. Leave most
 // of the main-thread frame budget to canvas input, layout and presentation.
 const INSPECTOR_SLICE_MS = 2;
 
-type Snapshot<T> = { readonly value: T } | { readonly error: unknown };
+type Snapshot<T> = { readonly request: object | undefined } & (
+  | { readonly value: T }
+  | { readonly error: unknown }
+);
 
 export function createInspectorWork<T>(
   start: () => Generator<void, T>,
   sourceVersion: () => string,
 ) {
-  // One committed hook owns one result. Unsubscribe cancels the active walk;
-  // a replacement request cannot publish into this store.
+  // The mounted consumer owns the last completed result for this scope.
+  // Unsubscribe cancels the active walk; the next request can keep that result.
   let snapshot: Snapshot<T> | undefined;
   let publishedVersion: string | undefined;
 
   return {
     getSnapshot: () => snapshot,
-    subscribe(notify: () => void) {
+    subscribe(notify: () => void, request?: object) {
       let version = sourceVersion();
       let work: Generator<void, T> | undefined;
       const fail = (error: unknown) => {
         if (!work) return;
         work = undefined;
         publishedVersion = version;
-        snapshot = { error };
+        snapshot = { request, error };
         notify();
       };
       const run = () => {
@@ -42,7 +45,7 @@ export function createInspectorWork<T>(
             if (step.done) {
               work = undefined;
               publishedVersion = version;
-              snapshot = { value: step.value };
+              snapshot = { request, value: step.value };
               notify();
               return;
             }
@@ -52,8 +55,7 @@ export function createInspectorWork<T>(
           fail(error);
         }
       };
-      if (publishedVersion !== version) {
-        snapshot = undefined;
+      if (publishedVersion !== version || snapshot?.request !== request) {
         work = start();
         run();
       }
@@ -66,12 +68,21 @@ export function createInspectorWork<T>(
 
 export function useInspectorWork<T>(
   work: ReturnType<typeof createInspectorWork<T>>,
+  request?: object,
 ) {
+  const subscribe = useCallback(
+    (notify: () => void) => work.subscribe(notify, request),
+    [work, request],
+  );
   const snapshot = useSyncExternalStore(
-    work.subscribe,
+    subscribe,
     work.getSnapshot,
     work.getSnapshot,
   );
-  if (snapshot && 'error' in snapshot) throw snapshot.error;
-  return snapshot?.value;
+  const pending = snapshot === undefined || snapshot.request !== request;
+  if (!pending && snapshot && 'error' in snapshot) throw snapshot.error;
+  return {
+    value: snapshot && 'value' in snapshot ? snapshot.value : undefined,
+    pending,
+  };
 }
