@@ -111,7 +111,7 @@ describe('ProductApp E2E fixture composition', () => {
     );
 
     // Signing in is the one thing the harness must do while the boundary is still closed.
-    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Log in' })).toBeTruthy();
     await settleE2EAuthBridge();
     // Read without waiting: the settle alone is what brought the controls in, which is what lets
     // the build below lean on it to prove their absence.
@@ -150,7 +150,7 @@ describe('ProductApp E2E fixture composition', () => {
       />,
     );
 
-    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Log in' })).toBeTruthy();
     // Checked only once an E2E build would have drawn the controls (see the test above).
     await settleE2EAuthBridge();
     expect(
