@@ -119,6 +119,14 @@ const HOST_RECT = {
 };
 const DOM_WIDTH = 200;
 
+/**
+ * A node-local distance as a screen offset from the host's left/top. The host
+ * is drawn at the viewport's zoom, so a pointer coordinate must carry it too —
+ * a raw screen number lands somewhere else whenever the default zoom changes
+ * (2c0b83fda moved it from 40% to 20%).
+ */
+const atZoom = (local: number) => local * DEFAULT_VIEWPORT.scale;
+
 function stubHostGeometry(host: HTMLElement, dom: HTMLElement): void {
   host.getBoundingClientRect = () => ({ ...HOST_RECT }) as DOMRect;
   Object.defineProperty(dom, 'offsetWidth', {
@@ -645,7 +653,7 @@ describe('text editor pointer hit-testing', () => {
 
     // Click at the host's left edge → caret at pmStart of the first line.
     // Use clientX=1 so localX > 0 but still well left of every glyph.
-    firePointer(view.dom, 'pointerdown', 1, 5);
+    firePointer(view.dom, 'pointerdown', atZoom(1), atZoom(5));
 
     // After pointerdown, selection should be collapsed and < the doc end.
     const { from, to } = view.state.selection;
@@ -675,7 +683,12 @@ describe('text editor pointer hit-testing', () => {
       value: DOM_WIDTH,
     });
 
-    firePointer(view.dom, 'pointerdown', shellOffset + 1, 5);
+    firePointer(
+      view.dom,
+      'pointerdown',
+      shellOffset + atZoom(1),
+      atZoom(5),
+    );
 
     expect(view.state.selection.from).toBe(1);
     expect(view.state.selection.to).toBe(1);
@@ -692,11 +705,11 @@ describe('text editor pointer hit-testing', () => {
     stubHostGeometry(host, view.dom as HTMLElement);
 
     // pointerdown at far-left → anchor at line start.
-    firePointer(view.dom, 'pointerdown', 1, 5);
+    firePointer(view.dom, 'pointerdown', atZoom(1), atZoom(5));
     const anchor = view.state.selection.anchor;
 
     // pointermove towards the right edge on the host → head advances.
-    firePointer(host, 'pointermove', 150, 5);
+    firePointer(host, 'pointermove', atZoom(150), atZoom(5));
 
     const { from, to, anchor: liveAnchor, head } = view.state.selection;
     // The selection MUST now be a range (from !== to) with head > anchor.
@@ -738,13 +751,18 @@ describe('text editor pointer hit-testing', () => {
     const host = view.dom.parentElement as HTMLElement;
     stubHostGeometry(host, view.dom as HTMLElement);
 
-    const pointerDown = firePointer(view.dom, 'pointerdown', 1, 5);
-    firePointer(host, 'pointermove', 150, 5);
+    const pointerDown = firePointer(
+      view.dom,
+      'pointerdown',
+      atZoom(1),
+      atZoom(5),
+    );
+    firePointer(host, 'pointermove', atZoom(150), atZoom(5));
     const expectedAnchor = view.state.selection.anchor;
     const expectedHead = view.state.selection.head;
     expect(expectedAnchor).not.toBe(expectedHead);
 
-    firePointer(host, 'pointerup', 150, 5);
+    firePointer(host, 'pointerup', atZoom(150), atZoom(5));
 
     expect(pointerDown.defaultPrevented).toBe(true);
     expect(view.state.selection.anchor).toBe(expectedAnchor);
