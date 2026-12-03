@@ -73,9 +73,9 @@ requests are squash-merged, so the title becomes the commit.
 
 ## Setting up
 
-The [README](../README.md) explains how to install dependencies and which parts
-of the repository you can build and run on your own; its Status section says
-what still needs services that are not public. Each package's `README.md`
+[docs/development.md](../docs/development.md) explains how to install
+dependencies and which parts of the repository you can build and run on your
+own; its Status section says what still needs services that are not public. Each package's `README.md`
 explains its architecture and lists its own commands.
 
 Before you open a pull request, run the tests, type checks and linting for the
