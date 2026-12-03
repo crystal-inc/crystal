@@ -12,6 +12,7 @@ import type { CanvasSession } from '@/features/editor/core/workspace/canvasSessi
 import { abortableWriteSlices, MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 import {
   agentSceneSourceMatcher,
+  attachedCanvasScene,
   matchLiveAgentScene,
   revisionSceneSource,
   type LiveSceneSource,
@@ -106,7 +107,7 @@ async function measureLiveGeometry(
   const context = await loadGeometryFonts({ getAllNodes: () => nodes }, geometryDeps, work);
   if (
     canvas.binding.isCurrent() &&
-    canvas.binding.getGraph() === graph &&
+    attachedCanvasScene(canvas)?.graph === graph &&
     graph.getVersion() === version &&
     source.matches()
   )

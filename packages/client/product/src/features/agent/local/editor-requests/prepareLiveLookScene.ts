@@ -10,6 +10,7 @@ import {
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import {
   hasLivePreview,
+  attachedCanvasScene,
   matchLiveAgentScene,
   type LiveSceneSource,
 } from './matchLiveAgentScene';
@@ -39,15 +40,13 @@ export function prepareLiveLookScene(
   source: LiveSceneSource,
   programs: Pick<ProgramRegistry, 'get'>,
 ): LocalLookScene | undefined {
-  if (
-    !canvas.binding.isCurrent() ||
-    hasLivePreview(canvas, canvas.binding.getPage().id)
-  )
+  const page = attachedCanvasScene(canvas)?.page;
+  if (!canvas.binding.isCurrent() || !page || hasLivePreview(canvas, page.id))
     return;
   const candidate = matchLiveAgentScene(canvas, request, maxNodes, source);
   if (!candidate) return;
   const { graph, roots } = candidate;
-  if (source.scopeRoots(canvas.binding.getPage().id).length !== roots.length)
+  if (source.scopeRoots(page.id).length !== roots.length)
     return;
   try {
     const snapshot = measureDevWork('agent.look.encode-selection', () =>

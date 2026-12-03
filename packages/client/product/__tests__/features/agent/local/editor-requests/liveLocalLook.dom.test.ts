@@ -552,6 +552,44 @@ it('keeps the requested snapshot when the canvas closes during capture', async (
   }
 });
 
+it.each(['settle', 'export'] as const)(
+  'renders the requested snapshot in isolation when the canvas scene detaches during %s',
+  async (phase) => {
+    const f = await fixture();
+    const scene = f.view.session.binding.state.scene;
+    const detach = () => scene.setState({ graph: null });
+    try {
+      if (phase === 'settle')
+        f.settleApplied.mockImplementationOnce(async () => {
+          detach();
+          return true;
+        });
+      else
+        f.exportSelection.mockImplementationOnce(async () => {
+          detach();
+          return {
+            ok: true,
+            bytes: TWO_BY_TWO_PNG,
+            report: { outcomes: [] },
+            geometry: {
+              deviceLeft: 0,
+              deviceTop: 0,
+              deviceWidth: 2,
+              deviceHeight: 2,
+            },
+          };
+        });
+      // A detached scene is a changed scene, not a failed render.
+      expect(await f.render()).toMatchObject({ ok: true });
+      expect(f.exportSelection).toHaveBeenCalledTimes(phase === 'settle' ? 0 : 1);
+      expect(f.rasterize).toHaveBeenCalledOnce();
+    } finally {
+      scene.setState({ graph: f.graph });
+      await f.close();
+    }
+  },
+);
+
 it('keeps settled preview geometry isolated from authored data, Undo and action events', async () => {
   const f = await fixture();
   const before = f.doc.captureSnapshot().update;
