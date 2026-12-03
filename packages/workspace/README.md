@@ -311,12 +311,23 @@ its own out first, keeping its place on the canvas.
 imports, a sliced `applyPatch`) stays one entry holding only its own writes (its origin
 and the document's). Another tracked writer — typing through the ProseMirror binding —
 keeps entries of its own, coalescing only with its own writes in the 500 ms window. A
-rollback takes only the action's entries: the typing entries stay, and the action's
-steps over keys the user typed roll back to the typed value. When the action writes a
-key after typing whose entry sits above the action's, undoing the typing finds its
-value gone, so undoing the action restores the key past the typing, to what it was
-before either. These rules cover properties; interleaved entity lifecycle and text-body
-steps keep plain stack order.
+rollback takes only the action's entries: the typing entries stay.
+
+**Write timelines.** While an atomic or held action is open, writes of several entries
+to one property can interleave in an order their stack positions do not tell (an
+action's entry is older than typing it wrote over; a sliced agent write sits at its
+first write, below the edits made between its parts). For every property a second
+writer meets meanwhile, history keeps the order of the writes: each entry's latest
+write, over a base no entry can take back. Undoing an entry removes only its writes,
+and the property takes the newest remaining write (or the base); redo puts them back;
+a rollback removes the action's writes for good. Writes outside history — a peer's, a
+discarded held action's, an entry trimmed off the bottom — are permanent and win over
+everything older, and a value the store holds that the timeline does not expect is
+such a write. So: you x=1, agent x=2, you x=3, agent x=4 (agent entry on top) undoes
+to 3, then 1, then the original. A timeline lives in memory only while the entries
+that wrote it are in history, holds at most one write per entry, and one left with a
+single entry's write is dropped when the last action settles (its step says the same).
+Entity lifecycle and text-body steps keep plain stack order.
 
 Intended differences from `Y.UndoManager` (pinned by `__tests__/history/history-semantics.test.ts`,
 everything else by the differential property test in `__tests__/history/invariants/`,
