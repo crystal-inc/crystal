@@ -950,7 +950,7 @@ pnpm perf [options]
 ```
 
 Root `package.json` wires `perf` to `pnpm --filter @repo/perf perf`, which runs
-`testing/perf/cli/main.ts` (Node with the TypeScript and raw-SVG loaders) — a thin argv/console wrapper
+`testing/perf/cli/main.ts` (Node with the TypeScript loader and `cli/rawSvgLoader.mjs`, which answers Vite's `?raw` and `?url` imports) — a thin argv/console wrapper
 over the same `runAll` / `runScenario` the test suite calls in-process (see
 `cli/main.ts`'s own doc comment for why the product modules it eventually
 reaches are imported dynamically, after installing the same jsdom environment
