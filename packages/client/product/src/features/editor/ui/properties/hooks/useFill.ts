@@ -8,7 +8,7 @@ import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditS
 import { useInstanceCollections } from '@/features/editor/ui/properties/hooks/useInstanceCollections';
 import {
   MIXED,
-  reduceToMixed,
+  commonOrMixed,
   isMixed,
 } from '@/features/editor/core/utils/mixed';
 import {
@@ -66,11 +66,17 @@ export function useFill(targets: readonly ResolvedSceneTarget[]) {
       [...update(isMixed(current) ? EMPTY_FILLS : current)],
     );
   };
-  const fillsOrMixed = reduceToMixed(
-    targets.map(effectiveFills),
-    EMPTY_FILLS,
-    equalFillListsAcrossPrograms,
-  );
+  // Read target by target and stop at the first difference: a large selection
+  // that is already mixed must not read every remaining target's fills.
+  const fillsOrMixed =
+    commonOrMixed(
+      targets,
+      effectiveFills,
+      (left, right) =>
+        !isMixed(left) &&
+        !isMixed(right) &&
+        equalFillListsAcrossPrograms(left, right),
+    ) ?? EMPTY_FILLS;
   const mixed = isMixed(fillsOrMixed);
   const fills = mixed ? EMPTY_FILLS : fillsOrMixed;
 
