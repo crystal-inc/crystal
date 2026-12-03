@@ -6,7 +6,10 @@ import type {
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createAgentTimelineRegistry } from '@/features/agent/application/agentTimelineRegistry';
 import { createAgentCanvasActivityRegistry } from '@/features/agent/application/agentCanvasActivityRegistry';
-import { beginAgentTurnWrite } from '@/features/editor/core/workspace/agentTurnHistory';
+import {
+  AGENT_TURN_LANDING_GRACE_MS,
+  beginAgentTurnWrite,
+} from '@/features/editor/core/workspace/agentTurnHistory';
 import { createTestNode } from '@repo/engine/testing';
 
 const summary = (
@@ -22,6 +25,55 @@ const summary = (
 });
 afterEach(() => vi.useRealTimers());
 describe('canvas document activity ownership', () => {
+  it('takes a turn whose Undo turn landed out of the user’s history', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'activity-registry' });
+    let undo!: () => void;
+    const undone = new Promise<void>((resolve) => (undo = resolve));
+    const base = { turnId: 't-active', sessionPath: [], createdAt: '2026-10-14T00:00:00Z' };
+    const timelines = createAgentTimelineRegistry({
+      graceMs: 0,
+      open: () => async (_since, signal) =>
+        (async function* (): AsyncIterable<AgentSessionStreamItem> {
+          yield { ...base, seq: 1, payload: { kind: 'turn.started', ordinal: 1 } };
+          yield { ...base, seq: 2, payload: { kind: 'turn.completed' } };
+          yield { kind: 'caught-up', seq: 2 };
+          await undone;
+          yield {
+            ...base,
+            seq: 3,
+            payload: { kind: 'turn.undone', result: 'undone', reverted: 1, skipped: 0 },
+          };
+          await new Promise<void>((resolve) =>
+            signal.addEventListener('abort', () => resolve(), { once: true }),
+          );
+        })(),
+    });
+    const registry = createAgentCanvasActivityRegistry({
+      timelines,
+      observeSessions: (_id, notify) => {
+        notify([summary('active', 'running')]);
+        return () => {};
+      },
+    });
+    const lease = registry.acquire(doc);
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const write = beginAgentTurnWrite(doc, 't-active');
+    doc.ydoc.transact(
+      () => graph.addNode({ ...createTestNode('rect'), id: 'agent-node' }),
+      write.origin,
+    );
+    write.end();
+    await vi.waitFor(() => expect(doc.undo.undoEntries()).toHaveLength(1), {
+      timeout: AGENT_TURN_LANDING_GRACE_MS * 4,
+    });
+    undo();
+    await vi.waitFor(() => expect(doc.undo.undoEntries()).toHaveLength(0));
+    lease.release();
+    registry.dispose();
+    timelines.dispose();
+    await doc.destroy();
+  });
+
   it('holds an observed turn’s writes out of undo until its log says it ended', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'activity-registry' });
     let finish!: () => void;
@@ -67,7 +119,9 @@ describe('canvas document activity ownership', () => {
     write.end();
     expect(doc.undo.undoEntries()).toHaveLength(0);
     finish();
-    await vi.waitFor(() => expect(doc.undo.undoEntries()).toHaveLength(1));
+    await vi.waitFor(() => expect(doc.undo.undoEntries()).toHaveLength(1), {
+      timeout: AGENT_TURN_LANDING_GRACE_MS * 4,
+    });
     await doc.undo.undoAsync();
     expect(graph.getNode('agent-node')).toBeUndefined();
     lease.release();

@@ -387,18 +387,24 @@ eligible to retry.
 **Cmd+Z and a running turn.** The agent's writes land in the document as they
 come, but stay out of the user's undo history while their turn runs: Cmd+Z and
 Cmd+Shift+Z act only on the user's own edits. An edit the turn wrote over is
-undone as its own step (its selection comes back, the agent's value stays) and
-never reaches past it to an older edit. When the turn ends (completed, failed,
-cancelled, paused) everything it wrote lands on top as ONE step labelled
-`Agent`, so the next Cmd+Z undoes the whole turn; a write applied after the end
-was reported joins that step while nothing came between. `agentTurnHistory`
-(`features/editor/core/workspace`) owns this per document and run id; the
-document's agent activity observer reports turn states from the session log
-(and, never overriding it, the session listing). A turn not reported yet is
-held too; one still held when the connection closes, or when the last observer
-goes, lands as one step. With no observer at all each write lands at once,
-joining the step before it when nothing came between. Hosted and on-device
-turns behave the same. **Undo turn** is unchanged.
+undone (or redone) as its own step: its selection comes back, the agent's value
+stays, and the step never reaches past it to an older edit. Once the turn is not
+running (ended, paused, or never reported) and no write of it has been in flight
+for `AGENT_TURN_LANDING_GRACE_MS`, everything it wrote lands on top as ONE step
+labelled `Agent`, so the next Cmd+Z undoes the whole turn; a landing never takes
+the user's redo. A write that comes after the landing (a late row, a resumed
+turn) joins that step wherever it is on the undo stack, unless the user undid
+it, in which case it is a step of its own. `agentTurnHistory`
+(`features/editor/core/workspace`) owns this per document and run id, for the
+document's lifetime, so a reconnect neither lands nor splits a turn. The
+document's agent activity observer reports turn states from the session log; a
+session listing fills in a turn the log never reported and can end a turn whose
+log closed, but never reopens or pauses one. With no observer at all each write
+lands as soon as it is in. When a turn's **Undo turn** lands (`turn.undone`, or
+the chat's own Undo turn), its step leaves the user's history, so Cmd+Z never
+finds it changing nothing and undoes an older edit instead. Undo turn's own
+compensation is a user-authored row and is never held. Hosted and on-device turns
+behave the same.
 
 The agent writes the document live through canonical server commands. Each tool
 call has a card in the chat and each write appears on the canvas through realtime.

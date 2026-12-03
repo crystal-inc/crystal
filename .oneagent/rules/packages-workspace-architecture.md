@@ -302,11 +302,14 @@ over time in the background (authored, outside the action queue) without touchin
 either stack; `commit()` lands everything it wrote as one labelled entry on top, as if
 made at that moment (redo is dropped, as by any new action), and `discard()` leaves the
 writes outside history. `Undo.holdAction(origin)` is the same for a writer's own
-origin (an agent turn); its `commit({ joinSameOrigin: true })` joins the top entry
-instead when that entry was written under the same origin, so an action landed in
-several holds stays one step. While a held action is open, an undo or redo whose
-entry changes nothing because the held action wrote over it is consumed as that
-entry's own step rather than reaching past it; a timeline the held action starts
+origin (an agent turn); its `commit({ continues, keepRedo })` joins the entry an
+earlier held action landed in, wherever it is on the undo stack and while it is not
+undone, so an action landed in several holds stays one step, and keeps the redo
+stack, so a background landing never takes the user's redo. `Undo.forgetHeld`
+takes that entry out of history when its action was taken back outside it. While a
+held action is open, or after one landed (still counting), an undo or redo whose
+entry changes nothing because that action wrote over it is consumed as that entry's
+own step rather than reaching past it; a timeline the held action starts
 lists every stack entry's write to the property in the order made (undone ones
 included), so those undos still count once it lands. `doc.keepNodesOutOfHistory(ids)` (by node id, on any page)
 drops the steps on those nodes, whoever writes them, so undo and redo can neither take

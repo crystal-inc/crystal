@@ -8,10 +8,7 @@ import {
 } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
 import { observeWorkspaceCanonicalApply } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 import { isAgentOrigin } from '@/features/editor/core/workspace/agentOrigins';
-import {
-  beginAgentTurnWrite,
-  landAgentTurns,
-} from '@/features/editor/core/workspace/agentTurnHistory';
+import { beginAgentTurnWrite } from '@/features/editor/core/workspace/agentTurnHistory';
 
 /**
  * Origin of an on-device agent write that names no turn (a catch-up of writes the editor
@@ -323,8 +320,6 @@ export function attachLocalAgentDocument(
         closed = true;
         unsubscribe?.();
         if (incoming) await incoming;
-        // No more of a running turn's writes reach the document: what landed is one step.
-        if (!options.hosted) landAgentTurns(doc);
       }
     });
     return closing;

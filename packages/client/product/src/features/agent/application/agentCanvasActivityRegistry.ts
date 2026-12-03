@@ -7,6 +7,7 @@ import type {
 import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 import {
   attachAgentTurnLifecycle,
+  forgetAgentTurn,
   reportAgentTurn,
   type AgentTurnState,
 } from '@/features/editor/core/workspace/agentTurnHistory';
@@ -52,6 +53,7 @@ function turnStateOf(
     case 'turn.resumed':
       return 'running';
     case 'turn.paused':
+      return 'paused';
     case 'turn.completed':
     case 'turn.failed':
     case 'turn.cancelled':
@@ -82,6 +84,9 @@ export function createAgentCanvasActivityRegistry(input: {
         const { turnId, payload } = observation.event;
         const state = turnStateOf(payload.kind);
         if (turnId && state) reportAgentTurn(entry.document, turnId, state, 'live');
+        // Its Undo turn landed: the turn's step leaves the user's history.
+        if (turnId && payload.kind === 'turn.undone')
+          forgetAgentTurn(entry.document, turnId);
       } else if (observation.kind === 'ready') entry.store.ready(sessionId);
       else entry.store.disconnected(sessionId);
     });
@@ -110,7 +115,9 @@ export function createAgentCanvasActivityRegistry(input: {
           lastTurn.turnId,
           lastTurn.status === 'queued' || lastTurn.status === 'running'
             ? 'running'
-            : 'ended',
+            : lastTurn.status === 'paused'
+              ? 'paused'
+              : 'ended',
           'summary',
         );
     if (!sessions) {

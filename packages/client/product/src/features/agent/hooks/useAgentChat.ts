@@ -1,3 +1,4 @@
+import { forgetAgentTurn } from '@/features/editor/core/workspace/agentTurnHistory';
 import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useRef, useState } from 'react';
@@ -49,6 +50,8 @@ export function useAgentChat(input: UseAgentChatInput): AgentChatValue {
       const result = await service.undoTurn(turnId);
       if (result.result !== 'conflict') {
         queryCache.removeUndoableTurn(input.sessionId, turnId);
+        // The turn's own Cmd+Z step is taken back with it.
+        forgetAgentTurn(doc, turnId);
       }
       setActionNotice({
         sessionId: input.sessionId,

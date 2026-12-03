@@ -11,6 +11,7 @@ import {
 
 import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 import {
+  AGENT_TURN_LANDING_GRACE_MS,
   attachAgentTurnLifecycle,
   reportAgentTurn,
 } from '@/features/editor/core/workspace/agentTurnHistory';
@@ -199,7 +200,10 @@ it('lands a turn’s writes as one undo step once it ends, never echoing them ba
     expect(f.host.pushEditorUpdate.mock.calls.length).toBe(pushed);
 
     reportAgentTurn(doc, 'turn', 'ended', 'live');
-    expect(doc.undo.undoEntries()).toHaveLength(entries + 1);
+    await vi.waitFor(
+      () => expect(doc.undo.undoEntries()).toHaveLength(entries + 1),
+      { timeout: AGENT_TURN_LANDING_GRACE_MS * 4 },
+    );
     await doc.undo.undoAsync();
     expect(graph.getNode('first')).toBeUndefined();
     expect(graph.getNode('second')).toBeUndefined();

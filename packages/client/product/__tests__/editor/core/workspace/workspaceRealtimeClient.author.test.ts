@@ -17,7 +17,9 @@ import { createWorkspaceHeadController } from '@/features/editor/core/workspace/
 import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 import { trackWorkspaceWrite } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
 import {
+  AGENT_TURN_LANDING_GRACE_MS,
   attachAgentTurnLifecycle,
+  forgetAgentTurn,
   reportAgentTurn,
 } from '@/features/editor/core/workspace/agentTurnHistory';
 import { createEditorSpace } from '@/features/editor/core/editor-space/editorSpace';
@@ -666,16 +668,20 @@ async function peerRename(
 }
 
 describe('an agent turn still running', () => {
-  /** Rows of the turn, each chained on the previous one's head. */
-  function rows(doc: WorkspaceDoc, socket: FakeSocket) {
-    let serverSeq = 6;
-    let previous = digest('a');
+  /** Rows of the document, each chained on the previous one's head. */
+  function rows(doc: WorkspaceDoc, socket: FakeSocket, start = { seq: 6, hash: digest('a') }) {
     return (bytes: Uint8Array, author: unknown = AGENT_FOR_USER_1) => {
-      socket.message(inlineHead(doc, bytes, author, serverSeq, previous));
-      previous = nextStateHash(previous, bytes);
-      serverSeq += 1;
+      socket.message(inlineHead(doc, bytes, author, start.seq, start.hash));
+      start.hash = nextStateHash(start.hash, bytes);
+      start.seq += 1;
     };
   }
+  const landed = (doc: WorkspaceDoc, length: number) =>
+    vi.waitFor(() => expect(doc.undo.undoEntries()).toHaveLength(length), {
+      timeout: AGENT_TURN_LANDING_GRACE_MS * 4,
+    });
+  const labels = (doc: WorkspaceDoc) =>
+    doc.undo.undoEntries().map((entry) => entry.meta.get('label'));
 
   it('keeps the turn out of Cmd+Z and Cmd+Shift+Z, then lands it as one step', async () => {
     const doc = await openDoc();
@@ -690,28 +696,30 @@ describe('an agent turn still running', () => {
     });
     row(await peerRectUpdate(doc, 'footer'));
 
-    expect(doc.undo.undoEntries().map((entry) => entry.meta.get('label'))).toEqual(['Mine']);
+    expect(labels(doc)).toEqual(['Mine']);
     await doc.undo.undoAsync();
     await doc.undo.undoAsync();
     expect(graph.getNode('mine')).toBeUndefined();
     expect(graph.getNode('hero')).toBeDefined();
     expect(graph.getNode('footer')).toBeDefined();
-    await doc.undo.redoAsync();
-    await doc.undo.redoAsync();
-    expect(graph.getNode('mine')).toBeDefined();
 
     reportAgentTurn(doc, 'run-1', 'ended', 'live');
+    await landed(doc, 1);
     expect(doc.undo.peekUndoLabel()).toBe('Agent');
-    expect(doc.undo.undoEntries()).toHaveLength(2);
+    // The user's undone edit stays redoable across the landing.
+    expect(doc.undo.canRedo()).toBe(true);
+    await doc.undo.redoAsync();
+    expect(graph.getNode('mine')).toBeDefined();
+    expect(labels(doc)).toEqual(['Agent', 'Mine']);
+    await doc.undo.undoAsync();
     await doc.undo.undoAsync();
     expect(graph.getNode('hero')).toBeUndefined();
     expect(graph.getNode('footer')).toBeUndefined();
-    expect(graph.getNode('mine')).toBeDefined();
     release();
     await client.dispose();
   });
 
-  it('holds a turn not reported yet, and a stale summary never reopens an ended one', async () => {
+  it('lands a turn never reported once its writes go quiet, and joins its late rows', async () => {
     const doc = await openDoc();
     const graph = doc.getPages()[0]!.sceneGraph;
     const release = attachAgentTurnLifecycle(doc);
@@ -719,16 +727,59 @@ describe('an agent turn still running', () => {
     const row = rows(doc, socket);
     row(await peerRectUpdate(doc, 'hero'));
     expect(doc.undo.undoEntries()).toHaveLength(0);
-    reportAgentTurn(doc, 'run-1', 'running', 'summary');
-    reportAgentTurn(doc, 'run-1', 'ended', 'live');
-    reportAgentTurn(doc, 'run-1', 'running', 'summary');
-    expect(doc.undo.undoEntries()).toHaveLength(1);
-    // A row applied after the end was reported joins the same step.
+    await landed(doc, 1);
+    await doc.atomic('Mine', () => {
+      graph.addNode({ ...createNode('rect', {}), id: 'mine' });
+    });
+    // A late row joins the turn's step though the user did something since.
     row(await peerRectUpdate(doc, 'footer'));
-    expect(doc.undo.undoEntries()).toHaveLength(1);
+    await new Promise((resolve) => setTimeout(resolve, AGENT_TURN_LANDING_GRACE_MS * 2));
+    expect(labels(doc)).toEqual(['Agent', 'Mine']);
+    await doc.undo.undoAsync();
     await doc.undo.undoAsync();
     expect(graph.getNode('hero')).toBeUndefined();
     expect(graph.getNode('footer')).toBeUndefined();
+    // Once undone, a later row is a step of its own and leaves the redo.
+    row(await peerRectUpdate(doc, 'aside'));
+    await landed(doc, 1);
+    expect(doc.undo.redoEntries()).toHaveLength(2);
+    release();
+    await client.dispose();
+  });
+
+  it('lets a summary end a turn whose log closed, never reopen one, nor pause a live one', async () => {
+    const doc = await openDoc();
+    const release = attachAgentTurnLifecycle(doc);
+    reportAgentTurn(doc, 'run-1', 'running', 'live');
+    const { client, socket } = await connect(doc, 'user-1');
+    rows(doc, socket)(await peerRectUpdate(doc, 'hero'));
+    reportAgentTurn(doc, 'run-1', 'paused', 'summary');
+    await new Promise((resolve) => setTimeout(resolve, AGENT_TURN_LANDING_GRACE_MS * 2));
+    expect(doc.undo.undoEntries()).toHaveLength(0);
+    reportAgentTurn(doc, 'run-1', 'ended', 'summary');
+    await landed(doc, 1);
+    reportAgentTurn(doc, 'run-1', 'running', 'summary');
+    release();
+    await client.dispose();
+  });
+
+  it('continues a paused turn’s step once it resumes', async () => {
+    const doc = await openDoc();
+    const release = attachAgentTurnLifecycle(doc);
+    reportAgentTurn(doc, 'run-1', 'running', 'live');
+    const { client, socket } = await connect(doc, 'user-1');
+    const row = rows(doc, socket);
+    row(await peerRectUpdate(doc, 'hero'));
+    reportAgentTurn(doc, 'run-1', 'paused', 'live');
+    await landed(doc, 1);
+    reportAgentTurn(doc, 'run-1', 'running', 'live');
+    row(await peerRectUpdate(doc, 'footer'));
+    reportAgentTurn(doc, 'run-1', 'ended', 'live');
+    await new Promise((resolve) => setTimeout(resolve, AGENT_TURN_LANDING_GRACE_MS * 2));
+    expect(doc.undo.undoEntries()).toHaveLength(1);
+    await doc.undo.undoAsync();
+    expect(doc.getPages()[0]!.sceneGraph.getNode('footer')).toBeUndefined();
+    expect(doc.getPages()[0]!.sceneGraph.getNode('hero')).toBeUndefined();
     release();
     await client.dispose();
   });
@@ -758,28 +809,60 @@ describe('an agent turn still running', () => {
 
     // Landed, the turn undoes past the rename the user already took back.
     reportAgentTurn(doc, 'run-1', 'ended', 'live');
+    await landed(doc, 1);
     await doc.undo.undoAsync();
     expect(graph.getNode('existing')?.name).toBe('Before');
     release();
     await client.dispose();
   });
 
-  it('lands what an interrupted turn wrote as one step when the connection closes', async () => {
+  it('keeps one held turn across a reconnect: a blip neither lands nor splits it', async () => {
     const doc = await openDoc();
     const graph = doc.getPages()[0]!.sceneGraph;
     const release = attachAgentTurnLifecycle(doc);
     reportAgentTurn(doc, 'run-1', 'running', 'live');
-    const { client, socket } = await connect(doc, 'user-1');
-    const row = rows(doc, socket);
-    row(await peerRectUpdate(doc, 'hero'));
-    row(await peerRectUpdate(doc, 'footer'));
+    const first = await connect(doc, 'user-1');
+    const head = { seq: 6, hash: digest('a') };
+    rows(doc, first.socket, head)(await peerRectUpdate(doc, 'hero'));
+    await first.client.dispose();
     expect(doc.undo.undoEntries()).toHaveLength(0);
-    await client.dispose();
-    expect(doc.undo.undoEntries()).toHaveLength(1);
+    await doc.undo.undoAsync();
+    expect(graph.getNode('hero')).toBeDefined();
+
+    const second = await connect(doc, 'user-1');
+    rows(doc, second.socket)(await peerRectUpdate(doc, 'footer'));
+    reportAgentTurn(doc, 'run-1', 'ended', 'live');
+    await landed(doc, 1);
     await doc.undo.undoAsync();
     expect(graph.getNode('hero')).toBeUndefined();
     expect(graph.getNode('footer')).toBeUndefined();
     release();
+    await second.client.dispose();
+  });
+
+  it('takes a turn undone outside history out of Cmd+Z, never reaching an older edit', async () => {
+    const doc = await openDoc();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    await doc.atomic('Older', () => {
+      graph.addNode({ ...createNode('rect', {}), id: 'older' });
+    });
+    const { client, socket } = await connect(doc, 'user-1');
+    const row = rows(doc, socket);
+    const bytes = await peerRectUpdate(doc, 'hero');
+    row(bytes);
+    expect(labels(doc)).toEqual(['Older', 'Agent']);
+    // The server's Undo turn arrives as a user-authored row.
+    const peer = await WorkspaceDoc.createEphemeralFromSnapshot(doc.captureSnapshot());
+    const before = Y.encodeStateVector(peer.ydoc);
+    peer.ydoc.transact(() => peer.getPages()[0]!.sceneGraph.removeNode('hero'), 'peer');
+    const compensation = Y.encodeStateAsUpdate(peer.ydoc, before);
+    await peer.destroy();
+    row(compensation, { kind: 'user' });
+    forgetAgentTurn(doc, 'run-1');
+    expect(labels(doc)).toEqual(['Older']);
+    await doc.undo.undoAsync();
+    expect(graph.getNode('older')).toBeUndefined();
+    await client.dispose();
   });
 
   it('lands a turn when its last lifecycle source goes', async () => {
@@ -1554,10 +1637,8 @@ describe('a stop that waits for a parted write', () => {
       });
       await reconnected;
       expect(allNodes(doc)).toBe(600);
-      // The replay's remaining writes are their own entry.
-      expect(doc.undo.undoEntries()).toHaveLength(2);
-      await doc.undo.undoAsync();
-      expect(allNodes(doc)).toBe(partial);
+      // The replay's remaining writes join the same run's step.
+      expect(doc.undo.undoEntries()).toHaveLength(1);
       await doc.undo.undoAsync();
       expect(allNodes(doc)).toBe(0);
     } finally {

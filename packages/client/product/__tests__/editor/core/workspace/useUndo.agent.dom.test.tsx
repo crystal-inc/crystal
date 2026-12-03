@@ -35,4 +35,28 @@ describe('undo selection sidecar for agent updates', () => {
     releaseAgentOrigins(doc);
     await doc.destroy();
   });
+
+  it('keeps each turn’s selection from before it, though two turns overlap', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-agent-2' });
+    renderHook(() => useUndoSelectionSidecar(doc));
+    const first = agentOriginFor(doc, 'run-1', 'Agent');
+    const second = agentOriginFor(doc, 'run-2', 'Agent');
+    const a = await peerRectUpdate(doc, 'a');
+    useSelectionStore.getState().setEditingPathId('before-first');
+    rememberPreApplySelection(doc, first);
+    useSelectionStore.getState().setEditingPathId('before-second');
+    rememberPreApplySelection(doc, second);
+    Y.applyUpdate(doc.ydoc, a, first);
+    doc.undo.stopCapturing();
+    Y.applyUpdate(doc.ydoc, await peerRectUpdate(doc, 'b'), second);
+    useSelectionStore.getState().setEditingPathId('after');
+
+    await doc.undo.undoAsync();
+    expect(useSelectionStore.getState().editingPathId).toBe('before-second');
+    await doc.undo.undoAsync();
+    expect(useSelectionStore.getState().editingPathId).toBe('before-first');
+
+    releaseAgentOrigins(doc);
+    await doc.destroy();
+  });
 });
