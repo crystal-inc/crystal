@@ -1,6 +1,6 @@
 /**
- * DragSnapHelper computes the snap-corrected drag delta and feeds its guides to
- * the snap-guide store. The drag skips it while `modifiers.snapBypass` (physical
+ * DragSnapHelper computes the snap-corrected drag delta and its guides; the drag
+ * session publishes them. The drag skips it while `modifiers.snapBypass` (physical
  * Control) is held; the modifier semantics are pinned below.
  */
 import { describe, it, expect, vi } from 'vitest';
@@ -46,7 +46,7 @@ function setup() {
 }
 
 describe('DragSnapHelper.computeSnap', () => {
-  it('snaps the moving node and feeds the guide to the snap-guide store', () => {
+  it('snaps the moving node and returns its guide without publishing it', () => {
     const { graph, ctx, setGuides } = setup();
     const helper = new DragSnapHelper(ctx);
 
@@ -57,9 +57,11 @@ describe('DragSnapHelper.computeSnap', () => {
     // Left edge 153 snaps to sibling right edge 150 → dx -3.
     expect(delta.dx).toBe(-3);
     expect(delta.dy).toBe(0);
-    expect(setGuides.mock.calls[0]?.[0]).toMatchObject([
+    expect(delta.guides).toMatchObject([
       { axis: 'x', value: 150, sourceId: 's1' },
     ]);
+    // The drag session publishes guides once it has resolved the drop.
+    expect(setGuides).not.toHaveBeenCalled();
   });
 
   it('reuses the prepared target index while the graph is unchanged', () => {
@@ -84,7 +86,7 @@ describe('DragSnapHelper.computeSnap', () => {
     setGuides.mockClear();
     session.dispose();
     session.dispose();
-    expect(session.computeSnap(bounds, graph)).toEqual({ dx: 0, dy: 0 });
+    expect(session.computeSnap(bounds, graph)).toEqual({ dx: 0, dy: 0, guides: [] });
     expect(reads).not.toHaveBeenCalled();
     expect(setGuides).not.toHaveBeenCalled();
   });
