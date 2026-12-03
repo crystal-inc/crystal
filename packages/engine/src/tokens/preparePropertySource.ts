@@ -776,6 +776,14 @@ function prepareComposite(
         `Typography part '${field.key}' has no Property target`,
       );
     }
+    // A refresh follows only the legs still bound to this composite; a leg the
+    // layer bound to something else (or detached) is its override and stays.
+    if (
+      input.preserveOverrides &&
+      !isCompositeLeg(input, bindingTarget, field.key)
+    ) {
+      continue;
+    }
     const preparedPart = preparePropertySourceValue({
       ...input,
       bindingTarget,
@@ -812,7 +820,12 @@ function prepareComposite(
     const bindingTarget = projection
       ? compositeFieldBindingTarget(projection.property, {})
       : null;
-    if (bindingTarget && hasCompositeSource(input.currentNode, bindingTarget)) {
+    if (
+      bindingTarget &&
+      (input.preserveOverrides
+        ? isCompositeLeg(input, bindingTarget, field.key)
+        : hasCompositeSource(input.currentNode, bindingTarget))
+    ) {
       intents.push(clearBindingFor(input, bindingTarget));
     }
   }
@@ -862,6 +875,8 @@ function prepareBorder(
     return failure(propertyTarget, 'invalid-source', 'Missing Border schema');
   }
   const prepared = new Map<string, PreparedPropertySource>();
+  // Legs a refresh leaves alone: the layer bound them to something else.
+  const overridden = new Set<string>();
   for (const field of definition.fields) {
     const authoredPart = parts[field.key];
     if (authoredPart === undefined) {
@@ -890,6 +905,13 @@ function prepareBorder(
         `Border part '${field.key}' has no Property target`,
       );
     }
+    if (
+      input.preserveOverrides &&
+      !isCompositeLeg(input, bindingTarget, field.key)
+    ) {
+      overridden.add(field.key);
+      continue;
+    }
     const result = preparePropertySourceValue({
       ...input,
       bindingTarget,
@@ -906,7 +928,10 @@ function prepareBorder(
   }
   const width = prepared.get('width')?.resolvedValue;
   const style = prepared.get('style')?.resolvedValue;
-  if (typeof width !== 'number' || typeof style !== 'string') {
+  if (
+    (typeof width !== 'number' && !overridden.has('width')) ||
+    (typeof style !== 'string' && !overridden.has('style'))
+  ) {
     return failure(propertyTarget, 'invalid-source', 'Border is incomplete');
   }
   const styleProjection = policy.fields.find(({ key }) => key === 'style');
@@ -928,13 +953,22 @@ function prepareBorder(
     ...[...prepared]
       .filter(([key]) => key !== 'style')
       .flatMap(([, value]) => materializedOnly(value.intents)),
-    updateCollection(
-      input,
-      strokeKey,
-      0,
-      'strokes',
-      strokeStyleChanges(style, input, styleTarget, width),
-    ),
+    ...(typeof style === 'string'
+      ? [
+          updateCollection(
+            input,
+            strokeKey,
+            0,
+            'strokes',
+            strokeStyleChanges(
+              style,
+              input,
+              styleTarget,
+              typeof width === 'number' ? width : undefined,
+            ),
+          ),
+        ]
+      : []),
     ...[...prepared].map(([key, value]) =>
       compositeSourceIntent(input, value.bindingTarget as BindingTarget, key),
     ),
@@ -1418,6 +1452,19 @@ function hasCompositeSource(
     node?.components.valueSources?.sources[bindingTargetKey(binding)]
       ?.subField !== undefined
   );
+}
+
+/** Whether `binding` is still this composite's own `field` leg. */
+function isCompositeLeg(
+  input: PreparePropertySourceInput,
+  binding: BindingTarget,
+  field: string,
+): boolean {
+  const existing =
+    input.currentNode?.components.valueSources?.sources[
+      bindingTargetKey(binding)
+    ];
+  return existing?.source === input.authoredSource && existing.subField === field;
 }
 
 function clearBindingFor(
