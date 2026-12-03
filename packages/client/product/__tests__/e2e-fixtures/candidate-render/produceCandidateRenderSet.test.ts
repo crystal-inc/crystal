@@ -2281,9 +2281,12 @@ describe('produceCandidateRenderSet', () => {
   ])(
     'treats the %s publication boundary deterministically',
     async (_label, finalTick, succeeds) => {
-      const ticks = [0, 0, 0, 0, 0, 0, 0, 0, finalTick];
-      vi.spyOn(performance, 'now').mockImplementation(
-        () => ticks.shift() ?? finalTick,
+      // The clock reads 0 until the artifact is rendered, then `finalTick` for
+      // every read up to publication. Counting reads would pin how often the
+      // producer looks at the clock, which 61b329378 changed.
+      let rendered = false;
+      vi.spyOn(performance, 'now').mockImplementation(() =>
+        rendered ? finalTick : 0,
       );
       const input = request({
         variants: [],
@@ -2295,7 +2298,11 @@ describe('produceCandidateRenderSet', () => {
       mutable(input.budget).maxWallTimeMs = 10;
       try {
         const result = await produceCandidateRenderSet(
-          fakeRasterizer().rasterizer,
+          fakeRasterizer({
+            onCall: () => {
+              rendered = true;
+            },
+          }).rasterizer,
           input,
           new AbortController().signal,
         );
