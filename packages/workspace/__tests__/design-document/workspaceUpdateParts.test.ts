@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { installDevTrace } from '@repo/shared';
 import * as Y from 'yjs';
 import { createNode, nodeSurfaceImageUses } from '@repo/engine/nodes';
 import { FILLS, NODES, SceneSchemaError, STROKES } from '@repo/engine/scene';
@@ -19,6 +20,37 @@ function shape(doc: Awaited<ReturnType<typeof WorkspaceTesting.open>>) {
 }
 
 describe('workspace update parts', () => {
+  it('reports a part whose closure takes far more than it was asked for', async () => {
+    const base = await WorkspaceTesting.open({ workspaceId: 'parts-oversized-base' });
+    const seed = Y.encodeStateAsUpdate(base.ydoc);
+    const writer = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-oversized-writer' }, seed);
+    const reader = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-oversized-reader' }, seed);
+    const trace = installDevTrace();
+    try {
+      const graph = writer.getPages()[0]!.sceneGraph;
+      const before = Y.encodeStateVector(writer.ydoc);
+      writer.ydoc.transact(() => {
+        graph.addNode({ ...createNode('rect'), id: 'early' });
+        for (let i = 0; i < 300; i += 1) graph.addNode({ ...createNode('rect'), id: `bulk-${i}` });
+        // Written again at the end: its node now spans the whole update.
+        graph.updateNode('early', { name: 'Late' });
+      });
+      const parts = createWorkspaceUpdateParts(reader.ydoc, Y.encodeStateAsUpdate(writer.ydoc, before));
+      trace.clear();
+      // The first calls read the update; the first part that writes follows.
+      let first = parts.next(16)!;
+      while (!first.apply) first = parts.next(16)!;
+      first.apply({});
+      const reports = trace.entries.filter((entry) => entry.event === 'workspace.update-part-oversized');
+      expect(reports).toHaveLength(1);
+      expect(reports[0]!.details).toMatchObject({ requested: 16, verdict: 'whole-update' });
+      expect(reports[0]!.details.size).toBe(first.size);
+    } finally {
+      trace.dispose();
+      await Promise.all([base.destroy(), writer.destroy(), reader.destroy()]);
+    }
+  });
+
   it('detects an update with many small structures without requiring node removal', () => {
     const source = new Y.Doc();
     const target = new Y.Doc();

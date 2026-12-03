@@ -1,6 +1,10 @@
 import * as Y from 'yjs';
+import { devTrace } from '@repo/shared';
 import { NODES, projectParentLinksInSteps, readHierarchyParent } from '@repo/engine/scene';
 import { PAGES } from './workspaceRoots';
+
+/** A part this many times what it was asked for defeats the pacing; reported. */
+const OVERSIZED_PART_FACTOR = 8;
 
 /** A removal of this many nodes names its topmost nodes, for a departure. */
 const REMOVAL_ROOTS_MIN_NODES = 64;
@@ -533,9 +537,21 @@ class UpdateParts implements WorkspaceUpdateParts {
       clocks += deletes.clocks;
     }
     const ydoc = this.ydoc;
+    const size = structs.length + clocks;
+    // A node written early and again late takes everything between with it.
+    if (size > minStructs * OVERSIZED_PART_FACTOR) {
+      const total = this.structs.length;
+      devTrace('workspace.update-part-oversized', () => ({
+        requested: minStructs,
+        structs: structs.length,
+        size,
+        totalStructs: total,
+        verdict: structs.length === total ? 'whole-update' : 'oversized',
+      }));
+    }
     return {
       apply: (origin) => Y.applyUpdateStructs(ydoc, structs, ds, origin),
-      size: structs.length + clocks,
+      size,
     };
   }
 
