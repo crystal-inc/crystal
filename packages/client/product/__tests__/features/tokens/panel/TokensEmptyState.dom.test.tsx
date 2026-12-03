@@ -114,6 +114,14 @@ describe('Tokens panel — empty state', () => {
     expect(
       await screen.findByRole('region', { name: 'Token presets' }),
     ).toBeTruthy();
+    // The back button takes focus and shows its tooltip (3599aa1db); the first
+    // Escape dismisses that hint, the next leaves the presets.
+    expect(
+      screen.getByRole('tooltip', { hidden: true }).textContent,
+    ).toBe('Back to token creation');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Token presets' })).toBeTruthy();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('region', { name: 'Token presets' })).toBeNull();
     expect(tokenCount(doc)).toBe(0);
