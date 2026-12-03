@@ -106,6 +106,30 @@ and requires no active renderer. Product-owned geometry can enrich those patches
 with its available metrics before publication; missing text metrics preserve the
 previous box.
 
+## Settling bindings
+
+Propagation (`propagateConsumerValueSources` and everything built on it: Token
+and Theme changes, `settleComponentSourceScope`, `reconcileValueSources`)
+re-evaluates bindings the document already carries, so it never refuses the
+write that moved them. A carried binding whose layer no longer takes edits (an
+override on a layer the new swap does not draw, or one a reset or removal left)
+keeps its last value and gains a diagnostic; swapping back resolves it again.
+Only a binding the same write DECLARED refuses it: `setPropertySource` called
+directly, or the `declared` bindings of a `ValueSourceInvalidation` (the
+bindings an `applyPatch` wrote). `reconcileAllPropertySourceDiagnostics`, run
+after every undo and redo, plans the write the same way, so it keeps that
+diagnostic.
+
+Which writes move a source is decided in one place,
+`operations/values/componentSourceScope.ts` (`writesComponentSource`), from
+the components before and after: a set's default variant, an instance's set or
+variant, a slot's `mainComponent` property binding, an instanceSwap default, a
+property value naming a component set, and instance overrides of those or of a
+layer's Theme. Text and boolean property values or defaults, names and
+variant axes settle nothing. Callers hand their writes over
+(`settleComponentSourceWrites`, `componentSourceWritesOfPlans` for planned edit
+intents) instead of deciding.
+
 ## Page previews
 
 `WorkspaceCatalog.pagePreviews` holds one picture per page of a file (preset
