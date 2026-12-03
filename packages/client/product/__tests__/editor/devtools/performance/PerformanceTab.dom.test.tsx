@@ -1,6 +1,12 @@
 import { renderSignedInWithRouter as render } from '@test/_helpers/renderSignedInWithRouter';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { screen, act, cleanup, fireEvent } from '@testing-library/react';
+import {
+  screen,
+  act,
+  cleanup,
+  fireEvent,
+  within,
+} from '@testing-library/react';
 import type { FrameMetricsSnapshot } from '@repo/renderer';
 import { PAINT_BREAKDOWN_ZERO } from '@repo/renderer';
 import { useMountEffect } from '@repo/shared/react';
@@ -323,14 +329,14 @@ describe('PerformanceTab', () => {
     emitTs({ totalFrameUs: 8_000 }, { serializeMs: 4 }, 16);
     flushTick();
 
-    // The budget legend names all three buckets (exact match — 'ts-engine' also
-    // appears in the 'ts-engine stages' header below).
-    expect(screen.getByText(/frame budget/)).toBeTruthy();
-    expect(screen.getByText('wasm-render', { exact: false })).toBeTruthy();
-    expect(screen.getByText(/^browser\/gap/)).toBeTruthy();
-    // The budget legend's ts-engine entry (with its ms suffix) is distinct from
-    // the 'ts-engine stages' header.
-    expect(screen.getAllByText(/ts-engine/).length).toBeGreaterThanOrEqual(1);
+    // The budget legend names all three buckets. Read inside its own section:
+    // tooltip descriptions elsewhere in the tab name the same buckets (3599aa1db).
+    const budget = within(
+      screen.getByText('frame budget (dt split)').closest('section')!,
+    );
+    expect(budget.getByText('wasm-render', { exact: false })).toBeTruthy();
+    expect(budget.getByText(/^browser\/gap/)).toBeTruthy();
+    expect(budget.getAllByText(/ts-engine/).length).toBeGreaterThanOrEqual(1);
   });
 
   it('renders the thread / worker / GPU / LoAF lanes', () => {
