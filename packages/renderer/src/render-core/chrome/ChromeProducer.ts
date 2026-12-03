@@ -1,3 +1,4 @@
+import { holdsStaged } from '../../core/arrivalStaging/holdsStaged';
 import {
   collectRemoteTextChrome,
   remoteOutlineEdges,
@@ -467,11 +468,10 @@ export class ChromeProducer {
 
     // A live transform gesture hides the corner-radius handles.
     const local = presence.getLocalPresence();
-    // A staged landing is not on the canvas yet: nothing describes it.
+    // A staged landing or a departing subtree is off the canvas: nothing describes it.
     const staging = ctx.staging;
     const stagedHover =
-      staging !== undefined &&
-      staging.stagedRoots().length > 0 &&
+      holdsStaged(staging) &&
       staging.isStaged(hoveredNodeId(sceneSelection) ?? '');
     const hoverSuppressed =
       local !== null ||
@@ -531,8 +531,7 @@ export class ChromeProducer {
           });
     // Corner knobs have one target: hidden while that target is staged.
     const stagedCornerTarget =
-      staging !== undefined &&
-      staging.stagedRoots().length > 0 &&
+      holdsStaged(staging) &&
       [...sceneSelection.targets.values()].some((target) =>
         staging.isStaged(
           target.kind === 'node' ? target.nodeId : target.instanceId,

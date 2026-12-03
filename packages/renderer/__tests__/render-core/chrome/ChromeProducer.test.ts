@@ -39,6 +39,7 @@ import type { ComponentIndexChange } from '@repo/engine/scene';
  *   - 'pen-creation' → PenCreationHandler (exposes `getPenPreviewState`).
  */
 import { describe, it, expect, vi } from 'vitest';
+import { ArrivalStaging } from '../../../src/core/arrivalStaging/ArrivalStaging';
 import * as layoutGridsChromeModule from '../../../src/render-core/chrome/collectLayoutGridsChrome';
 import {
   getNodeWorldCorners,
@@ -1348,6 +1349,54 @@ describe('ChromeProducer — hover outline over a selected element', () => {
       bbox: { x: 10, y: 20, w: 80, h: 40 },
       showHandles: true,
     });
+  });
+
+  it('draws no selection or hover over a node whose ancestor is departing', () => {
+    const graph = createStandaloneSceneGraph();
+    const ancestor = createTestNode('frame', {
+      transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
+    });
+    graph.addNode(ancestor);
+    const inside = createTestNode('rect', {
+      transform: { x: 10, y: 20, width: 80, height: 40, rotation: 0 },
+    });
+    graph.addNode(inside, ancestor.id);
+    const context = makeContext(
+      {},
+      { graph, selectedIds: new Set([inside.id]), hoveredId: inside.id },
+    );
+    const staging = new ArrivalStaging({
+      getGraph: () => graph,
+      getActivePageId: () => 'page',
+      isEmitted: () => true,
+      canAdmit: () => true,
+      getEditingNodeId: () => null,
+      isGestureActive: () => false,
+      isGeometrySettled: () => true,
+      requestFrame: () => {},
+      markNodesDirty: () => {},
+    });
+    context.staging = staging;
+    const producer = new ChromeProducer(context);
+    try {
+      const before = producer.build();
+      expect(before.hover).not.toBeNull();
+      expect(before.selection).toHaveLength(1);
+      const departure = staging.port.beginDeparture({
+        pageId: 'page',
+        rootIds: [ancestor.id],
+      });
+      const during = producer.build();
+      expect(during.hover).toBeNull();
+      expect(during.selection).toHaveLength(0);
+      departure.end();
+      const after = producer.build();
+      expect(after.hover).not.toBeNull();
+      expect(after.selection).toHaveLength(1);
+    } finally {
+      producer.dispose();
+      staging.dispose();
+    }
   });
 
   it('outlines the element under the pointer, not the rest of the selection', () => {
