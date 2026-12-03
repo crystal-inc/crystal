@@ -588,7 +588,7 @@ describe('HistoryManager (store-agnostic)', () => {
         const { manager, store, routes } = setup();
         store.write(remote, () => store.create(node, { x: 0, y: 0 }));
         store.write({ label: 'Older' }, () => store.set(node, 'y', 1));
-        const action = turn(manager, routes);
+        turn(manager, routes);
         manager.stopCapturing();
         let reverted = 0;
         const edit = { label: 'Edit' };
