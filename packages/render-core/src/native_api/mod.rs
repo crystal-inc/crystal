@@ -44,7 +44,7 @@ pub use frame_commit::{
 };
 pub use frame_target::{
     CameraAdmission, CameraDisplayObserver, CameraFrameAdmission, FramePresentOutcome,
-    FrameTarget, OffscreenTarget,
+    FrameTarget, OffscreenTarget, SceneDrawableGate, SceneDrawableLease,
 };
 pub use gpu_metrics::{
     GpuFrameSpan, GpuTimingDrain, NativeGpuMetrics, GPU_TIMING_MEASURED, GPU_TIMING_UNSUPPORTED,

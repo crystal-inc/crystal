@@ -1014,6 +1014,14 @@ pub(crate) fn run_thread(
         let pacing = Arc::clone(pacing);
         target.set_camera_admission(Arc::new(move |observer| pacing.observe_camera(observer)));
     }
+    if let Some(pacing) = &pacing {
+        let pacing = Arc::clone(pacing);
+        target.set_scene_drawable_gate(Arc::new(move || {
+            pacing
+                .lease_scene_drawable()
+                .map(|lease| Box::new(lease) as super::SceneDrawableLease)
+        }));
+    }
     #[cfg(debug_assertions)]
     let mut trace = trace.map(RenderTraceState::new);
     // First-use GPU pipeline compiles move to a warm-up of their own, fed

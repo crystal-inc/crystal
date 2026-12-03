@@ -25,7 +25,8 @@ use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
 
 use crate::native_api::{
     CameraActivation, CameraAdmission, CameraDisplayObserver, CameraFrameAdmission, CameraOrder,
-    CameraPose, CameraPresentation, PresentedFrameCallback, CAMERA_EVENT_CLOCK_MARGIN_MS,
+    CameraPose, CameraPresentation, PresentedFrameCallback, SceneDrawableGate, SceneDrawableLease,
+    CAMERA_EVENT_CLOCK_MARGIN_MS,
 };
 use crate::render::background::{camera_grid, pixel_grid_presence};
 use crate::render::{BackgroundState, RenderState};
@@ -462,6 +463,8 @@ struct Shared {
     snapshots: Mutex<SnapshotPool>,
     observer: Mutex<Option<CameraDisplayObserver>>,
     admission: OnceLock<CameraAdmission>,
+    /// Whether the render thread may take a drawable without waiting.
+    drawable_gate: OnceLock<SceneDrawableGate>,
     pipeline: OnceLock<Option<ProjectionPipeline>>,
     chain: OnceLock<PresentChain>,
     order: Mutex<PresentOrder<PendingDrawable>>,
@@ -600,6 +603,15 @@ impl Shared {
             return None;
         }
         Some(drawable)
+    }
+
+    /// `Some` when the render thread may take a drawable, with the lease that
+    /// keeps it free. Without a gate (no display pacing) it acquires as before.
+    fn scene_drawable_lease(&self) -> Option<Option<SceneDrawableLease>> {
+        match self.drawable_gate.get() {
+            Some(gate) => gate().map(Some),
+            None => Some(None),
+        }
     }
 
     /// Whether an exact frame would be shown now. A later camera can still
@@ -771,6 +783,8 @@ pub(super) struct PreparedScene {
     background: Option<BackgroundState>,
     fixed_chrome: bool,
     admitted: bool,
+    /// Held until the present is submitted (the scene is dropped after it).
+    _lease: Option<SceneDrawableLease>,
     drawable: Option<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
     slot: Option<Arc<Texture>>,
 }
@@ -782,7 +796,15 @@ struct SnapshotCopy {
 }
 
 impl Shared {
-    fn snapshot_slot(&self, source: &ProtocolObject<dyn MTLTexture>) -> Option<Arc<Texture>> {
+    /// A free snapshot texture of the source's shape. After a failed
+    /// allocation only a render demand (`retry_allocation`) asks the worker to
+    /// try again: the worker's own idle copy asking would wake it straight
+    /// back into the same failure, spinning while camera input is live.
+    fn snapshot_slot(
+        &self,
+        source: &ProtocolObject<dyn MTLTexture>,
+        retry_allocation: bool,
+    ) -> Option<Arc<Texture>> {
         let shape = TextureShape::of(source);
         // The worker allocates independently. A later render can take the slot.
         let mut pool = self.snapshots.try_lock().ok()?;
@@ -833,7 +855,7 @@ impl Shared {
             drop(pool);
             return Some(Arc::clone(&retired.texture));
         }
-        if !exhausted {
+        if !(exhausted && retry_allocation) {
             return None;
         }
 
@@ -903,7 +925,7 @@ impl Shared {
             return false;
         };
         // Without a free texture the worker allocates one and comes back.
-        let Some(slot) = self.snapshot_slot(&screen.source) else {
+        let Some(slot) = self.snapshot_slot(&screen.source, false) else {
             return false;
         };
         // A failed copy leaves the scene to the next attempt.
@@ -1006,7 +1028,7 @@ impl CameraPresenter {
             .take();
         if let (Some(screen), Some(queue)) = (idle, self.shared.scene_queue.get()) {
             if self.shared.camera.input_within(CAMERA_INPUT_LIVE) {
-                if let Some(slot) = self.shared.snapshot_slot(&screen.source) {
+                if let Some(slot) = self.shared.snapshot_slot(&screen.source, true) {
                     self.shared.copy_screen(&queue.0, &screen, slot);
                 }
             }
@@ -1024,6 +1046,10 @@ impl CameraPresenter {
 
     pub(super) fn set_admission(&self, admission: CameraAdmission) {
         let _ = self.shared.admission.set(admission);
+    }
+
+    pub(super) fn set_drawable_gate(&self, gate: SceneDrawableGate) {
+        let _ = self.shared.drawable_gate.set(gate);
     }
 
     pub(super) fn discard_derived_resources(&mut self) {
@@ -1077,19 +1103,26 @@ impl CameraPresenter {
             event_ms,
         };
         let admitted = self.shared.admits_exact(snapshot);
-        let drawable = admitted
-            .then(|| self.shared.next_drawable(layer, true))
-            .flatten()
+        // The render thread waits in `nextDrawable` only for a drawable that is
+        // certainly free. Otherwise the frame is presented by the worker from
+        // its copy, so a display that holds every drawable (an occluded
+        // window, late callbacks) never stalls deltas, reads and exports.
+        let lease = admitted.then(|| self.shared.scene_drawable_lease()).flatten();
+        let drawable = lease
+            .as_ref()
+            .and_then(|_| self.shared.next_drawable(layer, true))
             .filter(|drawable| TextureShape::of(&drawable.texture()) == TextureShape::of(&source));
-        // Without a camera owner or a background no projection can use the
-        // copy. A copy is a full-screen GPU pass, so an idle camera takes
-        // none: a projection from an older copy is refused once a newer exact
-        // frame was submitted. An admitted frame without a drawable keeps
-        // one to be retried from.
-        let wanted = (admitted && drawable.is_none())
-            || self.shared.camera.input_within(CAMERA_INPUT_LIVE);
-        let slot = (scope.0.is_some() && background.is_some() && wanted)
-            .then(|| self.shared.snapshot_slot(&source))
+        let retry = admitted && drawable.is_none();
+        // An admitted frame without a drawable keeps a copy to be retried
+        // from. Otherwise only a projection can use one, which needs a camera
+        // owner and a background; a copy is a full-screen GPU pass, so an idle
+        // camera takes none: a projection from an older copy is refused once
+        // a newer exact frame was submitted.
+        let projectable = scope.0.is_some()
+            && background.is_some()
+            && self.shared.camera.input_within(CAMERA_INPUT_LIVE);
+        let slot = (retry || projectable)
+            .then(|| self.shared.snapshot_slot(&source, true))
             .flatten();
         if admitted && drawable.is_none() && slot.is_none() {
             return None;
@@ -1100,6 +1133,7 @@ impl CameraPresenter {
             background,
             fixed_chrome,
             admitted,
+            _lease: drawable.as_ref().and(lease.flatten()),
             drawable,
             slot,
         })
@@ -1921,11 +1955,11 @@ mod tests {
 
             // The producer normally preserves the completed frame until the
             // worker allocates another texture.
-            assert!(presenter.shared.snapshot_slot(&input.0).is_none());
+            assert!(presenter.shared.snapshot_slot(&input.0, true).is_none());
             let lease = shared.candidate(false).unwrap().source;
             let fail_allocation = || shared.snapshots.lock().unwrap().unavailable = Some(shape);
             fail_allocation();
-            assert!(presenter.shared.snapshot_slot(&input.0).is_none());
+            assert!(presenter.shared.snapshot_slot(&input.0, true).is_none());
             assert!(shared.snapshots.lock().unwrap().unavailable.is_none());
             assert!(Arc::ptr_eq(
                 &lease,
@@ -1935,13 +1969,13 @@ mod tests {
             drop(lease);
 
             fail_allocation();
-            assert!(presenter.shared.snapshot_slot(&input.0).is_none());
+            assert!(presenter.shared.snapshot_slot(&input.0, true).is_none());
             assert!(shared.candidate(false).is_some());
             drop(texture_lease);
 
             fail_allocation();
             let reused = presenter
-                .shared.snapshot_slot(&input.0)
+                .shared.snapshot_slot(&input.0, true)
                 .expect("the only texture is available after its lease ends");
             assert_eq!(Arc::as_ptr(&reused), snapshot_texture.as_ptr());
             assert!(shared.candidate(false).is_none());
@@ -1961,6 +1995,36 @@ mod tests {
             command.waitUntilCompleted();
             assert_eq!(command.status(), MTLCommandBufferStatus::Completed);
             assert_eq!(shared.candidate(false).unwrap().source.snapshot.ordinal, 2);
+        });
+    }
+
+    /// After a failed allocation, the worker's own idle copy does not re-arm
+    /// it: that would wake the worker straight back into the same failure for
+    /// as long as camera input is live. A render demand still retries.
+    #[test]
+    fn only_a_render_demand_retries_a_failed_snapshot_allocation() {
+        autoreleasepool(|_| {
+            let Some(device) = objc2_metal::MTLCreateSystemDefaultDevice() else {
+                return;
+            };
+            let shape = TextureShape {
+                width: 16,
+                height: 16,
+                format: MTLPixelFormat::BGRA8Unorm,
+            };
+            let source = shape.allocate(&device).unwrap();
+            let shared = Shared::default();
+            *shared.snapshots.lock().unwrap() = SnapshotPool {
+                wanted: Some(shape),
+                unavailable: Some(shape),
+                ..SnapshotPool::default()
+            };
+            assert!(shared.snapshot_slot(&source.0, false).is_none());
+            assert!(shared.snapshots.lock().unwrap().unavailable == Some(shape));
+            assert!(shared.snapshots.lock().unwrap().wanted_slot().is_none());
+            assert!(shared.snapshot_slot(&source.0, true).is_none());
+            assert!(shared.snapshots.lock().unwrap().unavailable.is_none());
+            assert!(shared.snapshots.lock().unwrap().wanted_slot() == Some(shape));
         });
     }
 

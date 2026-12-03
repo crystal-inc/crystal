@@ -766,6 +766,13 @@ impl crate::native_api::FrameTarget for LayerTarget {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn set_scene_drawable_gate(&mut self, gate: crate::native_api::SceneDrawableGate) {
+        if let Some(camera) = &self.camera {
+            camera.set_drawable_gate(gate);
+        }
+    }
+
     fn observes_display(&self) -> bool {
         true
     }
@@ -1145,6 +1152,68 @@ mod tests {
         assert!(
             presenter.snapshot_textures() <= 1,
             "only the published source keeps a texture after idle"
+        );
+    }
+
+    /// While pacing cannot promise a free drawable (late or missing presented
+    /// callbacks, an occluded window), the render thread never asks Core
+    /// Animation for one, so it never waits out `nextDrawable`'s timeout.
+    /// Each attempt returns at once and the frame is handed to the worker as
+    /// a copy, which presents it. No camera owner is needed for that retry.
+    /// (An unwindowed layer never withholds drawables, so what is checked is
+    /// that the render thread does not present the frame itself.)
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn without_a_free_drawable_the_render_thread_hands_the_frame_to_the_worker() {
+        use crate::native_api::FrameTarget;
+        use std::time::{Duration, Instant};
+        let Some(metal) = make_context() else {
+            eprintln!("no Metal device; skipping");
+            return;
+        };
+        let layer = CAMetalLayer::new();
+        layer.setPixelFormat(objc2_metal::MTLPixelFormat::BGRA8Unorm);
+        layer.setFramebufferOnly(false);
+        layer.setDevice(Some(&metal.device));
+        let mut ctx = metal.skia;
+        let screen = layer_screen_surface(&mut ctx, 64, 64).unwrap();
+        // SAFETY: the test thread is the render thread of this layer.
+        let mut target = LayerTarget::new(unsafe { SendLayer::new_unchecked(layer) }, metal.queue);
+        let mut state = scene_state(ctx.clone(), screen);
+        target.initialize_renderer(&mut state);
+        // What pacing answers while its submissions hold every drawable.
+        target.set_scene_drawable_gate(std::sync::Arc::new(|| None));
+
+        let mut presented = false;
+        for _ in 0..100 {
+            assert!(target.begin_frame(&mut ctx, &mut state));
+            state.render(1000., &InstantClock::new());
+            let started = Instant::now();
+            let accepted = target.acquire_presentation(&mut ctx, &mut state);
+            assert!(
+                started.elapsed() < Duration::from_millis(250),
+                "the render thread waited {:?} for a drawable",
+                started.elapsed()
+            );
+            if accepted {
+                assert_eq!(target.end_frame(&mut ctx), FramePresentOutcome::Presented);
+                presented = true;
+                break;
+            }
+            // The worker allocates the copy's texture meanwhile.
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(presented, "the frame was handed to the worker");
+        let presenter = target.camera.as_ref().unwrap();
+        assert_eq!(presenter.last_submission(), None, "the render thread presented nothing");
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while presenter.last_submission().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            matches!(presenter.last_submission(), Some((_, true))),
+            "the worker presented the exact frame"
         );
     }
 }

@@ -39,6 +39,15 @@ pub type CameraAdmission = std::sync::Arc<
     dyn Fn(Option<super::PresentedFrameCallback>) -> CameraFrameAdmission + Send + Sync,
 >;
 
+/// A scene frame's claim on a drawable the render thread can take without
+/// waiting in `nextDrawable`, held until the frame's present is submitted.
+pub type SceneDrawableLease = Box<dyn std::any::Any + Send>;
+
+/// A lease when a drawable is certainly free, `None` when the frame must not
+/// wait for one on the render thread.
+pub type SceneDrawableGate =
+    std::sync::Arc<dyn Fn() -> Option<SceneDrawableLease> + Send + Sync>;
+
 /// Per-frame surface lifecycle. See the module doc for the two implementors.
 pub trait FrameTarget {
     /// Camera input that can reach the presenter even when scene work is busy.
@@ -50,6 +59,10 @@ pub trait FrameTarget {
 
     /// Preview frames and exact scene frames use the same presentation pool.
     fn set_camera_admission(&mut self, _admission: CameraAdmission) {}
+
+    /// Whether a scene frame may take a drawable on the render thread. A
+    /// target without a gate acquires as before.
+    fn set_scene_drawable_gate(&mut self, _gate: SceneDrawableGate) {}
 
     /// This target accepts an observer tied to an actual displayed drawable.
     /// The native scheduler can wait for it before requesting another animation pose.
