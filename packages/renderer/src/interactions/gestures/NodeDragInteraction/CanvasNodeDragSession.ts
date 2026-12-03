@@ -444,12 +444,68 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       if (departure.projection) this.snap.clearGuides();
     }
     const translation = this.translation.current;
+    const carriedChanged =
+      source === 'committed' &&
+      this.active !== null &&
+      this.syncCarriedIds(this.active, ids);
     if (
       translation &&
       source === 'committed' &&
-      (ids === null || ids.some((id) => translation.inputs.has(id)))
+      (carriedChanged ||
+        ids === null ||
+        ids.some((id) => translation.inputs.has(id)))
     )
       this.translationScope.clear();
+  }
+
+  /**
+   * Keep the carried set (dragged roots and their committed descendants) in
+   * step with an edit: a node another writer puts under a root joins it, one
+   * it moves out or removes leaves. True when the set changed.
+   */
+  private syncCarriedIds(
+    active: DragActive,
+    ids: readonly string[] | null,
+  ): boolean {
+    const graph = this.context.state.getGraph();
+    const carried = active.excludeIds;
+    const roots = this.multiSelect;
+    const belongs = (id: string): boolean => {
+      const seen = new Set<string>();
+      for (
+        let current = graph.getNode(id)?.parentId ?? null;
+        current !== null && !seen.has(current);
+        current = graph.getNode(current)?.parentId ?? null
+      ) {
+        if (roots.hasDraggedId(current)) return true;
+        seen.add(current);
+      }
+      return false;
+    };
+    let changed = false;
+    const add = (id: string) => {
+      if (!carried.has(id)) changed = true;
+      carried.add(id);
+      for (const descendant of graph.getDescendants(id))
+        if (!carried.has(descendant.id)) {
+          carried.add(descendant.id);
+          changed = true;
+        }
+    };
+    const remove = (id: string) => {
+      if (carried.delete(id)) changed = true;
+      for (const descendant of graph.getNode(id) ? graph.getDescendants(id) : [])
+        if (carried.delete(descendant.id)) changed = true;
+    };
+    for (const id of ids ?? [...carried]) {
+      if (roots.hasDraggedId(id)) continue;
+      if (graph.getNode(id) !== undefined && belongs(id)) add(id);
+      else if (carried.has(id)) remove(id);
+    }
+    if (ids === null)
+      for (const id of roots.getAllDraggedIds())
+        if (graph.getNode(id) !== undefined) add(id);
+    return changed;
   }
 
   /** Small diagnostic metadata, constructed only while a DEV recorder is active. */
