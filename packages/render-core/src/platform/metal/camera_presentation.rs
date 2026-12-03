@@ -462,6 +462,9 @@ struct Shared {
     pipeline: OnceLock<Option<ProjectionPipeline>>,
     chain: OnceLock<PresentChain>,
     order: Mutex<PresentOrder<PendingDrawable>>,
+    /// Held across `nextDrawable`: the layer hands out drawables to one
+    /// thread at a time.
+    drawable_turn: Mutex<()>,
     /// The queue the scene renders on, so a copy of its screen lands before
     /// the next frame draws over it.
     scene_queue: OnceLock<SceneQueue>,
@@ -586,13 +589,26 @@ impl Shared {
         })
     }
 
-    /// Both presenting threads take drawables from the layer, each without
-    /// a lock, so neither can wait behind the other. The render thread asks
-    /// only under a drawable lease, so its request returns at once; the worker
-    /// may wait for one, on its own thread. Pacing keeps the leased drawable
-    /// from camera frames, and an exact retry the worker presents already
-    /// holds its frame's credit.
-    fn next_drawable(layer: &CAMetalLayer) -> Option<Retained<ProtocolObject<dyn CAMetalDrawable>>> {
+    /// Both presenting threads take drawables from the layer one at a time.
+    /// The worker waits for its turn, and may wait for a drawable, on its own
+    /// thread. The render thread asks only under a drawable lease, so its own
+    /// request returns at once, and never waits for the turn: while the
+    /// worker holds it the render thread gets `None` and the frame takes the
+    /// hand-off path, exactly as without a lease.
+    fn next_drawable(
+        &self,
+        layer: &CAMetalLayer,
+        render_thread: bool,
+    ) -> Option<Retained<ProtocolObject<dyn CAMetalDrawable>>> {
+        let _turn = if render_thread {
+            match self.drawable_turn.try_lock() {
+                Ok(turn) => turn,
+                Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+                Err(std::sync::TryLockError::WouldBlock) => return None,
+            }
+        } else {
+            self.drawable_turn.lock().unwrap_or_else(|e| e.into_inner())
+        };
         layer.nextDrawable()
     }
 
@@ -1145,7 +1161,7 @@ impl CameraPresenter {
         let lease = admitted.then(|| self.shared.scene_drawable_lease()).flatten();
         let drawable = lease
             .as_ref()
-            .and_then(|_| Shared::next_drawable(layer))
+            .and_then(|_| self.shared.next_drawable(layer, true))
             .filter(|drawable| TextureShape::of(&drawable.texture()) == TextureShape::of(&source));
         let retry = admitted && drawable.is_none();
         // An admitted frame without a drawable keeps a copy to be retried
@@ -1278,6 +1294,21 @@ impl CameraPresenter {
     }
 
     /// The ordinal of the published projection source, if any.
+    /// Hold the drawable turn on another thread, as the worker does while it
+    /// acquires, until the returned sender is dropped.
+    pub(super) fn hold_drawable_turn(&self) -> std::sync::mpsc::Sender<()> {
+        let shared = Arc::clone(&self.shared);
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let (held, holding) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let _turn = shared.drawable_turn.lock().unwrap();
+            held.send(()).unwrap();
+            let _ = released.recv();
+        });
+        holding.recv().unwrap();
+        release
+    }
+
     pub(super) fn ready_ordinal(&self) -> Option<u64> {
         let frames = self.shared.frames.lock().unwrap();
         frames.ready.as_ref().map(|ready| ready.snapshot.ordinal)
@@ -1394,7 +1425,7 @@ impl Presentation {
         // SAFETY: this worker and the render thread take drawables from the
         // layer only through `Shared::next_drawable`.
         let layer = unsafe { self.layer.as_raw_unchecked() };
-        let Some(drawable) = Shared::next_drawable(layer) else {
+        let Some(drawable) = shared.next_drawable(layer, false) else {
             return PresentResult::Unavailable;
         };
         // Core Animation can wait for a drawable. Select again after the wait

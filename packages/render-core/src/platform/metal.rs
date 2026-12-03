@@ -1035,8 +1035,9 @@ mod tests {
     }
 
     /// With a camera owner, each exact frame is still submitted to its drawable
-    /// on the scene queue before `end_frame` returns: no snapshot round trip,
-    /// no worker hop. An idle camera copies nothing; once camera input
+    /// on the scene queue before `end_frame` returns (unless the projecting
+    /// worker holds the drawable turn: then it is handed to the worker). An
+    /// idle camera copies nothing; once camera input
     /// arrives, the projection copy uses at most two textures.
     #[test]
     #[cfg(target_os = "macos")]
@@ -1086,9 +1087,18 @@ mod tests {
             }
             assert_eq!(target.end_frame(&mut ctx), FramePresentOutcome::Presented);
             let presenter = target.camera.as_ref().unwrap();
+            // Submitted before `end_frame` returns, unless the worker held the
+            // drawable turn (it projects while the camera moves): then the
+            // frame was handed to it and it submits the exact frame itself.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while presenter.last_submission().is_none_or(|(at, _)| at <= ordinal)
+                && std::time::Instant::now() < deadline
+            {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
             let (submitted, exact) = presenter.last_submission().unwrap();
             assert!(exact, "frame {frame} is an exact output");
-            assert!(submitted > ordinal, "frame {frame} was submitted synchronously");
+            assert!(submitted > ordinal, "frame {frame} was submitted");
             ordinal = submitted;
             assert!(presenter.snapshot_textures() <= 2);
             // Let the queue drain so the worker can publish and allocate.
@@ -1152,6 +1162,69 @@ mod tests {
         assert!(
             presenter.snapshot_textures() <= 1,
             "only the published source keeps a texture after idle"
+        );
+    }
+
+    /// While the worker holds the drawable turn (it may be waiting in
+    /// `nextDrawable`), the render thread does not wait for it, even with a
+    /// lease: the frame takes the hand-off path and the worker presents it.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_contended_drawable_turn_hands_the_frame_to_the_worker() {
+        use crate::native_api::FrameTarget;
+        use std::time::{Duration, Instant};
+        let Some(metal) = make_context() else {
+            eprintln!("no Metal device; skipping");
+            return;
+        };
+        let layer = CAMetalLayer::new();
+        layer.setPixelFormat(objc2_metal::MTLPixelFormat::BGRA8Unorm);
+        layer.setFramebufferOnly(false);
+        layer.setDevice(Some(&metal.device));
+        let mut ctx = metal.skia;
+        let screen = layer_screen_surface(&mut ctx, 64, 64).unwrap();
+        // SAFETY: the test thread is the render thread of this layer.
+        let mut target = LayerTarget::new(unsafe { SendLayer::new_unchecked(layer) }, metal.queue);
+        let mut state = scene_state(ctx.clone(), screen);
+        target.initialize_renderer(&mut state);
+        // Pacing would grant the drawable: only the turn is contended.
+        target.set_scene_drawable_gate(std::sync::Arc::new(|| {
+            Some(Box::new(()) as crate::native_api::SceneDrawableLease)
+        }));
+
+        let mut presented = false;
+        {
+            let turn = target.camera.as_ref().unwrap().hold_drawable_turn();
+            for _ in 0..100 {
+                assert!(target.begin_frame(&mut ctx, &mut state));
+                state.render(1000., &InstantClock::new());
+                let started = Instant::now();
+                let accepted = target.acquire_presentation(&mut ctx, &mut state);
+                assert!(
+                    started.elapsed() < Duration::from_millis(250),
+                    "the render thread waited {:?} for the drawable turn",
+                    started.elapsed()
+                );
+                if accepted {
+                    assert_eq!(target.end_frame(&mut ctx), FramePresentOutcome::Presented);
+                    presented = true;
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(presented, "the frame was handed to the worker");
+            let presenter = target.camera.as_ref().unwrap();
+            assert_eq!(presenter.last_submission(), None, "the render thread presented nothing");
+            drop(turn);
+        }
+        let presenter = target.camera.as_ref().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while presenter.last_submission().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            matches!(presenter.last_submission(), Some((_, true))),
+            "the worker presented the exact frame once it had the turn"
         );
     }
 
