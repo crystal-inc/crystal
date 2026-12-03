@@ -382,9 +382,13 @@ it.each(['text', 'xlsx'] as const)(
         .getByRole('button', { name: `Open document: ${name}` })
         .click();
       await expect.poll(contentVisible, { timeout: 10000 }).toBe(true);
-      expect(client.getQueryData(['file-preview-bytes', src])).toBeInstanceOf(
-        ArrayBuffer,
-      );
+      // The cache keeps the bytes with their content key (55f1c2801).
+      expect(
+        client.getQueryData<{ bytes: ArrayBuffer }>([
+          'file-preview-bytes',
+          src,
+        ])?.bytes,
+      ).toBeInstanceOf(ArrayBuffer);
       await page
         .getByRole('button', { name: 'Close document preview' })
         .click();
@@ -397,9 +401,13 @@ it.each(['text', 'xlsx'] as const)(
         .getByRole('button', { name: `Open document: ${name}` })
         .click();
       await expect.poll(contentVisible, { timeout: 10000 }).toBe(true);
-      expect(client.getQueryData(['file-preview-bytes', src])).toBeInstanceOf(
-        ArrayBuffer,
-      );
+      // The cache keeps the bytes with their content key (55f1c2801).
+      expect(
+        client.getQueryData<{ bytes: ArrayBuffer }>([
+          'file-preview-bytes',
+          src,
+        ])?.bytes,
+      ).toBeInstanceOf(ArrayBuffer);
     } finally {
       flushSync(() => root.unmount());
       client.clear();
