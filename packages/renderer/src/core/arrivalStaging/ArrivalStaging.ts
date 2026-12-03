@@ -346,6 +346,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     const graph = this.host.getGraph();
     if (graph === null) return flags;
     const dirty = flags as MutableDirty;
+    if (this.departures.size > 0) this.joinDepartures(graph, dirty.nodes);
     let touched = false;
     const removedLandingNodes = this.memberOf.size > 0 ? new Set<string>() : undefined;
     if (removedLandingNodes)
@@ -607,17 +608,10 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     if (graph === null || options.pageId !== this.host.getActivePageId())
       return INERT_DEPARTURE;
     const departure: Departure = { roots: new Set(), members: new Set() };
-    const stack: string[] = [];
     for (const id of options.rootIds) {
       if (graph.getNode(id) === undefined) continue;
       departure.roots.add(id);
-      stack.push(id);
-    }
-    while (stack.length > 0) {
-      const id = stack.pop()!;
-      if (departure.members.has(id)) continue;
-      departure.members.add(id);
-      for (const child of graph.getChildIds(id)) stack.push(child);
+      collectSubtree(graph, id, departure.members);
     }
     if (departure.roots.size === 0) return INERT_DEPARTURE;
     this.departures.add(departure);
@@ -638,6 +632,44 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         this.host.markNodesDirty(survivors);
       },
     };
+  }
+
+  /**
+   * A node put under a departing subtree while it departs is off the canvas
+   * with it: it joins that departure, with whatever it brings. Bounded by the
+   * frame's changed ids and their ancestry.
+   */
+  private joinDepartures(
+    graph: StagingGraph,
+    ids: ReadonlySet<string>,
+  ): void {
+    if (ids.has(ALL_SENTINEL)) {
+      for (const departure of this.departures)
+        for (const root of departure.roots)
+          collectSubtree(graph, root, departure.members);
+      return;
+    }
+    for (const id of ids) {
+      if (this.isDeparting(id) || graph.getNode(id) === undefined) continue;
+      const seen = new Set<string>();
+      for (
+        let current = graph.getNode(id)?.parentId ?? null;
+        current !== null && !seen.has(current);
+        current = graph.getNode(current)?.parentId ?? null
+      ) {
+        seen.add(current);
+        const departure = this.departureOf(current);
+        if (departure === undefined) continue;
+        collectSubtree(graph, id, departure.members);
+        break;
+      }
+    }
+  }
+
+  private departureOf(id: string): Departure | undefined {
+    for (const departure of this.departures)
+      if (departure.members.has(id)) return departure;
+    return undefined;
   }
 
   /** Encode these nodes again with their current staging visibility. */
@@ -897,6 +929,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       if (
         id === ALL_SENTINEL ||
         this.memberOf.has(id) ||
+        this.isDeparting(id) ||
         this.releasedThisFrame.has(id) ||
         dirty.nodeTouches.has(id) ||
         this.host.isEmitted(id)
@@ -1354,4 +1387,19 @@ export function stageableSubtree(
     for (let i = children.length - 1; i >= 0; i -= 1) stack.push(children[i]!);
   }
   return members;
+}
+
+/** Add `rootId` and every node under it to `into`. */
+function collectSubtree(
+  graph: StagingGraph,
+  rootId: string,
+  into: Set<string>,
+): void {
+  const stack = [rootId];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (into.has(id)) continue;
+    into.add(id);
+    for (const child of graph.getChildIds(id)) stack.push(child);
+  }
 }

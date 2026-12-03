@@ -129,6 +129,37 @@ describe('a departing subtree', () => {
     s.harness.dispose();
   });
 
+  it('takes in what another writer adds under it while it departs', () => {
+    const s = setup();
+    const departure = s.harness.staging.port.beginDeparture({
+      pageId: 'page',
+      rootIds: [s.departing],
+    });
+    const late = createNode('frame', {
+      transform: { x: 150, y: 150, width: 40, height: 40 },
+      children: { clipContent: false },
+    });
+    s.graph.addNode(late, s.children[1]!);
+    const grandchild = createNode('rect', {
+      transform: { x: 5, y: 5, width: 10, height: 10 },
+    });
+    s.graph.addNode(grandchild, late.id);
+    s.harness.frame();
+    for (const id of [late.id, grandchild.id]) {
+      expect(s.harness.staging.isStaged(id)).toBe(true);
+      expect(s.spatialIndex.has(id)).toBe(false);
+    }
+    expect(s.insertionIndex.has(late.id)).toBe(false);
+    departure.end();
+    s.harness.frame();
+    expect(s.spatialIndex.has(late.id)).toBe(true);
+    expect(s.spatialIndex.has(grandchild.id)).toBe(true);
+    // Withheld from the wire while it departed, sent once it stays.
+    expect(s.harness.serializer.isEmitted(late.id)).toBe(true);
+    expect(s.harness.serializer.isEmitted(grandchild.id)).toBe(true);
+    s.harness.dispose();
+  });
+
   it('is not a snap target of its siblings while it departs', () => {
     const s = setup();
     const targetIds = () =>
