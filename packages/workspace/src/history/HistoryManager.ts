@@ -243,8 +243,13 @@ function releaseAll(retained: readonly HistoryRetention[]): void {
 export interface HeldHistoryAction {
   /** Hold one transaction's steps for the action. */
   record(batch: HistoryBatch): void;
-  /** Land the held steps as one new undo entry; false when there were none. */
-  commit(): boolean;
+  /**
+   * Land the held steps as one new undo entry; false when there were none.
+   * `joinSameOrigin`: when the top undo entry was written under the same
+   * origin (the same action, landed earlier, nothing done since), the steps
+   * join it instead, so the action stays one step.
+   */
+  commit(options?: { readonly joinSameOrigin?: boolean }): boolean;
   /** Drop the held steps: what was written stands outside history. */
   discard(): void;
 }
@@ -812,6 +817,16 @@ export class HistoryManager {
     return false;
   }
 
+  /** Has an open held action written something `entry` wrote? */
+  private heldActionOverwrote(entry: MutableEntry): boolean {
+    for (const held of this.openHolds.values()) {
+      const writer = held();
+      if (!writer) continue;
+      for (const key of entry.index.keys()) if (writer.index.has(key)) return true;
+    }
+    return false;
+  }
+
   /** Close the open entry: the next tracked write starts a new one. */
   stopCapturing(): void {
     this.lastChange = 0;
@@ -918,13 +933,26 @@ export class HistoryManager {
         this.noteWrites(entry, batch.steps);
         this.appendSteps(entry, batch.steps);
       },
-      commit: () => {
+      commit: (options) => {
         if (!open) return false;
         settle();
         if (!entry) {
           releaseAll(retained);
           this.endRecording();
           return false;
+        }
+        const top = this.undoStack.at(-1);
+        if (
+          options?.joinSameOrigin &&
+          placement === 'commit' &&
+          top !== undefined &&
+          top.origin !== undefined &&
+          top.origin === origin
+        ) {
+          this.clearRedo();
+          this.joinEntry(top, entry, retained);
+          this.endRecording();
+          return true;
         }
         const index = insertionIndex();
         if (placement === 'commit') {
@@ -965,6 +993,20 @@ export class HistoryManager {
         this.endRecording();
       },
     };
+  }
+
+  /** `later` continues `into`: one step from now on, undone and redone together. */
+  private joinEntry(
+    into: MutableEntry,
+    later: MutableEntry,
+    retained: readonly HistoryRetention[],
+  ): void {
+    this.appendSteps(into, later.steps);
+    into.effects.push(...later.effects);
+    into.retained.push(...later.retained, ...retained);
+    into.localOnly &&= later.localOnly;
+    into.lineages = [...into.lineages, ...later.lineages];
+    for (const lineage of later.lineages) lineage.entry = into;
   }
 
   // --- atomic actions ----------------------------------------------------
@@ -1122,6 +1164,12 @@ export class HistoryManager {
    *   reported popped first, so view sidecars see both;
    * - otherwise the entry is a step of its own that only runs its effects,
    *   as an entry holding nothing but effects always is.
+   *
+   * An entry an open held action has written over (an agent turn still
+   * running) is not dropped either, effects or not: the step is consumed as
+   * that entry's own, changing nothing while the held action's writes count,
+   * rather than reaching past it to an older, unrelated entry. Once the held
+   * action lands, its write timelines decide what undoing either leaves.
    */
   private pop(
     kind: 'undo' | 'redo',
@@ -1174,7 +1222,10 @@ export class HistoryManager {
         // The next entry's inversion sees this one's writes gone (back).
         this.setActive([entry], active);
         const dropped = !entry.localOnly && !performed;
-        if (dropped && entry.effects.length === 0) {
+        // An action still being written (a held one) overwrote what the entry
+        // wrote: the step is the entry's own and does not reach past it.
+        const shadowed = dropped && this.heldActionOverwrote(entry);
+        if (dropped && !shadowed && entry.effects.length === 0) {
           if (carried.length === 0) {
             // Gone now, not once the step lands: the next entry's inversion
             // must not count a dropped redo's writes.

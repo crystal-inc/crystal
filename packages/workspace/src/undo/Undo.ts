@@ -250,9 +250,9 @@ export class Undo {
             ? batch
             : this.withoutExcluded(batch),
         ),
-      commit: () => {
+      commit: (options) => {
         release();
-        return action.commit();
+        return action.commit(options);
       },
       discard: () => {
         release();

@@ -24,7 +24,13 @@
  *     local effects its step owns;
  * (c) local effects run only with the step that owns them — their entry's,
  *     or the undo of the sliced write that absorbed that entry — and that
- *     entry is reported popped in the same step.
+ *     entry is reported popped in the same step;
+ * (d) while the agent write is held (its turn still running), undo and redo
+ *     never reach past an entry it wrote over: that step is the entry's own,
+ *     and changes nothing (an exception to (b)).
+ *
+ * The agent write is either sliced (`first-write`, landing where its first
+ * write was) or a whole turn (`commit`, landing on top when the turn ends).
  *
  * Values are drawn from a small pool, so a write often stores a value some
  * other write already left (ABA), or the value already there. A transaction
@@ -70,6 +76,9 @@ interface Scenario {
   readonly events: readonly Event[];
   /** How the held agent write ends. */
   readonly agentEnd: 'commit' | 'discard';
+  /** A sliced write kept at its first write, or a whole agent turn, held
+   * while the turn runs and landed on top when it ends. */
+  readonly placement: 'first-write' | 'commit';
 }
 
 const write = (values: fc.Arbitrary<number>): fc.Arbitrary<Write> =>
@@ -120,6 +129,7 @@ const scenarios = (values: fc.Arbitrary<number>): fc.Arbitrary<Scenario> => {
   return fc.record({
     events,
     agentEnd: fc.constantFrom('commit' as const, 'discard' as const),
+    placement: fc.constantFrom('first-write' as const, 'commit' as const),
   });
 };
 
@@ -130,12 +140,12 @@ interface LoggedWrite extends Write {
   readonly before: unknown;
 }
 
-function run({ events: sequence, agentEnd }: Scenario): void {
+function run({ events: sequence, agentEnd, placement }: Scenario): void {
   const { manager, store, routes, now } = setup();
   const user = { kind: 'local' };
   const agent = { kind: 'agent', label: 'Agent' };
   store.write(remote, () => store.create(NODE, { x: 0, y: 0, z: 0, w: 0 }));
-  const held = manager.holdAction(agent, 'first-write');
+  const held = manager.holdAction(agent, placement);
   routes.set(agent, (batch) => held.record(batch));
 
   // An undo or redo replaces an entry with its counterpart: both are one
@@ -235,7 +245,7 @@ function run({ events: sequence, agentEnd }: Scenario): void {
   };
   const steps: string[] = [];
   const context = () =>
-    `${JSON.stringify({ sequence, agentEnd })}\nsteps: ${steps.join(', ')}`;
+    `${JSON.stringify({ sequence, agentEnd, placement })}\nsteps: ${steps.join(', ')}`;
   /** History was cleared while the agent write was held: from then on it
    * follows that write by its step alone, so only (c) and the release of
    * every timeline are checked. */
@@ -258,11 +268,18 @@ function run({ events: sequence, agentEnd }: Scenario): void {
     );
   };
 
+  /** Properties the held agent write wrote, and entries it consumed (see (b)). */
+  const agentKeys = new Set<string>();
+  const consumed = new Set<number>();
+  const overwrittenByAgent = (entry: number) =>
+    [...log, ...equal].some((w) => w.entry === entry && agentKeys.has(w.key));
+
   /** One undo or redo, checked (a) – (c). Returns whether there was one. */
   const step = (kind: 'undo' | 'redo'): boolean => {
     const before = read();
     ran = [];
     popped = [];
+    const top = kind === 'undo' ? manager.peekUndo() : manager.peekRedo();
     const entry = kind === 'undo' ? manager.undo(store) : manager.redo(store);
     // Only an undo or redo pairs a counterpart with the entry it replaces
     // (a rollback also reports its entries popped).
@@ -286,7 +303,23 @@ function run({ events: sequence, agentEnd }: Scenario): void {
     // undoes an entry that wrote a property back to where it started,
     // which history counts as a change of its own (see `keeps effects when
     // an ordinary coalesced edit ends where it started`).
-    if (!cleared && ran.length === 0 && !endsWhereItStarted(keyOf(entry)))
+    // An entry the held agent write wrote over is consumed as its own step
+    // while that write is held, changing nothing rather than reaching past
+    // it; from then on its redo and undo are its own no-op steps too.
+    const key = keyOf(entry);
+    if (agentHeld && overwrittenByAgent(key)) consumed.add(key);
+    // (d) while the agent write is held, an undo or redo never reaches past
+    // an entry it wrote over.
+    if (!cleared && agentHeld && top && overwrittenByAgent(keyOf(top)))
+      expect(key, `${at} reached past ${top.label}: ${context()}`).toBe(
+        keyOf(top),
+      );
+    if (
+      !cleared &&
+      ran.length === 0 &&
+      !endsWhereItStarted(key) &&
+      !consumed.has(key)
+    )
       expect(read(), `${at} was a no-op: ${context()}`).not.toEqual(before);
     return true;
   };
@@ -309,7 +342,10 @@ function run({ events: sequence, agentEnd }: Scenario): void {
 
   for (const [index, event] of sequence.entries()) {
     steps.push(event.kind);
-    if (event.kind === 'agent') apply(agent, event.writes, () => AGENT_PENDING);
+    if (event.kind === 'agent') {
+      for (const w of event.writes) agentKeys.add(w.key);
+      apply(agent, event.writes, () => AGENT_PENDING);
+    }
     else if (event.kind === 'remote')
       apply(remote, event.writes, () => PERMANENT);
     else if (event.kind === 'edit') {
