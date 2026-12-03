@@ -5358,6 +5358,45 @@ describe('per-pointer-move drag work while another writer edits the page', () =>
     }
   });
 
+  it('keeps the carried set without walking a carried subtree an edit leaves in place', () => {
+    const s = setup({ nodeType: 'frame', second: true, select: ['r1', 'r2'] });
+    s.graph.addNode(
+      {
+        ...createNode('frame', {
+          transform: { x: 5, y: 5, width: 50, height: 50 },
+        }),
+        id: 'sub',
+      },
+      'r1',
+    );
+    s.graph.batchUpdate(() => {
+      for (let i = 0; i < 200; i++)
+        s.graph.addNode(
+          createNode('rect', {
+            transform: { x: i, y: 0, width: 1, height: 1 },
+          }),
+          'sub',
+        );
+    });
+    reconcileSpatialIndex(s.graph, s.ctx.spatialIndex, new Set(['__all__']));
+    const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
+    try {
+      session.sample(at(80, 80));
+      const walks = vi.spyOn(s.graph, 'getDescendants');
+      s.graph.updateComponent('sub', 'appearance', { opacity: 0.5 });
+      reconcileSpatialIndex(s.graph, s.ctx.spatialIndex, new Set(['__all__']));
+      s.ctx.insertionIndexVersion = s.graph.getVersion();
+      session.sample(at(85, 80));
+      expect(walks.mock.calls.filter(([id]) => id === 'sub')).toHaveLength(0);
+      expect(s.presence.current!.rigidTranslation?.nodeIds.has('sub')).toBe(
+        true,
+      );
+      walks.mockRestore();
+    } finally {
+      session.cancel('pointer-cancel');
+    }
+  });
+
   it('keeps the settled reorder layout across unrelated writes', () => {
     const s = setup({ autoLayout: true, select: ['c1'] });
     const slots = vi.spyOn(InsertionQueries, 'prepareAutoLayoutReorderSlot');
