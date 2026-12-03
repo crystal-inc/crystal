@@ -685,10 +685,13 @@ mod tests {
     /// The depth is measured from what the display reports, without the
     /// wait the depth itself adds: a frame shown on the refresh after one
     /// still queued when it was submitted is only an upper bound. So one late
-    /// frame does not deepen the queue, and a queue that is three deep does
-    /// not keep itself three deep.
+    /// frame does not deepen the queue. Frames shown back to back behind a
+    /// full queue look the same on a recovered display as on a slow one, so a
+    /// three-deep queue returns to two with the next frame that waited for
+    /// nothing (a_display_that_slows_down_mid_animation… shows why it cannot
+    /// sooner).
     #[test]
-    fn a_hitch_does_not_deepen_the_queue_and_queueing_does_not_sustain_it() {
+    fn a_hitch_does_not_deepen_the_queue_and_a_pause_restores_it() {
         const HZ60: f64 = 1000. / 60.;
         let ms = |at: f64| Duration::from_secs_f64(at / 1000.);
         let start = Instant::now();
@@ -733,6 +736,70 @@ mod tests {
         let resumed = shown + 10. * HZ60;
         frame(&mut credits, resumed, resumed + 30.5);
         assert_eq!(credits.display_depth, 2);
+    }
+
+    /// Continuous animation on a display that shows a frame `latency(n)`
+    /// refreshes after submission (on the first refresh at least
+    /// `latency - 1` refreshes after it), never two frames on one refresh. The
+    /// render thread starts the next frame as soon as the window admits it and
+    /// submits it `render_ms` later. Returns the depth after each frame.
+    fn continuous_animation(
+        credits: &mut Credits,
+        frames: usize,
+        latency: impl Fn(usize) -> u32,
+        render_ms: f64,
+    ) -> Vec<usize> {
+        const HZ60: f64 = 1000. / 60.;
+        let start = Instant::now();
+        let at = |ms: f64| start + Duration::from_secs_f64(ms / 1000.);
+        // (ordinal, shown) of submitted frames not yet shown, in order.
+        let mut queued: VecDeque<(u64, f64)> = VecDeque::new();
+        let mut depths = Vec::with_capacity(frames);
+        let (mut free_at, mut last_shown) = (0., 0_f64);
+        let show_until = |credits: &mut Credits, queued: &mut VecDeque<(u64, f64)>, t: f64| {
+            while queued.front().is_some_and(|(_, shown)| *shown <= t) {
+                let (ordinal, shown) = queued.pop_front().unwrap();
+                credits.shown(ordinal, true, at(shown), Some(HZ60));
+                credits.resolve(ordinal, OutputQueue::Scene, true);
+            }
+        };
+        for n in 0..frames {
+            let mut t = free_at;
+            loop {
+                show_until(credits, &mut queued, t);
+                if queued.len() < credits.window(FrameDemand::Clock) {
+                    break;
+                }
+                t = queued.front().unwrap().1;
+            }
+            let submitted = t + render_ms;
+            show_until(credits, &mut queued, submitted);
+            let ordinal = n as u64 + 1;
+            credits.submit(ordinal, at(submitted), OutputQueue::Scene);
+            let earliest = submitted + f64::from(latency(n).max(1) - 1) * HZ60;
+            let refresh = (earliest / HZ60 - 1e-9).ceil() * HZ60;
+            let shown = refresh.max(last_shown + HZ60);
+            last_shown = shown;
+            queued.push_back((ordinal, shown));
+            free_at = submitted;
+            depths.push(credits.display_depth);
+        }
+        depths
+    }
+
+    /// A display that slows to three refreshes in the middle of a continuous
+    /// animation gets its third frame and keeps it, although every frame it
+    /// shows is queued behind another: the unqueued frames between them say
+    /// how late the display is. Measuring a queued frame from when it could
+    /// first be shown (the previous frame's present plus one refresh) instead
+    /// would read about zero for every back-to-back frame and keep this
+    /// display two deep, skipping a refresh every other frame.
+    #[test]
+    fn a_display_that_slows_down_mid_animation_gets_and_keeps_its_third_frame() {
+        let depths =
+            continuous_animation(&mut Credits::default(), 240, |n| if n < 60 { 2 } else { 3 }, 4.);
+        assert!(depths[59] <= 2, "{depths:?}");
+        assert!(depths[120..].iter().all(|depth| *depth == 3), "{depths:?}");
     }
 
     /// A frame's credit replaces its drawable lease when the frame is
