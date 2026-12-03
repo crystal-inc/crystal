@@ -17,6 +17,7 @@ import {
   applyWorkspaceUpdateInParts,
   partedWorkspaceUpdate,
   type PartedWorkspaceApply,
+  WorkspaceDestroyedDuringApplyError,
 } from './applyWorkspaceUpdateInParts';
 import {
   inspectLocalWorkspaceTransaction,
@@ -1225,6 +1226,32 @@ export function createWorkspaceRealtimeClient(
   /** The live write being integrated in parts, if any. */
   let partedApply: PartedWorkspaceApply | null = null;
 
+  type HeldAgentEntry = ReturnType<WorkspaceDoc['undo']['holdAction']>;
+  /**
+   * The undo entry of an own-agent row whose parted apply stopped midway. The
+   * replay of that same row completes it, so one undo takes the whole row.
+   */
+  let interruptedEntry: {
+    readonly origin: object;
+    readonly key: string;
+    readonly entry: HeldAgentEntry;
+  } | null = null;
+  const commitKey = (commit: WorkspaceCanonicalCommit) =>
+    `${commit.generation}:${commit.serverSequence}`;
+  /** The held entry this row completes; any other one lands as it stands. */
+  const resumeInterruptedEntry = (
+    origin: object,
+    commit: WorkspaceCanonicalCommit,
+  ): HeldAgentEntry | null => {
+    const interrupted = interruptedEntry;
+    if (!interrupted) return null;
+    interruptedEntry = null;
+    if (interrupted.origin === origin && interrupted.key === commitKey(commit))
+      return interrupted.entry;
+    interrupted.entry.commit();
+    return null;
+  };
+
   /**
    * Integrate one verified live write in parts across tasks, each within a
    * budget, presented as one commit and published as applied after the last.
@@ -1243,22 +1270,33 @@ export function createWorkspaceRealtimeClient(
       ? agentOriginFor(options.document, author.runId, 'Agent')
       : REMOTE_WORKSPACE_ORIGIN;
     // The commit owns one undo entry even when its parts span the capture window.
+    const resumed = agent ? resumeInterruptedEntry(origin, commit) : null;
     const history = agent
-      ? options.document.undo.holdAction(origin, {
+      ? (resumed ??
+        options.document.undo.holdAction(origin, {
           includeExcluded: false,
           placement: 'first-write',
-        })
+        }))
       : null;
-    if (agent) rememberPreApplySelection(options.document);
+    if (agent && !resumed) rememberPreApplySelection(options.document);
     try {
       const handle = applyWorkspaceUpdateInParts({
         document: options.document,
         parts,
         origin,
         commit,
-        settled: () => {
+        settled: (outcome) => {
           if (partedApply === handle) partedApply = null;
-          history?.commit();
+          if (!history) return;
+          if (outcome.kind === 'applied') history.commit();
+          // A destroyed document has no history left to complete.
+          else if (
+            disposed ||
+            outcome.error instanceof WorkspaceDestroyedDuringApplyError
+          )
+            history.discard();
+          // The rest of the row comes with its replay, into this same entry.
+          else interruptedEntry = { origin, key: commitKey(commit), entry: history };
         },
         applied,
       });
@@ -1281,7 +1319,17 @@ export function createWorkspaceRealtimeClient(
       return partedApply.done;
     }
     const apply = () => {
+      const me = options.currentUserId?.() ?? null;
+      const { author } = commit;
+      const resumed =
+        interruptedEntry && author?.kind === 'agent' && me !== null && author.onBehalfOf === me
+          ? resumeInterruptedEntry(
+              agentOriginFor(options.document, author.runId, 'Agent'),
+              commit,
+            )
+          : null;
       applyCanonicalUpdate(update, commit.author);
+      resumed?.commit();
       applied();
     };
     if (live) observeWorkspaceCanonicalApply(options.document, commit, apply);
@@ -2699,6 +2747,9 @@ export function createWorkspaceRealtimeClient(
       };
       const onOpen = (): void => {
         const applying = partedApply;
+        // The socket is open: what it waits for now is this document, which
+        // the connect timeout does not measure. `hello` arms the next timer.
+        if (applying) clearHandshakeTimer();
         if (applying)
           applying.done.then(sendHello, (error: unknown) => {
             if (!disposed && socket === nextSocket && epoch === socketEpoch)
@@ -2882,7 +2933,7 @@ export function createWorkspaceRealtimeClient(
       // Register one barrier before invoking any lifecycle observers. A
       // synchronous observer may dispose while a verified row is being admitted.
       disposal = Promise.resolve().then(async () => {
-        const applying = partedApply?.done;
+        const applying = partedApply;
         try {
           outgoingReadinessController.abort();
           detachCollaboration();
@@ -2900,11 +2951,27 @@ export function createWorkspaceRealtimeClient(
             new WorkspaceRealtimeProtocolError('REALTIME_CLIENT_DISPOSED'),
           );
           // A verified row now belongs to the document. Its persistence and
-          // history must receive the rest before the caller can destroy it.
-          await applying;
+          // history receive the rest now, before the caller can destroy it:
+          // closing never waits for a presentation nobody will see.
+          if (applying) {
+            applying.finishNow();
+            await applying.done.catch((error: unknown) => {
+              // Closing reports the write it could not finish, and still closes.
+              console.error('[realtime] a received write failed while closing', error);
+            });
+          }
         } finally {
-          releaseAgentOrigins(options.document);
-          options.head.setConnectivity('offline');
+          // A row stopped midway lands as far as it got.
+          const interrupted = interruptedEntry;
+          interruptedEntry = null;
+          try {
+            interrupted?.entry.commit();
+          } catch (error) {
+            console.error('[realtime] an interrupted agent entry failed to land', error);
+          } finally {
+            releaseAgentOrigins(options.document);
+            options.head.setConnectivity('offline');
+          }
         }
       });
       return disposal;

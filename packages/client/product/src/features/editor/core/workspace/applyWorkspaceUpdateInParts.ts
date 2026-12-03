@@ -5,6 +5,7 @@ import {
   type WorkspaceDoc,
   type WorkspaceUpdateParts,
 } from '@repo/workspace';
+import { yieldToHost } from '@/shared/mainThreadWriteSlices';
 import { getLiveDocumentCanvasSessions } from './currentMainCanvasSession';
 import {
   beginWorkspaceCanonicalApply,
@@ -38,7 +39,17 @@ export function partedWorkspaceUpdate(
 
 export interface PartedWorkspaceApply {
   readonly done: Promise<void>;
+  /**
+   * Integrate what is left now, in the calling task: the end state is that of
+   * the paced apply, without pacing a presentation nobody will see.
+   */
+  finishNow(): void;
 }
+
+/** How a parted write ended: every part in, or stopped with some of it in. */
+export type PartedApplyOutcome =
+  | { readonly kind: 'applied' }
+  | { readonly kind: 'aborted'; readonly error: unknown };
 
 /** A document destroyed while a write it accepted was still integrating. */
 export class WorkspaceDestroyedDuringApplyError extends Error {
@@ -131,7 +142,7 @@ export function applyWorkspaceUpdateInParts({
   parts: WorkspaceUpdateParts;
   origin: object;
   commit: WorkspaceCanonicalCommit;
-  settled?: () => void;
+  settled?: (outcome: PartedApplyOutcome) => void;
   applied?: () => void;
 }): PartedWorkspaceApply {
   const observation = beginWorkspaceCanonicalApply(document, commit);
@@ -175,7 +186,6 @@ export function applyWorkspaceUpdateInParts({
   };
   let minStructs: number = PART_STRUCTS.initial;
   let finished = false;
-  let scheduled: ReturnType<typeof setTimeout> | undefined;
   let settle!: () => void;
   let fail!: (error: unknown) => void;
   const done = new Promise<void>((resolve, reject) => {
@@ -183,21 +193,34 @@ export function applyWorkspaceUpdateInParts({
     fail = reject;
   });
   const write = trackWrite(document, done);
-  const end = () => {
+  // Every release runs whatever an earlier one throws: a destroyed document
+  // must not keep its landings or its deferred compaction.
+  const end = (outcome: PartedApplyOutcome, release: () => void) => {
     if (finished) return;
     finished = true;
-    if (scheduled !== undefined) clearTimeout(scheduled);
     document.ydoc.off('destroy', onDestroy);
     try {
-      settled?.();
+      settled?.(outcome);
+    } catch (error) {
+      // The owner's own failure must not leave the write half-released.
+      console.error('[parted apply] settling the write failed', error);
     } finally {
-      releaseCompaction?.();
+      try {
+        releaseCompaction?.();
+      } finally {
+        release();
+      }
     }
   };
   const abort = (error: unknown) => {
     try {
-      end();
-      releaseCanvas((landing) => landing.cancel());
+      end({ kind: 'aborted', error }, () => {
+        try {
+          releaseCanvas((landing) => landing.cancel());
+        } finally {
+          observation.abandon();
+        }
+      });
     } finally {
       fail(error);
     }
@@ -260,20 +283,32 @@ export function applyWorkspaceUpdateInParts({
       );
       if (ports.length > 0) claim(ports, touched);
       if (spent) {
-        end();
-        releaseCanvas((landing) => landing.end());
-        observation.finish();
-        applied?.();
+        end({ kind: 'applied' }, () => {
+          releaseCanvas((landing) => landing.end());
+          observation.finish();
+          applied?.();
+        });
         settle();
         return;
       }
-      scheduled = setTimeout(() => run(PART_BUDGET_MS), 0);
+      schedule();
     } catch (error) {
       abort(error);
     }
   };
+  // Paced only for a document someone may see: a hidden one presents
+  // nothing, and a task message is what the host still runs there.
+  const schedule = () => {
+    yieldToHost().then(() =>
+      run(documentHidden() ? Number.POSITIVE_INFINITY : PART_BUDGET_MS),
+    );
+  };
   // The work that admitted the update and the first integration slice need
   // separate turns, just like successive slices of the same update.
-  scheduled = setTimeout(() => run(PART_BUDGET_MS), 0);
-  return { done };
+  schedule();
+  return { done, finishNow: () => run(Number.POSITIVE_INFINITY) };
+}
+
+function documentHidden(): boolean {
+  return globalThis.document?.visibilityState === 'hidden';
 }

@@ -23,6 +23,32 @@ import {
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';import { peerRectUpdate } from './_agentUpdates';
 
+// Lets a test make one part of a parted write fail, as a corrupt part would.
+const partFault = vi.hoisted(() => ({ fail: null as null | (() => boolean) }));
+vi.mock('@repo/workspace', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@repo/workspace')>();
+  type Parts = ReturnType<typeof actual.createWorkspaceUpdateParts>;
+  const faulty = (parts: Parts | null): Parts | null =>
+    parts && {
+      next: (size: number) => {
+        if (partFault.fail?.()) {
+          partFault.fail = null;
+          throw new Error('PART_FAILED');
+        }
+        return parts.next(size);
+      },
+    } as Parts;
+  return {
+    ...actual,
+    createWorkspaceUpdateParts: (
+      ...args: Parameters<typeof actual.createWorkspaceUpdateParts>
+    ) => faulty(actual.createWorkspaceUpdateParts(...args)),
+    workspaceUpdatePartsIfLarge: (
+      ...args: Parameters<typeof actual.workspaceUpdatePartsIfLarge>
+    ) => faulty(actual.workspaceUpdatePartsIfLarge(...args)),
+  };
+});
+
 const digest = (fill: string) => `sha256:${fill.repeat(64)}`;
 const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
 const nextStateHash = (previous: string, update: Uint8Array) =>
@@ -1027,7 +1053,10 @@ describe('a stop that waits for a parted write', () => {
   /** A client whose every connection gets a socket of its own. */
   async function reconnectable(
     doc: WorkspaceDoc,
-    options?: Pick<WorkspaceRealtimeClientOptions, 'reauthorizeWebSocketProtocols'>,
+    options?: Pick<
+      WorkspaceRealtimeClientOptions,
+      'reauthorizeWebSocketProtocols' | 'setTimer'
+    >,
   ) {
     const sockets: FakeSocket[] = [];
     const head = createWorkspaceHeadController(doc.id);
@@ -1053,10 +1082,14 @@ describe('a stop that waits for a parted write', () => {
   }
 
   /** Starts a large live write and answers once its first part has landed. */
-  async function midIntegration(doc: WorkspaceDoc, socket: FakeSocket) {
+  async function midIntegration(
+    doc: WorkspaceDoc,
+    socket: FakeSocket,
+    author?: unknown,
+  ) {
     const bytes = await largePeerInsert(doc);
     const observed = observeFirstReplayPart(doc);
-    const frame = inlineHead(doc, bytes, undefined);
+    const frame = inlineHead(doc, bytes, author);
     socket.message(frame);
     expect(await observed.firstPart).toBeLessThan(600);
     return { frame, observed };
@@ -1156,6 +1189,124 @@ describe('a stop that waits for a parted write', () => {
       }
     },
   );
+
+  it('closes at once, integrating the rest of the write without pacing it', async () => {
+    const doc = await openDoc();
+    const { client, head, sockets } = await reconnectable(doc);
+    const { observed } = await midIntegration(doc, sockets[0]!);
+    try {
+      const closing = client.dispose();
+      // The closing task itself lands the rest; no later part is waited for.
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(allNodes(doc)).toBe(600);
+      await closing;
+      expect(head.store.getSnapshot().serverSequence).toBe(6);
+    } finally {
+      observed.dispose();
+    }
+  });
+
+  it('closes without rejecting when the write it finishes fails', async () => {
+    const doc = await openDoc();
+    const { client, sockets } = await reconnectable(doc);
+    const { observed } = await midIntegration(doc, sockets[0]!);
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const closing = client.dispose();
+      const destroying = doc.destroy();
+      await expect(closing).resolves.toBeUndefined();
+      await destroying;
+    } finally {
+      report.mockRestore();
+      observed.dispose();
+    }
+  });
+
+  it('does not time out a reconnect whose hello waits for the write', async () => {
+    const doc = await openDoc();
+    const timers = new Map<() => void, number>();
+    const { client, sockets } = await reconnectable(doc, {
+      setTimer: (callback, delayMs) => {
+        timers.set(callback, delayMs);
+        return () => timers.delete(callback);
+      },
+    });
+    const { observed } = await midIntegration(doc, sockets[0]!);
+    try {
+      sockets[0]!.serverClose();
+      const reconnected = client.retryConnection();
+      reconnected.catch(() => {});
+      sockets[1]!.open();
+      expect(allNodes(doc)).toBeLessThan(600);
+      // Only the document is being waited for, not the server.
+      expect([...timers.values()]).not.toContain(20_000);
+      await vi.waitFor(() => expect(kinds(sockets[1]!)).toContain('hello'));
+      expect(sockets[1]!.readyState).toBe(1);
+    } finally {
+      observed.dispose();
+      await client.dispose();
+    }
+  });
+
+  it('completes the undo entry of an own-agent write that stopped midway with its replay', async () => {
+    const doc = await openDoc();
+    doc.undo.history.clear();
+    const { client, head, sockets } = await reconnectable(doc);
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+    partFault.fail = () => allNodes(doc) > 0;
+    const { frame, observed } = await midIntegration(
+      doc,
+      sockets[0]!,
+      AGENT_FOR_USER_1,
+    );
+    try {
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot().connectivity).toBe('failed'),
+      );
+      const partial = allNodes(doc);
+      expect(partial).toBeGreaterThan(0);
+      expect(partial).toBeLessThan(600);
+      expect(head.store.getSnapshot().serverSequence).toBe(5);
+
+      const reconnected = client.retryConnection();
+      sockets.at(-1)!.open();
+      await vi.waitFor(() => expect(kinds(sockets.at(-1)!)).toContain('hello'));
+      sockets.at(-1)!.message({
+        kind: 'missingUpdates',
+        documentId: doc.id,
+        access: 'editor',
+        generation: 3,
+        currentServerSeq: 6,
+        stateHash: frame.stateHash,
+        updates: [
+          {
+            documentId: doc.id,
+            generation: 3,
+            updateId: frame.updateId,
+            update: frame.update,
+            serverSeq: 6,
+            stateHash: frame.stateHash,
+            author: AGENT_FOR_USER_1,
+          },
+        ],
+      });
+      await reconnected;
+      expect(allNodes(doc)).toBe(600);
+      expect(head.store.getSnapshot().serverSequence).toBe(6);
+      // One write, one entry: undo takes all of it, redo brings all of it.
+      expect(doc.undo.undoEntries()).toHaveLength(1);
+      await doc.undo.undoAsync();
+      expect(allNodes(doc)).toBe(0);
+      await doc.undo.redoAsync();
+      expect(allNodes(doc)).toBe(600);
+    } finally {
+      partFault.fail = null;
+      report.mockRestore();
+      observed.dispose();
+      await client.dispose();
+    }
+  });
 
   it('does not revoke a client disposed while its stop waits for the write', async () => {
     const doc = await openDoc();

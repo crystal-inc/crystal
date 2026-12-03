@@ -299,6 +299,37 @@ it('retries catch-up if a streamed update cannot be applied', async () => {
   }
 });
 
+it('stays out of sync when a streamed update fails while the catch-up pushes', async () => {
+  vi.useFakeTimers();
+  const f = fakeHost();
+  const statuses: string[] = [];
+  const detach = attachLocalAgentDocument(doc, f.host, {
+    onStatus: (status) => statuses.push(status),
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    const unavailable = Object.assign(new Error('down'), { code: 'UNAVAILABLE' });
+    f.host.pushEditorUpdate.mockImplementationOnce(async () => {
+      throw unavailable;
+    });
+    addRect(doc);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(statuses).toEqual(['in-sync', 'recovering']);
+    const push = f.host.pushEditorUpdate.getMockImplementation()!;
+    f.host.pushEditorUpdate.mockImplementationOnce(async (...args) => {
+      f.emit({ kind: 'update', documentId: doc.id, update: new Uint8Array([0]) });
+      await Promise.resolve();
+      return push(...args);
+    });
+    await vi.advanceTimersByTimeAsync(250);
+    // The catch-up pushed, and the update that failed meanwhile keeps it out of sync.
+    expect(f.host.pushEditorUpdate).toHaveBeenCalledTimes(2);
+    expect(statuses).toEqual(['in-sync', 'recovering']);
+  } finally {
+    await detach();
+  }
+});
+
 it('detach closes the document and unsubscribes', async () => {
   const f = fakeHost();
   const detach = attachLocalAgentDocument(doc, f.host);

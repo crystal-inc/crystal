@@ -4,7 +4,8 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import type { RealtimeAuthor } from '@repo/api-contracts';
 
 export interface WorkspaceCanonicalActivity {
-  readonly phase: 'before' | 'applied';
+  /** `abandoned` ends a commit whose apply stopped midway: nothing follows it. */
+  readonly phase: 'before' | 'applied' | 'abandoned';
   readonly generation: number;
   readonly serverSequence: number;
   readonly stateHash: string;
@@ -88,6 +89,8 @@ export interface WorkspaceCanonicalApply {
   /** `changes`, when given, hears what the step changes, through the same listeners. */
   step(apply: () => void, changes?: WorkspaceStepChanges): void;
   finish(): void;
+  /** Ends a commit that will not be finished, so observers drop its state. */
+  abandon(): void;
 }
 
 /** Run `apply`, reporting what each loaded page's graph says it changed. */
@@ -124,6 +127,7 @@ export function beginWorkspaceCanonicalApply(
       step: (apply, changes) =>
         changes ? withPageChanges(document, changes, apply) : apply(),
       finish: () => {},
+      abandon: () => {},
     };
   const tracing =
     commit.author?.kind === 'agent' && getDevTraceStore() !== null;
@@ -166,6 +170,14 @@ export function beginWorkspaceCanonicalApply(
         ],
       );
       if (tracing) applyMs += performance.now() - stepStarted;
+    },
+    abandon() {
+      publishWorkspaceCanonicalActivity(document, {
+        ...commit,
+        phase: 'abandoned',
+        nodeIds: [],
+        delivery: 'live',
+      });
     },
     finish() {
       const afterApply = tracing ? performance.now() : 0;

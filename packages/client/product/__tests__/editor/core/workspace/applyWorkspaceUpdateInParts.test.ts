@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { createWorkspaceUpdateParts } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -8,6 +8,11 @@ import {
   workspaceWritesLanded,
   WorkspaceDestroyedDuringApplyError,
 } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
+import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
+import { createEditorSpace } from '@/features/editor/core/editor-space/editorSpace';
+import type { CanvasEngineResetPort } from '@/features/editor/core/engine/currentCanvasEngine';
+import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
+import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
 
 const commit = { generation: 1, serverSequence: 6, stateHash: `sha256:${'b'.repeat(64)}` };
 
@@ -44,10 +49,13 @@ it('stops a write whose document is destroyed while it integrates, rejecting it'
   });
   try {
     await firstChange;
-    expect(workspaceWritesLanded(doc)).toBeDefined();
+    const landed = workspaceWritesLanded(doc);
+    expect(landed).toBeDefined();
+    const landedOutcome = landed!.catch((error: unknown) => error);
     const seen = changes;
     await doc.destroy();
     await expect(apply.done).rejects.toBeInstanceOf(WorkspaceDestroyedDuringApplyError);
+    expect(await landedOutcome).toBeInstanceOf(WorkspaceDestroyedDuringApplyError);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(changes).toBe(seen);
     expect(applied).toEqual([]);
@@ -78,6 +86,189 @@ it('settles a write whose part fails, rejecting it', async () => {
     expect(settled).toBe(1);
     expect(workspaceWritesLanded(doc)).toBeUndefined();
   } finally {
+    await doc.destroy();
+  }
+});
+
+async function largeWrite(workspaceId: string, count = 2000) {
+  const doc = await WorkspaceTesting.open({ workspaceId });
+  const writer = await WorkspaceTesting.openFromUpdate(
+    { workspaceId: `${workspaceId}-writer` },
+    Y.encodeStateAsUpdate(doc.ydoc),
+  );
+  const vector = Y.encodeStateVector(writer.ydoc);
+  const writerGraph = writer.getPages()[0]!.sceneGraph;
+  writerGraph.batchUpdate(() => {
+    for (let i = 0; i < count; i++)
+      writerGraph.addNode({ ...createTestNode('rect'), id: `agent-${i}` });
+  });
+  const update = Y.encodeStateAsUpdate(writer.ydoc, vector);
+  await writer.destroy();
+  return { doc, graph: doc.getPages()[0]!.sceneGraph, update };
+}
+
+/** Every reading of the clock costs 5 ms, so a paced apply takes one part per task. */
+function slowParts() {
+  const now = performance.now.bind(performance);
+  let elapsed = 0;
+  const clock = vi
+    .spyOn(performance, 'now')
+    .mockImplementation(() => now() + (elapsed += 5));
+  return () => clock.mockRestore();
+}
+
+const nextChange = (graph: { subscribeAll(listener: () => void): () => void }) =>
+  new Promise<void>((resolve) => {
+    const off = graph.subscribeAll(() => {
+      off();
+      resolve();
+    });
+  });
+
+it('integrates the rest at once when its owner finishes it now', async () => {
+  const { doc, graph, update } = await largeWrite('parted-finish-now');
+  const restore = slowParts();
+  const activity: string[] = [];
+  const stop = subscribeWorkspaceCanonicalActivity(doc, (event) =>
+    activity.push(event.phase),
+  );
+  try {
+    const apply = applyWorkspaceUpdateInParts({
+      document: doc,
+      parts: createWorkspaceUpdateParts(doc.ydoc, update),
+      origin: {},
+      commit,
+    });
+    await nextChange(graph);
+    expect(graph.getAllNodes().size).toBeLessThan(2000);
+    apply.finishNow();
+    expect(graph.getAllNodes().size).toBe(2000);
+    expect(activity).toEqual(['before', 'applied']);
+    await apply.done;
+  } finally {
+    stop();
+    restore();
+    await doc.destroy();
+  }
+});
+
+it('keeps integrating while the host throttles its timers', async () => {
+  const { doc, graph, update } = await largeWrite('parted-throttled', 600);
+  const realSetTimeout = globalThis.setTimeout;
+  // A hidden tab or an occluded window runs its timers about once a minute.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const restore = slowParts();
+  try {
+    const apply = applyWorkspaceUpdateInParts({
+      document: doc,
+      parts: createWorkspaceUpdateParts(doc.ydoc, update),
+      origin: {},
+      commit,
+    });
+    const outcome = await Promise.race([
+      apply.done.then(() => 'landed'),
+      new Promise((resolve) => realSetTimeout(() => resolve('stalled'), 3000)),
+    ]);
+    expect(outcome).toBe('landed');
+    expect(graph.getAllNodes().size).toBe(600);
+  } finally {
+    restore();
+    vi.useRealTimers();
+    await doc.destroy();
+  }
+});
+
+it('applies a write whole in a document nobody can see', async () => {
+  const { doc, graph, update } = await largeWrite('parted-hidden');
+  vi.stubGlobal('document', { visibilityState: 'hidden' });
+  const restore = slowParts();
+  try {
+    const firstTask = new Promise<number>((resolve) => {
+      const off = graph.subscribeAll(() => {
+        off();
+        // Read once the task that made this change has ended.
+        queueMicrotask(() => resolve(graph.getAllNodes().size));
+      });
+    });
+    const apply = applyWorkspaceUpdateInParts({
+      document: doc,
+      parts: createWorkspaceUpdateParts(doc.ydoc, update),
+      origin: {},
+      commit,
+    });
+    expect(await firstTask).toBe(2000);
+    await apply.done;
+  } finally {
+    restore();
+    vi.unstubAllGlobals();
+    await doc.destroy();
+  }
+});
+
+it('abandons the presentation of a write that stops midway, and releases its canvas whatever its owner throws', async () => {
+  const { doc, graph, update } = await largeWrite('parted-stops');
+  const restore = slowParts();
+  const page = doc.getPages()[0]!;
+  const landing = { inert: false, claim: vi.fn(), end: vi.fn(), cancel: vi.fn() };
+  const engine = {
+    id: 'main',
+    landings: { beginLanding: vi.fn(() => landing), beginDeparture: vi.fn() },
+  } as unknown as CanvasEngineResetPort;
+  const session = {
+    document: doc,
+    binding: { isCurrent: () => true },
+    getEngine: () => engine,
+  } as unknown as CanvasSession;
+  const space = createEditorSpace();
+  const releases = [
+    space.register({
+      descriptor: {
+        viewId: 'main',
+        paneId: 'main',
+        resource: { kind: 'canvas', key: page.id },
+      },
+      signal: new AbortController().signal,
+      canvasSession: () => session,
+      commands: {},
+      release: () => {},
+    }),
+    mainCanvasSession.publish({ session, space }),
+  ];
+  const activity: string[] = [];
+  const stop = subscribeWorkspaceCanonicalActivity(doc, (event) =>
+    activity.push(event.phase),
+  );
+  const parts = createWorkspaceUpdateParts(doc.ydoc, update);
+  const failure = new Error('part failed');
+  const outcomes: unknown[] = [];
+  try {
+    const apply = applyWorkspaceUpdateInParts({
+      document: doc,
+      parts: {
+        next: (size: number) => {
+          // Stops once some of the write is in, as a corrupt part would.
+          if (graph.getAllNodes().size > 0) throw failure;
+          return parts.next(size);
+        },
+      } as typeof parts,
+      origin: {},
+      commit,
+      settled: (outcome) => {
+        outcomes.push(outcome);
+        throw new Error('history is gone');
+      },
+    });
+    await expect(apply.done).rejects.toBe(failure);
+    expect(graph.getAllNodes().size).toBeGreaterThan(0);
+    expect(outcomes).toEqual([{ kind: 'aborted', error: failure }]);
+    expect(landing.claim).toHaveBeenCalled();
+    expect(landing.cancel).toHaveBeenCalledOnce();
+    expect(landing.end).not.toHaveBeenCalled();
+    expect(activity).toEqual(['before', 'abandoned']);
+  } finally {
+    stop();
+    for (const release of releases.reverse()) release();
+    restore();
     await doc.destroy();
   }
 });

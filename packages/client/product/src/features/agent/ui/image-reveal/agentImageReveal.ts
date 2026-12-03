@@ -102,6 +102,10 @@ export function createAgentImageReveal(
     canonical(event: WorkspaceCanonicalActivity, hidden: boolean) {
       if (!assets || hidden || event.delivery === 'backfill') return;
       const key = canvasReceiptKey(event);
+      if (event.phase === 'abandoned') {
+        if (previous?.key === key) previous = undefined;
+        return;
+      }
       if (event.phase === 'before') {
         previous =
           event.author?.kind === 'agent'

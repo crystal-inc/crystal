@@ -830,6 +830,13 @@ export function mountAgentCanvasPresentation(
     }
   };
   const offCanonical = source.subscribeCanonical((event) => {
+    if (event.phase === 'abandoned') {
+      // A commit that stopped midway presents nothing more: drop its state.
+      before.delete(canvasReceiptKey(event));
+      sceneMotion.canonical(event, performance.now());
+      imageReveal.canonical(event, hidden);
+      return;
+    }
     rebindPage();
     const refreshAppliedGeometry =
       event.phase === 'applied' && pendingGeometryRead !== null;
