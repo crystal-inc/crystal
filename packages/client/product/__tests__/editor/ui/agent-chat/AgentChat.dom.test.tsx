@@ -1,4 +1,4 @@
-import { StrictMode, useState } from 'react';
+import { StrictMode, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AgentChatImageInspection } from '@/features/editor/ui/agent-chat/AgentChatImageInspection';
 import type {
@@ -10,6 +10,7 @@ import {
   cleanup,
   fireEvent,
   render as renderDom,
+  type RenderOptions,
   screen,
   waitFor,
   within,
@@ -41,7 +42,7 @@ import {
 import { RouterProvider } from '@/navigation/RouterProvider';
 
 /** The chat is mounted by the editor route, inside the router. */
-const render: typeof renderDom = (ui, options) =>
+const render = (ui: ReactNode, options?: Omit<RenderOptions, 'queries'>) =>
   renderDom(ui, { wrapper: RouterProvider, ...options });
 
 const actions: AgentChatContextValue['actions'] = {
