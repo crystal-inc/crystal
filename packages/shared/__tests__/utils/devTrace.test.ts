@@ -30,6 +30,7 @@ describe('devTrace', () => {
       'bootstrap',
       'canvas-output',
       'cleanup',
+      'code-project',
       'creation',
       'current-doc',
       'delta-serializer',

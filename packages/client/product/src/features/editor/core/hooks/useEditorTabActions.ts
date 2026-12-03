@@ -31,7 +31,7 @@ import { normalizeBrowserUrl } from '@/platform/BrowserHost';
 import { browserMatchesAddress } from '../browser/browserContent';
 import { SPACES_ENABLED } from '../editor-tabs/spacesEnabled';
 import {
-  loopbackPreviewUrl,
+  openLoopbackPreview,
   openPreviewExternally,
 } from '../code-projects/openPreviewExternally';
 import {
@@ -434,10 +434,12 @@ export function useEditorTabActions() {
     if (!SPACES_ENABLED) {
       // Without Spaces a local preview opens in the system browser.
       const browser = getClientHost().browser;
-      const external = loopbackPreviewUrl(address);
-      if (!browser || !external) return false;
-      browser.openExternal(external).catch(() => undefined);
-      return true;
+      return (
+        !!browser &&
+        openLoopbackPreview(address, (external) =>
+          browser.openExternal(external),
+        )
+      );
     }
     return openBrowser('main', address, undefined, () => {
       if (!editor) return false;
