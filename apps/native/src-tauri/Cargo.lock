@@ -800,7 +800,18 @@ checksum = "031ed29858d90cfdf27fe49fae28028a1f20466db97962fa2f4ea34809aeebf3"
 dependencies = [
  "cfg-if",
  "libc",
- "mach2",
+ "mach2 0.4.3",
+]
+
+[[package]]
+name = "crash-context"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3748e166981fa3ba9dc54ff950ad0ed5ca4aab4b73eae21d9f539659fe806e28"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "mach2 0.6.0",
 ]
 
 [[package]]
@@ -810,9 +821,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0df5c9639f4942eb7702b964b3f9adf03a55724a57558cc177407388a8b936e2"
 dependencies = [
  "cfg-if",
- "crash-context",
+ "crash-context 0.6.3",
  "libc",
- "mach2",
+ "mach2 0.4.3",
+ "parking_lot",
+]
+
+[[package]]
+name = "crash-handler"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b9897480a6a7009a9ca940c1813daf2755d8a3e6857e5ac4fd0ae526ff5682d1"
+dependencies = [
+ "cfg-if",
+ "crash-context 0.8.0",
+ "libc",
+ "mach2 0.6.0",
  "parking_lot",
 ]
 
@@ -863,7 +887,7 @@ dependencies = [
  "atomic-write-file",
  "base64 0.22.1",
  "block2",
- "crash-handler",
+ "crash-handler 0.8.1",
  "crystal-plugin-runtime-native",
  "dispatch2",
  "eventsource-stream",
@@ -2726,6 +2750,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "mach2"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
+
+[[package]]
 name = "markup5ever"
 version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2796,13 +2826,13 @@ dependencies = [
  "bitflags 2.13.0",
  "byteorder",
  "cfg-if",
- "crash-context",
+ "crash-context 0.6.3",
  "error-graph",
  "failspot",
  "goblin",
  "libc",
  "log",
- "mach2",
+ "mach2 0.4.3",
  "memmap2",
  "minidump-common",
  "nix",
@@ -2820,7 +2850,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4d1ab45c501f311e5e4c22232ecdd7e31120174261c42e170d41c6afbd60cc41"
 dependencies = [
  "cfg-if",
- "crash-context",
+ "crash-context 0.6.3",
  "libc",
  "log",
  "minidump-writer",
@@ -2837,10 +2867,10 @@ version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e8d9c1eee90a552d5357f34eacf3e700372dd2760a0ba0cde68708c3972fb53d"
 dependencies = [
- "crash-context",
- "crash-handler",
+ "crash-context 0.6.3",
+ "crash-handler 0.7.0",
  "libc",
- "mach2",
+ "mach2 0.4.3",
  "minidumper",
  "thiserror 2.0.18",
  "uuid",
