@@ -122,6 +122,10 @@ export interface ArrivalStagingRead {
   stagedRoots(): readonly string[];
   /** Changes whenever the staged set gains or loses a landing. */
   readonly revision: number;
+  /** Roots of the subtrees a writer is removing, off the canvas meanwhile. */
+  departingRoots?(): readonly string[];
+  /** Members of a departure that just began: off the canvas from now on. */
+  onDeparted?(listener: (memberIds: ReadonlySet<string>) => void): () => void;
   /** Members of a landing that just revealed, roots first. */
   onRevealed(listener: (rootIds: readonly string[]) => void): () => void;
   /** Work a landing's reveal needs, done ahead in bounded steps. */

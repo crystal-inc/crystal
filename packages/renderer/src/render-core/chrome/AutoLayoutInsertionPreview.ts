@@ -250,6 +250,7 @@ export function findCanvasInsertionTarget(
         !node ||
         options.excluded?.has(id) ||
         options.blocked?.(id) ||
+        context.staging?.isStaged(id) === true ||
         !node.components.appearance.visible ||
         node.components.appearance.locked ||
         node.components.instance

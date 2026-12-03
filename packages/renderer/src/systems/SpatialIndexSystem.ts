@@ -523,10 +523,21 @@ export class SpatialIndexSystem implements EngineSystem {
     const unsubscribeRevealed =
       context.staging?.onRevealed((rootIds) => this.indexRevealed(rootIds)) ??
       (() => {});
+    // A departing subtree leaves both at once; its `end()` marks survivors
+    // dirty, and the frame that sees them indexes them again.
+    const unsubscribeDeparted =
+      context.staging?.onDeparted?.((memberIds) => {
+        for (const id of memberIds) {
+          context.spatialIndex.remove(id);
+          context.insertionIndex.remove(id);
+        }
+        this.fullBuild.current = null;
+      }) ?? (() => {});
     const unsubscribePreparer =
       context.staging?.addPreparer(this.landingPreparer) ?? (() => {});
     this.unsubscribeStaging = () => {
       unsubscribeRevealed();
+      unsubscribeDeparted();
       unsubscribePreparer();
     };
     if (isComponentIndexChangeSource(components)) {
