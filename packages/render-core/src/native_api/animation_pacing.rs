@@ -58,6 +58,8 @@ pub(crate) struct AnimationPacing {
     origin: Instant,
     latest_submission: AtomicU64,
     latest_scene_submission: AtomicU64,
+    /// The newest camera frame the display showed.
+    latest_shown_camera: AtomicU64,
     camera: OnceLock<Arc<CameraPresentation>>,
     credits: Mutex<Credits>,
     discarded: AtomicBool,
@@ -141,13 +143,21 @@ impl Credits {
         }
     }
 
+    /// A scene frame waits only for scene frames. Camera frames fill
+    /// refreshes the scene misses and never take the last drawable
+    /// (`camera_deadline`); the presenter hands the scene the next drawable
+    /// when it has to wait for one.
     fn admission(
         &self,
         demand: FrameDemand,
         now: Instant,
         stale_after: Duration,
     ) -> FrameAdmission {
-        Self::pool_deadline(self.unresolved.values(), self.window(demand), stale_after)
+        let scene = self
+            .unresolved
+            .values()
+            .filter(|entry| entry.queue == OutputQueue::Scene);
+        Self::pool_deadline(scene, self.window(demand), stale_after)
             .filter(|deadline| now < *deadline)
             .map_or(FrameAdmission::Ready(demand), FrameAdmission::WaitUntil)
     }
@@ -199,6 +209,7 @@ impl AnimationPacing {
             origin: Instant::now(),
             latest_submission: AtomicU64::new(0),
             latest_scene_submission: AtomicU64::new(0),
+            latest_shown_camera: AtomicU64::new(0),
             camera: OnceLock::new(),
             credits: Mutex::new(Credits::default()),
             discarded: AtomicBool::new(false),
@@ -334,9 +345,17 @@ impl Drop for Submission {
             }
             (OutputQueue::Camera, None) => {}
         }
+        if !scene && self.displayed {
+            pacing
+                .latest_shown_camera
+                .fetch_max(self.ordinal, Ordering::SeqCst);
+        }
+        // A camera frame submitted after this one was shown with a newer
+        // camera: this frame was superseded, not lost, and needs no redraw.
+        let superseded = pacing.latest_shown_camera.load(Ordering::SeqCst) > self.ordinal;
         if scene && self.displayed {
             pacing.static_discards.store(0, Ordering::SeqCst);
-        } else if scene && self.ordinal == latest {
+        } else if scene && self.ordinal == latest && !superseded {
             // Only the latest discarded pose needs a replacement.
             let replace = self.animated
                 || pacing.static_discards.fetch_add(1, Ordering::SeqCst)
@@ -663,7 +682,7 @@ mod tests {
     }
 
     #[test]
-    fn camera_shares_the_pool_but_leaves_one_slot_for_the_scene() {
+    fn camera_leaves_one_slot_for_the_scene_and_never_delays_it() {
         let (send, _receive) = channel();
         let pacing = AnimationPacing::new(send);
         let CameraFrameAdmission::Ready(camera) = pacing.observe_camera(None) else {
@@ -677,13 +696,15 @@ mod tests {
             pacing.observe_camera(None),
             CameraFrameAdmission::WaitUntil(_)
         ));
+        // Camera frames never hold the scene back; the scene's own do.
         let scene = pacing.observe(None, false);
-        assert!(!pacing.admits(FrameDemand::Fresh));
+        assert!(pacing.admits(FrameDemand::Fresh));
+        assert!(!pacing.admits(FrameDemand::Continuation));
 
         drop(next_camera);
         scene(2.);
         assert_eq!(pacing.in_flight(), 1, "other GPU queue retains its credit");
-        assert!(pacing.admits(FrameDemand::Fresh));
+        assert!(pacing.admits(FrameDemand::Continuation));
         drop(camera);
         assert_eq!(pacing.in_flight(), 0);
         assert!(!pacing.take_discard(), "camera is not a discarded scene");
@@ -691,6 +712,29 @@ mod tests {
             pacing.observe_camera(None),
             CameraFrameAdmission::Ready(_)
         ));
+    }
+
+    #[test]
+    fn a_frame_superseded_by_a_newer_camera_frame_is_not_redrawn() {
+        let (send, receive) = channel();
+        let pacing = AnimationPacing::new(send);
+        let exact = pacing.observe(None, true);
+        let CameraFrameAdmission::Ready(camera) = pacing.observe_camera(None) else {
+            panic!("an empty pool admits a camera frame");
+        };
+        camera(1.);
+        drop(exact);
+        assert!(!pacing.take_discard(), "a newer camera frame was shown instead");
+        assert!(matches!(receive.try_recv(), Err(TryRecvError::Empty)));
+        // A frame no shown camera frame followed is still replaced, also when
+        // a later camera frame was dropped unshown.
+        let exact = pacing.observe(None, true);
+        let CameraFrameAdmission::Ready(camera) = pacing.observe_camera(None) else {
+            panic!("an empty pool admits a camera frame");
+        };
+        drop(camera);
+        drop(exact);
+        assert!(pacing.take_discard());
     }
 
     #[test]
