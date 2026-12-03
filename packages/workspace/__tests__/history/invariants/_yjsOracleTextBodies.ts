@@ -28,17 +28,35 @@ interface Internals {
   redoing: boolean;
 }
 
+/**
+ * Bodies whose edit could not be reverted: the carrier was removed and then
+ * restored as a new incarnation (a Yjs redo), which the log entry being
+ * undone does not belong to. The history manager reverts the live body.
+ */
+const lostReverts = new WeakMap<Y.UndoManager, () => void>();
+
 function revertEntry(manager: Y.UndoManager, item: Y.Item): void {
   const carrier = item.parent;
-  if (!isTextBodyCarrier(carrier) || carrier._item?.deleted) return;
+  if (!isTextBodyCarrier(carrier)) return;
+  if (carrier._item?.deleted) {
+    if (carrier._item.redone !== null) lostReverts.get(manager)?.();
+    return;
+  }
   const store = textBodyStoreFor(manager.doc);
   const entries = item.content.getContent() as Uint8Array[];
   for (let index = entries.length - 1; index >= 0; index -= 1)
     store.revert(carrier, textBodyChangeOfUpdate(entries[index]!));
 }
 
-/** Install the body-reverting delete filter on `manager`. */
-export function installTextBodyUndo(manager: Y.UndoManager): void {
+/**
+ * Install the body-reverting delete filter on `manager`. `onLostRevert` runs
+ * when an undone body edit belongs to a removed incarnation of its body.
+ */
+export function installTextBodyUndo(
+  manager: Y.UndoManager,
+  onLostRevert: () => void,
+): void {
+  lostReverts.set(manager, onLostRevert);
   manager.deleteFilter = (item) => {
     if (!isTextBodyEntry(item)) return true;
     revertEntry(manager, item);

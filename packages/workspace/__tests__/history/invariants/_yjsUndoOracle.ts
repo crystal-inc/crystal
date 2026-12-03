@@ -57,6 +57,8 @@ export class YjsOracleUndo extends Undo {
   /** The top item before the last undo / redo, and the item it popped. */
   lastAction: { top: NativeItem | null; popped: NativeItem | null } | null =
     null;
+  /** An undone text edit belonged to a removed body incarnation (a Yjs defect). */
+  lostTextRevert = false;
   private readonly sidecars = new WeakMap<NativeItem, Sidecar>();
   private readonly receiptsByItem = new WeakMap<NativeItem, HistoryReceipt>();
   private readonly localItems = new WeakSet<NativeItem>();
@@ -78,7 +80,9 @@ export class YjsOracleUndo extends Undo {
       trackedOrigins: new Set([trackedOrigin]),
       captureTimeout: 500,
     });
-    installTextBodyUndo(this.manager);
+    installTextBodyUndo(this.manager, () => {
+      this.lostTextRevert = true;
+    });
     this.manager.on(
       'stack-item-added',
       (event: { stackItem: NativeItem; origin: unknown }) => {
