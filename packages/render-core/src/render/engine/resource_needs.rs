@@ -331,15 +331,17 @@ impl ResourceNeeds {
         changed.extend(moved.iter().copied());
         let region = TileGrid::index_range(&query.world);
         let held = |id: u32| query.candidates.contains(&id) || within(grid, region, id);
-        // A variant's reach is read through every instance drawing it, wherever
-        // the variant itself sits: one carrying a margin anywhere gives up
-        // before the region filter below would drop it.
+        // A variant root's own reach is read through every instance drawing
+        // it (`tile_bleed_bucket`; nothing below the root is), wherever the
+        // variant sits: one carrying a margin gives up before the region
+        // filter below would drop it, unless no instance of it is here.
         if changed.iter().any(|&id| {
             pool.is_variant_key(id)
                 && (held(id)
-                    || pool
+                    || (pool
                         .get(id)
-                        .is_some_and(|v| crate::render::effects::filter_sample_reach(v) > 0.0))
+                        .is_some_and(|v| crate::render::effects::filter_sample_reach(v) > 0.0)
+                        && pool.instances_of(id).into_iter().any(&held)))
         }) {
             return None;
         }
@@ -1268,7 +1270,7 @@ mod tests {
     /// a fresh plan finds, across inserts, moves, reparents, visibility and
     /// kind flips, removals, a blur arriving, image users, asset registration
     /// and unregistration, zoom and camera crossings, and a blur toggled on an
-    /// off-screen variant whose instances are in view.
+    /// off-screen variant, or a layer inside it, whose instances are in view.
     #[test]
     fn edits_caught_up_give_the_candidates_a_fresh_plan_finds() {
         use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
@@ -1298,6 +1300,7 @@ mod tests {
         // A variant far off-screen drawn by instances in view: its blur
         // reaches the view only through them.
         seed.push(Shape { id: 90, ..frame(90, 20_000., 40.) });
+        seed.push(Shape { parent: 90, x: 4., y: 4., ..frame(89, 0., 0.) });
         for i in 0..3u32 {
             seed.push(Shape {
                 id: 91 + i, kind: Kind::Instance, instance_variant: Some(90),
@@ -1320,9 +1323,11 @@ mod tests {
             let pick = live[next(live.len() as u32) as usize];
             let mut upserts = Vec::new();
             let mut removes = Vec::new();
-            match next(13) {
-                12 => {
-                    let mut variant = state.pool.get(90).unwrap().clone();
+            match next(14) {
+                12 | 13 => {
+                    let Some(mut variant) = state.pool.get(if step % 2 == 0 { 90 } else { 89 }).cloned() else {
+                        continue;
+                    };
                     variant.effects = if variant.effects.is_empty() {
                         vec![Effect {
                             kind: EffectKind::BackgroundBlur,

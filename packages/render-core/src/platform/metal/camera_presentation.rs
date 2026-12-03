@@ -462,7 +462,33 @@ struct Shared {
     /// The drawable turn, holding one the worker received for an exact frame.
     drawables: Mutex<Option<PendingCameraDrawable>>,
     exact_waiting: std::sync::atomic::AtomicUsize,
+    /// The queue the scene renders on, so a copy of its screen lands before
+    /// the next frame draws over it.
+    scene_queue: OnceLock<SceneQueue>,
+    /// The last exact scene, presented without a copy, while the screen
+    /// still holds it.
+    idle_screen: Mutex<Option<IdleScreen>>,
 }
+
+struct SceneQueue(Retained<ProtocolObject<dyn MTLCommandQueue>>);
+
+// SAFETY: Metal command queues are thread-safe.
+unsafe impl Send for SceneQueue {}
+unsafe impl Sync for SceneQueue {}
+
+/// An exact scene still on the screen. Copying it is valid until the render
+/// thread takes it back at the start of its next frame: both sides hold the
+/// `idle_screen` lock and the copy is committed on the scene queue, ahead of
+/// every command of that frame.
+struct IdleScreen {
+    source: Retained<ProtocolObject<dyn MTLTexture>>,
+    snapshot: SceneSnapshot,
+    background: Option<BackgroundState>,
+    fixed_chrome: bool,
+}
+
+// SAFETY: the screen texture is only read by a copy, under the lock above.
+unsafe impl Send for IdleScreen {}
 
 #[derive(Default)]
 struct PublishedFrames {
@@ -737,6 +763,154 @@ struct SnapshotCopy {
     frame: ReadyFrame,
 }
 
+impl Shared {
+    fn snapshot_slot(&self, source: &ProtocolObject<dyn MTLTexture>) -> Option<Arc<Texture>> {
+        let shape = TextureShape::of(source);
+        // The worker allocates independently. A later render can take the slot.
+        let mut pool = self.snapshots.try_lock().ok()?;
+        pool.last_demand = Some(Instant::now());
+        if pool.wanted != Some(shape) {
+            pool.wanted = Some(shape);
+            pool.unavailable = None;
+            self.camera.wake();
+        }
+        let available = pool
+            .slots
+            .iter()
+            .find(|(size, texture)| *size == shape && Arc::strong_count(texture) == 1)
+            .map(|(_, texture)| Arc::clone(texture));
+        if available.is_some() {
+            return available;
+        }
+        let exhausted = pool.unavailable == Some(shape);
+
+        // This is the only path that needs both locks. Hold the pool first,
+        // then try the frame store so the render thread never waits for it.
+        // Once the ready frame is removed, only the ring and this copy may
+        // own its texture. A candidate or GPU command still sampling it owns
+        // a ReadyFrame lease and prevents recycling. A ready frame older than
+        // the last exact frame can never be projected again, so its texture
+        // is reused before a new one is allocated.
+        let retired = self.frames.try_lock().ok().and_then(|mut frames| {
+            let ready = frames.ready.as_ref()?;
+            let stale = frames.output.last_exact.is_some_and(|(exact, _)| {
+                exact.scope == ready.snapshot.scope && exact.ordinal > ready.snapshot.ordinal
+            });
+            if !(exhausted || stale) {
+                return None;
+            }
+            let unleased = Arc::strong_count(ready) == 1
+                && Arc::strong_count(&ready.texture) == 2
+                && pool
+                    .slots
+                    .iter()
+                    .any(|(size, texture)| *size == shape && Arc::ptr_eq(texture, &ready.texture));
+            if unleased {
+                frames.ready.take()
+            } else {
+                None
+            }
+        });
+        if let Some(retired) = retired {
+            drop(pool);
+            return Some(Arc::clone(&retired.texture));
+        }
+        if !exhausted {
+            return None;
+        }
+
+        // If no compatible texture is safe to reuse, the next render demand
+        // can still recover from a transient allocation failure.
+        pool.unavailable = None;
+        drop(pool);
+        self.camera.wake();
+        None
+    }
+
+    /// Publish a snapshot once its copy has completed on the GPU.
+    fn publish(self: &Arc<Self>, copy: SnapshotCopy) {
+        let SnapshotCopy { command, frame } = copy;
+        let frame = Arc::new(frame);
+        let shared = Arc::clone(self);
+        let on_complete = block2::RcBlock::new(
+            move |command: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                // SAFETY: the completion block receives Metal's live command buffer.
+                if unsafe { command.as_ref() }.status() != MTLCommandBufferStatus::Completed {
+                    return;
+                }
+                let retired = {
+                    let mut frames = shared.frames.lock().unwrap_or_else(|e| e.into_inner());
+                    if frame.snapshot.ordinal <= frames.retired_through
+                        || shared.camera.ready_output_scope() != Some(frame.snapshot.scope)
+                        || frames
+                            .ready
+                            .as_ref()
+                            .is_some_and(|ready| ready.snapshot.ordinal >= frame.snapshot.ordinal)
+                    {
+                        return;
+                    }
+                    frames.ready.replace(Arc::clone(&frame))
+                };
+                drop(retired);
+                shared.camera.wake();
+            },
+        );
+        // The block owns the target texture until Metal is done writing it.
+        unsafe { command.addCompletedHandler(block2::RcBlock::as_ptr(&on_complete)) };
+        command.commit();
+    }
+
+    /// Copy the last uncopied exact scene for a camera that has nothing to
+    /// project. The scene renderer copies only while camera input is live, so
+    /// a gesture that starts after a quiet spell finds no copy of the frame on
+    /// screen; this takes it from the screen before the next frame draws.
+    fn copy_idle_screen(self: &Arc<Self>, latest: Option<ProjectionRequest>) -> bool {
+        let mut idle = self.idle_screen.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(screen) = idle.as_ref() else {
+            return false;
+        };
+        if latest.is_none_or(|latest| latest.scope != screen.snapshot.scope) {
+            return false;
+        }
+        let Some(queue) = self.scene_queue.get() else {
+            return false;
+        };
+        // Without a free texture the worker allocates one and comes back.
+        let Some(slot) = self.snapshot_slot(&screen.source) else {
+            return false;
+        };
+        let screen = idle.take().expect("checked above");
+        let copied = self.copy_screen(&queue.0, screen, slot);
+        drop(idle);
+        copied
+    }
+
+    fn copy_screen(
+        self: &Arc<Self>,
+        queue: &ProtocolObject<dyn MTLCommandQueue>,
+        screen: IdleScreen,
+        slot: Arc<Texture>,
+    ) -> bool {
+        let Some(command) = queue.commandBuffer() else {
+            return false;
+        };
+        if !encode_copy(&command, &screen.source, &slot.0) {
+            return false;
+        }
+        self.publish(SnapshotCopy {
+            command,
+            frame: ReadyFrame {
+                texture: slot,
+                snapshot: screen.snapshot,
+                background: screen.background,
+                fixed_chrome: screen.fixed_chrome,
+                observer: None,
+            },
+        });
+        true
+    }
+}
+
 pub(super) struct CameraPresenter {
     shared: Arc<Shared>,
     ordinal: u64,
@@ -747,9 +921,11 @@ impl CameraPresenter {
     pub(super) fn spawn(
         layer: SendLayer,
         queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
+        scene_queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
     ) -> Option<Self> {
         let device = queue.device();
         let shared = Arc::new(Shared::default());
+        let _ = shared.scene_queue.set(SceneQueue(scene_queue));
         // Without the chain the two queues could show frames out of order.
         let _ = shared.chain.set(PresentChain(device.newEvent()?));
         let worker_state = Arc::clone(&shared);
@@ -791,6 +967,21 @@ impl CameraPresenter {
         };
         self.ordinal += 1;
         self.active_frame = Some((scope, self.ordinal));
+        // This frame draws over the screen. Keep the scene it shows if a
+        // camera may want to project it.
+        let idle = self
+            .shared
+            .idle_screen
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let (Some(screen), Some(queue)) = (idle, self.shared.scene_queue.get()) {
+            if self.shared.camera.input_within(CAMERA_INPUT_LIVE) {
+                if let Some(slot) = self.shared.snapshot_slot(&screen.source) {
+                    self.shared.copy_screen(&queue.0, screen, slot);
+                }
+            }
+        }
         true
     }
 
@@ -821,61 +1012,17 @@ impl CameraPresenter {
                 .unwrap_or_else(|e| e.into_inner());
             std::mem::take(&mut *pool)
         };
+        let idle = self
+            .shared
+            .idle_screen
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
         // Metal commands keep their own texture references until completion.
+        drop(idle);
         drop(retired);
         drop(snapshots);
         self.shared.camera.wake();
-    }
-
-    fn prepare_snapshot(&self, source: &ProtocolObject<dyn MTLTexture>) -> Option<Arc<Texture>> {
-        let shape = TextureShape::of(source);
-        // The worker allocates independently. A later render can take the slot.
-        let mut pool = self.shared.snapshots.try_lock().ok()?;
-        pool.last_demand = Some(Instant::now());
-        if pool.wanted != Some(shape) {
-            pool.wanted = Some(shape);
-            pool.unavailable = None;
-            self.shared.camera.wake();
-        }
-        let available = pool
-            .slots
-            .iter()
-            .find(|(size, texture)| *size == shape && Arc::strong_count(texture) == 1)
-            .map(|(_, texture)| Arc::clone(texture));
-        if available.is_some() || pool.unavailable != Some(shape) {
-            return available;
-        }
-
-        // This is the only path that needs both locks. Hold the pool first,
-        // then try the frame store so the render thread never waits for it.
-        // Once the ready frame is removed, only the ring and this copy may
-        // own its texture. A candidate or GPU command still sampling it owns
-        // a ReadyFrame lease and prevents recycling.
-        let retired = self.shared.frames.try_lock().ok().and_then(|mut frames| {
-            let ready = frames.ready.as_ref()?;
-            let unleased = Arc::strong_count(ready) == 1
-                && Arc::strong_count(&ready.texture) == 2
-                && pool
-                    .slots
-                    .iter()
-                    .any(|(size, texture)| *size == shape && Arc::ptr_eq(texture, &ready.texture));
-            if unleased {
-                frames.ready.take()
-            } else {
-                None
-            }
-        });
-        if let Some(retired) = retired {
-            drop(pool);
-            return Some(Arc::clone(&retired.texture));
-        }
-
-        // If no compatible texture is safe to reuse, the next render demand
-        // can still recover from a transient allocation failure.
-        pool.unavailable = None;
-        drop(pool);
-        self.shared.camera.wake();
-        None
     }
 
     /// Stamp the rendered scene and take what presenting it needs: a drawable
@@ -913,7 +1060,7 @@ impl CameraPresenter {
         let wanted = (admitted && drawable.is_none())
             || self.shared.camera.input_within(CAMERA_INPUT_LIVE);
         let slot = (scope.0.is_some() && background.is_some() && wanted)
-            .then(|| self.prepare_snapshot(&source))
+            .then(|| self.shared.snapshot_slot(&source))
             .flatten();
         if admitted && drawable.is_none() && slot.is_none() {
             return None;
@@ -974,16 +1121,28 @@ impl CameraPresenter {
         scene: PreparedScene,
         presented: PresentedScene,
     ) -> bool {
+        let mut idle = self.shared.idle_screen.lock().unwrap_or_else(|e| e.into_inner());
         let Some(texture) = scene.slot else {
+            // Uncopied, the scene stays copyable until the next frame starts.
+            *idle = (scene.snapshot.scope.0.is_some() && scene.background.is_some()).then(|| {
+                IdleScreen {
+                    source: scene.source,
+                    snapshot: scene.snapshot,
+                    background: scene.background,
+                    fixed_chrome: scene.fixed_chrome,
+                }
+            });
             return false;
         };
+        *idle = None;
+        drop(idle);
         let Some(command) = queue.commandBuffer() else {
             return false;
         };
         if !encode_copy(&command, &scene.source, &texture.0) {
             return false;
         }
-        self.publish(SnapshotCopy {
+        self.shared.publish(SnapshotCopy {
             command,
             frame: ReadyFrame {
                 texture,
@@ -996,38 +1155,6 @@ impl CameraPresenter {
         true
     }
 
-    /// Publish a snapshot once its copy has completed on the GPU.
-    fn publish(&self, copy: SnapshotCopy) {
-        let SnapshotCopy { command, frame } = copy;
-        let frame = Arc::new(frame);
-        let shared = Arc::clone(&self.shared);
-        let on_complete = block2::RcBlock::new(
-            move |command: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
-                // SAFETY: the completion block receives Metal's live command buffer.
-                if unsafe { command.as_ref() }.status() != MTLCommandBufferStatus::Completed {
-                    return;
-                }
-                let retired = {
-                    let mut frames = shared.frames.lock().unwrap_or_else(|e| e.into_inner());
-                    if frame.snapshot.ordinal <= frames.retired_through
-                        || shared.camera.ready_output_scope() != Some(frame.snapshot.scope)
-                        || frames
-                            .ready
-                            .as_ref()
-                            .is_some_and(|ready| ready.snapshot.ordinal >= frame.snapshot.ordinal)
-                    {
-                        return;
-                    }
-                    frames.ready.replace(Arc::clone(&frame))
-                };
-                drop(retired);
-                shared.camera.wake();
-            },
-        );
-        // The block owns the target texture until Metal is done writing it.
-        unsafe { command.addCompletedHandler(block2::RcBlock::as_ptr(&on_complete)) };
-        command.commit();
-    }
 }
 
 #[cfg(test)]
@@ -1044,6 +1171,12 @@ impl CameraPresenter {
             .output
             .last_submission
             .map(|(submission, _)| (submission.ordinal, submission.output.kind == OutputKind::Exact))
+    }
+
+    /// The scene ordinal of the last submitted exact frame.
+    pub(super) fn last_exact_ordinal(&self) -> Option<u64> {
+        let frames = self.shared.frames.lock().unwrap();
+        frames.output.last_exact.map(|(exact, _)| exact.ordinal)
     }
 
     /// The ordinal of the published projection source, if any.
@@ -1225,6 +1358,9 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
         let pipeline = shared.pipeline.get().and_then(Option::as_deref);
         let Some(candidate) = shared.candidate(pipeline.is_some()) else {
             pending = None;
+            if pipeline.is_some() {
+                shared.copy_idle_screen(ProjectionRequest::latest(&shared.camera));
+            }
             let recheck = shared
                 .snapshots
                 .lock()
@@ -1599,7 +1735,7 @@ mod tests {
             let (did_display, display) = std::sync::mpsc::channel();
             let observer: PresentedFrameCallback =
                 Box::new(move |time| did_display.send(time).unwrap());
-            presenter.publish(SnapshotCopy {
+            presenter.shared.publish(SnapshotCopy {
                 command: command.clone(),
                 frame: ReadyFrame {
                     snapshot: snapshot(1, 1, 0.),
@@ -1704,7 +1840,7 @@ mod tests {
             assert!(ready_ref.upgrade().is_none());
 
             let command = late.command.clone();
-            presenter.publish(late);
+            presenter.shared.publish(late);
             command.waitUntilCompleted();
             assert_eq!(command.status(), MTLCommandBufferStatus::Completed);
             assert!(shared.candidate(false).is_none());
@@ -1712,7 +1848,7 @@ mod tests {
             assert!(presenter.begin_frame());
             let fresh = scene(presenter.ordinal, shape.allocate(&device).unwrap());
             let command = fresh.command.clone();
-            presenter.publish(fresh);
+            presenter.shared.publish(fresh);
             command.waitUntilCompleted();
             assert_eq!(command.status(), MTLCommandBufferStatus::Completed);
             assert_eq!(shared.candidate(false).unwrap().source.snapshot.ordinal, 3);
@@ -1756,11 +1892,11 @@ mod tests {
 
             // The producer normally preserves the completed frame until the
             // worker allocates another texture.
-            assert!(presenter.prepare_snapshot(&input.0).is_none());
+            assert!(presenter.shared.snapshot_slot(&input.0).is_none());
             let lease = shared.candidate(false).unwrap().source;
             let fail_allocation = || shared.snapshots.lock().unwrap().unavailable = Some(shape);
             fail_allocation();
-            assert!(presenter.prepare_snapshot(&input.0).is_none());
+            assert!(presenter.shared.snapshot_slot(&input.0).is_none());
             assert!(shared.snapshots.lock().unwrap().unavailable.is_none());
             assert!(Arc::ptr_eq(
                 &lease,
@@ -1770,20 +1906,20 @@ mod tests {
             drop(lease);
 
             fail_allocation();
-            assert!(presenter.prepare_snapshot(&input.0).is_none());
+            assert!(presenter.shared.snapshot_slot(&input.0).is_none());
             assert!(shared.candidate(false).is_some());
             drop(texture_lease);
 
             fail_allocation();
             let reused = presenter
-                .prepare_snapshot(&input.0)
+                .shared.snapshot_slot(&input.0)
                 .expect("the only texture is available after its lease ends");
             assert_eq!(Arc::as_ptr(&reused), snapshot_texture.as_ptr());
             assert!(shared.candidate(false).is_none());
 
             let command = queue.commandBuffer().unwrap();
             assert!(encode_copy(&command, &input.0, &reused.0));
-            presenter.publish(SnapshotCopy {
+            presenter.shared.publish(SnapshotCopy {
                 command: command.clone(),
                 frame: ReadyFrame {
                     snapshot: snapshot(2, 1, 0.),

@@ -630,11 +630,11 @@ impl LayerTarget {
     pub fn new(layer: SendLayer, queue: Retained<ProtocolObject<dyn MTLCommandQueue>>) -> Self {
         #[cfg(target_os = "macos")]
         let camera = (|| {
-            let queue = queue.device().newCommandQueue()?;
+            let presenter_queue = queue.device().newCommandQueue()?;
             // SAFETY: the desktop presenter owns all drawable operations.
             // This target retains the layer for size and device metadata only.
             let layer = unsafe { SendLayer::new_unchecked(layer.0.clone()) };
-            camera_presentation::CameraPresenter::spawn(layer, queue)
+            camera_presentation::CameraPresenter::spawn(layer, presenter_queue, queue.clone())
         })();
         Self {
             layer,
@@ -1053,6 +1053,10 @@ mod tests {
         crate::native_api::FrameTarget::initialize_renderer(&mut target, &mut state);
         let camera = crate::native_api::FrameTarget::camera_presentation(&target).unwrap();
         camera.activate(Some((1, 1)));
+        // The scene ordinal of the last exact frame (`ready_ordinal`'s unit).
+        fn ordinal_of_exact(presenter: &camera_presentation::CameraPresenter) -> u64 {
+            presenter.last_exact_ordinal().unwrap()
+        }
         let mut ordinal = 0;
         for frame in 0..9 {
             use crate::native_api::FrameTarget;
@@ -1088,6 +1092,28 @@ mod tests {
             if frame < 3 {
                 assert_eq!(presenter.snapshot_textures(), 0, "frame {frame}: idle camera");
                 assert!(presenter.ready_ordinal().is_none(), "frame {frame}: no copy");
+            }
+            if frame == 2 {
+                // A gesture starts while the next exact frame is still
+                // rendering: the scene on screen becomes the projection source.
+                let (view, _, _) = state.screen_capture_camera();
+                camera.offer(
+                    (1, 1),
+                    2,
+                    0,
+                    [view.tx + 40., view.ty, view.scale, view.surface_w, view.surface_h, view.dpr],
+                );
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                while presenter.ready_ordinal() != Some(ordinal_of_exact(presenter))
+                    && std::time::Instant::now() < deadline
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                assert_eq!(
+                    presenter.ready_ordinal(),
+                    Some(ordinal_of_exact(presenter)),
+                    "the idle exact frame on screen was copied for the gesture"
+                );
             }
         }
         let presenter = target.camera.as_ref().unwrap();
