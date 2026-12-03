@@ -7,12 +7,12 @@ import {
   type NodeComponents,
   type OptionalComponentKey,
 } from '@repo/engine/nodes';
-import { EditIntentRejectedError } from '@repo/engine/operations';
 import type { CollectionItem, CollectionKey, SceneGraphLike } from '@repo/engine/scene';
 import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
 import { validateProgramDefinition } from '@repo/paint';
 import {
   AtomicError,
+  DeclaredValueSourcesRejectedError,
   componentSetLookup,
   consumerAddressKey,
   nodeValueSourceConsumers,
@@ -162,6 +162,8 @@ class Writer {
    * before the patch by page-independent slot.
    */
   readonly declaringNodes = new Map<string, ReadonlyMap<string, string> | null>();
+  /** The ops that wrote each declaring node's bindings, in patch order. */
+  readonly declaringOps = new Map<string, CrystalPatchOp[]>();
   /** The component sets before the patch: a swap to one it removes still names a set. */
   private readonly setsBefore: ReadonlySet<string>;
   tokenContextChanged = false;
@@ -340,6 +342,7 @@ class Writer {
     }
     this.writtenNodes.add(node.id);
     this.declaringNodes.set(node.id, null);
+    this.declaringOps.set(node.id, [op]);
     if (node.parentId === null) this.createdRoots.push(node.id);
     this.applied += 1;
   }
@@ -382,8 +385,12 @@ class Writer {
       }
     }
     if (built.name !== node.name) graph.updateNode(op.id, { name: built.name });
-    if ((dirty.has('valueSources') || dirty.has('instanceOverrides')) && !this.declaringNodes.has(op.id))
-      this.declaringNodes.set(op.id, slotSources(found.pageId, node));
+    if (dirty.has('valueSources') || dirty.has('instanceOverrides')) {
+      if (!this.declaringNodes.has(op.id)) this.declaringNodes.set(op.id, slotSources(found.pageId, node));
+      const ops = this.declaringOps.get(op.id);
+      if (ops) ops.push(op);
+      else this.declaringOps.set(op.id, [op]);
+    }
     for (const key of dirty) {
       const next = built.components[key];
       if (COLLECTION_KEYS.has(key) && next !== undefined) {
@@ -761,7 +768,74 @@ function patchSliceWriter(writer: Writer, patch: CrystalPatch): SliceWriter {
   };
 }
 
+/**
+ * A binding the patch declares is settled against the tokens of the whole patch,
+ * so whether its layer takes it (a lock, an instance's restriction, an unsupported
+ * target) is known only once every op is written. Such a refusal rolls the attempt
+ * back; the ops that wrote the refused bindings are rejected and the rest written
+ * again. Each repeat leaves out at least one more op, so there are at most
+ * `patch.length + 1` attempts, and a patch nothing refuses is written once.
+ */
 export async function applyPatch(workspace: WritableCrystalWorkspace, patch: CrystalPatch, options: ApplyOptions): Promise<ApplyResult> {
+  const refused = new Map<CrystalPatchOp, ApplyRejection>();
+  for (;;) {
+    const ops = refused.size === 0 ? patch : patch.filter((op) => !refused.has(op));
+    const attempt = await applyPatchAttempt(workspace, ops, options);
+    if (attempt.kind === 'applied') {
+      if (refused.size === 0) return attempt.result;
+      const order = new Map(patch.map((op, index) => [op, index]));
+      const rejected = [...refused.values(), ...attempt.result.rejected]
+        .sort((left, right) => order.get(left.op)! - order.get(right.op)!);
+      return { ...attempt.result, rejected };
+    }
+    let excluded = false;
+    for (const { address, error } of attempt.error.refusals) {
+      const target = address.sceneTarget;
+      const nodeId = target.kind === 'node' ? target.nodeId : target.instanceId;
+      for (const op of attempt.declaringOps.get(nodeId) ?? []) {
+        if (refused.has(op)) continue;
+        refused.set(op, refusedBindingRejection(op, nodeId, address, error.decision.reason));
+        excluded = true;
+      }
+    }
+    if (!excluded) throw attempt.atomicError;
+  }
+}
+
+/** The rejection of an op whose declared binding its layer refused. */
+function refusedBindingRejection(
+  op: CrystalPatchOp,
+  nodeId: string,
+  address: ConsumerAddress,
+  reason: DeclaredValueSourcesRejectedError['decision']['reason'],
+): ApplyRejection {
+  const binding = JSON.stringify(address.bindingTarget);
+  const why = reason === 'unsupported'
+    ? 'the target is unsupported. Check the target and collection referenceId'
+    : reason === 'locked'
+      ? 'the layer is locked'
+      : reason === 'restricted-by-instance'
+        ? 'its instance does not let this property be overridden'
+        : 'the layer cannot be edited';
+  const id = opSubjectId(op);
+  return {
+    op,
+    ...(id === undefined ? {} : { id }),
+    reason: reason === 'unsupported' ? 'invalid-attrs' : 'not-allowed',
+    message: `Binding ${binding} on ${nodeId}: ${why}; this op was not written.`,
+  };
+}
+
+type PatchAttempt =
+  | { readonly kind: 'applied'; readonly result: ApplyResult }
+  | {
+      readonly kind: 'refused';
+      readonly error: DeclaredValueSourcesRejectedError;
+      readonly atomicError: AtomicError;
+      readonly declaringOps: ReadonlyMap<string, readonly CrystalPatchOp[]>;
+    };
+
+async function applyPatchAttempt(workspace: WritableCrystalWorkspace, patch: CrystalPatch, options: ApplyOptions): Promise<PatchAttempt> {
   const writer = new Writer(workspace, options.authority ?? { kind: 'user' });
   const sourceNodes: { pageId: string; nodeId: string }[] = [];
   const refreshSourceIndex = () => {
@@ -842,28 +916,19 @@ export async function applyPatch(workspace: WritableCrystalWorkspace, patch: Cry
           },
     );
   } catch (error) {
-    // A rejected authored binding is repairable input only after the whole write
+    // A refused declared binding is repairable input only after the whole write
     // is known to be rolled back. Storage/rollback failures remain exceptions.
     if (
       !(error instanceof AtomicError) || !error.rolledBack ||
-      !(error.cause instanceof EditIntentRejectedError) ||
-      error.cause.intent.kind !== 'set-binding-source' ||
-      error.cause.decision.reason !== 'unsupported'
+      !(error.cause instanceof DeclaredValueSourcesRejectedError)
     ) throw error;
-    const { target, binding } = error.cause.intent;
-    const id = target.kind === 'node' ? target.nodeId : target.instanceId;
-    const message = `Invalid binding ${JSON.stringify(binding)} on ${id}: the target is unsupported. Check the target and collection referenceId; nothing was written.`;
-    return {
-      applied: 0,
-      rejected: patch.map((op) => ({ op, ...(opSubjectId(op) === undefined ? {} : { id: opSubjectId(op) }), reason: 'invalid-attrs', message })),
-      createdRootIds: [],
-    };
+    return { kind: 'refused', error: error.cause, atomicError: error, declaringOps: writer.declaringOps };
   } finally {
     // A failed atomic may roll its nodes back. The index must follow that actual
     // state too; this bounded refresh performs no document writes or notifications.
     refreshSourceIndex();
   }
-  return { applied: writer.applied, rejected: writer.rejected, createdRootIds: writer.createdRoots };
+  return { kind: 'applied', result: { applied: writer.applied, rejected: writer.rejected, createdRootIds: writer.createdRoots } };
 }
 
 /** A binding slot independent of the page its node sits on. */

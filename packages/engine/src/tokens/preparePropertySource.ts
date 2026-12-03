@@ -132,6 +132,8 @@ export interface PropertySourceError {
     | 'out-of-range'
     | 'invalid-option'
     | 'incompatible-target-shape'
+    /** The layer holds another value than its binding produces (a diagnostic only). */
+    | 'stale-value'
     | 'no-op';
   readonly propertyTarget: TokenPropertyTarget;
   readonly message: string;

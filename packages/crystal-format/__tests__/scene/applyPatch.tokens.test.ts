@@ -77,20 +77,60 @@ it('re-evaluates rem values when the base font size changes', async () => {
   expect(gap('card')).toBe(32);
 });
 
-it('rejects an unsupported binding after rolling back the entire token-and-node patch', async () => {
+it('rejects only the op that declared an unsupported binding and applies the rest of the patch', async () => {
   doc = await WorkspaceTesting.open({ workspaceId: `token-refresh-${sequence++}` });
   const before = fromWorkspace(doc);
-  const parsed = parse('<Crystal version="1"><Tokens id="system" name="System">ink: color = "#111111"</Tokens><Page id="p" name="Page"><Text id="copy" x={0} y={0} w={200} h={24} fill="#111111" bind={{"fill:missing:paint":{"source":"{ink}"}}}><span family="Inter" size={16}>Navigation</span></Text></Page></Crystal>', { mode: 'strict' });
+  const parsed = parse('<Crystal version="1"><Tokens id="system" name="System">ink: color = "#111111"</Tokens><Page id="p" name="Page"><Text id="copy" x={0} y={0} w={200} h={24} fill="#111111" bind={{"fill:missing:paint":{"source":"{ink}"}}}><span family="Inter" size={16}>Navigation</span></Text><Rect id="plain" x={0} y={40} w={20} h={20} /></Page></Crystal>', { mode: 'strict' });
   expect(parsed.diagnostics).toEqual([]);
-  const result = await applyPatch(doc, diff(before, parsed.doc), { label: 'Invalid binding' });
-  expect(result.applied).toBe(0);
-  expect(result.createdRootIds).toEqual([]);
+  const patch = diff(before, parsed.doc);
+  const result = await applyPatch(doc, patch, { label: 'Invalid binding' });
+  expect(result.rejected).toEqual([
+    expect.objectContaining({ id: 'copy', reason: 'invalid-attrs', message: expect.stringContaining('unsupported') }),
+  ]);
+  expect(result.createdRootIds).toEqual(['plain']);
   expect(doc.valueSourceIndex.getAllConsumers()).toEqual([]);
-  expect(result.rejected).toEqual(expect.arrayContaining([
-    expect.objectContaining({ reason: 'invalid-attrs', message: expect.stringContaining('copy') }),
-  ]));
-  expect(result.rejected.every(({ message }) => message.includes('missing'))).toBe(true);
-  expect(fromWorkspace(doc)).toEqual(before);
+  const after = fromWorkspace(doc);
+  expect(after.nodes.has('copy')).toBe(false);
+  expect(after.nodes.has('plain')).toBe(true);
+  expect(after.tokenSets.map((set) => set.id)).toEqual(['system']);
+});
+
+it.each([
+  ['yjs', false], ['yjs', true], ['compact', false], ['compact', true],
+] as const)('rejects a binding declared on a locked layer as one op and writes the patch\'s other ops (%s, sliced %s)', async (backend, sliced) => {
+  await seed('<Tokens id="base" name="Base">space.base: spacing = "8"\nspace.wide: spacing = "24"</Tokens>', '<Frame id="locked" x={0} y={0} w={200} h={100} fill={[]} layout="column" gap={4} locked={true} /><Frame id="open" x={0} y={200} w={200} h={100} fill={[]} layout="column" gap={4} />', '', backend);
+  const bind = (id: string, path: string): CrystalPatchOp => ({ op: 'set', id, attrs: { bind: { 'layout:gap': { source: `{${path}}` } } }, unset: [] });
+  const result = await applyPatch(doc, [bind('locked', 'space.base'), bind('open', 'space.wide'), token('base', '12')], {
+    label: 'Bind gaps',
+    authority: { kind: 'agent' },
+    ...(sliced ? { slices: { budgetMs: 0, async yield() {} } } : {}),
+  });
+  expect(result.rejected).toEqual([
+    expect.objectContaining({ id: 'locked', reason: 'not-allowed', message: expect.stringContaining('locked') }),
+  ]);
+  expect(result.applied).toBe(2);
+  expect(gap('locked')).toBe(4);
+  expect(fromWorkspace(doc).nodes.get('locked')?.attrs.bind).toBeUndefined();
+  expect(gap('open')).toBe(24);
+  expect(fromWorkspace(doc).tokenSets[0]?.tokens.find((item) => item.path === 'space.base')?.value).toEqual({ type: 'spacing', source: '12' });
+  expect(doc.undo.peekUndoLabel()).toBe('Bind gaps');
+  doc.undo.undo();
+  expect(fromWorkspace(doc).nodes.get('open')?.attrs.bind).toBeUndefined();
+});
+
+it('rejects a binding declared on an instance layer the instance does not let it override, and keeps the other ops', async () => {
+  await seed('<Tokens id="base" name="Base">space.base: spacing = "8"</Tokens>', '<ComponentSet id="button" axes={[]} defaultVariant="variant"><Variant id="variant" variant={{}}><Rect id="master-child" layer="child-layer" w={8} h={20}/></Variant></ComponentSet><Instance id="instance" of="variant" ofSet="button" /><Frame id="open" x={0} y={200} w={200} h={100} fill={[]} layout="column" gap={4} />');
+  const overrides = [{ layerPath: ['child-layer'], property: { kind: 'component-field', component: 'transform', path: ['width'] }, value: { kind: 'value', value: 8, valueSource: { source: '{space.base}' } } }];
+  const result = await applyPatch(doc, [
+    { op: 'set', id: 'instance', attrs: { overrides }, unset: [] },
+    { op: 'set', id: 'open', attrs: { bind: { 'layout:gap': { source: '{space.base}' } } }, unset: [] },
+  ], { label: 'Bind instance layer', authority: { kind: 'agent' } });
+  expect(result.rejected).toEqual([
+    expect.objectContaining({ id: 'instance', reason: 'not-allowed', message: expect.stringContaining('instance') }),
+  ]);
+  expect(result.applied).toBe(1);
+  expect(fromWorkspace(doc).nodes.get('instance')?.attrs.overrides).toBeUndefined();
+  expect(gap('open')).toBe(8);
 });
 
 
@@ -133,15 +173,42 @@ it('settles inherited bindings when a subtree moves between themed parents or pa
 });
 
 
-it('settles virtual instance-layer bindings inside a changed local theme', async () => {
+it.each(['yjs', 'compact'] as const)('settles virtual instance-layer bindings inside a changed local theme (%s)', async (backend) => {
   const sets = '<Tokens id="base" name="Base">fade.base: opacity = "0.25"</Tokens><Tokens id="dark" name="Dark" status="disabled">fade.base: opacity = "0.75"</Tokens>';
   const themes = '<Themes><ThemeGroup id="mode" name="Mode" active="light"><Theme id="light" name="Light" sets={{"base":"enabled"}}/><Theme id="dark-mode" name="Dark" sets={{"base":"enabled","dark":"enabled"}}/></ThemeGroup></Themes>';
   const override = [{ layerPath: ['child-layer'], property: { kind: 'component-field', component: 'appearance', path: ['opacity'] }, value: { kind: 'value', value: 0.25, valueSource: { source: '{fade.base}' } } }];
-  await seed(sets, '<ComponentSet id="button" axes={[]} defaultVariant="variant"><Variant id="variant" variant={{}}><Rect id="master-child" layer="child-layer" w={8} h={20}/></Variant></ComponentSet><Frame id="root" w={400} h={300}><Instance id="instance" of="variant" ofSet="button" overrides={' + JSON.stringify(override) + '}/></Frame>', themes);
+  await seed(sets, '<ComponentSet id="button" axes={[]} defaultVariant="variant"><Variant id="variant" variant={{}}><Rect id="master-child" layer="child-layer" w={8} h={20}/></Variant></ComponentSet><Frame id="root" w={400} h={300}><Instance id="instance" of="variant" ofSet="button" overrides={' + JSON.stringify(override) + '}/></Frame>', themes, backend);
   expect((await applyPatch(doc, [{ op: 'set', id: 'root', attrs: { themes: { mode: 'dark-mode' } }, unset: [] }], { label: 'Local instance theme' })).rejected).toEqual([]);
   expect(fromWorkspace(doc).nodes.get('instance')?.attrs.overrides).toEqual(expect.arrayContaining([
     expect.objectContaining({ layerPath: ['child-layer'], value: expect.objectContaining({ kind: 'value', value: 0.75, valueSource: { source: '{fade.base}' } }) }),
   ]));
+});
+
+// The compact store updates its component index only after the patch commits, so an
+// instance, set or swap the patch itself writes is not yet indexed while it settles.
+// Each such relation is held by a node the patch wrote, and that node is settled
+// directly; these pin that on both stores.
+it.each(['yjs', 'compact'] as const)('settles theme scope over component relations the same patch creates (%s)', async (backend) => {
+  const sets = '<Tokens id="base" name="Base">fade.base: opacity = "0.25"</Tokens><Tokens id="dark" name="Dark" status="disabled">fade.base: opacity = "0.75"</Tokens>';
+  const themes = '<Themes><ThemeGroup id="mode" name="Mode" active="light"><Theme id="light" name="Light" sets={{"base":"enabled"}}/><Theme id="dark-mode" name="Dark" sets={{"base":"enabled","dark":"enabled"}}/></ThemeGroup></Themes>';
+  const override = [{ layerPath: ['child-layer'], property: { kind: 'component-field', component: 'appearance', path: ['opacity'] }, value: { kind: 'value', value: 0.25, valueSource: { source: '{fade.base}' } } }];
+  await seed(sets, '<Frame id="root" w={400} h={300}/>', themes, backend);
+  const parsed = parse(`<Crystal version="1"><Tokens id="base" name="Base">fade.base: opacity = "0.25"</Tokens><Tokens id="dark" name="Dark" status="disabled">fade.base: opacity = "0.75"</Tokens>${themes}<Page id="p" name="Page"><ComponentSet id="button" axes={[]} defaultVariant="variant" themes={{"mode":"dark-mode"}}><Variant id="variant" variant={{}}><Rect id="master-child" layer="child-layer" w={8} h={20} opacity={0.75} bind={{"appearance:opacity":{"source":"{fade.base}"}}}/></Variant></ComponentSet><Frame id="root" w={400} h={300} themes={{"mode":"dark-mode"}}><Instance id="fresh" of="variant" ofSet="button" overrides={${JSON.stringify(override)}}/></Frame></Page></Crystal>`, { mode: 'strict' });
+  expect(parsed.diagnostics).toEqual([]);
+  expect((await applyPatch(doc, diff(fromWorkspace(doc), parsed.doc), { label: 'Themed component' })).rejected).toEqual([]);
+  const nodes = fromWorkspace(doc).nodes;
+  expect(nodes.get('fresh')?.attrs.overrides).toEqual(expect.arrayContaining([
+    expect.objectContaining({ layerPath: ['child-layer'], value: expect.objectContaining({ kind: 'value', value: 0.75 }) }),
+  ]));
+  expect(nodes.get('master-child')?.attrs.opacity).toBe(0.75);
+  // Taking the theme off the new set re-settles what the set holds, now indexed.
+  expect((await applyPatch(doc, [{ op: 'set', id: 'button', attrs: {}, unset: ['themes'] }], { label: 'Light set' })).rejected).toEqual([]);
+  expect(fromWorkspace(doc).nodes.get('master-child')?.attrs.opacity).toBe(0.25);
+  expect(fromWorkspace(doc).nodes.get('fresh')?.attrs.overrides).toEqual(expect.arrayContaining([
+    expect.objectContaining({ layerPath: ['child-layer'], value: expect.objectContaining({ kind: 'value', value: 0.75 }) }),
+  ]));
+  doc.undo.undo();
+  expect(fromWorkspace(doc).nodes.get('master-child')?.attrs.opacity).toBe(0.75);
 });
 
 

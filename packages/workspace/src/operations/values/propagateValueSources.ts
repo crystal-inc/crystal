@@ -67,6 +67,29 @@ export interface ValueSourcePropagationOptions {
 
 export type ValueSourceResolutionSnapshot = TokenResolutionEnvironment;
 
+/** A binding the write declared whose layer refused it. */
+export interface DeclaredValueSourceRefusal {
+  readonly address: ConsumerAddress;
+  readonly error: EditIntentRejectedError;
+}
+
+/**
+ * Bindings the write itself declared that their layers refuse. Thrown once
+ * propagation has planned every declared binding, so a caller learns all of
+ * them from one attempt; it is the first refusal, so existing handlers of
+ * {@link EditIntentRejectedError} still see the action refused.
+ */
+export class DeclaredValueSourcesRejectedError extends EditIntentRejectedError {
+  readonly refusals: readonly DeclaredValueSourceRefusal[];
+
+  constructor(refusals: readonly DeclaredValueSourceRefusal[]) {
+    const first = refusals[0]!.error;
+    super(first.intent, first.decision);
+    this.name = 'DeclaredValueSourcesRejectedError';
+    this.refusals = refusals;
+  }
+}
+
 /**
  * Re-resolve every node whose value sources reference one of `changedPaths`.
  *
@@ -151,6 +174,7 @@ function prepareConsumerPropagation(
   declared: readonly ConsumerAddress[],
 ): { results: PropertySourceResult[]; writeSlice: SliceWriter } {
   const declaredKeys = new Set(declared.map(consumerAddressKey));
+  const refusals: DeclaredValueSourceRefusal[] = [];
   const consumersByPage = new Map<string, Map<string, ConsumerAddress>>();
   for (const address of [...declared, ...consumers]) {
     const page = consumersByPage.get(address.pageId);
@@ -177,7 +201,7 @@ function prepareConsumerPropagation(
             const address = next.value;
             const resolved = resolveAndWriteConsumer(
               doc, mutation, doc.tokenStore, graph, address, preparedComposites, options,
-              declaredKeys.has(consumerAddressKey(address)),
+              declaredKeys.has(consumerAddressKey(address)) ? refusals : null,
             );
             results.push(...resolved);
             if (resolved.some(({ ok }) => ok)) resolvedConsumers.push(address);
@@ -205,6 +229,9 @@ function prepareConsumerPropagation(
         current = pages.next();
         if (!hasBudget) break;
       }
+      // Planning refuses before writing, so the refused bindings left nothing
+      // behind; the caller's atomic rolls back what the others wrote.
+      if (current.done && refusals.length > 0) throw new DeclaredValueSourcesRejectedError(refusals);
       return !current.done;
     },
   };
@@ -421,7 +448,8 @@ export function reconcileAllPropertySourceDiagnostics(doc: ValueSourceWorkspace)
     }
     // A clean binding stays clean. A diagnosed one is cleared only when its
     // layer takes the value and already holds what the binding produces, as
-    // the settle's planner decides; a stale value keeps the diagnostic.
+    // the settle's planner decides. Otherwise the diagnostic says what is
+    // wrong now, never the cause the restored state no longer has.
     if (doc.propertySourceDiagnostics.get(address) === undefined) continue;
     const plan = planEditIntents(
       { pageId: address.pageId, graph: page.sceneGraph, components: doc.componentIndex, reevaluation: true },
@@ -430,6 +458,7 @@ export function reconcileAllPropertySourceDiagnostics(doc: ValueSourceWorkspace)
     );
     if (!plan.ok) doc.propertySourceDiagnostics.record(address, source, unwritableDiagnostic(address));
     else if (plan.plans.length === 0) doc.propertySourceDiagnostics.resolve(address);
+    else doc.propertySourceDiagnostics.record(address, source, staleValueDiagnostic(address));
   }
 }
 
@@ -450,8 +479,10 @@ function resolveAndWriteConsumer(
   address: ConsumerAddress,
   preparedComposites: Set<string>,
   options: ValueSourcePropagationOptions,
-  declared: boolean,
+  /** Where a binding the write declared reports its refusal; `null` when carried. */
+  refusals: DeclaredValueSourceRefusal[] | null,
 ): readonly PropertySourceResult[] {
+  const declared = refusals !== null;
   const pageId = address.pageId;
   const nodeId =
     address.sceneTarget.kind === 'node'
@@ -486,7 +517,7 @@ function resolveAndWriteConsumer(
     const compositeKey = compositeSourceKey(address, entry.source, compositeTarget);
     if (!preparedComposites.has(compositeKey)) {
       preparedComposites.add(compositeKey);
-      const result = settleUnlessUnwritable(doc, address, entry, declared, () =>
+      const result = settleUnlessUnwritable(doc, address, entry, refusals, () =>
         setPropertySource(doc, mutation, {
           pageId,
           sceneTarget: address.sceneTarget,
@@ -509,7 +540,7 @@ function resolveAndWriteConsumer(
     return propertySourceResults;
   }
   if (propertyTarget && compositeTarget === null) {
-    const result = settleUnlessUnwritable(doc, address, entry, declared, () =>
+    const result = settleUnlessUnwritable(doc, address, entry, refusals, () =>
       setPropertySource(doc, mutation, {
         pageId,
         sceneTarget: address.sceneTarget,
@@ -545,22 +576,23 @@ function resolveAndWriteConsumer(
 
 /**
  * Resolve one binding. A carried binding whose layer no longer takes edits
- * keeps its last value and records why; a `declared` one refuses the action.
+ * keeps its last value and records why; a declared one (`refusals` given) is
+ * collected, and refuses the action once every declared binding is planned.
  * Planning refuses before anything is written, so nothing is half-applied.
  */
 function settleUnlessUnwritable(
   doc: ValueSourceWorkspace,
   address: ConsumerAddress,
   source: ValueSource,
-  declared: boolean,
+  refusals: DeclaredValueSourceRefusal[] | null,
   write: () => PropertySourceResult,
 ): PropertySourceResult | null {
-  if (declared) return write();
   try {
     return write();
   } catch (error) {
     if (!(error instanceof EditIntentRejectedError)) throw error;
-    doc.propertySourceDiagnostics.record(address, source, unwritableDiagnostic(address));
+    if (refusals !== null) refusals.push({ address, error });
+    else doc.propertySourceDiagnostics.record(address, source, unwritableDiagnostic(address));
     return null;
   }
 }
@@ -571,6 +603,15 @@ function unwritableDiagnostic(address: ConsumerAddress): PropertySourceError {
     code: 'incompatible-target-shape',
     propertyTarget: propertyTargetForBindingTarget(address.bindingTarget),
     message: 'This layer no longer takes edits; the value is kept as it was.',
+  };
+}
+
+/** Why a binding that resolves on a writable layer is still diagnosed: its value is out of date. */
+function staleValueDiagnostic(address: ConsumerAddress): PropertySourceError {
+  return {
+    code: 'stale-value',
+    propertyTarget: propertyTargetForBindingTarget(address.bindingTarget),
+    message: 'This layer holds an older value than its source; it updates on the next change to the source.',
   };
 }
 

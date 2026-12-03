@@ -4,6 +4,8 @@ export {
   captureValueSourceResolutions,
   propagateChangedValueSources,
   consumersInTokenThemeScope,
+  DeclaredValueSourcesRejectedError,
+  type DeclaredValueSourceRefusal,
   type ValueSourcePropagationOptions,
   type ValueSourceResolutionSnapshot,
 } from './propagateValueSources';

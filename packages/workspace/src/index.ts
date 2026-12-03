@@ -261,6 +261,8 @@ export {
   captureValueSourceResolutions,
   propagateChangedValueSources,
   consumersInTokenThemeScope,
+  DeclaredValueSourcesRejectedError,
+  type DeclaredValueSourceRefusal,
   COMPONENT_SOURCE_COMPONENTS,
   writesComponentSource,
   componentSourceScopeRoots,
