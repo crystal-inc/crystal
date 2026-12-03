@@ -530,8 +530,12 @@ describe('workspace update parts keep every part bounded', () => {
         for (const [index, id] of ids.entries()) if (index % 4 === 0) writerGraph.removeNode(id);
       });
       const parents = new Map(ids.map((id) => [id, graph.getNode(id)!.parentId]));
+      // One assertion per part: an expect per node per part is ~1M matcher
+      // calls over ~1k parts, which is the test's own cost, not the parts'.
       const removal = measure(Y.encodeStateAsUpdate(writer.ydoc, before), () => {
-        for (const [id, node] of graph.getAllNodes()) expect(node.parentId, id).toBe(parents.get(id));
+        const moved: string[] = [];
+        for (const [id, node] of graph.getAllNodes()) if (node.parentId !== parents.get(id)) moved.push(id);
+        expect(moved).toEqual([]);
       });
       expect(Math.max(...removal)).toBeLessThanOrEqual(minStructs * 4);
       expect(graph.getAllNodes().size).toBe(0);
