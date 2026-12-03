@@ -341,7 +341,11 @@ function run({ events: sequence, agentEnd, placement, opens }: Scenario): void {
     // while that write is held, changing nothing rather than reaching past
     // it; from then on its redo and undo are its own no-op steps too.
     const key = keyOf(entry);
-    if (agentHeld && overwrittenByAgent(key)) consumed.add(key);
+    // So is one a landed turn (still counting) wrote over.
+    const turnCounts =
+      placement === 'commit' &&
+      manager.undoEntries().some((other) => other.label === 'Agent');
+    if ((agentHeld || turnCounts) && overwrittenByAgent(key)) consumed.add(key);
     // (d) while the agent write is held, an undo or redo never reaches past
     // an entry it wrote over.
     if (!cleared && agentHeld && top && overwrittenByAgent(keyOf(top)))
@@ -418,7 +422,7 @@ function run({ events: sequence, agentEnd, placement, opens }: Scenario): void {
   check('after closing the action');
   agentHeld = false;
   if (agentEnd === 'commit') {
-    held?.commit();
+    held?.commit(placement === 'commit' ? { keepRedo: true } : undefined);
     const agentEntry = manager
       .undoEntries()
       .find((entry) => entry.label === 'Agent');

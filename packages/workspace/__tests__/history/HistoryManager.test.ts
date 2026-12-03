@@ -669,32 +669,89 @@ describe('HistoryManager (store-agnostic)', () => {
         expect(manager.undo(store)?.label).toBe('Agent');
       });
 
-      it('lands a turn written over several holds as one step while nothing came between', () => {
+      it('lands a turn written over several holds as one step, an edit between included', () => {
+        const { manager, store, routes } = setup();
+        store.write(remote, () => store.create(node, { x: 0, y: 0, z: 0 }));
+        const first = turn(manager, routes);
+        store.write(agent, () => store.set(node, 'x', 1));
+        first.commit({ keepRedo: true });
+        manager.stopCapturing();
+        store.write({ label: 'Edit' }, () => store.set(node, 'y', 1));
+        // The turn's tail arrives after it landed and after the edit.
+        const tail = turn(manager, routes);
+        store.write(agent, () => store.set(node, 'x', 2));
+        store.write(agent, () => store.set(node, 'z', 2));
+        tail.commit({ continues: first, keepRedo: true });
+        expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Agent', 'Edit']);
+        manager.undo(store);
+        manager.undo(store);
+        expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 'z')]).toEqual([0, 0, 0]);
+        manager.redo(store);
+        manager.redo(store);
+        expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 'z')]).toEqual([2, 1, 2]);
+
+        // Once undone, a later write of the turn is a step of its own.
+        manager.undo(store);
+        manager.undo(store);
+        const late = turn(manager, routes);
+        store.write(agent, () => store.set(node, 'z', 3));
+        late.commit({ continues: tail, keepRedo: true });
+        expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Agent']);
+        expect(manager.redoEntries()).toHaveLength(2);
+      });
+
+      it('keeps the user’s redo across a turn landing, still exact', () => {
         const { manager, store, routes } = setup();
         store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-        let action = turn(manager, routes);
-        store.write(agent, () => store.set(node, 'x', 1));
-        action.commit({ joinSameOrigin: true });
-        action = turn(manager, routes);
-        store.write(agent, () => store.set(node, 'x', 2));
-        store.write(agent, () => store.set(node, 'y', 2));
-        action.commit({ joinSameOrigin: true });
-        expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Agent']);
-        manager.undo(store);
-        expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([0, 0]);
-        manager.redo(store);
-        expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([2, 2]);
-
+        const action = turn(manager, routes);
         manager.stopCapturing();
-        store.write({ label: 'Edit' }, () => store.set(node, 'y', 3));
-        action = turn(manager, routes);
-        store.write(agent, () => store.set(node, 'x', 4));
-        action.commit({ joinSameOrigin: true });
-        expect(manager.undoEntries().map((entry) => entry.label)).toEqual([
-          'Agent',
-          'Edit',
-          'Agent',
-        ]);
+        store.write({ label: 'Edit' }, () => store.set(node, 'x', 1));
+        store.write({ label: 'Other' }, () => store.set(node, 'y', 1));
+        manager.undo(store);
+        manager.undo(store);
+        store.write(agent, () => store.set(node, 'x', 2));
+        action.commit({ keepRedo: true });
+        expect(manager.redoEntries()).toHaveLength(1);
+        // Redoing the edit the turn wrote over is its own step and keeps the turn's value.
+        expect(manager.redo(store)?.label).toBe('Edit');
+        expect(store.get(node, 'x')).toBe(2);
+        expect(manager.undo(store)?.label).toBe('Edit');
+        expect(manager.undo(store)?.label).toBe('Agent');
+        expect(store.get(node, 'x')).toBe(0);
+      });
+
+      it('undoes an edit made after the turn landed that its tail overwrote as its own step', () => {
+        const { manager, store, routes } = setup();
+        store.write(remote, () => store.create(node, { x: 0, y: 0 }));
+        store.write({ label: 'Older' }, () => store.set(node, 'y', 1));
+        const first = turn(manager, routes);
+        store.write(agent, () => store.set(node, 'x', 1));
+        first.commit({ keepRedo: true });
+        manager.stopCapturing();
+        store.write({ label: 'Edit' }, () => store.set(node, 'x', 2));
+        const tail = turn(manager, routes);
+        store.write(agent, () => store.set(node, 'x', 3));
+        tail.commit({ continues: first, keepRedo: true });
+
+        expect(manager.undo(store)?.label).toBe('Edit');
+        expect(store.get(node, 'x')).toBe(3);
+        expect(manager.undo(store)?.label).toBe('Agent');
+        expect(store.get(node, 'x')).toBe(0);
+        expect(store.get(node, 'y')).toBe(1);
+      });
+
+      it('forgets a turn taken back outside history without undoing an older edit', () => {
+        const { manager, store, routes } = setup();
+        store.write(remote, () => store.create(node, { x: 0, y: 0 }));
+        store.write({ label: 'Older' }, () => store.set(node, 'y', 1));
+        const action = turn(manager, routes);
+        store.write(agent, () => store.set(node, 'x', 1));
+        action.commit({ keepRedo: true });
+        // The server's undo of the turn arrives as another writer's.
+        store.write(remote, () => store.set(node, 'x', 0));
+        expect(manager.forgetHeld(action)).toBe(true);
+        expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Older']);
+        expect(manager.forgetHeld(action)).toBe(false);
       });
     });
 

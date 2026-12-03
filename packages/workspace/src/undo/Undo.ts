@@ -159,6 +159,11 @@ export class Undo {
   private readonly followUpOrigins = new Set<unknown>();
   private readonly receipts = new WeakMap<object, HistoryReceipt>();
   private readonly held = new Map<unknown, HeldHistoryAction>();
+  /** The history's own action behind each held action handed out. */
+  private readonly heldActions = new WeakMap<
+    HeldHistoryAction,
+    HeldHistoryAction
+  >();
   /** Node id → how many holders keep it out of history. */
   private readonly excluded = new Map<string, number>();
   private currentHistoryAction: UndoHistoryAction | null = null;
@@ -252,7 +257,11 @@ export class Undo {
         ),
       commit: (options) => {
         release();
-        return action.commit(options);
+        const continues =
+          options?.continues && this.heldActions.get(options.continues);
+        return action.commit(
+          options && { ...options, continues: continues || undefined },
+        );
       },
       discard: () => {
         release();
@@ -260,6 +269,7 @@ export class Undo {
       },
     };
     this.held.set(writeOrigin, owned);
+    this.heldActions.set(owned, action);
     return owned;
   }
 
@@ -542,6 +552,16 @@ export class Undo {
   private assertOpenScope(scope: AtomicHistoryScope): void {
     if (scope.settled)
       throw new Error('Atomic history scope is already settled');
+  }
+
+  /**
+   * Take the entry a held action landed in out of history: the action was
+   * taken back outside it (see `HistoryManager.forget`). False when it has
+   * no entry on either stack.
+   */
+  forgetHeld(held: HeldHistoryAction): boolean {
+    const action = this.heldActions.get(held);
+    return action ? this.history.forgetHeld(action) : false;
   }
 
   /** Drop all redo entries without touching undo history. */

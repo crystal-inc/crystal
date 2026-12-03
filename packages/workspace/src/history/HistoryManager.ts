@@ -124,6 +124,9 @@ interface Lineage {
   active: boolean;
   /** A held action written in slices, which can absorb edits (see `pop`). */
   readonly sliced: boolean;
+  /** A held action landed on commit (an agent turn, an import): an entry its
+   * writes overwrote is undone as its own step (see `pop`). */
+  readonly background: boolean;
   /** Left history: its writes were made permanent or removed. */
   retired: boolean;
   /** The live entry carrying it (for pruning a single-writer timeline). */
@@ -245,13 +248,27 @@ export interface HeldHistoryAction {
   record(batch: HistoryBatch): void;
   /**
    * Land the held steps as one new undo entry; false when there were none.
-   * `joinSameOrigin`: when the top undo entry was written under the same
-   * origin (the same action, landed earlier, nothing done since), the steps
-   * join it instead, so the action stays one step.
+   * See {@link HeldCommitOptions}.
    */
-  commit(options?: { readonly joinSameOrigin?: boolean }): boolean;
+  commit(options?: HeldCommitOptions): boolean;
   /** Drop the held steps: what was written stands outside history. */
   discard(): void;
+}
+
+export interface HeldCommitOptions {
+  /**
+   * An earlier held action this one continues (the same agent turn, landed
+   * before its last writes came): while that action's entry is on the undo
+   * stack and not undone, wherever it is, the steps join it, so the action
+   * stays one step.
+   */
+  readonly continues?: HeldHistoryAction;
+  /**
+   * Leave the redo stack: the action landed in the background, and the
+   * user's own undone edits stay redoable (the write timelines keep redoing
+   * them exact).
+   */
+  readonly keepRedo?: boolean;
 }
 
 /** A sliced write keeps its first write's position. A background action
@@ -271,6 +288,11 @@ export class HistoryManager {
   private readonly timelines = new Map<string, Timeline>();
   /** Held actions open (see `recording`) → the entry each writes into. */
   private readonly openHolds = new Map<object, () => MutableEntry | undefined>();
+  /** Each held action → its lineage once it wrote, for `continues`. */
+  private readonly heldLineages = new WeakMap<
+    HeldHistoryAction,
+    () => Lineage | undefined
+  >();
   /** Timelines started while actions were open, pruned when the last one
    * settles. */
   private readonly startedTimelines = new Set<Timeline>();
@@ -876,6 +898,21 @@ export class HistoryManager {
     return false;
   }
 
+  /** Did an action that landed in the background, still counting, write
+   * after `entry` a property `entry` wrote? */
+  private backgroundOverwrote(entry: MutableEntry): boolean {
+    for (const lineage of entry.lineages)
+      for (const timeline of lineage.timelines) {
+        const at = timeline.writes.findIndex((write) => write.lineage === lineage);
+        if (at < 0) continue;
+        for (let later = at + 1; later < timeline.writes.length; later += 1) {
+          const other = timeline.writes[later]!.lineage;
+          if (other.background && other.active && !other.retired) return true;
+        }
+      }
+    return false;
+  }
+
   /** Close the open entry: the next tracked write starts a new one. */
   stopCapturing(): void {
     this.lastChange = 0;
@@ -957,7 +994,7 @@ export class HistoryManager {
       }
       return this.undoStack.length;
     };
-    return {
+    const action: HeldHistoryAction = {
       record: (batch) => {
         if (!open) {
           batch.retention?.release();
@@ -966,7 +1003,12 @@ export class HistoryManager {
         if (batch.retention) retained.push(batch.retention);
         if (batch.steps.length === 0) return;
         if (!entry) {
-          entry = this.createEntry(origin, false, placement === 'first-write');
+          entry = this.createEntry(
+            origin,
+            false,
+            placement === 'first-write',
+            placement === 'commit',
+          );
           // History was cleared since the hold began: it no longer follows it.
           if (!this.openHolds.has(hold)) entry.lineages[0]!.retired = true;
           if (placement === 'first-write') {
@@ -990,22 +1032,19 @@ export class HistoryManager {
           this.endRecording();
           return false;
         }
-        const top = this.undoStack.at(-1);
-        if (
-          options?.joinSameOrigin &&
-          placement === 'commit' &&
-          top !== undefined &&
-          top.origin !== undefined &&
-          top.origin === origin
-        ) {
-          this.clearRedo();
-          this.joinEntry(top, entry, retained);
+        const continued =
+          options?.continues && this.heldLineages.get(options.continues)?.();
+        const into =
+          continued?.active && !continued.retired ? continued.entry : null;
+        if (placement === 'commit' && into && this.undoStack.includes(into)) {
+          if (!options?.keepRedo) this.clearRedo();
+          this.joinEntry(into, entry, retained);
           this.endRecording();
           return true;
         }
         const index = insertionIndex();
         if (placement === 'commit') {
-          this.clearRedo();
+          if (!options?.keepRedo) this.clearRedo();
           // Stamp commit-ordered entries here, so their ids follow stack order.
           const label = labelOf(origin);
           entry = {
@@ -1042,6 +1081,36 @@ export class HistoryManager {
         this.endRecording();
       },
     };
+    this.heldLineages.set(action, () => entry?.lineages[0]);
+    return action;
+  }
+
+  /** {@link forget} the entry `held` landed in, wherever it is now. */
+  forgetHeld(held: HeldHistoryAction): boolean {
+    const entry = this.heldLineages.get(held)?.()?.entry;
+    return entry ? this.forget(entry) : false;
+  }
+
+  /**
+   * Take `entry` out of history (undo or redo stack): its action was taken
+   * back outside history (an agent turn the server undid), so neither undo
+   * nor redo is its to do any more. Its writes stand as base values; false
+   * when it is on neither stack.
+   */
+  forget(entry: HistoryEntry): boolean {
+    for (const stack of [this.undoStack, this.redoStack]) {
+      const at = stack.indexOf(entry as MutableEntry);
+      if (at < 0) continue;
+      stack.splice(at, 1);
+      const mutable = entry as MutableEntry;
+      this.retireLineages([mutable], true);
+      const retained = mutable.retained.splice(0);
+      const carrier = this.undoStack.at(-1);
+      if (carrier) carrier.retained.push(...retained);
+      else releaseAll(retained);
+      return true;
+    }
+    return false;
   }
 
   /** `later` continues `into`: one step from now on, undone and redone together. */
@@ -1273,7 +1342,10 @@ export class HistoryManager {
         const dropped = !entry.localOnly && !performed;
         // An action still being written (a held one) overwrote what the entry
         // wrote: the step is the entry's own and does not reach past it.
-        const shadowed = dropped && this.heldActionOverwrote(entry);
+        const shadowed =
+          dropped &&
+          (this.heldActionOverwrote(entry) ||
+            this.backgroundOverwrote(entry));
         if (dropped && !shadowed && entry.effects.length === 0) {
           if (carried.length === 0) {
             // Gone now, not once the step lands: the next entry's inversion
@@ -1605,12 +1677,14 @@ export class HistoryManager {
     origin: unknown,
     forAction = this.scope !== null && this.isActionWrite(this.scope, origin),
     sliced = false,
+    background = false,
   ): MutableEntry {
     const scope = forAction ? this.scope : null;
     const ownLabel = labelOf(origin);
     const lineage: Lineage = {
       active: true,
       sliced,
+      background,
       retired: false,
       entry: null,
       timelines: new Set(),
