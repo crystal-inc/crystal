@@ -24,7 +24,7 @@ import {
 } from '@/features/ai-agent/domain/aiNotices';
 import { Toolbar } from '@/features/editor/ui/toolbar';
 import { EditorToolBars } from './EditorToolBars';
-import { useOpenSettings } from '@/features/settings/useOpenSettings';
+import { useOpenSettingsIfRouted } from '@/features/settings/useOpenSettings';
 
 function ToolbarAiChatInput({
   autoFocus,
@@ -45,7 +45,7 @@ function ToolbarAiChatInput({
   onSelectModel(modelId: string): void;
   onSubmit(content: string, modelId?: string): boolean;
 }) {
-  const openAgentSettings = useOpenSettings('agents');
+  const openAgentSettings = useOpenSettingsIfRouted('agents');
   const [value, setValue] = useState('');
   const notices = composerNotices({
     catalog: {
