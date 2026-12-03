@@ -20,6 +20,7 @@ import {
 import {
   SelectionColorEditSession,
   bindSelectionColor,
+  createSelectionColorWrites,
 } from '@/features/editor/core/operations/selection-colors/SelectionColorEditSession';
 import { useTokenEditor } from '@/features/tokens/panel/editor/useTokenEditor';
 import { colorTokenValue } from '@/features/editor/core/values/binding';
@@ -84,12 +85,22 @@ export function useSelectionColors() {
         : 'Unable to change selection colors',
       { severity: 'error' },
     );
+  // This view's own last committed value per slot, for this selection: a row
+  // still showing the value from before that commit may edit from it.
+  const { written, onCommitted } = useMemo(
+    () => createSelectionColorWrites(),
+    // A new selection starts without own writes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selectionKey],
+  );
   const createSession = (entry: SelectionColor) => {
     if (!pageId) throw new Error('The selection is no longer available');
     return new SelectionColorEditSession({
       doc,
       pageId,
       entry,
+      written,
+      onCommitted,
       localScene: canvas
         ? canvas.getLocalScene()
         : getCurrentLocalScene(presence),
@@ -147,9 +158,14 @@ export function useSelectionColors() {
       sample?: { stopId?: string; source?: ValueSource },
     ) {
       if (pageId)
-        void bindSelectionColor({ doc, pageId, entry, path, ...sample }).catch(
-          report,
-        );
+        void bindSelectionColor({
+          doc,
+          pageId,
+          entry,
+          path,
+          written,
+          ...sample,
+        }).catch(report);
     },
     createToken(
       entry: SelectionColor,
@@ -172,6 +188,7 @@ export function useSelectionColors() {
             pageId,
             entry,
             path: token.name,
+            written,
             ...(stopId === undefined ? {} : { stopId }),
           }).catch(report);
         },

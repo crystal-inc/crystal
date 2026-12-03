@@ -348,8 +348,17 @@ it('keeps selection colors editable while writes inside the selection keep them 
     await user.clear(opacity());
     await user.type(opacity(), '50{Enter}');
     await vi.waitFor(() => expect(lastOpacity()).toBe(0.5));
-    // A second edit right after one's own commit lands as well.
-    act(() => fixture.graph.updateNode('layer-0', { name: 'streamed 1' }));
+    // A second edit right after one's own commit lands as well, while other
+    // layers inside the selection are recolored.
+    act(() => {
+      fixture.graph.updateNode('layer-0', { name: 'streamed 1' });
+      const slot = fixture.graph.ensureCollectionItemId('layer-1', 'fills', 0);
+      if (slot)
+        fixture.graph.updateCollectionItem('layer-1', 'fills', slot, {
+          paint: { type: 'solid', color: BLUE },
+        });
+      else fixture.graph.updateComponent('layer-1', 'fills', solidFill(BLUE));
+    });
     await user.click(opacity());
     await user.clear(opacity());
     await user.type(opacity(), '25{Enter}');
@@ -357,6 +366,20 @@ it('keeps selection colors editable while writes inside the selection keep them 
     expect(
       fixture.graph.getNode('layer-0')?.components.fills?.fills[0]?.opacity,
     ).not.toBe(0.25);
+    // A peer recolors the edited layer: the stale row no longer edits it.
+    const slot = fixture.graph.ensureCollectionItemId('layer-399', 'fills', 0)!;
+    act(() =>
+      fixture.graph.updateCollectionItem('layer-399', 'fills', slot, {
+        paint: { type: 'solid', color: BLUE },
+      }),
+    );
+    await user.click(opacity());
+    await user.clear(opacity());
+    await user.type(opacity(), '75{Enter}');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(
+      fixture.graph.getNode('layer-399')?.components.fills?.fills[0],
+    ).toMatchObject({ paint: { type: 'solid', color: BLUE }, opacity: 0.25 });
     await user.click(
       screen.getByRole('button', { name: 'Edit selection color 00FF00' }),
     );

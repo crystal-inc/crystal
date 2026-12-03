@@ -17,6 +17,7 @@ import { collectSelectionColors } from '@/features/editor/core/operations/select
 import {
   SelectionColorEditSession,
   bindSelectionColor,
+  createSelectionColorWrites,
 } from '@/features/editor/core/operations/selection-colors/SelectionColorEditSession';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { remainingSelectionColors } from '@/features/editor/core/operations/selection-colors/remainingSelectionColors';
@@ -469,6 +470,8 @@ describe('SelectionColorEditSession', () => {
   });
   it('binds a newly created gradient stop after changing a pinned solid row to a gradient', async () => {
     const { doc, page, graph, entry, localScene } = await fixture();
+    // The pinned picker edits and binds from the row it opened on.
+    const writes = createSelectionColorWrites();
     const gradient: Paint = {
       type: 'linear-gradient',
       angle: 45,
@@ -482,6 +485,7 @@ describe('SelectionColorEditSession', () => {
       pageId: page.id,
       entry,
       localScene,
+      ...writes,
     });
     edit.preview(gradient, 1);
     await edit.commit();
@@ -506,6 +510,7 @@ describe('SelectionColorEditSession', () => {
       entry,
       path: 'brand.green',
       stopId: 'new-start',
+      written: writes.written,
     });
     const paints = [
       graph.getNode('first')!.components.fills!.fills[0]!.paint,
@@ -661,11 +666,14 @@ describe('SelectionColorEditSession', () => {
     }).find(
       (color) => color.paint.type === 'solid' && color.paint.color.r === 1,
     )!;
+    // The pinned picker edits again from the row it opened on.
+    const writes = createSelectionColorWrites();
     const first = new SelectionColorEditSession({
       doc,
       pageId: page.id,
       entry,
       localScene,
+      ...writes,
     });
     first.preview(green, 1);
     await first.commit();
@@ -680,6 +688,7 @@ describe('SelectionColorEditSession', () => {
       pageId: page.id,
       entry,
       localScene,
+      ...writes,
     });
     second.preview(blue, 1);
     await second.commit();

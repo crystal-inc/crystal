@@ -27,6 +27,13 @@ import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 import { SelectionColorsSection } from '@/features/editor/ui/properties/sections/SelectionColorsSection';
 import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
+import { notify } from '@repo/ui-kit/feedback/notify';
+
+vi.mock('@repo/ui-kit/feedback/notify', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@repo/ui-kit/feedback/notify')>();
+  return { ...actual, notify: vi.fn(actual.notify) };
+});
 
 const red: Paint = { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } };
 const blue: Paint = { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } };
@@ -175,6 +182,61 @@ describe('Selection colors inspector', () => {
       );
       expect(screen.queryByRole('button', greenSwatch)).toBeNull();
       await drain();
+    } finally {
+      clock.mockRestore();
+      schedule.mockRestore();
+    }
+  });
+
+  it('refuses an edit from a stale row whose slot was recolored meanwhile', async () => {
+    const { doc, user } = await setup();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    let slot: string | undefined;
+    act(() => { slot = graph.ensureCollectionItemId('first', 'fills', 1); });
+    const green = { r: 0, g: 1, b: 0, a: 1 };
+    const blueRow = { name: 'Selection color 0000FF opacity' };
+    await screen.findByRole('textbox', blueRow);
+    vi.mocked(notify).mockClear();
+    const tasks: (() => void)[] = [];
+    const schedule = vi
+      .spyOn(MAIN_THREAD_WRITE_SLICES, 'yield')
+      .mockImplementation(() => new Promise((resolve) => tasks.push(resolve)));
+    let time = performance.now();
+    const clock = vi
+      .spyOn(performance, 'now')
+      .mockImplementation(() => (time += 2));
+    try {
+      // A peer recolors the slot; the blue row stays mounted while pending.
+      act(() =>
+        graph.updateCollectionItem('first', 'fills', slot!, {
+          paint: { type: 'solid', color: green },
+        }),
+      );
+      expect(tasks.length).toBeGreaterThan(0);
+      const input = screen.getByRole('textbox', blueRow);
+      await user.click(input);
+      await user.clear(input);
+      await user.type(input, '50{Enter}');
+      await waitFor(() =>
+        expect(notify).toHaveBeenCalledWith(
+          'The selection color paint slot has changed',
+          { severity: 'error' },
+        ),
+      );
+      const item = graph.getCollectionItem('first', 'fills', slot!);
+      expect(item?.paint).toEqual({ type: 'solid', color: green });
+      expect(item?.opacity).toBe(1);
+      // A token bound to the stale row is refused as well.
+      await user.click(
+        screen.getByRole('button', {
+          name: 'Apply token to selection color 0000FF',
+        }),
+      );
+      await user.click(screen.getByRole('button', { name: /brand.green/ }));
+      await waitFor(() => expect(notify).toHaveBeenCalledTimes(2));
+      expect(
+        graph.getNode('first')?.components.valueSources?.sources ?? {},
+      ).toEqual({});
     } finally {
       clock.mockRestore();
       schedule.mockRestore();
