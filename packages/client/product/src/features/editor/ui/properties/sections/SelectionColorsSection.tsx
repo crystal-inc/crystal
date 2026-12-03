@@ -85,7 +85,6 @@ function SelectionColorsContent({
     anchor: HTMLElement,
     tab: OpenColor['tab'],
   ) => {
-    if (binding.pending) return;
     binding.cancel();
     setOpen({
       entry,
@@ -132,7 +131,6 @@ function SelectionColorsContent({
           }
         >
           {(entry, index) => {
-            const canEdit = !binding.pending || open?.entry.key === entry.key;
             const label =
               entry.boundPath ??
               (entry.paint.type === 'solid'
@@ -143,7 +141,6 @@ function SelectionColorsContent({
                 ? effectiveSolidOpacity(entry.paint.color, entry.opacity)
                 : entry.opacity;
             const changeOpacity = (value: number) => {
-              if (!canEdit) return;
               if (entry.paint.type !== 'solid' || entry.boundPath !== null)
                 binding.change(entry, entry.paint, value / 100);
               else {
@@ -163,7 +160,6 @@ function SelectionColorsContent({
                 <div
                   role='group'
                   aria-label={`Selection color ${index + 1}`}
-                  aria-disabled={!canEdit || undefined}
                   className='grid min-w-0 grid-cols-[minmax(0,1fr)_64px]'
                 >
                   <InputRow className='min-w-0 mr-2'>
@@ -217,9 +213,7 @@ function SelectionColorsContent({
                       max={100}
                       onChange={changeOpacity}
                       editBinding={{
-                        begin: () => {
-                          if (canEdit) binding.begin(entry);
-                        },
+                        begin: () => binding.begin(entry),
                         write: changeOpacity,
                         end: binding.end,
                         cancel: binding.cancel,

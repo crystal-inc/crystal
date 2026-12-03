@@ -166,8 +166,6 @@ describe('Selection colors inspector', () => {
       expect(screen.getByRole('button', redSwatch)).toBe(redRow);
       expect(screen.getByRole('button', blueSwatch)).toBe(blueRow);
       expect(document.activeElement).toBe(blueRow);
-      fireEvent.click(blueRow);
-      expect(screen.queryByRole('button', { name: 'Gradient' })).toBeNull();
       await drain();
       expect(screen.queryByRole('button', blueSwatch)).toBeNull();
       expect(screen.getByRole('button', greenSwatch)).toBeTruthy();

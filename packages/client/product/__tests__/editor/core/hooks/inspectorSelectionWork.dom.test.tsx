@@ -288,3 +288,46 @@ it('completes a walk whose request moves meanwhile, then reruns it, and stops af
     schedule.mockRestore();
   }
 });
+
+it('keeps selection colors editable while writes inside the selection keep them recomputing', async () => {
+  const fixture = await renderEditorFixture(<PrimaryPropertiesPanel />, {
+    ids: ['frame'],
+    nodes: largeSelection(400),
+  });
+  const { user } = fixture;
+  const opacity = () =>
+    screen.getByRole<HTMLInputElement>('textbox', {
+      name: 'Selection color 00FF00 opacity',
+    });
+  const lastOpacity = () =>
+    fixture.graph.getNode('layer-399')?.components.fills?.fills[0]?.opacity;
+  expect(
+    await screen.findByRole('button', { name: 'Edit selection color 00FF00' }),
+  ).toBeTruthy();
+  const slices = sliceByHand();
+  try {
+    // An agent streaming inside the selection keeps the aggregate pending.
+    act(() => fixture.graph.updateNode('layer-0', { name: 'streamed 0' }));
+    expect(slices.tasks.length).toBeGreaterThan(0);
+    await user.click(opacity());
+    await user.clear(opacity());
+    await user.type(opacity(), '50{Enter}');
+    await vi.waitFor(() => expect(lastOpacity()).toBe(0.5));
+    // A second edit right after one's own commit lands as well.
+    act(() => fixture.graph.updateNode('layer-0', { name: 'streamed 1' }));
+    await user.click(opacity());
+    await user.clear(opacity());
+    await user.type(opacity(), '25{Enter}');
+    await vi.waitFor(() => expect(lastOpacity()).toBe(0.25));
+    expect(
+      fixture.graph.getNode('layer-0')?.components.fills?.fills[0]?.opacity,
+    ).not.toBe(0.25);
+    await user.click(
+      screen.getByRole('button', { name: 'Edit selection color 00FF00' }),
+    );
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+  } finally {
+    slices.restore();
+    await fixture.close();
+  }
+});
