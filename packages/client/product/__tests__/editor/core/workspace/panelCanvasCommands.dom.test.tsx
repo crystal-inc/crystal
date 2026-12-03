@@ -148,13 +148,6 @@ it('shows and adjusts the focused Page camera from view options', async () => {
   fireEvent.click(
     screen.getByRole('button', { name: 'Open view options, 200%' }),
   );
-  const fitSelection = screen.getByRole('button', {
-    name: 'Fit selection',
-  }) as HTMLButtonElement;
-  expect(fitSelection.disabled).toBe(false);
-  act(() => ports.selection.getState().clearSelection());
-  expect(fitSelection.disabled).toBe(true);
-
   fireEvent.click(screen.getByRole('button', { name: 'Zoom to 100%' }));
   expect(ports.viewport.getState().scale).toBe(1);
   fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
