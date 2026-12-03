@@ -776,6 +776,72 @@ pub(super) fn snapshot_referenced_variants(
     (out, instance_hashes)
 }
 
+// Shared snapshot selection used by both baking and resource-plan preparation.
+fn selected_group_fits(
+    state: &RenderState,
+    groups: &InstanceGroups,
+    key: (u32, u64),
+    step: f32,
+) -> bool {
+    let (variant, hash) = key;
+    group_is_promotable(
+        groups.counts.get(&key).copied().unwrap_or(0),
+        groups.inline_only.contains(&key),
+        state.variant_facts.get(&variant).is_none_or(|facts| facts.needs_live_backdrop),
+        || snapshot_fits_budget(
+            &state.pool, variant, selected_group_representative(&groups.members, variant, hash),
+            step, state.budget.cap_bytes(), &state.modifiers, &state.text_layouts(),
+        ),
+    )
+}
+fn selected_visible_groups(
+    state: &RenderState,
+    groups: &InstanceGroups,
+    step: f32,
+    candidates: &HashSet<u32>,
+) -> HashMap<(u32, u64), Vec<u32>> {
+    let instance_hashes = &groups.hashes;
+    let mut visible_groups: HashMap<(u32, u64), Vec<u32>> = HashMap::new();
+    for &id in candidates {
+        let Some(vid) = state.pool.get(id).and_then(|shape| shape.instance_variant) else {
+            continue;
+        };
+        let Some(&hash) = instance_hashes.get(&id) else {
+            continue;
+        };
+        if groups.counts.get(&(vid, hash)).is_some_and(|&n| n >= VARIANT_SNAPSHOT_MIN_INSTANCES) {
+            visible_groups.entry((vid, hash)).or_default().push(id);
+        }
+    }
+    visible_groups.retain(|&key, _| selected_group_fits(state, groups, key, step));
+    visible_groups
+}
+fn selected_group_representative(
+    group_instances: &HashMap<(u32, u64), Vec<u32>>,
+    vid: u32,
+    h: u64,
+) -> Option<u32> {
+    let representative = (h != 0)
+        .then(|| {
+            group_instances
+                .get(&(vid, h))
+                .and_then(|ids| ids.first())
+                .copied()
+        })
+        .flatten();
+    representative
+}
+pub(super) fn selected_resource_representatives(
+    state: &mut RenderState,
+    candidates: &HashSet<u32>,
+) -> Vec<u32> {
+    let groups = prepare_instance_groups(state);
+    selected_visible_groups(state, &groups, band_snapshot_step(state), candidates)
+        .keys()
+        .filter_map(|&(vid, h)| selected_group_representative(&groups.members, vid, h))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1248,70 +1314,4 @@ mod tests {
             .referenced_defids
             .is_empty());
     }
-}
-
-// Shared snapshot selection used by both baking and resource-plan preparation.
-fn selected_group_fits(
-    state: &RenderState,
-    groups: &InstanceGroups,
-    key: (u32, u64),
-    step: f32,
-) -> bool {
-    let (variant, hash) = key;
-    group_is_promotable(
-        groups.counts.get(&key).copied().unwrap_or(0),
-        groups.inline_only.contains(&key),
-        state.variant_facts.get(&variant).is_none_or(|facts| facts.needs_live_backdrop),
-        || snapshot_fits_budget(
-            &state.pool, variant, selected_group_representative(&groups.members, variant, hash),
-            step, state.budget.cap_bytes(), &state.modifiers, &state.text_layouts(),
-        ),
-    )
-}
-fn selected_visible_groups(
-    state: &RenderState,
-    groups: &InstanceGroups,
-    step: f32,
-    candidates: &HashSet<u32>,
-) -> HashMap<(u32, u64), Vec<u32>> {
-    let instance_hashes = &groups.hashes;
-    let mut visible_groups: HashMap<(u32, u64), Vec<u32>> = HashMap::new();
-    for &id in candidates {
-        let Some(vid) = state.pool.get(id).and_then(|shape| shape.instance_variant) else {
-            continue;
-        };
-        let Some(&hash) = instance_hashes.get(&id) else {
-            continue;
-        };
-        if groups.counts.get(&(vid, hash)).is_some_and(|&n| n >= VARIANT_SNAPSHOT_MIN_INSTANCES) {
-            visible_groups.entry((vid, hash)).or_default().push(id);
-        }
-    }
-    visible_groups.retain(|&key, _| selected_group_fits(state, groups, key, step));
-    visible_groups
-}
-fn selected_group_representative(
-    group_instances: &HashMap<(u32, u64), Vec<u32>>,
-    vid: u32,
-    h: u64,
-) -> Option<u32> {
-    let representative = (h != 0)
-        .then(|| {
-            group_instances
-                .get(&(vid, h))
-                .and_then(|ids| ids.first())
-                .copied()
-        })
-        .flatten();
-    representative
-}
-pub(super) fn selected_resource_representatives(
-    state: &mut RenderState,
-    candidates: &HashSet<u32>,
-) -> Vec<u32> {
-    let groups = prepare_instance_groups(state);
-    selected_visible_groups(state, &groups, band_snapshot_step(state), candidates)
-        .keys()
-        .filter_map(|&(vid, h)| selected_group_representative(&groups.members, vid, h))
-        .collect()
 }
