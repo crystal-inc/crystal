@@ -53,7 +53,7 @@ request instead. You keep the credit for the change.
 ## Writing the pull request
 
 The description is the first thing a reviewer reads, so it follows the
-[template](.github/pull_request_template.md):
+[template](pull_request_template.md):
 
 - **Issue**: the issue it fixes.
 - **Problem**: what was broken and how to see it.
@@ -73,7 +73,7 @@ requests are squash-merged, so the title becomes the commit.
 
 ## Setting up
 
-The [README](README.md) explains how to install dependencies and which parts
+The [README](../README.md) explains how to install dependencies and which parts
 of the repository you can build and run on your own; its Status section says
 what still needs services that are not public. Each package's `README.md`
 explains its architecture and lists its own commands.
@@ -93,5 +93,6 @@ say so in the pull request and name its source and its licence.
 
 ## Licence
 
-Crystal is licensed under [AGPL-3.0](LICENSE). A package with a `LICENSE` file
-of its own is licensed under that file instead.
+Crystal is licensed under [AGPL-3.0](../LICENSE), with the additional terms
+listed in the [README](../README.md#additional-terms). A package with a
+`LICENSE` file of its own is licensed under that file instead.

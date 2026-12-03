@@ -1,6 +1,6 @@
 # Trademarks
 
-The [AGPL-3.0 licence](LICENSE) covers the source code only. The Crystal name
+The [AGPL-3.0 licence](../LICENSE) covers the source code only. The Crystal name
 and logo are covered by this page instead.
 
 ## Our marks
