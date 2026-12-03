@@ -11,6 +11,7 @@ import {
 } from '@repo/engine/scene';
 import {
   settleNestedFlexLayout,
+  type FlexBoxChange,
   canonicalizeFlexState,
   createRuntimeFlexState,
   resolveFlexLayout,
@@ -157,6 +158,8 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
   // Each node as it entered the batch, before any Flex solve rewrote it.
   const unsolved = new Map<string, BaseNode>();
   const occurrences = new Map<string, ResolveInstanceTreeResult>();
+  // The box each resolved occurrence was last laid out at.
+  const occurrenceBoxes = new Map<string, { width: number; height: number }>();
   const effective = (source: BaseNode): BaseNode => {
     const existing = nodes.get(source.id);
     if (existing !== undefined) return existing;
@@ -172,6 +175,8 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
         return source;
       }
       const occurrence = occurrenceResult.tree;
+      const { width, height } = occurrence.root.node.components.transform;
+      occurrenceBoxes.set(source.id, { width, height });
       node = {
         ...source,
         components: {
@@ -228,6 +233,38 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
     return children;
   };
   const containerIds = new Set(containers.map((node) => node.id));
+  /**
+   * Lay an occurrence out again at the box its parent just gave it (a Fill
+   * allocation), and give it back the size its layers then take: content that
+   * wraps at the new width changes a Hug height, which its parent lays out
+   * again in the next pass. Bounded by the settlement's solve budget.
+   */
+  const refitOccurrence = (
+    id: string,
+    parentId: string,
+    changed: FlexBoxChange<string>,
+  ) => {
+    const at = occurrenceBoxes.get(id);
+    if (at === undefined) return;
+    const solved = nodes.get(id)!;
+    const box = solved.components.transform;
+    if (box.width === at.width && box.height === at.height) return;
+    settledInstances.set(id, solved);
+    const result = resolveOccurrence(id);
+    if (result.status !== 'resolved') {
+      occurrenceBoxes.set(id, { width: box.width, height: box.height });
+      return;
+    }
+    const { width, height } = result.tree.root.node.components.transform;
+    occurrenceBoxes.set(id, { width, height });
+    if (width === box.width && height === box.height) return;
+    const fitted = { ...box, width, height };
+    if (changed(id, parentId, box, fitted))
+      nodes.set(id, {
+        ...solved,
+        components: { ...solved.components, transform: fitted },
+      });
+  };
   /**
    * Bring into the settlement each child container whose box (as the parent
    * just placed it, or as it entered when the parent places nothing) differs
@@ -324,22 +361,21 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
         ) {
           nodes.set(childId, nextChild);
         }
+        refitOccurrence(childId, container.id, changed);
       }
       reachReallocated(container.id, children, reach);
       return true;
     },
   );
   if (settlement.converged) {
-    // An occurrence was laid out at the box its instance entered with; one
-    // whose parent gave it another (a Fill allocation) is laid out again at
-    // that box, so its layers match the size it is emitted at.
-    for (const [id, result] of occurrences) {
-      if (result.status !== 'resolved') continue;
-      const solved = nodes.get(id)!.components.transform;
-      const entered = unsolved.get(id)!.components.transform;
-      if (solved.width === entered.width && solved.height === entered.height)
-        continue;
-      settledInstances.set(id, nodes.get(id)!);
+    // A parent refits its occurrences as it places them; an instance whose
+    // box the settlement changed otherwise (one laid out as a container
+    // itself) still gets layers that match the box it is emitted at.
+    for (const [id, at] of occurrenceBoxes) {
+      const solved = nodes.get(id)!;
+      const box = solved.components.transform;
+      if (box.width === at.width && box.height === at.height) continue;
+      settledInstances.set(id, solved);
       resolveOccurrence(id);
     }
     return {
@@ -353,6 +389,11 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
       passes: settlement.passes,
     };
   }
+  // The batch goes out at its entered boxes: lay each refitted occurrence out
+  // at that box again, so its layers match what is emitted.
+  const refitted = [...settledInstances.keys()];
+  settledInstances.clear();
+  for (const id of refitted) resolveOccurrence(id);
   devTrace('delta-serializer.layout-unsettled', () => ({
     passes: settlement.passes,
     unsettledCount: settlement.unsettled.length,

@@ -226,3 +226,105 @@ it('lays an instance out again at the Fill width its parent gives it', () => {
     result.tree.layers.map((layer) => layer.node.components.transform.width),
   ).toEqual([300]);
 });
+
+it('lays out the parent again at the height an instance takes at its Fill width', () => {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode({
+    ...createTestNode('frame', {
+      transform: { x: 0, y: 500, width: 200, height: 20 },
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    }),
+    id: 'set',
+  });
+  // Four 50-wide chips that wrap: one line at 200, two at 100.
+  graph.addNode(
+    {
+      ...createTestNode('frame', {
+        transform: { width: 200, height: 20 },
+        componentVariant: { coordinates: {} },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            ...fillRow,
+            sizing: { horizontal: 'fixed' as const, vertical: 'hug' as const },
+            distribution: { mode: 'packed' as const, gap: 0 },
+            wrap: true,
+          },
+        },
+      }),
+      id: 'variant',
+    },
+    'set',
+  );
+  for (let i = 0; i < 4; i++)
+    graph.addNode(
+      {
+        ...createTestNode('rect', {
+          transform: { x: i * 50, width: 50, height: 20 },
+          layoutChild: DEFAULT_FLEX_ITEM_LAYOUT,
+          componentLayer: { id: componentLayerId(`chip-${i}`) },
+        }),
+        id: `chip-${i}`,
+      },
+      'variant',
+    );
+  graph.addNode({
+    ...createTestNode('frame', {
+      transform: { width: 100, height: 40 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...fillRow,
+          direction: 'vertical' as const,
+          sizing: { horizontal: 'fixed' as const, vertical: 'hug' as const },
+          distribution: { mode: 'packed' as const, gap: 0 },
+        },
+      },
+    }),
+    id: 'parent',
+  });
+  graph.addNode(
+    {
+      ...createTestNode('frame', {
+        transform: { width: 200, height: 20 },
+        instance: { componentSetId: 'set', variantId: 'variant' },
+        layoutChild: {
+          ...DEFAULT_FLEX_ITEM_LAYOUT,
+          sizing: { horizontal: 'fill' as const, vertical: 'hug' as const },
+        },
+      }),
+      id: 'inst',
+    },
+    'parent',
+  );
+  graph.addNode(
+    {
+      ...createTestNode('rect', {
+        transform: { y: 20, width: 100, height: 20 },
+        layoutChild: DEFAULT_FLEX_ITEM_LAYOUT,
+      }),
+      id: 'below',
+    },
+    'parent',
+  );
+  const p = projectWireAutoLayout(
+    [graph.getNode('parent')!, graph.getNode('inst')!, graph.getNode('below')!],
+    graph,
+    { pageId: 'page', components: createTestComponentIndex(graph) },
+  );
+  expect(p.converged).toBe(true);
+  const result = p.occurrences.get('inst')!;
+  if (result.status !== 'resolved') throw new Error(result.status);
+  expect(result.tree.root.node.components.transform).toMatchObject({
+    width: 100,
+    height: 40,
+  });
+  // Emitted at the box its layers fill, with the parent laid out around that
+  // box rather than the one-line height the instance entered with.
+  expect(p.nodes.get('inst')!.components.transform).toMatchObject({
+    width: 100,
+    height: 40,
+  });
+  expect(p.nodes.get('below')!.components.transform.y).toBe(40);
+  expect(p.nodes.get('parent')!.components.transform.height).toBe(60);
+});
