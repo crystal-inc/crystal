@@ -32,7 +32,9 @@
  * storing the value already there is reported, as Yjs reports one, but
  * changes no timeline: in the log it takes a place only over its own
  * action's write when that write is the one counting, and its entry may undo to an unchanged document (it counts as
- * a change, see (b)).
+ * a change, see (b)). A peer's such write over the open atomic action's
+ * counting write is the exception: a rollback never writes past it, so it
+ * counts until that action settles, permanently if it rolls back.
  *
  * Vanilla `fc.assert(fc.property(...))`, as elsewhere in this package.
  */
@@ -158,6 +160,9 @@ function run({ events: sequence, agentEnd }: Scenario): void {
   const AGENT_PENDING = -1;
   /** A write no history can take back: a peer's, a discarded agent's. */
   const PERMANENT = -2;
+  /** A peer's write storing the value the open action left: it counts only
+   * for that action's rollback (permanent then), and is gone once it commits. */
+  const PEER_HOLD = -3;
   let agentHeld = true;
   let log: LoggedWrite[] = [];
   /** Writes that stored the value already there (see the header). */
@@ -183,15 +188,18 @@ function run({ events: sequence, agentEnd }: Scenario): void {
         log.push({ ...w, entry });
         continue;
       }
-      if (entry === PERMANENT) continue;
+      const counting = countingWrite(w.key);
+      if (entry === PERMANENT) {
+        // A peer's over the open action's write re-bases that action's
+        // rollback, and takes no place for undo.
+        const open = scope;
+        if (open && counting && actionEntries(open).has(counting.entry))
+          log.push({ ...w, entry: PEER_HOLD });
+        continue;
+      }
       equal.push({ entry, key: w.key });
       // It takes a place only over its own action's write, when that is the
       // one counting: over another writer's value it would hide that writer.
-      const active = activeEntries();
-      const counting = log.findLast(
-        (other) =>
-          other.key === w.key && (other.entry === PERMANENT || active.has(other.entry)),
-      );
       if (counting?.entry === entry) log.push({ ...w, entry });
     }
     return logged.length > 0;
@@ -200,7 +208,21 @@ function run({ events: sequence, agentEnd }: Scenario): void {
   function activeEntries() {
     const active = new Set(manager.undoEntries().map(keyOf));
     if (agentHeld) active.add(AGENT_PENDING);
+    if (scope) active.add(PEER_HOLD);
     return active;
+  }
+  /** The newest logged write to `key` that counts now. */
+  function countingWrite(key: string): LoggedWrite | undefined {
+    const active = activeEntries();
+    for (let at = log.length - 1; at >= 0; at -= 1) {
+      const other = log[at]!;
+      if (other.key === key && (other.entry === PERMANENT || active.has(other.entry)))
+        return other;
+    }
+    return undefined;
+  }
+  function actionEntries(open: HistoryScope): Set<number> {
+    return new Set([...open.entries].map(keyOf));
   }
   const read = () =>
     Object.fromEntries(KEYS.map((key) => [key, store.get(NODE, key)]));
@@ -273,8 +295,11 @@ function run({ events: sequence, agentEnd }: Scenario): void {
     if (!scope) return;
     const closing = scope;
     scope = null;
-    if (commit) manager.commitScope(closing);
-    else {
+    if (commit) {
+      manager.commitScope(closing);
+      log = log.filter((w) => w.entry !== PEER_HOLD);
+    } else {
+      for (const w of log) if (w.entry === PEER_HOLD) w.entry = PERMANENT;
       const gone = new Set([...closing.entries].map(keyOf));
       manager.rollbackScope(closing, store);
       log = log.filter((w) => !gone.has(w.entry));

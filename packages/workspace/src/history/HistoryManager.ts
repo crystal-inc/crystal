@@ -272,6 +272,8 @@ export class HistoryManager {
   /** While actions are open: property step key → the one action that wrote
    * it so far (no timeline yet). */
   private readonly firstWriters = new Map<string, Lineage>();
+  /** Peer writes storing the value the open action left (`notePeerHold`). */
+  private peerHolds: Lineage | null = null;
   private readonly listeners = {
     added: new Set<HistoryListener>(),
     popped: new Set<HistoryListener>(),
@@ -319,15 +321,13 @@ export class HistoryManager {
             ? top
             : null
         : null;
-    let dest: MutableEntry;
     if (target) {
-      dest = target;
       this.noteWrites(target, batch.steps);
       this.appendSteps(target, batch.steps);
       if (batch.retention) target.retained.push(batch.retention);
       target.localOnly = false;
     } else {
-      const entry = (dest = this.createEntry(batch.origin));
+      const entry = this.createEntry(batch.origin);
       this.noteWrites(entry, batch.steps);
       this.appendSteps(entry, batch.steps);
       if (batch.retention) entry.retained.push(batch.retention);
@@ -535,8 +535,12 @@ export class HistoryManager {
       if (
         historyValuesEqual(step.before, step.after) &&
         (!timeline || historyValuesEqual(step.after, this.timelineValue(timeline)))
-      )
+      ) {
+        // Over the open action's own write it still re-bases a rollback:
+        // that never writes past a peer's write made during the action.
+        if (this.leftByOpenAction(key, timeline)) this.notePeerHold(key, timeline, step);
         continue;
+      }
       if (!timeline) {
         // Over an action's write, it is newer than that write.
         const first = this.firstWriters.get(key);
@@ -545,6 +549,54 @@ export class HistoryManager {
       }
       this.settleTimeline(timeline, step.after);
     }
+  }
+
+  /**
+   * A peer stored the value the open action's write left. Undo judges by
+   * what the store holds, so it takes no place for undo: the write counts
+   * only for this action's rollback, which makes it permanent
+   * ({@link settlePeerHolds}).
+   */
+  private notePeerHold(
+    key: string,
+    timeline: Timeline | undefined,
+    step: PropertyStep,
+  ): void {
+    if (!timeline) {
+      const first = this.firstWriters.get(key);
+      if (!first) return;
+      timeline = this.startTimeline(key, first, step.before);
+    }
+    this.peerHolds ??= {
+      active: true,
+      sliced: false,
+      retired: false,
+      entry: null,
+      timelines: new Set(),
+    };
+    this.placeWrite(timeline, this.peerHolds, step.after, 'last');
+  }
+
+  /** The open action settled: its peer holds stand for good (rolled back)
+   * or are gone (committed). */
+  private settlePeerHolds(permanent: boolean): void {
+    const holds = this.peerHolds;
+    if (!holds) return;
+    this.peerHolds = null;
+    this.retireLineage(holds, permanent);
+  }
+
+  /** Is the property's current value the open atomic action's own write? */
+  private leftByOpenAction(key: string, timeline: Timeline | undefined): boolean {
+    const scope = this.scope;
+    if (!scope) return false;
+    let lineage: Lineage | undefined;
+    if (timeline) {
+      const at = this.countingWrite(timeline);
+      lineage = at < 0 ? undefined : timeline.writes[at]!.lineage;
+    } else lineage = this.firstWriters.get(key);
+    if (!lineage || lineage.retired || !lineage.entry) return false;
+    return scope.entries.has(lineage.entry);
   }
 
   /**
@@ -689,25 +741,26 @@ export class HistoryManager {
    * are gone (rolled back, redo dropped, found dead).
    */
   private retireLineages(entries: readonly MutableEntry[], permanent: boolean): void {
-    for (const entry of entries) {
-      for (const lineage of entry.lineages) {
-        if (lineage.retired) continue;
-        lineage.retired = true;
-        lineage.entry = null;
-        for (const timeline of lineage.timelines) {
-          const at = timeline.writes.findIndex((write) => write.lineage === lineage);
-          if (at >= 0) {
-            if (permanent && lineage.active) {
-              timeline.base = timeline.writes[at]!.value;
-              timeline.writes.splice(0, at + 1);
-            } else timeline.writes.splice(at, 1);
-          }
-          timeline.seen.delete(lineage);
-          if (timeline.seen.size === 0) this.dropTimeline(timeline);
-        }
-        lineage.timelines.clear();
+    for (const entry of entries)
+      for (const lineage of entry.lineages) this.retireLineage(lineage, permanent);
+  }
+
+  private retireLineage(lineage: Lineage, permanent: boolean): void {
+    if (lineage.retired) return;
+    lineage.retired = true;
+    lineage.entry = null;
+    for (const timeline of lineage.timelines) {
+      const at = timeline.writes.findIndex((write) => write.lineage === lineage);
+      if (at >= 0) {
+        if (permanent && lineage.active) {
+          timeline.base = timeline.writes[at]!.value;
+          timeline.writes.splice(0, at + 1);
+        } else timeline.writes.splice(at, 1);
       }
+      timeline.seen.delete(lineage);
+      if (timeline.seen.size === 0) this.dropTimeline(timeline);
     }
+    lineage.timelines.clear();
   }
 
   private dropTimeline(timeline: Timeline): void {
@@ -943,6 +996,7 @@ export class HistoryManager {
   /** A committed action invalidates the detached redo branch. */
   commitScope(scope: HistoryScope): void {
     this.settle(scope);
+    this.settlePeerHolds(false);
     // Anything that left redo while the action ran is gone for good.
     this.discard(this.redoStack.splice(0));
     this.discard(scope.detachedRedo);
@@ -979,6 +1033,7 @@ export class HistoryManager {
         });
       }
     } finally {
+      this.settlePeerHolds(true);
       for (let index = entries.length - 1; index >= 0; index -= 1) {
         const entry = entries[index]!;
         const effectFailure = this.runEffects(entry.effects, 'undo');
@@ -1334,6 +1389,11 @@ export class HistoryManager {
         lineage.entry = null;
         lineage.timelines.clear();
       }
+    if (this.peerHolds) {
+      this.peerHolds.retired = true;
+      this.peerHolds.timelines.clear();
+      this.peerHolds = null;
+    }
     this.timelines.clear();
     this.startedTimelines.clear();
     this.firstWriters.clear();
