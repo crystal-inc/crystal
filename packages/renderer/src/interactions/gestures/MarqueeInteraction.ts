@@ -231,8 +231,12 @@ export class MarqueeInteraction implements CanvasInteraction {
     if (
       current.targets.size === selected.length &&
       selected.every((target) => current.targets.has(sceneTargetKey(target)))
-    )
+    ) {
+      // Nothing to publish, but the members may have changed since they were
+      // selected: creation defaults follow them, as `select` would have.
+      this.context.state.createCreationPropertyCapture?.()?.(selected);
       return;
+    }
     this.context.state.select(selected, 'preview');
   }
 }
