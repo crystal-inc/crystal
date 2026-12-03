@@ -5237,6 +5237,118 @@ it.skipIf(!SPACES_ENABLED).each([
   },
 );
 
+// The same round-trip without a split, so Main's own page and camera stay
+// covered while Spaces are off.
+it.skipIf(SPACES_ENABLED).each([
+  { accessibility: false, strict: false },
+  { accessibility: true, strict: false },
+  { accessibility: true, strict: true },
+])(
+  'returns from the real dashboard to the current Main Page with its camera (accessibility: $accessibility; StrictMode: $strict)',
+  async ({ accessibility, strict }) => {
+    const reconcile = measuredSplitGeometry();
+    useCanvasAccessibilityStore.getState().setEnabled(accessibility);
+    const doc = await WorkspaceDoc.open({
+      workspaceId: `dashboard-main-${crypto.randomUUID()}`,
+    });
+    const firstPage = doc.getPages()[0]!;
+    const pageId = doc.addPage('Reference');
+    const node = createNode('rect');
+    node.name = 'Retained Reference shape';
+    doc.getPage(pageId)!.sceneGraph.addNode(node);
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', `/editor/${doc.id}`);
+    const renderer = platform.getClientHost().renderer;
+    if (renderer.kind !== 'native')
+      throw new Error('Native host fixture required');
+    const createHost = vi.spyOn(renderer, 'createHost');
+    const currentMainViewport = () => {
+      const owner = createHost.mock.calls.findLastIndex(
+        ([options], index) =>
+          options.outputId === 'main-canvas' && !nativeWork[index]!.closed,
+      );
+      return nativeViewportCalls[owner]!.at(-1)!;
+    };
+    const pageTab = (name: string) =>
+      within(screen.getByRole('tablist', { name: 'Open views' })).getByRole(
+        'tab',
+        { name },
+      );
+    const product = persistedProduct([doc]);
+    const mounted = render(
+      strict ? <StrictMode>{product}</StrictMode> : product,
+    );
+    try {
+      await screen.findByText(`Ready ${doc.id}`);
+      // Only the product holds the document now, as in the app: leaving for
+      // the dashboard may release it, and returning opens it again.
+      await doc.destroy();
+      await user.click(pageTab('Reference'));
+      reconcile();
+      expect(document.querySelectorAll('canvas')).toHaveLength(1);
+      await user.click(document.querySelector('canvas')!);
+      const initialScale = currentMainViewport()[2]!;
+      await user.keyboard('+');
+      await waitFor(() =>
+        expect(currentMainViewport()[2]).toBeGreaterThan(initialScale),
+      );
+      const camera = currentMainViewport().slice(0, 3);
+      const previousHosts = [...nativeWork];
+      await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
+      const returnLink = await screen.findByRole('link', {
+        name: /Open Main document/,
+      });
+      await waitFor(() =>
+        expect(previousHosts.every((host) => host.closed)).toBe(true),
+      );
+      expect(
+        document.querySelector('[data-canvas-accessibility-root]'),
+      ).toBeNull();
+      await user.click(returnLink);
+      await screen.findByText(`Ready ${doc.id}`);
+      expect(pageTab('Reference').getAttribute('aria-selected')).toBe('true');
+      expect(document.querySelectorAll('canvas')).toHaveLength(1);
+      await waitFor(() =>
+        expect(currentMainViewport().slice(0, 3)).toEqual(camera),
+      );
+      if (accessibility) {
+        await waitFor(() =>
+          expect(
+            document.querySelectorAll(`[data-node-id="${node.id}"]`),
+          ).toHaveLength(1),
+        );
+        // Leaving the page takes the shape off screen; coming back observes
+        // the current Page, not a stale one.
+        await user.click(pageTab(firstPage.name));
+        await waitFor(() =>
+          expect(
+            document.querySelectorAll(`[data-node-id="${node.id}"]`),
+          ).toHaveLength(0),
+        );
+        const current = mainCanvasSession.read()!.session.document;
+        act(() =>
+          current.getPage(pageId)!.sceneGraph.updateNode(node.id, {
+            name: 'Current Reference shape',
+          }),
+        );
+        await user.click(pageTab('Reference'));
+        await waitFor(() => {
+          const mirrors = document.querySelectorAll(
+            `[data-node-id="${node.id}"]`,
+          );
+          expect(mirrors).toHaveLength(1);
+          expect(mirrors[0]!.getAttribute('aria-label')).toBe(
+            'Current Reference shape',
+          );
+        });
+      }
+    } finally {
+      mounted.unmount();
+      useCanvasAccessibilityStore.getState().setEnabled(false);
+    }
+  },
+);
+
 it.skipIf(!SPACES_ENABLED)(
   'keeps a deleted restored Page unavailable instead of resurrecting its content or binding another Page',
   async () => {
@@ -5353,6 +5465,97 @@ it.skipIf(!SPACES_ENABLED).each([
     await waitFor(() =>
       expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1),
     );
+  },
+);
+
+// A layout stored while Spaces were on still names a side pane; with Spaces
+// off it must neither open that workspace nor stop Main.
+it.skipIf(SPACES_ENABLED)(
+  'ignores a stored side pane while Spaces are off and keeps Main editable',
+  async () => {
+    const main = await WorkspaceTesting.open({
+      workspaceId: 'stored-side-main',
+    });
+    documents.push(main);
+    createEditorSpaceStorage('stored-side-reader').write({
+      version: 1,
+      panes: [
+        {
+          id: 'side',
+          activeViewId: 'saved-view',
+          hidden: false,
+          tabs: [
+            {
+              descriptor: {
+                viewId: 'saved-view',
+                paneId: 'side',
+                resource: {
+                  kind: 'canvas',
+                  key: 'stored-side-other',
+                  workspaceId: 'stored-side-other',
+                },
+              },
+              title: 'Stored side view',
+              viewState: null,
+            },
+          ],
+        },
+      ],
+      layout: { shares: { main: 2 / 3, side: 1 / 3 }, maximizedPaneId: null },
+      mainViews: [],
+    });
+    const openDocument = vi.fn(async () => {
+      throw new Error('A side workspace must not be opened');
+    });
+    const createClient = vi.fn(() => ({
+      start: async () => {},
+      dispose: async () => {},
+      retryConnection: async () => {},
+    }));
+    const user = userEvent.setup();
+    render(
+      <RouterProvider>
+        <WorkspaceRealtimeScope
+          configuration={{
+            endpoint: 'wss://crystal.test/realtime/workspace',
+            webSocketProtocols: ['crystal-workspace-v2'],
+            openDocument,
+            createClient,
+          }}
+        >
+          <EditorSpaceProvider
+            persistence={{
+              ownerId: 'stored-side-reader',
+              content: {
+                canvas: (tab) =>
+                  restoreWorkspaceCanvasContent(tab, (request) => (
+                    <WorkspaceCanvas request={request} />
+                  )),
+              },
+            }}
+          >
+            <DocumentEditor doc={main} />
+          </EditorSpaceProvider>
+        </WorkspaceRealtimeScope>
+      </RouterProvider>,
+    );
+    await screen.findByText(`Ready ${main.id}`);
+    expect(document.querySelectorAll('canvas')).toHaveLength(1);
+    expect(
+      screen.queryByRole('region', { name: 'Side canvas pane' }),
+    ).toBeNull();
+    expect(screen.queryByText('Stored side view')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Shapes' }));
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: document.querySelector('canvas')!,
+      coords: { clientX: 200, clientY: 180 },
+    });
+    await waitFor(() =>
+      expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1),
+    );
+    expect(openDocument).not.toHaveBeenCalled();
+    expect(createClient).not.toHaveBeenCalled();
   },
 );
 
