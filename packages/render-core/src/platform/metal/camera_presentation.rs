@@ -443,12 +443,6 @@ struct PendingDrawable(Retained<ProtocolObject<dyn MTLDrawable>>);
 // from the scheduled handler `presentDrawable:` installs.
 unsafe impl Send for PendingDrawable {}
 
-struct PendingCameraDrawable(Retained<ProtocolObject<dyn CAMetalDrawable>>);
-
-// SAFETY: an unused drawable is only moved between the two presenting
-// threads under the drawable turn.
-unsafe impl Send for PendingCameraDrawable {}
-
 enum SubmitOutcome {
     Submitted,
     Refused,
@@ -468,9 +462,6 @@ struct Shared {
     pipeline: OnceLock<Option<ProjectionPipeline>>,
     chain: OnceLock<PresentChain>,
     order: Mutex<PresentOrder<PendingDrawable>>,
-    /// The drawable turn, holding one the worker received for an exact frame.
-    drawables: Mutex<Option<PendingCameraDrawable>>,
-    exact_waiting: std::sync::atomic::AtomicUsize,
     /// The queue the scene renders on, so a copy of its screen lands before
     /// the next frame draws over it.
     scene_queue: OnceLock<SceneQueue>,
@@ -595,33 +586,14 @@ impl Shared {
         })
     }
 
-    /// Both presenting threads take drawables from one layer, one at a time.
-    /// `nextDrawable` blocks while every drawable is queued, so the worker can
-    /// hold the turn when an exact frame asks for one: the drawable it then
-    /// receives goes to that frame instead of a projection of an older one.
-    fn next_drawable(
-        &self,
-        layer: &CAMetalLayer,
-        exact: bool,
-    ) -> Option<Retained<ProtocolObject<dyn CAMetalDrawable>>> {
-        if exact {
-            self.exact_waiting.fetch_add(1, Ordering::AcqRel);
-        }
-        let mut handoff = self.drawables.lock().unwrap_or_else(|e| e.into_inner());
-        if exact {
-            let drawable = handoff.take().map(|pending| pending.0).or_else(|| layer.nextDrawable());
-            self.exact_waiting.fetch_sub(1, Ordering::AcqRel);
-            return drawable;
-        }
-        if handoff.is_some() {
-            return None;
-        }
-        let drawable = layer.nextDrawable()?;
-        if self.exact_waiting.load(Ordering::Acquire) > 0 {
-            *handoff = Some(PendingCameraDrawable(drawable));
-            return None;
-        }
-        Some(drawable)
+    /// Both presenting threads take drawables from the layer, each without
+    /// a lock, so neither can wait behind the other. The render thread asks
+    /// only under a drawable lease, so its request returns at once; the worker
+    /// may wait for one, on its own thread. Pacing keeps the leased drawable
+    /// from camera frames, and an exact retry the worker presents already
+    /// holds its frame's credit.
+    fn next_drawable(layer: &CAMetalLayer) -> Option<Retained<ProtocolObject<dyn CAMetalDrawable>>> {
+        layer.nextDrawable()
     }
 
     /// `Some` when the render thread may take a drawable, with the lease that
@@ -832,18 +804,30 @@ struct SnapshotCopy {
 }
 
 impl Shared {
-    /// A free snapshot texture of the source's shape. After a failed
-    /// allocation only a render demand (`retry_allocation`) asks the worker to
-    /// try again: the worker's own idle copy asking would wake it straight
-    /// back into the same failure, spinning while camera input is live.
+    /// A free snapshot texture of the source's shape.
+    ///
+    /// A `render_demand` copies the scene the render thread just drew, which
+    /// is newer than any ready frame. It waits for the two bookkeeping locks
+    /// (each held only for bounded work, never across a GPU or drawable
+    /// wait) rather than dropping the frame, and once the pool is full it
+    /// reuses an unleased ready frame that copy supersedes. A frame handed to
+    /// the worker therefore always finds a texture in steady state, with two
+    /// textures: one the worker is presenting, one for the newest copy. After
+    /// a failed allocation only a render demand asks the worker to try again:
+    /// the worker's own idle copy asking would wake it straight back into the
+    /// same failure, spinning while camera input is live.
     fn snapshot_slot(
         &self,
         source: &ProtocolObject<dyn MTLTexture>,
-        retry_allocation: bool,
+        render_demand: bool,
     ) -> Option<Arc<Texture>> {
         let shape = TextureShape::of(source);
-        // The worker allocates independently. A later render can take the slot.
-        let mut pool = self.snapshots.try_lock().ok()?;
+        // The worker allocates independently and never waits for the pool.
+        let mut pool = if render_demand {
+            self.snapshots.lock().unwrap_or_else(|e| e.into_inner())
+        } else {
+            self.snapshots.try_lock().ok()?
+        };
         pool.last_demand = Some(Instant::now());
         if pool.wanted != Some(shape) {
             pool.wanted = Some(shape);
@@ -859,6 +843,9 @@ impl Shared {
             return available;
         }
         let exhausted = pool.unavailable == Some(shape);
+        let full = pool.slots.iter().filter(|(size, _)| *size == shape).count()
+            >= MAX_SNAPSHOT_TEXTURES;
+        let supersedes = render_demand && full;
 
         // This is the only path that needs both locks. Hold the pool first,
         // then try the frame store so the render thread never waits for it.
@@ -867,12 +854,17 @@ impl Shared {
         // a ReadyFrame lease and prevents recycling. A ready frame older than
         // the last exact frame can never be projected again, so its texture
         // is reused before a new one is allocated.
-        let retired = self.frames.try_lock().ok().and_then(|mut frames| {
+        let frames = if render_demand {
+            Some(self.frames.lock().unwrap_or_else(|e| e.into_inner()))
+        } else {
+            self.frames.try_lock().ok()
+        };
+        let retired = frames.and_then(|mut frames| {
             let ready = frames.ready.as_ref()?;
             let stale = frames.output.last_exact.is_some_and(|(exact, _)| {
                 exact.scope == ready.snapshot.scope && exact.ordinal > ready.snapshot.ordinal
             });
-            if !(exhausted || stale) {
+            if !(exhausted || stale || supersedes) {
                 return None;
             }
             let unleased = Arc::strong_count(ready) == 1
@@ -891,7 +883,7 @@ impl Shared {
             drop(pool);
             return Some(Arc::clone(&retired.texture));
         }
-        if !(exhausted && retry_allocation) {
+        if !(exhausted && render_demand) {
             return None;
         }
 
@@ -916,7 +908,14 @@ impl Shared {
                 }
                 let retired = {
                     let mut frames = shared.frames.lock().unwrap_or_else(|e| e.into_inner());
-                    if frame.snapshot.ordinal <= frames.retired_through
+                    // A newer exact frame already submitted supersedes the
+                    // copy: it can neither be retried nor projected.
+                    let superseded = frames.output.last_exact.is_some_and(|(exact, _)| {
+                        exact.scope == frame.snapshot.scope
+                            && exact.ordinal > frame.snapshot.ordinal
+                    });
+                    if superseded
+                        || frame.snapshot.ordinal <= frames.retired_through
                         || shared.camera.ready_output_scope() != Some(frame.snapshot.scope)
                         || frames
                             .ready
@@ -1146,7 +1145,7 @@ impl CameraPresenter {
         let lease = admitted.then(|| self.shared.scene_drawable_lease()).flatten();
         let drawable = lease
             .as_ref()
-            .and_then(|_| self.shared.next_drawable(layer, true))
+            .and_then(|_| Shared::next_drawable(layer))
             .filter(|drawable| TextureShape::of(&drawable.texture()) == TextureShape::of(&source));
         let retry = admitted && drawable.is_none();
         // An admitted frame without a drawable keeps a copy to be retried
@@ -1395,7 +1394,7 @@ impl Presentation {
         // SAFETY: this worker and the render thread take drawables from the
         // layer only through `Shared::next_drawable`.
         let layer = unsafe { self.layer.as_raw_unchecked() };
-        let Some(drawable) = shared.next_drawable(layer, false) else {
+        let Some(drawable) = Shared::next_drawable(layer) else {
             return PresentResult::Unavailable;
         };
         // Core Animation can wait for a drawable. Select again after the wait
@@ -2100,6 +2099,106 @@ mod tests {
                 Err(std::sync::mpsc::TryRecvError::Disconnected),
                 "the superseded observer reported the frame unshown"
             );
+        });
+    }
+
+    /// A copy that completes after a newer exact frame was submitted is
+    /// superseded: it is not published, and its frame reports unshown.
+    #[test]
+    fn a_copy_completing_after_a_newer_exact_frame_is_not_published() {
+        autoreleasepool(|_| {
+            let Some(device) = objc2_metal::MTLCreateSystemDefaultDevice() else {
+                return;
+            };
+            let queue = device.newCommandQueue().unwrap();
+            let shape = TextureShape {
+                width: 16,
+                height: 16,
+                format: MTLPixelFormat::BGRA8Unorm,
+            };
+            let input = shape.allocate(&device).unwrap();
+            let texture = shape.allocate(&device).unwrap();
+            let shared = Arc::new(Shared::default());
+            shared.camera.activate(SCOPE.0);
+            shared
+                .frames
+                .lock()
+                .unwrap()
+                .output
+                .submit(FrameOutput::exact(snapshot(2, 1, 0.), None));
+            let (did_display, display) = std::sync::mpsc::channel::<f64>();
+            let observer: PresentedFrameCallback =
+                Box::new(move |time| did_display.send(time).unwrap());
+            let command = queue.commandBuffer().unwrap();
+            assert!(encode_copy(&command, &input.0, &texture.0));
+            shared.publish(SnapshotCopy {
+                command: command.clone(),
+                frame: ReadyFrame {
+                    snapshot: snapshot(1, 1, 0.),
+                    texture,
+                    background: None,
+                    fixed_chrome: false,
+                    observer: Some(Arc::new(SceneObserver(Mutex::new(Some(observer))))),
+                },
+            });
+            command.waitUntilCompleted();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while display.try_recv() != Err(std::sync::mpsc::TryRecvError::Disconnected)
+                && Instant::now() < deadline
+            {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            assert_eq!(
+                display.try_recv(),
+                Err(std::sync::mpsc::TryRecvError::Disconnected),
+                "the superseded copy reported its frame unshown"
+            );
+            assert!(shared.frames.lock().unwrap().ready.is_none());
+        });
+    }
+
+    /// With both textures in use, one by a frame being presented and one by
+    /// the ready frame, a render demand copies into the ready frame's texture:
+    /// the newer scene supersedes it. The frame is not dropped and redrawn.
+    /// The worker's own idle copy never takes it.
+    #[test]
+    fn a_full_pool_reuses_the_superseded_ready_frame_for_a_render_demand() {
+        autoreleasepool(|_| {
+            let Some(device) = objc2_metal::MTLCreateSystemDefaultDevice() else {
+                return;
+            };
+            let shape = TextureShape {
+                width: 16,
+                height: 16,
+                format: MTLPixelFormat::BGRA8Unorm,
+            };
+            let source = shape.allocate(&device).unwrap();
+            let presenting = shape.allocate(&device).unwrap();
+            let ready = shape.allocate(&device).unwrap();
+            let shared = Shared::default();
+            shared.camera.activate(SCOPE.0);
+            *shared.snapshots.lock().unwrap() = SnapshotPool {
+                wanted: Some(shape),
+                slots: vec![(shape, Arc::clone(&presenting)), (shape, Arc::clone(&ready))],
+                ..SnapshotPool::default()
+            };
+            shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
+                snapshot: snapshot(1, 1, 0.),
+                texture: Arc::clone(&ready),
+                background: None,
+                fixed_chrome: false,
+                observer: None,
+            }));
+            let ready_ptr = Arc::as_ptr(&ready);
+            drop(ready);
+            // `presenting` stays leased by the frame the worker presents.
+            assert!(shared.snapshot_slot(&source.0, false).is_none());
+            let slot = shared
+                .snapshot_slot(&source.0, true)
+                .expect("the render demand takes the superseded ready texture");
+            assert_eq!(Arc::as_ptr(&slot), ready_ptr);
+            assert!(shared.frames.lock().unwrap().ready.is_none());
+            drop(presenting);
         });
     }
 
