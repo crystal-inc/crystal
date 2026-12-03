@@ -12,19 +12,25 @@ const mock = vi.hoisted(() => ({
   unregister: vi.fn(),
   opened: vi.fn(),
   register: vi.fn(),
-  panes: [] as unknown[],
+  contextKey: 'canvas',
 }));
 vi.mock('@/features/editor/core/hooks/useEditorTabs', () => ({
   useOptionalEditorTabsOwner: () => ({}),
   useEditorTabsOwner: () => ({
+    controller: {
+      getSnapshot: () => ({ contextWorkspaceKey: mock.contextKey }),
+    },
     previews: { entry: () => ({ opened: mock.opened }) },
   }),
+}));
+vi.mock('@/features/editor/core/workspace/workspaceViewIdentity', () => ({
+  useWorkspaceViewIdentity: () => ({ key: 'canvas' }),
 }));
 vi.mock('@/features/editor/core/hooks/useEditorTabActions', () => ({
   useEditorTabActions: () => ({ openCodeProject: mock.open }),
 }));
 vi.mock('@/features/editor/core/workspace/EditorSpaceContext', () => ({
-  useEditorSpace: () => ({ getPanes: () => mock.panes }),
+  useEditorSpace: () => ({}),
 }));
 vi.mock('@/features/editor/core/engine/currentDoc', () => ({
   getCurrentDoc: () => mock.doc,
@@ -52,7 +58,7 @@ afterEach(async () => {
   await mock.doc?.destroy();
   vi.clearAllMocks();
   mock.principal = 'alice';
-  mock.panes = [];
+  mock.contextKey = 'canvas';
   mock.doc = null;
 });
 async function attach() {
@@ -73,7 +79,8 @@ const project: CodeProject = {
   directory: '/local/project',
   status: 'ready',
 };
-it('opens a new preview beside the design and reuses an existing main project tab', async () => {
+// a780686e1 moved where the preview opens into openCodeProject itself.
+it('opens the preview through the tab actions and records it', async () => {
   const f = await attach();
   expect(mock.register).toHaveBeenCalledWith(
     'canvas',
@@ -81,34 +88,26 @@ it('opens a new preview beside the design and reuses an existing main project ta
     expect.any(Function),
   );
   f.open(project, new AbortController().signal);
+  expect(mock.open).toHaveBeenLastCalledWith({
+    id: 'project',
+    name: 'Storefront',
+    workspaceId: 'canvas',
+  });
   expect(mock.opened).toHaveBeenLastCalledWith(project);
-  expect(mock.open).toHaveBeenLastCalledWith(
-    { id: 'project', name: 'Storefront', workspaceId: 'canvas' },
-    'side',
-  );
-  mock.panes = [
-    {
-      id: 'main',
-      tabs: [
-        {
-          adapter: {
-            browser: { workspaceId: 'canvas', codeProject: { id: 'project' } },
-          },
-        },
-      ],
-    },
-  ];
-  f.open(project, new AbortController().signal);
-  expect(mock.open).toHaveBeenLastCalledWith(expect.any(Object), 'main');
   f.unmount();
   expect(mock.unregister).toHaveBeenCalledOnce();
 });
-it('rejects cross-workspace results, cancelled callbacks and a changed account', async () => {
+it('rejects cross-workspace results, cancelled callbacks, another tab context and a changed account', async () => {
   const f = await attach();
   expect(() =>
     f.open({ ...project, workspaceId: 'other' }, new AbortController().signal),
   ).toThrow('workspace-unavailable');
   expect(() => f.open(project, AbortSignal.abort())).toThrow();
+  mock.contextKey = 'other';
+  expect(() => f.open(project, new AbortController().signal)).toThrow(
+    'workspace-unavailable',
+  );
+  mock.contextKey = 'canvas';
   mock.principal = 'bob';
   expect(() => f.open(project, new AbortController().signal)).toThrow(
     'workspace-unavailable',
