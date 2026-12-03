@@ -25,8 +25,9 @@ it('reveals the native renderer only while its canvas is active', () => {
       );
     }
 
+    // The dark page background, --bg #111111 (7f7551374).
     expect(getComputedStyle(document.body).backgroundColor).toBe(
-      'rgb(16, 16, 16)',
+      'rgb(17, 17, 17)',
     );
 
     const dispose = wireCanvasActive(host);
@@ -40,7 +41,7 @@ it('reveals the native renderer only while its canvas is active', () => {
     }
 
     expect(getComputedStyle(document.body).backgroundColor).toBe(
-      'rgb(16, 16, 16)',
+      'rgb(17, 17, 17)',
     );
     expect(host.setCanvasActive).toHaveBeenCalledWith(false);
   } finally {
