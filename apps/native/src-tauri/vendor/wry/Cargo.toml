@@ -107,7 +107,7 @@ optional = true
 version = "0.22"
 
 [dev-dependencies.dom_query]
-version = "0.27.0"
+version = "0.30.0"
 default-features = false
 
 [dev-dependencies.sha2]
@@ -162,7 +162,7 @@ version = "0.22"
 version = "0.5"
 
 [target.'cfg(target_os = "android")'.dependencies.dom_query]
-version = "0.27.0"
+version = "0.30.0"
 default-features = false
 
 [target.'cfg(target_os = "android")'.dependencies.jni]
