@@ -10,6 +10,7 @@ describe('public API contract', () => {
       'canvasAutocomplete',
       'capture',
       'catalog',
+      'externalDocument',
       'imageSearch',
       'localAi',
       'notifications',
