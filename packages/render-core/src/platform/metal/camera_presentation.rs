@@ -17,7 +17,7 @@ use objc2::runtime::ProtocolObject;
 use objc2_foundation::NSString;
 use objc2_metal::{
     MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandEncoder, MTLCommandQueue, MTLDevice,
-    MTLDrawable, MTLEvent, MTLLibrary, MTLLoadAction, MTLPixelFormat, MTLPrimitiveType, MTLRenderCommandEncoder,
+    MTLDrawable, MTLLibrary, MTLSharedEvent, MTLLoadAction, MTLPixelFormat, MTLPrimitiveType, MTLRenderCommandEncoder,
     MTLRenderPassDescriptor, MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLStorageMode,
     MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
 };
@@ -393,7 +393,7 @@ impl SnapshotPool {
 }
 
 /// Orders drawable submissions from the render and presenter queues.
-struct PresentChain(Retained<ProtocolObject<dyn MTLEvent>>);
+struct PresentChain(Retained<ProtocolObject<dyn MTLSharedEvent>>);
 
 // SAFETY: Metal events are thread-safe; both queues only encode waits and signals.
 unsafe impl Send for PresentChain {}
@@ -686,11 +686,11 @@ impl Shared {
         let submission = frames.output.submit(output);
         let chain = self.chain.get();
         if let Some(chain) = chain {
-            command.encodeWaitForEvent_value(&chain.0, submission.ordinal - 1);
+            command.encodeWaitForEvent_value(ProtocolObject::from_ref(&*chain.0), submission.ordinal - 1);
         }
         let drew = encode(&command, &drawable.texture());
         if let Some(chain) = chain {
-            command.encodeSignalEvent_value(&chain.0, submission.ordinal);
+            command.encodeSignalEvent_value(ProtocolObject::from_ref(&*chain.0), submission.ordinal);
         }
         if !drew {
             // The signal still has to reach the GPU for later submissions,
@@ -722,7 +722,16 @@ impl Shared {
         let pending = Arc::new(Mutex::new(Some(PendingDrawable(presentable))));
         let release = {
             let shared = Arc::clone(self);
-            block2::RcBlock::new(move |_: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+            let event = chain.map(|chain| chain.0.clone());
+            block2::RcBlock::new(move |command: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                // A buffer that failed before its signal must not stall later presents.
+                if let Some(event) = &event {
+                    if unsafe { command.as_ref() }.status() == MTLCommandBufferStatus::Error
+                        && event.signaledValue() < ordinal
+                    {
+                        event.setSignaledValue(ordinal);
+                    }
+                }
                 let drawable = pending.lock().unwrap_or_else(|e| e.into_inner()).take();
                 shared.release_present(ordinal, drawable);
             })
@@ -1044,7 +1053,7 @@ impl CameraPresenter {
         let shared = Arc::new(Shared::default());
         let _ = shared.scene_queue.set(SceneQueue(scene_queue));
         // Without the chain the two queues could show frames out of order.
-        let _ = shared.chain.set(PresentChain(device.newEvent()?));
+        let _ = shared.chain.set(PresentChain(device.newSharedEvent()?));
         let worker_state = Arc::clone(&shared);
         thread::Builder::new()
             .name("crystal-metal-camera".to_owned())
