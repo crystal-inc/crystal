@@ -72,7 +72,7 @@ it('starts the preview and opens its address once it is ready', async () => {
   vi.useFakeTimers();
   const f = fixture();
   const openExternal = vi.fn(async (_url: string) => undefined);
-  openPreviewExternally(f.entry, openExternal);
+  const outcome = openPreviewExternally(f.entry, openExternal);
   f.entry.open();
   await vi.advanceTimersByTimeAsync(0);
   expect(f.commands.map((c) => c.action)).toContain('start_preview');
@@ -82,6 +82,10 @@ it('starts the preview and opens its address once it is ready', async () => {
   expect(openExternal).toHaveBeenCalledExactlyOnceWith(
     'http://localhost:51234/',
   );
+  await expect(outcome).resolves.toEqual({
+    ok: true,
+    url: 'http://localhost:51234/',
+  });
   // The lease ends with the opening: nothing keeps polling the helper.
   const polled = f.commands.length;
   await vi.advanceTimersByTimeAsync(10_000);
@@ -141,6 +145,35 @@ it('stops waiting for a start that never becomes ready', async () => {
   expect(traced()).toMatchObject([{ reason: 'start-timeout' }]);
 });
 
+it('answers at once, holding nothing, once the account is gone', async () => {
+  const f = fixture();
+  f.previews.dispose();
+  const openExternal = vi.fn(async (_url: string) => undefined);
+  await expect(openPreviewExternally(f.entry, openExternal)).resolves.toEqual({
+    ok: false,
+    reason: 'unavailable',
+  });
+  // No pending opening is left behind to join.
+  await expect(openPreviewExternally(f.entry, openExternal)).resolves.toEqual({
+    ok: false,
+    reason: 'unavailable',
+  });
+});
+
+it('ends a pending opening with the account, without a timeout trace', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  const openExternal = vi.fn(async (_url: string) => undefined);
+  const outcome = openPreviewExternally(f.entry, openExternal);
+  f.entry.open();
+  await vi.advanceTimersByTimeAsync(0);
+  f.previews.dispose();
+  await expect(outcome).resolves.toEqual({ ok: false, reason: 'unavailable' });
+  await vi.advanceTimersByTimeAsync(EXTERNAL_PREVIEW_START_TIMEOUT_MS * 2);
+  expect(trace).not.toHaveBeenCalled();
+  expect(openExternal).not.toHaveBeenCalled();
+});
+
 it('opens the browser once for requests made while one is pending', async () => {
   vi.useFakeTimers();
   const f = fixture();
@@ -165,10 +198,12 @@ it('reports an opener that rejects, and refuses a remote address', async () => {
   const openExternal = vi.fn(async (_url: string) => {
     throw new Error('denied');
   });
-  expect(openLoopbackPreview('http://localhost:3000', openExternal)).toBe(true);
-  expect(openLoopbackPreview('https://example.com', openExternal)).toBe(false);
-  await Promise.resolve();
-  await Promise.resolve();
+  const opening = openLoopbackPreview('http://localhost:3000', openExternal);
+  expect(openLoopbackPreview('https://example.com', openExternal)).toBeNull();
+  await expect(opening).resolves.toEqual({
+    ok: false,
+    reason: 'opener-rejected',
+  });
   expect(openExternal).toHaveBeenCalledOnce();
   expect(traced()).toMatchObject([
     { reason: 'not-loopback', error: 'https://example.com' },

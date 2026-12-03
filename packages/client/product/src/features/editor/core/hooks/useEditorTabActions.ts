@@ -29,6 +29,7 @@ import type { RecentEditorView } from '../editor-tabs/recentEditorViews';
 import { getClientHost } from '@/platform';
 import { normalizeBrowserUrl } from '@/platform/BrowserHost';
 import { browserMatchesAddress } from '../browser/browserContent';
+import type { CodeProject } from '@repo/api-contracts';
 import { SPACES_ENABLED } from '../editor-tabs/spacesEnabled';
 import {
   openLoopbackPreview,
@@ -438,7 +439,7 @@ export function useEditorTabActions() {
         !!browser &&
         openLoopbackPreview(address, (external) =>
           browser.openExternal(external),
-        )
+        ) !== null
       );
     }
     return openBrowser('main', address, undefined, () => {
@@ -460,19 +461,30 @@ export function useEditorTabActions() {
       return !!view && editor.revealSpaceView(view.adapter.descriptor.viewId);
     });
   };
+  /**
+   * Without Spaces a preview opens in the system browser once it is ready.
+   * `launched` is an attempt the agent already started. `null` with Spaces on.
+   */
+  const openCodeProjectExternally = (
+    project: { id: string; name: string; workspaceId: string },
+    launched?: CodeProject,
+  ) => {
+    const browser = getClientHost().browser;
+    if (SPACES_ENABLED || !browser) return null;
+    const preview = owner.previews.entry(project);
+    const outcome = openPreviewExternally(preview, (url) =>
+      browser.openExternal(url),
+    );
+    if (launched) preview.opened(launched);
+    else preview.open();
+    return outcome;
+  };
   const openCodeProject = (
     project: { id: string; name: string; workspaceId: string },
     target?: SpaceTabTarget,
   ) => {
-    const browser = getClientHost().browser;
-    if (!browser || !editor) return false;
-    if (!SPACES_ENABLED) {
-      // Without Spaces the preview opens in the system browser once it is ready.
-      const preview = owner.previews.entry(project);
-      openPreviewExternally(preview, (url) => browser.openExternal(url));
-      preview.open();
-      return true;
-    }
+    if (!getClientHost().browser || !editor) return false;
+    if (!SPACES_ENABLED) return openCodeProjectExternally(project) !== null;
     const existing =
       !target &&
       editor.focusBrowserSpace(
@@ -565,6 +577,7 @@ export function useEditorTabActions() {
     openBrowser,
     openBrowserPreview,
     openCodeProject,
+    openCodeProjectExternally,
     close,
     closeSpaceTab,
     placeBeside,

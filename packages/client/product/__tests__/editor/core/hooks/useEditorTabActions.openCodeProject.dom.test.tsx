@@ -180,24 +180,33 @@ describe('with Spaces off', () => {
     expect(mock.focusBrowserSpace).not.toHaveBeenCalled();
   });
 
-  it('opens a preview the agent already launched', async () => {
+  it('opens a preview the agent already launched and answers with the outcome', async () => {
     vi.useFakeTimers();
     mock.flags.spaces = false;
     const owned = previews();
     mock.entry.mockImplementation(((ref: typeof project) =>
       owned.entry(ref)) as never);
-    // CodeProjectWorkspaceAttachment: open, then hand over the launched attempt.
-    expect(openCodeProject()(project)).toBe(true);
-    owned.entry(project).opened({
+    const actions = renderHook(() => useEditorTabActions()).result.current;
+    const outcome = actions.openCodeProjectExternally(project, {
       ...project,
       directory: '/local/project',
       status: 'ready',
       runtime: ready,
     });
     await vi.advanceTimersByTimeAsync(0);
+    await expect(outcome).resolves.toEqual({
+      ok: true,
+      url: 'http://localhost:5173/',
+    });
     expect(mock.openExternal).toHaveBeenCalledExactlyOnceWith(
       'http://localhost:5173/',
     );
+  });
+
+  it('leaves the external opening to Spaces when they are on', () => {
+    const actions = renderHook(() => useEditorTabActions()).result.current;
+    expect(actions.openCodeProjectExternally(project)).toBeNull();
+    expect(mock.entry).not.toHaveBeenCalled();
   });
 
   it('opens a local preview address in the system browser, and nothing else', () => {

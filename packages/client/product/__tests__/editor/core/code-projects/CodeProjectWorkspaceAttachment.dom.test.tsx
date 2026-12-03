@@ -9,6 +9,8 @@ const mock = vi.hoisted(() => ({
   doc: null as WorkspaceDoc | null,
   principal: 'alice',
   open: vi.fn(() => true),
+  /** `null`: Spaces on, the preview opens in a tab. */
+  external: vi.fn((): Promise<unknown> | null => null),
   unregister: vi.fn(),
   opened: vi.fn(),
   register: vi.fn(),
@@ -29,7 +31,10 @@ vi.mock('@/features/editor/core/workspace/workspaceViewIdentity', () => ({
   useWorkspaceViewIdentity: () => ({ key: 'canvas' }),
 }));
 vi.mock('@/features/editor/core/hooks/useEditorTabActions', () => ({
-  useEditorTabActions: () => ({ openCodeProject: mock.open }),
+  useEditorTabActions: () => ({
+    openCodeProject: mock.open,
+    openCodeProjectExternally: mock.external,
+  }),
 }));
 vi.mock('@/features/editor/core/workspace/EditorSpaceContext', () => ({
   useEditorSpace: () => ({}),
@@ -59,6 +64,7 @@ afterEach(async () => {
   cleanup();
   await mock.doc?.destroy();
   vi.clearAllMocks();
+  mock.external.mockImplementation(() => null);
   mock.principal = 'alice';
   mock.contextKey = 'canvas';
   mock.current = undefined;
@@ -66,7 +72,10 @@ afterEach(async () => {
 });
 async function attach() {
   mock.doc = await WorkspaceTesting.open({ workspaceId: 'canvas' });
-  let open!: (project: CodeProject, signal: AbortSignal) => void;
+  let open!: (
+    project: CodeProject,
+    signal: AbortSignal,
+  ) => void | Promise<void>;
   mock.register.mockImplementation((_workspace, _principal, next) => {
     open = next;
     return mock.unregister;
@@ -130,4 +139,39 @@ it('reports a preview the tab actions could not open and records nothing', async
     'The project preview could not be opened.',
   );
   expect(mock.opened).not.toHaveBeenCalled();
+});
+
+it('without Spaces, answers only once the system browser opened the preview', async () => {
+  const f = await attach();
+  mock.external.mockReturnValueOnce(
+    Promise.resolve({ ok: true, url: 'http://localhost:5173/' }),
+  );
+  await expect(
+    f.open(project, new AbortController().signal),
+  ).resolves.toBeUndefined();
+  expect(mock.external).toHaveBeenCalledWith(
+    { id: 'project', name: 'Storefront', workspaceId: 'canvas' },
+    project,
+  );
+  expect(mock.open).not.toHaveBeenCalled();
+  expect(mock.opened).not.toHaveBeenCalled();
+});
+
+it('without Spaces, reports a start that failed, timed out or was refused', async () => {
+  const f = await attach();
+  for (const reason of ['start-failed', 'start-timeout', 'not-loopback'])
+    mock.external.mockReturnValueOnce(Promise.resolve({ ok: false, reason }));
+  for (let i = 0; i < 3; i++)
+    await expect(f.open(project, new AbortController().signal)).rejects.toThrow(
+      'The project preview could not be opened.',
+    );
+});
+
+it('without Spaces, stops waiting when the request is cancelled', async () => {
+  const f = await attach();
+  mock.external.mockReturnValueOnce(new Promise(() => undefined));
+  const controller = new AbortController();
+  const opening = f.open(project, controller.signal);
+  controller.abort(new Error('cancelled'));
+  await expect(opening).rejects.toThrow('cancelled');
 });
