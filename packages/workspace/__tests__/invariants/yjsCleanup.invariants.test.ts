@@ -396,7 +396,7 @@ describe('Yjs transaction cleanup', () => {
           if (next) expect(next.id.clock).toBe(struct.id.clock + struct.length);
         }
       }
-      const visit = (type: Y.AbstractType<unknown>) => {
+      const visit = (type: Y.AbstractType<Y.YEvent<any>>) => {
         for (const item of type._map.values()) {
           const held = doc.store.clients.get(item.id.client)!;
           expect(held[Y.findIndexSS(held, item.id.clock)]).toBe(item);
