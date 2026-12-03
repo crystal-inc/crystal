@@ -85,22 +85,30 @@ export function useSelectionColors() {
         : 'Unable to change selection colors',
       { severity: 'error' },
     );
-  // This view's own last committed value per slot, for this selection: a row
-  // still showing the value from before that commit may edit from it.
-  const { written, onCommitted } = useMemo(
-    () => createSelectionColorWrites(),
-    // A new selection starts without own writes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selectionKey],
-  );
+  // This view's own last writes for one document, page and selection: a row
+  // still showing the value from before such a write may edit from it.
+  const ownWrites = useRef<{
+    readonly doc: typeof doc;
+    readonly key: string;
+    readonly record: ReturnType<typeof createSelectionColorWrites>;
+  } | null>(null);
+  useMountEffect(() => () => ownWrites.current?.record.dispose());
+  const writesFor = (pageId: string) => {
+    const current = ownWrites.current;
+    if (current?.doc === doc && current.key === selectionKey)
+      return current.record;
+    current?.record.dispose();
+    const record = createSelectionColorWrites({ doc, pageId });
+    ownWrites.current = { doc, key: selectionKey, record };
+    return record;
+  };
   const createSession = (entry: SelectionColor) => {
     if (!pageId) throw new Error('The selection is no longer available');
     return new SelectionColorEditSession({
       doc,
       pageId,
       entry,
-      written,
-      onCommitted,
+      writes: writesFor(pageId),
       localScene: canvas
         ? canvas.getLocalScene()
         : getCurrentLocalScene(presence),
@@ -163,7 +171,7 @@ export function useSelectionColors() {
           pageId,
           entry,
           path,
-          written,
+          writes: writesFor(pageId),
           ...sample,
         }).catch(report);
     },
@@ -188,7 +196,7 @@ export function useSelectionColors() {
             pageId,
             entry,
             path: token.name,
-            written,
+            writes: writesFor(pageId),
             ...(stopId === undefined ? {} : { stopId }),
           }).catch(report);
         },

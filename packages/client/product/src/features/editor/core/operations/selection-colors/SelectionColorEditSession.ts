@@ -7,6 +7,7 @@ import {
 } from '@repo/engine/nodes';
 import {
   resolveSceneTarget,
+  type SceneChangeFact,
   type SceneGraphLike,
   textRangeReferenceForTarget,
   type LocalSceneView,
@@ -40,17 +41,8 @@ interface SelectionColorEditOptions {
   readonly pageId: string;
   readonly entry: SelectionColor;
   readonly localScene?: LocalSceneView | null;
-  /** This view's own last committed value of a slot, still editable from. */
-  readonly written?: (
-    occurrence: SelectionColorOccurrence,
-  ) => SelectionColorSlotValue | undefined;
-  /** Each slot's value once this edit is committed. */
-  readonly onCommitted?: (
-    writes: readonly {
-      readonly occurrence: SelectionColorOccurrence;
-      readonly value: SelectionColorSlotValue;
-    }[],
-  ) => void;
+  /** This view's own last writes, which a row may still edit from. */
+  readonly writes?: SelectionColorWriteRecord;
 }
 
 /** Equivalent gradient rows retain each occurrence's own stop identities. */
@@ -90,7 +82,8 @@ function readSelectionColorSlot(
   scope: { doc: WorkspaceDoc; pageId: string; graph: SceneGraphLike },
   entry: SelectionColor,
   occurrence: SelectionColorOccurrence,
-  written: SelectionColorSlotValue | undefined,
+  /** `null`: locate the slot without checking what it holds. */
+  accepted: SelectionColorWriteRecord | undefined | null,
 ) {
   const current = resolveSceneTarget({
     pageId: scope.pageId,
@@ -100,7 +93,10 @@ function readSelectionColorSlot(
   });
   if (!current)
     throw new Error('A selection color layer is no longer available');
+  const written =
+    accepted === null ? undefined : accepted?.written(occurrence);
   const holds = (item: { paint: Paint; opacity: number }) =>
+    accepted === null ||
     [entry, written].some(
       (value) =>
         value !== undefined &&
@@ -160,25 +156,104 @@ function readSelectionColorSlot(
   return { current, item };
 }
 
+export interface SelectionColorWrite {
+  readonly occurrence: SelectionColorOccurrence;
+  readonly value: SelectionColorSlotValue;
+}
+
+/** What a row edit or binding consults and feeds: see `createSelectionColorWrites`. */
+export interface SelectionColorWriteRecord {
+  written(occurrence: SelectionColorOccurrence): SelectionColorSlotValue | undefined;
+  record(writes: readonly SelectionColorWrite[]): void;
+}
+
+/** Whether a write can change a colour slot's value or what it reads. */
+function touchesColors(fact: SceneChangeFact): boolean {
+  switch (fact.kind) {
+    case 'node':
+    case 'collection':
+      return true;
+    case 'field':
+      return ['fills', 'strokes', 'valueSources', 'instance'].includes(
+        fact.component,
+      );
+    case 'textBody':
+      return fact.replaced || fact.formats.includes('fills');
+    default:
+      return false;
+  }
+}
+
+const ownerNodeId = (occurrence: SelectionColorOccurrence) =>
+  occurrence.target.kind === 'node'
+    ? occurrence.target.nodeId
+    : occurrence.target.instanceId;
+
 /**
- * One view's own last committed value per slot. A row still showing the value
- * from before that commit may edit or bind from it; a peer's write may not be.
+ * One view's own last applied value per slot on one page. A row still showing
+ * the value from before that write may edit or bind from it. Values carry no
+ * write identity, so a slot's entry is forgotten at the next write that
+ * reaches its layer — a peer writing the same value back is not taken for
+ * this view's own write.
  */
-export function createSelectionColorWrites() {
-  const values = new Map<string, SelectionColorSlotValue>();
+export function createSelectionColorWrites(scope: {
+  readonly doc: WorkspaceDoc;
+  readonly pageId: string;
+}): SelectionColorWriteRecord & { dispose(): void } {
+  const values = new Map<
+    string,
+    { readonly nodeId: string; readonly value: SelectionColorSlotValue }
+  >();
+  let unsubscribe: (() => void) | undefined;
+  const forget = (nodeIds: ReadonlySet<string>) => {
+    for (const [key, { nodeId }] of values)
+      if (nodeIds.has(nodeId)) values.delete(key);
+  };
   return {
-    written: (occurrence: SelectionColorOccurrence) =>
-      values.get(selectionColorOccurrenceKey(occurrence)),
-    onCommitted: (
-      writes: readonly {
-        readonly occurrence: SelectionColorOccurrence;
-        readonly value: SelectionColorSlotValue;
-      }[],
-    ) => {
+    written: (occurrence) =>
+      values.get(selectionColorOccurrenceKey(occurrence))?.value,
+    record(writes) {
+      // Facts of the write being recorded were delivered before it resolved.
+      unsubscribe ??= scope.doc
+        .getPage(scope.pageId)
+        ?.sceneGraph.subscribeAll(
+          (_dirty, { facts }) =>
+            forget(
+              new Set(
+                facts.flatMap((fact) =>
+                  touchesColors(fact) ? [fact.nodeId] : [],
+                ),
+              ),
+            ),
+          { causal: true },
+        );
       for (const { occurrence, value } of writes)
-        values.set(selectionColorOccurrenceKey(occurrence), value);
+        values.set(selectionColorOccurrenceKey(occurrence), {
+          nodeId: ownerNodeId(occurrence),
+          value,
+        });
+    },
+    dispose() {
+      unsubscribe?.();
+      unsubscribe = undefined;
+      values.clear();
     },
   };
+}
+
+/** Each slot's value as it now stands, for the write record. */
+function appliedValues(
+  scope: { doc: WorkspaceDoc; pageId: string; graph: SceneGraphLike },
+  entry: SelectionColor,
+): SelectionColorWrite[] {
+  return entry.occurrences.flatMap((occurrence) => {
+    try {
+      const { item } = readSelectionColorSlot(scope, entry, occurrence, null);
+      return [{ occurrence, value: { paint: item.paint, opacity: item.opacity } }];
+    } catch {
+      return [];
+    }
+  });
 }
 
 /** One pinned set of paint slots: merging color rows never widens an open edit. */
@@ -186,10 +261,6 @@ export class SelectionColorEditSession {
   private readonly previewScene: OwnedLocalScene | undefined;
   private projectedIds = new Set<string>();
   private next: { paint: Paint; opacity: number } | null = null;
-  private writes: readonly {
-    occurrence: SelectionColorOccurrence;
-    value: SelectionColorSlotValue;
-  }[] = [];
   private finished = false;
   private readonly options: SelectionColorEditOptions;
 
@@ -209,13 +280,13 @@ export class SelectionColorEditSession {
 
   private intents(paint: Paint, opacity: number): EditIntent[] {
     const intents: EditIntent[] = [];
-    const { doc, pageId, entry, written } = this.options;
+    const { doc, pageId, entry, writes } = this.options;
     for (const occurrence of entry.occurrences) {
       const { current, item } = readSelectionColorSlot(
         { doc, pageId, graph: this.graph() },
         entry,
         occurrence,
-        written?.(occurrence),
+        writes,
       );
       const memberPaint = paintForOccurrence(paint, entry, occurrence);
       if (occurrence.kind === 'text') {
@@ -283,15 +354,24 @@ export class SelectionColorEditSession {
         changes,
       });
     }
-    this.writes = entry.occurrences.map((occurrence) => ({
-      occurrence,
-      value: { paint: paintForOccurrence(paint, entry, occurrence), opacity },
-    }));
     return intents;
   }
 
+  /**
+   * A refused preview ends the gesture: it is reported once, and later ticks
+   * and the release do nothing.
+   */
   preview(paint: Paint, opacity: number): void {
     if (this.finished) return;
+    try {
+      this.project(paint, opacity);
+    } catch (error) {
+      this.cancel();
+      throw error;
+    }
+  }
+
+  private project(paint: Paint, opacity: number): void {
     const intents = this.intents(paint, opacity);
     const result = planEditIntents(
       {
@@ -320,18 +400,21 @@ export class SelectionColorEditSession {
     try {
       if (!this.next) return;
       const { paint, opacity } = this.next;
-      const intents = this.intents(paint, opacity);
-      await runWorkspaceAction(
-        this.options.doc,
+      const { doc, pageId, entry } = this.options;
+      // Refuse early, then again once queued work ahead of this has landed.
+      this.intents(paint, opacity);
+      const applied = await runWorkspaceAction(
+        doc,
         'Change selection colors',
         (mutation) => {
-          applyEditIntents(this.options.doc, mutation, {
-            pageId: this.options.pageId,
-            intents,
+          applyEditIntents(doc, mutation, {
+            pageId,
+            intents: this.intents(paint, opacity),
           });
+          return appliedValues({ doc, pageId, graph: this.graph() }, entry);
         },
       );
-      this.options.onCommitted?.(this.writes);
+      this.options.writes?.record(applied);
     } finally {
       this.release();
     }
@@ -356,23 +439,28 @@ export async function bindSelectionColor(options: {
   readonly path: string | null;
   readonly stopId?: string;
   readonly source?: ValueSource;
-  readonly written?: SelectionColorEditOptions['written'];
+  readonly writes?: SelectionColorWriteRecord;
 }): Promise<void> {
-  await runWorkspaceAction(
+  const applied = await runWorkspaceAction(
     options.doc,
     options.path ? 'Bind selection colors' : 'Detach selection colors',
     (mutation) => {
       const page = options.doc.getPage(options.pageId);
       if (!page)
         throw new Error('The selection colors page is no longer available');
+      const scope = {
+        doc: options.doc,
+        pageId: options.pageId,
+        graph: page.sceneGraph,
+      };
       // Every slot is checked before the first binding is written.
       const slots = options.entry.occurrences.map(
         (occurrence) =>
           readSelectionColorSlot(
-            { doc: options.doc, pageId: options.pageId, graph: page.sceneGraph },
+            scope,
             options.entry,
             occurrence,
-            options.written?.(occurrence),
+            options.writes,
           ).item,
       );
       for (const [index, occurrence] of options.entry.occurrences.entries()) {
@@ -389,7 +477,9 @@ export async function bindSelectionColor(options: {
             paint.type === 'solid' ||
             paint.type === 'image' ||
             paint.type === 'program' ||
-            !paint.stops.some((stop) => stop.id === stopId)
+            // A legacy gradient whose stops carry no ids keeps the old rule.
+            (paint.stops.every((stop) => typeof stop.id === 'string') &&
+              !paint.stops.some((stop) => stop.id === stopId))
           )
             throw new Error('The sampled gradient stop is no longer available');
           bindingTarget = { ...bindingTarget, stopId };
@@ -413,6 +503,8 @@ export async function bindSelectionColor(options: {
         if (!result.ok && result.error.code !== 'no-op')
           throw new Error(result.error.message);
       }
+      return appliedValues(scope, options.entry);
     },
   );
+  options.writes?.record(applied);
 }
