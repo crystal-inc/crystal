@@ -73,13 +73,12 @@ export function* settleNestedFlexLayoutSteps<K>(
   let containers = [...order.keys()];
   let pending = containers;
   // Containers reached during the current pass, by the parent that reached them.
-  const reached = new Map<K, K[]>();
+  const reached = new Map<K, Set<K>>();
   const reach: FlexReach<K> = (id, parent) => {
     if (order.has(id) || !order.has(parent)) return;
     let children = reached.get(parent);
-    if (children?.includes(id)) return;
-    if (!children) reached.set(parent, (children = []));
-    children.push(id);
+    if (!children) reached.set(parent, (children = new Set()));
+    children.add(id);
   };
   let allocationSweep = false;
   let completedAllocationSweep = false;

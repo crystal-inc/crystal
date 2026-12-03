@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { LocalScene, type SceneGraph } from '@repo/engine/scene';
+import {
+  createStandaloneSceneGraph,
+  createTestComponentIndex,
+  createTestNode,
+} from '@repo/engine/testing';
+import {
+  componentLayerId,
+  LocalScene,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
-import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+} from '@repo/engine/layout';
 import { alternatingLayoutScene } from '../../_alternatingLayoutScene';
 import { projectWireAutoLayout } from '../../../src/render-core/delta/projectWireAutoLayout';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
@@ -140,4 +151,78 @@ describe('projectWireAutoLayout', () => {
     );
     expect(pool.sortedIds()).toHaveLength(ids.length + 1);
   });
+});
+
+const fillRow = {
+  ...DEFAULT_FLEX_LAYOUT,
+  sizing: { horizontal: 'fixed' as const, vertical: 'fixed' as const },
+  padding: { top: 0, right: 0, bottom: 0, left: 0 },
+};
+const fillItem = {
+  ...DEFAULT_FLEX_ITEM_LAYOUT,
+  sizing: { horizontal: 'fill' as const, vertical: 'fixed' as const },
+};
+
+it('lays an instance out again at the Fill width its parent gives it', () => {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode({
+    ...createTestNode('frame', {
+      transform: { x: 0, y: 500, width: 100, height: 40 },
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    }),
+    id: 'set',
+  });
+  graph.addNode(
+    {
+      ...createTestNode('frame', {
+        transform: { width: 100, height: 40 },
+        componentVariant: { coordinates: {} },
+        children: { clipContent: false, flexLayout: fillRow },
+      }),
+      id: 'variant',
+    },
+    'set',
+  );
+  graph.addNode(
+    {
+      ...createTestNode('rect', {
+        transform: { width: 100, height: 40 },
+        layoutChild: fillItem,
+        componentLayer: { id: componentLayerId('bar') },
+      }),
+      id: 'bar',
+    },
+    'variant',
+  );
+  graph.addNode({
+    ...createTestNode('frame', {
+      transform: { width: 300, height: 40 },
+      children: { clipContent: false, flexLayout: fillRow },
+    }),
+    id: 'parent',
+  });
+  graph.addNode(
+    {
+      ...createTestNode('frame', {
+        transform: { width: 100, height: 40 },
+        instance: { componentSetId: 'set', variantId: 'variant' },
+        layoutChild: fillItem,
+      }),
+      id: 'inst',
+    },
+    'parent',
+  );
+  const p = projectWireAutoLayout(
+    [graph.getNode('parent')!, graph.getNode('inst')!],
+    graph,
+    { pageId: 'page', components: createTestComponentIndex(graph) },
+  );
+  expect(p.nodes.get('inst')!.components.transform.width).toBe(300);
+  const result = p.occurrences.get('inst')!;
+  if (result.status !== 'resolved') throw new Error(result.status);
+  expect(result.tree.root.node.components.transform.width).toBe(300);
+  // Its Fill layer follows the box it is emitted at, not the authored 100.
+  expect(
+    result.tree.layers.map((layer) => layer.node.components.transform.width),
+  ).toEqual([300]);
 });

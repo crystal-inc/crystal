@@ -306,3 +306,147 @@ it.each([10, 40])(
     }
   },
 );
+
+it('lays out a previewed node in its preview parent when its committed sibling changes', () => {
+  const graph = createStandaloneSceneGraph();
+  const localScene = new LocalScene(graph);
+  const serializer = new DeltaSerializerV2(graph, localScene);
+  const pool = new DecodedPoolV2();
+  const column = (width: number) => ({
+    transform: { width, height: 100 },
+    children: {
+      clipContent: false,
+      flexLayout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        direction: 'vertical' as const,
+        sizing: { horizontal: 'fixed' as const, vertical: 'hug' as const },
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        distribution: { mode: 'packed', gap: 0 } as const,
+      },
+    },
+  });
+  try {
+    graph.addNode({ ...createTestNode('frame', column(300)), id: 'page' });
+    graph.addNode(
+      { ...createTestNode('frame', column(300)), id: 'source' },
+      'page',
+    );
+    graph.addNode(
+      {
+        ...createTestNode('rect', { transform: { width: 300, height: 20 } }),
+        id: 'sibling',
+      },
+      'source',
+    );
+    graph.addNode(
+      {
+        ...createTestNode('rect', {
+          transform: { width: 300, height: 20 },
+          layoutChild: {
+            ...DEFAULT_FLEX_ITEM_LAYOUT,
+            sizing: { horizontal: 'fill', vertical: 'fixed' },
+          },
+        }),
+        id: 'moved',
+      },
+      'source',
+    );
+    // A plain frame: no committed island reaches past it.
+    graph.addNode(
+      {
+        ...createTestNode('frame', { transform: { width: 300, height: 100 } }),
+        id: 'plain',
+      },
+      'page',
+    );
+    graph.addNode(
+      { ...createTestNode('frame', column(100)), id: 'target' },
+      'plain',
+    );
+    materializeSceneGeometry(graph, [...graph.getAllNodes().keys()]);
+    applyDeltaV2ToPool(pool, serializer.serializeBulk());
+    const moved = () => pool.get(serializer.internedId('moved')!);
+
+    const owner = localScene.forOwner(Symbol('drag'));
+    owner.reparent('moved', 'target');
+    applyDeltaV2ToPool(pool, serializer.serializeIncremental(new Set()));
+    expect(moved()).toMatchObject({ x: 0, y: 0, w: 100 });
+
+    // The preview frame is unchanged; only the committed sibling moves.
+    graph.updateComponent('sibling', 'transform', { height: 30 });
+    applyDeltaV2ToPool(
+      pool,
+      serializer.serializeIncremental(new Set(['sibling'])),
+    );
+    expect(moved()).toMatchObject({ x: 0, y: 0, w: 100 });
+  } finally {
+    serializer.dispose();
+    graph.destroy();
+  }
+});
+
+it('re-sends no staged node a reallocation reaches', () => {
+  const graph = createStandaloneSceneGraph();
+  const localScene = new LocalScene(graph);
+  const serializer = new DeltaSerializerV2(graph, localScene);
+  const pool = new DecodedPoolV2();
+  const column = (width: number, horizontal: 'start' | 'end' = 'start') => ({
+    transform: { width, height: 100 },
+    children: {
+      clipContent: false,
+      flexLayout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        direction: 'vertical' as const,
+        sizing: { horizontal: 'fixed' as const, vertical: 'fixed' as const },
+        alignment: { horizontal, vertical: 'start' as const },
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        distribution: { mode: 'packed', gap: 0 } as const,
+      },
+    },
+  });
+  try {
+    graph.addNode({ ...createTestNode('frame', column(300)), id: 'page' });
+    graph.addNode(
+      {
+        ...createTestNode('frame', {
+          ...column(300, 'end'),
+          layoutChild: {
+            ...DEFAULT_FLEX_ITEM_LAYOUT,
+            sizing: { horizontal: 'fill', vertical: 'fixed' },
+          },
+        }),
+        id: 'departing',
+      },
+      'page',
+    );
+    graph.addNode(
+      {
+        ...createTestNode('rect', { transform: { width: 40, height: 20 } }),
+        id: 'inner',
+      },
+      'departing',
+    );
+    materializeSceneGeometry(graph, [...graph.getAllNodes().keys()]);
+    applyDeltaV2ToPool(pool, serializer.serializeBulk());
+    const inner = () => pool.get(serializer.internedId('inner')!);
+    expect(inner()).toMatchObject({ x: 260 });
+
+    const staged = new Set(['departing', 'inner']);
+    serializer.setStagedArrivals({
+      isStaged: (id) => staged.has(id),
+      isWireHidden: () => false,
+      takeSlice: () => [],
+      takeReveal: () => [],
+    });
+    graph.updateComponent('page', 'transform', { width: 200 });
+    applyDeltaV2ToPool(
+      pool,
+      serializer.serializeIncremental(new Set(['page'])),
+    );
+    // Staged: left as the mirror holds it until its staging settles.
+    expect(inner()).toMatchObject({ x: 260 });
+  } finally {
+    serializer.dispose();
+    graph.destroy();
+  }
+});

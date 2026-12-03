@@ -13,7 +13,6 @@ import {
   settleNestedFlexLayout,
   canonicalizeFlexState,
   createRuntimeFlexState,
-  isCurrentFlexFlowChild,
   resolveFlexLayout,
 } from '@repo/engine/layout';
 import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
@@ -76,7 +75,11 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
   reflowBaseline?: ReflowBaseline,
 ): WireAutoLayoutProjection<Graph> {
   const inputById = new Map(inputNodes.map((node) => [node.id, node]));
+  // Instances the settlement gave a new box: re-resolved at that box.
+  const settledInstances = new Map<string, BaseNode>();
   const effectiveNode = (id: string): BaseNode | undefined => {
+    const settled = settledInstances.get(id);
+    if (settled !== undefined) return settled;
     const node =
       inputById.get(id) ??
       effectiveScene?.getEffectiveNode(id) ??
@@ -126,6 +129,30 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
             resolution.components,
           ),
         };
+  const resolveOccurrence = (instanceId: string) => {
+    const result = resolveInstanceTreeResult({
+      pageId: effectiveResolution!.pageId,
+      graph: projectionGraph,
+      components: effectiveResolution!.components,
+      instanceId,
+      memo: effectiveResolution!.memo,
+      projectLayoutNode: (node, occurrenceKey, sourceNode) =>
+        projectInstanceLayoutNode(
+          textProjection,
+          instanceId,
+          node,
+          occurrenceKey,
+          sourceNode,
+        ),
+    });
+    occurrences.set(instanceId, result);
+    if (result.status === 'rejected') {
+      throw new Error(
+        `Instance ${instanceId} layout projection failed; refusing stale native geometry`,
+      );
+    }
+    return result;
+  };
   const nodes = new Map<string, BaseNode>();
   // Each node as it entered the batch, before any Flex solve rewrote it.
   const unsolved = new Map<string, BaseNode>();
@@ -138,27 +165,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
       source.components.instance !== undefined &&
       effectiveResolution !== undefined
     ) {
-      const occurrenceResult = resolveInstanceTreeResult({
-        pageId: effectiveResolution.pageId,
-        graph: projectionGraph,
-        components: effectiveResolution.components,
-        instanceId: source.id,
-        memo: effectiveResolution.memo,
-        projectLayoutNode: (node, occurrenceKey, sourceNode) =>
-          projectInstanceLayoutNode(
-            textProjection,
-            source.id,
-            node,
-            occurrenceKey,
-            sourceNode,
-          ),
-      });
-      occurrences.set(source.id, occurrenceResult);
-      if (occurrenceResult.status === 'rejected') {
-        throw new Error(
-          `Instance ${source.id} layout projection failed; refusing stale native geometry`,
-        );
-      }
+      const occurrenceResult = resolveOccurrence(source.id);
       if (occurrenceResult.status === 'unavailable') {
         nodes.set(source.id, source);
         unsolved.set(source.id, source);
@@ -221,6 +228,30 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
     return children;
   };
   const containerIds = new Set(containers.map((node) => node.id));
+  /**
+   * Bring into the settlement each child container whose box (as the parent
+   * just placed it, or as it entered when the parent places nothing) differs
+   * from the box its children were last laid out for. Hidden and absolute
+   * children too: a bulk solves every container, whatever places it.
+   */
+  const reachReallocated = (
+    parentId: string,
+    children: readonly BaseNode[],
+    reach: (id: string, parent: string) => void,
+  ) => {
+    for (const { id } of children) {
+      if (containerIds.has(id)) continue;
+      const child = nodes.get(id)!;
+      if (child.components.children?.flexLayout === undefined) continue;
+      const baseline =
+        reflowBaseline?.(id) ?? unsolved.get(id)!.components.transform;
+      const next = child.components.transform;
+      if (next.width === baseline.width && next.height === baseline.height)
+        continue;
+      containerIds.add(id);
+      reach(id, parentId);
+    }
+  };
   const settlement = settleNestedFlexLayout(
     containers.map((node) => node.id),
     (id, changed, reach) => {
@@ -239,7 +270,12 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
           ? effectiveNode(container.parentId)?.components.children?.flexLayout
           : null) ?? null,
       );
-      if (authored === null) return true;
+      if (authored === null) {
+        // Nothing here is laid out, but a child container may still owe the
+        // mirror its own solve.
+        reachReallocated(container.id, children, reach);
+        return true;
+      }
       const canonical = canonicalizeFlexState(authored);
       if (
         canonical.diagnostics.length > 0 ||
@@ -288,28 +324,24 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
         ) {
           nodes.set(childId, nextChild);
         }
-        if (
-          !containerIds.has(childId) &&
-          child.components.children?.flexLayout !== undefined &&
-          child.components.appearance.visible &&
-          isCurrentFlexFlowChild(child)
-        ) {
-          const baseline =
-            reflowBaseline?.(childId) ?? unsolved.get(childId)!.components.transform;
-          const next = nextChild.components.transform;
-          if (
-            next.width !== baseline.width ||
-            next.height !== baseline.height
-          ) {
-            containerIds.add(childId);
-            reach(childId, container.id);
-          }
-        }
       }
+      reachReallocated(container.id, children, reach);
       return true;
     },
   );
-  if (settlement.converged)
+  if (settlement.converged) {
+    // An occurrence was laid out at the box its instance entered with; one
+    // whose parent gave it another (a Fill allocation) is laid out again at
+    // that box, so its layers match the size it is emitted at.
+    for (const [id, result] of occurrences) {
+      if (result.status !== 'resolved') continue;
+      const solved = nodes.get(id)!.components.transform;
+      const entered = unsolved.get(id)!.components.transform;
+      if (solved.width === entered.width && solved.height === entered.height)
+        continue;
+      settledInstances.set(id, nodes.get(id)!);
+      resolveOccurrence(id);
+    }
     return {
       nodes,
       entered: unsolved,
@@ -320,6 +352,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
       converged: true,
       passes: settlement.passes,
     };
+  }
   devTrace('delta-serializer.layout-unsettled', () => ({
     passes: settlement.passes,
     unsettledCount: settlement.unsettled.length,

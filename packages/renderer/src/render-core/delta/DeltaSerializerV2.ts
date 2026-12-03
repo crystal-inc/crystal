@@ -667,6 +667,15 @@ export class DeltaSerializerV2 {
         ? { wireHidden: this.stagedArrivals.isWireHidden.bind(this.stagedArrivals) }
         : {}),
       maxInstanceTextMeasurementBytes: this.maxInstanceTextMeasurementBytes,
+      // A reflowed node is re-sent only where the batch could have sent it:
+      // nothing staged (it stays off the systems and arrives with its
+      // landing) and nothing in a part of the page still streaming in.
+      admitsReflow: (id) =>
+        !this.stagedArrivals?.isStaged(id) &&
+        (this.deferredUnits.size === 0 ||
+          this.deferredUnits.unitOf(this.graph, id, (other) =>
+            this.registry.isEmitted(other),
+          ) === undefined),
       onDeferredInstanceText: (ids) => {
         for (const id of ids) this.collectingDeferred?.add(id);
       },
@@ -1469,10 +1478,18 @@ export class DeltaSerializerV2 {
         committedChanged,
       );
       // Islands around what changed, in the effective hierarchy. A committed
-      // island's own members are not seeds: an island whose solve reallocates
-      // a nested container pulls that one in during the encode.
+      // island's member is a seed only where the preview placed it elsewhere:
+      // it is encoded under that effective parent, which must lay it out. An
+      // island whose solve reallocates a nested container pulls that one in
+      // during the encode.
       const seeds = new Set([...dependents, ...overlayAffected]);
-      for (const id of sources) if (!committedChanged.has(id)) seeds.add(id);
+      for (const id of sources)
+        if (
+          !committedChanged.has(id) ||
+          this.localScene.getEffectiveParentId(id) !==
+            (this.graph.getNode(id)?.parentId ?? null)
+        )
+          seeds.add(id);
       const effectiveChanged = withRevealed(
         this.withoutWithheld(
           new Set([
@@ -1678,18 +1695,24 @@ export class DeltaSerializerV2 {
     childrenOf: (id: string) => readonly BaseNode[],
   ): ReadonlySet<string> {
     const containers = new Map<string, BaseNode>();
-    for (const changedId of changedIds) {
-      const child = getNode(changedId);
-      if (child?.components.children?.flexLayout)
-        containers.set(child.id, child);
-      let id = parentOf(changedId, child);
-      while (id != null) {
+    const climb = (start: string | null | undefined) => {
+      for (let id = start; id != null; ) {
         if (containers.has(id)) break;
         const parent = getNode(id);
         if (!parent?.components.children?.flexLayout) break;
         containers.set(id, parent);
         id = parentOf(id, parent);
       }
+    };
+    for (const changedId of changedIds) {
+      const child = getNode(changedId);
+      if (child?.components.children?.flexLayout)
+        containers.set(child.id, child);
+      const parentId = parentOf(changedId, child);
+      climb(parentId);
+      // A node removed or moved away leaves the layout it was emitted in.
+      const wireParent = this.registry.parentOf.get(changedId);
+      if (wireParent !== undefined && wireParent !== parentId) climb(wireParent);
     }
     if (containers.size === 0) return changedIds;
 

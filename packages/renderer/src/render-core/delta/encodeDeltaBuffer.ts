@@ -93,6 +93,12 @@ export interface EncodeContext {
   maxInstanceTextMeasurementBytes?: number;
   /** A staged landing's root goes out invisible until it is revealed. */
   wireHidden?: (nodeId: string) => boolean;
+  /**
+   * Whether a node outside the batch may be re-sent because the batch's solve
+   * placed it differently: the owner's staging and streaming say what the
+   * mirror may hold now. Absent: every emitted node may.
+   */
+  admitsReflow?: (nodeId: string) => boolean;
 }
 
 /**
@@ -214,7 +220,8 @@ function appendReflowedRecords(
     const parentId = entered.parentId;
     if (
       !ctx.registry.isEmitted(id) ||
-      (ctx.registry.parentOf.get(id) ?? null) !== parentId
+      (ctx.registry.parentOf.get(id) ?? null) !== parentId ||
+      ctx.admitsReflow?.(id) === false
     )
       continue;
     records.push({ op: OPS.UPSERT, node: entered, parentId });
