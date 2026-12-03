@@ -58,9 +58,10 @@ describe('product build-kind gates', () => {
     );
 
     expect(app).toContain('import { EditorDevtools }');
-    expect(app.match(/<EditorDevtools\s*\/>/g)).toHaveLength(1);
+    // The shell takes the runtime's catalog service as a prop (b8cc22817).
+    expect(app.match(/<EditorDevtools\b/g)).toHaveLength(1);
     expect(app).toMatch(
-      /import\.meta\.env\.DEV\s*\?\s*\(\s*<ProductAccessProvider\b[^>]*>[\s\S]*?<AgentSessionProvider\b[^>]*>\s*<EditorDevtools\s*\/>\s*<\/AgentSessionProvider>\s*<\/ProductAccessProvider>\s*\)\s*:\s*null/,
+      /import\.meta\.env\.DEV\s*\?\s*\(\s*<ProductAccessProvider\b[^>]*>[\s\S]*?<AgentSessionProvider\b[^>]*>\s*<EditorDevtools\b[^<]*?\/>\s*<\/AgentSessionProvider>\s*<\/ProductAccessProvider>\s*\)\s*:\s*null/,
     );
     expect(canvas).not.toContain('EditorDevtools');
     expect(devtools).toContain('className="fixed ');
