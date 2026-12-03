@@ -406,87 +406,90 @@ it('rejects old native readiness after replacement bootstrap and before replacem
   ).toBe(true);
 });
 
-it('opens another Page beside main, creates independently with one toolbar, and closes only the view', async () => {
-  const doc = await WorkspaceTesting.open({ workspaceId: 'split-pages' });
-  documents.push(doc);
-  const main = doc.getPages()[0]!;
-  const side = doc.getPage(await doc.addPage('Reference'))!;
-  const user = userEvent.setup();
-  render(<DocumentEditor doc={doc} />);
-  await screen.findByText('Ready split-pages');
-  const originalMainCanvas = document.querySelector('canvas');
-  if (!originalMainCanvas) throw new Error('Main canvas must mount');
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: within(
-      screen.getByRole('tablist', { name: 'Open views' }),
-    ).getByRole('tab', { name: 'Reference' }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open in split' }),
-  );
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const mainCanvas = document.querySelector(
-    '[data-canvas-view="main-canvas"] canvas',
-  );
-  expect(mainCanvas).toBe(originalMainCanvas);
-  const canvases = [...document.querySelectorAll('canvas')];
-  if (!mainCanvas || canvases.length !== 2)
-    throw new Error('Both canvases must mount');
-  const otherCanvas = canvases.find((canvas) => canvas !== mainCanvas)!;
-  expect(screen.getAllByRole('button', { name: 'Shapes' })).toHaveLength(1);
-  await user.click(screen.getByRole('button', { name: 'Shapes' }));
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: otherCanvas,
-    coords: { clientX: 200, clientY: 180 },
-  });
-  await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(1));
-  expect(main.sceneGraph.getRootIds()).toHaveLength(0);
-  await user.click(screen.getByRole('button', { name: 'Shapes' }));
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: mainCanvas,
-    coords: { clientX: 300, clientY: 230 },
-  });
-  await waitFor(() => expect(main.sceneGraph.getRootIds()).toHaveLength(1));
-  expect(side.sceneGraph.getRootIds()).toHaveLength(1);
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: otherCanvas,
-    coords: { clientX: 600, clientY: 500 },
-  });
-  await user.keyboard(
-    isApplePlatform ? '{Meta>}a{/Meta}' : '{Control>}a{/Control}',
-  );
-  await user.keyboard('{Delete}');
-  await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(0));
-  expect(main.sceneGraph.getRootIds()).toHaveLength(1);
-  await user.keyboard(
-    isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
-  );
-  await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(1));
-  expect(main.sceneGraph.getRootIds()).toHaveLength(1);
-  await closeActiveSideView(user);
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(1),
-  );
-  expect(document.querySelector('canvas')).toBe(originalMainCanvas);
-  expect(doc.getPage(side.id)?.sceneGraph.getRootIds()).toHaveLength(1);
-  expect(main.sceneGraph.getRootIds()).toHaveLength(1);
-  await user.click(screen.getByRole('button', { name: 'Shapes' }));
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: originalMainCanvas,
-    coords: { clientX: 350, clientY: 280 },
-  });
-  await waitFor(() => expect(main.sceneGraph.getRootIds()).toHaveLength(2));
-  expect(
-    document.documentElement.classList.contains('native-canvas-active'),
-  ).toBe(true);
-});
+it.skipIf(!SPACES_ENABLED)(
+  'opens another Page beside main, creates independently with one toolbar, and closes only the view',
+  async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'split-pages' });
+    documents.push(doc);
+    const main = doc.getPages()[0]!;
+    const side = doc.getPage(await doc.addPage('Reference'))!;
+    const user = userEvent.setup();
+    render(<DocumentEditor doc={doc} />);
+    await screen.findByText('Ready split-pages');
+    const originalMainCanvas = document.querySelector('canvas');
+    if (!originalMainCanvas) throw new Error('Main canvas must mount');
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: within(
+        screen.getByRole('tablist', { name: 'Open views' }),
+      ).getByRole('tab', { name: 'Reference' }),
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Open in split' }),
+    );
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    const mainCanvas = document.querySelector(
+      '[data-canvas-view="main-canvas"] canvas',
+    );
+    expect(mainCanvas).toBe(originalMainCanvas);
+    const canvases = [...document.querySelectorAll('canvas')];
+    if (!mainCanvas || canvases.length !== 2)
+      throw new Error('Both canvases must mount');
+    const otherCanvas = canvases.find((canvas) => canvas !== mainCanvas)!;
+    expect(screen.getAllByRole('button', { name: 'Shapes' })).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Shapes' }));
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: otherCanvas,
+      coords: { clientX: 200, clientY: 180 },
+    });
+    await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(1));
+    expect(main.sceneGraph.getRootIds()).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Shapes' }));
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: mainCanvas,
+      coords: { clientX: 300, clientY: 230 },
+    });
+    await waitFor(() => expect(main.sceneGraph.getRootIds()).toHaveLength(1));
+    expect(side.sceneGraph.getRootIds()).toHaveLength(1);
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: otherCanvas,
+      coords: { clientX: 600, clientY: 500 },
+    });
+    await user.keyboard(
+      isApplePlatform ? '{Meta>}a{/Meta}' : '{Control>}a{/Control}',
+    );
+    await user.keyboard('{Delete}');
+    await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(0));
+    expect(main.sceneGraph.getRootIds()).toHaveLength(1);
+    await user.keyboard(
+      isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+    );
+    await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(1));
+    expect(main.sceneGraph.getRootIds()).toHaveLength(1);
+    await closeActiveSideView(user);
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(1),
+    );
+    expect(document.querySelector('canvas')).toBe(originalMainCanvas);
+    expect(doc.getPage(side.id)?.sceneGraph.getRootIds()).toHaveLength(1);
+    expect(main.sceneGraph.getRootIds()).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Shapes' }));
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: originalMainCanvas,
+      coords: { clientX: 350, clientY: 280 },
+    });
+    await waitFor(() => expect(main.sceneGraph.getRootIds()).toHaveLength(2));
+    expect(
+      document.documentElement.classList.contains('native-canvas-active'),
+    ).toBe(true);
+  },
+);
 
 it.skipIf(!SPACES_ENABLED)(
   'edits side text through its own overlay and exits it when the other canvas receives input',
@@ -578,200 +581,208 @@ it.skipIf(!SPACES_ENABLED)(
   },
 );
 
-it('restores one focused Side text editor when shared history reopens editing on a Page also shown in Main', async () => {
-  const doc = await WorkspaceTesting.open({ workspaceId: 'split-shared-text' });
-  documents.push(doc);
-  const side = doc.getPage(await doc.addPage('Reference'))!;
-  const user = userEvent.setup();
-  render(<DocumentEditor doc={doc} />);
-  await screen.findByText('Ready split-shared-text');
-  const mainCanvas = document.querySelector('canvas')!;
-  // Main shows Reference first: the split then belongs to Reference, and the
-  // same Page is on screen in both canvases.
-  await user.click(
-    within(screen.getByRole('tablist', { name: 'Open views' })).getByRole(
-      'tab',
-      {
-        name: 'Reference',
-      },
-    ),
-  );
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: within(
-      screen.getByRole('tablist', { name: 'Open views' }),
-    ).getByRole('tab', { name: 'Reference' }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open in split' }),
-  );
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const sideCanvas = [...document.querySelectorAll('canvas')].find(
-    (canvas) => canvas !== mainCanvas,
-  )!;
-  await user.click(screen.getByRole('button', { name: 'Text' }));
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: sideCanvas,
-    coords: { clientX: 160, clientY: 180 },
-  });
-  await waitFor(() =>
-    expect(document.querySelectorAll('[contenteditable="true"]')).toHaveLength(
-      1,
-    ),
-  );
-  const editor = document.querySelector<HTMLElement>(
-    '[contenteditable="true"]',
-  )!;
-  await waitFor(() => expect(document.activeElement).toBe(editor));
-  await user.paste('Side before navigation');
-  await awaitWorkspaceActionsIdle(doc);
-  const editingNodeId = doc.getLocalEditingNodeId();
-  expect(editingNodeId).not.toBeNull();
-  await waitFor(() =>
-    expect(document.querySelectorAll('[contenteditable="true"]')).toHaveLength(
-      1,
-    ),
-  );
-  await user.click(
-    document.querySelector<HTMLElement>('[contenteditable="true"]')!,
-  );
-  await user.paste(' continued Side');
-  await awaitWorkspaceActionsIdle(doc);
-  expect(
-    side.sceneGraph
-      .getNodeLive(editingNodeId!)
-      ?.components.text?.doc.toString(),
-  ).toContain('continued Side');
-  await user.keyboard(
-    isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
-  );
-  await awaitWorkspaceActionsIdle(doc);
-  await waitFor(() =>
-    expect(document.querySelectorAll('[contenteditable="true"]')).toHaveLength(
-      doc.getLocalEditingNodeId() ? 1 : 0,
-    ),
-  );
-  await user.keyboard(
-    isApplePlatform
-      ? '{Meta>}{Shift>}z{/Shift}{/Meta}'
-      : '{Control>}{Shift>}z{/Shift}{/Control}',
-  );
-  await awaitWorkspaceActionsIdle(doc);
-  expect(doc.getLocalEditingNodeId()).toBe(editingNodeId);
-  await waitFor(() =>
-    expect(document.querySelectorAll('[contenteditable="true"]')).toHaveLength(
-      1,
-    ),
-  );
-  const restoredEditor = document.querySelector<HTMLElement>(
-    '[contenteditable="true"]',
-  )!;
-  expect(
-    restoredEditor
-      .closest('[data-canvas-view]')
-      ?.getAttribute('data-canvas-view'),
-  ).not.toBe('main-canvas');
-  await user.click(restoredEditor);
-  await user.paste('Owned after redo');
-  await awaitWorkspaceActionsIdle(doc);
-  expect(
-    side.sceneGraph
-      .getNodeLive(editingNodeId!)
-      ?.components.text?.doc.toString(),
-  ).toContain('Owned after redo');
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: mainCanvas,
-    coords: { clientX: 260, clientY: 240 },
-  });
-  await waitFor(() =>
-    expect(document.querySelectorAll('[contenteditable="true"]')).toHaveLength(
-      0,
-    ),
-  );
-  await awaitWorkspaceActionsIdle(doc);
-  expect(
-    side.sceneGraph
-      .getNodeLive(editingNodeId!)
-      ?.components.text?.doc.toString(),
-  ).toContain('Owned after redo');
-});
-
-it('preserves a side image paste target through other-canvas focus and retains canonical bytes after close', async () => {
-  const doc = await WorkspaceTesting.open({ workspaceId: 'split-image' });
-  documents.push(doc);
-  const main = doc.getPages()[0]!;
-  const side = doc.getPage(await doc.addPage('Reference'))!;
-  const user = userEvent.setup();
-  render(
-    <>
-      <input aria-label='Clipboard source' defaultValue='image' />
-      <DocumentEditor doc={doc} />
-    </>,
-  );
-  await screen.findByText('Ready split-image');
-  const { clipboard, inFlight, release, bytes } =
-    await deferredImageClipboard(user);
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: within(
-      screen.getByRole('tablist', { name: 'Open views' }),
-    ).getByRole('tab', { name: 'Reference' }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open in split' }),
-  );
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const mainCanvas = document.querySelector(
-    '[data-canvas-view="main-canvas"] canvas',
-  )!;
-  const sideCanvas = [...document.querySelectorAll('canvas')].find(
-    (canvas) => canvas !== mainCanvas,
-  )!;
-  await user.click(screen.getByRole('button', { name: 'Shapes' }));
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: sideCanvas,
-    coords: { clientX: 400, clientY: 300 },
-  });
-  await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(1));
-  await user.paste(clipboard);
-  await inFlight;
-  try {
+it.skipIf(!SPACES_ENABLED)(
+  'restores one focused Side text editor when shared history reopens editing on a Page also shown in Main',
+  async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'split-shared-text',
+    });
+    documents.push(doc);
+    const side = doc.getPage(await doc.addPage('Reference'))!;
+    const user = userEvent.setup();
+    render(<DocumentEditor doc={doc} />);
+    await screen.findByText('Ready split-shared-text');
+    const mainCanvas = document.querySelector('canvas')!;
+    // Main shows Reference first: the split then belongs to Reference, and the
+    // same Page is on screen in both canvases.
+    await user.click(
+      within(screen.getByRole('tablist', { name: 'Open views' })).getByRole(
+        'tab',
+        {
+          name: 'Reference',
+        },
+      ),
+    );
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: within(
+        screen.getByRole('tablist', { name: 'Open views' }),
+      ).getByRole('tab', { name: 'Reference' }),
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Open in split' }),
+    );
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    const sideCanvas = [...document.querySelectorAll('canvas')].find(
+      (canvas) => canvas !== mainCanvas,
+    )!;
+    await user.click(screen.getByRole('button', { name: 'Text' }));
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: sideCanvas,
+      coords: { clientX: 160, clientY: 180 },
+    });
+    await waitFor(() =>
+      expect(
+        document.querySelectorAll('[contenteditable="true"]'),
+      ).toHaveLength(1),
+    );
+    const editor = document.querySelector<HTMLElement>(
+      '[contenteditable="true"]',
+    )!;
+    await waitFor(() => expect(document.activeElement).toBe(editor));
+    await user.paste('Side before navigation');
+    await awaitWorkspaceActionsIdle(doc);
+    const editingNodeId = doc.getLocalEditingNodeId();
+    expect(editingNodeId).not.toBeNull();
+    await waitFor(() =>
+      expect(
+        document.querySelectorAll('[contenteditable="true"]'),
+      ).toHaveLength(1),
+    );
+    await user.click(
+      document.querySelector<HTMLElement>('[contenteditable="true"]')!,
+    );
+    await user.paste(' continued Side');
+    await awaitWorkspaceActionsIdle(doc);
+    expect(
+      side.sceneGraph
+        .getNodeLive(editingNodeId!)
+        ?.components.text?.doc.toString(),
+    ).toContain('continued Side');
+    await user.keyboard(
+      isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+    );
+    await awaitWorkspaceActionsIdle(doc);
+    await waitFor(() =>
+      expect(
+        document.querySelectorAll('[contenteditable="true"]'),
+      ).toHaveLength(doc.getLocalEditingNodeId() ? 1 : 0),
+    );
+    await user.keyboard(
+      isApplePlatform
+        ? '{Meta>}{Shift>}z{/Shift}{/Meta}'
+        : '{Control>}{Shift>}z{/Shift}{/Control}',
+    );
+    await awaitWorkspaceActionsIdle(doc);
+    expect(doc.getLocalEditingNodeId()).toBe(editingNodeId);
+    await waitFor(() =>
+      expect(
+        document.querySelectorAll('[contenteditable="true"]'),
+      ).toHaveLength(1),
+    );
+    const restoredEditor = document.querySelector<HTMLElement>(
+      '[contenteditable="true"]',
+    )!;
+    expect(
+      restoredEditor
+        .closest('[data-canvas-view]')
+        ?.getAttribute('data-canvas-view'),
+    ).not.toBe('main-canvas');
+    await user.click(restoredEditor);
+    await user.paste('Owned after redo');
+    await awaitWorkspaceActionsIdle(doc);
+    expect(
+      side.sceneGraph
+        .getNodeLive(editingNodeId!)
+        ?.components.text?.doc.toString(),
+    ).toContain('Owned after redo');
     await user.pointer({
       keys: '[MouseLeft]',
       target: mainCanvas,
+      coords: { clientX: 260, clientY: 240 },
+    });
+    await waitFor(() =>
+      expect(
+        document.querySelectorAll('[contenteditable="true"]'),
+      ).toHaveLength(0),
+    );
+    await awaitWorkspaceActionsIdle(doc);
+    expect(
+      side.sceneGraph
+        .getNodeLive(editingNodeId!)
+        ?.components.text?.doc.toString(),
+    ).toContain('Owned after redo');
+  },
+);
+
+it.skipIf(!SPACES_ENABLED)(
+  'preserves a side image paste target through other-canvas focus and retains canonical bytes after close',
+  async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'split-image' });
+    documents.push(doc);
+    const main = doc.getPages()[0]!;
+    const side = doc.getPage(await doc.addPage('Reference'))!;
+    const user = userEvent.setup();
+    render(
+      <>
+        <input aria-label='Clipboard source' defaultValue='image' />
+        <DocumentEditor doc={doc} />
+      </>,
+    );
+    await screen.findByText('Ready split-image');
+    const { clipboard, inFlight, release, bytes } =
+      await deferredImageClipboard(user);
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: within(
+        screen.getByRole('tablist', { name: 'Open views' }),
+      ).getByRole('tab', { name: 'Reference' }),
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Open in split' }),
+    );
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    const mainCanvas = document.querySelector(
+      '[data-canvas-view="main-canvas"] canvas',
+    )!;
+    const sideCanvas = [...document.querySelectorAll('canvas')].find(
+      (canvas) => canvas !== mainCanvas,
+    )!;
+    await user.click(screen.getByRole('button', { name: 'Shapes' }));
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: sideCanvas,
       coords: { clientX: 400, clientY: 300 },
     });
-  } finally {
-    release();
-  }
-  await waitFor(() =>
-    expect(
-      [...side.sceneGraph.getAllNodes().values()].some((node) =>
-        node.components.fills?.fills.some(
-          (fill) => fill.paint.type === 'image',
+    await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(1));
+    await user.paste(clipboard);
+    await inFlight;
+    try {
+      await user.pointer({
+        keys: '[MouseLeft]',
+        target: mainCanvas,
+        coords: { clientX: 400, clientY: 300 },
+      });
+    } finally {
+      release();
+    }
+    await waitFor(() =>
+      expect(
+        [...side.sceneGraph.getAllNodes().values()].some((node) =>
+          node.components.fills?.fills.some(
+            (fill) => fill.paint.type === 'image',
+          ),
         ),
-      ),
-    ).toBe(true),
-  );
-  expect(main.sceneGraph.getRootIds()).toHaveLength(0);
-  const image = [...side.sceneGraph.getAllNodes().values()]
-    .flatMap((node) => node.components.fills?.fills ?? [])
-    .map((fill) => fill.paint)
-    .find((paint) => paint.type === 'image');
-  if (!image || image.type !== 'image')
-    throw new Error('Side image paint must exist');
-  expect(doc.getImage(image.imageHash)).toEqual(new Uint8Array(bytes));
-  await closeActiveSideView(user);
-  expect(doc.getPage(side.id)?.sceneGraph.getRootIds()).toHaveLength(1);
-  expect(doc.getImage(image.imageHash)).toEqual(new Uint8Array(bytes));
-});
+      ).toBe(true),
+    );
+    expect(main.sceneGraph.getRootIds()).toHaveLength(0);
+    const image = [...side.sceneGraph.getAllNodes().values()]
+      .flatMap((node) => node.components.fills?.fills ?? [])
+      .map((fill) => fill.paint)
+      .find((paint) => paint.type === 'image');
+    if (!image || image.type !== 'image')
+      throw new Error('Side image paint must exist');
+    expect(doc.getImage(image.imageHash)).toEqual(new Uint8Array(bytes));
+    await closeActiveSideView(user);
+    expect(doc.getPage(side.id)?.sceneGraph.getRootIds()).toHaveLength(1);
+    expect(doc.getImage(image.imageHash)).toEqual(new Uint8Array(bytes));
+  },
+);
 
 it.skipIf(!SPACES_ENABLED)(
   'places a resource chosen once in the shared toolbar on the clicked side Page',
@@ -1015,118 +1026,127 @@ it.skipIf(!SPACES_ENABLED).each(['browser', 'Finder'] as const)(
   },
 );
 
-it('updates both same-Page renderer mirrors for edits from either canvas and shared Undo/Redo', async () => {
-  const doc = await WorkspaceTesting.open({ workspaceId: 'same-page-mirrors' });
-  documents.push(doc);
-  const page = doc.getPages()[0]!;
-  const user = userEvent.setup();
-  render(<DocumentEditor doc={doc} />);
-  await screen.findByText('Ready same-page-mirrors');
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: within(
-      screen.getByRole('tablist', { name: 'Open views' }),
-    ).getByRole('tab', { name: page.name }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open in split' }),
-  );
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const canvases = [...document.querySelectorAll('canvas')];
-  const expectMirrors = async (count: number) => {
-    await waitFor(() =>
-      expect(nativeScenes.map((scene) => scene.sortedIds().length)).toEqual([
-        count,
-        count,
-      ]),
+it.skipIf(!SPACES_ENABLED)(
+  'updates both same-Page renderer mirrors for edits from either canvas and shared Undo/Redo',
+  async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'same-page-mirrors',
+    });
+    documents.push(doc);
+    const page = doc.getPages()[0]!;
+    const user = userEvent.setup();
+    render(<DocumentEditor doc={doc} />);
+    await screen.findByText('Ready same-page-mirrors');
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: within(
+        screen.getByRole('tablist', { name: 'Open views' }),
+      ).getByRole('tab', { name: page.name }),
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Open in split' }),
     );
-  };
-  await expectMirrors(0);
-  for (const [index, canvas] of canvases.entries()) {
-    await user.click(screen.getByRole('button', { name: 'Shapes' }));
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    const canvases = [...document.querySelectorAll('canvas')];
+    const expectMirrors = async (count: number) => {
+      await waitFor(() =>
+        expect(nativeScenes.map((scene) => scene.sortedIds().length)).toEqual([
+          count,
+          count,
+        ]),
+      );
+    };
+    await expectMirrors(0);
+    for (const [index, canvas] of canvases.entries()) {
+      await user.click(screen.getByRole('button', { name: 'Shapes' }));
+      await user.pointer({
+        keys: '[MouseLeft]',
+        target: canvas,
+        coords: { clientX: 200 + index * 300, clientY: 180 + index * 200 },
+      });
+      await waitFor(() =>
+        expect(page.sceneGraph.getRootIds()).toHaveLength(index + 1),
+      );
+      await expectMirrors(index + 1);
+    }
+    await user.keyboard(
+      isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+    );
+    await awaitWorkspaceActionsIdle(doc);
+    await expectMirrors(1);
+    await user.keyboard(
+      isApplePlatform
+        ? '{Meta>}{Shift>}z{/Shift}{/Meta}'
+        : '{Control>}{Shift>}z{/Shift}{/Control}',
+    );
+    await awaitWorkspaceActionsIdle(doc);
+    await expectMirrors(2);
+    await waitFor(() =>
+      expect(nativeWork.map((work) => work.selection)).toEqual([1, 1]),
+    );
+    const width = screen.getByLabelText('Width');
+    await user.clear(width);
+    await user.type(width, '175{Enter}');
+    const hasWidth = (scene: DecodedPoolV2) =>
+      scene.sortedIds().some((id) => scene.get(id)?.w === 175);
+    await waitFor(() =>
+      expect(nativeScenes.map(hasWidth)).toEqual([true, true]),
+    );
     await user.pointer({
       keys: '[MouseLeft]',
-      target: canvas,
-      coords: { clientX: 200 + index * 300, clientY: 180 + index * 200 },
+      target: canvases[0]!,
+      coords: { clientX: 700, clientY: 550 },
     });
     await waitFor(() =>
-      expect(page.sceneGraph.getRootIds()).toHaveLength(index + 1),
+      expect(nativeWork.map((work) => work.selection)).toEqual([0, 1]),
     );
-    await expectMirrors(index + 1);
-  }
-  await user.keyboard(
-    isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
-  );
-  await awaitWorkspaceActionsIdle(doc);
-  await expectMirrors(1);
-  await user.keyboard(
-    isApplePlatform
-      ? '{Meta>}{Shift>}z{/Shift}{/Meta}'
-      : '{Control>}{Shift>}z{/Shift}{/Control}',
-  );
-  await awaitWorkspaceActionsIdle(doc);
-  await expectMirrors(2);
-  await waitFor(() =>
-    expect(nativeWork.map((work) => work.selection)).toEqual([1, 1]),
-  );
-  const width = screen.getByLabelText('Width');
-  await user.clear(width);
-  await user.type(width, '175{Enter}');
-  const hasWidth = (scene: DecodedPoolV2) =>
-    scene.sortedIds().some((id) => scene.get(id)?.w === 175);
-  await waitFor(() => expect(nativeScenes.map(hasWidth)).toEqual([true, true]));
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: canvases[0]!,
-    coords: { clientX: 700, clientY: 550 },
-  });
-  await waitFor(() =>
-    expect(nativeWork.map((work) => work.selection)).toEqual([0, 1]),
-  );
-  await user.keyboard(
-    isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
-  );
-  await awaitWorkspaceActionsIdle(doc);
-  await waitFor(() =>
-    expect(nativeScenes.map(hasWidth)).toEqual([false, false]),
-  );
-  await user.keyboard(
-    isApplePlatform
-      ? '{Meta>}{Shift>}z{/Shift}{/Meta}'
-      : '{Control>}{Shift>}z{/Shift}{/Control}',
-  );
-  await awaitWorkspaceActionsIdle(doc);
-  await waitFor(() => expect(nativeScenes.map(hasWidth)).toEqual([true, true]));
-  await doc.addPage('Other');
-  // The split belongs to its page: Main leaving it takes the side canvas off
-  // screen, and returning restores both mirrors of the same Page.
-  await user.click(
-    (await manageDocumentPages(user)).getByRole('button', {
-      name: 'Other',
-    }),
-  );
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(1),
-  );
-  await user.click(
-    within(screen.getByRole('tablist', { name: 'Open views' })).getByRole(
-      'tab',
-      {
-        name: page.name,
-      },
-    ),
-  );
-  // Coming back mounts the side view again, on a renderer host of its own.
-  await waitFor(() =>
-    expect(
-      [nativeScenes[0]!, nativeScenes.at(-1)!].map(
-        (scene) => scene.sortedIds().length,
+    await user.keyboard(
+      isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+    );
+    await awaitWorkspaceActionsIdle(doc);
+    await waitFor(() =>
+      expect(nativeScenes.map(hasWidth)).toEqual([false, false]),
+    );
+    await user.keyboard(
+      isApplePlatform
+        ? '{Meta>}{Shift>}z{/Shift}{/Meta}'
+        : '{Control>}{Shift>}z{/Shift}{/Control}',
+    );
+    await awaitWorkspaceActionsIdle(doc);
+    await waitFor(() =>
+      expect(nativeScenes.map(hasWidth)).toEqual([true, true]),
+    );
+    await doc.addPage('Other');
+    // The split belongs to its page: Main leaving it takes the side canvas off
+    // screen, and returning restores both mirrors of the same Page.
+    await user.click(
+      (await manageDocumentPages(user)).getByRole('button', {
+        name: 'Other',
+      }),
+    );
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(1),
+    );
+    await user.click(
+      within(screen.getByRole('tablist', { name: 'Open views' })).getByRole(
+        'tab',
+        {
+          name: page.name,
+        },
       ),
-    ).toEqual([2, 2]),
-  );
-});
+    );
+    // Coming back mounts the side view again, on a renderer host of its own.
+    await waitFor(() =>
+      expect(
+        [nativeScenes[0]!, nativeScenes.at(-1)!].map(
+          (scene) => scene.sortedIds().length,
+        ),
+      ).toEqual([2, 2]),
+    );
+  },
+);
 
 it('submits a duplicated text Page and its background on the first real Side renderer drive', async () => {
   const doc = await WorkspaceTesting.open({
@@ -1219,39 +1239,108 @@ it('submits a duplicated text Page and its background on the first real Side ren
   }
 });
 
-it('delivers text edits from both same-Page overlays to both renderer mirrors', async () => {
-  const doc = await WorkspaceTesting.open({ workspaceId: 'same-page-text' });
-  documents.push(doc);
-  const page = doc.getPages()[0]!;
-  const user = userEvent.setup();
-  render(<DocumentEditor doc={doc} />);
-  await screen.findByText('Ready same-page-text');
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: within(
-      screen.getByRole('tablist', { name: 'Open views' }),
-    ).getByRole('tab', { name: page.name }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open in split' }),
-  );
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const canvases = [...document.querySelectorAll('canvas')];
-  const texts = (scene: DecodedPoolV2) =>
-    scene
-      .sortedIds()
-      .flatMap(
-        (id) =>
-          scene
-            .get(id)
-            ?.text?.paragraphs.flatMap((paragraph) =>
-              paragraph.spans.map((span) => span.text),
-            ) ?? [],
-      )
-      .join('');
-  for (const [index, canvas] of [canvases[1]!, canvases[0]!].entries()) {
+it.skipIf(!SPACES_ENABLED)(
+  'delivers text edits from both same-Page overlays to both renderer mirrors',
+  async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'same-page-text' });
+    documents.push(doc);
+    const page = doc.getPages()[0]!;
+    const user = userEvent.setup();
+    render(<DocumentEditor doc={doc} />);
+    await screen.findByText('Ready same-page-text');
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: within(
+        screen.getByRole('tablist', { name: 'Open views' }),
+      ).getByRole('tab', { name: page.name }),
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Open in split' }),
+    );
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    const canvases = [...document.querySelectorAll('canvas')];
+    const texts = (scene: DecodedPoolV2) =>
+      scene
+        .sortedIds()
+        .flatMap(
+          (id) =>
+            scene
+              .get(id)
+              ?.text?.paragraphs.flatMap((paragraph) =>
+                paragraph.spans.map((span) => span.text),
+              ) ?? [],
+        )
+        .join('');
+    for (const [index, canvas] of [canvases[1]!, canvases[0]!].entries()) {
+      await user.click(
+        within(screen.getByRole('toolbar', { name: 'Editor tools' })).getByRole(
+          'button',
+          { name: 'Text' },
+        ),
+      );
+      await user.pointer({
+        keys: '[MouseLeft]',
+        target: canvas,
+        coords: { clientX: 160 + index * 300, clientY: 180 + index * 200 },
+      });
+      await waitFor(() =>
+        expect(
+          document.querySelectorAll('[contenteditable="true"]'),
+        ).toHaveLength(1),
+      );
+      const editor = document.querySelector<HTMLElement>(
+        '[contenteditable="true"]',
+      )!;
+      await waitFor(() => expect(document.activeElement).toBe(editor));
+      await user.paste(index === 0 ? 'Side text' : 'Main text');
+      await awaitWorkspaceActionsIdle(doc);
+      await waitFor(() => {
+        for (const scene of nativeScenes)
+          expect(texts(scene)).toContain(
+            index === 0 ? 'Side text' : 'Main text',
+          );
+      });
+      if (index === 1) {
+        expect(
+          [...page.sceneGraph.getAllNodes().values()].some((node) =>
+            node.components.text?.doc.toString().includes('Main text'),
+          ),
+        ).toBe(true);
+        await user.keyboard(
+          isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+        );
+        await awaitWorkspaceActionsIdle(doc);
+        await waitFor(() =>
+          expect(
+            [...page.sceneGraph.getAllNodes().values()].some((node) =>
+              node.components.text?.doc.toString().includes('Main text'),
+            ),
+          ).toBe(false),
+        );
+        await waitFor(() => {
+          for (const scene of nativeScenes)
+            expect(texts(scene)).not.toContain('Main text');
+        });
+        await user.keyboard(
+          isApplePlatform
+            ? '{Meta>}{Shift>}z{/Shift}{/Meta}'
+            : '{Control>}{Shift>}z{/Shift}{/Control}',
+        );
+        await awaitWorkspaceActionsIdle(doc);
+        await waitFor(() => {
+          for (const scene of nativeScenes)
+            expect(texts(scene)).toContain('Main text');
+        });
+      }
+      await user.keyboard('{Escape}');
+      await awaitWorkspaceActionsIdle(doc);
+    }
+    await closeActiveSideView(user);
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(1),
+    );
     await user.click(
       within(screen.getByRole('toolbar', { name: 'Editor tools' })).getByRole(
         'button',
@@ -1260,330 +1349,290 @@ it('delivers text edits from both same-Page overlays to both renderer mirrors', 
     );
     await user.pointer({
       keys: '[MouseLeft]',
-      target: canvas,
-      coords: { clientX: 160 + index * 300, clientY: 180 + index * 200 },
+      target: canvases[0]!,
+      coords: { clientX: 600, clientY: 450 },
     });
     await waitFor(() =>
       expect(
         document.querySelectorAll('[contenteditable="true"]'),
       ).toHaveLength(1),
     );
-    const editor = document.querySelector<HTMLElement>(
+    const remainingEditor = document.querySelector<HTMLElement>(
       '[contenteditable="true"]',
     )!;
-    await waitFor(() => expect(document.activeElement).toBe(editor));
-    await user.paste(index === 0 ? 'Side text' : 'Main text');
+    await waitFor(() => expect(document.activeElement).toBe(remainingEditor));
+    await user.paste('After close');
     await awaitWorkspaceActionsIdle(doc);
-    await waitFor(() => {
-      for (const scene of nativeScenes)
-        expect(texts(scene)).toContain(index === 0 ? 'Side text' : 'Main text');
-    });
-    if (index === 1) {
-      expect(
-        [...page.sceneGraph.getAllNodes().values()].some((node) =>
-          node.components.text?.doc.toString().includes('Main text'),
-        ),
-      ).toBe(true);
-      await user.keyboard(
-        isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
-      );
-      await awaitWorkspaceActionsIdle(doc);
-      await waitFor(() =>
-        expect(
-          [...page.sceneGraph.getAllNodes().values()].some((node) =>
-            node.components.text?.doc.toString().includes('Main text'),
-          ),
-        ).toBe(false),
-      );
-      await waitFor(() => {
-        for (const scene of nativeScenes)
-          expect(texts(scene)).not.toContain('Main text');
-      });
-      await user.keyboard(
-        isApplePlatform
-          ? '{Meta>}{Shift>}z{/Shift}{/Meta}'
-          : '{Control>}{Shift>}z{/Shift}{/Control}',
-      );
-      await awaitWorkspaceActionsIdle(doc);
-      await waitFor(() => {
-        for (const scene of nativeScenes)
-          expect(texts(scene)).toContain('Main text');
-      });
-    }
-    await user.keyboard('{Escape}');
-    await awaitWorkspaceActionsIdle(doc);
-  }
-  await closeActiveSideView(user);
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(1),
-  );
-  await user.click(
-    within(screen.getByRole('toolbar', { name: 'Editor tools' })).getByRole(
-      'button',
-      { name: 'Text' },
-    ),
-  );
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: canvases[0]!,
-    coords: { clientX: 600, clientY: 450 },
-  });
-  await waitFor(() =>
-    expect(document.querySelectorAll('[contenteditable="true"]')).toHaveLength(
-      1,
-    ),
-  );
-  const remainingEditor = document.querySelector<HTMLElement>(
-    '[contenteditable="true"]',
-  )!;
-  await waitFor(() => expect(document.activeElement).toBe(remainingEditor));
-  await user.paste('After close');
-  await awaitWorkspaceActionsIdle(doc);
-  await waitFor(() => expect(texts(nativeScenes[0]!)).toContain('After close'));
-  expect(nativeWork[1]!.closed).toBe(true);
-});
+    await waitFor(() =>
+      expect(texts(nativeScenes[0]!)).toContain('After close'),
+    );
+    expect(nativeWork[1]!.closed).toBe(true);
+  },
+);
 
-it('keeps the settled peer asleep through same-Page zoom and pan on either camera', async () => {
-  const doc = await WorkspaceTesting.open({ workspaceId: 'same-page-camera' });
-  documents.push(doc);
-  const user = userEvent.setup();
-  render(<DocumentEditor doc={doc} />);
-  await screen.findByText('Ready same-page-camera');
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: within(
-      screen.getByRole('tablist', { name: 'Open views' }),
-    ).getByRole('tab', { name: doc.getPages()[0]!.name }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open in split' }),
-  );
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const canvases = [...document.querySelectorAll('canvas')];
-  for (const [index, canvas] of canvases.entries()) {
-    const peer = 1 - index;
+it.skipIf(!SPACES_ENABLED)(
+  'keeps the settled peer asleep through same-Page zoom and pan on either camera',
+  async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'same-page-camera',
+    });
+    documents.push(doc);
+    const user = userEvent.setup();
+    render(<DocumentEditor doc={doc} />);
+    await screen.findByText('Ready same-page-camera');
     await user.pointer({
-      keys: '[MouseLeft]',
-      target: canvas,
-      coords: { clientX: 700, clientY: 550 },
+      keys: '[MouseRight]',
+      target: within(
+        screen.getByRole('tablist', { name: 'Open views' }),
+      ).getByRole('tab', { name: doc.getPages()[0]!.name }),
     });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Open in split' }),
+    );
     await waitFor(() =>
-      expect(nativeViewportCalls[index]!.length).toBeGreaterThan(0),
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
     );
-    // Frame barriers let pending host-independent rendering settle. No sleeps
-    // or manual refresh: the production scheduler drives all work.
-    await new Promise<void>((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-    );
-    const peerWork = {
-      renders: nativeWork[peer]!.renders,
-      deltas: nativeWork[peer]!.deltas,
-      camera: nativeViewportCalls[peer]!.at(-1),
-    };
-    const scale = nativeViewportCalls[index]!.at(-1)![2];
-    await user.keyboard('++++');
-    await waitFor(() =>
-      expect(nativeViewportCalls[index]!.at(-1)![2]).toBeGreaterThan(scale),
-    );
-    const camera = nativeViewportCalls[index]!.at(-1)!;
-    await user.pointer([
-      {
-        keys: '[MouseMiddle>]',
+    const canvases = [...document.querySelectorAll('canvas')];
+    for (const [index, canvas] of canvases.entries()) {
+      const peer = 1 - index;
+      await user.pointer({
+        keys: '[MouseLeft]',
         target: canvas,
-        coords: { clientX: 700, clientY: 500 },
-      },
-      { target: canvas, coords: { clientX: 740, clientY: 530 } },
-      { keys: '[/MouseMiddle]', target: canvas },
-    ]);
+        coords: { clientX: 700, clientY: 550 },
+      });
+      await waitFor(() =>
+        expect(nativeViewportCalls[index]!.length).toBeGreaterThan(0),
+      );
+      // Frame barriers let pending host-independent rendering settle. No sleeps
+      // or manual refresh: the production scheduler drives all work.
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      const peerWork = {
+        renders: nativeWork[peer]!.renders,
+        deltas: nativeWork[peer]!.deltas,
+        camera: nativeViewportCalls[peer]!.at(-1),
+      };
+      const scale = nativeViewportCalls[index]!.at(-1)![2];
+      await user.keyboard('++++');
+      await waitFor(() =>
+        expect(nativeViewportCalls[index]!.at(-1)![2]).toBeGreaterThan(scale),
+      );
+      const camera = nativeViewportCalls[index]!.at(-1)!;
+      await user.pointer([
+        {
+          keys: '[MouseMiddle>]',
+          target: canvas,
+          coords: { clientX: 700, clientY: 500 },
+        },
+        { target: canvas, coords: { clientX: 740, clientY: 530 } },
+        { keys: '[/MouseMiddle]', target: canvas },
+      ]);
+      await waitFor(() =>
+        expect(nativeViewportCalls[index]!.at(-1)![0]).not.toBe(camera[0]),
+      );
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      expect({
+        renders: nativeWork[peer]!.renders,
+        deltas: nativeWork[peer]!.deltas,
+        camera: nativeViewportCalls[peer]!.at(-1),
+      }).toEqual(peerWork);
+    }
+  },
+);
+
+it.skipIf(!SPACES_ENABLED)(
+  'delivers shared image resources to both hosts and completes another paste after the peer closes',
+  async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'same-page-resources',
+    });
+    documents.push(doc);
+    const page = doc.getPages()[0]!;
+    const user = userEvent.setup();
+    render(
+      <>
+        <input aria-label='Clipboard source' defaultValue='image' />
+        <DocumentEditor doc={doc} />
+      </>,
+    );
+    await screen.findByText('Ready same-page-resources');
+    const first = await deferredImageClipboard(user);
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: within(
+        screen.getByRole('tablist', { name: 'Open views' }),
+      ).getByRole('tab', { name: page.name }),
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Open in split' }),
+    );
     await waitFor(() =>
-      expect(nativeViewportCalls[index]!.at(-1)![0]).not.toBe(camera[0]),
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
     );
-    await new Promise<void>((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-    );
-    expect({
-      renders: nativeWork[peer]!.renders,
-      deltas: nativeWork[peer]!.deltas,
-      camera: nativeViewportCalls[peer]!.at(-1),
-    }).toEqual(peerWork);
-  }
-});
-
-it('delivers shared image resources to both hosts and completes another paste after the peer closes', async () => {
-  const doc = await WorkspaceTesting.open({
-    workspaceId: 'same-page-resources',
-  });
-  documents.push(doc);
-  const page = doc.getPages()[0]!;
-  const user = userEvent.setup();
-  render(
-    <>
-      <input aria-label='Clipboard source' defaultValue='image' />
-      <DocumentEditor doc={doc} />
-    </>,
-  );
-  await screen.findByText('Ready same-page-resources');
-  const first = await deferredImageClipboard(user);
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: within(
-      screen.getByRole('tablist', { name: 'Open views' }),
-    ).getByRole('tab', { name: page.name }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open in split' }),
-  );
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const mainCanvas = document.querySelector('canvas')!;
-  await user.click(screen.getByRole('button', { name: 'Shapes' }));
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: mainCanvas,
-    coords: { clientX: 400, clientY: 300 },
-  });
-  await user.paste(first.clipboard);
-  await first.inFlight;
-  first.release();
-  await waitFor(() => {
-    for (const work of nativeWork)
-      expect(work.assets).toContainEqual(new Uint8Array(first.bytes));
-  });
-  await waitFor(() =>
-    expect(nativeScenes.map((scene) => scene.sortedIds().length)).toEqual([
-      1, 1,
-    ]),
-  );
-  const second = await deferredImageClipboard(user, 'sample-profile.jpg');
-  let retiredWork: { renders: number; deltas: number; assets: number };
-  await user.click(screen.getByRole('button', { name: 'Shapes' }));
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: mainCanvas,
-    coords: { clientX: 700, clientY: 550 },
-  });
-  await user.paste(second.clipboard);
-  await second.inFlight;
-  try {
-    await closeActiveSideView(user);
-    await waitFor(() => expect(nativeWork[1]!.closed).toBe(true));
-    retiredWork = {
-      renders: nativeWork[1]!.renders,
-      deltas: nativeWork[1]!.deltas,
-      assets: nativeWork[1]!.assets.length,
-    };
-  } finally {
-    second.release();
-  }
-  await waitFor(() => expect(page.sceneGraph.getRootIds()).toHaveLength(2));
-  await waitFor(() => expect(nativeScenes[0]!.sortedIds()).toHaveLength(2));
-  const imageCount = (scene: DecodedPoolV2) =>
-    scene
-      .sortedIds()
-      .filter((id) =>
-        scene.get(id)?.fills.some((fill) => 'assetId' in fill.paint),
-      ).length;
-  await waitFor(() => expect(nativeScenes.map(imageCount)).toEqual([2, 1]));
-  await waitFor(() =>
-    expect(nativeWork[0]!.assets).toContainEqual(new Uint8Array(second.bytes)),
-  );
-  expect(nativeWork[1]!.assets).not.toContainEqual(
-    new Uint8Array(second.bytes),
-  );
-  expect({
-    renders: nativeWork[1]!.renders,
-    deltas: nativeWork[1]!.deltas,
-    assets: nativeWork[1]!.assets.length,
-  }).toEqual(retiredWork!);
-  const secondImage = page.sceneGraph.getNode(page.sceneGraph.getRootIds()[1]!)
-    ?.components.fills?.fills[0]?.paint;
-  if (!secondImage || secondImage.type !== 'image')
-    throw new Error('Completed image must remain canonical');
-  expect(doc.getImage(secondImage.imageHash)).toEqual(
-    new Uint8Array(second.bytes),
-  );
-  expect(nativeWork[0]!.closed).toBe(false);
-  await user.click(screen.getByRole('button', { name: 'Shapes' }));
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: mainCanvas,
-    coords: { clientX: 650, clientY: 400 },
-  });
-  await waitFor(() => expect(nativeScenes[0]!.sortedIds()).toHaveLength(3));
-});
-
-it('opens another project through the workspace menu and routes creation, Delete and independent Undo to its clicked canvas', async () => {
-  const main = await WorkspaceTesting.open({ workspaceId: 'cross-main' });
-  const side = await WorkspaceTesting.open({ workspaceId: 'cross-side' });
-  documents.push(main, side);
-  const pair = renderWorkspacePair(main, side);
-  const user = userEvent.setup();
-  await screen.findByText('Ready cross-main');
-  const mainCanvas = document.querySelector('canvas')!;
-  await openWorkspaceMenu(user);
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const sideCanvas = [...document.querySelectorAll('canvas')].find(
-    (canvas) => canvas !== mainCanvas,
-  )!;
-  const mainPage = main.getPages()[0]!;
-  const sidePage = side.getPages()[0]!;
-  for (const canvas of [mainCanvas, sideCanvas]) {
+    const mainCanvas = document.querySelector('canvas')!;
     await user.click(screen.getByRole('button', { name: 'Shapes' }));
     await user.pointer({
       keys: '[MouseLeft]',
-      target: canvas,
-      coords: { clientX: 210, clientY: 190 },
+      target: mainCanvas,
+      coords: { clientX: 400, clientY: 300 },
     });
-  }
-  await waitFor(() =>
-    expect([
-      mainPage.sceneGraph.getRootIds().length,
-      sidePage.sceneGraph.getRootIds().length,
-    ]).toEqual([1, 1]),
-  );
-  const sideNode = sidePage.sceneGraph.getRootIds()[0]!;
-  await user.keyboard('{Delete}');
-  await waitFor(() => expect(sidePage.sceneGraph.getRootIds()).toHaveLength(0));
-  expect(mainPage.sceneGraph.getRootIds()).toHaveLength(1);
-  await user.keyboard(
-    isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
-  );
-  await waitFor(() =>
-    expect(sidePage.sceneGraph.getRootIds()).toEqual([sideNode]),
-  );
-  await user.keyboard('{Delete}');
-  await waitFor(() => expect(sidePage.sceneGraph.getRootIds()).toHaveLength(0));
-  // Undo restored the Side selection, so Delete applies again without a click.
-  expect(mainPage.sceneGraph.getRootIds()).toHaveLength(1);
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: mainCanvas,
-    coords: { clientX: 650, clientY: 500 },
-  });
-  await user.keyboard(
-    isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
-  );
-  await waitFor(() => expect(mainPage.sceneGraph.getRootIds()).toHaveLength(0));
-  expect(sidePage.sceneGraph.getRootIds()).toHaveLength(0);
-  expect(pair.opened).toEqual([main.id, side.id]);
-  expect(pair.connections).toEqual([main.id, side.id]);
-  expect(pair.navigation).not.toHaveBeenCalled();
-  await closeActiveSideView(user);
-  await waitFor(() => expect(pair.retired).toEqual([side.id]));
-  expect(nativeWork[0]!.closed).toBe(false);
-  await user.click(screen.getByRole('button', { name: 'Shapes' }));
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: mainCanvas,
-    coords: { clientX: 600, clientY: 400 },
-  });
-  await waitFor(() => expect(mainPage.sceneGraph.getRootIds()).toHaveLength(1));
-});
+    await user.paste(first.clipboard);
+    await first.inFlight;
+    first.release();
+    await waitFor(() => {
+      for (const work of nativeWork)
+        expect(work.assets).toContainEqual(new Uint8Array(first.bytes));
+    });
+    await waitFor(() =>
+      expect(nativeScenes.map((scene) => scene.sortedIds().length)).toEqual([
+        1, 1,
+      ]),
+    );
+    const second = await deferredImageClipboard(user, 'sample-profile.jpg');
+    let retiredWork: { renders: number; deltas: number; assets: number };
+    await user.click(screen.getByRole('button', { name: 'Shapes' }));
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: mainCanvas,
+      coords: { clientX: 700, clientY: 550 },
+    });
+    await user.paste(second.clipboard);
+    await second.inFlight;
+    try {
+      await closeActiveSideView(user);
+      await waitFor(() => expect(nativeWork[1]!.closed).toBe(true));
+      retiredWork = {
+        renders: nativeWork[1]!.renders,
+        deltas: nativeWork[1]!.deltas,
+        assets: nativeWork[1]!.assets.length,
+      };
+    } finally {
+      second.release();
+    }
+    await waitFor(() => expect(page.sceneGraph.getRootIds()).toHaveLength(2));
+    await waitFor(() => expect(nativeScenes[0]!.sortedIds()).toHaveLength(2));
+    const imageCount = (scene: DecodedPoolV2) =>
+      scene
+        .sortedIds()
+        .filter((id) =>
+          scene.get(id)?.fills.some((fill) => 'assetId' in fill.paint),
+        ).length;
+    await waitFor(() => expect(nativeScenes.map(imageCount)).toEqual([2, 1]));
+    await waitFor(() =>
+      expect(nativeWork[0]!.assets).toContainEqual(
+        new Uint8Array(second.bytes),
+      ),
+    );
+    expect(nativeWork[1]!.assets).not.toContainEqual(
+      new Uint8Array(second.bytes),
+    );
+    expect({
+      renders: nativeWork[1]!.renders,
+      deltas: nativeWork[1]!.deltas,
+      assets: nativeWork[1]!.assets.length,
+    }).toEqual(retiredWork!);
+    const secondImage = page.sceneGraph.getNode(
+      page.sceneGraph.getRootIds()[1]!,
+    )?.components.fills?.fills[0]?.paint;
+    if (!secondImage || secondImage.type !== 'image')
+      throw new Error('Completed image must remain canonical');
+    expect(doc.getImage(secondImage.imageHash)).toEqual(
+      new Uint8Array(second.bytes),
+    );
+    expect(nativeWork[0]!.closed).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Shapes' }));
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: mainCanvas,
+      coords: { clientX: 650, clientY: 400 },
+    });
+    await waitFor(() => expect(nativeScenes[0]!.sortedIds()).toHaveLength(3));
+  },
+);
+
+it.skipIf(!SPACES_ENABLED)(
+  'opens another project through the workspace menu and routes creation, Delete and independent Undo to its clicked canvas',
+  async () => {
+    const main = await WorkspaceTesting.open({ workspaceId: 'cross-main' });
+    const side = await WorkspaceTesting.open({ workspaceId: 'cross-side' });
+    documents.push(main, side);
+    const pair = renderWorkspacePair(main, side);
+    const user = userEvent.setup();
+    await screen.findByText('Ready cross-main');
+    const mainCanvas = document.querySelector('canvas')!;
+    await openWorkspaceMenu(user);
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    const sideCanvas = [...document.querySelectorAll('canvas')].find(
+      (canvas) => canvas !== mainCanvas,
+    )!;
+    const mainPage = main.getPages()[0]!;
+    const sidePage = side.getPages()[0]!;
+    for (const canvas of [mainCanvas, sideCanvas]) {
+      await user.click(screen.getByRole('button', { name: 'Shapes' }));
+      await user.pointer({
+        keys: '[MouseLeft]',
+        target: canvas,
+        coords: { clientX: 210, clientY: 190 },
+      });
+    }
+    await waitFor(() =>
+      expect([
+        mainPage.sceneGraph.getRootIds().length,
+        sidePage.sceneGraph.getRootIds().length,
+      ]).toEqual([1, 1]),
+    );
+    const sideNode = sidePage.sceneGraph.getRootIds()[0]!;
+    await user.keyboard('{Delete}');
+    await waitFor(() =>
+      expect(sidePage.sceneGraph.getRootIds()).toHaveLength(0),
+    );
+    expect(mainPage.sceneGraph.getRootIds()).toHaveLength(1);
+    await user.keyboard(
+      isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+    );
+    await waitFor(() =>
+      expect(sidePage.sceneGraph.getRootIds()).toEqual([sideNode]),
+    );
+    await user.keyboard('{Delete}');
+    await waitFor(() =>
+      expect(sidePage.sceneGraph.getRootIds()).toHaveLength(0),
+    );
+    // Undo restored the Side selection, so Delete applies again without a click.
+    expect(mainPage.sceneGraph.getRootIds()).toHaveLength(1);
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: mainCanvas,
+      coords: { clientX: 650, clientY: 500 },
+    });
+    await user.keyboard(
+      isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+    );
+    await waitFor(() =>
+      expect(mainPage.sceneGraph.getRootIds()).toHaveLength(0),
+    );
+    expect(sidePage.sceneGraph.getRootIds()).toHaveLength(0);
+    expect(pair.opened).toEqual([main.id, side.id]);
+    expect(pair.connections).toEqual([main.id, side.id]);
+    expect(pair.navigation).not.toHaveBeenCalled();
+    await closeActiveSideView(user);
+    await waitFor(() => expect(pair.retired).toEqual([side.id]));
+    expect(nativeWork[0]!.closed).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Shapes' }));
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: mainCanvas,
+      coords: { clientX: 600, clientY: 400 },
+    });
+    await waitFor(() =>
+      expect(mainPage.sceneGraph.getRootIds()).toHaveLength(1),
+    );
+  },
+);
 
 it.skipIf(!SPACES_ENABLED)(
   'retains text and cleans up empty text when switching between different workspace canvases',
@@ -1708,37 +1757,40 @@ it.skipIf(!SPACES_ENABLED)(
   },
 );
 
-it('leaves Main alive during a failed Side acquisition and deduplicates opening Main beside itself', async () => {
-  const main = await WorkspaceTesting.open({ workspaceId: 'failure-main' });
-  const side = await WorkspaceTesting.open({ workspaceId: 'failure-side' });
-  documents.push(main, side);
-  let fail!: (error: Error) => void;
-  const pending = new Promise<WorkspaceDoc>((_resolve, reject) => {
-    fail = reject;
-  });
-  const pair = renderWorkspacePair(main, side, { openSide: () => pending });
-  const user = userEvent.setup();
-  await screen.findByText('Ready failure-main');
-  const canvas = document.querySelector('canvas')!;
-  await openWorkspaceMenu(user);
-  await screen.findByText('Opening side workspace…');
-  expect(document.querySelector('canvas')).toBe(canvas);
-  fail(new Error('Side load denied'));
-  await screen.findByRole('alert');
-  expect(document.querySelector('canvas')).toBe(canvas);
-  expect(nativeWork[0]!.closed).toBe(false);
-  expect(pair.navigation).not.toHaveBeenCalled();
-  await closeActiveSideView(user);
-  await openWorkspaceMenu(user, 'Main document');
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  expect(pair.opened).toEqual([main.id, side.id]);
-  expect(pair.connections).toEqual([main.id]);
-  await closeActiveSideView(user);
-  expect(pair.retired).toEqual([]);
-  expect(nativeWork[0]!.closed).toBe(false);
-});
+it.skipIf(!SPACES_ENABLED)(
+  'leaves Main alive during a failed Side acquisition and deduplicates opening Main beside itself',
+  async () => {
+    const main = await WorkspaceTesting.open({ workspaceId: 'failure-main' });
+    const side = await WorkspaceTesting.open({ workspaceId: 'failure-side' });
+    documents.push(main, side);
+    let fail!: (error: Error) => void;
+    const pending = new Promise<WorkspaceDoc>((_resolve, reject) => {
+      fail = reject;
+    });
+    const pair = renderWorkspacePair(main, side, { openSide: () => pending });
+    const user = userEvent.setup();
+    await screen.findByText('Ready failure-main');
+    const canvas = document.querySelector('canvas')!;
+    await openWorkspaceMenu(user);
+    await screen.findByText('Opening side workspace…');
+    expect(document.querySelector('canvas')).toBe(canvas);
+    fail(new Error('Side load denied'));
+    await screen.findByRole('alert');
+    expect(document.querySelector('canvas')).toBe(canvas);
+    expect(nativeWork[0]!.closed).toBe(false);
+    expect(pair.navigation).not.toHaveBeenCalled();
+    await closeActiveSideView(user);
+    await openWorkspaceMenu(user, 'Main document');
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    expect(pair.opened).toEqual([main.id, side.id]);
+    expect(pair.connections).toEqual([main.id]);
+    await closeActiveSideView(user);
+    expect(pair.retired).toEqual([]);
+    expect(nativeWork[0]!.closed).toBe(false);
+  },
+);
 
 async function verifyRecoveredSideAndMainHistory(
   user: ReturnType<typeof userEvent.setup>,
@@ -1797,7 +1849,7 @@ async function verifyRecoveredSideAndMainHistory(
   );
 }
 
-it.each(['close', 'retry'] as const)(
+it.skipIf(!SPACES_ENABLED).each(['close', 'retry'] as const)(
   'retries shared Side acquisition while retained failed siblings remain (%s old sibling)',
   async (oldSibling) => {
     const main = await WorkspaceTesting.open({
@@ -1904,7 +1956,7 @@ it.each(['close', 'retry'] as const)(
   },
 );
 
-it.each(['close', 'retry'] as const)(
+it.skipIf(!SPACES_ENABLED).each(['close', 'retry'] as const)(
   'retries shared Side authority while retained failed siblings remain (%s old sibling)',
   async (oldSibling) => {
     const main = await WorkspaceTesting.open({
@@ -2158,98 +2210,108 @@ it.skipIf(!SPACES_ENABLED)(
   },
 );
 
-it('drains a Side document that resolves after close without mounting a canvas or starting its connection', async () => {
-  const main = await WorkspaceTesting.open({ workspaceId: 'late-main' });
-  const side = await WorkspaceTesting.open({ workspaceId: 'late-side' });
-  documents.push(main, side);
-  let resolveSide!: (document: WorkspaceDoc) => void;
-  const pending = new Promise<WorkspaceDoc>((resolve) => {
-    resolveSide = resolve;
-  });
-  const pair = renderWorkspacePair(main, side, { openSide: () => pending });
-  const user = userEvent.setup();
-  await screen.findByText('Ready late-main');
-  await openWorkspaceMenu(user);
-  await screen.findByText('Opening side workspace…');
-  await closeActiveSideView(user);
-  resolveSide(side);
-  await waitFor(() => expect(pair.retired).toEqual([side.id]));
-  expect(pair.connections).toEqual([main.id]);
-  expect(document.querySelectorAll('canvas')).toHaveLength(1);
-  expect(nativeWork).toHaveLength(1);
-  expect(nativeWork[0]!.closed).toBe(false);
-});
+it.skipIf(!SPACES_ENABLED)(
+  'drains a Side document that resolves after close without mounting a canvas or starting its connection',
+  async () => {
+    const main = await WorkspaceTesting.open({ workspaceId: 'late-main' });
+    const side = await WorkspaceTesting.open({ workspaceId: 'late-side' });
+    documents.push(main, side);
+    let resolveSide!: (document: WorkspaceDoc) => void;
+    const pending = new Promise<WorkspaceDoc>((resolve) => {
+      resolveSide = resolve;
+    });
+    const pair = renderWorkspacePair(main, side, { openSide: () => pending });
+    const user = userEvent.setup();
+    await screen.findByText('Ready late-main');
+    await openWorkspaceMenu(user);
+    await screen.findByText('Opening side workspace…');
+    await closeActiveSideView(user);
+    resolveSide(side);
+    await waitFor(() => expect(pair.retired).toEqual([side.id]));
+    expect(pair.connections).toEqual([main.id]);
+    expect(document.querySelectorAll('canvas')).toHaveLength(1);
+    expect(nativeWork).toHaveLength(1);
+    expect(nativeWork[0]!.closed).toBe(false);
+  },
+);
 
-it('keeps Undo on Side while its cancelled image intake settles after focus moves to Main', async () => {
-  const main = await WorkspaceTesting.open({ workspaceId: 'settlement-main' });
-  const side = await WorkspaceTesting.open({ workspaceId: 'settlement-side' });
-  documents.push(main, side);
-  renderWorkspacePair(main, side);
-  const user = userEvent.setup();
-  await screen.findByText('Ready settlement-main');
-  await openWorkspaceMenu(user);
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const [mainCanvas, sideCanvas] = [...document.querySelectorAll('canvas')];
-  await user.click(screen.getByRole('button', { name: 'Shapes' }));
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: mainCanvas!,
-    coords: { clientX: 200, clientY: 180 },
-  });
-  await waitFor(() =>
-    expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1),
-  );
-  const image = await deferredImageClipboard(user);
-  await user.click(screen.getByRole('button', { name: 'Shapes' }));
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: sideCanvas!,
-    coords: { clientX: 200, clientY: 180 },
-  });
-  await waitFor(() =>
-    expect(side.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1),
-  );
-  await user.paste(image.clipboard);
-  await image.inFlight;
-  try {
-    await user.keyboard(
-      isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+it.skipIf(!SPACES_ENABLED)(
+  'keeps Undo on Side while its cancelled image intake settles after focus moves to Main',
+  async () => {
+    const main = await WorkspaceTesting.open({
+      workspaceId: 'settlement-main',
+    });
+    const side = await WorkspaceTesting.open({
+      workspaceId: 'settlement-side',
+    });
+    documents.push(main, side);
+    renderWorkspacePair(main, side);
+    const user = userEvent.setup();
+    await screen.findByText('Ready settlement-main');
+    await openWorkspaceMenu(user);
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
     );
+    const [mainCanvas, sideCanvas] = [...document.querySelectorAll('canvas')];
+    await user.click(screen.getByRole('button', { name: 'Shapes' }));
     await user.pointer({
       keys: '[MouseLeft]',
       target: mainCanvas!,
-      coords: { clientX: 650, clientY: 500 },
+      coords: { clientX: 200, clientY: 180 },
     });
-  } finally {
-    image.release();
-  }
-  await awaitWorkspaceActionsIdle(side);
-  await waitFor(() => expect(side.undo.canRedo()).toBe(true));
-  await waitFor(() =>
-    expect(side.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0),
-  );
-  expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1);
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: sideCanvas!,
-    coords: { clientX: 700, clientY: 550 },
-  });
-  await user.keyboard(
-    isApplePlatform
-      ? '{Meta>}{Shift>}z{/Shift}{/Meta}'
-      : '{Control>}{Shift>}z{/Shift}{/Control}',
-  );
-  await waitFor(() =>
-    expect(side.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1),
-  );
-  await user.keyboard('{Delete}');
-  await waitFor(() =>
-    expect(side.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0),
-  );
-  expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1);
-});
+    await waitFor(() =>
+      expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1),
+    );
+    const image = await deferredImageClipboard(user);
+    await user.click(screen.getByRole('button', { name: 'Shapes' }));
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: sideCanvas!,
+      coords: { clientX: 200, clientY: 180 },
+    });
+    await waitFor(() =>
+      expect(side.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1),
+    );
+    await user.paste(image.clipboard);
+    await image.inFlight;
+    try {
+      await user.keyboard(
+        isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+      );
+      await user.pointer({
+        keys: '[MouseLeft]',
+        target: mainCanvas!,
+        coords: { clientX: 650, clientY: 500 },
+      });
+    } finally {
+      image.release();
+    }
+    await awaitWorkspaceActionsIdle(side);
+    await waitFor(() => expect(side.undo.canRedo()).toBe(true));
+    await waitFor(() =>
+      expect(side.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0),
+    );
+    expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1);
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: sideCanvas!,
+      coords: { clientX: 700, clientY: 550 },
+    });
+    await user.keyboard(
+      isApplePlatform
+        ? '{Meta>}{Shift>}z{/Shift}{/Meta}'
+        : '{Control>}{Shift>}z{/Shift}{/Control}',
+    );
+    await waitFor(() =>
+      expect(side.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1),
+    );
+    await user.keyboard('{Delete}');
+    await waitFor(() =>
+      expect(side.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0),
+    );
+    expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1);
+  },
+);
 
 it.skipIf(!SPACES_ENABLED)(
   'renders colliding token paths through each workspace own canonical token context',
@@ -2321,58 +2383,61 @@ it.skipIf(!SPACES_ENABLED)(
   },
 );
 
-it('persists the Side workspace independently while keeping Main canonical data and Undo alive', async () => {
-  const main = await WorkspaceDoc.open({
-    workspaceId: 'persistent-cross-main',
-  });
-  const side = await WorkspaceDoc.open({
-    workspaceId: 'persistent-cross-side',
-  });
-  const sideReleased = new Promise<void>((resolve) =>
-    side.ydoc.once('destroy', () => resolve()),
-  );
-  const pair = renderWorkspacePair(main, side);
-  const user = userEvent.setup();
-  await screen.findByText('Ready persistent-cross-main');
-  await openWorkspaceMenu(user);
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const [mainCanvas, sideCanvas] = [...document.querySelectorAll('canvas')];
-  for (const canvas of [mainCanvas!, sideCanvas!]) {
-    await user.click(screen.getByRole('button', { name: 'Shapes' }));
-    await user.pointer({
-      keys: '[MouseLeft]',
-      target: canvas,
-      coords: { clientX: 210, clientY: 180 },
+it.skipIf(!SPACES_ENABLED)(
+  'persists the Side workspace independently while keeping Main canonical data and Undo alive',
+  async () => {
+    const main = await WorkspaceDoc.open({
+      workspaceId: 'persistent-cross-main',
     });
-  }
-  await waitFor(() =>
-    expect([
-      main.getPages()[0]!.sceneGraph.getRootIds().length,
-      side.getPages()[0]!.sceneGraph.getRootIds().length,
-    ]).toEqual([1, 1]),
-  );
-  await closeActiveSideView(user);
-  await sideReleased;
-  expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1);
-  const reopened = await WorkspaceDoc.open({ workspaceId: side.id });
-  try {
-    expect(reopened).not.toBe(side);
-    expect(reopened.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1);
-    expect(pair.connections).toEqual([main.id, side.id]);
-    await user.keyboard(
-      isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+    const side = await WorkspaceDoc.open({
+      workspaceId: 'persistent-cross-side',
+    });
+    const sideReleased = new Promise<void>((resolve) =>
+      side.ydoc.once('destroy', () => resolve()),
     );
+    const pair = renderWorkspacePair(main, side);
+    const user = userEvent.setup();
+    await screen.findByText('Ready persistent-cross-main');
+    await openWorkspaceMenu(user);
     await waitFor(() =>
-      expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0),
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
     );
-    expect(reopened.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1);
-  } finally {
-    await reopened.destroy();
-    pair.unmount();
-  }
-});
+    const [mainCanvas, sideCanvas] = [...document.querySelectorAll('canvas')];
+    for (const canvas of [mainCanvas!, sideCanvas!]) {
+      await user.click(screen.getByRole('button', { name: 'Shapes' }));
+      await user.pointer({
+        keys: '[MouseLeft]',
+        target: canvas,
+        coords: { clientX: 210, clientY: 180 },
+      });
+    }
+    await waitFor(() =>
+      expect([
+        main.getPages()[0]!.sceneGraph.getRootIds().length,
+        side.getPages()[0]!.sceneGraph.getRootIds().length,
+      ]).toEqual([1, 1]),
+    );
+    await closeActiveSideView(user);
+    await sideReleased;
+    expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1);
+    const reopened = await WorkspaceDoc.open({ workspaceId: side.id });
+    try {
+      expect(reopened).not.toBe(side);
+      expect(reopened.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1);
+      expect(pair.connections).toEqual([main.id, side.id]);
+      await user.keyboard(
+        isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+      );
+      await waitFor(() =>
+        expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0),
+      );
+      expect(reopened.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1);
+    } finally {
+      await reopened.destroy();
+      pair.unmount();
+    }
+  },
+);
 
 it.skipIf(!SPACES_ENABLED).each([false, true])(
   'restores the invoking PM view after queued Undo settles across focus (same document: %s)',
@@ -2569,82 +2634,88 @@ it.skipIf(!SPACES_ENABLED)(
   },
 );
 
-it('keeps shared Properties field edits on the clicked Page and returns to Main after Side closes', async () => {
-  const doc = await WorkspaceTesting.open({
-    workspaceId: 'shared-properties-pages',
-  });
-  documents.push(doc);
-  const main = doc.getPages()[0]!;
-  const side = doc.getPage(await doc.addPage('Reference'))!;
-  const mainShape = createNode('rect');
-  mainShape.id = 'main-shape';
-  mainShape.name = 'Main shape';
-  main.sceneGraph.addNode(mainShape);
-  const sideShape = createNode('rect');
-  sideShape.id = 'side-shape';
-  sideShape.name = 'Side shape';
-  side.sceneGraph.addNode(sideShape);
-  const user = userEvent.setup();
-  render(<DocumentEditor doc={doc} />);
-  await screen.findByText('Ready shared-properties-pages');
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: within(
-      screen.getByRole('tablist', { name: 'Open views' }),
-    ).getByRole('tab', { name: 'Reference' }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open in split' }),
-  );
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const mainCanvas = document.querySelector(
-    '[data-canvas-view="main-canvas"] canvas',
-  )!;
-  const sideCanvas = [...document.querySelectorAll('canvas')].find(
-    (canvas) => canvas !== mainCanvas,
-  )!;
-  await user.click(sideCanvas);
-  await user.keyboard(
-    isApplePlatform ? '{Meta>}a{/Meta}' : '{Control>}a{/Control}',
-  );
-  const width = await screen.findByRole('textbox', { name: 'Width' });
-  await user.clear(width);
-  await user.type(width, '240{Enter}');
-  await waitFor(() =>
-    expect(
-      side.sceneGraph.getNode('side-shape')?.components.transform.width,
-    ).toBe(240),
-  );
-  expect(
-    main.sceneGraph.getNode('main-shape')?.components.transform.width,
-  ).toBe(100);
-  await user.click(mainCanvas);
-  await user.keyboard(
-    isApplePlatform ? '{Meta>}a{/Meta}' : '{Control>}a{/Control}',
-  );
-  await user.clear(screen.getByRole('textbox', { name: 'Width' }));
-  await user.type(screen.getByRole('textbox', { name: 'Width' }), '180{Enter}');
-  await waitFor(() =>
+it.skipIf(!SPACES_ENABLED)(
+  'keeps shared Properties field edits on the clicked Page and returns to Main after Side closes',
+  async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'shared-properties-pages',
+    });
+    documents.push(doc);
+    const main = doc.getPages()[0]!;
+    const side = doc.getPage(await doc.addPage('Reference'))!;
+    const mainShape = createNode('rect');
+    mainShape.id = 'main-shape';
+    mainShape.name = 'Main shape';
+    main.sceneGraph.addNode(mainShape);
+    const sideShape = createNode('rect');
+    sideShape.id = 'side-shape';
+    sideShape.name = 'Side shape';
+    side.sceneGraph.addNode(sideShape);
+    const user = userEvent.setup();
+    render(<DocumentEditor doc={doc} />);
+    await screen.findByText('Ready shared-properties-pages');
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: within(
+        screen.getByRole('tablist', { name: 'Open views' }),
+      ).getByRole('tab', { name: 'Reference' }),
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Open in split' }),
+    );
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    const mainCanvas = document.querySelector(
+      '[data-canvas-view="main-canvas"] canvas',
+    )!;
+    const sideCanvas = [...document.querySelectorAll('canvas')].find(
+      (canvas) => canvas !== mainCanvas,
+    )!;
+    await user.click(sideCanvas);
+    await user.keyboard(
+      isApplePlatform ? '{Meta>}a{/Meta}' : '{Control>}a{/Control}',
+    );
+    const width = await screen.findByRole('textbox', { name: 'Width' });
+    await user.clear(width);
+    await user.type(width, '240{Enter}');
+    await waitFor(() =>
+      expect(
+        side.sceneGraph.getNode('side-shape')?.components.transform.width,
+      ).toBe(240),
+    );
     expect(
       main.sceneGraph.getNode('main-shape')?.components.transform.width,
-    ).toBe(180),
-  );
-  expect(
-    side.sceneGraph.getNode('side-shape')?.components.transform.width,
-  ).toBe(240);
-  await user.click(sideCanvas);
-  await closeActiveSideView(user);
-  await waitFor(() =>
-    expect(screen.getByRole('textbox', { name: 'Width' })).toHaveProperty(
-      'value',
-      '180',
-    ),
-  );
-});
+    ).toBe(100);
+    await user.click(mainCanvas);
+    await user.keyboard(
+      isApplePlatform ? '{Meta>}a{/Meta}' : '{Control>}a{/Control}',
+    );
+    await user.clear(screen.getByRole('textbox', { name: 'Width' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Width' }),
+      '180{Enter}',
+    );
+    await waitFor(() =>
+      expect(
+        main.sceneGraph.getNode('main-shape')?.components.transform.width,
+      ).toBe(180),
+    );
+    expect(
+      side.sceneGraph.getNode('side-shape')?.components.transform.width,
+    ).toBe(240);
+    await user.click(sideCanvas);
+    await closeActiveSideView(user);
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Width' })).toHaveProperty(
+        'value',
+        '180',
+      ),
+    );
+  },
+);
 
-it.each([false, true])(
+it.skipIf(!SPACES_ENABLED).each([false, true])(
   'captures shared Properties scrub and queued fields while switching canvas target (same workspace: %s)',
   async (sameWorkspace) => {
     const mainDoc = await WorkspaceTesting.open({
@@ -2908,77 +2979,88 @@ it.each([false, true])(
   },
 );
 
-it('reveals Side layers while Main is empty and selects the Side row for subsequent Properties edits', async () => {
-  const doc = await WorkspaceTesting.open({ workspaceId: 'empty-main-layers' });
-  documents.push(doc);
-  const page = doc.getPage(await doc.addPage('Reference'))!;
-  const node = createNode('rect');
-  node.name = 'Reference shape';
-  page.sceneGraph.addNode(node);
-  const user = userEvent.setup();
-  render(<DocumentEditor doc={doc} layers={<ActualSharedSidebar />} />);
-  await screen.findByText('Ready empty-main-layers');
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: within(
-      screen.getByRole('tablist', { name: 'Open views' }),
-    ).getByRole('tab', { name: 'Reference' }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open in split' }),
-  );
-  await showSideLayers(user);
-  await user.click(
-    within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
-      'treeitem',
-      { name: 'Reference shape' },
-    ),
-  );
-  await user.clear(screen.getByRole('textbox', { name: 'Width' }));
-  await user.type(screen.getByRole('textbox', { name: 'Width' }), '222{Enter}');
-  await waitFor(() =>
-    expect(page.sceneGraph.getNode(node.id)?.components.transform.width).toBe(
-      222,
-    ),
-  );
-  expect(doc.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0);
-});
+it.skipIf(!SPACES_ENABLED)(
+  'reveals Side layers while Main is empty and selects the Side row for subsequent Properties edits',
+  async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'empty-main-layers',
+    });
+    documents.push(doc);
+    const page = doc.getPage(await doc.addPage('Reference'))!;
+    const node = createNode('rect');
+    node.name = 'Reference shape';
+    page.sceneGraph.addNode(node);
+    const user = userEvent.setup();
+    render(<DocumentEditor doc={doc} layers={<ActualSharedSidebar />} />);
+    await screen.findByText('Ready empty-main-layers');
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: within(
+        screen.getByRole('tablist', { name: 'Open views' }),
+      ).getByRole('tab', { name: 'Reference' }),
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Open in split' }),
+    );
+    await showSideLayers(user);
+    await user.click(
+      within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
+        'treeitem',
+        { name: 'Reference shape' },
+      ),
+    );
+    await user.clear(screen.getByRole('textbox', { name: 'Width' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Width' }),
+      '222{Enter}',
+    );
+    await waitFor(() =>
+      expect(page.sceneGraph.getNode(node.id)?.components.transform.width).toBe(
+        222,
+      ),
+    );
+    expect(doc.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0);
+  },
+);
 
-it('names the listed page in the Layers heading only while the canvases are split', async () => {
-  const doc = await WorkspaceTesting.open({
-    workspaceId: 'split-layers-title',
-  });
-  documents.push(doc);
-  const main = createNode('rect');
-  main.name = 'Main shape';
-  doc.getPages()[0]!.sceneGraph.addNode(main);
-  const reference = doc.getPage(await doc.addPage('Reference'))!;
-  const node = createNode('rect');
-  node.name = 'Reference shape';
-  reference.sceneGraph.addNode(node);
-  const user = userEvent.setup();
-  render(<DocumentEditor doc={doc} layers={<ActualSharedSidebar />} />);
-  await screen.findByText('Ready split-layers-title');
-  expect(await screen.findByRole('heading', { name: 'Layers' })).toBeTruthy();
+it.skipIf(!SPACES_ENABLED)(
+  'names the listed page in the Layers heading only while the canvases are split',
+  async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'split-layers-title',
+    });
+    documents.push(doc);
+    const main = createNode('rect');
+    main.name = 'Main shape';
+    doc.getPages()[0]!.sceneGraph.addNode(main);
+    const reference = doc.getPage(await doc.addPage('Reference'))!;
+    const node = createNode('rect');
+    node.name = 'Reference shape';
+    reference.sceneGraph.addNode(node);
+    const user = userEvent.setup();
+    render(<DocumentEditor doc={doc} layers={<ActualSharedSidebar />} />);
+    await screen.findByText('Ready split-layers-title');
+    expect(await screen.findByRole('heading', { name: 'Layers' })).toBeTruthy();
 
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: within(
-      screen.getByRole('tablist', { name: 'Open views' }),
-    ).getByRole('tab', { name: 'Reference' }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open in split' }),
-  );
-  await showSideLayers(user);
-  expect(
-    await screen.findByRole('heading', { name: 'Layers (Reference)' }),
-  ).toBeTruthy();
-  await showMainLayers(user);
-  expect(
-    await screen.findByRole('heading', { name: 'Layers (Page 1)' }),
-  ).toBeTruthy();
-});
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: within(
+        screen.getByRole('tablist', { name: 'Open views' }),
+      ).getByRole('tab', { name: 'Reference' }),
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Open in split' }),
+    );
+    await showSideLayers(user);
+    expect(
+      await screen.findByRole('heading', { name: 'Layers (Reference)' }),
+    ).toBeTruthy();
+    await showMainLayers(user);
+    expect(
+      await screen.findByRole('heading', { name: 'Layers (Page 1)' }),
+    ).toBeTruthy();
+  },
+);
 
 it('retains the auto-layout field owner through another action awaiting external I/O', async () => {
   const doc = await WorkspaceTesting.open({
@@ -3207,11 +3289,13 @@ const queuedPropertyActions = [
   'component',
   'preset',
 ] as const;
-it.each(
-  queuedPropertyActions.flatMap((action) =>
-    [false, true].map((sameWorkspace) => ({ action, sameWorkspace })),
-  ),
-)(
+it
+  .skipIf(!SPACES_ENABLED)
+  .each(
+    queuedPropertyActions.flatMap((action) =>
+      [false, true].map((sameWorkspace) => ({ action, sameWorkspace })),
+    ),
+  )(
   'captures pending Properties $action owner and Undo selection (same workspace: $sameWorkspace)',
   async ({ action, sameWorkspace }) => {
     const mainDoc = await WorkspaceTesting.open({
@@ -3385,7 +3469,7 @@ it.each(
   },
 );
 
-it.each([false, true])(
+it.each(SPACES_ENABLED ? [false, true] : [false])(
   'renames with F2 from the actual SidebarHomeView Main owner (Side visible: %s)',
   async (showSide) => {
     const doc = await WorkspaceTesting.open({
@@ -3450,11 +3534,13 @@ it.each([false, true])(
   },
 );
 
-it.each(
-  [false, true].flatMap((sameWorkspace) =>
-    [false, true].map((pendingIO) => ({ sameWorkspace, pendingIO })),
-  ),
-)(
+it
+  .skipIf(!SPACES_ENABLED)
+  .each(
+    [false, true].flatMap((sameWorkspace) =>
+      [false, true].map((pendingIO) => ({ sameWorkspace, pendingIO })),
+    ),
+  )(
   'detaches the bound Side text range on its captured source (same workspace: $sameWorkspace; I/O pending: $pendingIO)',
   async ({ sameWorkspace, pendingIO }) => {
     const mainDoc = await WorkspaceTesting.open({
@@ -3661,23 +3747,187 @@ it.each(
   },
 );
 
-it('retains several Side Page views through Main Page navigation, hide, reopen and closing only views', async () => {
-  const doc = await WorkspaceTesting.open({
-    workspaceId: 'durable-side-pages',
-  });
-  documents.push(doc);
-  const first = doc.getPages()[0]!;
-  const reference = doc.getPage(doc.addPage('Reference'))!;
-  const detail = doc.getPage(doc.addPage('Detail'))!;
-  const user = userEvent.setup();
-  render(<DocumentEditor doc={doc} />);
-  await screen.findByText('Ready durable-side-pages');
-  for (const name of ['Reference', 'Detail', 'Reference']) {
+it.skipIf(!SPACES_ENABLED)(
+  'retains several Side Page views through Main Page navigation, hide, reopen and closing only views',
+  async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'durable-side-pages',
+    });
+    documents.push(doc);
+    const first = doc.getPages()[0]!;
+    const reference = doc.getPage(doc.addPage('Reference'))!;
+    const detail = doc.getPage(doc.addPage('Detail'))!;
+    const user = userEvent.setup();
+    render(<DocumentEditor doc={doc} />);
+    await screen.findByText('Ready durable-side-pages');
+    for (const name of ['Reference', 'Detail', 'Reference']) {
+      await user.pointer({
+        keys: '[MouseRight]',
+        target: screen
+          .getAllByRole('tab', { name })
+          .find((tab) => !tab.closest('[aria-label="Side views"]'))!,
+      });
+      await user.click(
+        await screen.findByRole('menuitem', { name: 'Open in split' }),
+      );
+      await waitFor(() =>
+        expect(document.querySelectorAll('canvas')).toHaveLength(2),
+      );
+    }
+    const strip = await sideViewMenu(user);
+    expect(strip.getAllByRole('button', { name: /^Close / })).toHaveLength(3);
+    await selectSideView(user, 'Detail');
+    // Main navigation leaves the split with the page it belongs to, and coming
+    // back finds every view it held.
+    const pageTab = (name: string) =>
+      within(screen.getByRole('tablist', { name: 'Open views' })).getByRole(
+        'tab',
+        {
+          name,
+        },
+      );
+    await user.click(pageTab('Reference'));
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(1),
+    );
+    await user.click(pageTab(first.name));
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    expect(
+      (await sideViewMenu(user)).getAllByRole('button', { name: /^Close / }),
+    ).toHaveLength(3);
+    await user.click(screen.getByRole('button', { name: 'Hide side panel' }));
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(1),
+    );
+    await user.click(screen.getByRole('button', { name: 'Show side panel' }));
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    const restored = await sideViewMenu(user);
+    expect(
+      restored
+        .getByRole('button', { name: 'Detail' })
+        .getAttribute('aria-current'),
+    ).toBe('page');
+    await user.click(restored.getByRole('button', { name: 'Close Detail' }));
+    expect(restored.getAllByRole('button', { name: /^Close / })).toHaveLength(
+      2,
+    );
+    for (const close of restored.getAllByRole('button', {
+      name: 'Close Reference',
+    }))
+      await user.click(close);
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(1),
+    );
+    expect(screen.queryByRole('button', { name: 'Side views' })).toBeNull();
+    expect(doc.getPages().map((page) => page.id)).toEqual([
+      first.id,
+      reference.id,
+      detail.id,
+    ]);
+  },
+);
+
+it.skipIf(!SPACES_ENABLED)(
+  'retains the real ProductApp Side view across Main workspace navigation and drains pending edits after closing it',
+  async () => {
+    const main = await WorkspaceTesting.open({
+      workspaceId: 'product-tabs-main',
+    });
+    const next = await WorkspaceTesting.open({
+      workspaceId: 'product-tabs-next',
+    });
+    documents.push(main, next);
+    const page = main.getPage(main.addPage('Reference'))!;
+    const node = createNode('rect');
+    node.name = 'Retained shape';
+    page.sceneGraph.addNode(node);
+    const { catalog } = createFakeWorkspaceCatalog();
+    const entries: WorkspaceSummary[] = [main, next].map((doc, index) => ({
+      id: doc.id as WorkspaceId,
+      name: index === 0 ? 'Main document' : 'Next document',
+      location: {
+        kind: 'project',
+        teamId: fakeTeamId,
+        projectId: fakeProjectId,
+      },
+      sortKey: doc.id,
+      thumbnail: null,
+      createdBy: fakeUserId,
+      updatedBy: fakeUserId,
+      createdAt: 1,
+      updatedAt: 1,
+      trashedAt: null,
+      lastOpenedAt: 1,
+    }));
+    catalog.getWorkspace = async (id) =>
+      entries.find((entry) => entry.id === id) ?? null;
+    catalog.listWorkspaces = async () => entries;
+    catalog.listProjects = async () => [
+      {
+        id: fakeProjectId,
+        teamId: fakeTeamId,
+        name: 'Main project',
+        sortKey: 'a',
+        createdBy: fakeUserId,
+        updatedBy: fakeUserId,
+        createdAt: 1,
+        updatedAt: 1,
+        trashedAt: null,
+      },
+    ];
+    vi.spyOn(WorkspaceDoc, 'open').mockImplementation(
+      async ({ workspaceId }) => (workspaceId === main.id ? main : next),
+    );
+    // The I/O boundary stays offline; canonical acquisition, hydration and providers are real.
+    class OfflineSocket extends EventTarget {
+      readyState = 0;
+      send() {}
+      close() {
+        this.readyState = 3;
+      }
+    }
+    vi.stubGlobal('WebSocket', OfflineSocket);
+    const user = userEvent.setup();
+    const local = createTestProductServices();
+    function RoutedEditor() {
+      const doc = useWorkspaceDoc();
+      return (
+        <DocumentEditor doc={doc}>
+          <TopBarWorkspace panelCloseVisible={false} />
+        </DocumentEditor>
+      );
+    }
+    window.history.replaceState(null, '', `/editor/${main.id}`);
+    const destroy = vi.spyOn(main, 'destroy');
+    render(
+      <ProductApp
+        composition={createTestProductComposition({
+          screens: { editor: RoutedEditor },
+          services: {
+            ...local,
+            auth: signedInProductAuth(),
+            workspaceCatalog: {
+              ...local.workspaceCatalog,
+              createWorkspaceCatalog: async () => catalog,
+            },
+            workspacePreview: {
+              ...local.workspacePreview,
+              createRenderer: () => null,
+            },
+          },
+        })}
+      />,
+    );
+    await screen.findByText(`Ready ${main.id}`);
     await user.pointer({
       keys: '[MouseRight]',
-      target: screen
-        .getAllByRole('tab', { name })
-        .find((tab) => !tab.closest('[aria-label="Side views"]'))!,
+      target: within(
+        screen.getByRole('tablist', { name: 'Open views' }),
+      ).getByRole('tab', { name: 'Reference' }),
     });
     await user.click(
       await screen.findByRole('menuitem', { name: 'Open in split' }),
@@ -3685,334 +3935,194 @@ it('retains several Side Page views through Main Page navigation, hide, reopen a
     await waitFor(() =>
       expect(document.querySelectorAll('canvas')).toHaveLength(2),
     );
-  }
-  const strip = await sideViewMenu(user);
-  expect(strip.getAllByRole('button', { name: /^Close / })).toHaveLength(3);
-  await selectSideView(user, 'Detail');
-  // Main navigation leaves the split with the page it belongs to, and coming
-  // back finds every view it held.
-  const pageTab = (name: string) =>
-    within(screen.getByRole('tablist', { name: 'Open views' })).getByRole(
-      'tab',
-      {
-        name,
-      },
+    await showSideLayers(user);
+    await user.click(
+      within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
+        'treeitem',
+        { name: 'Retained shape' },
+      ),
     );
-  await user.click(pageTab('Reference'));
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(1),
-  );
-  await user.click(pageTab(first.name));
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  expect(
-    (await sideViewMenu(user)).getAllByRole('button', { name: /^Close / }),
-  ).toHaveLength(3);
-  await user.click(screen.getByRole('button', { name: 'Hide side panel' }));
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(1),
-  );
-  await user.click(screen.getByRole('button', { name: 'Show side panel' }));
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const restored = await sideViewMenu(user);
-  expect(
-    restored
-      .getByRole('button', { name: 'Detail' })
-      .getAttribute('aria-current'),
-  ).toBe('page');
-  await user.click(restored.getByRole('button', { name: 'Close Detail' }));
-  expect(restored.getAllByRole('button', { name: /^Close / })).toHaveLength(2);
-  for (const close of restored.getAllByRole('button', {
-    name: 'Close Reference',
-  }))
-    await user.click(close);
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(1),
-  );
-  expect(screen.queryByRole('button', { name: 'Side views' })).toBeNull();
-  expect(doc.getPages().map((page) => page.id)).toEqual([
-    first.id,
-    reference.id,
-    detail.id,
-  ]);
-});
-
-it('retains the real ProductApp Side view across Main workspace navigation and drains pending edits after closing it', async () => {
-  const main = await WorkspaceTesting.open({
-    workspaceId: 'product-tabs-main',
-  });
-  const next = await WorkspaceTesting.open({
-    workspaceId: 'product-tabs-next',
-  });
-  documents.push(main, next);
-  const page = main.getPage(main.addPage('Reference'))!;
-  const node = createNode('rect');
-  node.name = 'Retained shape';
-  page.sceneGraph.addNode(node);
-  const { catalog } = createFakeWorkspaceCatalog();
-  const entries: WorkspaceSummary[] = [main, next].map((doc, index) => ({
-    id: doc.id as WorkspaceId,
-    name: index === 0 ? 'Main document' : 'Next document',
-    location: { kind: 'project', teamId: fakeTeamId, projectId: fakeProjectId },
-    sortKey: doc.id,
-    thumbnail: null,
-    createdBy: fakeUserId,
-    updatedBy: fakeUserId,
-    createdAt: 1,
-    updatedAt: 1,
-    trashedAt: null,
-    lastOpenedAt: 1,
-  }));
-  catalog.getWorkspace = async (id) =>
-    entries.find((entry) => entry.id === id) ?? null;
-  catalog.listWorkspaces = async () => entries;
-  catalog.listProjects = async () => [
-    {
-      id: fakeProjectId,
-      teamId: fakeTeamId,
-      name: 'Main project',
-      sortKey: 'a',
-      createdBy: fakeUserId,
-      updatedBy: fakeUserId,
-      createdAt: 1,
-      updatedAt: 1,
-      trashedAt: null,
-    },
-  ];
-  vi.spyOn(WorkspaceDoc, 'open').mockImplementation(async ({ workspaceId }) =>
-    workspaceId === main.id ? main : next,
-  );
-  // The I/O boundary stays offline; canonical acquisition, hydration and providers are real.
-  class OfflineSocket extends EventTarget {
-    readyState = 0;
-    send() {}
-    close() {
-      this.readyState = 3;
-    }
-  }
-  vi.stubGlobal('WebSocket', OfflineSocket);
-  const user = userEvent.setup();
-  const local = createTestProductServices();
-  function RoutedEditor() {
-    const doc = useWorkspaceDoc();
-    return (
-      <DocumentEditor doc={doc}>
-        <TopBarWorkspace panelCloseVisible={false} />
-      </DocumentEditor>
-    );
-  }
-  window.history.replaceState(null, '', `/editor/${main.id}`);
-  const destroy = vi.spyOn(main, 'destroy');
-  render(
-    <ProductApp
-      composition={createTestProductComposition({
-        screens: { editor: RoutedEditor },
-        services: {
-          ...local,
-          auth: signedInProductAuth(),
-          workspaceCatalog: {
-            ...local.workspaceCatalog,
-            createWorkspaceCatalog: async () => catalog,
-          },
-          workspacePreview: {
-            ...local.workspacePreview,
-            createRenderer: () => null,
-          },
-        },
-      })}
-    />,
-  );
-  await screen.findByText(`Ready ${main.id}`);
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: within(
-      screen.getByRole('tablist', { name: 'Open views' }),
-    ).getByRole('tab', { name: 'Reference' }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open in split' }),
-  );
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  await showSideLayers(user);
-  await user.click(
-    within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
-      'treeitem',
-      { name: 'Retained shape' },
-    ),
-  );
-  await user.clear(screen.getByRole('textbox', { name: 'Width' }));
-  await user.type(screen.getByRole('textbox', { name: 'Width' }), '123{Enter}');
-  await waitFor(() =>
-    expect(page.sceneGraph.getNode(node.id)?.components.transform.width).toBe(
-      123,
-    ),
-  );
-  const before = document
-    .querySelector('[data-canvas-view]:not([data-canvas-view="main-canvas"])')
-    ?.getAttribute('data-canvas-view');
-  await user.click(
-    await screen.findByRole('button', { name: 'Main project / Main document' }),
-  );
-  await user.click(
-    await screen.findByRole('menuitemradio', { name: 'Next document' }),
-  );
-  await screen.findByText(`Ready ${next.id}`);
-  // Another document's page is on screen now: the split's second canvas
-  // leaves the screen, but the view — and the document it holds — stay.
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(1),
-  );
-  expect(destroy).not.toHaveBeenCalled();
-  await user.click(
-    await screen.findByRole('button', { name: 'Main project / Next document' }),
-  );
-  await user.click(
-    await screen.findByRole('menuitemradio', { name: 'Main document' }),
-  );
-  await screen.findByText(`Ready ${main.id}`);
-  // Returning to the document returns to a page; the split waits in Spaces.
-  await user.click(
-    within(screen.getByRole('group', { name: 'Spaces' })).getAllByRole(
-      'tab',
-    )[0]!,
-  );
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  expect(
-    document
-      .querySelector('[data-canvas-view]:not([data-canvas-view="main-canvas"])')
-      ?.getAttribute('data-canvas-view'),
-  ).toBe(before);
-  await showSideLayers(user);
-  await user.click(
-    within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
-      'treeitem',
-      { name: 'Retained shape' },
-    ),
-  );
-  expect(
-    screen.getByRole('textbox', { name: 'Width' }).getAttribute('value'),
-  ).toBe('123');
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const pending = runWorkspaceAction(main, 'External I/O', () => held);
-  try {
     await user.clear(screen.getByRole('textbox', { name: 'Width' }));
     await user.type(
       screen.getByRole('textbox', { name: 'Width' }),
-      '234{Enter}',
+      '123{Enter}',
     );
-    await closeActiveSideView(user);
+    await waitFor(() =>
+      expect(page.sceneGraph.getNode(node.id)?.components.transform.width).toBe(
+        123,
+      ),
+    );
+    const before = document
+      .querySelector('[data-canvas-view]:not([data-canvas-view="main-canvas"])')
+      ?.getAttribute('data-canvas-view');
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Main project / Main document',
+      }),
+    );
+    await user.click(
+      await screen.findByRole('menuitemradio', { name: 'Next document' }),
+    );
+    await screen.findByText(`Ready ${next.id}`);
+    // Another document's page is on screen now: the split's second canvas
+    // leaves the screen, but the view — and the document it holds — stay.
     await waitFor(() =>
       expect(document.querySelectorAll('canvas')).toHaveLength(1),
     );
     expect(destroy).not.toHaveBeenCalled();
-    release();
-    await pending;
-    await awaitWorkspaceActionsIdle(main);
-    await waitFor(() =>
-      expect(page.sceneGraph.getNode(node.id)?.components.transform.width).toBe(
-        234,
-      ),
-    );
-    // Main still holds this document, so closing its last side view does not.
-    expect(destroy).not.toHaveBeenCalled();
-  } finally {
-    release();
-    await pending;
-    vi.unstubAllGlobals();
-  }
-});
-
-it('restores independent camera and validated selection for two retained views of the same Page', async () => {
-  const doc = await WorkspaceTesting.open({
-    workspaceId: 'same-page-retained-tabs',
-  });
-  documents.push(doc);
-  const page = doc.getPage(doc.addPage('Reference'))!;
-  const node = createNode('rect');
-  node.name = 'Reference shape';
-  page.sceneGraph.addNode(node);
-  const user = userEvent.setup();
-  render(<DocumentEditor doc={doc} />);
-  await screen.findByText('Ready same-page-retained-tabs');
-  const open = async () => {
-    const tab = screen
-      .getAllByRole('tab', { name: 'Reference' })
-      .find((value) => !value.closest('[aria-label="Side views"]'))!;
-    await user.pointer({ keys: '[MouseRight]', target: tab });
     await user.click(
-      await screen.findByRole('menuitem', { name: 'Open in split' }),
+      await screen.findByRole('button', {
+        name: 'Main project / Next document',
+      }),
+    );
+    await user.click(
+      await screen.findByRole('menuitemradio', { name: 'Main document' }),
+    );
+    await screen.findByText(`Ready ${main.id}`);
+    // Returning to the document returns to a page; the split waits in Spaces.
+    await user.click(
+      within(screen.getByRole('group', { name: 'Spaces' })).getAllByRole(
+        'tab',
+      )[0]!,
     );
     await waitFor(() =>
       expect(document.querySelectorAll('canvas')).toHaveLength(2),
     );
-  };
-  await open();
-  await showSideLayers(user);
-  await user.click(
-    within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
-      'treeitem',
-      { name: 'Reference shape' },
-    ),
-  );
-  await waitFor(() =>
-    expect(nativeViewportCalls[1]?.length).toBeGreaterThan(0),
-  );
-  await user.keyboard('+');
-  await waitFor(() =>
-    expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
-  );
-  const firstCamera = nativeViewportCalls[1]!.at(-1)!;
-  await open();
-  await waitFor(() =>
-    expect(nativeViewportCalls[2]?.length).toBeGreaterThan(0),
-  );
-  expect(nativeViewportCalls[2]!.at(-1)![2]).toBe(1.25);
-  await showSideLayers(user);
-  expect(
-    within(screen.getByRole('tree', { name: 'Side layers' }))
-      .getByRole('treeitem', { name: 'Reference shape' })
-      .getAttribute('aria-selected'),
-  ).toBe('false');
-  const tabs = (await sideViewMenu(user)).getAllByRole('button', {
-    name: 'Reference',
-  });
-  await selectSideView(user, tabs[0]!.textContent!, 0);
-  await waitFor(() =>
-    expect(nativeViewportCalls[3]?.at(-1)).toEqual(firstCamera),
-  );
-  expect(
-    within(screen.getByRole('tree', { name: 'Side layers' }))
-      .getByRole('treeitem', { name: 'Reference shape' })
-      .getAttribute('aria-selected'),
-  ).toBe('true');
-  await selectSideView(user, tabs[1]!.textContent!, 1);
-  // Actual canonical mutation while the first view has no mounted subscriptions.
-  await runWorkspaceAction(doc, 'Delete retained selection', () =>
-    page.sceneGraph.removeNode(node.id),
-  );
-  await selectSideView(user, tabs[0]!.textContent!, 0);
-  await waitFor(() =>
-    expect(nativeViewportCalls[5]?.at(-1)).toEqual(firstCamera),
-  );
-  expect(
-    screen.queryByRole('treeitem', { name: 'Reference shape' }),
-  ).toBeNull();
-  expect(screen.queryByRole('textbox', { name: 'Width' })).toBeNull();
-  expect(nativeWork.filter((work) => !work.closed)).toHaveLength(2);
-  expect(page.sceneGraph.getRootIds()).toHaveLength(0);
-});
+    expect(
+      document
+        .querySelector(
+          '[data-canvas-view]:not([data-canvas-view="main-canvas"])',
+        )
+        ?.getAttribute('data-canvas-view'),
+    ).toBe(before);
+    await showSideLayers(user);
+    await user.click(
+      within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
+        'treeitem',
+        { name: 'Retained shape' },
+      ),
+    );
+    expect(
+      screen.getByRole('textbox', { name: 'Width' }).getAttribute('value'),
+    ).toBe('123');
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const pending = runWorkspaceAction(main, 'External I/O', () => held);
+    try {
+      await user.clear(screen.getByRole('textbox', { name: 'Width' }));
+      await user.type(
+        screen.getByRole('textbox', { name: 'Width' }),
+        '234{Enter}',
+      );
+      await closeActiveSideView(user);
+      await waitFor(() =>
+        expect(document.querySelectorAll('canvas')).toHaveLength(1),
+      );
+      expect(destroy).not.toHaveBeenCalled();
+      release();
+      await pending;
+      await awaitWorkspaceActionsIdle(main);
+      await waitFor(() =>
+        expect(
+          page.sceneGraph.getNode(node.id)?.components.transform.width,
+        ).toBe(234),
+      );
+      // Main still holds this document, so closing its last side view does not.
+      expect(destroy).not.toHaveBeenCalled();
+    } finally {
+      release();
+      await pending;
+      vi.unstubAllGlobals();
+    }
+  },
+);
 
-it.each([false, true])(
+it.skipIf(!SPACES_ENABLED)(
+  'restores independent camera and validated selection for two retained views of the same Page',
+  async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'same-page-retained-tabs',
+    });
+    documents.push(doc);
+    const page = doc.getPage(doc.addPage('Reference'))!;
+    const node = createNode('rect');
+    node.name = 'Reference shape';
+    page.sceneGraph.addNode(node);
+    const user = userEvent.setup();
+    render(<DocumentEditor doc={doc} />);
+    await screen.findByText('Ready same-page-retained-tabs');
+    const open = async () => {
+      const tab = screen
+        .getAllByRole('tab', { name: 'Reference' })
+        .find((value) => !value.closest('[aria-label="Side views"]'))!;
+      await user.pointer({ keys: '[MouseRight]', target: tab });
+      await user.click(
+        await screen.findByRole('menuitem', { name: 'Open in split' }),
+      );
+      await waitFor(() =>
+        expect(document.querySelectorAll('canvas')).toHaveLength(2),
+      );
+    };
+    await open();
+    await showSideLayers(user);
+    await user.click(
+      within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
+        'treeitem',
+        { name: 'Reference shape' },
+      ),
+    );
+    await waitFor(() =>
+      expect(nativeViewportCalls[1]?.length).toBeGreaterThan(0),
+    );
+    await user.keyboard('+');
+    await waitFor(() =>
+      expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
+    );
+    const firstCamera = nativeViewportCalls[1]!.at(-1)!;
+    await open();
+    await waitFor(() =>
+      expect(nativeViewportCalls[2]?.length).toBeGreaterThan(0),
+    );
+    expect(nativeViewportCalls[2]!.at(-1)![2]).toBe(1.25);
+    await showSideLayers(user);
+    expect(
+      within(screen.getByRole('tree', { name: 'Side layers' }))
+        .getByRole('treeitem', { name: 'Reference shape' })
+        .getAttribute('aria-selected'),
+    ).toBe('false');
+    const tabs = (await sideViewMenu(user)).getAllByRole('button', {
+      name: 'Reference',
+    });
+    await selectSideView(user, tabs[0]!.textContent!, 0);
+    await waitFor(() =>
+      expect(nativeViewportCalls[3]?.at(-1)).toEqual(firstCamera),
+    );
+    expect(
+      within(screen.getByRole('tree', { name: 'Side layers' }))
+        .getByRole('treeitem', { name: 'Reference shape' })
+        .getAttribute('aria-selected'),
+    ).toBe('true');
+    await selectSideView(user, tabs[1]!.textContent!, 1);
+    // Actual canonical mutation while the first view has no mounted subscriptions.
+    await runWorkspaceAction(doc, 'Delete retained selection', () =>
+      page.sceneGraph.removeNode(node.id),
+    );
+    await selectSideView(user, tabs[0]!.textContent!, 0);
+    await waitFor(() =>
+      expect(nativeViewportCalls[5]?.at(-1)).toEqual(firstCamera),
+    );
+    expect(
+      screen.queryByRole('treeitem', { name: 'Reference shape' }),
+    ).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Width' })).toBeNull();
+    expect(nativeWork.filter((work) => !work.closed)).toHaveLength(2);
+    expect(page.sceneGraph.getRootIds()).toHaveLength(0);
+  },
+);
+
+it.skipIf(!SPACES_ENABLED).each([false, true])(
   'revalidates a retained Page after deletion and resource replacement with its camera (batched transactions: %s)',
   async (batched) => {
     const doc = await WorkspaceTesting.open({
@@ -4144,452 +4254,490 @@ it.each([false, true])(
   },
 );
 
-it('drains pending Properties edits before releasing the last local pooled Side lease', async () => {
-  const main = await WorkspaceDoc.open({
-    workspaceId: `local-main-${crypto.randomUUID()}`,
-  });
-  const side = await WorkspaceDoc.open({
-    workspaceId: `local-side-${crypto.randomUUID()}`,
-  });
-  documents.push(main, side);
-  const page = side.getPages()[0]!;
-  const node = createNode('rect');
-  node.name = 'Local retained shape';
-  page.sceneGraph.addNode(node);
-  const { catalog } = createFakeWorkspaceCatalog();
-  const entries: WorkspaceSummary[] = [main, side].map((doc, index) => ({
-    id: doc.id as WorkspaceId,
-    name: index === 0 ? 'Main document' : 'Side document',
-    location: { kind: 'project', teamId: fakeTeamId, projectId: fakeProjectId },
-    sortKey: doc.id,
-    thumbnail: null,
-    createdBy: fakeUserId,
-    updatedBy: fakeUserId,
-    createdAt: 1,
-    updatedAt: 1,
-    trashedAt: null,
-    lastOpenedAt: 1,
-  }));
-  catalog.getWorkspace = async (id) =>
-    entries.find((entry) => entry.id === id) ?? null;
-  catalog.listWorkspaces = async () => entries;
-  catalog.listProjects = async () => [
-    {
-      id: fakeProjectId,
-      teamId: fakeTeamId,
-      name: 'Main project',
-      sortKey: 'a',
+it.skipIf(!SPACES_ENABLED)(
+  'drains pending Properties edits before releasing the last local pooled Side lease',
+  async () => {
+    const main = await WorkspaceDoc.open({
+      workspaceId: `local-main-${crypto.randomUUID()}`,
+    });
+    const side = await WorkspaceDoc.open({
+      workspaceId: `local-side-${crypto.randomUUID()}`,
+    });
+    documents.push(main, side);
+    const page = side.getPages()[0]!;
+    const node = createNode('rect');
+    node.name = 'Local retained shape';
+    page.sceneGraph.addNode(node);
+    const { catalog } = createFakeWorkspaceCatalog();
+    const entries: WorkspaceSummary[] = [main, side].map((doc, index) => ({
+      id: doc.id as WorkspaceId,
+      name: index === 0 ? 'Main document' : 'Side document',
+      location: {
+        kind: 'project',
+        teamId: fakeTeamId,
+        projectId: fakeProjectId,
+      },
+      sortKey: doc.id,
+      thumbnail: null,
       createdBy: fakeUserId,
       updatedBy: fakeUserId,
       createdAt: 1,
       updatedAt: 1,
       trashedAt: null,
-    },
-  ];
-  const local = createTestProductServices();
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
-  const user = userEvent.setup();
-  render(
-    <QueryClientProvider client={client}>
-      <WorkspaceCatalogProvider
-        service={{
-          ...local.workspaceCatalog,
-          createWorkspaceCatalog: async () => catalog,
-        }}
-      >
-        <RouterProvider>
-          <DocumentEditor doc={main} canonical={false}>
-            <TopBarWorkspace panelCloseVisible={false} />
-          </DocumentEditor>
-        </RouterProvider>
-      </WorkspaceCatalogProvider>
-    </QueryClientProvider>,
-  );
-  await screen.findByText(`Ready ${main.id}`);
-  await openWorkspaceMenu(user);
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  // The fixture's initial pool lease is released. The actual local content owns the last lease.
-  await side.destroy();
-  documents.splice(documents.indexOf(side), 1);
-  const destroy = vi.spyOn(side, 'destroy');
-  await showSideLayers(user);
-  await user.click(
-    within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
-      'treeitem',
-      { name: 'Local retained shape' },
-    ),
-  );
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const pending = runWorkspaceAction(side, 'External I/O', () => held);
-  try {
-    await user.clear(screen.getByRole('textbox', { name: 'Width' }));
-    await user.type(
-      screen.getByRole('textbox', { name: 'Width' }),
-      '432{Enter}',
-    );
-    await closeActiveSideView(user);
-    await waitFor(() =>
-      expect(document.querySelectorAll('canvas')).toHaveLength(1),
-    );
-    expect(destroy).not.toHaveBeenCalled();
-    release();
-    await pending;
-    await awaitWorkspaceActionsIdle(side);
-    await waitFor(() =>
-      expect(page.sceneGraph.getNode(node.id)?.components.transform.width).toBe(
-        432,
-      ),
-    );
-    await waitFor(() => expect(destroy).toHaveBeenCalledOnce());
-    expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0);
-  } finally {
-    release();
-    await pending;
-  }
-});
-
-it('adjusts the split with pointer and keyboard without replacing either canvas or document', async () => {
-  const doc = await WorkspaceTesting.open({ workspaceId: 'adjustable-split' });
-  documents.push(doc);
-  const page = doc.getPage(doc.addPage('Reference'))!;
-  const user = userEvent.setup();
-  render(<DocumentEditor doc={doc} />);
-  await screen.findByText('Ready adjustable-split');
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: screen.getByRole('tab', { name: 'Reference' }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open in split' }),
-  );
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const canvases = [...document.querySelectorAll('canvas')];
-  const separator = screen.getByRole('separator', {
-    name: 'Resize side canvas',
-  });
-  const initial = Number(separator.getAttribute('aria-valuenow'));
-  for (let step = 0; step < 60 && document.activeElement !== separator; step++)
-    await user.tab();
-  expect(document.activeElement).toBe(separator);
-  await user.keyboard('{ArrowLeft}');
-  expect(Number(separator.getAttribute('aria-valuenow'))).toBe(initial + 8);
-  await user.pointer([
-    {
-      keys: '[MouseLeft>]',
-      target: separator,
-      coords: { clientX: 500, clientY: 300 },
-    },
-    { target: separator, coords: { clientX: 420, clientY: 300 } },
-    { keys: '[/MouseLeft]', target: separator },
-  ]);
-  expect(Number(separator.getAttribute('aria-valuenow'))).toBeCloseTo(
-    initial + 88,
-  );
-  await user.keyboard('{Home}');
-  expect(separator.getAttribute('aria-valuenow')).toBe(
-    separator.getAttribute('aria-valuemin'),
-  );
-  await user.keyboard('{End}');
-  expect(separator.getAttribute('aria-valuenow')).toBe(
-    separator.getAttribute('aria-valuemax'),
-  );
-  expect([...document.querySelectorAll('canvas')]).toEqual(canvases);
-  expect(nativeWork).toHaveLength(2);
-  expect(nativeWork.every((work) => !work.closed)).toBe(true);
-  await user.click(screen.getByRole('button', { name: 'Shapes' }));
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: canvases[1]!,
-    coords: { clientX: 200, clientY: 180 },
-  });
-  await waitFor(() => expect(page.sceneGraph.getRootIds()).toHaveLength(1));
-  expect(doc.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0);
-});
-
-it('maximizes Side in the same window and restores its partition, cards, cameras and first edit', async () => {
-  const reconcile = measuredSplitGeometry();
-  const doc = await WorkspaceTesting.open({ workspaceId: 'maximize-split' });
-  documents.push(doc);
-  const main = doc.getPages()[0]!;
-  const side = doc.getPage(doc.addPage('Reference'))!;
-  const shape = createNode('rect');
-  shape.name = 'Reference shape';
-  side.sceneGraph.addNode(shape);
-  const user = userEvent.setup();
-  render(<DocumentEditor doc={doc} />);
-  await screen.findByText('Ready maximize-split');
-  expect(nativeWork).toHaveLength(1);
-  expect(nativeWork[0]!.budgets).toEqual([]);
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: screen.getByRole('tab', { name: 'Reference' }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open in split' }),
-  );
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const canvases = [...document.querySelectorAll('canvas')];
-  const separator = screen.getByRole('separator', {
-    name: 'Resize side canvas',
-  });
-  act(() => separator.focus());
-  await user.keyboard('{ArrowLeft}');
-  const partition = separator.getAttribute('aria-valuenow');
-  reconcile();
-  await showSideLayers(user);
-  await user.click(
-    within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
-      'treeitem',
-      { name: 'Reference shape' },
-    ),
-  );
-  await user.keyboard('+');
-  await waitFor(() =>
-    expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
-  );
-  const camera = nativeViewportCalls[1]!.at(-1)!;
-  await user.click(screen.getByRole('button', { name: 'Maximize side view' }));
-  expect(
-    screen.queryByRole('separator', { name: 'Resize side canvas' }),
-  ).toBeNull();
-  expect(screen.queryByRole('tree', { name: 'Main layers' })).toBeNull();
-  expect(screen.getByRole('tree', { name: 'Side layers' })).toBeTruthy();
-  expect(
-    document
-      .querySelector('[data-canvas-view="main-canvas"]')
-      ?.closest('[inert]'),
-  ).toBeTruthy();
-  expect(screen.getByRole('textbox', { name: 'Width' })).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: 'Restore split' }));
-  expect(
-    screen
-      .getByRole('separator', { name: 'Resize side canvas' })
-      .getAttribute('aria-valuenow'),
-  ).toBe(partition);
-  reconcile();
-  expect([...document.querySelectorAll('canvas')]).toEqual(canvases);
-  expect(nativeWork).toHaveLength(2);
-  expect(nativeViewportCalls[1]!.at(-1)).toEqual(camera);
-  expect(
-    (await sideViewMenu(user))
-      .getByRole('button', { name: 'Reference' })
-      .getAttribute('aria-current'),
-  ).toBe('page');
-  await selectSideView(user, 'Reference');
-  const width = screen.getByRole('textbox', { name: 'Width' });
-  await user.clear(width);
-  await user.type(width, '321{Enter}');
-  await waitFor(() =>
-    expect(side.sceneGraph.getNode(shape.id)?.components.transform?.width).toBe(
-      321,
-    ),
-  );
-  await user.keyboard(
-    isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
-  );
-  await waitFor(() =>
-    expect(
-      side.sceneGraph.getNode(shape.id)?.components.transform?.width,
-    ).not.toBe(321),
-  );
-  expect(main.sceneGraph.getRootIds()).toHaveLength(0);
-});
-
-it('publishes final split bounds and DPR through rapid reversal, maximize, restore and pending camera work', async () => {
-  const reconcile = measuredSplitGeometry();
-  vi.stubGlobal('devicePixelRatio', 2);
-  const doc = await WorkspaceTesting.open({ workspaceId: 'split-geometry' });
-  documents.push(doc);
-  const main = doc.getPages()[0]!;
-  const side = doc.getPage(doc.addPage('Reference'))!;
-  for (const page of [main, side])
-    for (let index = 0; index < 100; index++) {
-      const node = createNode('rect', {
-        transform: {
-          x: index * 100,
-          y: 200,
-          width: 80,
-          height: 60,
-          rotation: 0,
-        },
-      });
-      node.name = `${page === main ? 'Main' : 'Reference'} shape ${index}`;
-      page.sceneGraph.addNode(node);
-    }
-  const user = userEvent.setup();
-  render(<DocumentEditor doc={doc} geometry />);
-  await screen.findByText('Ready split-geometry');
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: screen.getByRole('tab', { name: 'Reference' }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open in split' }),
-  );
-  await waitFor(() => expect(nativeWork).toHaveLength(2));
-  reconcile();
-  expect(nativeWork[0]!.rects.at(-1)).toMatchObject({
-    x: 0,
-    y: 0,
-    width: 1024,
-    height: 768,
-    dpr: 2,
-  });
-  expect(nativeWork[1]!.rects.at(-1)).toMatchObject({
-    x: 612,
-    y: 24,
-    width: 294,
-    height: 588,
-    dpr: 2,
-  });
-  expect(nativeWork[1]!.sizes.at(-1)).toEqual([588, 1176]);
-  const canvases = [...document.querySelectorAll('canvas')];
-  const deltas = nativeWork.map((work) => work.deltas);
-  const separator = screen.getByRole('separator', {
-    name: 'Resize side canvas',
-  });
-  expect(separator.getAttribute('aria-controls')).toBe('side-canvas-pane');
-  await user.pointer({
-    keys: '[MouseLeft>]',
-    target: separator,
-    coords: { clientX: 612, clientY: 300 },
-  });
-  for (const x of [112, 812, 212, 712, 412, 512, 412, 512, 612, 562]) {
-    await user.pointer({
-      target: separator,
-      coords: { clientX: x, clientY: 300 },
-    });
-    reconcile();
-  }
-  await user.pointer({ keys: '[/MouseLeft]', target: separator });
-  reconcile();
-  expect(Number(separator.getAttribute('aria-valuenow'))).toBeCloseTo(344);
-  expect(nativeWork[0]!.rects.at(-1)).toMatchObject({ width: 1024, dpr: 2 });
-  expect(nativeWork[1]!.rects.at(-1)).toMatchObject({
-    x: 562,
-    width: 344,
-    height: 588,
-    dpr: 2,
-  });
-  expect(nativeWork[1]!.sizes.at(-1)).toEqual([688, 1176]);
-  await user.pointer({
-    keys: '[MouseMiddle>]',
-    target: canvases[1]!,
-    coords: { clientX: 700, clientY: 300 },
-  });
-  await user.pointer({
-    target: canvases[1]!,
-    coords: { clientX: 710, clientY: 320 },
-  });
-  await user.pointer({ keys: '[/MouseMiddle]', target: canvases[1]! });
-  await user.keyboard('+');
-  await waitFor(() =>
-    expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
-  );
-  const camera = nativeViewportCalls[1]!.at(-1)!;
-  await user.click(screen.getByRole('button', { name: 'Maximize side view' }));
-  reconcile();
-  // Native output geometry requires a positive rect. Visibility owns suppression.
-  expect(nativeWork[0]!.rects.at(-1)).toMatchObject({ width: 1024 });
-  expect(nativeWork[0]!.active.at(-1)).toBe(false);
-  expect(nativeWork[1]!.active.at(-1)).toBe(true);
-  expect(nativeWork[1]!.rects.at(-1)).toMatchObject({
-    x: 18,
-    y: 24,
-    width: 888,
-    height: 588,
-    dpr: 2,
-  });
-  expect(nativeWork[1]!.sizes.at(-1)).toEqual([1776, 1176]);
-  await user.click(screen.getByRole('button', { name: 'Restore split' }));
-  reconcile();
-  expect(nativeWork[1]!.rects.at(-1)).toMatchObject({
-    x: 562,
-    width: 344,
-    dpr: 2,
-  });
-  expect(nativeWork[0]!.active.at(-1)).toBe(true);
-  const restoredViewport = nativeViewportCalls[1]!.at(-1)!;
-  // Returning through a different viewport width adds only floating-point
-  // roundoff to X; keep all other camera/output fields exactly unchanged.
-  expect(restoredViewport[0]).toBeCloseTo(camera[0]!, 13);
-  expect(restoredViewport.slice(1)).toEqual(camera.slice(1));
-  expect(nativeWork.map((work) => work.deltas)).toEqual(deltas);
-  expect([...document.querySelectorAll('canvas')]).toEqual(canvases);
-  expect(nativeScenes.map((scene) => scene.sortedIds().length)).toEqual([
-    100, 100,
-  ]);
-  await user.click(screen.getByRole('button', { name: 'Shapes' }));
-  await user.pointer({
-    keys: '[MouseLeft]',
-    target: canvases[1]!,
-    coords: { clientX: 700, clientY: 400 },
-  });
-  await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(101));
-  expect(main.sceneGraph.getRootIds()).toHaveLength(100);
-});
-
-it('explains Main-only Tokens during Side maximize and authors only Main after the public restore action', async () => {
-  const main = await WorkspaceTesting.open({ workspaceId: 'max-tokens-main' });
-  const side = await WorkspaceTesting.open({ workspaceId: 'max-tokens-side' });
-  documents.push(main, side);
-  for (const [doc, name] of [
-    [main, 'Main tokens'],
-    [side, 'Side tokens'],
-  ] as const)
-    addTestSet(doc.tokenStore, {
-      id: 'core',
-      name,
-      tokens: {
-        'space.seed': {
-          name: 'space.seed',
-          type: 'spacing',
-          value: { type: 'spacing', source: '8' },
-        },
+      lastOpenedAt: 1,
+    }));
+    catalog.getWorkspace = async (id) =>
+      entries.find((entry) => entry.id === id) ?? null;
+    catalog.listWorkspaces = async () => entries;
+    catalog.listProjects = async () => [
+      {
+        id: fakeProjectId,
+        teamId: fakeTeamId,
+        name: 'Main project',
+        sortKey: 'a',
+        createdBy: fakeUserId,
+        updatedBy: fakeUserId,
+        createdAt: 1,
+        updatedAt: 1,
+        trashedAt: null,
+      },
+    ];
+    const local = createTestProductServices();
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
       },
     });
-  renderWorkspacePair(main, side, { children: <WorkSpaceTokens /> });
-  const user = userEvent.setup();
-  await screen.findByText('Ready max-tokens-main');
-  await openWorkspaceMenu(user);
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  expect(screen.getByRole('button', { name: 'Add token' })).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: 'Maximize side view' }));
-  expect(screen.getByRole('status').textContent).toContain(
-    'Tokens belong to Main. Restore the split to edit tokens.',
-  );
-  expect(screen.queryByRole('button', { name: 'Add token' })).toBeNull();
-  await user.click(
-    screen.getByRole('button', { name: 'Restore split for Main Tokens' }),
-  );
-  await user.click(screen.getByRole('button', { name: 'Add token' }));
-  const dialog = await screen.findByRole('dialog', { name: 'New Token' });
-  await user.click(within(dialog).getByRole('radio', { name: 'Spacing' }));
-  await user.type(within(dialog).getByLabelText('Name'), 'space.main');
-  await user.type(within(dialog).getByLabelText('Value'), '24');
-  await user.click(within(dialog).getByRole('button', { name: 'Create' }));
-  await waitFor(() =>
-    expect(main.tokenStore.getTokenAtPath('core', 'space.main').kind).toBe(
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <WorkspaceCatalogProvider
+          service={{
+            ...local.workspaceCatalog,
+            createWorkspaceCatalog: async () => catalog,
+          }}
+        >
+          <RouterProvider>
+            <DocumentEditor doc={main} canonical={false}>
+              <TopBarWorkspace panelCloseVisible={false} />
+            </DocumentEditor>
+          </RouterProvider>
+        </WorkspaceCatalogProvider>
+      </QueryClientProvider>,
+    );
+    await screen.findByText(`Ready ${main.id}`);
+    await openWorkspaceMenu(user);
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    // The fixture's initial pool lease is released. The actual local content owns the last lease.
+    await side.destroy();
+    documents.splice(documents.indexOf(side), 1);
+    const destroy = vi.spyOn(side, 'destroy');
+    await showSideLayers(user);
+    await user.click(
+      within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
+        'treeitem',
+        { name: 'Local retained shape' },
+      ),
+    );
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const pending = runWorkspaceAction(side, 'External I/O', () => held);
+    try {
+      await user.clear(screen.getByRole('textbox', { name: 'Width' }));
+      await user.type(
+        screen.getByRole('textbox', { name: 'Width' }),
+        '432{Enter}',
+      );
+      await closeActiveSideView(user);
+      await waitFor(() =>
+        expect(document.querySelectorAll('canvas')).toHaveLength(1),
+      );
+      expect(destroy).not.toHaveBeenCalled();
+      release();
+      await pending;
+      await awaitWorkspaceActionsIdle(side);
+      await waitFor(() =>
+        expect(
+          page.sceneGraph.getNode(node.id)?.components.transform.width,
+        ).toBe(432),
+      );
+      await waitFor(() => expect(destroy).toHaveBeenCalledOnce());
+      expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0);
+    } finally {
+      release();
+      await pending;
+    }
+  },
+);
+
+it.skipIf(!SPACES_ENABLED)(
+  'adjusts the split with pointer and keyboard without replacing either canvas or document',
+  async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'adjustable-split',
+    });
+    documents.push(doc);
+    const page = doc.getPage(doc.addPage('Reference'))!;
+    const user = userEvent.setup();
+    render(<DocumentEditor doc={doc} />);
+    await screen.findByText('Ready adjustable-split');
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: screen.getByRole('tab', { name: 'Reference' }),
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Open in split' }),
+    );
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    const canvases = [...document.querySelectorAll('canvas')];
+    const separator = screen.getByRole('separator', {
+      name: 'Resize side canvas',
+    });
+    const initial = Number(separator.getAttribute('aria-valuenow'));
+    for (
+      let step = 0;
+      step < 60 && document.activeElement !== separator;
+      step++
+    )
+      await user.tab();
+    expect(document.activeElement).toBe(separator);
+    await user.keyboard('{ArrowLeft}');
+    expect(Number(separator.getAttribute('aria-valuenow'))).toBe(initial + 8);
+    await user.pointer([
+      {
+        keys: '[MouseLeft>]',
+        target: separator,
+        coords: { clientX: 500, clientY: 300 },
+      },
+      { target: separator, coords: { clientX: 420, clientY: 300 } },
+      { keys: '[/MouseLeft]', target: separator },
+    ]);
+    expect(Number(separator.getAttribute('aria-valuenow'))).toBeCloseTo(
+      initial + 88,
+    );
+    await user.keyboard('{Home}');
+    expect(separator.getAttribute('aria-valuenow')).toBe(
+      separator.getAttribute('aria-valuemin'),
+    );
+    await user.keyboard('{End}');
+    expect(separator.getAttribute('aria-valuenow')).toBe(
+      separator.getAttribute('aria-valuemax'),
+    );
+    expect([...document.querySelectorAll('canvas')]).toEqual(canvases);
+    expect(nativeWork).toHaveLength(2);
+    expect(nativeWork.every((work) => !work.closed)).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Shapes' }));
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: canvases[1]!,
+      coords: { clientX: 200, clientY: 180 },
+    });
+    await waitFor(() => expect(page.sceneGraph.getRootIds()).toHaveLength(1));
+    expect(doc.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0);
+  },
+);
+
+it.skipIf(!SPACES_ENABLED)(
+  'maximizes Side in the same window and restores its partition, cards, cameras and first edit',
+  async () => {
+    const reconcile = measuredSplitGeometry();
+    const doc = await WorkspaceTesting.open({ workspaceId: 'maximize-split' });
+    documents.push(doc);
+    const main = doc.getPages()[0]!;
+    const side = doc.getPage(doc.addPage('Reference'))!;
+    const shape = createNode('rect');
+    shape.name = 'Reference shape';
+    side.sceneGraph.addNode(shape);
+    const user = userEvent.setup();
+    render(<DocumentEditor doc={doc} />);
+    await screen.findByText('Ready maximize-split');
+    expect(nativeWork).toHaveLength(1);
+    expect(nativeWork[0]!.budgets).toEqual([]);
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: screen.getByRole('tab', { name: 'Reference' }),
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Open in split' }),
+    );
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    const canvases = [...document.querySelectorAll('canvas')];
+    const separator = screen.getByRole('separator', {
+      name: 'Resize side canvas',
+    });
+    act(() => separator.focus());
+    await user.keyboard('{ArrowLeft}');
+    const partition = separator.getAttribute('aria-valuenow');
+    reconcile();
+    await showSideLayers(user);
+    await user.click(
+      within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
+        'treeitem',
+        { name: 'Reference shape' },
+      ),
+    );
+    await user.keyboard('+');
+    await waitFor(() =>
+      expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
+    );
+    const camera = nativeViewportCalls[1]!.at(-1)!;
+    await user.click(
+      screen.getByRole('button', { name: 'Maximize side view' }),
+    );
+    expect(
+      screen.queryByRole('separator', { name: 'Resize side canvas' }),
+    ).toBeNull();
+    expect(screen.queryByRole('tree', { name: 'Main layers' })).toBeNull();
+    expect(screen.getByRole('tree', { name: 'Side layers' })).toBeTruthy();
+    expect(
+      document
+        .querySelector('[data-canvas-view="main-canvas"]')
+        ?.closest('[inert]'),
+    ).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Width' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Restore split' }));
+    expect(
+      screen
+        .getByRole('separator', { name: 'Resize side canvas' })
+        .getAttribute('aria-valuenow'),
+    ).toBe(partition);
+    reconcile();
+    expect([...document.querySelectorAll('canvas')]).toEqual(canvases);
+    expect(nativeWork).toHaveLength(2);
+    expect(nativeViewportCalls[1]!.at(-1)).toEqual(camera);
+    expect(
+      (await sideViewMenu(user))
+        .getByRole('button', { name: 'Reference' })
+        .getAttribute('aria-current'),
+    ).toBe('page');
+    await selectSideView(user, 'Reference');
+    const width = screen.getByRole('textbox', { name: 'Width' });
+    await user.clear(width);
+    await user.type(width, '321{Enter}');
+    await waitFor(() =>
+      expect(
+        side.sceneGraph.getNode(shape.id)?.components.transform?.width,
+      ).toBe(321),
+    );
+    await user.keyboard(
+      isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
+    );
+    await waitFor(() =>
+      expect(
+        side.sceneGraph.getNode(shape.id)?.components.transform?.width,
+      ).not.toBe(321),
+    );
+    expect(main.sceneGraph.getRootIds()).toHaveLength(0);
+  },
+);
+
+it.skipIf(!SPACES_ENABLED)(
+  'publishes final split bounds and DPR through rapid reversal, maximize, restore and pending camera work',
+  async () => {
+    const reconcile = measuredSplitGeometry();
+    vi.stubGlobal('devicePixelRatio', 2);
+    const doc = await WorkspaceTesting.open({ workspaceId: 'split-geometry' });
+    documents.push(doc);
+    const main = doc.getPages()[0]!;
+    const side = doc.getPage(doc.addPage('Reference'))!;
+    for (const page of [main, side])
+      for (let index = 0; index < 100; index++) {
+        const node = createNode('rect', {
+          transform: {
+            x: index * 100,
+            y: 200,
+            width: 80,
+            height: 60,
+            rotation: 0,
+          },
+        });
+        node.name = `${page === main ? 'Main' : 'Reference'} shape ${index}`;
+        page.sceneGraph.addNode(node);
+      }
+    const user = userEvent.setup();
+    render(<DocumentEditor doc={doc} geometry />);
+    await screen.findByText('Ready split-geometry');
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: screen.getByRole('tab', { name: 'Reference' }),
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Open in split' }),
+    );
+    await waitFor(() => expect(nativeWork).toHaveLength(2));
+    reconcile();
+    expect(nativeWork[0]!.rects.at(-1)).toMatchObject({
+      x: 0,
+      y: 0,
+      width: 1024,
+      height: 768,
+      dpr: 2,
+    });
+    expect(nativeWork[1]!.rects.at(-1)).toMatchObject({
+      x: 612,
+      y: 24,
+      width: 294,
+      height: 588,
+      dpr: 2,
+    });
+    expect(nativeWork[1]!.sizes.at(-1)).toEqual([588, 1176]);
+    const canvases = [...document.querySelectorAll('canvas')];
+    const deltas = nativeWork.map((work) => work.deltas);
+    const separator = screen.getByRole('separator', {
+      name: 'Resize side canvas',
+    });
+    expect(separator.getAttribute('aria-controls')).toBe('side-canvas-pane');
+    await user.pointer({
+      keys: '[MouseLeft>]',
+      target: separator,
+      coords: { clientX: 612, clientY: 300 },
+    });
+    for (const x of [112, 812, 212, 712, 412, 512, 412, 512, 612, 562]) {
+      await user.pointer({
+        target: separator,
+        coords: { clientX: x, clientY: 300 },
+      });
+      reconcile();
+    }
+    await user.pointer({ keys: '[/MouseLeft]', target: separator });
+    reconcile();
+    expect(Number(separator.getAttribute('aria-valuenow'))).toBeCloseTo(344);
+    expect(nativeWork[0]!.rects.at(-1)).toMatchObject({ width: 1024, dpr: 2 });
+    expect(nativeWork[1]!.rects.at(-1)).toMatchObject({
+      x: 562,
+      width: 344,
+      height: 588,
+      dpr: 2,
+    });
+    expect(nativeWork[1]!.sizes.at(-1)).toEqual([688, 1176]);
+    await user.pointer({
+      keys: '[MouseMiddle>]',
+      target: canvases[1]!,
+      coords: { clientX: 700, clientY: 300 },
+    });
+    await user.pointer({
+      target: canvases[1]!,
+      coords: { clientX: 710, clientY: 320 },
+    });
+    await user.pointer({ keys: '[/MouseMiddle]', target: canvases[1]! });
+    await user.keyboard('+');
+    await waitFor(() =>
+      expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
+    );
+    const camera = nativeViewportCalls[1]!.at(-1)!;
+    await user.click(
+      screen.getByRole('button', { name: 'Maximize side view' }),
+    );
+    reconcile();
+    // Native output geometry requires a positive rect. Visibility owns suppression.
+    expect(nativeWork[0]!.rects.at(-1)).toMatchObject({ width: 1024 });
+    expect(nativeWork[0]!.active.at(-1)).toBe(false);
+    expect(nativeWork[1]!.active.at(-1)).toBe(true);
+    expect(nativeWork[1]!.rects.at(-1)).toMatchObject({
+      x: 18,
+      y: 24,
+      width: 888,
+      height: 588,
+      dpr: 2,
+    });
+    expect(nativeWork[1]!.sizes.at(-1)).toEqual([1776, 1176]);
+    await user.click(screen.getByRole('button', { name: 'Restore split' }));
+    reconcile();
+    expect(nativeWork[1]!.rects.at(-1)).toMatchObject({
+      x: 562,
+      width: 344,
+      dpr: 2,
+    });
+    expect(nativeWork[0]!.active.at(-1)).toBe(true);
+    const restoredViewport = nativeViewportCalls[1]!.at(-1)!;
+    // Returning through a different viewport width adds only floating-point
+    // roundoff to X; keep all other camera/output fields exactly unchanged.
+    expect(restoredViewport[0]).toBeCloseTo(camera[0]!, 13);
+    expect(restoredViewport.slice(1)).toEqual(camera.slice(1));
+    expect(nativeWork.map((work) => work.deltas)).toEqual(deltas);
+    expect([...document.querySelectorAll('canvas')]).toEqual(canvases);
+    expect(nativeScenes.map((scene) => scene.sortedIds().length)).toEqual([
+      100, 100,
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Shapes' }));
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: canvases[1]!,
+      coords: { clientX: 700, clientY: 400 },
+    });
+    await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(101));
+    expect(main.sceneGraph.getRootIds()).toHaveLength(100);
+  },
+);
+
+it.skipIf(!SPACES_ENABLED)(
+  'explains Main-only Tokens during Side maximize and authors only Main after the public restore action',
+  async () => {
+    const main = await WorkspaceTesting.open({
+      workspaceId: 'max-tokens-main',
+    });
+    const side = await WorkspaceTesting.open({
+      workspaceId: 'max-tokens-side',
+    });
+    documents.push(main, side);
+    for (const [doc, name] of [
+      [main, 'Main tokens'],
+      [side, 'Side tokens'],
+    ] as const)
+      addTestSet(doc.tokenStore, {
+        id: 'core',
+        name,
+        tokens: {
+          'space.seed': {
+            name: 'space.seed',
+            type: 'spacing',
+            value: { type: 'spacing', source: '8' },
+          },
+        },
+      });
+    renderWorkspacePair(main, side, { children: <WorkSpaceTokens /> });
+    const user = userEvent.setup();
+    await screen.findByText('Ready max-tokens-main');
+    await openWorkspaceMenu(user);
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    expect(screen.getByRole('button', { name: 'Add token' })).toBeTruthy();
+    await user.click(
+      screen.getByRole('button', { name: 'Maximize side view' }),
+    );
+    expect(screen.getByRole('status').textContent).toContain(
+      'Tokens belong to Main. Restore the split to edit tokens.',
+    );
+    expect(screen.queryByRole('button', { name: 'Add token' })).toBeNull();
+    await user.click(
+      screen.getByRole('button', { name: 'Restore split for Main Tokens' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Add token' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New Token' });
+    await user.click(within(dialog).getByRole('radio', { name: 'Spacing' }));
+    await user.type(within(dialog).getByLabelText('Name'), 'space.main');
+    await user.type(within(dialog).getByLabelText('Value'), '24');
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+    await waitFor(() =>
+      expect(main.tokenStore.getTokenAtPath('core', 'space.main').kind).toBe(
+        'Found',
+      ),
+    );
+    expect(side.tokenStore.getTokenAtPath('core', 'space.main').kind).not.toBe(
       'Found',
-    ),
-  );
-  expect(side.tokenStore.getTokenAtPath('core', 'space.main').kind).not.toBe(
-    'Found',
-  );
-});
+    );
+  },
+);
 
 it.each([false, true])(
   'restores Main selection without recapturing empty text after a failed session write and reload (StrictMode: %s)',
@@ -4745,100 +4893,105 @@ it.each([false, true])(
 );
 
 /** Reload exercises a new product lifetime with the same real durable document pool. */
-it('restores actual ProductApp cards, active canvas, split partition and camera in a new product lifetime', async () => {
-  const doc = await WorkspaceDoc.open({
-    workspaceId: `restart-main-${crypto.randomUUID()}`,
-  });
-  documents.push(doc);
-  const page = doc.getPage(doc.addPage('Restart reference'))!;
-  const node = createNode('rect');
-  node.name = 'Current canonical shape';
-  page.sceneGraph.addNode(node);
-  const user = userEvent.setup();
-  window.history.replaceState(null, '', `/editor/${doc.id}`);
-  const product = persistedProduct([doc]);
-  const first = render(product);
-  await screen.findByText(`Ready ${doc.id}`);
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: screen.getByRole('tab', { name: 'Restart reference' }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open in split' }),
-  );
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const separator = screen.getByRole('separator', {
-    name: 'Resize side canvas',
-  });
-  act(() => separator.focus());
-  await user.keyboard('{ArrowLeft}');
-  const partition = separator.getAttribute('aria-valuenow');
-  await user.click(document.querySelectorAll('canvas')[0]!);
-  await user.keyboard('+');
-  await waitFor(() =>
-    expect(nativeViewportCalls[0]!.at(-1)![2]).toBeGreaterThan(1.25),
-  );
-  const mainCamera = nativeViewportCalls[0]!.at(-1)!.slice(0, 3);
-  await user.click(document.querySelectorAll('canvas')[1]!);
-  await user.keyboard('+');
-  await waitFor(() =>
-    expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
-  );
-  const camera = nativeViewportCalls[1]!.at(-1)!.slice(0, 3);
-  const viewId = document
-    .querySelector('[data-canvas-view]:not([data-canvas-view="main-canvas"])')!
-    .getAttribute('data-canvas-view');
-  first.unmount();
-  await doc.destroy();
-  documents.splice(documents.indexOf(doc), 1);
-  await waitFor(() => expect(doc.ydoc.isDestroyed).toBe(true));
-  __resetForMeasurement();
-  nativeViewportCalls.length = 0;
-  // Destroy every lease and reopen from the real durable document store, as a fresh process would.
-  const restarted = await WorkspaceDoc.open({ workspaceId: doc.id });
-  documents.push(restarted);
-  expect(restarted).not.toBe(doc);
-  const currentPage = restarted.getPage(page.id)!;
-  expect(currentPage.sceneGraph.getNode(node.id)).toBeTruthy();
-  // A reload must resolve the CURRENT canonical Page, never a persisted content snapshot.
-  currentPage.sceneGraph.updateNode(node.id, {
-    name: 'Updated while the editor was closed',
-  });
-  render(persistedProduct([restarted]));
-  await screen.findByText(`Ready ${doc.id}`);
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  expect(
-    screen
-      .getByRole('separator', { name: 'Resize side canvas' })
-      .getAttribute('aria-valuenow'),
-  ).toBe(partition);
-  expect(
-    document
+it.skipIf(!SPACES_ENABLED)(
+  'restores actual ProductApp cards, active canvas, split partition and camera in a new product lifetime',
+  async () => {
+    const doc = await WorkspaceDoc.open({
+      workspaceId: `restart-main-${crypto.randomUUID()}`,
+    });
+    documents.push(doc);
+    const page = doc.getPage(doc.addPage('Restart reference'))!;
+    const node = createNode('rect');
+    node.name = 'Current canonical shape';
+    page.sceneGraph.addNode(node);
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', `/editor/${doc.id}`);
+    const product = persistedProduct([doc]);
+    const first = render(product);
+    await screen.findByText(`Ready ${doc.id}`);
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: screen.getByRole('tab', { name: 'Restart reference' }),
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Open in split' }),
+    );
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    const separator = screen.getByRole('separator', {
+      name: 'Resize side canvas',
+    });
+    act(() => separator.focus());
+    await user.keyboard('{ArrowLeft}');
+    const partition = separator.getAttribute('aria-valuenow');
+    await user.click(document.querySelectorAll('canvas')[0]!);
+    await user.keyboard('+');
+    await waitFor(() =>
+      expect(nativeViewportCalls[0]!.at(-1)![2]).toBeGreaterThan(1.25),
+    );
+    const mainCamera = nativeViewportCalls[0]!.at(-1)!.slice(0, 3);
+    await user.click(document.querySelectorAll('canvas')[1]!);
+    await user.keyboard('+');
+    await waitFor(() =>
+      expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
+    );
+    const camera = nativeViewportCalls[1]!.at(-1)!.slice(0, 3);
+    const viewId = document
       .querySelector(
         '[data-canvas-view]:not([data-canvas-view="main-canvas"])',
       )!
-      .getAttribute('data-canvas-view'),
-  ).toBe(viewId);
-  await waitFor(() =>
-    expect(nativeViewportCalls[1]!.at(-1)!.slice(0, 3)).toEqual(camera),
-  );
-  await waitFor(() =>
-    expect(nativeViewportCalls[0]!.at(-1)!.slice(0, 3)).toEqual(mainCamera),
-  );
-  await showSideLayers(user);
-  expect(
-    within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
-      'treeitem',
-      { name: 'Updated while the editor was closed' },
-    ),
-  ).toBeTruthy();
-});
+      .getAttribute('data-canvas-view');
+    first.unmount();
+    await doc.destroy();
+    documents.splice(documents.indexOf(doc), 1);
+    await waitFor(() => expect(doc.ydoc.isDestroyed).toBe(true));
+    __resetForMeasurement();
+    nativeViewportCalls.length = 0;
+    // Destroy every lease and reopen from the real durable document store, as a fresh process would.
+    const restarted = await WorkspaceDoc.open({ workspaceId: doc.id });
+    documents.push(restarted);
+    expect(restarted).not.toBe(doc);
+    const currentPage = restarted.getPage(page.id)!;
+    expect(currentPage.sceneGraph.getNode(node.id)).toBeTruthy();
+    // A reload must resolve the CURRENT canonical Page, never a persisted content snapshot.
+    currentPage.sceneGraph.updateNode(node.id, {
+      name: 'Updated while the editor was closed',
+    });
+    render(persistedProduct([restarted]));
+    await screen.findByText(`Ready ${doc.id}`);
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    expect(
+      screen
+        .getByRole('separator', { name: 'Resize side canvas' })
+        .getAttribute('aria-valuenow'),
+    ).toBe(partition);
+    expect(
+      document
+        .querySelector(
+          '[data-canvas-view]:not([data-canvas-view="main-canvas"])',
+        )!
+        .getAttribute('data-canvas-view'),
+    ).toBe(viewId);
+    await waitFor(() =>
+      expect(nativeViewportCalls[1]!.at(-1)!.slice(0, 3)).toEqual(camera),
+    );
+    await waitFor(() =>
+      expect(nativeViewportCalls[0]!.at(-1)!.slice(0, 3)).toEqual(mainCamera),
+    );
+    await showSideLayers(user);
+    expect(
+      within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
+        'treeitem',
+        { name: 'Updated while the editor was closed' },
+      ),
+    ).toBeTruthy();
+  },
+);
 
-it.each(['maximized', 'hidden', 'closed'] as const)(
+it.skipIf(!SPACES_ENABLED).each(['maximized', 'hidden', 'closed'] as const)(
   'restores %s organization after a StrictMode product restart without changing Main Tokens ownership',
   async (organization) => {
     const doc = await WorkspaceDoc.open({
@@ -4890,53 +5043,56 @@ it.each(['maximized', 'hidden', 'closed'] as const)(
   },
 );
 
-it('restores ordered cards with their active view and separate same-Page cameras', async () => {
-  const doc = await WorkspaceDoc.open({
-    workspaceId: `restart-two-cameras-${crypto.randomUUID()}`,
-  });
-  documents.push(doc);
-  doc.addPage('Reference');
-  const user = userEvent.setup();
-  window.history.replaceState(null, '', `/editor/${doc.id}`);
-  const product = persistedProduct([doc]);
-  const first = render(product);
-  await screen.findByText(`Ready ${doc.id}`);
-  await openRestartPage(user, 'Reference');
-  await user.click(document.querySelectorAll('canvas')[1]!);
-  await user.keyboard('+');
-  await waitFor(() =>
-    expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
-  );
-  const firstCamera = nativeViewportCalls[1]!.at(-1)!.slice(0, 3);
-  await openRestartPage(user, 'Reference');
-  await user.click(document.querySelectorAll('canvas')[1]!);
-  await user.keyboard('++');
-  await waitFor(() =>
-    expect(nativeViewportCalls[2]!.at(-1)![2]).toBeGreaterThan(2),
-  );
-  const secondCamera = nativeViewportCalls[2]!.at(-1)!.slice(0, 3);
-  const [current] = await reopenProductDocuments(first, [doc]);
-  nativeViewportCalls.length = 0;
-  render(persistedProduct([current!]));
-  await screen.findByText(`Ready ${doc.id}`);
-  const tabs = (await sideViewMenu(user)).getAllByRole('button', {
-    name: 'Reference',
-  });
-  expect(tabs).toHaveLength(2);
-  expect(tabs.map((tab) => tab.getAttribute('aria-current'))).toEqual([
-    null,
-    'page',
-  ]);
-  await waitFor(() =>
-    expect(nativeViewportCalls[1]!.at(-1)!.slice(0, 3)).toEqual(secondCamera),
-  );
-  await selectSideView(user, tabs[0]!.textContent!, 0);
-  await waitFor(() =>
-    expect(nativeViewportCalls[2]!.at(-1)!.slice(0, 3)).toEqual(firstCamera),
-  );
-});
+it.skipIf(!SPACES_ENABLED)(
+  'restores ordered cards with their active view and separate same-Page cameras',
+  async () => {
+    const doc = await WorkspaceDoc.open({
+      workspaceId: `restart-two-cameras-${crypto.randomUUID()}`,
+    });
+    documents.push(doc);
+    doc.addPage('Reference');
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', `/editor/${doc.id}`);
+    const product = persistedProduct([doc]);
+    const first = render(product);
+    await screen.findByText(`Ready ${doc.id}`);
+    await openRestartPage(user, 'Reference');
+    await user.click(document.querySelectorAll('canvas')[1]!);
+    await user.keyboard('+');
+    await waitFor(() =>
+      expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
+    );
+    const firstCamera = nativeViewportCalls[1]!.at(-1)!.slice(0, 3);
+    await openRestartPage(user, 'Reference');
+    await user.click(document.querySelectorAll('canvas')[1]!);
+    await user.keyboard('++');
+    await waitFor(() =>
+      expect(nativeViewportCalls[2]!.at(-1)![2]).toBeGreaterThan(2),
+    );
+    const secondCamera = nativeViewportCalls[2]!.at(-1)!.slice(0, 3);
+    const [current] = await reopenProductDocuments(first, [doc]);
+    nativeViewportCalls.length = 0;
+    render(persistedProduct([current!]));
+    await screen.findByText(`Ready ${doc.id}`);
+    const tabs = (await sideViewMenu(user)).getAllByRole('button', {
+      name: 'Reference',
+    });
+    expect(tabs).toHaveLength(2);
+    expect(tabs.map((tab) => tab.getAttribute('aria-current'))).toEqual([
+      null,
+      'page',
+    ]);
+    await waitFor(() =>
+      expect(nativeViewportCalls[1]!.at(-1)!.slice(0, 3)).toEqual(secondCamera),
+    );
+    await selectSideView(user, tabs[0]!.textContent!, 0);
+    await waitFor(() =>
+      expect(nativeViewportCalls[2]!.at(-1)!.slice(0, 3)).toEqual(firstCamera),
+    );
+  },
+);
 
-it.each([
+it.skipIf(!SPACES_ENABLED).each([
   { accessibility: false, strict: false },
   { accessibility: true, strict: false },
   { accessibility: true, strict: true },
@@ -5081,31 +5237,34 @@ it.each([
   },
 );
 
-it('keeps a deleted restored Page unavailable instead of resurrecting its content or binding another Page', async () => {
-  const doc = await WorkspaceDoc.open({
-    workspaceId: `deleted-restore-${crypto.randomUUID()}`,
-  });
-  documents.push(doc);
-  const pageId = doc.addPage('Deleted reference');
-  const user = userEvent.setup();
-  window.history.replaceState(null, '', `/editor/${doc.id}`);
-  const product = persistedProduct([doc]);
-  const first = render(product);
-  await screen.findByText(`Ready ${doc.id}`);
-  await openRestartPage(user, 'Deleted reference');
-  const [current] = await reopenProductDocuments(first, [doc]);
-  current!.removePage(pageId);
-  render(persistedProduct([current!]));
-  await screen.findByText(`Ready ${doc.id}`);
-  await screen.findByText('This workspace has no available Page.');
-  expect(document.querySelectorAll('canvas')).toHaveLength(1);
-  expect(
-    (await sideViewMenu(user)).getByRole('button', {
-      name: 'Deleted reference',
-    }),
-  ).toBeTruthy();
-  expect(current!.getPage(pageId)).toBeUndefined();
-});
+it.skipIf(!SPACES_ENABLED)(
+  'keeps a deleted restored Page unavailable instead of resurrecting its content or binding another Page',
+  async () => {
+    const doc = await WorkspaceDoc.open({
+      workspaceId: `deleted-restore-${crypto.randomUUID()}`,
+    });
+    documents.push(doc);
+    const pageId = doc.addPage('Deleted reference');
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', `/editor/${doc.id}`);
+    const product = persistedProduct([doc]);
+    const first = render(product);
+    await screen.findByText(`Ready ${doc.id}`);
+    await openRestartPage(user, 'Deleted reference');
+    const [current] = await reopenProductDocuments(first, [doc]);
+    current!.removePage(pageId);
+    render(persistedProduct([current!]));
+    await screen.findByText(`Ready ${doc.id}`);
+    await screen.findByText('This workspace has no available Page.');
+    expect(document.querySelectorAll('canvas')).toHaveLength(1);
+    expect(
+      (await sideViewMenu(user)).getByRole('button', {
+        name: 'Deleted reference',
+      }),
+    ).toBeTruthy();
+    expect(current!.getPage(pageId)).toBeUndefined();
+  },
+);
 
 it.skipIf(!SPACES_ENABLED).each([
   ['revoked', "You don't have access to this workspace."],
@@ -5197,7 +5356,7 @@ it.skipIf(!SPACES_ENABLED).each([
   },
 );
 
-it.each(['workspace', 'page'] as const)(
+it.skipIf(!SPACES_ENABLED).each(['workspace', 'page'] as const)(
   'rejects a saved %s identity mismatch even when canonical Page and selection IDs collide',
   async (mismatch) => {
     const doc = await WorkspaceDoc.open({
@@ -5278,188 +5437,201 @@ it.each(['workspace', 'page'] as const)(
   },
 );
 
-it('removes Side baseline layout with its live metrics after the unrelated Main host fails', async () => {
-  const main = await WorkspaceTesting.open({ workspaceId: 'baseline-main' });
-  const side = await WorkspaceTesting.open({ workspaceId: 'baseline-side' });
-  documents.push(main, side);
-  const mainPage = main.getPages()[0]!;
-  const page = side.getPages()[0]!;
-  const mainNode = createNode('rect');
-  mainPage.sceneGraph.addNode(mainNode);
-  const frame = createNode('frame', {
-    transform: { x: 0, y: 0, width: 120, height: 40, rotation: 0 },
-    children: {
-      clipContent: false,
-      flexLayout: {
-        ...DEFAULT_FLEX_LAYOUT,
-        direction: 'horizontal',
-        sizing: { horizontal: 'fixed', vertical: 'fixed' },
-        alignment: { horizontal: 'start', vertical: 'baseline' },
-        distribution: { mode: 'packed', gap: 0 },
-        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+it.skipIf(!SPACES_ENABLED)(
+  'removes Side baseline layout with its live metrics after the unrelated Main host fails',
+  async () => {
+    const main = await WorkspaceTesting.open({ workspaceId: 'baseline-main' });
+    const side = await WorkspaceTesting.open({ workspaceId: 'baseline-side' });
+    documents.push(main, side);
+    const mainPage = main.getPages()[0]!;
+    const page = side.getPages()[0]!;
+    const mainNode = createNode('rect');
+    mainPage.sceneGraph.addNode(mainNode);
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 120, height: 40, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          direction: 'horizontal',
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          alignment: { horizontal: 'start', vertical: 'baseline' },
+          distribution: { mode: 'packed', gap: 0 },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        },
       },
-    },
-  });
-  frame.name = 'Side baseline row';
-  const small = createNode(
-    'text',
-    { transform: { x: 0, y: 0, width: 20, height: 12, rotation: 0 } },
-    {
-      content: { textContent: 'Small baseline' },
-      creationProperties: { ...DEFAULT_TEXT_CREATION_PROPERTIES, fontSize: 12 },
-    },
-  );
-  const large = createNode(
-    'text',
-    { transform: { x: 0, y: 0, width: 20, height: 24, rotation: 0 } },
-    {
-      content: { textContent: 'Large baseline' },
-      creationProperties: { ...DEFAULT_TEXT_CREATION_PROPERTIES, fontSize: 24 },
-    },
-  );
-  small.components.text!.autoResize = 'fixed';
-  large.components.text!.autoResize = 'fixed';
-  page.sceneGraph.addNode(frame);
-  page.sceneGraph.addNode(small, frame.id);
-  page.sceneGraph.addNode(large, frame.id);
-  const requests: number[] = [];
-  fixture.textMetrics = (owner) => (document, _width, _height, revision) => {
-    requests.push(owner);
-    const content = new TextDecoder().decode(document);
-    const isSmall = content.includes('Small baseline');
-    const bytes = new Uint8Array(28);
-    const view = new DataView(bytes.buffer);
-    view.setUint32(0, 1, true);
-    view.setUint32(4, revision, true);
-    view.setFloat32(8, 20, true);
-    view.setFloat32(12, isSmall ? 12 : 24, true);
-    view.setUint32(16, 1, true);
-    view.setFloat32(20, isSmall ? 12 : 24, true);
-    view.setFloat32(
-      24,
-      owner === 1 ? (isSmall ? 3 : 19) : isSmall ? 8 : 20,
+    });
+    frame.name = 'Side baseline row';
+    const small = createNode(
+      'text',
+      { transform: { x: 0, y: 0, width: 20, height: 12, rotation: 0 } },
+      {
+        content: { textContent: 'Small baseline' },
+        creationProperties: {
+          ...DEFAULT_TEXT_CREATION_PROPERTIES,
+          fontSize: 12,
+        },
+      },
+    );
+    const large = createNode(
+      'text',
+      { transform: { x: 0, y: 0, width: 20, height: 24, rotation: 0 } },
+      {
+        content: { textContent: 'Large baseline' },
+        creationProperties: {
+          ...DEFAULT_TEXT_CREATION_PROPERTIES,
+          fontSize: 24,
+        },
+      },
+    );
+    small.components.text!.autoResize = 'fixed';
+    large.components.text!.autoResize = 'fixed';
+    page.sceneGraph.addNode(frame);
+    page.sceneGraph.addNode(small, frame.id);
+    page.sceneGraph.addNode(large, frame.id);
+    const requests: number[] = [];
+    fixture.textMetrics = (owner) => (document, _width, _height, revision) => {
+      requests.push(owner);
+      const content = new TextDecoder().decode(document);
+      const isSmall = content.includes('Small baseline');
+      const bytes = new Uint8Array(28);
+      const view = new DataView(bytes.buffer);
+      view.setUint32(0, 1, true);
+      view.setUint32(4, revision, true);
+      view.setFloat32(8, 20, true);
+      view.setFloat32(12, isSmall ? 12 : 24, true);
+      view.setUint32(16, 1, true);
+      view.setFloat32(20, isSmall ? 12 : 24, true);
+      view.setFloat32(
+        24,
+        owner === 1 ? (isSmall ? 3 : 19) : isSmall ? 8 : 20,
+        true,
+      );
+      return bytes;
+    };
+    const user = userEvent.setup();
+    renderWorkspacePair(main, side);
+    await screen.findByText('Ready baseline-main');
+    await openWorkspaceMenu(user);
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    const sideViewId = document
+      .querySelector(
+        '[data-canvas-view]:not([data-canvas-view="main-canvas"])',
+      )!
+      .getAttribute('data-canvas-view')!;
+    const session = mainCanvasSession
+      .read()!
+      .space.getView(sideViewId)
+      ?.canvasSession?.();
+    if (!session)
+      throw new Error('The Side layout requires its captured canvas session');
+    await waitFor(() =>
+      expect(
+        session.getLocalScene()?.getEffectiveNode(small.id)?.components
+          .transform.y,
+      ).toBe(16),
+    );
+    // Raw fixture seeding has no authored geometry publication receipt: its
+    // measured layout stays private until an admitted command materializes it.
+    expect(page.sceneGraph.getNode(small.id)!.components.transform.y).toBe(0);
+    const before = [small.id, large.id].map((id) => ({
+      ...session.getLocalScene()!.getEffectiveNode(id)!.components.transform,
+    }));
+    await act(async () =>
+      main.atomic('Main edit before host death', () =>
+        mainPage.sceneGraph.updateComponent(mainNode.id, 'transform', { x: 4 }),
+      ),
+    );
+    act(() => fixture.hostDeaths[0]!('fixture transport disconnected'));
+    await waitFor(() => expect(nativeWork[0]!.closed).toBe(true));
+    expect(nativeWork[1]!.closed).toBe(false);
+    const afterMainDeath = requests.length;
+    await act(async () =>
+      side.atomic('Refresh Side text after Main host death', () => {
+        page.sceneGraph.updateComponent(small.id, 'text', {
+          doc: buildTextDocFragment([
+            {
+              runs: [
+                {
+                  text: 'Small baseline refreshed',
+                  marks: [{ type: 'fontSize', attrs: { value: 12 } }],
+                },
+              ],
+            },
+          ]),
+        });
+      }),
+    );
+    await waitFor(() =>
+      expect(requests.length).toBeGreaterThan(afterMainDeath),
+    );
+    expect(requests.slice(afterMainDeath)).toContain(1);
+    expect(requests.slice(afterMainDeath).every((owner) => owner === 1)).toBe(
       true,
     );
-    return bytes;
-  };
-  const user = userEvent.setup();
-  renderWorkspacePair(main, side);
-  await screen.findByText('Ready baseline-main');
-  await openWorkspaceMenu(user);
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const sideViewId = document
-    .querySelector('[data-canvas-view]:not([data-canvas-view="main-canvas"])')!
-    .getAttribute('data-canvas-view')!;
-  const session = mainCanvasSession
-    .read()!
-    .space.getView(sideViewId)
-    ?.canvasSession?.();
-  if (!session)
-    throw new Error('The Side layout requires its captured canvas session');
-  await waitFor(() =>
+    await waitFor(() =>
+      expect(
+        session.getLocalScene()?.getEffectiveNode(small.id)?.components
+          .transform.y,
+      ).toBe(16),
+    );
+    await showSideLayers(user);
+    await user.click(
+      within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
+        'treeitem',
+        { name: 'Side baseline row' },
+      ),
+    );
+    const authoredBefore = [small.id, large.id].map((id) => ({
+      ...page.sceneGraph.getNode(id)!.components.transform,
+    }));
+    await user.click(screen.getByRole('button', { name: 'No layout' }));
+    await waitFor(() =>
+      expect(
+        page.sceneGraph.getNode(frame.id)!.components.children!.flexLayout,
+      ).toBeUndefined(),
+    );
     expect(
-      session.getLocalScene()?.getEffectiveNode(small.id)?.components.transform
-        .y,
-    ).toBe(16),
-  );
-  // Raw fixture seeding has no authored geometry publication receipt: its
-  // measured layout stays private until an admitted command materializes it.
-  expect(page.sceneGraph.getNode(small.id)!.components.transform.y).toBe(0);
-  const before = [small.id, large.id].map((id) => ({
-    ...session.getLocalScene()!.getEffectiveNode(id)!.components.transform,
-  }));
-  await act(async () =>
-    main.atomic('Main edit before host death', () =>
-      mainPage.sceneGraph.updateComponent(mainNode.id, 'transform', { x: 4 }),
-    ),
-  );
-  act(() => fixture.hostDeaths[0]!('fixture transport disconnected'));
-  await waitFor(() => expect(nativeWork[0]!.closed).toBe(true));
-  expect(nativeWork[1]!.closed).toBe(false);
-  const afterMainDeath = requests.length;
-  await act(async () =>
-    side.atomic('Refresh Side text after Main host death', () => {
-      page.sceneGraph.updateComponent(small.id, 'text', {
-        doc: buildTextDocFragment([
-          {
-            runs: [
-              {
-                text: 'Small baseline refreshed',
-                marks: [{ type: 'fontSize', attrs: { value: 12 } }],
-              },
-            ],
-          },
-        ]),
-      });
-    }),
-  );
-  await waitFor(() => expect(requests.length).toBeGreaterThan(afterMainDeath));
-  expect(requests.slice(afterMainDeath)).toContain(1);
-  expect(requests.slice(afterMainDeath).every((owner) => owner === 1)).toBe(
-    true,
-  );
-  await waitFor(() =>
-    expect(
-      session.getLocalScene()?.getEffectiveNode(small.id)?.components.transform
-        .y,
-    ).toBe(16),
-  );
-  await showSideLayers(user);
-  await user.click(
-    within(screen.getByRole('tree', { name: 'Side layers' })).getByRole(
-      'treeitem',
-      { name: 'Side baseline row' },
-    ),
-  );
-  const authoredBefore = [small.id, large.id].map((id) => ({
-    ...page.sceneGraph.getNode(id)!.components.transform,
-  }));
-  await user.click(screen.getByRole('button', { name: 'No layout' }));
-  await waitFor(() =>
-    expect(
-      page.sceneGraph.getNode(frame.id)!.components.children!.flexLayout,
-    ).toBeUndefined(),
-  );
-  expect(
-    [small.id, large.id].map(
-      (id) => page.sceneGraph.getNode(id)!.components.transform,
-    ),
-  ).toEqual(before);
-  expect(requests.slice(afterMainDeath).every((owner) => owner === 1)).toBe(
-    true,
-  );
-  const reopened = await WorkspaceDoc.createEphemeralFromSnapshot(
-    side.captureSnapshot(),
-  );
-  documents.push(reopened);
-  expect(
-    [small.id, large.id].map(
-      (id) =>
-        reopened.getPages()[0]!.sceneGraph.getNode(id)!.components.transform,
-    ),
-  ).toEqual(before);
-  await user.keyboard('{Control>}z{/Control}');
-  await waitFor(() =>
-    expect(
-      page.sceneGraph.getNode(frame.id)!.components.children!.flexLayout,
-    ).toMatchObject({ alignment: { vertical: 'baseline' } }),
-  );
-  expect(
-    [small.id, large.id].map(
-      (id) => page.sceneGraph.getNode(id)!.components.transform,
-    ),
-  ).toEqual(authoredBefore);
-  await waitFor(() =>
+      [small.id, large.id].map(
+        (id) => page.sceneGraph.getNode(id)!.components.transform,
+      ),
+    ).toEqual(before);
+    expect(requests.slice(afterMainDeath).every((owner) => owner === 1)).toBe(
+      true,
+    );
+    const reopened = await WorkspaceDoc.createEphemeralFromSnapshot(
+      side.captureSnapshot(),
+    );
+    documents.push(reopened);
     expect(
       [small.id, large.id].map(
         (id) =>
-          session.getLocalScene()!.getEffectiveNode(id)!.components.transform,
+          reopened.getPages()[0]!.sceneGraph.getNode(id)!.components.transform,
       ),
-    ).toEqual(before),
-  );
-  expect(mainPage.sceneGraph.getNode(mainNode.id)!.components.transform.x).toBe(
-    4,
-  );
-});
+    ).toEqual(before);
+    await user.keyboard('{Control>}z{/Control}');
+    await waitFor(() =>
+      expect(
+        page.sceneGraph.getNode(frame.id)!.components.children!.flexLayout,
+      ).toMatchObject({ alignment: { vertical: 'baseline' } }),
+    );
+    expect(
+      [small.id, large.id].map(
+        (id) => page.sceneGraph.getNode(id)!.components.transform,
+      ),
+    ).toEqual(authoredBefore);
+    await waitFor(() =>
+      expect(
+        [small.id, large.id].map(
+          (id) =>
+            session.getLocalScene()!.getEffectiveNode(id)!.components.transform,
+        ),
+      ).toEqual(before),
+    );
+    expect(
+      mainPage.sceneGraph.getNode(mainNode.id)!.components.transform.x,
+    ).toBe(4);
+  },
+);
