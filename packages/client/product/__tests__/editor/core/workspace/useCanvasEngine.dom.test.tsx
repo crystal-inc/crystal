@@ -596,7 +596,7 @@ describe('useCanvasEngine — one render-core backend', () => {
     await waitFor(() => {
       expect(useRendererStatusStore.getState().status).toMatchObject({
         kind: 'fatal',
-        reason: 'native render host failed to prepare',
+        reason: 'native render host failed to prepare: no measurement core',
       });
     });
     expect(createRenderCoreEngine).not.toHaveBeenCalled();
@@ -617,7 +617,7 @@ describe('useCanvasEngine — one render-core backend', () => {
     expect(createRenderCoreEngine).not.toHaveBeenCalled();
     expect(useRendererStatusStore.getState().status).toMatchObject({
       kind: 'fatal',
-      reason: 'render-core failed to load',
+      reason: 'render-core failed to load: wasm fetch failed',
     });
     mounted.result.unmount();
 
@@ -633,7 +633,8 @@ describe('useCanvasEngine — one render-core backend', () => {
     try {
       expect(useRendererStatusStore.getState().status).toEqual({
         kind: 'fatal',
-        reason: 'Required canvas styles are unavailable',
+        reason:
+          'Required canvas styles are unavailable: Missing required --selection canvas color token',
       });
       expect(loadRenderCore).not.toHaveBeenCalled();
       expect(createRenderCoreEngine).not.toHaveBeenCalled();
@@ -661,7 +662,7 @@ describe('useCanvasEngine — one render-core backend', () => {
     expect(loadedCore.teardown).toHaveBeenCalled();
     expect(useRendererStatusStore.getState().status).toMatchObject({
       kind: 'fatal',
-      reason: 'render-core engine init threw',
+      reason: 'render-core engine init threw: init_gl wrap failed',
     });
   });
 });
