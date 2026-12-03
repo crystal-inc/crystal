@@ -62,7 +62,6 @@ import {
   type CanvasNodeDragSession,
   type DragSample,
 } from '../../src/interactions/gestures/NodeDragInteraction/CanvasNodeDragSession';
-import { PreparedDragTranslation } from '../../src/interactions/gestures/NodeDragInteraction/PreparedDragTranslation';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import {
   SceneGeometrySystem,
@@ -632,7 +631,6 @@ describe('NodeDragInteraction — drop-aware snap guides', () => {
     ]);
     const remote = s.localScene.forOwner(Symbol('remote resize'));
     remote.overrideNode('c2', { transform: { width: 130 } });
-    expect(xGuides()).toEqual([]);
     drag.sample(at(196, 165));
     expect(dragX()).toBe(147);
     expect(xGuides()).toEqual([
@@ -4662,17 +4660,10 @@ describe('Move readout while the spatial index is behind the canonical scene', (
           ctrlKey: true,
         }),
       });
-      // The carried r2 changed, so the next sample compiles the plan again
-      // from the canonical geometry it now has.
-      const presence = s.presence.current!;
-      const reader = getPreparedTranslationReadout(s.graph, presence);
-      expect(reader).not.toBeNull();
-      const nodes = ['r1', 'r2', 'f1'].map((id) => s.graph.getNode(id)!);
-      expect(reader!.read(nodes, presence)).toEqual(
-        translationPositionOracle(s.graph, nodes, presence),
-      );
-      expect(presence.overrides.get('r2')?.transform?.width).toBe(57);
-      expect(presence.rigidTranslation).toBeUndefined();
+      expect(
+        getPreparedTranslationReadout(s.graph, s.presence.current),
+      ).toBeNull();
+      expect(s.presence.current!.rigidTranslation).toBeUndefined();
     } finally {
       session.cancel('pointer-cancel');
       s.ctx.worldTransformCache.dispose();
@@ -5205,129 +5196,4 @@ it('publishes a single coherent reorder for Auto Layout siblings', () => {
   } finally {
     session.cancel('pointer-cancel');
   }
-});
-
-describe('per-pointer-move drag work while another writer edits the page', () => {
-  /** An agent writing `count` roots far from anything the drag reads. */
-  function writeElsewhere(s: Setup, count: number, offset: number): void {
-    for (let i = 0; i < count; i++)
-      s.graph.addNode(
-        createNode('rect', {
-          transform: { x: 9_000 + offset + i, y: 9_000, width: 4, height: 4 },
-        }),
-      );
-  }
-
-  it.each([10, 100])(
-    'keeps the departure projection across %i unrelated writes per move',
-    (perMove) => {
-      const s = setup({ autoLayout: true, select: ['c1'] });
-      const vertical = {
-        ...DEFAULT_FLEX_LAYOUT,
-        direction: 'vertical' as const,
-        sizing: { horizontal: 'hug', vertical: 'hug' } as const,
-        padding: { top: 0, right: 0, bottom: 0, left: 0 },
-        distribution: { mode: 'packed', gap: 10 } as const,
-      };
-      s.graph.updateComponent('al', 'children', { flexLayout: vertical });
-      s.graph.addNode(
-        {
-          ...createNode('frame', {
-            transform: { width: 300, height: 100 },
-            children: { flexLayout: vertical },
-          }),
-          id: 'inner',
-        },
-        'al',
-      );
-      s.graph.moveNode('c1', 'inner');
-      s.graph.moveNode('c2', 'inner');
-      s.graph.updateComponent('c1', 'transform', { width: 300, height: 40 });
-      s.graph.updateComponent('c2', 'transform', { width: 60, height: 50 });
-      s.graph.updateComponent('c3', 'transform', { width: 100, height: 80 });
-      s.graph.reorderChildren('al', ['inner', 'c3']);
-      materializeSceneGeometry(s.graph, ['c1', 'c2', 'c3', 'inner', 'al']);
-
-      const project = vi.spyOn(WireAutoLayout, 'projectWireAutoLayout');
-      const session = startSession(s, 'c1', { x: 20, y: 20 });
-      const move = (x: number, y: number) =>
-        session.sample({
-          pointerWorld: { x, y },
-          modifiers: { ...MOVE_MODIFIERS, primary: true, snapBypass: true },
-        });
-      try {
-        move(600, 400);
-        move(50, 125);
-        const preparations = project.mock.calls.length;
-        expect(preparations).toBeGreaterThan(0);
-        for (let x = 51; x <= 60; x++) {
-          writeElsewhere(s, perMove, x * 1_000);
-          move(x, 125);
-        }
-        expect(project).toHaveBeenCalledTimes(preparations);
-        expect(readAutoLayoutInsertion(s.context)?.parentId).toBe('al');
-      } finally {
-        session.cancel('pointer-cancel');
-        project.mockRestore();
-      }
-    },
-  );
-
-  it('keeps the compiled rigid translation across unrelated writes and recompiles for a carried edit', () => {
-    const s = setup({ second: true, select: ['r1', 'r2'] });
-    const prepare = vi.spyOn(PreparedDragTranslation, 'prepare');
-    const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
-    const catchUp = () => {
-      reconcileSpatialIndex(s.graph, s.ctx.spatialIndex, new Set(['__all__']));
-      s.ctx.insertionIndexVersion = s.graph.getVersion();
-    };
-    try {
-      session.sample(at(80, 80));
-      expect(prepare).toHaveBeenCalledTimes(1);
-      for (let i = 0; i < 10; i++) {
-        writeElsewhere(s, 50, i * 100);
-        catchUp();
-        session.sample(at(81 + i, 80));
-        const presence = s.presence.current!;
-        expect(presence.rigidTranslation?.sourceVersion).toBe(
-          s.graph.getVersion(),
-        );
-        expect(getPreparedTranslationReadout(s.graph, presence)).not.toBeNull();
-      }
-      expect(prepare).toHaveBeenCalledTimes(1);
-
-      s.graph.updateComponent('r2', 'transform', { width: 70 });
-      catchUp();
-      session.sample(at(95, 80));
-      expect(prepare).toHaveBeenCalledTimes(2);
-      expect(s.presence.current!.overrides.get('r2')?.transform?.width).toBe(
-        70,
-      );
-    } finally {
-      session.cancel('pointer-cancel');
-      prepare.mockRestore();
-    }
-  });
-
-  it('keeps the settled reorder layout across unrelated writes', () => {
-    const s = setup({ autoLayout: true, select: ['c1'] });
-    const slots = vi.spyOn(InsertionQueries, 'prepareAutoLayoutReorderSlot');
-    const session = startSession(s, 'c1', { x: 50, y: 50 });
-    try {
-      session.sample(at(75, 50));
-      const prepared = slots.mock.calls.length;
-      expect(prepared).toBeGreaterThan(0);
-      for (let i = 0; i < 10; i++) {
-        writeElsewhere(s, 50, i * 100);
-        session.sample(at(76 + i, 50));
-      }
-      expect(slots).toHaveBeenCalledTimes(prepared);
-      s.graph.updateComponent('c2', 'transform', { width: 180 });
-      session.sample(at(90, 50));
-      expect(slots).toHaveBeenCalledTimes(prepared + 1);
-    } finally {
-      session.cancel('pointer-cancel');
-      slots.mockRestore();
-    }
-  });
 });

@@ -121,12 +121,6 @@ export class PreparedTranslationReadout {
     );
   }
 
-  /** The graph moved on without touching a member or its ancestry. */
-  rebase(version: number): void {
-    const source = this.source.current;
-    if (source) this.source.current = { graph: source.graph, version };
-  }
-
   register(
     overrides: ReadonlyMap<string, NodeComponentOverride>,
     primaryTarget: Point,
