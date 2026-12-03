@@ -320,17 +320,19 @@ describe('a bearer session behind the RPC link', () => {
     expect(keychain.stored()).toBeNull();
   });
 
-  it('keeps the token and reports a failure when the refresh cannot reach the server', async () => {
+  // An unreachable refresh is temporary (d3d27fa96): the session stays signed in and retries.
+  it('keeps the session and the token when the refresh cannot reach the server', async () => {
     const { session, keychain, call, takeRefreshOffline } = await wokenFromSleep();
     const kept = keychain.stored();
     takeRefreshOffline();
 
     await expect(call()).rejects.toBeDefined();
 
-    expect(session.getSnapshot()).toEqual({
-      status: 'failed',
-      error: 'Failed to fetch',
-    });
-    expect(keychain.stored()).toBe(kept);
+    expect(session.getSnapshot().status).toBe('authenticated');
+    await expect(session.getRequestAuthorization()).rejects.toThrow(
+      'AUTH_REFRESH_TEMPORARILY_UNAVAILABLE',
+    );
+    // Kept with the claimed attempt (2f76f2dc3), so its retry presents the same nonce.
+    expect(JSON.parse(keychain.stored()!).token).toBe(kept);
   });
 });
