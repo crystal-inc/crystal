@@ -23,8 +23,8 @@ function readScript(file: string): Script {
 }
 
 describe('action scripts', () => {
-  it('has all fifteen', () => {
-    expect(readdirSync(DIR).filter((f) => f.endsWith('.json')).length).toBe(15);
+  it('has all sixteen', () => {
+    expect(readdirSync(DIR).filter((f) => f.endsWith('.json')).length).toBe(16);
   });
 
   it('every script ends with an idle phase', () => {
