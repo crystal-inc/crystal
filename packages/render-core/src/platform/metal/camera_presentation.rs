@@ -2,7 +2,8 @@
 //! renderer misses its refresh, reprojects the last completed scene to a newer
 //! camera from a dedicated worker. Both paths submit through one ordered chain:
 //! every drawable command buffer waits on the GPU for the previous submission,
-//! so display order follows submission order across the two queues.
+//! and drawables are presented in submission order, so display order follows
+//! submission order across the two queues.
 
 use std::mem::size_of_val;
 use std::ptr::NonNull;
@@ -16,7 +17,7 @@ use objc2::runtime::ProtocolObject;
 use objc2_foundation::NSString;
 use objc2_metal::{
     MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandEncoder, MTLCommandQueue, MTLDevice,
-    MTLEvent, MTLLibrary, MTLLoadAction, MTLPixelFormat, MTLPrimitiveType, MTLRenderCommandEncoder,
+    MTLDrawable, MTLEvent, MTLLibrary, MTLLoadAction, MTLPixelFormat, MTLPrimitiveType, MTLRenderCommandEncoder,
     MTLRenderPassDescriptor, MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLStorageMode,
     MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
 };
@@ -29,7 +30,7 @@ use crate::native_api::{
 use crate::render::background::{camera_grid, pixel_grid_presence};
 use crate::render::{BackgroundState, RenderState};
 
-use super::{encode_copy, present_observed, SendLayer};
+use super::{encode_copy, observe_presented, SendLayer};
 
 // Leave the scene renderer the first refresh. Once a second refresh is at
 // risk, a camera update can use completed pixels while the scene catches up.
@@ -41,6 +42,8 @@ const MAX_SNAPSHOT_TEXTURES: usize = 2;
 // After this long without a rendered frame, release the spare texture. The
 // latest scene stays available as the projection source.
 const SNAPSHOT_IDLE_RECLAIM: Duration = Duration::from_secs(1);
+// Exact frames are copied for projection only this long after camera input.
+const CAMERA_INPUT_LIVE: Duration = Duration::from_secs(1);
 
 struct Texture(Retained<ProtocolObject<dyn MTLTexture>>);
 
@@ -389,6 +392,56 @@ struct PresentChain(Retained<ProtocolObject<dyn MTLEvent>>);
 unsafe impl Send for PresentChain {}
 unsafe impl Sync for PresentChain {}
 
+/// Presents drawables in submission order. The event chain orders the GPU
+/// work, but a drawable is handed to Core Animation when its command buffer
+/// is scheduled, and each queue schedules on its own: a backed-up scene queue
+/// would present exact frame N after a camera frame N + 1, and the display
+/// would show the camera stepping back. Each submission is released once
+/// scheduled and presented only after every earlier one.
+struct PresentOrder<T> {
+    presented_through: u64,
+    released: std::collections::BTreeMap<u64, Option<T>>,
+}
+
+impl<T> Default for PresentOrder<T> {
+    fn default() -> Self {
+        Self {
+            presented_through: 0,
+            released: Default::default(),
+        }
+    }
+}
+
+impl<T> PresentOrder<T> {
+    /// Release submission `ordinal` (`None` when it has nothing to show) and
+    /// present every submission now unblocked, in order. A repeated release
+    /// keeps the first.
+    fn release(&mut self, ordinal: u64, item: Option<T>, mut present: impl FnMut(T)) {
+        if ordinal <= self.presented_through {
+            return;
+        }
+        self.released.entry(ordinal).or_insert(item);
+        while let Some(item) = self.released.remove(&(self.presented_through + 1)) {
+            self.presented_through += 1;
+            if let Some(item) = item {
+                present(item);
+            }
+        }
+    }
+}
+
+struct PendingDrawable(Retained<ProtocolObject<dyn MTLDrawable>>);
+
+// SAFETY: a drawable may be presented from any thread; Metal does so itself
+// from the scheduled handler `presentDrawable:` installs.
+unsafe impl Send for PendingDrawable {}
+
+struct PendingCameraDrawable(Retained<ProtocolObject<dyn CAMetalDrawable>>);
+
+// SAFETY: an unused drawable is only moved between the two presenting
+// threads under the drawable turn.
+unsafe impl Send for PendingCameraDrawable {}
+
 enum SubmitOutcome {
     Submitted,
     Refused,
@@ -405,7 +458,10 @@ struct Shared {
     admission: OnceLock<CameraAdmission>,
     pipeline: OnceLock<Option<ProjectionPipeline>>,
     chain: OnceLock<PresentChain>,
-    drawables: Mutex<()>,
+    order: Mutex<PresentOrder<PendingDrawable>>,
+    /// The drawable turn, holding one the worker received for an exact frame.
+    drawables: Mutex<Option<PendingCameraDrawable>>,
+    exact_waiting: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Default)]
@@ -486,12 +542,32 @@ impl Shared {
     }
 
     /// Both presenting threads take drawables from one layer, one at a time.
+    /// `nextDrawable` blocks while every drawable is queued, so the worker can
+    /// hold the turn when an exact frame asks for one: the drawable it then
+    /// receives goes to that frame instead of a projection of an older one.
     fn next_drawable(
         &self,
         layer: &CAMetalLayer,
+        exact: bool,
     ) -> Option<Retained<ProtocolObject<dyn CAMetalDrawable>>> {
-        let _turn = self.drawables.lock().unwrap_or_else(|e| e.into_inner());
-        layer.nextDrawable()
+        if exact {
+            self.exact_waiting.fetch_add(1, Ordering::AcqRel);
+        }
+        let mut handoff = self.drawables.lock().unwrap_or_else(|e| e.into_inner());
+        if exact {
+            let drawable = handoff.take().map(|pending| pending.0).or_else(|| layer.nextDrawable());
+            self.exact_waiting.fetch_sub(1, Ordering::AcqRel);
+            return drawable;
+        }
+        if handoff.is_some() {
+            return None;
+        }
+        let drawable = layer.nextDrawable()?;
+        if self.exact_waiting.load(Ordering::Acquire) > 0 {
+            *handoff = Some(PendingCameraDrawable(drawable));
+            return None;
+        }
+        Some(drawable)
     }
 
     /// Whether an exact frame would be shown now. A later camera can still
@@ -543,9 +619,12 @@ impl Shared {
             command.encodeSignalEvent_value(&chain.0, submission.ordinal);
         }
         if !drew {
-            // The signal still has to reach the GPU for later submissions.
+            // The signal still has to reach the GPU for later submissions,
+            // and later presents must not wait for this one.
             command.commit();
             frames.output.complete(submission, false);
+            drop(frames);
+            self.release_present(submission.ordinal, None);
             return SubmitOutcome::Failed;
         }
         if let Some(retained_frame) = retain {
@@ -563,16 +642,39 @@ impl Shared {
             preview_observer,
             shown_at: None,
         };
-        present_observed(
-            &command,
-            drawable,
+        let drawable: Retained<ProtocolObject<dyn MTLDrawable>> = (&drawable).into();
+        observe_presented(
+            &drawable,
             Some(Box::new(move |time| {
                 receipt.shown_at = Some(time);
                 drop(receipt);
             })),
         );
+        // Released when scheduled, as `presentDrawable:` would present it;
+        // completion releases a buffer that never reports scheduling.
+        let ordinal = submission.ordinal;
+        let pending = Arc::new(Mutex::new(Some(PendingDrawable(drawable))));
+        let release = {
+            let shared = Arc::clone(self);
+            block2::RcBlock::new(move |_: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                let drawable = pending.lock().unwrap_or_else(|e| e.into_inner()).take();
+                shared.release_present(ordinal, drawable);
+            })
+        };
+        unsafe {
+            command.addScheduledHandler(block2::RcBlock::as_ptr(&release));
+            command.addCompletedHandler(block2::RcBlock::as_ptr(&release));
+        }
+        command.commit();
         drop(frames);
         SubmitOutcome::Submitted
+    }
+
+    fn release_present(&self, ordinal: u64, drawable: Option<PendingDrawable>) {
+        self.order
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .release(ordinal, drawable, |drawable| drawable.0.present());
     }
 }
 
@@ -798,15 +900,21 @@ impl CameraPresenter {
             order: CameraOrder::exact(intent),
             event_ms,
         };
-        // Without a camera owner or a background no projection can use the copy.
-        let slot = (scope.0.is_some() && background.is_some())
-            .then(|| self.prepare_snapshot(&source))
-            .flatten();
         let admitted = self.shared.admits_exact(snapshot);
         let drawable = admitted
-            .then(|| self.shared.next_drawable(layer))
+            .then(|| self.shared.next_drawable(layer, true))
             .flatten()
             .filter(|drawable| TextureShape::of(&drawable.texture()) == TextureShape::of(&source));
+        // Without a camera owner or a background no projection can use the
+        // copy. A copy is a full-screen GPU pass, so an idle camera takes
+        // none: a projection from an older copy is refused once a newer exact
+        // frame was submitted. An admitted frame without a drawable keeps
+        // one to be retried from.
+        let wanted = (admitted && drawable.is_none())
+            || self.shared.camera.input_within(CAMERA_INPUT_LIVE);
+        let slot = (scope.0.is_some() && background.is_some() && wanted)
+            .then(|| self.prepare_snapshot(&source))
+            .flatten();
         if admitted && drawable.is_none() && slot.is_none() {
             return None;
         }
@@ -1055,7 +1163,7 @@ impl Presentation {
         // SAFETY: this worker and the render thread take drawables from the
         // layer only through `Shared::next_drawable`.
         let layer = unsafe { self.layer.as_raw_unchecked() };
-        let Some(drawable) = shared.next_drawable(layer) else {
+        let Some(drawable) = shared.next_drawable(layer, false) else {
             return PresentResult::Unavailable;
         };
         // Core Animation can wait for a drawable. Select again after the wait
@@ -1179,6 +1287,27 @@ mod tests {
     use super::*;
 
     const SCOPE: OutputScope = (Some((1, 21)), 0);
+
+    /// A camera frame scheduled before the exact frame submitted ahead of it
+    /// waits for that frame, so Core Animation never shows them reversed.
+    #[test]
+    fn presents_follow_submission_order_whichever_queue_schedules_first() {
+        let mut order = PresentOrder::default();
+        let mut shown = Vec::new();
+        order.release(2, Some("camera 2"), |item| shown.push(item));
+        order.release(4, Some("camera 4"), |item| shown.push(item));
+        assert!(shown.is_empty(), "exact 1 was not scheduled yet");
+        order.release(1, Some("exact 1"), |item| shown.push(item));
+        assert_eq!(shown, ["exact 1", "camera 2"]);
+        // A failed submission shows nothing but no longer blocks the next.
+        order.release(3, None, |item| shown.push(item));
+        assert_eq!(shown, ["exact 1", "camera 2", "camera 4"]);
+        // The completion fallback of an already presented frame changes nothing.
+        order.release(2, None, |item| shown.push(item));
+        order.release(5, Some("exact 5"), |item| shown.push(item));
+        order.release(5, None, |item| shown.push(item));
+        assert_eq!(shown, ["exact 1", "camera 2", "camera 4", "exact 5"]);
+    }
 
     fn pose(x: f32) -> CameraPose {
         CameraPose::new([x, 0., 1., 16., 16., 1.]).unwrap()

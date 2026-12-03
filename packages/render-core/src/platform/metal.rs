@@ -223,6 +223,16 @@ fn present_observed(
     presented: Option<crate::native_api::PresentedFrameCallback>,
 ) {
     let drawable: Retained<ProtocolObject<dyn MTLDrawable>> = (&drawable).into();
+    observe_presented(&drawable, presented);
+    command_buffer.presentDrawable(&drawable);
+    command_buffer.commit();
+}
+
+/// Call `presented` with the display time once `drawable` is shown.
+fn observe_presented(
+    drawable: &ProtocolObject<dyn MTLDrawable>,
+    presented: Option<crate::native_api::PresentedFrameCallback>,
+) {
     if let Some(presented) = presented {
         let callback = std::sync::Mutex::new(Some(presented));
         let block = block2::RcBlock::new(
@@ -240,8 +250,6 @@ fn present_observed(
         // Metal copies the valid block before this retained local is released.
         unsafe { drawable.addPresentedHandler(block2::RcBlock::as_ptr(&block)) };
     }
-    command_buffer.presentDrawable(&drawable);
-    command_buffer.commit();
 }
 
 // ─────────────────────────── GPU-side frame timing ───────────────────────────
@@ -1021,7 +1029,8 @@ mod tests {
 
     /// With a camera owner, each exact frame is still submitted to its drawable
     /// on the scene queue before `end_frame` returns: no snapshot round trip,
-    /// no worker hop. The projection copy uses at most two textures.
+    /// no worker hop. An idle camera copies nothing; once camera input
+    /// arrives, the projection copy uses at most two textures.
     #[test]
     #[cfg(target_os = "macos")]
     fn exact_frames_present_directly_while_a_bounded_snapshot_follows() {
@@ -1045,10 +1054,20 @@ mod tests {
         let camera = crate::native_api::FrameTarget::camera_presentation(&target).unwrap();
         camera.activate(Some((1, 1)));
         let mut ordinal = 0;
-        for frame in 0..6 {
+        for frame in 0..9 {
             use crate::native_api::FrameTarget;
             assert!(target.begin_frame(&mut ctx, &mut state));
             state.set_viewport(frame as f32, 0., 1., 64., 64., 1.);
+            if frame >= 3 {
+                // The camera the editor is following lands with this frame.
+                let (view, _, _) = state.screen_capture_camera();
+                camera.offer(
+                    (1, 1),
+                    frame,
+                    0,
+                    [view.tx, view.ty, view.scale, view.surface_w, view.surface_h, view.dpr],
+                );
+            }
             state.render(1000., &InstantClock::new());
             if !target.acquire_presentation(&mut ctx, &mut state) {
                 eprintln!("no drawable for a standalone layer here; skipping");
@@ -1066,6 +1085,10 @@ mod tests {
             drain.commit();
             drain.waitUntilCompleted();
             std::thread::sleep(std::time::Duration::from_millis(5));
+            if frame < 3 {
+                assert_eq!(presenter.snapshot_textures(), 0, "frame {frame}: idle camera");
+                assert!(presenter.ready_ordinal().is_none(), "frame {frame}: no copy");
+            }
         }
         let presenter = target.camera.as_ref().unwrap();
         assert!(presenter.ready_ordinal().is_some(), "a projection source was retained");
