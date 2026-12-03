@@ -37,56 +37,49 @@ that work off your hands, so more of your time goes into the part only you can
 do.
 
 You get a full design canvas, and an agent that reads and edits the same
-document you do. You see every change it makes as it makes it, you can keep
-working while it does, and you can take a whole turn back with one click.
+document you do. You see every change it makes as it makes it, and you can keep
+working while it does.
 
 ## What's inside
 
 ### A canvas for real product work
 
-Frames, shapes, text and the pen, on a fast canvas drawn by Crystal's own
-rendering engine. **Components** with variants and instances, **design tokens**
-with themes, and **auto layout** with wrapping, so a design behaves like the
-interface it describes.
+Frames, shapes, polygons and stars, text, the pen and the pencil, on a fast
+canvas drawn by Crystal's own rendering engine. **Components** with variants
+and instances, **design tokens** with themes, and **auto layout**, so a design
+behaves like the interface it describes.
 
 ### Agents on your canvas
 
 Describe what you need and an agent designs it on the canvas, live: a screen,
-three directions for a landing page, a component set built on your tokens. It
-can split the work between several agents at once, each in its own frame. Run
-it with **Claude Code or Codex on your Mac**, using your own subscription, or
-with Crystal's models.
+three directions for a landing page, a component set built on your tokens.
+For bigger tasks it splits the work between several agents, each in its own
+frame. The agent runs on **Claude Code or Codex on your Mac**, signed in with
+your own account.
 
-### Your next move, one Tab away
+### Visuals you can't draw by hand
 
-Autocomplete for design. Crystal suggests the next element from what you are
-building, shows it in place, and you press <kbd>Tab</kbd> to keep it.
+Ask the agent for an animated gradient, a glow or a texture, and it writes a
+**program**: a small shader used as a fill or an effect. Tune it with the knobs
+it adds to the properties panel, and play its animation right on the canvas.
+
+### Comments
+
+Pin a comment to any element, and hand the thread to an agent when you want it
+to make the change.
 
 ### Bring in what you already have
 
-- **Any web page**: paste a URL and get editable layers, fonts and images
-  included.
-- **A built-in browser**: browse, pick a section of a live site and drop it on
-  the canvas.
-- **Figma, Penpot and `.crystal` files**: open them as new files.
-
-### Beyond static frames
-
-Write **programs**, small shaders that give fills and effects motion, light and
-texture, with knobs you can tune in the properties panel. Add **behavior** to a
-layer (hover states, navigation, interactions) and open the design in the
-browser as a working page.
-
-### Built for teams
-
-Edit the same file together in real time, leave **comments** on any element,
-and hand a comment thread to an agent to resolve.
+- **Any web page**: paste a URL and get editable layers, with the page's fonts
+  and images.
+- **Figma files**: open a `.fig` file as a new Crystal file.
 
 ### Works with your tools
 
-Export to PNG, JPG, SVG, PDF and MP4. Connect **Claude Code, Codex or Cursor**
-over MCP to read and edit the file you have open. Designs are saved as
-`.crystal`, a plain-text format that people and agents can both read.
+- **Export** to PNG, JPG, SVG and PDF, or record an MP4 of an animated layer.
+- **Claude Code, Codex and Cursor** connect to Crystal over MCP and can read
+  and edit the file you have open. The app sets this up for you.
+- **`.crystal` files** are plain text that people and agents can both read.
 
 ## Get Crystal
 
