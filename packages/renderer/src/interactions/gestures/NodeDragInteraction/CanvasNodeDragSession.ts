@@ -470,27 +470,10 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const graph = this.context.state.getGraph();
     const carried = active.excludeIds;
     const roots = this.multiSelect;
-    if (ids === null) {
-      // Unknown change: rebuild from the roots, once.
-      const next = new Set<string>();
-      for (const id of roots.getAllDraggedIds()) {
-        if (graph.getNode(id) === undefined) continue;
-        next.add(id);
-        for (const descendant of graph.getDescendants(id))
-          next.add(descendant.id);
-      }
-      if (next.size === carried.size && [...next].every((id) => carried.has(id)))
-        return false;
-      carried.clear();
-      for (const id of next) carried.add(id);
-      return true;
-    }
-    const carries = (parentId: string | null | undefined): boolean =>
-      parentId != null && (roots.hasDraggedId(parentId) || carried.has(parentId));
-    const belongs = (parentId: string | null | undefined): boolean => {
+    const belongs = (id: string): boolean => {
       const seen = new Set<string>();
       for (
-        let current = parentId ?? null;
+        let current = graph.getNode(id)?.parentId ?? null;
         current !== null && !seen.has(current);
         current = graph.getNode(current)?.parentId ?? null
       ) {
@@ -500,29 +483,28 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       return false;
     };
     let changed = false;
-    for (const id of ids) {
-      if (roots.hasDraggedId(id)) continue;
-      const node = graph.getNode(id);
-      const wasCarried = carried.has(id);
-      // Still under a carried parent: its subtree stands as it was carried
-      // (a node new under it arrives in `ids` itself).
-      if (wasCarried && node !== undefined && carries(node.parentId)) continue;
-      if (node !== undefined && (carries(node.parentId) || belongs(node.parentId))) {
-        if (wasCarried) continue;
-        // Moved in: it brings its subtree.
-        changed = true;
-        carried.add(id);
-        for (const descendant of graph.getDescendants(id))
+    const add = (id: string) => {
+      if (!carried.has(id)) changed = true;
+      carried.add(id);
+      for (const descendant of graph.getDescendants(id))
+        if (!carried.has(descendant.id)) {
           carried.add(descendant.id);
-      } else if (wasCarried) {
-        // Moved out or gone: a removed node's descendants arrive as ids too.
-        changed = true;
-        carried.delete(id);
-        if (node !== undefined)
-          for (const descendant of graph.getDescendants(id))
-            carried.delete(descendant.id);
-      }
+          changed = true;
+        }
+    };
+    const remove = (id: string) => {
+      if (carried.delete(id)) changed = true;
+      for (const descendant of graph.getNode(id) ? graph.getDescendants(id) : [])
+        if (carried.delete(descendant.id)) changed = true;
+    };
+    for (const id of ids ?? [...carried]) {
+      if (roots.hasDraggedId(id)) continue;
+      if (graph.getNode(id) !== undefined && belongs(id)) add(id);
+      else if (carried.has(id)) remove(id);
     }
+    if (ids === null)
+      for (const id of roots.getAllDraggedIds())
+        if (graph.getNode(id) !== undefined) add(id);
     return changed;
   }
 
