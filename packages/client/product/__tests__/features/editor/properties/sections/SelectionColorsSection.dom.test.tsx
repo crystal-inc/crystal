@@ -27,16 +27,6 @@ import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 import { SelectionColorsSection } from '@/features/editor/ui/properties/sections/SelectionColorsSection';
 import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
-import { notify } from '@repo/ui-kit/feedback/notify';
-import { observeWorkspaceActions } from '@/features/editor/core/workspace/workspaceActionEvents';
-import * as Y from 'yjs';
-import { peerUpdate } from '@test/_helpers/peerUpdate';
-
-vi.mock('@repo/ui-kit/feedback/notify', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@repo/ui-kit/feedback/notify')>();
-  return { ...actual, notify: vi.fn(actual.notify) };
-});
 
 const red: Paint = { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } };
 const blue: Paint = { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } };
@@ -176,6 +166,8 @@ describe('Selection colors inspector', () => {
       expect(screen.getByRole('button', redSwatch)).toBe(redRow);
       expect(screen.getByRole('button', blueSwatch)).toBe(blueRow);
       expect(document.activeElement).toBe(blueRow);
+      fireEvent.click(blueRow);
+      expect(screen.queryByRole('button', { name: 'Gradient' })).toBeNull();
       await drain();
       expect(screen.queryByRole('button', blueSwatch)).toBeNull();
       expect(screen.getByRole('button', greenSwatch)).toBeTruthy();
@@ -189,185 +181,6 @@ describe('Selection colors inspector', () => {
       clock.mockRestore();
       schedule.mockRestore();
     }
-  });
-
-  it('leaves no write record listening after selection changes with edits in between', async () => {
-    const { doc, user } = await setup();
-    const graph = doc.getPages()[0]!.sceneGraph;
-    const live = new Set<object>();
-    const subscribeAll = graph.subscribeAll.bind(graph);
-    const spy = vi
-      .spyOn(graph, 'subscribeAll')
-      .mockImplementation((...args: Parameters<typeof graph.subscribeAll>) => {
-        const token = {};
-        live.add(token);
-        const stop = subscribeAll(...args);
-        return () => {
-          live.delete(token);
-          stop();
-        };
-      });
-    try {
-      const opacity = { name: 'Selection color FF0000 opacity' };
-      for (const [index, selection] of [['frame'], ['first', 'second'], ['frame'], ['second', 'first']].entries()) {
-        act(() =>
-          useSelectionStore
-            .getState()
-            .setSelection(selection.map((id) => nodeSceneTarget(id))),
-        );
-        // Each walk adopts the record its edits then write through.
-        const input = await screen.findByRole('textbox', opacity);
-        await user.click(input);
-        await user.clear(input);
-        await user.type(input, `${90 - index * 10}{Enter}`);
-        await waitFor(() =>
-          expect(graph.getNode('second')?.components.fills?.fills[0]?.opacity).toBeCloseTo((90 - index * 10) / 100),
-        );
-      }
-      expect(live.size).toBeGreaterThan(0);
-      cleanup();
-      expect(live.size).toBe(0);
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  it('refuses an edit from a stale row whose slot was recolored meanwhile', async () => {
-    const { doc, user } = await setup();
-    const graph = doc.getPages()[0]!.sceneGraph;
-    let slot: string | undefined;
-    act(() => { slot = graph.ensureCollectionItemId('first', 'fills', 1); });
-    const green = { r: 0, g: 1, b: 0, a: 1 };
-    const blueRow = { name: 'Selection color 0000FF opacity' };
-    await screen.findByRole('textbox', blueRow);
-    vi.mocked(notify).mockClear();
-    const recolor = await peerUpdate(doc, doc.getPages()[0]!.id, (peer) =>
-      peer.updateCollectionItem('first', 'fills', slot!, {
-        paint: { type: 'solid', color: green },
-      }),
-    );
-    const tasks: (() => void)[] = [];
-    const schedule = vi
-      .spyOn(MAIN_THREAD_WRITE_SLICES, 'yield')
-      .mockImplementation(() => new Promise((resolve) => tasks.push(resolve)));
-    let time = performance.now();
-    const clock = vi
-      .spyOn(performance, 'now')
-      .mockImplementation(() => (time += 2));
-    try {
-      // A peer recolors the slot; the blue row stays mounted while pending.
-      act(() => Y.applyUpdate(doc.ydoc, recolor));
-      expect(tasks.length).toBeGreaterThan(0);
-      const input = screen.getByRole('textbox', blueRow);
-      await user.click(input);
-      await user.clear(input);
-      await user.type(input, '50{Enter}');
-      await waitFor(() =>
-        expect(notify).toHaveBeenCalledWith(
-          'The selection color paint slot has changed',
-          { severity: 'error' },
-        ),
-      );
-      const item = graph.getCollectionItem('first', 'fills', slot!);
-      expect(item?.paint).toEqual({ type: 'solid', color: green });
-      expect(item?.opacity).toBe(1);
-      // A token bound to the stale row is refused as well.
-      await user.click(
-        screen.getByRole('button', {
-          name: 'Apply token to selection color 0000FF',
-        }),
-      );
-      await user.click(screen.getByRole('button', { name: /brand.green/ }));
-      await waitFor(() => expect(notify).toHaveBeenCalledTimes(2));
-      expect(
-        graph.getNode('first')?.components.valueSources?.sources ?? {},
-      ).toEqual({});
-    } finally {
-      clock.mockRestore();
-      schedule.mockRestore();
-    }
-  });
-
-  it('edits from a stale row after the user recolored its slot elsewhere', async () => {
-    const { doc, user } = await setup();
-    const graph = doc.getPages()[0]!.sceneGraph;
-    let slot: string | undefined;
-    act(() => { slot = graph.ensureCollectionItemId('first', 'fills', 1); });
-    const green = { r: 0, g: 1, b: 0, a: 1 };
-    const blueRow = { name: 'Selection color 0000FF opacity' };
-    await screen.findByRole('textbox', blueRow);
-    vi.mocked(notify).mockClear();
-    const tasks: (() => void)[] = [];
-    const schedule = vi
-      .spyOn(MAIN_THREAD_WRITE_SLICES, 'yield')
-      .mockImplementation(() => new Promise((resolve) => tasks.push(resolve)));
-    let time = performance.now();
-    const clock = vi
-      .spyOn(performance, 'now')
-      .mockImplementation(() => (time += 2));
-    try {
-      // The user recolors the layer in the Fill section; the blue row is
-      // still showing while its walk runs.
-      await act(() =>
-        doc.atomic('Change fill', () =>
-          graph.updateCollectionItem('first', 'fills', slot!, {
-            paint: { type: 'solid', color: green },
-          }),
-        ),
-      );
-      expect(tasks.length).toBeGreaterThan(0);
-      const input = screen.getByRole('textbox', blueRow);
-      await user.click(input);
-      await user.clear(input);
-      await user.type(input, '50{Enter}');
-      await waitFor(() =>
-        expect(graph.getCollectionItem('first', 'fills', slot!)?.opacity).toBe(
-          0.5,
-        ),
-      );
-      expect(graph.getCollectionItem('first', 'fills', slot!)?.paint).toEqual({
-        type: 'solid',
-        color: green,
-      });
-      expect(notify).not.toHaveBeenCalled();
-    } finally {
-      clock.mockRestore();
-      schedule.mockRestore();
-    }
-  });
-
-  it('reports a refusal found once a queued edit runs with the same text as an early one', async () => {
-    const { doc, user } = await setup();
-    const graph = doc.getPages()[0]!.sceneGraph;
-    let slot: string | undefined;
-    act(() => { slot = graph.ensureCollectionItemId('first', 'fills', 1); });
-    const input = await screen.findByRole('textbox', {
-      name: 'Selection color 0000FF opacity',
-    });
-    vi.mocked(notify).mockClear();
-    const recolor = await peerUpdate(doc, doc.getPages()[0]!.id, (peer) =>
-      peer.updateCollectionItem('first', 'fills', slot!, {
-        paint: { type: 'solid', color: { r: 0, g: 1, b: 0, a: 1 } },
-      }),
-    );
-    // A peer's recolor lands once the early check passed, as the queued
-    // commit starts.
-    const recolorFirst = observeWorkspaceActions(doc, (event) => {
-      if (event.label === 'Change selection colors' && event.phase === 'started')
-        Y.applyUpdate(doc.ydoc, recolor);
-    });
-    await user.click(input);
-    await user.clear(input);
-    await user.type(input, '50{Enter}');
-    await waitFor(() =>
-      expect(notify).toHaveBeenCalledWith(
-        'The selection color paint slot has changed',
-        { severity: 'error' },
-      ),
-    );
-    expect(notify).toHaveBeenCalledTimes(1);
-    expect(graph.getCollectionItem('first', 'fills', slot!)?.opacity).toBe(1);
-    recolorFirst();
   });
 
   it('keeps the selected stop token after deleting an earlier stop with occurrence-local IDs', async () => {

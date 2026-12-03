@@ -23,33 +23,22 @@ export function offersSelectionColors(
   colors: readonly SelectionColor[],
 ): boolean {
   if (colors.length === 0) return false;
+  if (targets.length !== 1) return targets.length > 1;
+  const { target, node } = targets[0]!;
+  const holdsLayers =
+    // An instance's layers are resolved from its component, not stored under it.
+    hasComponent(node, 'instance') ||
+    (target.kind === 'node'
+      ? graph.getChildIds(target.nodeId).length > 0
+      : // A layer inside an instance: its children are resolved too.
+        hasComponent(node, 'children'));
   return (
-    reachesAcrossLayers(targets, graph) ||
+    holdsLayers ||
     (colors.length > 1 &&
       colors.some((color) =>
         color.occurrences.some(
           (occurrence) => occurrence.kind !== 'collection',
         ),
       ))
-  );
-}
-
-/**
- * Whether the selection reaches more than one layer — several selected, or
- * one that holds others — so any colour it gathers earns the section.
- */
-export function reachesAcrossLayers(
-  targets: readonly { readonly target: SceneTarget; readonly node: BaseNode }[],
-  graph: SceneGraphLike,
-): boolean {
-  if (targets.length !== 1) return targets.length > 1;
-  const { target, node } = targets[0]!;
-  return (
-    // An instance's layers are resolved from its component, not stored under it.
-    hasComponent(node, 'instance') ||
-    (target.kind === 'node'
-      ? graph.getChildIds(target.nodeId).length > 0
-      : // A layer inside an instance: its children are resolved too.
-        hasComponent(node, 'children'))
   );
 }
