@@ -159,7 +159,13 @@ interface Timeline {
    * The value an action taken back outside history left, which the store may
    * hold until that takeback arrives (see {@link HistoryManager.forget}):
    * history expects it as well as the timeline's own value, until the
-   * property is written again.
+   * property is written again. The takeback reaches the store as an ordinary
+   * user-authored row, with nothing telling it from a peer's write, so a peer
+   * that restores exactly this value through writes history did not record
+   * (none is recorded outside an atomic action) reads as the takeback still on
+   * its way, and a later undo writes over it — the same limit as any write
+   * outside history storing a value history expects (ABA). A recorded write
+   * that leaves anything else settles the timeline, theirs winning.
    */
   pending?: { readonly value: unknown };
   /**
@@ -1185,6 +1191,11 @@ export class HistoryManager {
     return action;
   }
 
+  /** The entry `held` landed in, wherever it is now (undefined once it left history). */
+  heldEntry(held: HeldHistoryAction): HistoryEntry | undefined {
+    return this.heldLineages.get(held)?.()?.entry ?? undefined;
+  }
+
   /** {@link forget} the entry `held` landed in, wherever it is now. */
   forgetHeld(held: HeldHistoryAction): boolean {
     const entry = this.heldLineages.get(held)?.()?.entry;
@@ -1798,8 +1809,13 @@ export class HistoryManager {
     if (this.scope !== null) return;
     if (this.redoStack.length > this.limit) {
       const removed = this.redoStack.splice(0, this.redoStack.length - this.limit);
-      for (const entry of removed) releaseAll(entry.retained.splice(0));
-      this.retireLineages(removed, false);
+      for (const entry of removed) {
+        releaseAll(entry.retained.splice(0));
+        // A lineage is carried by one entry at a time (a join moves it, an undo
+        // hands it to the counterpart): only those this entry carries go.
+        for (const lineage of entry.lineages)
+          if (lineage.entry === entry) this.retireLineage(lineage, false);
+      }
     }
     if (this.undoStack.length <= this.limit) return;
     const removed = this.undoStack.splice(

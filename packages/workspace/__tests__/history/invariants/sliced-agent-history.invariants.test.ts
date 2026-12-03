@@ -174,10 +174,14 @@ function run({ events: sequence, agentEnd, placement, opens }: Scenario): void {
   const user = { kind: 'local' };
   const agent = { kind: 'agent', label: 'Agent' };
   store.write(remote, () => store.create(NODE, { x: 0, y: 0, z: 0, w: 0 }));
-  let held: ReturnType<typeof manager.holdAction> | null = null;
+  // A holder, not a `let`: the hold opens inside a closure, which control-flow
+  // narrowing does not follow.
+  const agentWrite: { held: ReturnType<typeof manager.holdAction> | null } = {
+    held: null,
+  };
   const hold = () => {
-    if (held) return;
-    const action = (held = manager.holdAction(agent, placement));
+    if (agentWrite.held) return;
+    const action = (agentWrite.held = manager.holdAction(agent, placement));
     routes.set(agent, (batch) => action.record(batch));
   };
   if (opens === 'first') hold();
@@ -422,14 +426,14 @@ function run({ events: sequence, agentEnd, placement, opens }: Scenario): void {
   check('after closing the action');
   agentHeld = false;
   if (agentEnd === 'commit') {
-    held?.commit(placement === 'commit' ? { keepRedo: true } : undefined);
+    agentWrite.held?.commit(placement === 'commit' ? { keepRedo: true } : undefined);
     const agentEntry = manager
       .undoEntries()
       .find((entry) => entry.label === 'Agent');
     for (const w of [...log, ...equal])
       if (w.entry === AGENT_PENDING) w.entry = agentEntry ? keyOf(agentEntry) : PERMANENT;
   } else {
-    held?.discard();
+    agentWrite.held?.discard();
     for (const w of [...log, ...equal])
       if (w.entry === AGENT_PENDING) w.entry = PERMANENT;
   }

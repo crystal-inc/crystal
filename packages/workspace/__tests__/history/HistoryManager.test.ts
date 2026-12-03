@@ -868,6 +868,30 @@ describe('HistoryManager (store-agnostic)', () => {
         expect(manager.redo(store)).not.toBeNull();
       });
 
+      it('trims the redo stack without touching a joined step still on the undo stack', () => {
+        const { manager, store, routes } = setup({ value: 1000 }, 3);
+        store.write(remote, () => store.create(node, { x: 0, y: 0, z: 0 }));
+        const first = turn(manager, routes);
+        store.write(agent, () => store.set(node, 'x', 1));
+        first.commit({ keepRedo: true });
+        const tail = turn(manager, routes);
+        store.write(agent, () => store.set(node, 'z', 1));
+        tail.commit({ continues: first, keepRedo: true });
+        const other = { kind: 'agent', label: 'Other' };
+        for (let value = 1; value <= 5; value += 1) {
+          const action = manager.holdAction(other);
+          routes.set(other, (batch) => action.record(batch));
+          store.write(other, () => store.set(node, 'y', value));
+          action.commit({ keepRedo: true });
+          manager.undo(store);
+        }
+        expect(manager.redoDepth).toBe(3);
+        expect(manager.undo(store)?.label).toBe('Agent');
+        expect([store.get(node, 'x'), store.get(node, 'z')]).toEqual([0, 0]);
+        expect(manager.redo(store)?.label).toBe('Agent');
+        expect([store.get(node, 'x'), store.get(node, 'z')]).toEqual([1, 1]);
+      });
+
       it('keeps no per-property state for edits that left history while a turn runs', () => {
         const { manager, store, routes, now } = setup({ value: 1000 }, 3);
         const keys = Array.from({ length: 50 }, (_, index) => `k${index}`);

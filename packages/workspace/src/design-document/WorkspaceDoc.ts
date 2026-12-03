@@ -1005,6 +1005,11 @@ export class WorkspaceDoc {
     );
   }
 
+  /** Whether `destroy()` has begun: from then on no listener of {@link subscribeDestroyed} is late. */
+  get isDestroyed(): boolean {
+    return this.destroyed;
+  }
+
   /**
    * Notified once when this document's underlying store is destroyed — the
    * last step of `destroy()`. Returns an unsubscribe.
