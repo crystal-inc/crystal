@@ -1314,6 +1314,11 @@ export class HistoryManager {
         entries.push(entry);
       }
       this.scope.detachedRedo.length = 0;
+      // The open action starts over on the empty stack: what it writes from
+      // now on is one entry again, and a rollback takes only that back.
+      this.scope.baselineUndoLength = 0;
+      this.scope.entry = null;
+      this.scope.entries.clear();
     }
     // Nothing is left to undo or redo: no write timeline matters any more,
     // and history stops following the held actions' writes (they still land

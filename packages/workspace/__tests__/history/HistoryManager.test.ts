@@ -129,6 +129,38 @@ describe('HistoryManager (store-agnostic)', () => {
     expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 't')]).toEqual([2, 2, 3]);
   });
 
+  it('keeps an action one entry, and rolls back what it wrote after, when history clears while it runs', () => {
+    const { manager, store, now } = setup();
+    store.write(user, () => store.create(node, { x: 1, y: 1, z: 1 }));
+    manager.stopCapturing();
+    now.value += 10;
+    store.write(user, () => store.set(node, 'z', 2));
+    manager.stopCapturing();
+    const action = { kind: 'local', label: 'Duplicate page' };
+    const committed = manager.beginScope('Duplicate page', action, [user]);
+    store.write(user, () => store.set(node, 'x', 2));
+    manager.clear();
+    now.value += 2_000;
+    store.write(user, () => store.set(node, 'y', 2));
+    now.value += 2_000;
+    store.write(user, () => store.set(node, 'z', 3));
+    manager.commitScope(committed);
+    expect(manager.undoEntries().map((entry) => entry.label)).toEqual([
+      'Duplicate page',
+    ]);
+
+    manager.clear();
+    const failing = manager.beginScope('Duplicate page', action, [user]);
+    store.write(user, () => store.set(node, 'x', 4));
+    manager.clear();
+    store.write(user, () => store.set(node, 'y', 4));
+    store.write(user, () => store.set(node, 'z', 4));
+    manager.rollbackScope(failing, store);
+    // What it wrote after the clear goes; history no longer holds the rest.
+    expect([store.get(node, 'y'), store.get(node, 'z')]).toEqual([2, 3]);
+    expect(manager.undoDepth).toBe(0);
+  });
+
   it("rolls a failed action back without taking another writer's entries", () => {
     const { manager, store, now, retentions } = setup();
     const typing = { kind: 'prosemirror' };
