@@ -18,7 +18,7 @@
  *     it anchors the restored value to the deleted incarnation, so after the
  *     next sync every replica loses it;
  *  6. undoing a text edit whose node was since removed and restored (a
- *     rolled-back removal) leaves the edit in the body: the restored carrier
+ *     rolled-back or undone removal) leaves the edit in the body: the restored carrier
  *     is a new incarnation the edit's log entry is not part of.
  */
 import { describe, expect, it, vi } from 'vitest';
@@ -187,26 +187,38 @@ describe('HistoryManager: intended differences from Y.UndoManager', () => {
     }
   });
 
-  it('6. undoing a text edit reaches the body a rolled-back removal restored', async () => {
-    const { yjs, history } = await play([
-      { kind: 'local', edit: { kind: 'textBold', target: 'n2', bold: true } },
-      { kind: 'failing', edits: [{ kind: 'remove', target: 'n2' }] },
-      { kind: 'undo' },
-    ]);
+  it('6. undoing a text edit reaches the body a restored removal brought back', async () => {
+    const bold: Action = {
+      kind: 'local',
+      edit: { kind: 'textBold', target: 'n2', bold: true },
+    };
+    const remove = { kind: 'remove' as const, target: 'n2' as const };
+    const cases: Record<string, Action[]> = {
+      rollback: [bold, { kind: 'failing', edits: [remove] }, { kind: 'undo' }],
+      undo: [
+        bold,
+        { kind: 'local', edit: remove },
+        { kind: 'undo' },
+        { kind: 'undo' },
+      ],
+    };
     const marks = (world: World) =>
       JSON.stringify(
         world.local.getPages()[0]!.sceneGraph.readTextBody('n2'),
       ).includes('"value":700');
-    try {
-      // Yjs: the bold stays, its log entry belongs to the removed carrier.
-      expect(marks(yjs)).toBe(true);
-      // History: the bold is undone on the live body.
-      expect(marks(history)).toBe(false);
-      expect(yjs.yjsDefect.current).toBe(
-        'undo could not reach a restored text body',
-      );
-    } finally {
-      await destroyWorlds(yjs, history);
+    for (const [restore, steps] of Object.entries(cases)) {
+      const { yjs, history } = await play(steps);
+      try {
+        // Yjs: the bold stays, its log entry belongs to the removed carrier.
+        expect(marks(yjs), restore).toBe(true);
+        // History: the bold is undone on the live body.
+        expect(marks(history), restore).toBe(false);
+        expect(yjs.yjsDefect.current, restore).toBe(
+          'undo could not reach a restored text body',
+        );
+      } finally {
+        await destroyWorlds(yjs, history);
+      }
     }
   });
 });

@@ -35,11 +35,22 @@ interface Internals {
  */
 const lostReverts = new WeakMap<Y.UndoManager, () => void>();
 
+/** Whether `item`'s redo chain ends at a live incarnation. */
+function liveIncarnation(doc: Y.Doc, item: Y.Item): boolean {
+  let current: Y.Item | null = item;
+  const seen = new Set<Y.Item>();
+  while (current !== null && current.redone !== null && !seen.has(current)) {
+    seen.add(current);
+    current = Y.getItem(doc.store, current.redone) as Y.Item | null;
+  }
+  return current !== item && current !== null && !current.deleted;
+}
+
 function revertEntry(manager: Y.UndoManager, item: Y.Item): void {
   const carrier = item.parent;
   if (!isTextBodyCarrier(carrier)) return;
   if (carrier._item?.deleted) {
-    if (carrier._item.redone !== null) lostReverts.get(manager)?.();
+    if (liveIncarnation(manager.doc, carrier._item)) lostReverts.get(manager)?.();
     return;
   }
   const store = textBodyStoreFor(manager.doc);
