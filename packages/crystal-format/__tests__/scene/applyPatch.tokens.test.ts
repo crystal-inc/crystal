@@ -118,6 +118,15 @@ it.each([
   expect(fromWorkspace(doc).nodes.get('open')?.attrs.bind).toBeUndefined();
 });
 
+it('rejects only the op that wrote a refused binding when another op binds the same node', async () => {
+  await seed('<Tokens id="base" name="Base">space.base: spacing = "8"</Tokens>', '<Frame id="f" x={0} y={0} w={200} h={100} fill={[]} layout="column" gap={4} />');
+  const gapBind = { 'layout:gap': { source: '{space.base}' } };
+  const bad: CrystalPatchOp = { op: 'set', id: 'f', attrs: { bind: { ...gapBind, 'fill:missing:paint': { source: '{space.base}' } } }, unset: [] };
+  const result = await applyPatch(doc, [{ op: 'set', id: 'f', attrs: { bind: gapBind }, unset: [] }, bad], { label: 'Bind', authority: { kind: 'agent' } });
+  expect(result.rejected).toEqual([expect.objectContaining({ op: bad, reason: 'invalid-attrs' })]);
+  expect(gap('f')).toBe(8);
+});
+
 it('rejects a binding declared on an instance layer the instance does not let it override, and keeps the other ops', async () => {
   await seed('<Tokens id="base" name="Base">space.base: spacing = "8"</Tokens>', '<ComponentSet id="button" axes={[]} defaultVariant="variant"><Variant id="variant" variant={{}}><Rect id="master-child" layer="child-layer" w={8} h={20}/></Variant></ComponentSet><Instance id="instance" of="variant" ofSet="button" /><Frame id="open" x={0} y={200} w={200} h={100} fill={[]} layout="column" gap={4} />');
   const overrides = [{ layerPath: ['child-layer'], property: { kind: 'component-field', component: 'transform', path: ['width'] }, value: { kind: 'value', value: 8, valueSource: { source: '{space.base}' } } }];

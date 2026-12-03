@@ -164,6 +164,8 @@ class Writer {
   readonly declaringNodes = new Map<string, ReadonlyMap<string, string> | null>();
   /** The ops that wrote each declaring node's bindings, in patch order. */
   readonly declaringOps = new Map<string, CrystalPatchOp[]>();
+  /** The binding slots each declaring `set` changed (an add declares every slot). */
+  readonly declaringSlots = new Map<CrystalPatchOp, ReadonlySet<string>>();
   /** The component sets before the patch: a swap to one it removes still names a set. */
   private readonly setsBefore: ReadonlySet<string>;
   tokenContextChanged = false;
@@ -390,6 +392,9 @@ class Writer {
       const ops = this.declaringOps.get(op.id);
       if (ops) ops.push(op);
       else this.declaringOps.set(op.id, [op]);
+      const was = slotSources(found.pageId, node);
+      const now = slotSources(found.pageId, { ...node, components: built.components });
+      this.declaringSlots.set(op, new Set([...was.keys(), ...now.keys()].filter((key) => was.get(key) !== now.get(key))));
     }
     for (const key of dirty) {
       const next = built.components[key];
@@ -792,7 +797,10 @@ export async function applyPatch(workspace: WritableCrystalWorkspace, patch: Cry
     for (const { address, error } of attempt.error.refusals) {
       const target = address.sceneTarget;
       const nodeId = target.kind === 'node' ? target.nodeId : target.instanceId;
-      for (const op of attempt.declaringOps.get(nodeId) ?? []) {
+      const ops = attempt.declaringOps.get(nodeId) ?? [];
+      const slot = slotKey(address);
+      const writers = ops.filter((op) => attempt.declaringSlots.get(op)?.has(slot) ?? true);
+      for (const op of writers.length > 0 ? writers : ops) {
         if (refused.has(op)) continue;
         refused.set(op, refusedBindingRejection(op, nodeId, address, error.decision.reason));
         excluded = true;
@@ -833,6 +841,7 @@ type PatchAttempt =
       readonly error: DeclaredValueSourcesRejectedError;
       readonly atomicError: AtomicError;
       readonly declaringOps: ReadonlyMap<string, readonly CrystalPatchOp[]>;
+      readonly declaringSlots: ReadonlyMap<CrystalPatchOp, ReadonlySet<string>>;
     };
 
 async function applyPatchAttempt(workspace: WritableCrystalWorkspace, patch: CrystalPatch, options: ApplyOptions): Promise<PatchAttempt> {
@@ -922,7 +931,7 @@ async function applyPatchAttempt(workspace: WritableCrystalWorkspace, patch: Cry
       !(error instanceof AtomicError) || !error.rolledBack ||
       !(error.cause instanceof DeclaredValueSourcesRejectedError)
     ) throw error;
-    return { kind: 'refused', error: error.cause, atomicError: error, declaringOps: writer.declaringOps };
+    return { kind: 'refused', error: error.cause, atomicError: error, declaringOps: writer.declaringOps, declaringSlots: writer.declaringSlots };
   } finally {
     // A failed atomic may roll its nodes back. The index must follow that actual
     // state too; this bounded refresh performs no document writes or notifications.
