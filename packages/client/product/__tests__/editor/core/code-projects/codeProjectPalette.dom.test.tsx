@@ -85,6 +85,7 @@ const actions: TabActions = {
   openBrowser: vi.fn(() => true),
   openBrowserPreview: vi.fn(() => true),
   openCodeProject,
+  openCodeProjectExternally: vi.fn(() => null),
   close: vi.fn(),
   closeSpaceTab: vi.fn(),
   placeBeside: vi.fn(),
