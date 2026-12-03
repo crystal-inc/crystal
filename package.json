@@ -48,7 +48,6 @@
     "shared:test": "pnpm --filter=@repo/shared test",
     "shared:check-types": "pnpm --filter=@repo/shared check-types",
     "perf": "pnpm --filter @repo/perf perf",
-    "perf:drag-many-10k": "pnpm --filter @repo/perf perf --script drag-many --scene mixed-15006 --repeat 1",
     "perf:measure-drag-js": "CRYSTAL_MEASURE_DRAG_PIPELINE=1 pnpm --filter=native exec vitest run __tests__/host/dragFramePipeline.measure.test.ts --project unit --reporter=verbose --no-color",
     "perf:measure-drag-commit": "CRYSTAL_MEASURE_DRAG_PIPELINE=1 pnpm --filter=@repo/workspace exec vitest run __tests__/bench/multiDragCommit.measure.test.ts --reporter=verbose --no-color",
     "perf:measure-drag-native": "cargo test --release --manifest-path packages/render-core/Cargo.toml --features metal --test multi_drag_pipeline_measure_metal -- --ignored --nocapture",

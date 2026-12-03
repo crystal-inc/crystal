@@ -1301,7 +1301,7 @@ describe('text intrinsic sizing — a large remote update settles across frames'
     // Opening a document: its texts exist before the first projection, which
     // projects the whole scene. Measured inside it, the whole page's text took
     // one frame; deferred as a tail, each slice re-projected the whole scene
-    // (Glaze: ~25 frames of ~1.4 s). Measured ahead, the projection runs once.
+    // (a large import: ~25 frames of ~1.4 s). Measured ahead, the projection runs once.
     const ids = addTextNodes(graph, 1200);
     const { frame, system } = frameLoop(graph);
     const unsized = () =>
@@ -1463,7 +1463,7 @@ describe('text intrinsic sizing — a large remote update settles across frames'
     const trace = installDevTrace();
     try {
       const { frame, system } = frameLoop(graph);
-      // Glaze-sized: one import leaves ~1.2k texts owed after the first budget.
+      // A large import leaves ~1.2k texts owed after the first budget.
       const ids = addTextNodes(graph, 1200);
       trace.clear();
       settle(frame);
