@@ -16,8 +16,13 @@ import {
 const PARTED_APPLY_MIN_BYTES = 64 * 1024;
 /** Small fields can still create hundreds of entries for the scene observers. */
 const PARTED_APPLY_MIN_STRUCTS = 128;
-/** Main-thread time one task may spend integrating parts of a live write. */
+/** Main-thread time one frame may spend integrating parts of a live write. */
 const PART_BUDGET_MS = 4;
+/**
+ * One slice of a write nobody watches (a hidden document, or one closing):
+ * no frames to share, but input and timers still run between slices.
+ */
+const UNPRESENTED_SLICE_MS = 50;
 /** What one part should cost; part sizes follow the cost measured so far. */
 const PART_TARGET_MS = 2;
 // The first partition has no measured cost yet. On an empty page 256 structs
@@ -40,10 +45,10 @@ export function partedWorkspaceUpdate(
 export interface PartedWorkspaceApply {
   readonly done: Promise<void>;
   /**
-   * Integrate what is left now, in the calling task: the end state is that of
-   * the paced apply, without pacing a presentation nobody will see.
+   * Integrate what is left without pacing it by frames, in larger slices:
+   * nobody will see it presented. `done` still settles once it has landed.
    */
-  finishNow(): void;
+  hurry(): void;
 }
 
 /** How a parted write ended: every part in, or stopped with some of it in. */
@@ -186,6 +191,16 @@ export function applyWorkspaceUpdateInParts({
   };
   let minStructs: number = PART_STRUCTS.initial;
   let finished = false;
+  let hurried = false;
+  let frame: number | undefined;
+  let onVisibility: (() => void) | undefined;
+  const stopWaitingForFrame = () => {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    frame = undefined;
+    if (onVisibility)
+      globalThis.document?.removeEventListener('visibilitychange', onVisibility);
+    onVisibility = undefined;
+  };
   let settle!: () => void;
   let fail!: (error: unknown) => void;
   const done = new Promise<void>((resolve, reject) => {
@@ -198,6 +213,7 @@ export function applyWorkspaceUpdateInParts({
   const end = (outcome: PartedApplyOutcome, release: () => void) => {
     if (finished) return;
     finished = true;
+    stopWaitingForFrame();
     document.ydoc.off('destroy', onDestroy);
     try {
       settled?.(outcome);
@@ -296,17 +312,45 @@ export function applyWorkspaceUpdateInParts({
       abort(error);
     }
   };
-  // Paced only for a document someone may see: a hidden one presents
-  // nothing, and a task message is what the host still runs there.
+  const unpresented = () => hurried || documentHidden();
+  // A visible document gets one budget of parts per frame, after it is drawn,
+  // so frames and input keep the rest. A hidden one draws no frames: its
+  // slices run as tasks, which the host does not throttle like timers.
   const schedule = () => {
-    yieldToHost().then(() =>
-      run(documentHidden() ? Number.POSITIVE_INFINITY : PART_BUDGET_MS),
-    );
+    if (finished) return;
+    if (unpresented() || typeof requestAnimationFrame !== 'function') {
+      yieldToHost().then(() =>
+        run(unpresented() ? UNPRESENTED_SLICE_MS : PART_BUDGET_MS),
+      );
+      return;
+    }
+    frame = requestAnimationFrame(() => {
+      stopWaitingForFrame();
+      yieldToHost().then(() =>
+        run(unpresented() ? UNPRESENTED_SLICE_MS : PART_BUDGET_MS),
+      );
+    });
+    // Hidden while it waits, the frame never comes.
+    onVisibility = () => {
+      if (!documentHidden()) return;
+      stopWaitingForFrame();
+      schedule();
+    };
+    globalThis.document?.addEventListener('visibilitychange', onVisibility);
   };
   // The work that admitted the update and the first integration slice need
   // separate turns, just like successive slices of the same update.
   schedule();
-  return { done, finishNow: () => run(Number.POSITIVE_INFINITY) };
+  return {
+    done,
+    hurry: () => {
+      if (hurried || finished) return;
+      hurried = true;
+      if (frame === undefined) return;
+      stopWaitingForFrame();
+      schedule();
+    },
+  };
 }
 
 function documentHidden(): boolean {

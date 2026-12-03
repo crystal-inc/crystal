@@ -832,7 +832,14 @@ export function mountAgentCanvasPresentation(
   const offCanonical = source.subscribeCanonical((event) => {
     if (event.phase === 'abandoned') {
       // A commit that stopped midway presents nothing more: drop its state.
-      before.delete(canvasReceiptKey(event));
+      const key = canvasReceiptKey(event);
+      before.delete(key);
+      for (const [id, { activity }] of pendingEffects)
+        if (activity.receipt && canvasReceiptKey(activity.receipt) === key)
+          pendingEffects.delete(id);
+      for (const effect of [...effects.values()])
+        if (effect.receipt && canvasReceiptKey(effect.receipt) === key)
+          remove(effect);
       sceneMotion.canonical(event, performance.now());
       imageReveal.canonical(event, hidden);
       return;

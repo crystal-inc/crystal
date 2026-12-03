@@ -13,6 +13,7 @@ import { createEditorSpace } from '@/features/editor/core/editor-space/editorSpa
 import type { CanvasEngineResetPort } from '@/features/editor/core/engine/currentCanvasEngine';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
+import { yieldToHost } from '@/shared/mainThreadWriteSlices';
 
 const commit = { generation: 1, serverSequence: 6, stateHash: `sha256:${'b'.repeat(64)}` };
 
@@ -117,16 +118,103 @@ function slowParts() {
   return () => clock.mockRestore();
 }
 
-const nextChange = (graph: { subscribeAll(listener: () => void): () => void }) =>
-  new Promise<void>((resolve) => {
-    const off = graph.subscribeAll(() => {
-      off();
-      resolve();
-    });
+/** Animation frames that run only when the test draws one. */
+function manualFrames() {
+  const queue = new Map<number, FrameRequestCallback>();
+  let next = 0;
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    queue.set(++next, callback);
+    return next;
   });
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => queue.delete(id));
+  return {
+    pending: () => queue.size,
+    draw() {
+      const callbacks = [...queue.values()];
+      queue.clear();
+      for (const callback of callbacks) callback(performance.now());
+    },
+  };
+}
 
-it('integrates the rest at once when its owner finishes it now', async () => {
-  const { doc, graph, update } = await largeWrite('parted-finish-now');
+const tasks = async (count: number) => {
+  for (let i = 0; i < count; i++) await yieldToHost();
+};
+
+it('integrates one budget of parts per frame, after it is drawn', async () => {
+  const { doc, graph, update } = await largeWrite('parted-per-frame', 600);
+  const frames = manualFrames();
+  const restore = slowParts();
+  let slices = 0;
+  const off = graph.subscribeAll(() => (slices += 1));
+  try {
+    const apply = applyWorkspaceUpdateInParts({
+      document: doc,
+      parts: createWorkspaceUpdateParts(doc.ydoc, update),
+      origin: {},
+      commit,
+    });
+    let landed = false;
+    apply.done.then(() => (landed = true));
+    for (let frame = 0; !landed; frame++) {
+      expect(frame).toBeLessThan(2000);
+      const before = slices;
+      // Without a frame, nothing integrates, however many tasks run.
+      await tasks(5);
+      expect(slices).toBe(before);
+      expect(frames.pending()).toBe(1);
+      frames.draw();
+      await tasks(5);
+      // A frame's budget (4 ms, each clock read 5 ms here) takes one part.
+      expect(slices - before).toBeLessThanOrEqual(1);
+    }
+    expect(graph.getAllNodes().size).toBe(600);
+  } finally {
+    off();
+    restore();
+    vi.unstubAllGlobals();
+    await doc.destroy();
+  }
+});
+
+it('keeps integrating a hidden document, in slices, with no frames', async () => {
+  const { doc, graph, update } = await largeWrite('parted-hidden');
+  const frames = manualFrames();
+  vi.stubGlobal('document', {
+    visibilityState: 'hidden',
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  });
+  const restore = slowParts();
+  try {
+    const firstSlice = new Promise<number>((resolve) => {
+      const off = graph.subscribeAll(() => {
+        off();
+        // Read once the task that made this change has ended.
+        queueMicrotask(() => resolve(graph.getAllNodes().size));
+      });
+    });
+    const apply = applyWorkspaceUpdateInParts({
+      document: doc,
+      parts: createWorkspaceUpdateParts(doc.ydoc, update),
+      origin: {},
+      commit,
+    });
+    // A slice yields: a returning user waits at most one.
+    expect(await firstSlice).toBeLessThan(2000);
+    await apply.done;
+    expect(graph.getAllNodes().size).toBe(2000);
+    expect(frames.pending()).toBe(0);
+  } finally {
+    restore();
+    vi.unstubAllGlobals();
+    await doc.destroy();
+  }
+});
+
+it('lands a hurried write in slices that wait for no frame', async () => {
+  const { doc, graph, update } = await largeWrite('parted-hurried');
+  const frames = manualFrames();
   const restore = slowParts();
   const activity: string[] = [];
   const stop = subscribeWorkspaceCanonicalActivity(doc, (event) =>
@@ -139,15 +227,22 @@ it('integrates the rest at once when its owner finishes it now', async () => {
       origin: {},
       commit,
     });
-    await nextChange(graph);
+    // The first frames read the update; draw until some of it is in.
+    while (graph.getAllNodes().size === 0) {
+      frames.draw();
+      await tasks(3);
+    }
+    apply.hurry();
+    // It does not finish in the calling task.
     expect(graph.getAllNodes().size).toBeLessThan(2000);
-    apply.finishNow();
+    expect(frames.pending()).toBe(0);
+    await apply.done;
     expect(graph.getAllNodes().size).toBe(2000);
     expect(activity).toEqual(['before', 'applied']);
-    await apply.done;
   } finally {
     stop();
     restore();
+    vi.unstubAllGlobals();
     await doc.destroy();
   }
 });
@@ -174,33 +269,6 @@ it('keeps integrating while the host throttles its timers', async () => {
   } finally {
     restore();
     vi.useRealTimers();
-    await doc.destroy();
-  }
-});
-
-it('applies a write whole in a document nobody can see', async () => {
-  const { doc, graph, update } = await largeWrite('parted-hidden');
-  vi.stubGlobal('document', { visibilityState: 'hidden' });
-  const restore = slowParts();
-  try {
-    const firstTask = new Promise<number>((resolve) => {
-      const off = graph.subscribeAll(() => {
-        off();
-        // Read once the task that made this change has ended.
-        queueMicrotask(() => resolve(graph.getAllNodes().size));
-      });
-    });
-    const apply = applyWorkspaceUpdateInParts({
-      document: doc,
-      parts: createWorkspaceUpdateParts(doc.ydoc, update),
-      origin: {},
-      commit,
-    });
-    expect(await firstTask).toBe(2000);
-    await apply.done;
-  } finally {
-    restore();
-    vi.unstubAllGlobals();
     await doc.destroy();
   }
 });

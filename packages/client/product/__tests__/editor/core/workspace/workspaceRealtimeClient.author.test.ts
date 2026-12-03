@@ -1190,18 +1190,40 @@ describe('a stop that waits for a parted write', () => {
     },
   );
 
-  it('closes at once, integrating the rest of the write without pacing it', async () => {
+  it('closes once the rest of the write has landed, and a reopen syncs only after it', async () => {
     const doc = await openDoc();
     const { client, head, sockets } = await reconnectable(doc);
     const { observed } = await midIntegration(doc, sockets[0]!);
     try {
       const closing = client.dispose();
-      // The closing task itself lands the rest; no later part is waited for.
       await Promise.resolve();
       await Promise.resolve();
-      expect(allNodes(doc)).toBe(600);
+      // Closing does not integrate the rest in its own task.
+      expect(allNodes(doc)).toBeLessThan(600);
+      // The same pooled document, reopened while it closes: its state
+      // vector is sent only once the closing client's write has landed.
+      const socket = new FakeSocket();
+      const reopened = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://crystal.test/realtime/workspace',
+        webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
+        head: createWorkspaceHeadController(doc.id),
+        webSocketFactory: () => socket,
+        scheduleReconnect: () => () => undefined,
+        currentUserId: () => 'user-1',
+      });
+      reopened.start().catch(() => {});
+      socket.open();
+      expect(kinds(socket)).not.toContain('hello');
       await closing;
+      expect(allNodes(doc)).toBe(600);
       expect(head.store.getSnapshot().serverSequence).toBe(6);
+      await vi.waitFor(() => expect(kinds(socket)).toContain('hello'));
+      const hello = socket.sent
+        .map((value) => JSON.parse(value) as { kind: string; stateVector?: string })
+        .find((message) => message.kind === 'hello')!;
+      expect(hello.stateVector).toBe(toBase64(Y.encodeStateVector(doc.ydoc)));
+      await reopened.dispose();
     } finally {
       observed.dispose();
     }
@@ -1249,7 +1271,7 @@ describe('a stop that waits for a parted write', () => {
     }
   });
 
-  it('completes the undo entry of an own-agent write that stopped midway with its replay', async () => {
+  it('lands the undo entry of an own-agent write that stopped midway as far as it got', async () => {
     const doc = await openDoc();
     doc.undo.history.clear();
     const { client, head, sockets } = await reconnectable(doc);
@@ -1267,7 +1289,8 @@ describe('a stop that waits for a parted write', () => {
       const partial = allNodes(doc);
       expect(partial).toBeGreaterThan(0);
       expect(partial).toBeLessThan(600);
-      expect(head.store.getSnapshot().serverSequence).toBe(5);
+      // No hold stays open: what landed is undoable at once.
+      expect(doc.undo.undoEntries()).toHaveLength(1);
 
       const reconnected = client.retryConnection();
       sockets.at(-1)!.open();
@@ -1293,13 +1316,12 @@ describe('a stop that waits for a parted write', () => {
       });
       await reconnected;
       expect(allNodes(doc)).toBe(600);
-      expect(head.store.getSnapshot().serverSequence).toBe(6);
-      // One write, one entry: undo takes all of it, redo brings all of it.
-      expect(doc.undo.undoEntries()).toHaveLength(1);
+      // The replay's remaining writes are their own entry.
+      expect(doc.undo.undoEntries()).toHaveLength(2);
+      await doc.undo.undoAsync();
+      expect(allNodes(doc)).toBe(partial);
       await doc.undo.undoAsync();
       expect(allNodes(doc)).toBe(0);
-      await doc.undo.redoAsync();
-      expect(allNodes(doc)).toBe(600);
     } finally {
       partFault.fail = null;
       report.mockRestore();
