@@ -412,7 +412,7 @@ function run({ events: sequence, agentEnd, placement, opens }: Scenario): void {
       if (open) apply(user, event.writes, () => keyOf(open.entry!));
     } else if (event.kind === 'close') close(event.commit);
     else if (event.kind === 'clear') {
-      if (scope) continue;
+      // An open action survives a clear (it restarts on the empty stack).
       manager.clear();
       cleared = true;
     } else if (!scope) step(event.kind);

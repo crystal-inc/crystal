@@ -611,6 +611,7 @@ export class HistoryManager {
     this.peerHolds ??= {
       active: true,
       sliced: false,
+      background: false,
       retired: false,
       entry: null,
       timelines: new Set(),
