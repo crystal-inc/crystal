@@ -599,11 +599,12 @@ it('reads nothing, without throwing, while the canvas shows no page', async () =
     },
     () => true,
   );
-  const scene = view.session.binding.state.scene;
-  const graph = scene.getState().graph!;
   const presentation = captureScenePresentation(view.session);
   const source = createAgentCanvasGeometrySource(view.session);
-  scene.setState({ graph: null });
+  // Releasing the view's attachment detaches its canvas scene.
+  const detach = view.attach();
+  detach();
+  expect(view.session.binding.state.scene.getState().graph).toBeNull();
   try {
     expect(readAgentCanvasGeometry(view.session, frame.id)).toBeNull();
     expect(captureAgentCanvasGeometry(view.session)(frame.id)).toBeNull();
@@ -614,7 +615,6 @@ it('reads nothing, without throwing, while the canvas shows no page', async () =
       inserted: [],
     });
   } finally {
-    scene.setState({ graph });
     view.close();
     await doc.destroy();
   }

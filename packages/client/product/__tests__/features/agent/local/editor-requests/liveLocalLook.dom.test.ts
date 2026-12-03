@@ -556,8 +556,8 @@ it.each(['settle', 'export'] as const)(
   'renders the requested snapshot in isolation when the canvas scene detaches during %s',
   async (phase) => {
     const f = await fixture();
-    const scene = f.view.session.binding.state.scene;
-    const detach = () => scene.setState({ graph: null });
+    // Releasing the view's attachment detaches its canvas scene.
+    const detach = f.view.attach();
     try {
       if (phase === 'settle')
         f.settleApplied.mockImplementationOnce(async () => {
@@ -584,7 +584,6 @@ it.each(['settle', 'export'] as const)(
       expect(f.exportSelection).toHaveBeenCalledTimes(phase === 'settle' ? 0 : 1);
       expect(f.rasterize).toHaveBeenCalledOnce();
     } finally {
-      scene.setState({ graph: f.graph });
       await f.close();
     }
   },

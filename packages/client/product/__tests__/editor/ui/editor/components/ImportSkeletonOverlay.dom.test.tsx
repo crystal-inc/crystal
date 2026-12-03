@@ -64,20 +64,26 @@ it('drops the veil when the canvas shows no page and rebuilds it when the page r
   expect(sets.at(-1)?.length).toBeGreaterThan(0);
   const shown = sets.at(-1)!;
 
-  const scene = view.session.binding.state.scene;
-  const graph = scene.getState().graph!;
+  let release = () => {};
+  act(() => {
+    release = view.attach();
+  });
   // A detached canvas used to throw from the veil's page read.
-  act(() => scene.setState({ graph: null }));
+  act(() => release());
+  expect(view.session.binding.state.scene.getState().graph).toBeNull();
   expect(sets.at(-1)).toEqual([]);
 
   // Reattaching alone, with no import or renderer event, rebuilds the veil.
   const before = sets.length;
-  act(() => scene.setState({ graph }));
+  act(() => {
+    release = view.attach();
+  });
   expect(sets.length).toBeGreaterThan(before);
   expect(sets.at(-1)!.map(({ clipId }) => clipId)).toEqual(
     shown.map(({ clipId }) => clipId),
   );
 
+  release();
   unmount();
   view.close();
   await doc.destroy();
