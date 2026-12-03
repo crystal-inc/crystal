@@ -10,12 +10,14 @@ Four layers with dependency inversion:
 apps/web · apps/native  — composition roots: install a ClientHost, render ProductApp
     └── @repo/product         — the editor: React UI + Zustand stores (orchestrator)
             └── @repo/renderer      — render-core host, interactions, chrome projection
-                    └── @repo/engine      — pure TypeScript domain model (zero deps)
+                    └── @repo/engine      — pure TypeScript domain model (no UI framework, no state management)
 ```
 
-`@repo/engine` has zero framework dependencies. `@repo/renderer` never imports Zustand — all state flows through the `CanvasStateProvider` interface, and `@repo/product` provides the adapter bridging its stores to it.
+`@repo/engine` has no framework dependencies: it uses data-structure libraries (`yjs`, ProseMirror, `zod`, `rbush`, …) but never React, Zustand or a platform API. `@repo/renderer` never imports Zustand — all state flows through the `CanvasStateProvider` interface, and `@repo/product` provides the adapter bridging its stores to it.
 
-**The applications are endpoints, not the UI.** `apps/web` and `apps/native` are a handful of files each; they own browser- or Tauri-specific navigation, file saving, renderer transport and viewport policy, and nothing else. Essentially all product code — features, stores, hooks, compounds, templates — lives in `@repo/product` and is shared by both. When a change sounds like "the editor does X", it belongs in `@repo/product`; reach for an app only when the behaviour genuinely differs per platform, and then through `ClientHost` or a `.web` / `.tauri` suffixed module.
+The spine is supported by packages it depends on, each with its own rule (see Package Documentation): `@repo/workspace` (Y.Docs, pages, Tokens, undo, persistence), `@repo/crystal-format` (the `.crystal` text format), `@repo/document-ops` (the compact document model), `@repo/design-render` (rendering a design outside the canvas), `@repo/render-core` (the Rust/Skia rasterizer), `@repo/ui-kit`, `@repo/paint`, `@repo/shared`, `@repo/api-contracts` and `@repo/web-capture`.
+
+**The applications are endpoints, not the UI.** `apps/web` is a handful of files; `apps/native` adds little beyond its native render-host transport (`src/host/`). Both own browser- or Tauri-specific navigation, file saving, renderer transport and viewport policy, and nothing else. Essentially all product code — features, stores, hooks, compounds, templates — lives in `@repo/product` and is shared by both. When a change sounds like "the editor does X", it belongs in `@repo/product`; reach for an app only when the behaviour genuinely differs per platform, and then through `ClientHost` or a `.web` / `.tauri` suffixed module.
 
 ## Private submodules
 
@@ -64,15 +66,37 @@ For deeper context on how rules, skills, and instructions are authored and propa
 
 ## Package Documentation
 
-Each package has a dedicated architecture rule (auto-generated from READMEs via `pnpm sync:rules`), loaded automatically when editing files in that package:
+Each package has a dedicated architecture rule (auto-generated from READMEs via `pnpm sync:rules`), loaded automatically when reading or editing files in that package:
 
+Core spine:
 - `@repo/engine architecture` (`packages-engine-architecture.md`) — ECS-inspired node component model, SceneGraph API, geometry functions (transforms, bounds, coordinates, resize/rotate/scale), traversal and hierarchy
 - `@repo/renderer architecture` (`packages-renderer-architecture.md`) — render-core host lifecycle, delta serialization, chrome projection, interactions, and readback channels
-- `@repo/paint architecture` (`packages-paint-architecture.md`) — pure TypeScript color types, style definitions (Fill, Stroke, Effect), color space conversions (RGBA, HSVA, OKLCH, hex, packed RGB), and shared paint models
-- `@repo/ui-kit architecture` (`packages-ui-kit-architecture.md`) — shared React component library, glass morphism containers, ScrubInput, color picker system (solid + gradients), framework-agnostic drag-and-drop, CSS variable theming
 - `@repo/product architecture` (`packages-client-product-architecture.md`) — the editor product itself: features, Zustand stores wrapped by core hooks, the three-layer compound architecture (hooks → compounds → templates), the `CanvasStateProvider` bridge, and the `ClientHost` platform seam
 - `web architecture` (`apps-web-architecture.md`) — the browser composition root: installs the browser `ClientHost` and renders `ProductApp`
 - `native architecture` (`apps-native-architecture.md`) — Tauri v2 shell (macOS + iOS) compositing the shared editor over a native Metal `RenderHost` behind a transparent webview
+
+Document and format:
+- `@repo/workspace architecture` (`packages-workspace-architecture.md`) — workspace documents around the engine: Y.Docs with pages, Tokens, undo history, injected persistence, cross-page indexes
+- `@repo/crystal-format architecture` (`packages-crystal-format-architecture.md`) — the `.crystal` text format and its one bridge to a `WorkspaceDoc`, used by agents, autocomplete, export and import
+- `@repo/document-ops architecture` (`packages-document-ops-architecture.md`) — the compact document model: entities with per-property last-writer-wins properties and the deterministic batch apply shared by server and client
+- `@repo/design-render architecture` (`packages-design-render-architecture.md`) — host-neutral rendering and measuring of a `.crystal` design outside the editor's canvas
+
+Rendering, UI and shared:
+- `@repo/render-core architecture` (`packages-render-core-architecture.md`) — the Rust/Skia rasterizer: WASM/WebGL in browsers, Metal in the native host
+- `@repo/ui-kit architecture` (`packages-client-ui-kit-architecture.md`) — shared React component library, glass morphism containers, ScrubInput, color picker system (solid + gradients), framework-agnostic drag-and-drop, CSS variable theming
+- `@repo/paint architecture` (`packages-paint-architecture.md`) — pure TypeScript color types, style definitions (Fill, Stroke, Effect), color space conversions (RGBA, HSVA, OKLCH, hex, packed RGB), and shared paint models
+- `@repo/shared architecture` (`packages-shared-architecture.md`) — small zero-dependency utilities used by several packages
+- `@repo/eslint-config architecture` (`packages-tooling-eslint-config-architecture.md`) — the shared ESLint variants and the `transform-guard` rule
+
+Server boundary, capture, plugins and agents:
+- `@repo/api-contracts architecture` (`packages-server-api-contracts-architecture.md`) — shared oRPC and Zod contracts between the product and the private server
+- `@repo/web-capture architecture` (`packages-web-capture-architecture.md`) — web page capture into an editable layer tree, shared by the server and the native app
+- `plugins architecture` (`packages-plugins-architecture.md`) and `@crystal/universal-plugin architecture` (`packages-plugins-universal-plugin-architecture.md`) — the plugin platform and the cross-tool plugin SDK
+- `@crystal/mcp architecture` (`apps-mcp-architecture.md`) — the MCP relay and stdio helper that connect external agents to the editor
+- `landing architecture` (`apps-landing-architecture.md`) — the marketing site
+
+Testing:
+- `e2e architecture` (`testing-e2e-architecture.md`), `@repo/perf architecture` (`testing-perf-architecture.md`) and `compatibility architecture` (`testing-compatibility-architecture.md`) — the product E2E runner, the headless performance harness, and released-client compatibility evidence
 
 The user launches Crystal and decides whether its UI and behaviour are acceptable.
 Finish implementation with automated checks; launch or reopen the app only when
@@ -85,7 +109,7 @@ slot bundle ID (`com.crystal.design.dev.s<slot>`).
 ## Stack
 
 - React 19, TypeScript 5.9, Vite
-- Zustand (state management, apps/web only)
+- Zustand (state management, in `@repo/product` only)
 - Rust/Skia render-core (WebGL/WASM on web, Metal in native)
 - Tailwind CSS 4
 - Vitest (testing)

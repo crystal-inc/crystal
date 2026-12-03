@@ -52,7 +52,7 @@ packages/renderer/__tests__/render-core/delta/
 **Shared invariant helpers** — when two or more features use the same arbitraries — live at the test root in a top-level `invariants/` folder:
 
 ```
-apps/web/__tests__/
+packages/client/product/__tests__/
 ├── invariants/
 │   └── _appArbitraries.ts                   ← shared by selection + component-system suites
 ├── editor/core/stores/
@@ -182,7 +182,7 @@ const { user, doc } = await renderWithDoc(<EditTokenModal ... />, {
 
 DOM tests run under `jsdom`, not `happy-dom`. happy-dom drops keystroke events when combined with `@testing-library/user-event` + React 19 controlled inputs (only the first character lands), making it unusable for typing-into-input flows.
 
-In `apps/web/vitest.config.ts` we use the `projects` API to assign `environment: 'jsdom'` for files matching `*.dom.test.tsx`, leaving everything else on `node`. (Replaces the deprecated `environmentMatchGlobs`, removed in vitest 4.)
+In `packages/client/product/vitest.config.ts` we use the `projects` API to assign `environment: 'jsdom'` for files matching `*.dom.test.tsx`, leaving everything else on `node`. (Replaces the deprecated `environmentMatchGlobs`, removed in vitest 4.)
 
 ```ts
 test: {
