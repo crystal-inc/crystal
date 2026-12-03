@@ -47,6 +47,8 @@ export class MarqueeInteraction implements CanvasInteraction {
   private state: MarqueeState | null = null;
   /** Selection snapshot from before the marquee started (for shift-drag union). */
   private previousSelection: readonly SceneTarget[] = [];
+  /** Graph version creation defaults were last captured at in this gesture. */
+  private capturedAtVersion: number | null = null;
   private readonly sceneQuery: MarqueeSceneQuery;
 
   private readonly context: SharedEngineContext;
@@ -67,6 +69,7 @@ export class MarqueeInteraction implements CanvasInteraction {
     const { activeTool } = this.context.state.getActiveTool();
     if (activeTool !== 'move') return false;
     this.sceneQuery.begin();
+    this.capturedAtVersion = null;
 
     if (e.shiftKey) {
       this.previousSelection = [
@@ -119,6 +122,7 @@ export class MarqueeInteraction implements CanvasInteraction {
     if (this.state === null) return;
     this.state = null;
     this.previousSelection = [];
+    this.capturedAtVersion = null;
     // Gesture-only chrome is not part of document/selection dirty tracking.
     // Publish its mutation through the same invalidation used by snap guides.
     this.context.requestRender();
@@ -228,15 +232,21 @@ export class MarqueeInteraction implements CanvasInteraction {
       selectionMode,
     );
     const current = this.context.state.getSelection();
+    const version = this.context.state.getGraph().getVersion();
     if (
       current.targets.size === selected.length &&
       selected.every((target) => current.targets.has(sceneTargetKey(target)))
     ) {
       // Nothing to publish, but the members may have changed since they were
-      // selected: creation defaults follow them, as `select` would have.
-      this.context.state.createCreationPropertyCapture?.()?.(selected);
+      // selected: creation defaults follow them, as `select` would have. Only
+      // a graph edit since the last capture can change what it reads.
+      if (version !== this.capturedAtVersion) {
+        this.capturedAtVersion = version;
+        this.context.state.createCreationPropertyCapture?.()?.(selected);
+      }
       return;
     }
+    this.capturedAtVersion = version;
     this.context.state.select(selected, 'preview');
   }
 }

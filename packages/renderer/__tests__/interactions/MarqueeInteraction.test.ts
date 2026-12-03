@@ -97,7 +97,7 @@ function setup(configure: (graph: SceneGraph) => void = () => {}) {
     return new Set(selectedIds);
   }
 
-  return { graph, marquee, drag, selectedIds, spatialIndex };
+  return { graph, marquee, drag, selectedIds, spatialIndex, state, rect };
 }
 
 function hierarchy(type: NodeType, rotation = 0) {
@@ -322,6 +322,29 @@ describe('MarqueeInteraction — spatial-index-backed selection', () => {
     selectedIds.add('c'); // pretend 'c' was already selected
     const selected = drag({ x: -10, y: -10, width: 120, height: 120 }, true); // covers 'a'
     expect(selected).toEqual(new Set(['a', 'c']));
+  });
+});
+
+describe('MarqueeInteraction — creation defaults on an unchanged selection', () => {
+  it('recaptures only after a graph edit, not on every move', () => {
+    const { graph, marquee, state, rect } = setup();
+    const capture = vi.fn();
+    const factory = vi.fn(() => capture);
+    Object.assign(state, { createCreationPropertyCapture: factory });
+    marquee.onPointerDown({ shiftKey: false } as PointerEvent, { x: -10, y: -10 }, rect);
+    marquee.onPointerMove({} as PointerEvent, { x: 110, y: 110 }, rect);
+    expect(state.select).toHaveBeenCalledTimes(1);
+    for (let i = 1; i <= 20; i += 1)
+      marquee.onPointerMove({} as PointerEvent, { x: 110 + i, y: 110 + i }, rect);
+    expect(state.select).toHaveBeenCalledTimes(1);
+    expect(factory).not.toHaveBeenCalled();
+
+    graph.updateComponent('a', 'transform', { width: 90 });
+    marquee.onPointerMove({} as PointerEvent, { x: 140, y: 140 }, rect);
+    marquee.onPointerMove({} as PointerEvent, { x: 141, y: 141 }, rect);
+    expect(factory).toHaveBeenCalledOnce();
+    expect(capture).toHaveBeenCalledWith([{ kind: 'node', nodeId: 'a' }]);
+    marquee.onPointerUp({} as PointerEvent);
   });
 });
 
