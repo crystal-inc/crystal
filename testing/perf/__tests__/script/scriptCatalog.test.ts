@@ -8,6 +8,7 @@ describe('listScriptIds', () => {
     expect(ids).toEqual(
       expect.arrayContaining([
         'delete-one',
+        'depart-remove',
         'drag-all',
         'drag-many',
         'drag-one',
@@ -24,7 +25,7 @@ describe('listScriptIds', () => {
         'zoom',
       ]),
     );
-    expect(ids).toHaveLength(15);
+    expect(ids).toHaveLength(16);
   });
 });
 

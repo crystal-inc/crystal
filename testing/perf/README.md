@@ -5,7 +5,7 @@ gestures — the same interaction code paths a user's pointer and keyboard
 trigger — against `@repo/product`, and reports **work counts**, not elapsed
 time.
 
-> The editor boots, its frames are steppable and counted, fifteen committed
+> The editor boots, its frames are steppable and counted, sixteen committed
 > scenario scripts drive real input through it, and `runScenario` loads a
 > scene, runs a script, and turns the result into `PerfResult[]` — one record
 > per (phase, metric). Two classes of CI check ride on that: **scaling gates**
@@ -224,6 +224,12 @@ step, in order:
   reallocates nothing around it. The
   `variant-edit` script installs a variant with one child and four instances
   before measurement, then resizes the source child twice and settles each edit.
+- **`depart-remove`** removes a subtree the way a parted remote delete does:
+  it opens a departure on `rootId`, removes the subtree children first,
+  `nodesPerPart` nodes and one frame per part, the root last, then ends the
+  departure. The `depart-remove` script removes a section of the
+  `flex-page` fixture, so its removal records grow with the scene while each
+  part's should not grow past the nodes it removes.
 - **`key`** dispatches `keydown` (`repeat` times, each `flushFrames(1)`
   between, `event.repeat` true after the first) then one `keyup`, on `window`
   — where `KeyboardEmitter` (`@repo/renderer`) listens, live under headless
@@ -616,7 +622,7 @@ A gate can never be declared on `geometryPatches` / `geometryPasses` /
 map `collect.ts` exports, not a second copy of the four names) and throw
 rather than silently treating a `null` value as a measured `0`.
 
-**The committed `gates.json`** declares six gates, each measured
+**The committed `gates.json`** declares seven gates, each measured
 against `mixed-1506` and `mixed-4506` (a ~2.99x node-count separation —
 `4506 / 1506`, computed from `SCENE_MANIFEST`, not a round "3x"):
 
@@ -628,6 +634,12 @@ against `mixed-1506` and `mixed-4506` (a ~2.99x node-count separation —
 | `deltaRecords`        | `variant-edit` | `O(1)` | `10 / 10` = 1.000 |
 | `framesSignalled`     | `variant-edit` | `O(1)` | `2 / 2` = 1.000 |
 | `deltaRecords`        | `flex-edit` | `O(1)` | `22 / 22` = 1.000 |
+| `deltaRecords`        | `depart-remove` | `O(n)` | `205 / 85` = 2.412 |
+
+`depart-remove` is `O(n)` because the removed section itself grows with the
+scene; what the gate refuses is per-part cost growing too. Re-solving the Flex
+islands around each removed part measured `260 → 1180` (`4.54`), outside the
+band.
 
 Each gate uses a tolerance of 1.3. Resize replaces hover for the resolver gate because the
 parent-entry fast path now correctly handles every hit in the hover script

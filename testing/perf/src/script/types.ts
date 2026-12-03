@@ -47,6 +47,14 @@ export type Step = (
       subTool?: string;
     }
   | { kind: 'resize-node'; phase: string; nodeId: string; width: number }
+  | {
+      kind: 'depart-remove';
+      phase: string;
+      /** Removed with its whole subtree inside one departure, as a parted remote write does. */
+      rootId: string;
+      /** Nodes each part removes, children before parents; a frame runs after each part. */
+      nodesPerPart: number;
+    }
   | { kind: 'idle'; phase: string; frames: number }
   | { kind: 'settle'; phase: string; maxFrames: number }
 ) & {

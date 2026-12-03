@@ -1695,9 +1695,13 @@ export class DeltaSerializerV2 {
     childrenOf: (id: string) => readonly BaseNode[],
   ): ReadonlySet<string> {
     const containers = new Map<string, BaseNode>();
+    // A departing container is off the canvas until its departure ends, which
+    // marks its survivors dirty: removing it part by part costs each part only
+    // its own nodes, not the islands around them.
+    const departing = this.stagedArrivals?.isDeparting.bind(this.stagedArrivals);
     const climb = (start: string | null | undefined) => {
       for (let id = start; id != null; ) {
-        if (containers.has(id)) break;
+        if (containers.has(id) || departing?.(id)) break;
         const parent = getNode(id);
         if (!parent?.components.children?.flexLayout) break;
         containers.set(id, parent);
@@ -1706,7 +1710,7 @@ export class DeltaSerializerV2 {
     };
     for (const changedId of changedIds) {
       const child = getNode(changedId);
-      if (child?.components.children?.flexLayout)
+      if (child?.components.children?.flexLayout && !departing?.(changedId))
         containers.set(child.id, child);
       const parentId = parentOf(changedId, child);
       climb(parentId);

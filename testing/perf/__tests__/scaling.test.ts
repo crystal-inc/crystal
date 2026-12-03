@@ -335,6 +335,23 @@ describe('real scenario execution', () => {
     expect(evaluateScalingSeries(gate, points).pass).toBe(true);
   }, 60_000);
 
+  it('depart-remove costs each part only the nodes it removes', async () => {
+    const gate = loadScalingGates(GATES_PATH).find(
+      (candidate) => candidate.script === 'depart-remove' && candidate.metric === 'deltaRecords',
+    );
+    if (!gate) throw new Error('expected a deltaRecords/depart-remove gate in gates.json');
+    const script = readScript('depart-remove');
+    const points: ScalingPoint[] = [];
+    for (const scene of gate.scenes) {
+      const results = await runScenario({ scene, script });
+      points.push(point(scene, sumMetricAcrossPhases(results, 'deltaRecords')));
+    }
+    console.log(
+      `[scaling] deltaRecords/depart-remove: ${points.map((p) => `${p.scene}=${p.value}`).join(', ')}`,
+    );
+    expect(evaluateScalingSeries(gate, points).pass).toBe(true);
+  }, 60_000);
+
   /** The one test exercising the FULL pipeline — `runScalingGate` itself, not
    *  `evaluateScalingSeries` fed pre-computed points like the other two. */
   it(

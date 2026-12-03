@@ -96,6 +96,11 @@ export interface ArrivalStagingHost {
 /** What the delta serializer asks staging, once per push. */
 export interface StagedArrivalWire {
   isStaged(id: string): boolean;
+  /**
+   * Inside a departure (removed ids stay members until it ends): its layout is
+   * off the canvas, and its end marks the survivors dirty.
+   */
+  isDeparting(id: string): boolean;
   /** A staged root goes on the wire invisible until its landing reveals. */
   isWireHidden(id: string): boolean;
   /** Staged nodes to send now, parents first, within this frame's budget. */
@@ -260,7 +265,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     return this.departures.size === 0 ? undefined : this.isDeparting;
   }
 
-  private readonly isDeparting = (id: string): boolean => {
+  readonly isDeparting = (id: string): boolean => {
     for (const departure of this.departures)
       if (departure.members.has(id)) return true;
     return false;

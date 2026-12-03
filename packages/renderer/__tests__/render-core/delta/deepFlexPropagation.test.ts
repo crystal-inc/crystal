@@ -434,6 +434,7 @@ it('re-sends no staged node a reallocation reaches', () => {
     const staged = new Set(['departing', 'inner']);
     serializer.setStagedArrivals({
       isStaged: (id) => staged.has(id),
+      isDeparting: (id) => staged.has(id),
       isWireHidden: () => false,
       takeSlice: () => [],
       takeReveal: () => [],
