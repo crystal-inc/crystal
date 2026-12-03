@@ -3,43 +3,33 @@
  *
  * A large agent write lands as one held action (`holdAction(…,
  * 'first-write')`) whose parts arrive across tasks, so the user's own writes
- * — plain edits, and atomic actions that commit or roll back — interleave
- * with them. The reference is a write log, not a second history:
+ * — plain edits, atomic actions that commit or roll back, undo and redo —
+ * interleave with them, and so do a peer's writes. The reference is a write
+ * log, not a second history:
  *
- * - every write is recorded with the undo entry it landed in, in the order
- *   it was made; a rolled-back action's writes leave the log; a peer's
- *   writes are in the log for good;
- * - `model(entries)` is, for every property, the newest logged write made in
- *   one of `entries` (the initial value when there is none): the document
- *   once exactly those writes are applied in the order they really had —
- *   the same writes without slicing.
+ * - every write is recorded with the action it belongs to, in the order it
+ *   was made; a rolled-back action's writes leave the log; a peer's writes,
+ *   and a discarded agent write's, belong to no action and stay for good;
+ * - `model(active)` is, for every property, the newest logged write that is
+ *   permanent or made by one of the `active` actions (the initial value when
+ *   there is none). The active actions are those on the undo stack, plus the
+ *   agent's while it is held.
  *
- * A literal differential against an unsliced apply is not possible: an
- * unsliced agent write is one transaction at one instant, so the user's
- * writes cannot fall between its parts, and that interleaving is exactly
- * what is under test. Checked:
+ * Checked, after EVERY event and every undo and redo (exact timeline):
  *
- * (a) after the sequence, the document is `model(every logged write)`, and
- *     also `model(the entries on the undo stack)`;
- * (b) every undo and every redo changes the document — no Cmd+Z is a step of
- *     its own unless its entry wrote a property back to where it started,
- *     which history still counts as a change, or it restores that entry's
- *     own local effects;
+ * (a) the document is `model(active)` — so undoing an action removes only its
+ *     own writes from each property's timeline, the value left being the
+ *     newest remaining write, and redo puts them back exactly;
+ * (b) every undo and every redo changes the document unless it only runs the
+ *     local effects its step owns;
  * (c) local effects run only with the step that owns them — their entry's,
  *     or the undo of the sliced write that absorbed that entry — and that
  *     entry is reported popped in the same step.
  *
- * Not checked: that each intermediate undo lands on `model(the entries left
- * on the stack)`. History stores one `before` per property and entry, so
- * when two entries' writes to one property interleave in time it can only
- * approximate the newest surviving write (an action writes x, a slice x, an
- * edit x, the action x again, another edit x, the slice x again: once both
- * edits are found dead, undoing the slice restores the action's FIRST x).
- *
- * Every write changes its property, values never repeat (with repeated
- * values the store cannot tell which entry left a value, and history judges
- * by value), and a transaction writes a property at most once (as the Yjs
- * recorder reports it).
+ * Values are drawn from a small pool, so a write often stores a value some
+ * other write already left (ABA). A transaction writes a property at most
+ * once (as the Yjs recorder reports it), and a write storing the value
+ * already there is not made (the store would report no change).
  *
  * Vanilla `fc.assert(fc.property(...))`, as elsewhere in this package.
  */
@@ -66,19 +56,27 @@ type Event =
     }
   | { readonly kind: 'open' }
   | { readonly kind: 'scopeWrite'; readonly writes: readonly Write[] }
-  | { readonly kind: 'close'; readonly commit: boolean };
+  | { readonly kind: 'close'; readonly commit: boolean }
+  | { readonly kind: 'undo' }
+  | { readonly kind: 'redo' };
+
+interface Scenario {
+  readonly events: readonly Event[];
+  /** How the held agent write ends. */
+  readonly agentEnd: 'commit' | 'discard';
+}
 
 const write = (values: fc.Arbitrary<number>): fc.Arbitrary<Write> =>
   fc.record({ key: fc.constantFrom(...KEYS), value: values });
 
-const events = (values: fc.Arbitrary<number>): fc.Arbitrary<Event[]> => {
+const scenarios = (values: fc.Arbitrary<number>): fc.Arbitrary<Scenario> => {
   // One write per property per transaction, as the Yjs recorder reports it.
   const writes = fc.uniqueArray(write(values), {
     minLength: 1,
     maxLength: 3,
     selector: (w) => w.key,
   });
-  return fc.array(
+  const events = fc.array(
     fc.oneof(
       {
         weight: 3,
@@ -107,17 +105,25 @@ const events = (values: fc.Arbitrary<number>): fc.Arbitrary<Event[]> => {
           .boolean()
           .map((commit): Event => ({ kind: 'close', commit })),
       },
+      { weight: 1, arbitrary: fc.constant<Event>({ kind: 'undo' }) },
+      { weight: 1, arbitrary: fc.constant<Event>({ kind: 'redo' }) },
     ),
-    { minLength: 1, maxLength: 14 },
+    { minLength: 1, maxLength: 16 },
   );
+  return fc.record({
+    events,
+    agentEnd: fc.constantFrom('commit' as const, 'discard' as const),
+  });
 };
 
 interface LoggedWrite extends Write {
-  /** The undo entry the write landed in (see `keyOf`). */
+  /** The action the write belongs to (see `keyOf`), or a sentinel. */
   entry: number;
+  /** The value it replaced. */
+  readonly before: unknown;
 }
 
-function run(sequence: readonly Event[]): void {
+function run({ events: sequence, agentEnd }: Scenario): void {
   const { manager, store, routes, now } = setup();
   const user = { kind: 'local' };
   const agent = { kind: 'agent', label: 'Agent' };
@@ -141,10 +147,13 @@ function run(sequence: readonly Event[]): void {
   });
   /** Labels of the entries whose local effects ran in the current step. */
   let ran: string[] = [];
+  /** Entries whose effects joined the sliced write's step: no step of their own. */
+  const absorbed = new Set<string>();
 
   const AGENT_PENDING = -1;
-  /** A peer's write: in every document, never undone. */
-  const FOREIGN = -2;
+  /** A write no history can take back: a peer's, a discarded agent's. */
+  const PERMANENT = -2;
+  let agentHeld = true;
   let log: LoggedWrite[] = [];
   let scope: HistoryScope | null = null;
   let actions = 0;
@@ -157,11 +166,8 @@ function run(sequence: readonly Event[]): void {
     const logged: LoggedWrite[] = [];
     store.write(origin, () => {
       for (const w of writes) {
-        // A write storing the value already there still counts as a change
-        // for its entry (see `keeps effects when an ordinary coalesced edit
-        // ends where it started`), so the log holds real changes only.
         if (store.get(NODE, w.key) === w.value) continue;
-        logged.push({ ...w, entry: 0 });
+        logged.push({ ...w, entry: 0, before: store.get(NODE, w.key) });
         store.set(NODE, w.key, w.value);
       }
     });
@@ -170,6 +176,66 @@ function run(sequence: readonly Event[]): void {
     for (const w of logged) log.push({ ...w, entry });
     return true;
   };
+
+  const read = () =>
+    Object.fromEntries(KEYS.map((key) => [key, store.get(NODE, key)]));
+  const model = () => {
+    const active = new Set(manager.undoEntries().map(keyOf));
+    if (agentHeld) active.add(AGENT_PENDING);
+    const state: Record<string, unknown> = { x: 0, y: 0, z: 0 };
+    for (const w of log)
+      if (w.entry === PERMANENT || active.has(w.entry)) state[w.key] = w.value;
+    return state;
+  };
+  const steps: string[] = [];
+  const context = () =>
+    `${JSON.stringify({ sequence, agentEnd })}\nsteps: ${steps.join(', ')}`;
+  const check = (at: string) => expect(read(), `${at}: ${context()}`).toEqual(model());
+
+  const endsWhereItStarted = (entry: number) => {
+    const first = new Map<string, unknown>();
+    const last = new Map<string, unknown>();
+    for (const w of log) {
+      if (w.entry !== entry) continue;
+      if (!first.has(w.key)) first.set(w.key, w.before);
+      last.set(w.key, w.value);
+    }
+    return [...first].some(([key, before]) => before === last.get(key));
+  };
+
+  /** One undo or redo, checked (a) – (c). Returns whether there was one. */
+  const step = (kind: 'undo' | 'redo'): boolean => {
+    const before = read();
+    ran = [];
+    popped = [];
+    const entry = kind === 'undo' ? manager.undo(store) : manager.redo(store);
+    // Only an undo or redo pairs a counterpart with the entry it replaces
+    // (a rollback also reports its entries popped).
+    counterpart = null;
+    if (!entry) return false;
+    steps.push(`${kind} ${entry.label}`);
+    const at = `${kind} of ${entry.label}`;
+    check(at);
+    // (c) local effects run with the step that owns them: their own entry,
+    // or the sliced write that absorbed it, popped with it so view sidecars
+    // see the entry. From then on the absorbed entry is no step of its own:
+    // its effects come and go with the write that absorbed it.
+    for (const label of ran) {
+      if (label === entry.label) continue;
+      expect(entry.label, `${at}: ${context()}`).toBe('Agent');
+      if (kind === 'undo' && !absorbed.has(label))
+        expect(popped, `${at}: ${context()}`).toContain(label);
+      absorbed.add(label);
+    }
+    // (b) a step that changes no document only runs local effects, or
+    // undoes an entry that wrote a property back to where it started,
+    // which history counts as a change of its own (see `keeps effects when
+    // an ordinary coalesced edit ends where it started`).
+    if (ran.length === 0 && !endsWhereItStarted(keyOf(entry)))
+      expect(read(), `${at} was a no-op: ${context()}`).not.toEqual(before);
+    return true;
+  };
+
   const close = (commit: boolean) => {
     if (!scope) return;
     const closing = scope;
@@ -182,10 +248,11 @@ function run(sequence: readonly Event[]): void {
     }
   };
 
-  for (const event of sequence) {
+  for (const [index, event] of sequence.entries()) {
+    steps.push(event.kind);
     if (event.kind === 'agent') apply(agent, event.writes, () => AGENT_PENDING);
     else if (event.kind === 'remote')
-      apply(remote, event.writes, () => FOREIGN);
+      apply(remote, event.writes, () => PERMANENT);
     else if (event.kind === 'edit') {
       manager.stopCapturing();
       const origin = { label: `Edit ${(actions += 1)}` };
@@ -209,88 +276,49 @@ function run(sequence: readonly Event[]): void {
     } else if (event.kind === 'scopeWrite') {
       const open = scope;
       if (open) apply(user, event.writes, () => keyOf(open.entry!));
-    } else close(event.commit);
+    } else if (event.kind === 'close') close(event.commit);
+    else if (!scope) step(event.kind);
+    check(`after event ${index}`);
   }
   close(true);
-  held.commit();
-  const agentEntry = manager
-    .undoEntries()
-    .find((entry) => entry.label === 'Agent');
-  for (const w of log)
-    if (w.entry === AGENT_PENDING) w.entry = keyOf(agentEntry!);
-
-  const read = () =>
-    Object.fromEntries(KEYS.map((key) => [key, store.get(NODE, key)]));
-  const model = (included: ReadonlySet<number>) => {
-    const state: Record<string, unknown> = { x: 0, y: 0, z: 0 };
+  check('after closing the action');
+  agentHeld = false;
+  if (agentEnd === 'commit') {
+    held.commit();
+    const agentEntry = manager
+      .undoEntries()
+      .find((entry) => entry.label === 'Agent');
     for (const w of log)
-      if (w.entry === FOREIGN || included.has(w.entry)) state[w.key] = w.value;
-    return state;
-  };
-  const onStack = () => new Set(manager.undoEntries().map(keyOf));
-  const context = () => JSON.stringify(sequence);
-  /** Undoing an entry must change the document unless one of its
-   * properties ended where its writes started: such an entry still counts as
-   * a change of its own (see `keeps effects when an ordinary coalesced edit
-   * ends where it started`). What a write replaced is read off the log, so a
-   * rolled-back action's values are not counted. */
-  const mustChange = (entry: number) => {
-    const current: Record<string, unknown> = { x: 0, y: 0, z: 0 };
-    const first = new Map<string, unknown>();
-    const last = new Map<string, unknown>();
-    for (const w of log) {
-      if (w.entry === entry) {
-        if (!first.has(w.key)) first.set(w.key, current[w.key]);
-        last.set(w.key, w.value);
-      }
-      current[w.key] = w.value;
-    }
-    return (
-      first.size > 0 &&
-      [...first].every(([key, before]) => before !== last.get(key))
-    );
-  };
-
-  // (a) the document is every committed action, applied in order.
-  expect(read(), context()).toEqual(model(new Set(log.map((w) => w.entry))));
-  expect(read(), context()).toEqual(model(onStack()));
-
-  // (b) + (c), undoing everything and then redoing everything.
-  for (const kind of ['undo', 'redo'] as const) {
-    for (;;) {
-      const before = read();
-      ran = [];
-      popped = [];
-      const entry = kind === 'undo' ? manager.undo(store) : manager.redo(store);
-      if (!entry) break;
-      const after = read();
-      const at = `${kind} of ${entry.label}: ${context()}`;
-      // (c) local effects run with the step that owns them: their own entry,
-      // or the sliced write that absorbed it, popped with it so view
-      // sidecars see the entry.
-      // On redo the absorbed entry is no step any more: its effects come
-      // back with the write that absorbed it.
-      for (const label of ran) {
-        if (label === entry.label) continue;
-        expect(entry.label, at).toBe('Agent');
-        if (kind === 'undo') expect(popped, at).toContain(label);
-      }
-      // A step that changes no document is one that only restores the local
-      // effects of its own entry.
-      if (mustChange(keyOf(entry)) && !ran.includes(entry.label!))
-        expect(after, `${at} was a no-op`).not.toEqual(before);
-    }
+      if (w.entry === AGENT_PENDING) w.entry = agentEntry ? keyOf(agentEntry) : PERMANENT;
+  } else {
+    held.discard();
+    for (const w of log) if (w.entry === AGENT_PENDING) w.entry = PERMANENT;
   }
+  check(`after the agent write ends (${agentEnd})`);
+
+  // Undo everything, redo everything, then undo half and redo it again.
+  while (step('undo'));
+  while (step('redo'));
+  const depth = manager.undoDepth;
+  for (let i = 0; i < depth / 2 && step('undo'); i += 1);
+  while (step('redo'));
 }
 
 describe('history across a sliced agent write', () => {
-  it('lands the write log, and every undo and redo changes the document', () => {
+  it('keeps the exact write timeline through every undo and redo, with repeated values', () => {
+    fc.assert(
+      fc.property(scenarios(fc.integer({ min: 1, max: 3 })), (scenario) =>
+        run(scenario),
+      ),
+      { numRuns: 1_500 },
+    );
+  });
+
+  it('keeps the exact write timeline through every undo and redo, with distinct values', () => {
     let next = 0;
-    // Distinct values: with repeated ones the store cannot tell which entry
-    // left a value, and history's rule judges by value (see the header).
     const fresh = fc.constant(0).map(() => (next += 1));
     fc.assert(
-      fc.property(events(fresh), (sequence) => run(sequence)),
+      fc.property(scenarios(fresh), (scenario) => run(scenario)),
       { numRuns: 1_000 },
     );
   });
