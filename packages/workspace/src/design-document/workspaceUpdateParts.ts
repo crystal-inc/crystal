@@ -110,6 +110,7 @@ interface Deletes {
 
 interface RemovedNode {
   readonly owner: Owner;
+  /** Read from the entry when the order is built, not when it was found. */
   readonly parentId: unknown;
 }
 
@@ -404,9 +405,12 @@ class UpdateParts implements WorkspaceUpdateParts {
       this.removed.set(pageId, page);
     }
     if (page.has(entry.parentSub)) return;
+    const node = (entry.content as Y.ContentType).type as Y.Map<unknown>;
     page.set(entry.parentSub, {
       owner,
-      parentId: readHierarchyParent((entry.content as Y.ContentType).type as Y.Map<unknown>),
+      get parentId() {
+        return readHierarchyParent(node);
+      },
     });
     this.removedOwners.add(owner);
     this.removedEntries += 1;
@@ -484,7 +488,7 @@ class UpdateParts implements WorkspaceUpdateParts {
     while (chosen.length < minStructs) {
       while (this.position < this.structs.length && applied[this.position]) this.position += 1;
       if (this.position >= this.structs.length) break;
-      want(this.position);
+      want(this.seedFrom(this.position));
       while (stack.length > 0) {
         const index = stack.pop()!;
         const struct = this.structs[index]!;
@@ -526,6 +530,40 @@ class UpdateParts implements WorkspaceUpdateParts {
     };
   }
 
+  /**
+   * Where a part should start to take `index`: a struct that waits on nothing
+   * unapplied. An update lists clients from the highest id, so the first
+   * struct may wait on the end of a lower client's run; starting from that
+   * client's next struct takes its run part by part instead of all at once.
+   * A cycle between clients starts at `index` and takes what it needs.
+   */
+  private seedFrom(index: number): number {
+    const applied = this.applied!;
+    const seen = new Set<number>();
+    for (let seed = index; ; ) {
+      const struct = this.structs[seed]!;
+      let waitsOn: number | undefined;
+      if (struct instanceof Y.Item)
+        for (const id of [struct.parent, struct.origin, struct.rightOrigin]) {
+          if (!(id instanceof Y.ID)) continue;
+          const dependency = this.pendingIndexOf(id);
+          if (dependency !== undefined && !applied[dependency]) {
+            waitsOn = dependency;
+            break;
+          }
+        }
+      if (waitsOn === undefined) return seed;
+      if (seen.has(seed)) return index;
+      seen.add(seed);
+      const client = this.structs[waitsOn]!.id.client;
+      const clientIndexes = this.byClient.get(client)!;
+      let next = this.clientNext.get(client) ?? 0;
+      while (applied[clientIndexes[next]!]) next += 1;
+      this.clientNext.set(client, next);
+      seed = clientIndexes[next]!;
+    }
+  }
+
   /** For the tail: what is left once every struct is applied. */
   tailState() {
     return {
@@ -542,8 +580,9 @@ class UpdateParts implements WorkspaceUpdateParts {
 /**
  * What the update deletes from nodes it writes nothing into, once its structs
  * are applied: first the nodes it edits, node by node; then the nodes it
- * removes, children first (structs may have moved a child out of a removed
- * subtree, so the order is read now); then what lies outside every node.
+ * removes, children first, by parent links read as that order is built (once
+ * structs that may move a child out of a removed subtree are applied); then
+ * what lies outside every node.
  */
 class TailPlan {
   private readonly ydoc: Y.Doc;
@@ -553,7 +592,9 @@ class TailPlan {
   private ordering: Generator<void, RemovalOrder, void> | null = null;
   private order: RemovalOrder | null = null;
   private orderAt = 0;
-  private finished = false;
+  private rootsSent = false;
+  private ownerlessAt = 0;
+  private ownerlessOffset = 0;
 
   constructor(ydoc: Y.Doc, parts: UpdateParts) {
     this.ydoc = ydoc;
@@ -593,7 +634,6 @@ class TailPlan {
     }
     const [owners, roots] = this.order;
     if (this.orderAt < owners.length) {
-      const first = this.orderAt === 0;
       for (let visits = 0; this.orderAt < owners.length && chunk.clocks < minStructs; visits += 1) {
         if (visits >= minStructs * SCAN_STRUCTS_PER_APPLIED) break;
         const owner = owners[this.orderAt++]!;
@@ -602,15 +642,27 @@ class TailPlan {
         spent.add(owner);
         chunk.add(this.state.deletes.get(owner)!);
       }
-      const removedRoots =
-        first && this.state.manyRemoved ? roots : undefined;
-      if (chunk.clocks > 0) return chunk.part(this.ydoc, removedRoots);
+      if (chunk.clocks > 0) {
+        // The first removal part names the roots, for a departure.
+        const removedRoots = !this.rootsSent && this.state.manyRemoved ? roots : undefined;
+        this.rootsSent = true;
+        return chunk.part(this.ydoc, removedRoots);
+      }
       if (this.orderAt < owners.length) return {};
     }
-    // Every owner is spent by now: a struct part, an edit or a removal.
-    if (this.finished) return null;
-    this.finished = true;
-    chunk.add(this.state.ownerless);
+    // Every owner is spent by now: a struct part, an edit or a removal. What
+    // lies outside every node needs no node kept whole: split by budget.
+    const { ranges } = this.state.ownerless;
+    while (this.ownerlessAt < ranges.length && chunk.clocks < minStructs) {
+      const [client, clock, len] = ranges[this.ownerlessAt]!;
+      const take = Math.min(len - this.ownerlessOffset, minStructs - chunk.clocks);
+      chunk.addRange([client, clock + this.ownerlessOffset, take]);
+      this.ownerlessOffset += take;
+      if (this.ownerlessOffset === len) {
+        this.ownerlessAt += 1;
+        this.ownerlessOffset = 0;
+      }
+    }
     return chunk.clocks > 0 ? chunk.part(this.ydoc) : null;
   }
 }
@@ -623,6 +675,11 @@ class Chunk {
   add(deletes: Deletes): void {
     for (const range of deletes.ranges) addRange(this.ds, range);
     this.clocks += deletes.clocks;
+  }
+
+  addRange(range: Range): void {
+    addRange(this.ds, range);
+    this.clocks += range[2];
   }
 
   part(ydoc: Y.Doc, removedRoots?: ReadonlyMap<string, readonly string[]>): WorkspaceUpdatePart {
@@ -692,6 +749,7 @@ function* removalOrder(removed: RemovedNodesByPage): Generator<void, RemovalOrde
   const pendingChildren = new Map<Owner, number>();
   let visits = 0;
   for (const [pageId, nodes] of removed) {
+    // Each node's parent link is read once, here.
     const parents = yield* projectParentLinksInSteps(nodes, SCAN_STEP);
     parentsByPage.push(parents);
     const pageRoots: string[] = [];

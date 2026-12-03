@@ -374,6 +374,72 @@ describe('workspace update parts keep every part bounded', () => {
     }
   });
 
+  it('splits deletes outside every node by budget', () => {
+    const source = new Y.Doc();
+    const target = new Y.Doc();
+    try {
+      const values = source.getArray<number>('values');
+      for (let index = 0; index < 2000; index += 1) values.push([index]);
+      Y.applyUpdate(target, Y.encodeStateAsUpdate(source));
+      const before = Y.encodeStateVector(source);
+      values.delete(0, values.length);
+      const parts = createWorkspaceUpdateParts(target, Y.encodeStateAsUpdate(source, before));
+      const deleted = deletedPerTransaction(target);
+      try {
+        for (let part = parts.next(32); part; part = parts.next(32)) part.apply?.();
+      } finally {
+        deleted.stop();
+      }
+      expect(deleted.counts.length).toBeGreaterThan(4);
+      expect(Math.max(...deleted.counts)).toBeLessThanOrEqual(32);
+      expect(target.getArray('values').length).toBe(0);
+    } finally {
+      source.destroy();
+      target.destroy();
+    }
+  });
+
+  it('starts a part at what the next struct waits on, not at everything before it', async () => {
+    const base = await WorkspaceTesting.open({ workspaceId: 'parts-chain' });
+    const seed = Y.encodeStateAsUpdate(base.ydoc);
+    const agent = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-chain-agent' }, seed);
+    const user = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-chain-user' }, seed);
+    const whole = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-chain-whole' }, seed);
+    try {
+      // A lower id writes first in clock order but last in the update.
+      agent.ydoc.clientID = 10;
+      user.ydoc.clientID = 2_000_000_000;
+      const before = Y.encodeStateVector(agent.ydoc);
+      const ids = Array.from({ length: 1500 }, (_, index) => `a${index}`);
+      addFrames(agent.getPages()[0]!.sceneGraph, ids);
+      Y.applyUpdate(user.ydoc, Y.encodeStateAsUpdate(agent.ydoc, before));
+      // The user renames the node the agent made last.
+      user.getPages()[0]!.sceneGraph.updateNode(ids.at(-1)!, { name: 'Renamed' });
+      const update = Y.mergeUpdates([
+        Y.encodeStateAsUpdate(agent.ydoc, before),
+        Y.encodeStateAsUpdate(user.ydoc, before),
+      ]);
+      Y.applyUpdate(whole.ydoc, update);
+
+      const minStructs = 64;
+      const parts = createWorkspaceUpdateParts(base.ydoc, update);
+      const sizes: number[] = [];
+      for (let part = parts.next(minStructs); part; part = parts.next(minStructs)) {
+        if (!part.apply) continue;
+        const start = total(base.ydoc);
+        part.apply();
+        sizes.push(total(base.ydoc) - start);
+        expect(base.ydoc.store.pendingStructs).toBeNull();
+      }
+      // A frame is a few dozen structs: a part closes at the next node.
+      expect(Math.max(...sizes)).toBeLessThanOrEqual(minStructs * 2);
+      expect(shape(base)).toEqual(shape(whole));
+      expect(Y.encodeStateVector(base.ydoc)).toEqual(Y.encodeStateVector(whole.ydoc));
+    } finally {
+      for (const doc of [base, agent, user, whole]) await doc.destroy();
+    }
+  });
+
   it('applies what a part depends on with it: nothing waits as pending', async () => {
     const base = await WorkspaceTesting.open({ workspaceId: 'parts-pending' });
     const seed = Y.encodeStateAsUpdate(base.ydoc);
