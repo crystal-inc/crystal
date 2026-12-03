@@ -8,6 +8,7 @@ import {
 import {
   resolveSceneTarget,
   type SceneChangeFact,
+  type SceneChangeSource,
   type SceneGraphLike,
   textRangeReferenceForTarget,
   type LocalSceneView,
@@ -87,8 +88,10 @@ export interface SelectionColorSlotValue {
 
 /**
  * The slot an occurrence names, refused unless it still holds the value the
- * row showed (or this view's own last write there): an edit or binding from a
- * row computed before a peer recolored the slot must not overwrite it.
+ * row showed (or this view's own last write there, or any value of the same
+ * kind when only this document's own edits reached the colours since the row
+ * was read): an edit or binding from a row computed before a peer recolored
+ * the slot must not overwrite it.
  */
 function readSelectionColorSlot(
   scope: { doc: WorkspaceDoc; pageId: string; graph: SceneGraphLike },
@@ -104,33 +107,50 @@ function readSelectionColorSlot(
     target: occurrence.target,
   });
   if (!current)
-    throw new SelectionColorRefusal('A selection color layer is no longer available');
-  const written =
-    accepted === null ? undefined : accepted?.written(occurrence);
-  const holds = (item: { paint: Paint; opacity: number }) =>
-    accepted === null ||
+    throw new SelectionColorRefusal(
+      'A selection color layer is no longer available',
+    );
+  const written = accepted === null ? undefined : accepted?.written(occurrence);
+  const shows = (item: { paint: Paint; opacity: number }) =>
     [entry, written].some(
       (value) =>
         value !== undefined &&
         equalPaint(item.paint, value.paint) &&
         item.opacity === value.opacity,
     );
+  // Only this document's own edits reached the colours since the row was
+  // read: the slot's value of the same kind is ours, so the row edits it.
+  const ownSince =
+    accepted !== null && accepted?.onlyLocalSince(entry) === true;
+  const holds = (item: { paint: Paint; opacity: number }) =>
+    accepted === null ||
+    shows(item) ||
+    (ownSince && item.paint.type === entry.paint.type);
+  /** The row is stale against the slot's value: edit only what the row changes. */
+  const retargeted = (item: { paint: Paint; opacity: number }) =>
+    accepted !== null && !shows(item);
   if (occurrence.kind === 'text') {
     const fragment = current.node.components.text?.doc;
     if (!fragment)
-      throw new SelectionColorRefusal('The selection color text layer was removed');
+      throw new SelectionColorRefusal(
+        'The selection color text layer was removed',
+      );
     const reference = textRangeReferenceForTarget(current) ?? fragment;
     if (
       occurrence.range.anchor !== undefined &&
       !resolvePinnedTextRange(reference, occurrence.range)
     )
-      throw new SelectionColorRefusal('The selection color text range was removed');
+      throw new SelectionColorRefusal(
+        'The selection color text range was removed',
+      );
     if (
       occurrence.range.anchor === undefined &&
       textSchema.nodeFromJSON(textFragmentToPmJson(fragment)).textContent !==
         occurrence.textContentAtCapture
     )
-      throw new SelectionColorRefusal('The selection color text content changed');
+      throw new SelectionColorRefusal(
+        'The selection color text content changed',
+      );
     const items = readTextRangeFills(
       fragment,
       current.node.components.fills?.fills ?? [],
@@ -147,8 +167,10 @@ function readSelectionColorSlot(
         (item.referenceId !== undefined ||
           items?.length !== occurrence.collectionLength))
     )
-      throw new SelectionColorRefusal('The selection color text paint slot has changed');
-    return { current, item };
+      throw new SelectionColorRefusal(
+        'The selection color text paint slot has changed',
+      );
+    return { current, item, retargeted: retargeted(item) };
   }
   const items =
     occurrence.collection === 'fills'
@@ -164,8 +186,10 @@ function readSelectionColorSlot(
       (item.referenceId !== undefined ||
         items?.length !== occurrence.collectionLength))
   )
-    throw new SelectionColorRefusal('The selection color paint slot has changed');
-  return { current, item };
+    throw new SelectionColorRefusal(
+      'The selection color paint slot has changed',
+    );
+  return { current, item, retargeted: retargeted(item) };
 }
 
 export interface SelectionColorWrite {
@@ -175,9 +199,20 @@ export interface SelectionColorWrite {
 
 /** What a row edit or binding consults and feeds: see `createSelectionColorWrites`. */
 export interface SelectionColorWriteRecord {
-  written(occurrence: SelectionColorOccurrence): SelectionColorSlotValue | undefined;
+  written(
+    occurrence: SelectionColorOccurrence,
+  ): SelectionColorSlotValue | undefined;
   record(writes: readonly SelectionColorWrite[]): void;
+  /** No write but this document's own reached the colours since `entry` was read. */
+  onlyLocalSince(entry: SelectionColor): boolean;
 }
+
+/** Writes this document made itself: the user's, their undo, and what follows from them. */
+const OWN_SOURCES: ReadonlySet<SceneChangeSource['kind']> = new Set([
+  'local-authored',
+  'local-undo',
+  'local-derived',
+]);
 
 /** Whether a write can change a colour slot's value or what it reads. */
 function touchesColors(fact: SceneChangeFact): boolean {
@@ -207,38 +242,81 @@ const ownerNodeId = (occurrence: SelectionColorOccurrence) =>
  * write identity, so a slot's entry is forgotten at the next write that
  * reaches its layer — a peer writing the same value back is not taken for
  * this view's own write.
+ *
+ * It also counts the colour writes this document did NOT make itself (a peer,
+ * an agent, a component change on another page, or anything missed while
+ * unsubscribed). A row read when that count stood where it stands now has seen
+ * only this document's own edits since, so it may edit from the slot's current
+ * value: the user recoloring a layer in another panel before the walk
+ * republishes is not a conflict.
  */
 export function createSelectionColorWrites(scope: {
   readonly doc: WorkspaceDoc;
   readonly pageId: string;
-}): SelectionColorWriteRecord & { dispose(): void } {
+}): SelectionColorWriteRecord & {
+  /**
+   * A walk starts reading the selection's colours; the returned call marks
+   * the rows it produced as read at that point.
+   */
+  observe(): (colors: readonly SelectionColor[]) => void;
+  dispose(): void;
+} {
   const values = new Map<
     string,
     { readonly nodeId: string; readonly value: SelectionColorSlotValue }
   >();
+  /** Rows by the foreign-write count when their walk started. */
+  const readAt = new WeakMap<SelectionColor, number>();
+  let foreign = 0;
   let unsubscribe: (() => void) | undefined;
+  let disposed = false;
   const forget = (nodeIds: ReadonlySet<string>) => {
     for (const [key, { nodeId }] of values)
       if (nodeIds.has(nodeId)) values.delete(key);
   };
+  const subscribe = () => {
+    if (unsubscribe) return;
+    // Whatever landed while nothing listened is unknown.
+    foreign += 1;
+    const stopGraph = scope.doc.getPage(scope.pageId)?.sceneGraph.subscribeAll(
+      (_dirty, { facts, source }) => {
+        const touched = new Set(
+          facts.flatMap((fact) => (touchesColors(fact) ? [fact.nodeId] : [])),
+        );
+        if (touched.size === 0) return;
+        forget(touched);
+        if (!OWN_SOURCES.has(source.kind)) foreign += 1;
+      },
+      { causal: true },
+    );
+    // Component sources on other pages carry no source; count them as foreign.
+    const stopIndex = scope.doc.componentRegistry.subscribeComponentIndex(
+      (change) => {
+        if (change.pageId !== scope.pageId) foreign += 1;
+      },
+    );
+    unsubscribe = () => {
+      stopGraph?.();
+      stopIndex();
+    };
+  };
   return {
     written: (occurrence) =>
       values.get(selectionColorOccurrenceKey(occurrence))?.value,
+    onlyLocalSince: (entry) =>
+      unsubscribe !== undefined && readAt.get(entry) === foreign,
+    observe() {
+      disposed = false;
+      subscribe();
+      const at = foreign;
+      return (colors) => {
+        for (const color of colors) readAt.set(color, at);
+      };
+    },
     record(writes) {
+      if (disposed) return;
       // Facts of the write being recorded were delivered before it resolved.
-      unsubscribe ??= scope.doc
-        .getPage(scope.pageId)
-        ?.sceneGraph.subscribeAll(
-          (_dirty, { facts }) =>
-            forget(
-              new Set(
-                facts.flatMap((fact) =>
-                  touchesColors(fact) ? [fact.nodeId] : [],
-                ),
-              ),
-            ),
-          { causal: true },
-        );
+      subscribe();
       for (const { occurrence, value } of writes)
         values.set(selectionColorOccurrenceKey(occurrence), {
           nodeId: ownerNodeId(occurrence),
@@ -246,8 +324,10 @@ export function createSelectionColorWrites(scope: {
         });
     },
     dispose() {
+      disposed = true;
       unsubscribe?.();
       unsubscribe = undefined;
+      foreign += 1;
       values.clear();
     },
   };
@@ -261,7 +341,9 @@ function appliedValues(
   return entry.occurrences.flatMap((occurrence) => {
     try {
       const { item } = readSelectionColorSlot(scope, entry, occurrence, null);
-      return [{ occurrence, value: { paint: item.paint, opacity: item.opacity } }];
+      return [
+        { occurrence, value: { paint: item.paint, opacity: item.opacity } },
+      ];
     } catch {
       return [];
     }
@@ -294,13 +376,20 @@ export class SelectionColorEditSession {
     const intents: EditIntent[] = [];
     const { doc, pageId, entry, writes } = this.options;
     for (const occurrence of entry.occurrences) {
-      const { current, item } = readSelectionColorSlot(
+      const { current, item, retargeted } = readSelectionColorSlot(
         { doc, pageId, graph: this.graph() },
         entry,
         occurrence,
         writes,
       );
-      const memberPaint = paintForOccurrence(paint, entry, occurrence);
+      // A slot this document recolored since the row was read keeps what the
+      // row does not change.
+      const memberPaint =
+        retargeted && equalPaint(paint, entry.paint)
+          ? item.paint
+          : paintForOccurrence(paint, entry, occurrence);
+      const memberOpacity =
+        retargeted && opacity === entry.opacity ? item.opacity : opacity;
       if (occurrence.kind === 'text') {
         if (!equalPaint(item.paint, memberPaint))
           intents.push(
@@ -316,7 +405,7 @@ export class SelectionColorEditSession {
               memberPaint,
             ),
           );
-        if (item.opacity !== opacity)
+        if (item.opacity !== memberOpacity)
           intents.push(
             createSetPropertyIntent(
               occurrence.target,
@@ -327,12 +416,12 @@ export class SelectionColorEditSession {
                 field: 'opacity',
                 range: occurrence.range,
               },
-              opacity,
+              memberOpacity,
             ),
           );
         continue;
       }
-      const changes = { paint: memberPaint, opacity };
+      const changes = { paint: memberPaint, opacity: memberOpacity };
       if (
         !equalPaint(item.paint, memberPaint) &&
         current.node.components.valueSources?.sources[
@@ -346,7 +435,7 @@ export class SelectionColorEditSession {
         });
       }
       if (
-        item.opacity !== opacity &&
+        item.opacity !== memberOpacity &&
         current.node.components.valueSources?.sources[
           bindingTargetKey(occurrence.opacityBinding)
         ] !== undefined
@@ -487,7 +576,8 @@ export async function bindSelectionColor(options: {
           );
           const paint = slots[index]!.paint;
           if (
-            (bindingTarget.kind !== 'fill' && bindingTarget.kind !== 'stroke') ||
+            (bindingTarget.kind !== 'fill' &&
+              bindingTarget.kind !== 'stroke') ||
             paint.type === 'solid' ||
             paint.type === 'image' ||
             paint.type === 'program' ||
@@ -495,9 +585,7 @@ export async function bindSelectionColor(options: {
             (paint.stops.every((stop) => typeof stop.id === 'string') &&
               !paint.stops.some((stop) => stop.id === stopId))
           )
-            throw new Error(
-              'The sampled gradient stop is no longer available',
-            );
+            throw new Error('The sampled gradient stop is no longer available');
           bindingTarget = { ...bindingTarget, stopId };
         }
         const result = setPropertySource(

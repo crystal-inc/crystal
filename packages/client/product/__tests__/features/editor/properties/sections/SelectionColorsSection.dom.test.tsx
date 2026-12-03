@@ -29,6 +29,8 @@ import { SelectionColorsSection } from '@/features/editor/ui/properties/sections
 import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { observeWorkspaceActions } from '@/features/editor/core/workspace/workspaceActionEvents';
+import * as Y from 'yjs';
+import { peerUpdate } from '@test/_helpers/peerUpdate';
 
 vi.mock('@repo/ui-kit/feedback/notify', async (importOriginal) => {
   const actual =
@@ -198,6 +200,11 @@ describe('Selection colors inspector', () => {
     const blueRow = { name: 'Selection color 0000FF opacity' };
     await screen.findByRole('textbox', blueRow);
     vi.mocked(notify).mockClear();
+    const recolor = await peerUpdate(doc, doc.getPages()[0]!.id, (peer) =>
+      peer.updateCollectionItem('first', 'fills', slot!, {
+        paint: { type: 'solid', color: green },
+      }),
+    );
     const tasks: (() => void)[] = [];
     const schedule = vi
       .spyOn(MAIN_THREAD_WRITE_SLICES, 'yield')
@@ -208,11 +215,7 @@ describe('Selection colors inspector', () => {
       .mockImplementation(() => (time += 2));
     try {
       // A peer recolors the slot; the blue row stays mounted while pending.
-      act(() =>
-        graph.updateCollectionItem('first', 'fills', slot!, {
-          paint: { type: 'solid', color: green },
-        }),
-      );
+      act(() => Y.applyUpdate(doc.ydoc, recolor));
       expect(tasks.length).toBeGreaterThan(0);
       const input = screen.getByRole('textbox', blueRow);
       await user.click(input);
@@ -244,6 +247,54 @@ describe('Selection colors inspector', () => {
     }
   });
 
+  it('edits from a stale row after the user recolored its slot elsewhere', async () => {
+    const { doc, user } = await setup();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    let slot: string | undefined;
+    act(() => { slot = graph.ensureCollectionItemId('first', 'fills', 1); });
+    const green = { r: 0, g: 1, b: 0, a: 1 };
+    const blueRow = { name: 'Selection color 0000FF opacity' };
+    await screen.findByRole('textbox', blueRow);
+    vi.mocked(notify).mockClear();
+    const tasks: (() => void)[] = [];
+    const schedule = vi
+      .spyOn(MAIN_THREAD_WRITE_SLICES, 'yield')
+      .mockImplementation(() => new Promise((resolve) => tasks.push(resolve)));
+    let time = performance.now();
+    const clock = vi
+      .spyOn(performance, 'now')
+      .mockImplementation(() => (time += 2));
+    try {
+      // The user recolors the layer in the Fill section; the blue row is
+      // still showing while its walk runs.
+      await act(() =>
+        doc.atomic('Change fill', () =>
+          graph.updateCollectionItem('first', 'fills', slot!, {
+            paint: { type: 'solid', color: green },
+          }),
+        ),
+      );
+      expect(tasks.length).toBeGreaterThan(0);
+      const input = screen.getByRole('textbox', blueRow);
+      await user.click(input);
+      await user.clear(input);
+      await user.type(input, '50{Enter}');
+      await waitFor(() =>
+        expect(graph.getCollectionItem('first', 'fills', slot!)?.opacity).toBe(
+          0.5,
+        ),
+      );
+      expect(graph.getCollectionItem('first', 'fills', slot!)?.paint).toEqual({
+        type: 'solid',
+        color: green,
+      });
+      expect(notify).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+      schedule.mockRestore();
+    }
+  });
+
   it('reports a refusal found once a queued edit runs with the same text as an early one', async () => {
     const { doc, user } = await setup();
     const graph = doc.getPages()[0]!.sceneGraph;
@@ -253,13 +304,16 @@ describe('Selection colors inspector', () => {
       name: 'Selection color 0000FF opacity',
     });
     vi.mocked(notify).mockClear();
+    const recolor = await peerUpdate(doc, doc.getPages()[0]!.id, (peer) =>
+      peer.updateCollectionItem('first', 'fills', slot!, {
+        paint: { type: 'solid', color: { r: 0, g: 1, b: 0, a: 1 } },
+      }),
+    );
     // A peer's recolor lands once the early check passed, as the queued
     // commit starts.
     const recolorFirst = observeWorkspaceActions(doc, (event) => {
       if (event.label === 'Change selection colors' && event.phase === 'started')
-        graph.updateCollectionItem('first', 'fills', slot!, {
-          paint: { type: 'solid', color: { r: 0, g: 1, b: 0, a: 1 } },
-        });
+        Y.applyUpdate(doc.ydoc, recolor);
     });
     await user.click(input);
     await user.clear(input);

@@ -21,6 +21,7 @@ import {
 } from '@/features/editor/core/operations/selection-colors/SelectionColorEditSession';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { remainingSelectionColors } from '@/features/editor/core/operations/selection-colors/remainingSelectionColors';
+import { peerUpdate } from '@test/_helpers/peerUpdate';
 
 const red: Paint = { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } };
 const blue: Paint = { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } };
@@ -1174,6 +1175,98 @@ describe('a row computed before a peer write', () => {
       'The selection color paint slot has changed',
     );
     expect(fillOf(graph, 'second').opacity).toBe(0.5);
+    writes.dispose();
+  });
+});
+
+describe("a row read before this document's own recolor", () => {
+  const fillOf = (
+    graph: Awaited<ReturnType<typeof fixture>>['graph'],
+    id: string,
+  ) => graph.getNode(id)!.components.fills!.fills[0]!;
+  /** The row as a walk read it, with the record observing from then on. */
+  async function readRow() {
+    const f = await fixture();
+    const writes = createSelectionColorWrites({
+      doc: f.doc,
+      pageId: f.page.id,
+    });
+    writes.observe()([f.entry]);
+    const slot = fillOf(f.graph, 'second').referenceId!;
+    const session = () =>
+      new SelectionColorEditSession({
+        doc: f.doc,
+        pageId: f.page.id,
+        entry: f.entry,
+        localScene: f.localScene,
+        writes,
+      });
+    return { ...f, writes, slot, session };
+  }
+
+  it('edits the slot as it now stands, keeping what the row leaves alone', async () => {
+    const { doc, graph, writes, slot, session } = await readRow();
+    // The user recolors the layer in the Fill section before the row refreshes.
+    await doc.atomic('Change fill', () =>
+      graph.updateCollectionItem('second', 'fills', slot, { paint: green }),
+    );
+    const edit = session();
+    expect(() => edit.preview(red, 0.5)).not.toThrow();
+    await edit.commit();
+    expect(fillOf(graph, 'second')).toMatchObject({
+      paint: green,
+      opacity: 0.5,
+    });
+    expect(fillOf(graph, 'first')).toMatchObject({ paint: red, opacity: 0.5 });
+    // A new colour picked on the row replaces the slot's paint.
+    const recolor = session();
+    recolor.preview(blue, 0.5);
+    await recolor.commit();
+    expect(fillOf(graph, 'second')).toMatchObject({
+      paint: blue,
+      opacity: 0.5,
+    });
+    writes.dispose();
+  });
+
+  it("refuses once a peer's recolor arrives", async () => {
+    const { doc, page, graph, writes, slot, session } = await readRow();
+    await doc.atomic('Change fill', () =>
+      graph.updateCollectionItem('second', 'fills', slot, { paint: green }),
+    );
+    Y.applyUpdate(
+      doc.ydoc,
+      await peerUpdate(doc, page.id, (peer) =>
+        peer.updateCollectionItem('second', 'fills', slot, { opacity: 0.3 }),
+      ),
+    );
+    expect(() => session().preview(red, 0.5)).toThrow(
+      'The selection color paint slot has changed',
+    );
+    expect(fillOf(graph, 'second')).toMatchObject({
+      paint: green,
+      opacity: 0.3,
+    });
+    writes.dispose();
+  });
+
+  it('refuses a slot whose paint changed kind', async () => {
+    const { doc, graph, writes, slot, session } = await readRow();
+    const gradient: Paint = {
+      type: 'linear-gradient',
+      angle: 0,
+      stops: [
+        { id: 'a', position: 0, color: { r: 0, g: 1, b: 0, a: 1 } },
+        { id: 'b', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+      ],
+    };
+    await doc.atomic('Change fill', () =>
+      graph.updateCollectionItem('second', 'fills', slot, { paint: gradient }),
+    );
+    expect(() => session().preview(red, 0.5)).toThrow(
+      'The selection color paint slot has changed',
+    );
+    expect(fillOf(graph, 'second').paint).toEqual(gradient);
     writes.dispose();
   });
 });

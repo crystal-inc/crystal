@@ -59,22 +59,43 @@ export function useSelectionColors() {
       collectSelectionSubtreeDependencies(current, addresses, dependencies),
     true,
   );
-  const colorWork = useMemo(
-    () =>
-      createInspectorWork(function* () {
-        if (!graph || !pageId) return NO_COLORS;
-        return yield* collectSelectionColorSteps({
+  // This view's own record for one document, page and selection: its last
+  // writes, and whether only this document's own edits reached the colours
+  // since a row was read — such a row may still edit.
+  const ownWrites = useRef<ReturnType<
+    typeof createSelectionColorWrites
+  > | null>(null);
+  useMountEffect(() => () => ownWrites.current?.dispose());
+  const colorWalk = useMemo(
+    () => {
+      const writes = pageId
+        ? createSelectionColorWrites({ doc, pageId })
+        : null;
+      const work = createInspectorWork(function* () {
+        if (!graph || !pageId || !writes) return NO_COLORS;
+        // The record of the walk in progress is the one this view keeps.
+        if (ownWrites.current !== writes) {
+          ownWrites.current?.dispose();
+          ownWrites.current = writes;
+        }
+        const read = writes.observe();
+        const colors = yield* collectSelectionColorSteps({
           pageId,
           graph,
           components: doc.componentIndex,
           targets: addresses,
         });
-      }),
+        read(colors);
+        return colors;
+      });
+      return { writes, work };
+    },
     // The address values are identical for this key, and `revision` restarts
     // the same work, so the mounted rows keep their last result meanwhile.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [doc, graph, pageId, selectionKey],
   );
+  const colorWork = colorWalk.work;
   const { value, pending } = useInspectorWork(colorWork, revision);
   const colors = value ?? NO_COLORS;
   useMountEffect(() => () => session.current?.cancel());
@@ -85,30 +106,14 @@ export function useSelectionColors() {
         : 'Unable to change selection colors',
       { severity: 'error' },
     );
-  // This view's own last writes for one document, page and selection: a row
-  // still showing the value from before such a write may edit from it.
-  const ownWrites = useRef<{
-    readonly doc: typeof doc;
-    readonly key: string;
-    readonly record: ReturnType<typeof createSelectionColorWrites>;
-  } | null>(null);
-  useMountEffect(() => () => ownWrites.current?.record.dispose());
-  const writesFor = (pageId: string) => {
-    const current = ownWrites.current;
-    if (current?.doc === doc && current.key === selectionKey)
-      return current.record;
-    current?.record.dispose();
-    const record = createSelectionColorWrites({ doc, pageId });
-    ownWrites.current = { doc, key: selectionKey, record };
-    return record;
-  };
+  const writesFor = () => colorWalk.writes ?? undefined;
   const createSession = (entry: SelectionColor) => {
     if (!pageId) throw new Error('The selection is no longer available');
     return new SelectionColorEditSession({
       doc,
       pageId,
       entry,
-      writes: writesFor(pageId),
+      writes: writesFor(),
       localScene: canvas
         ? canvas.getLocalScene()
         : getCurrentLocalScene(presence),
@@ -171,7 +176,7 @@ export function useSelectionColors() {
           pageId,
           entry,
           path,
-          writes: writesFor(pageId),
+          writes: writesFor(),
           ...sample,
         }).catch(report);
     },
@@ -196,7 +201,7 @@ export function useSelectionColors() {
             pageId,
             entry,
             path: token.name,
-            writes: writesFor(pageId),
+            writes: writesFor(),
             ...(stopId === undefined ? {} : { stopId }),
           }).catch(report);
         },
