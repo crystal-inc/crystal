@@ -12,7 +12,7 @@ You can build and test the core packages from this repository alone (see [CONTRI
 
 ## License
 
-Crystal is licensed under [AGPL-3.0](LICENSE), with additional terms listed at the end of that file. A package with a `LICENSE` file of its own is licensed under that file instead. The Crystal name and logo are covered by [TRADEMARKS.md](.github/TRADEMARKS.md).
+Crystal is licensed under [AGPL-3.0](LICENSE). A package with a `LICENSE` file of its own is licensed under that file instead. The Crystal name and logo are covered by [TRADEMARKS.md](.github/TRADEMARKS.md).
 
 ## Contributing
 
