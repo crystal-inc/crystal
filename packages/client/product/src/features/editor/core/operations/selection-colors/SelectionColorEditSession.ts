@@ -37,6 +37,7 @@ import {
   type SelectionColorOccurrence,
 } from './collectSelectionColors';
 import { selectionColorStopId } from './selectionColorStopId';
+import { rebasePaint } from './rebasePaint';
 
 interface SelectionColorEditOptions {
   readonly doc: WorkspaceDoc;
@@ -207,23 +208,46 @@ export interface SelectionColorWriteRecord {
   onlyLocalSince(entry: SelectionColor): boolean;
 }
 
-/** Writes this document made itself: the user's, their undo, and what follows from them. */
+/**
+ * The user's own edits on this client and their undo. Derived local writes are
+ * not: a resolved value rewritten after a peer's token change is the peer's.
+ */
 const OWN_SOURCES: ReadonlySet<SceneChangeSource['kind']> = new Set([
   'local-authored',
   'local-undo',
-  'local-derived',
 ]);
 
-/** Whether a write can change a colour slot's value or what it reads. */
+/** Components whose writes cannot change what a selection colour slot holds. */
+const COLORLESS_COMPONENTS: ReadonlySet<string> = new Set([
+  'transform',
+  'cornerRadius',
+  'cornerSmoothing',
+  'children',
+  'layoutChild',
+  'constraints',
+  'layoutGrids',
+  'points',
+  'endpoints',
+  'path',
+  'radialShape',
+  'exportSettings',
+  'behavior',
+  'effects',
+]);
+
+/**
+ * Whether a write can change a colour slot's value or what it reads: anything
+ * but a component known to hold no colour (an instance override, a variant
+ * switch or a theme override all can).
+ */
 function touchesColors(fact: SceneChangeFact): boolean {
   switch (fact.kind) {
     case 'node':
-    case 'collection':
       return true;
+    case 'collection':
+      return fact.collection !== 'effects';
     case 'field':
-      return ['fills', 'strokes', 'valueSources', 'instance'].includes(
-        fact.component,
-      );
+      return !COLORLESS_COMPONENTS.has(fact.component);
     case 'textBody':
       return fact.replaced || fact.formats.includes('fills');
     default:
@@ -259,6 +283,8 @@ export function createSelectionColorWrites(scope: {
    * the rows it produced as read at that point.
    */
   observe(): (colors: readonly SelectionColor[]) => void;
+  /** Listen again after `dispose`, keeping rows read before it when nothing landed meanwhile. */
+  revive(): void;
   dispose(): void;
 } {
   const values = new Map<
@@ -274,10 +300,21 @@ export function createSelectionColorWrites(scope: {
     for (const [key, { nodeId }] of values)
       if (nodeIds.has(nodeId)) values.delete(key);
   };
+  /** What the document stood at when the record stopped listening. */
+  let leftAt: { readonly graph: number; readonly index: number } | undefined;
+  const standing = () => ({
+    graph: scope.doc.getPage(scope.pageId)?.sceneGraph.getVersion() ?? -1,
+    index: scope.doc.componentRegistry.getRevision(),
+  });
   const subscribe = () => {
     if (unsubscribe) return;
-    // Whatever landed while nothing listened is unknown.
-    foreign += 1;
+    // Whatever landed while nothing listened is unknown; a pause nothing
+    // landed in (a StrictMode remount) loses nothing.
+    const now = standing();
+    if (leftAt?.graph !== now.graph || leftAt.index !== now.index) {
+      foreign += 1;
+      values.clear();
+    }
     const stopGraph = scope.doc.getPage(scope.pageId)?.sceneGraph.subscribeAll(
       (_dirty, { facts, source }) => {
         const touched = new Set(
@@ -298,6 +335,7 @@ export function createSelectionColorWrites(scope: {
     unsubscribe = () => {
       stopGraph?.();
       stopIndex();
+      leftAt = standing();
     };
   };
   return {
@@ -323,12 +361,15 @@ export function createSelectionColorWrites(scope: {
           value,
         });
     },
+    revive() {
+      if (!disposed) return;
+      disposed = false;
+      subscribe();
+    },
     dispose() {
       disposed = true;
       unsubscribe?.();
       unsubscribe = undefined;
-      foreign += 1;
-      values.clear();
     },
   };
 }
@@ -383,11 +424,15 @@ export class SelectionColorEditSession {
         writes,
       );
       // A slot this document recolored since the row was read keeps what the
-      // row does not change.
-      const memberPaint =
-        retargeted && equalPaint(paint, entry.paint)
-          ? item.paint
-          : paintForOccurrence(paint, entry, occurrence);
+      // gesture does not change: only its changes land on the current paint.
+      const edited = paintForOccurrence(paint, entry, occurrence);
+      const memberPaint = retargeted
+        ? rebasePaint(
+            paintForOccurrence(entry.paint, entry, occurrence),
+            edited,
+            item.paint,
+          )
+        : edited;
       const memberOpacity =
         retargeted && opacity === entry.opacity ? item.opacity : opacity;
       if (occurrence.kind === 'text') {

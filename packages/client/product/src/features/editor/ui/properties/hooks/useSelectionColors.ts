@@ -65,7 +65,11 @@ export function useSelectionColors() {
   const ownWrites = useRef<ReturnType<
     typeof createSelectionColorWrites
   > | null>(null);
-  useMountEffect(() => () => ownWrites.current?.dispose());
+  // A StrictMode remount stops and resumes the record a walk already started.
+  useMountEffect(() => {
+    ownWrites.current?.revive();
+    return () => ownWrites.current?.dispose();
+  });
   const colorWalk = useMemo(
     () => {
       const writes = pageId

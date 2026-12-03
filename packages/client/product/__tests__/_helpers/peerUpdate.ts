@@ -11,14 +11,14 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 export async function peerUpdate(
   doc: WorkspaceDoc,
   pageId: string,
-  edit: (graph: SceneGraph) => void,
+  edit: (graph: SceneGraph, peer: WorkspaceDoc) => void | Promise<void>,
 ): Promise<Uint8Array> {
   const peer = await WorkspaceTesting.openFromUpdate(
     { workspaceId: doc.id },
     Y.encodeStateAsUpdate(doc.ydoc),
   );
   try {
-    edit(peer.getPage(pageId)!.sceneGraph);
+    await edit(peer.getPage(pageId)!.sceneGraph, peer);
     return Y.encodeStateAsUpdate(peer.ydoc, Y.encodeStateVector(doc.ydoc));
   } finally {
     await peer.destroy();

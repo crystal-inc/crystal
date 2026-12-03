@@ -203,6 +203,25 @@ describe('with Spaces off', () => {
     );
   });
 
+  it('starts nothing for a request already withdrawn', async () => {
+    mock.flags.spaces = false;
+    const owned = previews();
+    const entry = owned.entry(project);
+    const open = vi.spyOn(entry, 'open');
+    const opened = vi.spyOn(entry, 'opened');
+    mock.entry.mockImplementation((() => entry) as never);
+    const actions = renderHook(() => useEditorTabActions()).result.current;
+    const outcome = actions.openCodeProjectExternally(
+      project,
+      { ...project, directory: '/local/project', status: 'ready', runtime: ready },
+      AbortSignal.abort(),
+    );
+    await expect(outcome).resolves.toEqual({ ok: false, reason: 'stopped' });
+    expect(open).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
+    expect(mock.openExternal).not.toHaveBeenCalled();
+  });
+
   it('leaves the external opening to Spaces when they are on', () => {
     const actions = renderHook(() => useEditorTabActions()).result.current;
     expect(actions.openCodeProjectExternally(project)).toBeNull();

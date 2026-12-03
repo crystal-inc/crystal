@@ -7,7 +7,11 @@ import {
   textSchema,
   hydrateTextFragment,
 } from '@repo/engine/nodes';
-import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  LocalScene,
+  nodeSceneTarget,
+} from '@repo/engine/scene';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { rgbaToHex, type Fill, type Paint, type Stroke } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
@@ -1267,6 +1271,194 @@ describe("a row read before this document's own recolor", () => {
       'The selection color paint slot has changed',
     );
     expect(fillOf(graph, 'second').paint).toEqual(gradient);
+    writes.dispose();
+  });
+
+  it('counts a derived local write as not the user’s own', async () => {
+    const { doc, graph, writes, slot, session } = await readRow();
+    // A resolved value rewritten on this client, e.g. after a peer's token edit.
+    doc.ephemeralLive(() =>
+      graph.updateCollectionItem('second', 'fills', slot, { paint: green }),
+    );
+    expect(() => session().preview(red, 0.5)).toThrow(
+      'The selection color paint slot has changed',
+    );
+    expect(fillOf(graph, 'second').paint).toEqual(green);
+    writes.dispose();
+  });
+
+  it('keeps rows read before a pause nothing landed in, as a StrictMode remount', async () => {
+    const { doc, graph, writes, slot, session } = await readRow();
+    writes.dispose();
+    writes.revive();
+    await doc.atomic('Change fill', () =>
+      graph.updateCollectionItem('second', 'fills', slot, { paint: green }),
+    );
+    expect(() => session().preview(red, 0.5)).not.toThrow();
+    // A pause something did land in leaves the row strict.
+    writes.dispose();
+    graph.updateCollectionItem('second', 'fills', slot, { paint: blue });
+    writes.revive();
+    expect(() => session().preview(red, 0.5)).toThrow(
+      'The selection color paint slot has changed',
+    );
+    writes.dispose();
+  });
+
+  it('lands only the stop a gesture changes on a gradient the user edited since', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `color-gradient-${crypto.randomUUID()}`,
+    });
+    setCurrentDoc(doc);
+    const page = doc.getPages()[0]!;
+    const graph = page.sceneGraph;
+    const stop = (id: string, position: number, color: Paint) => ({
+      id,
+      position,
+      color: (color as Extract<Paint, { type: 'solid' }>).color,
+    });
+    const gradient: Paint = {
+      type: 'linear-gradient',
+      angle: 0,
+      stops: [stop('a', 0, red), stop('b', 1, blue)],
+    };
+    graph.addNode({
+      ...createTestNode('rect', { fills: { fills: [fill(gradient)] } }),
+      id: 'g',
+    });
+    const [entry] = collectSelectionColors({
+      pageId: page.id,
+      graph,
+      components: doc.componentIndex,
+      targets: [nodeSceneTarget('g')],
+    });
+    const writes = createSelectionColorWrites({ doc, pageId: page.id });
+    writes.observe()([entry!]);
+    const slot = fillOf(graph, 'g').referenceId!;
+    // The user turns the gradient and recolors its end in the Fill section.
+    const turned: Paint = {
+      type: 'linear-gradient',
+      angle: 90,
+      stops: [stop('a', 0, red), stop('b', 1, green)],
+    };
+    await doc.atomic('Change fill', () =>
+      graph.updateCollectionItem('g', 'fills', slot, { paint: turned }),
+    );
+    // The stale row recolors its start.
+    const row = entry!.paint as Extract<Paint, { type: 'linear-gradient' }>;
+    const edit = new SelectionColorEditSession({
+      doc,
+      pageId: page.id,
+      entry: entry!,
+      localScene: new LocalScene(graph),
+      writes,
+    });
+    edit.preview(
+      {
+        ...row,
+        stops: row.stops.map((s) =>
+          s.position === 0 ? { ...s, color: green.color as never } : s,
+        ),
+      } as Paint,
+      entry!.opacity,
+    );
+    await edit.commit();
+    expect(fillOf(graph, 'g').paint).toEqual({
+      type: 'linear-gradient',
+      angle: 90,
+      stops: [stop('a', 0, green), stop('b', 1, green)],
+    });
+    writes.dispose();
+  });
+
+  it("refuses once a peer recolors the layer inside an instance", async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `color-instance-${crypto.randomUUID()}`,
+    });
+    setCurrentDoc(doc);
+    const page = doc.getPages()[0]!;
+    const graph = page.sceneGraph;
+    const layerId = componentLayerId('swatch');
+    await doc.atomic('Seed component', () => {
+      graph.addNode({
+        ...createTestNode('frame', {
+          fills: { fills: [] },
+          componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+        }),
+        id: 'set',
+      });
+      graph.addNode(
+        {
+          ...createTestNode('frame', {
+            fills: { fills: [] },
+            componentVariant: { coordinates: {} },
+          }),
+          id: 'variant',
+        },
+        'set',
+      );
+      graph.addNode(
+        {
+          ...createTestNode('rect', {
+            componentLayer: { id: layerId },
+            fills: { fills: [fill(red)] },
+          }),
+          id: 'swatch',
+        },
+        'variant',
+      );
+      graph.addNode({
+        ...createTestNode('frame', {
+          fills: { fills: [] },
+          instance: { componentSetId: 'set', variantId: 'variant' },
+          instanceOverrides: { properties: [] },
+        }),
+        id: 'instance',
+      });
+    });
+    const read = () =>
+      collectSelectionColors({
+        pageId: page.id,
+        graph,
+        components: doc.componentIndex,
+        targets: [nodeSceneTarget('instance')],
+      }).find((color) => color.paint.type === 'solid')!;
+    const entry = read();
+    expect(entry.occurrences[0]!.target.kind).toBe('instance-layer');
+    const writes = createSelectionColorWrites({ doc, pageId: page.id });
+    writes.observe()([entry]);
+    Y.applyUpdate(
+      doc.ydoc,
+      await peerUpdate(doc, page.id, async (peerGraph, peer) => {
+        setCurrentDoc(peer);
+        const recolor = new SelectionColorEditSession({
+          doc: peer,
+          pageId: page.id,
+          entry: collectSelectionColors({
+            pageId: page.id,
+            graph: peerGraph,
+            components: peer.componentIndex,
+            targets: [nodeSceneTarget('instance')],
+          }).find((color) => color.paint.type === 'solid')!,
+          writes: createSelectionColorWrites({ doc: peer, pageId: page.id }),
+        });
+        recolor.preview(green, 1);
+        await recolor.commit();
+        setCurrentDoc(doc);
+      }),
+    );
+    expect(read().paint).toEqual(green);
+    const stale = new SelectionColorEditSession({
+      doc,
+      pageId: page.id,
+      entry,
+      localScene: new LocalScene(graph),
+      writes,
+    });
+    expect(() => stale.preview(red, 0.5)).toThrow(
+      'The selection color paint slot has changed',
+    );
+    expect(read().paint).toEqual(green);
     writes.dispose();
   });
 });

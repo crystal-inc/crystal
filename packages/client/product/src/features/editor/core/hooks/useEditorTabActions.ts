@@ -34,6 +34,7 @@ import { SPACES_ENABLED } from '../editor-tabs/spacesEnabled';
 import {
   openLoopbackPreview,
   openPreviewExternally,
+  type ExternalPreviewOutcome,
 } from '../code-projects/openPreviewExternally';
 import {
   persistWorkspaceRef,
@@ -473,6 +474,12 @@ export function useEditorTabActions() {
   ) => {
     const browser = getClientHost().browser;
     if (SPACES_ENABLED || !browser) return null;
+    // A withdrawn request starts nothing.
+    if (signal?.aborted)
+      return Promise.resolve<ExternalPreviewOutcome>({
+        ok: false,
+        reason: 'stopped',
+      });
     const preview = owner.previews.entry(project);
     const outcome = openPreviewExternally(
       preview,
