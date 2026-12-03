@@ -217,7 +217,8 @@ export class MarqueeSceneQuery {
     );
     const entries: [string, Bounds][] = [];
     for (const id of affected) {
-      if (graph.getNode(id)) entries.push([id, nodeBounds(id)]);
+      if (graph.getNode(id) && !this.context.staging?.isStaged(id))
+        entries.push([id, nodeBounds(id)]);
     }
     index.bulkLoad(entries);
     return {
