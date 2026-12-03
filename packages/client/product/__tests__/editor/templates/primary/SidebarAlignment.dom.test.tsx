@@ -37,6 +37,7 @@ function SidebarHarness() {
 
 function renderSidebar() {
   return renderWithProductData(<SidebarHarness />, {
+    routed: true,
     setup: (doc) => {
       const page = doc.getPages()[0]!;
       attachSceneGraph(page.sceneGraph);

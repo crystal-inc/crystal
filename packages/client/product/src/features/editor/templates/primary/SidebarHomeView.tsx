@@ -35,7 +35,7 @@ import {
   useSidebarModuleHeight,
   type SidebarModule,
 } from './sidebar-modules/useSidebarModuleHeight';
-import { useOpenSettingsIfRouted } from '@/features/settings/useOpenSettings';
+import { useOpenSettings } from '@/features/settings/useOpenSettings';
 
 /**
  * Layers takes the space its tree needs. The optional pinned Tokens module is
@@ -86,7 +86,7 @@ export function SidebarHomeView({
 }
 
 function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
-  const openAgentSettings = useOpenSettingsIfRouted('agents');
+  const openAgentSettings = useOpenSettings('agents');
   const workSpace = useWorkSpace();
   const layersWidth = useAppShellLeftPanelController({
     defaultSize: CANVAS_SIDEBAR_DEFAULT_WIDTH,

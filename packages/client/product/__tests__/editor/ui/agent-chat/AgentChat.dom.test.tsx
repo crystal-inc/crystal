@@ -9,7 +9,7 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
+  render as renderDom,
   screen,
   waitFor,
   within,
@@ -38,6 +38,11 @@ import {
   EMPTY_AGENT_TIMELINE,
   foldAgentEvents,
 } from '@/features/agent/domain/agentTimeline';
+import { RouterProvider } from '@/navigation/RouterProvider';
+
+/** The chat is mounted by the editor route, inside the router. */
+const render: typeof renderDom = (ui, options) =>
+  renderDom(ui, { wrapper: RouterProvider, ...options });
 
 const actions: AgentChatContextValue['actions'] = {
   setDraft: vi.fn(),

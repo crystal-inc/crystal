@@ -1,4 +1,5 @@
 import { bindLocalAgentTestDocument } from './_localAgentDocument';
+import { RouterProvider } from '@/navigation/RouterProvider';
 import { transferableAbortController } from 'node:util';
 import { useRef, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -75,7 +76,7 @@ it.each(['free', 'pro'] as const)('%s local composer stores picked PNG, pasted t
   const agent = services.agent!;
   expect(agent.attachmentsAvailable?.(documentId)).toBe(true);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); releases.push(() => client.clear());
-  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}><AgentSessionProvider service={agent}><WorkspaceDocumentBindingProvider value={{ ref: { workspaceId: documentId, origin: { kind: 'local', accountId: 'test-user', libraryId: 'library' } } }}>{children}</WorkspaceDocumentBindingProvider></AgentSessionProvider></QueryClientProvider>;
+  const wrapper = ({ children }: { children: ReactNode }) => <RouterProvider><QueryClientProvider client={client}><AgentSessionProvider service={agent}><WorkspaceDocumentBindingProvider value={{ ref: { workspaceId: documentId, origin: { kind: 'local', accountId: 'test-user', libraryId: 'library' } } }}>{children}</WorkspaceDocumentBindingProvider></AgentSessionProvider></QueryClientProvider></RouterProvider>;
   render(<Panel documentId={documentId} />, { wrapper });
   const user = userEvent.setup();
   // Files are picked from the composer's Add menu (3a13838e0).

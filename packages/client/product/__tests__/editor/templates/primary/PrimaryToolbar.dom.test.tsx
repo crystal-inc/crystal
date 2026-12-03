@@ -19,15 +19,18 @@ import { Toolbar } from '@/features/editor/ui/toolbar';
 import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifecycle/editorTransientStateResetPort';
 import { resetE2EEditorToolbarTransientState } from '@/features/e2e-fixtures/editorTransientStateReset';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { RouterProvider } from '@/navigation/RouterProvider';
 
 let toolbarDoc: WorkspaceDoc;
 function render(ui: Parameters<typeof renderDom>[0]) {
   const doc = toolbarDoc;
   return renderDom(ui, {
     wrapper: ({ children }) => (
-      <FullProductAccess>
-        <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
-      </FullProductAccess>
+      <RouterProvider>
+        <FullProductAccess>
+          <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+        </FullProductAccess>
+      </RouterProvider>
     ),
   });
 }

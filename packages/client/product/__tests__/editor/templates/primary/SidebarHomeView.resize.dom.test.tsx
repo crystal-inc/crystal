@@ -88,6 +88,7 @@ function seedTokens(doc: WorkspaceDoc): void {
 /** The view over a page holding a layer, so the Layers module is on screen. */
 function renderView(options?: { tokens?: boolean; layers?: number }) {
   return renderWithProductData(<SidebarHarness />, {
+    routed: true,
     setup: (doc) => {
       const page = doc.getPages()[0];
       attachSceneGraph(page!.sceneGraph);
@@ -855,6 +856,7 @@ describe('SidebarHomeView — module heights', () => {
     await dragRule(user, 'Resize Layers', DRAG_DELTA);
     cleanup();
     await renderWithProductData(<SidebarHarness />, {
+      routed: true,
       workspaceId: doc.id,
       setup: (reopenedDoc) => {
         const page = reopenedDoc.getPages()[0]!;
