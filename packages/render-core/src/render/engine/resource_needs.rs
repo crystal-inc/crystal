@@ -329,16 +329,23 @@ impl ResourceNeeds {
             return None;
         }
         changed.extend(moved.iter().copied());
-        // Only an id indexed in the region, or one the query held, can change
-        // what it holds; the rest of an edit stream is elsewhere.
         let region = TileGrid::index_range(&query.world);
-        changed.retain(|&id| {
-            query.candidates.contains(&id) || within(grid, region, id)
-        });
-        // A variant's reach is read through every instance drawing it.
-        if changed.iter().any(|&id| pool.is_variant_key(id)) {
+        let held = |id: u32| query.candidates.contains(&id) || within(grid, region, id);
+        // A variant's reach is read through every instance drawing it, wherever
+        // the variant itself sits: one carrying a margin anywhere gives up
+        // before the region filter below would drop it.
+        if changed.iter().any(|&id| {
+            pool.is_variant_key(id)
+                && (held(id)
+                    || pool
+                        .get(id)
+                        .is_some_and(|v| crate::render::effects::filter_sample_reach(v) > 0.0))
+        }) {
             return None;
         }
+        // Only an id indexed in the region, or one the query held, can change
+        // what it holds; the rest of an edit stream is elsewhere.
+        changed.retain(|&id| held(id));
         // Every term of the bleed a changed node can affect (its own margin,
         // its world, inherited support, an ancestor gaining a child) is
         // evaluated over the changed nodes and their ancestors. The others
@@ -1260,7 +1267,8 @@ mod tests {
     /// Catching the plan up over scene edits must give exactly the candidates
     /// a fresh plan finds, across inserts, moves, reparents, visibility and
     /// kind flips, removals, a blur arriving, image users, asset registration
-    /// and unregistration, zoom and camera crossings.
+    /// and unregistration, zoom and camera crossings, and a blur toggled on an
+    /// off-screen variant whose instances are in view.
     #[test]
     fn edits_caught_up_give_the_candidates_a_fresh_plan_finds() {
         use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
@@ -1287,6 +1295,15 @@ mod tests {
                 seed.push(text(1000 + f * 10 + t, 200 + f, 8., 8. + t as f32 * 20.));
             }
         }
+        // A variant far off-screen drawn by instances in view: its blur
+        // reaches the view only through them.
+        seed.push(Shape { id: 90, ..frame(90, 20_000., 40.) });
+        for i in 0..3u32 {
+            seed.push(Shape {
+                id: 91 + i, kind: Kind::Instance, instance_variant: Some(90),
+                ..frame(91 + i, i as f32 * 200. - 100., 160.)
+            });
+        }
         state.apply_edit_for_test(seed, &[]);
         let clock = InstantClock::new();
         let mut rng = 0x2545_f491_u32;
@@ -1303,7 +1320,25 @@ mod tests {
             let pick = live[next(live.len() as u32) as usize];
             let mut upserts = Vec::new();
             let mut removes = Vec::new();
-            match next(12) {
+            match next(13) {
+                12 => {
+                    let mut variant = state.pool.get(90).unwrap().clone();
+                    variant.effects = if variant.effects.is_empty() {
+                        vec![Effect {
+                            kind: EffectKind::BackgroundBlur,
+                            visible: true,
+                            blend_mode: BlendMode::Normal,
+                            rgba: 0,
+                            offset: (0., 0.),
+                            radius: 40.,
+                            spread: 0.,
+                            program: None,
+                        }]
+                    } else {
+                        Vec::new()
+                    };
+                    upserts.push(variant);
+                }
                 9 => {
                     // An image user: a root, with its own resource walk.
                     fresh_id += 1;
