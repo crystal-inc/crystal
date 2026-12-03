@@ -1,6 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { SelectionHandler } from '@repo/renderer';
+import {
+  SELECTION_HANDLE_SIZE,
+  SELECTION_RESIZE_HIT_RADIUS,
+  SELECTION_ROTATE_ZONE,
+} from '@repo/renderer/config';
 import { createTestNode } from '@repo/engine/testing';
 import { WorldTransformCache, type Point } from '@repo/engine/geometry';
 import { nodeSceneTargets } from '@repo/engine/scene';
@@ -9,13 +14,21 @@ import { createStateProvider } from '@/features/editor/core/engine/stateProvider
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import {
   interactionContext,
   pointer,
   rotatePoint,
 } from './_stateProviderInteractionDomFixtures';
 
+// Pointer coordinates are screen pixels laid out for this camera, not for
+// whatever DEFAULT_VIEWPORT currently opens a canvas at.
+beforeEach(() => {
+  useViewportStore.getState().setViewport({ x: 0, y: 0, scale: 1.25 });
+});
+
 afterEach(() => {
+  useViewportStore.getState().resetViewport();
   setCurrentDoc(null);
   useActivePageStore.getState().setActivePageId(null);
   useSelectionStore.getState().clearSelection();
@@ -80,9 +93,15 @@ describe('CanvasStateProvider transform notifications — real canvas gestures',
         Number.NEGATIVE_INFINITY,
       ).geometry.corners[0];
       if (!corner) throw new Error('selection has no rotation corner');
+      // The middle of the rotate band: past the resize reach, inside the zone.
+      const radius =
+        (SELECTION_RESIZE_HIT_RADIUS +
+          SELECTION_HANDLE_SIZE / 2 +
+          SELECTION_ROTATE_ZONE) /
+        2;
       return {
-        x: corner.pos.x + corner.outX * 8,
-        y: corner.pos.y + corner.outY * 8,
+        x: corner.pos.x + corner.outX * radius,
+        y: corner.pos.y + corner.outY * radius,
       };
     };
     const firstControl = rotationControl();

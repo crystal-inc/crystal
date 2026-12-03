@@ -1,5 +1,5 @@
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { InteractionLayer, SelectionHandler } from '@repo/renderer';
 import { createTestNode } from '@repo/engine/testing';
@@ -9,12 +9,20 @@ import { createStateProvider } from '@/features/editor/core/engine/stateProvider
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import {
   interactionContext,
   pointer,
 } from './_stateProviderInteractionDomFixtures';
 
+// Pointer coordinates are screen pixels laid out for this camera, not for
+// whatever DEFAULT_VIEWPORT currently opens a canvas at.
+beforeEach(() => {
+  useViewportStore.getState().setViewport({ x: 0, y: 0, scale: 1.25 });
+});
+
 afterEach(() => {
+  useViewportStore.getState().resetViewport();
   setCurrentDoc(null);
   useActivePageStore.getState().setActivePageId(null);
   useSelectionStore.getState().clearSelection();
