@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 
 type FakeFontFace = {
   family: string;
@@ -38,6 +38,14 @@ async function importLoader() {
 }
 
 describe('harfbuzzjs coverageCheck', () => {
+  // The first import transforms the registry's whole module graph (the engine
+  // subpaths it reads), ~4 s on a loaded machine; every later import after
+  // `vi.resetModules()` reuses that transform (~0.3 s). Pay it once here,
+  // under its own budget, rather than inside the first test's 5 s.
+  beforeAll(async () => {
+    await importRegistry();
+  }, 60_000);
+
   beforeEach(() => {
     vi.resetModules();
 
