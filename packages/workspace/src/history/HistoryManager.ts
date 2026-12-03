@@ -47,7 +47,8 @@
  * ({@link Timeline}): each entry's latest write, in time order, over the value
  * no entry can take back any more. Undoing or redoing an entry removes or
  * restores only its own writes; the property takes the newest remaining
- * write, or that base. Rolling an action back removes its writes for good.
+ * write, or that base. Rolling an action back, or forgetting one taken back
+ * outside history ({@link HistoryManager.forget}), removes its writes for good.
  * Writes outside history (a peer's, a discarded held action's, an entry
  * trimmed off the bottom) are permanent: one replaces the base and makes
  * every earlier write irrelevant, and a value the store holds that the
@@ -63,7 +64,8 @@
  * (redo invalidated, rolled back, found dead) hands them to the newest
  * remaining undo entry instead, because an OLDER entry may still name an
  * incarnation the store reaches through them; that entry outlives every
- * older one.
+ * older one. The redo stack keeps {@link HISTORY_LIMIT} entries too; those
+ * trimmed from its far end release theirs (see `trim`).
  */
 
 import {
@@ -116,6 +118,8 @@ interface MutableEntry extends HistoryEntry {
   /** The actions whose writes this entry undoes or redoes: its own, shared
    * with its counterparts (and with entries whose effects joined its step). */
   lineages: Lineage[];
+  /** Landed in the background keeping the redo stack (`keepRedo`). */
+  keptRedo: boolean;
 }
 
 /** One action's identity in the write timelines (see {@link Timeline}). */
@@ -132,6 +136,8 @@ interface Lineage {
   /** The live entry carrying it (for pruning a single-writer timeline). */
   entry: MutableEntry | null;
   readonly timelines: Set<Timeline>;
+  /** Property keys it is the first writer of (`firstWriters`), released with it. */
+  readonly firstWritten: Set<string>;
 }
 
 /**
@@ -149,6 +155,25 @@ interface Timeline {
    * including those a permanent write shadowed: their undo changes nothing
    * here. Any other lineage wrote it before the timeline began. */
   readonly seen: Set<Lineage>;
+  /**
+   * The value an action taken back outside history left, which the store may
+   * hold until that takeback arrives (see {@link HistoryManager.forget}):
+   * history expects it as well as the timeline's own value, until the
+   * property is written again.
+   */
+  pending?: { readonly value: unknown };
+  /**
+   * A writer outside history replaced the write of an action landed in the
+   * background (`lineage`) with `value`; `base` and `writes` are what the
+   * timeline held before. Kept until the property is written again, in case
+   * it was that action's takeback ({@link HistoryManager.forget}).
+   */
+  overtaken?: {
+    readonly lineage: Lineage;
+    readonly value: unknown;
+    readonly base: unknown;
+    readonly writes: Timeline['writes'];
+  };
 }
 
 type ForeignRecord =
@@ -532,6 +557,7 @@ export class HistoryManager {
             held && !first ? this.startTimeline(key, undefined, step.before, lineage) : undefined;
           if (!stacked) {
             this.firstWriters.set(key, lineage);
+            lineage.firstWritten.add(key);
             continue;
           }
           timeline = stacked;
@@ -543,7 +569,7 @@ export class HistoryManager {
       if (equal) {
         const counting = this.countingWrite(timeline);
         if (counting < 0 || timeline.writes[counting]!.lineage !== lineage) {
-          if (!historyValuesEqual(step.before, this.timelineValue(timeline)))
+          if (!this.holdsExpected(timeline, step.before))
             this.settleTimeline(timeline, step.before);
           continue;
         }
@@ -559,7 +585,7 @@ export class HistoryManager {
         )
           timeline.base = previous.before;
       }
-      if (!historyValuesEqual(step.before, this.timelineValue(timeline)))
+      if (!this.holdsExpected(timeline, step.before))
         this.settleTimeline(timeline, step.before);
       this.placeWrite(timeline, lineage, step.after, 'last');
     }
@@ -572,14 +598,19 @@ export class HistoryManager {
       if (step.kind !== 'property') continue;
       const key = stepKey(step);
       let timeline = this.timelines.get(key);
-      // Storing the value the timeline leaves hides nothing under it.
+      // Leaving the value history expects hides nothing under it.
       if (
-        historyValuesEqual(step.before, step.after) &&
-        (!timeline || historyValuesEqual(step.after, this.timelineValue(timeline)))
+        timeline
+          ? this.holdsExpected(timeline, step.after)
+          : historyValuesEqual(step.before, step.after)
       ) {
         // Over the open action's own write it still re-bases a rollback:
         // that never writes past a peer's write made during the action.
-        if (this.leftByOpenAction(key, timeline)) this.notePeerHold(key, timeline, step);
+        if (
+          (!timeline || historyValuesEqual(step.after, this.timelineValue(timeline))) &&
+          this.leftByOpenAction(key, timeline)
+        )
+          this.notePeerHold(key, timeline, step);
         continue;
       }
       if (!timeline) {
@@ -588,7 +619,13 @@ export class HistoryManager {
         if (!first || first.retired) continue;
         timeline = this.startTimeline(key, first, step.before)!;
       }
+      // Over the write of an action that landed in the background, it may be
+      // that action's takeback, which the server sends as another writer's:
+      // what it replaced is kept for {@link forget}.
+      const over = this.backgroundCounting(timeline);
+      const replaced = { base: timeline.base, writes: [...timeline.writes] };
       this.settleTimeline(timeline, step.after);
+      if (over) timeline.overtaken = { lineage: over, value: step.after, ...replaced };
     }
   }
 
@@ -615,6 +652,7 @@ export class HistoryManager {
       retired: false,
       entry: null,
       timelines: new Set(),
+      firstWritten: new Set(),
     };
     this.placeWrite(timeline, this.peerHolds, step.after, 'last');
   }
@@ -702,6 +740,54 @@ export class HistoryManager {
   private settleTimeline(timeline: Timeline, value: unknown): void {
     timeline.writes.length = 0;
     timeline.base = value;
+    timeline.pending = undefined;
+    timeline.overtaken = undefined;
+  }
+
+  /**
+   * Does the store holding `value` agree with the timeline: its own value,
+   * or the value an action taken back outside history left until that
+   * takeback arrives? Once the store shows the timeline's own value, the
+   * takeback is in.
+   */
+  private holdsExpected(timeline: Timeline, value: unknown): boolean {
+    if (historyValuesEqual(value, this.timelineValue(timeline))) {
+      timeline.pending = undefined;
+      return true;
+    }
+    return (
+      timeline.pending !== undefined &&
+      historyValuesEqual(value, timeline.pending.value)
+    );
+  }
+
+  /** The action landed in the background whose write the timeline leaves. */
+  private backgroundCounting(timeline: Timeline): Lineage | undefined {
+    const at = this.countingWrite(timeline);
+    const lineage = at < 0 ? undefined : timeline.writes[at]!.lineage;
+    return lineage?.background && !lineage.retired ? lineage : undefined;
+  }
+
+  /**
+   * `lineages` are being forgotten: a writer outside history that overtook
+   * one's write, untouched since, may have been its takeback. Put back what
+   * it replaced, so the action's write leaves the timeline as a rolled-back
+   * one's; the store's value is then judged against what is left, theirs
+   * winning where it differs.
+   */
+  private restoreOvertaken(timeline: Timeline, lineages: ReadonlySet<Lineage>): void {
+    const overtaken = timeline.overtaken;
+    if (
+      !overtaken ||
+      !lineages.has(overtaken.lineage) ||
+      timeline.writes.length > 0 ||
+      !historyValuesEqual(timeline.base, overtaken.value) ||
+      overtaken.writes.some(({ lineage }) => lineage.retired)
+    )
+      return;
+    timeline.overtaken = undefined;
+    timeline.base = overtaken.base;
+    timeline.writes.push(...overtaken.writes);
   }
 
   /** `lineage`'s latest write, newest (`last`) or older than every listed. */
@@ -715,6 +801,9 @@ export class HistoryManager {
     if (at >= 0) timeline.writes.splice(at, 1);
     if (where === 'last') timeline.writes.push({ lineage, value });
     else timeline.writes.unshift({ lineage, value });
+    // The store holds a write history follows: no takeback is owed any more.
+    timeline.pending = undefined;
+    timeline.overtaken = undefined;
     timeline.seen.add(lineage);
     lineage.timelines.add(timeline);
   }
@@ -765,8 +854,10 @@ export class HistoryManager {
           this.appendSteps(this.counterpart, [{ ...step, before: current, after: current }]);
         return null;
       }
-      if (historyValuesEqual(current, this.timelineValue(timeline)))
+      if (this.holdsExpected(timeline, current)) {
+        timeline.pending = undefined;
         return { write: next };
+      }
       // A writer outside history wrote last: theirs wins, for good.
       this.settleTimeline(timeline, current);
       return null;
@@ -803,6 +894,7 @@ export class HistoryManager {
 
   private endRecording(): void {
     if (this.recording) return;
+    for (const lineage of this.firstWriters.values()) lineage.firstWritten.clear();
     this.firstWriters.clear();
     this.pruneTimelines();
   }
@@ -826,6 +918,11 @@ export class HistoryManager {
     if (lineage.retired) return;
     lineage.retired = true;
     lineage.entry = null;
+    // Its first writes start no timeline any more (`noteWrites`): what is
+    // kept per property while an action is open goes with the history.
+    for (const key of lineage.firstWritten)
+      if (this.firstWriters.get(key) === lineage) this.firstWriters.delete(key);
+    lineage.firstWritten.clear();
     for (const timeline of lineage.timelines) {
       const at = timeline.writes.findIndex((write) => write.lineage === lineage);
       if (at >= 0) {
@@ -1039,6 +1136,7 @@ export class HistoryManager {
           continued?.active && !continued.retired ? continued.entry : null;
         if (placement === 'commit' && into && this.undoStack.includes(into)) {
           if (!options?.keepRedo) this.clearRedo();
+          into.keptRedo &&= !!options?.keepRedo;
           this.joinEntry(into, entry, retained);
           this.endRecording();
           return true;
@@ -1053,6 +1151,7 @@ export class HistoryManager {
             id: ++nextEntryId,
             label,
             origin: label === undefined ? undefined : origin,
+            keptRedo: !!options?.keepRedo,
           };
           for (const lineage of entry.lineages) lineage.entry = entry;
           if (this.scope) this.scope.otherLastChange = 0;
@@ -1095,23 +1194,62 @@ export class HistoryManager {
   /**
    * Take `entry` out of history (undo or redo stack): its action was taken
    * back outside history (an agent turn the server undid), so neither undo
-   * nor redo is its to do any more. Its writes stand as base values; false
-   * when it is on neither stack.
+   * nor redo is its to do any more. Its writes leave the write timelines as
+   * a rolled-back action's do: what the other entries wrote to the same
+   * properties decides what undoing them leaves, never this action's value.
+   * Properties only other entries' steps share with it get a timeline first,
+   * so a later edit over its write undoes to what was there before it.
+   *
+   * The takeback reaches the store as another writer's write, before or
+   * after this call: until the property is written again, history also
+   * expects the value this action left where its write was the one counting
+   * ({@link Timeline.pending}), so the order does not matter. False when it
+   * is on neither stack.
    */
   forget(entry: HistoryEntry): boolean {
+    const mutable = entry as MutableEntry;
     for (const stack of [this.undoStack, this.redoStack]) {
-      const at = stack.indexOf(entry as MutableEntry);
+      const at = stack.indexOf(mutable);
       if (at < 0) continue;
+      this.followSharedProperties(mutable);
       stack.splice(at, 1);
-      const mutable = entry as MutableEntry;
-      this.retireLineages([mutable], true);
+      const own = new Set(mutable.lineages);
+      for (const lineage of own)
+        for (const timeline of lineage.timelines) {
+          this.restoreOvertaken(timeline, own);
+          const counting = this.countingWrite(timeline);
+          const write = counting < 0 ? undefined : timeline.writes[counting]!;
+          if (write && own.has(write.lineage))
+            timeline.pending = { value: write.value };
+        }
+      this.retireLineages([mutable], false);
       const retained = mutable.retained.splice(0);
       const carrier = this.undoStack.at(-1);
       if (carrier) carrier.retained.push(...retained);
       else releaseAll(retained);
+      if (!this.recording) this.pruneTimelines();
       return true;
     }
     return false;
+  }
+
+  /** Start a timeline for every property `entry` and another stacked entry
+   * both wrote that has none yet (see {@link startTimeline}). */
+  private followSharedProperties(entry: MutableEntry): void {
+    const shared = new Set<string>();
+    for (const other of [...this.undoStack, ...this.redoStack]) {
+      if (other === entry || other.lineages[0]!.retired) continue;
+      const [few, many] =
+        other.index.size < entry.index.size
+          ? [other.index, entry.index]
+          : [entry.index, other.index];
+      for (const [key, at] of few)
+        if (many.has(key) && !this.timelines.has(key)) {
+          const step = (few === entry.index ? entry : other).steps[at];
+          if (step?.kind === 'property') shared.add(key);
+        }
+    }
+    for (const key of shared) this.startTimeline(key, undefined, undefined);
   }
 
   /** `later` continues `into`: one step from now on, undone and redone together. */
@@ -1203,8 +1341,9 @@ export class HistoryManager {
       }
       this.discard(this.redoStack.splice(0));
       // Another writer's entries stay: redo no longer follows the state,
-      // so it is invalidated as a commit would.
-      if (others.length > 0) this.discard(scope.detachedRedo);
+      // so it is invalidated as a commit would. An action that landed in
+      // the background keeping redo is no such writer: it never takes redo.
+      if (others.some((entry) => !entry.keptRedo)) this.discard(scope.detachedRedo);
       else this.redoStack = [...scope.detachedRedo];
       this.discard(entries);
         this.lastChange = 0;
@@ -1569,6 +1708,7 @@ export class HistoryManager {
     }
     this.timelines.clear();
     this.startedTimelines.clear();
+    for (const lineage of this.firstWriters.values()) lineage.firstWritten.clear();
     this.firstWriters.clear();
   }
 
@@ -1645,9 +1785,22 @@ export class HistoryManager {
     else releaseAll(retained);
   }
 
-  /** Entries leaving from the bottom are older than everything left. */
+  /**
+   * Entries leaving from the bottom of the undo stack are older than
+   * everything left. The redo stack is bounded the same way, from its far
+   * end, since a landing in the background keeps it (`keepRedo`): those are
+   * the undone actions redo reaches last. What they keep alive is content
+   * only their own redo would bring back — the content their action removed
+   * came back with its undo, and what that undo removed nothing older ever
+   * wrote — so it is released rather than handed down.
+   */
   private trim(): void {
     if (this.scope !== null) return;
+    if (this.redoStack.length > this.limit) {
+      const removed = this.redoStack.splice(0, this.redoStack.length - this.limit);
+      for (const entry of removed) releaseAll(entry.retained.splice(0));
+      this.retireLineages(removed, false);
+    }
     if (this.undoStack.length <= this.limit) return;
     const removed = this.undoStack.splice(
       0,
@@ -1689,6 +1842,7 @@ export class HistoryManager {
       retired: false,
       entry: null,
       timelines: new Set(),
+      firstWritten: new Set(),
     };
     const entry: MutableEntry = {
       id: (nextEntryId += 1),
@@ -1701,6 +1855,7 @@ export class HistoryManager {
       localOnly: false,
       retained: [],
       lineages: [lineage],
+      keptRedo: false,
     };
     lineage.entry = entry;
     return entry;

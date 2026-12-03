@@ -753,6 +753,137 @@ describe('HistoryManager (store-agnostic)', () => {
         expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Older']);
         expect(manager.forgetHeld(action)).toBe(false);
       });
+
+      describe('after the server took the turn back (Undo turn)', () => {
+        // User x=1, agent x=2, user x=3, agent x=4; the turn lands on top.
+        const landedTurn = () => {
+          const world = setup();
+          const { manager, store, routes, now } = world;
+          store.write(remote, () => store.create(node, { x: 0, y: 0 }));
+          const edit = (label: string, value: number) => {
+            manager.stopCapturing();
+            now.value += 1_000;
+            store.write({ label }, () => store.set(node, 'x', value));
+          };
+          edit('Edit 1', 1);
+          const action = turn(manager, routes);
+          store.write(agent, () => store.set(node, 'x', 2));
+          edit('Edit 3', 3);
+          store.write(agent, () => store.set(node, 'x', 4));
+          action.commit({ keepRedo: true });
+          return { ...world, action, edit };
+        };
+        const undoAll = ({ manager, store }: ReturnType<typeof setup>) => {
+          const steps: [string | undefined, unknown][] = [];
+          for (let entry; (entry = manager.undo(store)); )
+            steps.push([entry.label, store.get(node, 'x')]);
+          return steps;
+        };
+
+        it.each([
+          ['the takeback arrives first', 'takeback-first'],
+          ['the turn is forgotten first', 'forget-first'],
+        ] as const)('Cmd+Z undoes the user’s own edit when %s', (_, order) => {
+          const world = landedTurn();
+          const { manager, store, action } = world;
+          // The server's compensation restores what the user's x=3 left.
+          const takeBack = () => store.write(remote, () => store.set(node, 'x', 3));
+          if (order === 'takeback-first') takeBack();
+          expect(manager.forgetHeld(action)).toBe(true);
+          if (order === 'forget-first') takeBack();
+          expect(undoAll(world)).toEqual([
+            ['Edit 3', 1],
+            ['Edit 1', 0],
+          ]);
+        });
+
+        it('Cmd+Z made before the takeback arrives still undoes the user’s edit', () => {
+          const world = landedTurn();
+          const { manager, store, action } = world;
+          manager.forgetHeld(action);
+          expect(store.get(node, 'x')).toBe(4);
+          expect(manager.undo(store)?.label).toBe('Edit 3');
+          expect(store.get(node, 'x')).toBe(1);
+        });
+
+        it('never undoes a later overlapping edit back to the turn’s value', () => {
+          const world = landedTurn();
+          const { manager, action, edit } = world;
+          edit('Edit 5', 5);
+          // The server skips x: the user's later edit wins over the turn.
+          manager.forgetHeld(action);
+          expect(undoAll(world)).toEqual([
+            ['Edit 5', 3],
+            ['Edit 3', 1],
+            ['Edit 1', 0],
+          ]);
+        });
+
+        it('never undoes a later edit of a property only the turn wrote back to its value', () => {
+          const { manager, store, routes, now } = setup();
+          store.write(remote, () => store.create(node, { x: 0, y: 0 }));
+          const action = turn(manager, routes);
+          store.write(agent, () => store.set(node, 'y', 4));
+          action.commit({ keepRedo: true });
+          manager.stopCapturing();
+          now.value += 1_000;
+          store.write({ label: 'Edit' }, () => store.set(node, 'y', 5));
+          manager.forgetHeld(action);
+          expect(manager.undo(store)?.label).toBe('Edit');
+          expect(store.get(node, 'y')).toBe(0);
+        });
+      });
+
+      it('keeps the user’s redo when an atomic action open while a turn landed rolls back', () => {
+        const { manager, store, routes, now } = setup();
+        store.write(remote, () => store.create(node, { x: 0, y: 0, z: 0 }));
+        store.write({ label: 'Edit' }, () => store.set(node, 'x', 1));
+        manager.undo(store);
+        const scope = manager.beginScope('Action', { label: 'Action' }, [user]);
+        store.write(user, () => store.set(node, 'y', 1));
+        const action = turn(manager, routes);
+        store.write(agent, () => store.set(node, 'z', 1));
+        action.commit({ keepRedo: true });
+        now.value += 1_000;
+        manager.rollbackScope(scope, store);
+        expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Agent']);
+        expect(manager.redo(store)?.label).toBe('Edit');
+        expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 'z')]).toEqual([1, 0, 1]);
+      });
+
+      it('bounds the redo stack that landings keep, releasing what trimmed entries retain', () => {
+        const { manager, store, routes, retentions } = setup({ value: 1000 }, 3);
+        store.write(remote, () => store.create(node, { x: 0 }));
+        for (let value = 1; value <= 6; value += 1) {
+          const action = turn(manager, routes);
+          store.write(agent, () => store.set(node, 'x', value));
+          action.commit({ keepRedo: true });
+          manager.undo(store);
+        }
+        expect(manager.redoDepth).toBe(3);
+        expect(manager.retainedCount).toBe(
+          retentions.filter((retention) => retention.released === 0).length,
+        );
+        expect(retentions.every((retention) => retention.released <= 1)).toBe(true);
+        expect(manager.redo(store)).not.toBeNull();
+      });
+
+      it('keeps no per-property state for edits that left history while a turn runs', () => {
+        const { manager, store, routes, now } = setup({ value: 1000 }, 3);
+        const keys = Array.from({ length: 50 }, (_, index) => `k${index}`);
+        store.write(remote, () =>
+          store.create(node, Object.fromEntries(keys.map((key) => [key, 0]))),
+        );
+        turn(manager, routes);
+        for (const key of keys) {
+          manager.stopCapturing();
+          now.value += 1_000;
+          store.write({ label: key }, () => store.set(node, key, 1));
+        }
+        const firstWriters = (manager as unknown as { firstWriters: Map<string, unknown> })
+          .firstWriters;
+        expect(firstWriters.size).toBe(3);
+      });
     });
 
     describe('exact write timeline', () => {

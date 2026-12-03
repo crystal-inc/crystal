@@ -283,7 +283,11 @@ redo counterpart — and is released (and the Yjs content collected) when the ac
 history from the bottom: trimmed past 100 entries, or `clear()`. An entry discarded from
 the top (redo invalidated, rolled back, found dead) hands its retention to the newest
 remaining undo entry instead, since an older entry may still reach an incarnation
-through it. Memory is therefore bounded by what the at most 100 + 100 entries retain.
+through it. The redo stack keeps 100 entries as well (a background landing keeps it, so
+it can otherwise grow); entries trimmed from its far end release what they retain, which
+only their own redo would bring back. Memory is therefore bounded by what the at most
+100 + 100 entries retain, and so is what history keeps per property while an action is
+open.
 
 **Atomic rollback.** A failed atomic is rolled back by `HistoryManager.rollbackScope`
 from the steps the action recorded — one compensation transaction, newest first, theirs
@@ -305,8 +309,13 @@ writes outside history. `Undo.holdAction(origin)` is the same for a writer's own
 origin (an agent turn); its `commit({ continues, keepRedo })` joins the entry an
 earlier held action landed in, wherever it is on the undo stack and while it is not
 undone, so an action landed in several holds stays one step, and keeps the redo
-stack, so a background landing never takes the user's redo. `Undo.forgetHeld`
-takes that entry out of history when its action was taken back outside it. While a
+stack, so a background landing never takes the user's redo (nor does it count as
+another writer when an atomic action open meanwhile rolls back). `Undo.forgetHeld`
+takes that entry out of history when its action was taken back outside it (an agent
+turn the server undid): its writes leave the write timelines as a rolled-back action's,
+so undoing an edit the turn wrote over, or a later edit over the turn's write, never
+brings the turn's value back. The takeback arrives as another writer's write, before or
+after `forgetHeld`, and either order gives the same result. While a
 held action is open, or after one landed (still counting), an undo or redo whose
 entry changes nothing because that action wrote over it is consumed as that entry's
 own step rather than reaching past it; a timeline the held action starts

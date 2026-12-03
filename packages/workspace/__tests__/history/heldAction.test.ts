@@ -89,4 +89,35 @@ describe('held action', () => {
     expect(ids(doc)).toEqual(['a']);
     await doc.destroy();
   });
+
+  it.each(['takeback-first', 'forget-first'] as const)(
+    'after Undo turn, Cmd+Z undoes the user’s own edit the turn wrote over (%s)',
+    async (order) => {
+      const doc = await open();
+      const graph = graphOf(doc);
+      await doc.atomic('Add', () => graph.addNode(rect('a')));
+      const x = () => graph.getNode('a')!.components.transform.x;
+      const setX = (value: number) => graph.updateComponent('a', 'transform', { x: value });
+      const agent = { kind: 'agent', label: 'Agent' };
+      doc.undo.addTrackedOrigin(agent);
+      // User x=1, agent x=2, user x=3, agent x=4; the turn lands on top.
+      await doc.atomic('Edit 1', () => setX(1));
+      const turn = doc.undo.holdAction(agent, { includeExcluded: false });
+      doc.ydoc.transact(() => setX(2), agent);
+      await doc.atomic('Edit 3', () => setX(3));
+      doc.ydoc.transact(() => setX(4), agent);
+      turn.commit({ keepRedo: true });
+      // The server's compensation arrives as a write outside history.
+      const takeBack = () => doc.ydoc.transact(() => setX(3), { kind: 'remote' });
+      if (order === 'takeback-first') takeBack();
+      expect(doc.undo.forgetHeld(turn)).toBe(true);
+      if (order === 'forget-first') takeBack();
+      expect(doc.undo.peekUndoLabel()).toBe('Edit 3');
+      await doc.undo.undoAsync();
+      expect(x()).toBe(1);
+      await doc.undo.undoAsync();
+      expect(x()).toBe(0);
+      await doc.destroy();
+    },
+  );
 });
