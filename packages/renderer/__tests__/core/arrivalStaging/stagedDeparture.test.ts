@@ -119,6 +119,11 @@ describe('a departing subtree', () => {
     expect(findCanvasInsertionTarget(s.context, s.graph, centre)).toBe(s.site);
 
     departure.end();
+    // Pointable and droppable again at once, not a frame later.
+    expect(s.spatialIndex.has(s.departing)).toBe(true);
+    expect(findCanvasInsertionTarget(s.context, s.graph, centre)).toBe(
+      s.departing,
+    );
     s.harness.frame();
     for (const id of [s.departing, ...s.children.slice(1)])
       expect(s.spatialIndex.has(id)).toBe(true);

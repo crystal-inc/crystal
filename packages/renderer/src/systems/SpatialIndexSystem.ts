@@ -523,8 +523,7 @@ export class SpatialIndexSystem implements EngineSystem {
     const unsubscribeRevealed =
       context.staging?.onRevealed((rootIds) => this.indexRevealed(rootIds)) ??
       (() => {});
-    // A departing subtree leaves both at once; its `end()` marks survivors
-    // dirty, and the frame that sees them indexes them again.
+    // A departing subtree leaves both at once.
     const unsubscribeDeparted =
       context.staging?.onDeparted?.((memberIds) => {
         for (const id of memberIds) {
@@ -533,11 +532,16 @@ export class SpatialIndexSystem implements EngineSystem {
         }
         this.fullBuild.current = null;
       }) ?? (() => {});
+    // Survivors are pointable again at once, not a frame later.
+    const unsubscribeDepartureEnded =
+      context.staging?.onDepartureEnded?.((ids) => this.indexShown(ids)) ??
+      (() => {});
     const unsubscribePreparer =
       context.staging?.addPreparer(this.landingPreparer) ?? (() => {});
     this.unsubscribeStaging = () => {
       unsubscribeRevealed();
       unsubscribeDeparted();
+      unsubscribeDepartureEnded();
       unsubscribePreparer();
     };
     if (isComponentIndexChangeSource(components)) {
@@ -811,6 +815,11 @@ export class SpatialIndexSystem implements EngineSystem {
       this.fullBuild.current = null;
       return;
     }
+    this.indexShown(rootIds);
+  }
+
+  /** Subtrees back on the canvas join both indexes now. */
+  private indexShown(rootIds: readonly string[]): void {
     const graph = this.context.state.getGraph();
     const pageId = this.context.state.getActivePageId();
     const components = this.context.state.getComponentIndex();

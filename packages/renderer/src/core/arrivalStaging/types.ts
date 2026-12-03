@@ -126,6 +126,10 @@ export interface ArrivalStagingRead {
   departingRoots?(): readonly string[];
   /** Members of a departure that just began: off the canvas from now on. */
   onDeparted?(listener: (memberIds: ReadonlySet<string>) => void): () => void;
+  /** What a departure that just ended did not remove: on the canvas again. */
+  onDepartureEnded?(
+    listener: (survivorIds: readonly string[]) => void,
+  ): () => void;
   /** Members of a landing that just revealed, roots first. */
   onRevealed(listener: (rootIds: readonly string[]) => void): () => void;
   /** Work a landing's reveal needs, done ahead in bounded steps. */

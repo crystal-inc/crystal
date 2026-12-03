@@ -201,6 +201,9 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   private readonly departListeners = new Set<
     (memberIds: ReadonlySet<string>) => void
   >();
+  private readonly departureEndListeners = new Set<
+    (survivorIds: readonly string[]) => void
+  >();
   private readonly preparers = new Set<LandingPreparer>();
   private nextId = 1;
   private frame = 0;
@@ -311,6 +314,13 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   onDeparted(listener: (memberIds: ReadonlySet<string>) => void): () => void {
     this.departListeners.add(listener);
     return () => this.departListeners.delete(listener);
+  }
+
+  onDepartureEnded(
+    listener: (survivorIds: readonly string[]) => void,
+  ): () => void {
+    this.departureEndListeners.add(listener);
+    return () => this.departureEndListeners.delete(listener);
   }
 
   addPreparer(preparer: LandingPreparer): () => void {
@@ -601,6 +611,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     this.stagingListeners.clear();
     this.revealListeners.clear();
     this.departListeners.clear();
+    this.departureEndListeners.clear();
   }
 
   beginDeparture(options: BeginDepartureOptions): DepartureHandle {
@@ -630,6 +641,8 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         if (survivors.length === 0) return;
         this.showAsIs(survivors);
         this.host.markNodesDirty(survivors);
+        for (const listener of [...this.departureEndListeners])
+          listener(survivors);
       },
     };
   }
