@@ -476,9 +476,16 @@ export class HistoryManager {
    * `entry` (before its steps merge `steps` in) writes these properties:
    * append each write to its timeline, starting one while an action is open
    * once a second writer meets the property. A `before` the timeline does
-   * not expect was left by a writer outside history, permanently.
+   * not expect was left by a writer outside history, permanently. A held
+   * action writing over entries' writes starts a timeline with them,
+   * however long before it they were made: undoing or redoing them while it
+   * is held must still count once it lands.
    */
-  private noteWrites(entry: MutableEntry, steps: readonly HistoryStep[]): void {
+  private noteWrites(
+    entry: MutableEntry,
+    steps: readonly HistoryStep[],
+    held = false,
+  ): void {
     if (!this.recording && this.timelines.size === 0) return;
     const lineage = entry.lineages[0]!;
     // History stopped following this action (cleared while it was held).
@@ -495,11 +502,18 @@ export class HistoryManager {
         if (!this.recording || equal) continue;
         // One action's writes alone are what its own step says.
         const first = this.firstWriters.get(key);
-        if (!first || first.retired || first === lineage) {
-          this.firstWriters.set(key, lineage);
-          continue;
+        if (first && !first.retired && first !== lineage)
+          timeline = this.startTimeline(key, first, step.before, lineage)!;
+        else {
+          // A held action meets the entries' writes it writes over.
+          const stacked =
+            held && !first ? this.startTimeline(key, undefined, step.before, lineage) : undefined;
+          if (!stacked) {
+            this.firstWriters.set(key, lineage);
+            continue;
+          }
+          timeline = stacked;
         }
-        timeline = this.startTimeline(key, first, step.before);
       }
       // It moves the action's own write only when that write is the one
       // counting: over another writer's value it would hide that writer,
@@ -550,7 +564,7 @@ export class HistoryManager {
         // Over an action's write, it is newer than that write.
         const first = this.firstWriters.get(key);
         if (!first || first.retired) continue;
-        timeline = this.startTimeline(key, first, step.before);
+        timeline = this.startTimeline(key, first, step.before)!;
       }
       this.settleTimeline(timeline, step.after);
     }
@@ -570,7 +584,7 @@ export class HistoryManager {
     if (!timeline) {
       const first = this.firstWriters.get(key);
       if (!first) return;
-      timeline = this.startTimeline(key, first, step.before);
+      timeline = this.startTimeline(key, first, step.before)!;
     }
     this.peerHolds ??= {
       active: true,
@@ -605,24 +619,59 @@ export class HistoryManager {
   }
 
   /**
-   * A second writer met `first`'s write while actions are open: from here
-   * on the writes' order matters. `first`'s step describes its write (its
-   * counterpart's, inverted, once undone); `base` when it says nothing.
+   * From here on the order of the writes to `key` matters: a second writer
+   * met `first`'s write while actions are open, or a held action writes over
+   * entries' writes. History followed only the writes made since actions
+   * opened, so the timeline lists every stack entry's write in the order they
+   * were made — the undo stack bottom up, then the undone entries on the redo
+   * stack, oldest (top) first — and last `first`'s when it is a held
+   * action's; each over the value the one before it wrote. A write that one
+   * does not explain was a writer outside history's: the list starts after
+   * it, and the oldest write listed replaced the base. Without `first`,
+   * undefined when no entry wrote the property; `base` when nothing does.
    */
-  private startTimeline(key: string, first: Lineage, base: unknown): Timeline {
-    const timeline: Timeline = { key, base, writes: [], seen: new Set() };
-    this.timelines.set(key, timeline);
-    this.startedTimelines.add(timeline);
-    const entry = first.entry;
-    const at = entry?.index.get(key);
-    const step = at === undefined ? undefined : entry!.steps[at];
-    if (step?.kind === 'property') {
-      const [before, after] = first.active
+  private startTimeline(
+    key: string,
+    first: Lineage | undefined,
+    base: unknown,
+    writer?: Lineage,
+  ): Timeline | undefined {
+    const writes: { lineage: Lineage; under: unknown; value: unknown }[] = [];
+    const add = (lineage: Lineage) => {
+      const entry = lineage.entry;
+      const at = entry?.index.get(key);
+      const step = at === undefined ? undefined : entry!.steps[at];
+      if (step?.kind !== 'property') return;
+      // An undone entry's step is its counterpart's: the write inverted.
+      const [under, value] = lineage.active
         ? [step.before, step.after]
         : [step.after, step.before];
-      timeline.base = before;
-      this.placeWrite(timeline, first, after, 'last');
-    }
+      writes.push({ lineage, under, value });
+    };
+    const stacked = (entry: MutableEntry) => {
+      const lineage = entry.lineages[0]!;
+      if (lineage.retired || lineage === writer || lineage === first) return;
+      if (entry.lineages.some((other) => other === writer)) return;
+      if (entry.index.has(key)) add(lineage);
+    };
+    for (const entry of this.undoStack) stacked(entry);
+    for (let at = this.redoStack.length - 1; at >= 0; at -= 1)
+      stacked(this.redoStack[at]!);
+    if (first) add(first);
+    if (writes.length === 0 && !first) return undefined;
+    let from = writes.length - 1;
+    while (from > 0 && historyValuesEqual(writes[from]!.under, writes[from - 1]!.value))
+      from -= 1;
+    const timeline: Timeline = {
+      key,
+      base: from < 0 ? base : writes[from]!.under,
+      writes: [],
+      seen: new Set(),
+    };
+    this.timelines.set(key, timeline);
+    this.startedTimelines.add(timeline);
+    for (const { lineage, value } of writes.slice(Math.max(from, 0)))
+      this.placeWrite(timeline, lineage, value, 'last');
     return timeline;
   }
 
@@ -930,7 +979,7 @@ export class HistoryManager {
           }
         }
         this.observeForeign(batch.steps);
-        this.noteWrites(entry, batch.steps);
+        this.noteWrites(entry, batch.steps, true);
         this.appendSteps(entry, batch.steps);
       },
       commit: (options) => {

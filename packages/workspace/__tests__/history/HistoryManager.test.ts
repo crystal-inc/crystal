@@ -628,6 +628,33 @@ describe('HistoryManager (store-agnostic)', () => {
         expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([2, 1]);
       });
 
+      it('keeps the edits made before the turn began in its timeline', () => {
+        const { manager, store, routes, now } = setup();
+        store.write(remote, () => store.create(node, { x: 0 }));
+        const edit = (label: string, value: number) => {
+          manager.stopCapturing();
+          now.value += 1_000;
+          store.write({ label }, () => store.set(node, 'x', value));
+        };
+        edit('Edit 1', 1);
+        edit('Edit 2', 2);
+        edit('Edit 3', 3);
+        manager.undo(store);
+        expect(store.get(node, 'x')).toBe(2);
+        // The turn begins only now, over both edits and the undone one.
+        const action = turn(manager, routes);
+        store.write(agent, () => store.set(node, 'x', 4));
+        expect(manager.redo(store)?.label).toBe('Edit 3');
+        expect(manager.undo(store)?.label).toBe('Edit 3');
+        expect(manager.undo(store)?.label).toBe('Edit 2');
+        expect(store.get(node, 'x')).toBe(4);
+        action.commit();
+        manager.undo(store);
+        expect(store.get(node, 'x')).toBe(1);
+        manager.redo(store);
+        expect(store.get(node, 'x')).toBe(4);
+      });
+
       it('consumes the undo of an edit whose node the turn removed', () => {
         const { manager, store, routes } = setup();
         store.write({ label: 'Older' }, () => store.create(['nodes', 'b']));

@@ -79,6 +79,9 @@ interface Scenario {
   /** A sliced write kept at its first write, or a whole agent turn, held
    * while the turn runs and landed on top when it ends. */
   readonly placement: 'first-write' | 'commit';
+  /** The hold opens before everything else, or with the agent's first write
+   * (as a turn's does), after edits it may write over. */
+  readonly opens: 'first' | 'with-agent';
 }
 
 const write = (values: fc.Arbitrary<number>): fc.Arbitrary<Write> =>
@@ -126,11 +129,37 @@ const scenarios = (values: fc.Arbitrary<number>): fc.Arbitrary<Scenario> => {
     ),
     { minLength: 1, maxLength: 16 },
   );
-  return fc.record({
-    events,
+  const edits = fc.array(
+    fc
+      .tuple(writes, fc.boolean())
+      .map(([w, effect]): Event => ({ kind: 'edit', writes: w, effect })),
+    { maxLength: 4 },
+  );
+  const common = {
     agentEnd: fc.constantFrom('commit' as const, 'discard' as const),
     placement: fc.constantFrom('first-write' as const, 'commit' as const),
-  });
+  };
+  return fc.oneof(
+    fc.record({ ...common, events, opens: fc.constant('first' as const) }),
+    // Before a hold no write timeline is kept: only plain edits come first,
+    // whose steps alone say what undoing them leaves, and no peer writes
+    // later: a permanent write storing a value an edit left before the hold
+    // is the step-only rule's known limit, not the hold's.
+    fc.record({
+      ...common,
+      // A discarded write is permanent: one storing the value an edit made
+      // before the hold left is the same limit.
+      agentEnd: fc.constant('commit' as const),
+      events: fc
+        .tuple(edits, writes, events)
+        .map(([before, first, after]): Event[] => [
+          ...before,
+          { kind: 'agent', writes: first },
+          ...after.filter((event) => event.kind !== 'remote'),
+        ]),
+      opens: fc.constant('with-agent' as const),
+    }),
+  );
 };
 
 interface LoggedWrite extends Write {
@@ -140,13 +169,18 @@ interface LoggedWrite extends Write {
   readonly before: unknown;
 }
 
-function run({ events: sequence, agentEnd, placement }: Scenario): void {
+function run({ events: sequence, agentEnd, placement, opens }: Scenario): void {
   const { manager, store, routes, now } = setup();
   const user = { kind: 'local' };
   const agent = { kind: 'agent', label: 'Agent' };
   store.write(remote, () => store.create(NODE, { x: 0, y: 0, z: 0, w: 0 }));
-  const held = manager.holdAction(agent, placement);
-  routes.set(agent, (batch) => held.record(batch));
+  let held: ReturnType<typeof manager.holdAction> | null = null;
+  const hold = () => {
+    if (held) return;
+    const action = (held = manager.holdAction(agent, placement));
+    routes.set(agent, (batch) => action.record(batch));
+  };
+  if (opens === 'first') hold();
 
   // An undo or redo replaces an entry with its counterpart: both are one
   // action, keyed by the id of the entry first written.
@@ -245,7 +279,7 @@ function run({ events: sequence, agentEnd, placement }: Scenario): void {
   };
   const steps: string[] = [];
   const context = () =>
-    `${JSON.stringify({ sequence, agentEnd, placement })}\nsteps: ${steps.join(', ')}`;
+    `${JSON.stringify({ sequence, agentEnd, placement, opens })}\nsteps: ${steps.join(', ')}`;
   /** History was cleared while the agent write was held: from then on it
    * follows that write by its step alone, so only (c) and the release of
    * every timeline are checked. */
@@ -343,6 +377,7 @@ function run({ events: sequence, agentEnd, placement }: Scenario): void {
   for (const [index, event] of sequence.entries()) {
     steps.push(event.kind);
     if (event.kind === 'agent') {
+      hold();
       for (const w of event.writes) agentKeys.add(w.key);
       apply(agent, event.writes, () => AGENT_PENDING);
     }
@@ -383,14 +418,14 @@ function run({ events: sequence, agentEnd, placement }: Scenario): void {
   check('after closing the action');
   agentHeld = false;
   if (agentEnd === 'commit') {
-    held.commit();
+    held?.commit();
     const agentEntry = manager
       .undoEntries()
       .find((entry) => entry.label === 'Agent');
     for (const w of [...log, ...equal])
       if (w.entry === AGENT_PENDING) w.entry = agentEntry ? keyOf(agentEntry) : PERMANENT;
   } else {
-    held.discard();
+    held?.discard();
     for (const w of [...log, ...equal])
       if (w.entry === AGENT_PENDING) w.entry = PERMANENT;
   }
