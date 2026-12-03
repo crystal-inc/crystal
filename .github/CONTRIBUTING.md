@@ -93,6 +93,6 @@ say so in the pull request and name its source and its licence.
 
 ## Licence
 
-Crystal is licensed under [AGPL-3.0](../LICENSE), with the additional terms
-listed in the [README](../README.md#additional-terms). A package with a
-`LICENSE` file of its own is licensed under that file instead.
+Crystal is licensed under [AGPL-3.0](../LICENSE), with additional terms listed
+at the end of that file. A package with a `LICENSE` file of its own is
+licensed under that file instead.
