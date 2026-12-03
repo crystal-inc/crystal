@@ -1,6 +1,6 @@
+import { attachedCanvasScene } from '@/features/editor/core/workspace/attachedCanvasScene';
 import {
   areIndependentFrameRoots,
-  attachedCanvasScene,
   hasLivePreview,
   type LiveSceneSource,
 } from './matchLiveAgentScene';

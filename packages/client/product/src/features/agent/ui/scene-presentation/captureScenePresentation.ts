@@ -1,4 +1,5 @@
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
+import { attachedCanvasScene } from '@/features/editor/core/workspace/attachedCanvasScene';
 import {
   captureAgentCanvasGeometry,
   readAgentCanvasGeometry,
@@ -23,18 +24,19 @@ export function captureScenePresentation(
   oldGeometry = captureAgentCanvasGeometry(session),
   readGeometry = (id: string) => readAgentCanvasGeometry(session, id),
 ): ScenePresentationReader {
-  const before = session.binding.state.scene.getState().graph?.getAllNodes();
-  const pageId = session.binding.getPage().id;
+  const attached = attachedCanvasScene(session);
+  const before = attached?.graph.getAllNodes();
+  const pageId = attached?.page.id;
   // Per-row emitted facts; released after layout settles or the next canonical row.
   const emittedHeights = new Map<string, number>();
   const emittedInsertions = new Set<string>();
   return (ids) => {
-    const graph = session.binding.state.scene.getState().graph;
+    const graph = attachedCanvasScene(session)?.graph;
     if (
       !before ||
       !graph ||
       session.signal.aborted ||
-      session.binding.getPage().id !== pageId
+      attachedCanvasScene(session)?.page.id !== pageId
     )
       return { frames: [], inserted: [] };
     const candidates = new Set(ids);

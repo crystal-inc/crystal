@@ -14,18 +14,7 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import { areValueSourcesMaterialized } from '@repo/workspace';
 import { measureDevWork } from '@repo/shared';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
-import { findScenePage } from '@/features/editor/core/engine/scenePage';
-
-/** The page the canvas shows and its graph, or `null` while it shows none. A reader
- * that awaits between reads uses this rather than the binding's throwing getters, so a
- * scene detached meanwhile reads as a changed scene. */
-export function attachedCanvasScene(
-  canvas: Pick<CanvasSession, 'document' | 'binding'>,
-) {
-  const graph = canvas.binding.state.scene.getState().graph;
-  const page = graph ? findScenePage(canvas.document, graph) : undefined;
-  return graph && page ? { graph, page } : null;
-}
+import { attachedCanvasScene } from '@/features/editor/core/workspace/attachedCanvasScene';
 
 /** What an open canvas must hold for it to answer an agent request instead of an isolated scene. */
 export interface LiveSceneSource {

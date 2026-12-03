@@ -1,3 +1,4 @@
+import { attachedCanvasScene } from '@/features/editor/core/workspace/attachedCanvasScene';
 import type {
   LocalAgentEditorRequest,
   LocalAgentEditorWorkObserver,
@@ -12,7 +13,6 @@ import type { CanvasSession } from '@/features/editor/core/workspace/canvasSessi
 import { abortableWriteSlices, MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 import {
   agentSceneSourceMatcher,
-  attachedCanvasScene,
   matchLiveAgentScene,
   revisionSceneSource,
   type LiveSceneSource,

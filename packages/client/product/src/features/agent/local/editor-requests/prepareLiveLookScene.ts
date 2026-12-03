@@ -1,3 +1,4 @@
+import { attachedCanvasScene } from '@/features/editor/core/workspace/attachedCanvasScene';
 import { measureDevWork } from '@repo/shared';
 import type { RasterScene } from '@repo/design-render/rasterScene';
 import { referencedProgramIds, type ProgramRegistry } from '@repo/engine/programs';
@@ -10,7 +11,6 @@ import {
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import {
   hasLivePreview,
-  attachedCanvasScene,
   matchLiveAgentScene,
   type LiveSceneSource,
 } from './matchLiveAgentScene';

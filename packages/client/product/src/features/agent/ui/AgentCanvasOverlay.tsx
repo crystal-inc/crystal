@@ -7,6 +7,7 @@ import { useOptionalAgentSessionService } from '../context/AgentSessionContext';
 import { createAgentCanvasTints } from './agentCanvasAnimations';
 import { mountAgentCanvasPresentation } from './agentCanvasPresentation';
 import { canvasNodeImageSources } from './image-reveal/agentImageReveal';
+import { attachedCanvasScene } from '@/features/editor/core/workspace/attachedCanvasScene';
 import {
   createAgentCanvasGeometrySource,
   readAgentCanvasFrameIds,
@@ -70,10 +71,7 @@ export function AgentCanvasOverlay() {
             .map((node) => node.id) ?? [],
         setReveals: (reveals) => session.getEngine()?.sceneReveal?.set(reveals),
         supportsFrameGrowth: () => session.getEngine()?.sceneReveal?.supportsFrameGrowth === true,
-        getPageId: () =>
-          session.binding.state.scene.getState().graph
-            ? session.binding.getPage().id
-            : '',
+        getPageId: () => attachedCanvasScene(session)?.page.id ?? '',
         getFrameIds: (ids) => readAgentCanvasFrameIds(session, ids),
         getRootIds: () => readAgentCanvasRootIds(session),
         getWorkingIndicator: (id) =>

@@ -10,6 +10,7 @@ import type { CanvasActivityQuad } from '../application/agentCanvasActivity';
 import { effectiveSceneGraph } from '@repo/renderer/rendering/helpers/effectiveSceneGraph';
 import { resolvedTargetWorldCorners } from '@repo/renderer/selection/resolvedSelectionGeometry';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
+import { attachedCanvasScene } from '@/features/editor/core/workspace/attachedCanvasScene';
 import type { EffectiveSceneChangeListener } from '@/features/editor/core/engine/currentLocalScene';
 
 export type CanvasQuad = CanvasActivityQuad;
@@ -27,12 +28,12 @@ export function readAgentCanvasGeometry(
   session: CanvasSession,
   id: string,
 ): CanvasQuad | null {
-  const graph = session.binding.state.scene.getState().graph;
-  if (!graph || session.signal.aborted) return null;
+  const attached = attachedCanvasScene(session);
+  if (!attached || session.signal.aborted) return null;
   const local = session.getLocalScene();
   return readLiveTargetCorners(
     session,
-    local ? effectiveSceneGraph(graph, local) : graph,
+    local ? effectiveSceneGraph(attached.graph, local) : attached.graph,
     id,
   );
 }
@@ -42,8 +43,10 @@ function readLiveTargetCorners(
   graph: SceneGraphLike,
   id: string,
 ): CanvasQuad | null {
+  const page = attachedCanvasScene(session)?.page;
+  if (!page) return null;
   return visibleTargetCorners({
-    pageId: session.binding.getPage().id,
+    pageId: page.id,
     graph,
     components: session.state.getComponentIndex(),
     target: { kind: 'node', nodeId: id },
@@ -120,15 +123,17 @@ export function collapseCanvasQuad(quad: CanvasQuad): CanvasQuad {
 export function captureAgentCanvasGeometry(
   session: CanvasSession,
 ): ReadAgentCanvasGeometry {
-  const graph = session.binding.state.scene.getState().graph;
-  if (!graph || session.signal.aborted) return () => null;
+  const attached = attachedCanvasScene(session);
+  if (!attached || session.signal.aborted) return () => null;
   const local = session.getLocalScene();
-  const effective = local ? effectiveSceneGraph(graph, local) : graph;
+  const effective = local
+    ? effectiveSceneGraph(attached.graph, local)
+    : attached.graph;
   const nodes = effective.getAllNodes();
   const frozen = projectedSceneGraph(effective, (id) => nodes.get(id), {
     getAllNodes: () => nodes,
   });
-  const pageId = session.binding.getPage().id;
+  const pageId = attached.page.id;
   const components = session.document.componentRegistry.captureReader();
   return (id) =>
     visibleTargetCorners({

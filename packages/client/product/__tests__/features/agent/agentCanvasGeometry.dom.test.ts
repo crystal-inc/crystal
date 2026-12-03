@@ -579,3 +579,43 @@ it('keeps synchronous geometry refreshes scoped after a canonical change', async
     await doc.destroy();
   }
 });
+
+it('reads nothing, without throwing, while the canvas shows no page', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'animation-detached',
+  });
+  const page = doc.getPages()[0]!;
+  const frame = createNode('frame', {
+    transform: { x: 0, y: 0, width: 100, height: 100 },
+  });
+  page.sceneGraph.addNode(frame);
+  const view = createPageCanvasSession(
+    doc,
+    page,
+    {
+      viewId: 'detached',
+      paneId: 'main',
+      resource: { kind: 'canvas', key: 'detached' },
+    },
+    () => true,
+  );
+  const scene = view.session.binding.state.scene;
+  const graph = scene.getState().graph!;
+  const presentation = captureScenePresentation(view.session);
+  const source = createAgentCanvasGeometrySource(view.session);
+  scene.setState({ graph: null });
+  try {
+    expect(readAgentCanvasGeometry(view.session, frame.id)).toBeNull();
+    expect(captureAgentCanvasGeometry(view.session)(frame.id)).toBeNull();
+    expect(source.read(frame.id)).toBeNull();
+    expect(presentation([frame.id])).toEqual({ frames: [], inserted: [] });
+    expect(captureScenePresentation(view.session)([frame.id])).toEqual({
+      frames: [],
+      inserted: [],
+    });
+  } finally {
+    scene.setState({ graph });
+    view.close();
+    await doc.destroy();
+  }
+});
