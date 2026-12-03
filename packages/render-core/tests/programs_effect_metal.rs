@@ -616,7 +616,7 @@ fn an_unusable_effect_draws_the_subtree_without_it() {
 fn a_tall_node_bakes_at_full_density_within_the_pixel_budget() {
     // 1440 × 5000 = 7.2 M pixels at 1×: one side past 2048, well under the
     // device's texture side and the per-bake pixel budget.
-    let (mut state, _) = scene(&[rect(1, (0.0, 0.0, 1440.0, 5000.0), RED).with_effect(IDENTITY)]);
+    let (state, _) = scene(&[rect(1, (0.0, 0.0, 1440.0, 5000.0), RED).with_effect(IDENTITY)]);
     assert_eq!(state.program_effect_bake_density(1), Some(1.0));
     assert_eq!(frame_metrics().program_effect_density_reductions, 0);
     assert!(state

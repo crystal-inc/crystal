@@ -781,7 +781,9 @@ export const LOD_MIN_LABEL = ${vc.lodMinLabel};
 `;
 }
 
-function emitRustV2(): string {
+/** `items` is emitted after the generated layout and before its tests, so the
+ *  test module stays last in the file. */
+function emitRustV2(items = ""): string {
   const positionOffsetConsts = positionV2.fields
     .map((f) => `pub const POSITION_OFFSET_${upperSnake(f.name)}: usize = ${f.offset};`)
     .join("\n");
@@ -1127,7 +1129,7 @@ pub const LOD_SHADOWS: f32 = ${rustF32(vc.lodShadows)};
 pub const LOD_SOLID_FILLS: f32 = ${rustF32(vc.lodSolidFills)};
 pub const LOD_HIDE_TEXT: f32 = ${rustF32(vc.lodHideText)};
 pub const LOD_MIN_LABEL: f32 = ${rustF32(vc.lodMinLabel)};
-
+${items}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1335,7 +1337,7 @@ function writeGenerated(path: string, contents: string): void {
 }
 
 writeGenerated(tsV2Out, emitTsV2() + emitAnimationLayout("ts"));
-writeGenerated(rustV2Out, emitRustV2() + emitAnimationLayout("rs"));
+writeGenerated(rustV2Out, emitRustV2(emitAnimationLayout("rs")));
 
 console.log(`generated ${tsV2Out}`);
 console.log(`generated ${rustV2Out}`);

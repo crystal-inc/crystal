@@ -79,10 +79,14 @@ pub struct RecoveryCopy {
     pub sequence: String,
     pub schema_version: u32,
 }
+/// Called with a step name and the path it touches.
+#[cfg(debug_assertions)]
+type TestHookCallback = std::sync::Arc<dyn Fn(&str, &std::path::Path) + Send + Sync>;
+
 #[derive(Clone, Default)]
 pub(super) struct TestHooks {
     #[cfg(debug_assertions)]
-    pub callback: Option<std::sync::Arc<dyn Fn(&str, &std::path::Path) + Send + Sync>>,
+    pub callback: Option<TestHookCallback>,
 }
 impl TestHooks {
     #[allow(unused_variables)]

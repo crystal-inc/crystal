@@ -1152,6 +1152,7 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
         Ok(owned)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn admit_font(
         &self,
         session_id: u64,
