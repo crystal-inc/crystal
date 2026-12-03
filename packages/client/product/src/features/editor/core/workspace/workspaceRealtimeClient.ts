@@ -18,7 +18,7 @@ import {
   partedWorkspaceUpdate,
   type PartedWorkspaceApply,
   WorkspaceDestroyedDuringApplyError,
-  workspaceWritesLanded,
+  workspaceWritesSettled,
 } from './applyWorkspaceUpdateInParts';
 import {
   inspectLocalWorkspaceTransaction,
@@ -496,6 +496,8 @@ const SETTLED_DWELL_MS = 10_000;
 // gRPC MIN_CONNECT_TIMEOUT: socket creation to the WebSocket `open` event,
 // which no browser bounds on its own (WHATWG WebSockets defines no timeout).
 const CONNECT_TIMEOUT_MS = 20_000;
+/** How long an open socket waits for the document's writes to land before `hello`. */
+const LANDING_TIMEOUT_MS = 60_000;
 // `open` to the first valid frame. The server loads a cold document before
 // answering `hello`, so a large one must not be cut off and retried forever.
 const FIRST_FRAME_TIMEOUT_MS = 120_000;
@@ -2709,21 +2711,26 @@ export function createWorkspaceRealtimeClient(
       };
       const onOpen = (): void => {
         // Every write this document received, this client's or a closed
-        // one's on the same pooled document, lands before its state vector
-        // is sent. The connect timeout does not measure that wait; `hello`
-        // arms the next timer.
+        // one's on the same pooled document, ends before its state vector is
+        // sent. That wait has its own, longer timer; `hello` arms the next.
         const own = partedApply;
-        const landing = workspaceWritesLanded(options.document);
+        const landing = workspaceWritesSettled(options.document);
         if (!landing) {
           sendHello();
           return;
         }
-        clearHandshakeTimer();
-        landing.then(sendHello, (error: unknown) => {
-          // Another owner's failed write is that owner's; this one syncs on.
-          if (!own) sendHello();
+        // Bounded all the same: a write that never ends retries the socket.
+        armHandshakeTimer(LANDING_TIMEOUT_MS, 'workspace landing timeout');
+        let ownFailure: { error: unknown } | undefined;
+        own?.done.catch((error: unknown) => {
+          ownFailure = { error };
+        });
+        // Only once every write has ended, failed or not: another owner's
+        // failure is that owner's, and this socket syncs on after it.
+        landing.then(() => {
+          if (!ownFailure) sendHello();
           else if (!disposed && socket === nextSocket && epoch === socketEpoch)
-            failProtocol(error);
+            failProtocol(ownFailure.error);
         });
       };
       let pendingFrame: Promise<void> | null = null;

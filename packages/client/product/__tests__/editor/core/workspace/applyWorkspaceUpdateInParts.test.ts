@@ -141,12 +141,74 @@ const tasks = async (count: number) => {
   for (let i = 0; i < count; i++) await yieldToHost();
 };
 
-it('integrates one budget of parts per frame, after it is drawn', async () => {
+it('works between frames up to their reserve, and lands at least as fast as task slices did', async () => {
   const { doc, graph, update } = await largeWrite('parted-per-frame', 600);
   const frames = manualFrames();
-  const restore = slowParts();
-  let slices = 0;
-  const off = graph.subscribeAll(() => (slices += 1));
+  // The frame deadline never fires here: every frame is drawn on time.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  let now = 1000;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  // Each struct a part integrates costs a fixed time on the mocked clock.
+  const STRUCT_MS = 0.05;
+  const inner = createWorkspaceUpdateParts(doc.ydoc, update);
+  let work = 0;
+  const parts = {
+    next: (size: number) => {
+      const part = inner.next(size);
+      if (!part?.apply) return part;
+      const apply = part.apply;
+      return {
+        ...part,
+        apply: (origin: object) => {
+          apply(origin);
+          const cost = (part.size ?? size) * STRUCT_MS;
+          now += cost;
+          work += cost;
+        },
+      };
+    },
+  } as typeof inner;
+  const INTERVAL = 1000 / 60;
+  try {
+    const apply = applyWorkspaceUpdateInParts({ document: doc, parts, origin: {}, commit });
+    let landed = false;
+    apply.done.then(() => (landed = true));
+    let drawn = 0;
+    let busiestFrame = 0;
+    let nextFrame = now;
+    for (;;) {
+      // Run tasks until the write waits for a frame, as a host would.
+      for (let i = 0; i < 10_000 && !landed && frames.pending() === 0; i++)
+        await yieldToHost();
+      if (landed) break;
+      expect(drawn).toBeLessThan(10_000);
+      now = Math.max(now, nextFrame);
+      nextFrame = now + INTERVAL;
+      const before = work;
+      frames.draw();
+      for (let i = 0; i < 10_000 && !landed && frames.pending() === 0; i++)
+        await yieldToHost();
+      drawn += 1;
+      busiestFrame = Math.max(busiestFrame, work - before);
+    }
+    await apply.done;
+    expect(graph.getAllNodes().size).toBe(600);
+    // Each frame interval keeps its reserve: parts never fill a frame.
+    expect(busiestFrame).toBeLessThan(INTERVAL);
+    // Task slices of 4 ms after a clamped timer ran about half the time;
+    // frames used up to their reserve land the same work in no more frames.
+    expect(drawn).toBeLessThanOrEqual(Math.ceil(work / (INTERVAL / 2)) + 1);
+  } finally {
+    clock.mockRestore();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    await doc.destroy();
+  }
+});
+
+it('keeps integrating a visible document whose view stops issuing frames', async () => {
+  const { doc, graph, update } = await largeWrite('parted-no-frames', 600);
+  const frames = manualFrames();
   try {
     const apply = applyWorkspaceUpdateInParts({
       document: doc,
@@ -154,24 +216,11 @@ it('integrates one budget of parts per frame, after it is drawn', async () => {
       origin: {},
       commit,
     });
-    let landed = false;
-    apply.done.then(() => (landed = true));
-    for (let frame = 0; !landed; frame++) {
-      expect(frame).toBeLessThan(2000);
-      const before = slices;
-      // Without a frame, nothing integrates, however many tasks run.
-      await tasks(5);
-      expect(slices).toBe(before);
-      expect(frames.pending()).toBe(1);
-      frames.draw();
-      await tasks(5);
-      // A frame's budget (4 ms, each clock read 5 ms here) takes one part.
-      expect(slices - before).toBeLessThanOrEqual(1);
-    }
+    // No frame is ever drawn, yet the write lands.
+    await apply.done;
     expect(graph.getAllNodes().size).toBe(600);
+    expect(frames.pending()).toBe(0);
   } finally {
-    off();
-    restore();
     vi.unstubAllGlobals();
     await doc.destroy();
   }

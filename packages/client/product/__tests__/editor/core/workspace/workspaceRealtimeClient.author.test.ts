@@ -15,6 +15,7 @@ import {
 } from '@/features/editor/core/workspace/workspaceRealtimeClient';
 import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
 import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
+import { trackWorkspaceWrite } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
 import { createEditorSpace } from '@/features/editor/core/editor-space/editorSpace';
 import {
   publishOwnedCanvasEngine,
@@ -1242,6 +1243,69 @@ describe('a stop that waits for a parted write', () => {
     } finally {
       report.mockRestore();
       observed.dispose();
+    }
+  });
+
+  it('sends hello only once every write has ended, even when another owner fails, and bounds that wait', async () => {
+    const doc = await openDoc();
+    const timers = new Map<() => void, number>();
+    const { client, sockets } = await reconnectable(doc, {
+      setTimer: (callback, delayMs) => {
+        timers.set(callback, delayMs);
+        return () => timers.delete(callback);
+      },
+    });
+    const failing = deferred<void>();
+    const slow = deferred<void>();
+    const failed = failing.promise.then(() => {
+      throw new Error('another owner failed');
+    });
+    failed.catch(() => {});
+    trackWorkspaceWrite(doc, failed);
+    trackWorkspaceWrite(doc, slow.promise);
+    try {
+      sockets[0]!.serverClose();
+      const reconnected = client.retryConnection();
+      reconnected.catch(() => {});
+      sockets[1]!.open();
+      expect([...timers.values()]).toContain(60_000);
+      failing.resolve();
+      await settle();
+      // Another owner's failure neither fails this socket nor sends hello
+      // while a write is still integrating.
+      expect(kinds(sockets[1]!)).not.toContain('hello');
+      expect(sockets[1]!.readyState).toBe(1);
+      slow.resolve();
+      await vi.waitFor(() => expect(kinds(sockets[1]!)).toContain('hello'));
+      expect([...timers.values()]).not.toContain(60_000);
+    } finally {
+      await client.dispose();
+    }
+  });
+
+  it('retries a socket whose hello waited too long for the document', async () => {
+    const doc = await openDoc();
+    const timers = new Map<() => void, number>();
+    const { client, sockets } = await reconnectable(doc, {
+      setTimer: (callback, delayMs) => {
+        timers.set(callback, delayMs);
+        return () => timers.delete(callback);
+      },
+    });
+    const never = deferred<void>();
+    trackWorkspaceWrite(doc, never.promise);
+    try {
+      sockets[0]!.serverClose();
+      const reconnected = client.retryConnection();
+      reconnected.catch(() => {});
+      sockets[1]!.open();
+      const [expire] = [...timers].find(([, delay]) => delay === 60_000)!;
+      expire();
+      expect(sockets[1]!.readyState).toBe(3);
+      expect(kinds(sockets[1]!)).not.toContain('hello');
+    } finally {
+      never.resolve();
+      await client.dispose();
     }
   });
 

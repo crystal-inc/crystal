@@ -16,8 +16,20 @@ import {
 const PARTED_APPLY_MIN_BYTES = 64 * 1024;
 /** Small fields can still create hundreds of entries for the scene observers. */
 const PARTED_APPLY_MIN_STRUCTS = 128;
-/** Main-thread time one frame may spend integrating parts of a live write. */
+/** Main-thread time one task may spend integrating parts of a live write. */
 const PART_BUDGET_MS = 4;
+/**
+ * What each frame interval leaves to rendering and input: between frames,
+ * task slices run until the next frame is this close.
+ */
+const FRAME_RESERVE_MS = 6;
+/** A frame interval is assumed until two frames measure it. */
+const DEFAULT_FRAME_INTERVAL_MS = 1000 / 60;
+/**
+ * A visible WebKit view can stop issuing frames; a part waits no longer than
+ * this for one before it runs from a task.
+ */
+const FRAME_DEADLINE_MS = 50;
 /**
  * One slice of a write nobody watches (a hidden document, or one closing):
  * no frames to share, but input and timers still run between slices.
@@ -111,22 +123,45 @@ export function trackWorkspaceWrite(
 export function workspaceWritesLanded(
   document: WorkspaceDoc,
 ): Promise<void> | undefined {
+  return writesEnded(document, (done) => Promise.all(done));
+}
+
+/**
+ * The same moment as {@link workspaceWritesLanded}, reached whether or not
+ * the writes succeed: every write received before has ended, and none is
+ * half-integrated. Never rejects.
+ */
+export function workspaceWritesSettled(
+  document: WorkspaceDoc,
+): Promise<void> | undefined {
+  return writesEnded(document, (done) => Promise.allSettled(done));
+}
+
+type AwaitAll = (done: Promise<unknown>[]) => Promise<unknown>;
+
+function writesEnded(
+  document: WorkspaceDoc,
+  all: AwaitAll,
+): Promise<void> | undefined {
   const writes = documentWrites.get(document);
   if (!writes || writes.size === 0) return undefined;
-  return Promise.all([...writes].map((write) => write.done)).then(() =>
-    noWriteIntegrating(document),
+  return all([...writes].map((write) => write.done)).then(() =>
+    noWriteIntegrating(document, all),
   );
 }
 
 // Parts run in their own tasks, so after a write lands its successor has not
 // begun yet; only writes overlapping from two sources are found midway here.
-function noWriteIntegrating(document: WorkspaceDoc): Promise<void> | void {
+function noWriteIntegrating(
+  document: WorkspaceDoc,
+  all: AwaitAll,
+): Promise<void> | void {
   const midway = [...(documentWrites.get(document) ?? [])].filter(
     (write) => write.integrating,
   );
   if (midway.length === 0) return;
-  return Promise.all(midway.map((write) => write.done)).then(() =>
-    noWriteIntegrating(document),
+  return all(midway.map((write) => write.done)).then(() =>
+    noWriteIntegrating(document, all),
   );
 }
 
@@ -193,10 +228,18 @@ export function applyWorkspaceUpdateInParts({
   let finished = false;
   let hurried = false;
   let frame: number | undefined;
+  let frameDeadline: ReturnType<typeof setTimeout> | undefined;
   let onVisibility: (() => void) | undefined;
+  // The last frame's start on the performance clock, and the interval measured
+  // between frames, bound the task slices that follow a frame.
+  let frameStart = Number.NEGATIVE_INFINITY;
+  let lastFrameTime: number | undefined;
+  let frameInterval = DEFAULT_FRAME_INTERVAL_MS;
   const stopWaitingForFrame = () => {
     if (frame !== undefined) cancelAnimationFrame(frame);
     frame = undefined;
+    if (frameDeadline !== undefined) clearTimeout(frameDeadline);
+    frameDeadline = undefined;
     if (onVisibility)
       globalThis.document?.removeEventListener('visibilitychange', onVisibility);
     onVisibility = undefined;
@@ -313,23 +356,52 @@ export function applyWorkspaceUpdateInParts({
     }
   };
   const unpresented = () => hurried || documentHidden();
-  // A visible document gets one budget of parts per frame, after it is drawn,
-  // so frames and input keep the rest. A hidden one draws no frames: its
-  // slices run as tasks, which the host does not throttle like timers.
+  /** What the current frame interval still has for parts, before its reserve. */
+  const frameRoom = () =>
+    frameStart + frameInterval - FRAME_RESERVE_MS - performance.now();
+  const paced = () => typeof requestAnimationFrame === 'function';
+  const runTask = () =>
+    yieldToHost().then(() => {
+      if (unpresented()) return run(UNPRESENTED_SLICE_MS);
+      if (!paced()) return run(PART_BUDGET_MS);
+      const room = frameRoom();
+      // The frame came due meanwhile: wait for it.
+      if (room <= 0) return schedule();
+      run(Math.min(PART_BUDGET_MS, room));
+    });
+  const startFrame = (time: number) => {
+    stopWaitingForFrame();
+    if (lastFrameTime !== undefined) {
+      const measured = time - lastFrameTime;
+      // A skipped or stalled frame is not the display's interval.
+      if (measured >= 4 && measured <= 50) frameInterval = measured;
+    }
+    lastFrameTime = time;
+    // A frame's timestamp is when it began, which its callback follows.
+    frameStart = Math.min(time, performance.now());
+    runTask();
+  };
+  // A visible document works in task slices between frames, up to a reserve
+  // before the next one, so frames and input keep their time. A hidden one
+  // draws no frames: its slices run as tasks, which the host does not
+  // throttle like timers.
   const schedule = () => {
     if (finished) return;
-    if (unpresented() || typeof requestAnimationFrame !== 'function') {
-      yieldToHost().then(() =>
-        run(unpresented() ? UNPRESENTED_SLICE_MS : PART_BUDGET_MS),
-      );
+    if (
+      unpresented() ||
+      !paced() ||
+      frameRoom() > 0
+    ) {
+      runTask();
       return;
     }
-    frame = requestAnimationFrame(() => {
-      stopWaitingForFrame();
-      yieldToHost().then(() =>
-        run(unpresented() ? UNPRESENTED_SLICE_MS : PART_BUDGET_MS),
-      );
-    });
+    frame = requestAnimationFrame(startFrame);
+    // A view that stops issuing frames while visible must not stall the write.
+    frameDeadline = setTimeout(() => {
+      frameDeadline = undefined;
+      lastFrameTime = undefined;
+      startFrame(performance.now());
+    }, FRAME_DEADLINE_MS);
     // Hidden while it waits, the frame never comes.
     onVisibility = () => {
       if (!documentHidden()) return;
