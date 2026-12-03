@@ -187,6 +187,47 @@ describe('canvas document activity ownership', () => {
     timelines.dispose();
     await doc.destroy();
   });
+  it('lands a turn a later turn of its session superseded, though its own end never came', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'activity-registry' });
+    const timelines = createAgentTimelineRegistry({
+      graceMs: 0,
+      open: () => async (_since, signal) =>
+        (async function* (): AsyncIterable<AgentSessionStreamItem> {
+          yield { kind: 'caught-up', seq: 0 };
+          await new Promise<void>((resolve) =>
+            signal.addEventListener('abort', () => resolve(), { once: true }),
+          );
+        })(),
+    });
+    let notify!: (sessions: readonly AgentSessionSummary[]) => void;
+    const registry = createAgentCanvasActivityRegistry({
+      timelines,
+      observeSessions: (_id, report) => {
+        notify = report;
+        report([summary('active', 'running')]);
+        return () => {};
+      },
+    });
+    const lease = registry.acquire(doc);
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const write = beginAgentTurnWrite(doc, 't-active');
+    doc.ydoc.transact(
+      () => graph.addNode({ ...createTestNode('rect'), id: 'agent-node' }),
+      write.origin,
+    );
+    write.end();
+    expect(doc.undo.undoEntries()).toHaveLength(0);
+    // The session's next turn is under way: the first one is not running any more.
+    notify([{ ...summary('active', 'running'), lastTurn: { turnId: 't-next', status: 'running' } }]);
+    await vi.waitFor(() => expect(doc.undo.undoEntries()).toHaveLength(1), {
+      timeout: AGENT_TURN_LANDING_GRACE_MS * 4,
+    });
+    lease.release();
+    registry.dispose();
+    timelines.dispose();
+    await doc.destroy();
+  });
+
   it('ignores session discovery that completes after document release', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'activity-registry',

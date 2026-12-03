@@ -8,7 +8,9 @@ import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/work
 import {
   attachAgentTurnLifecycle,
   forgetAgentTurn,
+  releaseLiveAgentTurn,
   reportAgentTurn,
+  type AgentTurnAuthority,
   type AgentTurnState,
 } from '@/features/editor/core/workspace/agentTurnHistory';
 import {
@@ -23,6 +25,8 @@ interface Entry {
   readonly sessions: Map<string, () => void>;
   readonly releaseCanonical: () => void;
   readonly releaseTurns: () => void;
+  /** Per session, the turns reported for it that have not ended. */
+  readonly openTurns: Map<string, Set<string>>;
   borrowers: number;
   disposed: boolean;
   releaseSessions: (() => void) | null;
@@ -75,6 +79,28 @@ export function createAgentCanvasActivityRegistry(input: {
 }): AgentCanvasActivityRegistry {
   const entries = new Map<WorkspaceDoc, Entry>();
   let disposed = false;
+  const report = (
+    entry: Entry,
+    sessionId: string,
+    turnId: string,
+    state: AgentTurnState,
+    authority: AgentTurnAuthority,
+  ) => {
+    reportAgentTurn(entry.document, turnId, state, authority);
+    let open = entry.openTurns.get(sessionId);
+    if (state === 'ended') {
+      open?.delete(turnId);
+      if (open?.size === 0) entry.openTurns.delete(sessionId);
+      return;
+    }
+    if (!open) entry.openTurns.set(sessionId, (open = new Set()));
+    open.add(turnId);
+  };
+  // The log that reported these turns' states is gone: summaries decide them again.
+  const releaseLive = (entry: Entry, sessionId: string) => {
+    for (const turnId of entry.openTurns.get(sessionId) ?? [])
+      releaseLiveAgentTurn(entry.document, turnId);
+  };
   const attach = (entry: Entry, sessionId: string) => {
     if (entry.disposed || entry.sessions.has(sessionId)) return;
     const release = input.timelines.observe(sessionId, (observation) => {
@@ -83,12 +109,15 @@ export function createAgentCanvasActivityRegistry(input: {
         entry.store.receive(sessionId, observation.event, observation.delivery);
         const { turnId, payload } = observation.event;
         const state = turnStateOf(payload.kind);
-        if (turnId && state) reportAgentTurn(entry.document, turnId, state, 'live');
+        if (turnId && state) report(entry, sessionId, turnId, state, 'live');
         // Its Undo turn landed: the turn's step leaves the user's history.
         if (turnId && payload.kind === 'turn.undone')
           forgetAgentTurn(entry.document, turnId);
       } else if (observation.kind === 'ready') entry.store.ready(sessionId);
-      else entry.store.disconnected(sessionId);
+      else {
+        entry.store.disconnected(sessionId);
+        releaseLive(entry, sessionId);
+      }
     });
     entry.sessions.set(sessionId, release);
   };
@@ -108,20 +137,31 @@ export function createAgentCanvasActivityRegistry(input: {
     sessions: readonly AgentSessionSummary[] | undefined,
   ): void => {
     if (entry.disposed) return;
-    for (const { lastTurn } of sessions ?? [])
-      if (lastTurn)
-        reportAgentTurn(
-          entry.document,
-          lastTurn.turnId,
-          lastTurn.status === 'queued' || lastTurn.status === 'running'
-            ? 'running'
-            : lastTurn.status === 'paused'
-              ? 'paused'
-              : 'ended',
-          'summary',
-        );
+    for (const { sessionId, lastTurn } of sessions ?? []) {
+      if (!lastTurn) continue;
+      // A session runs its turns one at a time: once a later one is under way or done,
+      // the earlier ones are not running.
+      if (lastTurn.status !== 'queued')
+        for (const turnId of [...(entry.openTurns.get(sessionId) ?? [])])
+          if (turnId !== lastTurn.turnId)
+            report(entry, sessionId, turnId, 'ended', 'summary');
+      report(
+        entry,
+        sessionId,
+        lastTurn.turnId,
+        lastTurn.status === 'queued' || lastTurn.status === 'running'
+          ? 'running'
+          : lastTurn.status === 'paused'
+            ? 'paused'
+            : 'ended',
+        'summary',
+      );
+    }
     if (!sessions) {
-      for (const release of entry.sessions.values()) release();
+      for (const [id, release] of entry.sessions) {
+        release();
+        releaseLive(entry, id);
+      }
       entry.sessions.clear();
       entry.store.reset();
       return;
@@ -141,6 +181,7 @@ export function createAgentCanvasActivityRegistry(input: {
         release();
         entry.sessions.delete(id);
         entry.store.disconnected(id);
+        releaseLive(entry, id);
       }
     }
     for (const session of active) attach(entry, session.sessionId);
@@ -158,6 +199,7 @@ export function createAgentCanvasActivityRegistry(input: {
           document,
           store,
           sessions: new Map(),
+          openTurns: new Map(),
           borrowers: 0,
           disposed: false,
           releaseSessions: null,
@@ -200,7 +242,7 @@ export function createAgentCanvasActivityRegistry(input: {
     notePending(documentId, sessionId, turnId, frameIds, pageId) {
       for (const entry of entries.values()) {
         if (entry.document.id !== documentId) continue;
-        reportAgentTurn(entry.document, turnId, 'running', 'live');
+        report(entry, sessionId, turnId, 'running', 'live');
         entry.store.notePending(sessionId, turnId, frameIds, pageId);
         attach(entry, sessionId);
       }

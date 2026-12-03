@@ -17,7 +17,6 @@ import {
   applyWorkspaceUpdateInParts,
   partedWorkspaceUpdate,
   type PartedWorkspaceApply,
-  WorkspaceDestroyedDuringApplyError,
   workspaceWritesSettled,
 } from './applyWorkspaceUpdateInParts';
 import {
@@ -1250,16 +1249,11 @@ export function createWorkspaceRealtimeClient(
         parts,
         origin: write?.origin ?? REMOTE_WORKSPACE_ORIGIN,
         commit,
-        settled: (outcome) => {
+        settled: () => {
           if (partedApply === handle) partedApply = null;
-          // A destroyed document has no history left to land in. A write that
-          // stopped midway is in as far as it got: the turn lands by its own rules.
-          write?.end(
-            outcome.kind === 'aborted' &&
-              outcome.error instanceof WorkspaceDestroyedDuringApplyError
-              ? 'destroyed'
-              : 'applied',
-          );
+          // A write that stopped midway is in as far as it got: the turn lands by its own
+          // rules (and a destroyed document's turns by agentTurnHistory's).
+          write?.end();
         },
         applied,
       });

@@ -406,11 +406,17 @@ it, in which case it is a step of its own. `agentTurnHistory`
 document's lifetime, so a reconnect neither lands nor splits a turn. The
 document's agent activity observer reports turn states from the session log; a
 session listing fills in a turn the log never reported and can end a turn whose
-log closed, but never reopens or pauses one. With no observer at all each write
-lands as soon as it is in. When a turn's **Undo turn** lands (`turn.undone`, or
-the chat's own Undo turn), its step leaves the user's history, so Cmd+Z never
-finds it changing nothing and undoes an older edit instead. Undo turn's own
-compensation is a user-authored row and is never held. Hosted and on-device turns
+log closed, but never reopens or pauses one the log reported. Once that log is
+gone (disconnected, or no longer observed) the listing decides again, and a
+listing naming a later turn of the session ends the earlier ones, so a turn whose
+end never reached this client does not stay held. With no observer at all each
+write lands as soon as it is in. When a turn's **Undo turn** lands (`turn.undone`,
+or the chat's own Undo turn), its step leaves the user's history, so Cmd+Z never
+finds it changing nothing and undoes an older edit instead; Cmd+Z then undoes the
+user's own edits as they were, never back to the turn's values, whether the
+compensation reaches the document before or after. Undo turn's own compensation is
+a user-authored row and is never held. When the document is destroyed its open
+turns are discarded; callers only end their writes. Hosted and on-device turns
 behave the same.
 
 The agent writes the document live through canonical server commands. Each tool

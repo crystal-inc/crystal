@@ -1,6 +1,6 @@
 import type { WorkspaceDoc } from '@repo/workspace';
 import { agentOriginFor, type AgentOrigin } from './agentOrigins';
-import { rememberPreApplySelection } from './useUndo';
+import { forgetPreApplySelection, rememberPreApplySelection } from './useUndo';
 
 /**
  * An agent turn's writes in the document's history: held while the turn runs, so Cmd+Z and
@@ -19,13 +19,18 @@ import { rememberPreApplySelection } from './useUndo';
  * step wherever it is on the undo stack, as long as the user has not undone it; otherwise it
  * is a step of its own. The turn is keyed by run id for the document's lifetime, so a
  * reconnect neither lands it nor splits it.
+ *
+ * When the document is destroyed its open holds are discarded and their timers cleared: the
+ * history they would land in is gone, so a write ending after that changes nothing.
  */
 export type AgentTurnState = 'running' | 'paused' | 'ended';
 
 /**
  * Who reports a state: `live` events are the turn's own log, in order; a `summary` (a polled
- * session listing) may be stale. A summary sets a turn's state only when nothing else did,
+ * session listing) may be stale. A summary sets a turn's state unless the log reported it,
  * or when it says the turn ended (the log can close for good before the end reaches it).
+ * Once the log that reported a state is gone ({@link releaseLiveAgentTurn}), summaries decide
+ * again, so a turn whose log closed while it ran does not stay held for good.
  */
 export type AgentTurnAuthority = 'live' | 'summary';
 
@@ -54,6 +59,7 @@ interface DocumentTurns {
   readonly states: Map<string, KnownState>;
   readonly turns: Map<string, Turn>;
   sources: number;
+  destroyed: boolean;
 }
 
 /** Turn states and landed turns kept per document; the oldest go first. */
@@ -65,10 +71,37 @@ const byDoc = new WeakMap<WorkspaceDoc, DocumentTurns>();
 function turnsOf(doc: WorkspaceDoc): DocumentTurns {
   let turns = byDoc.get(doc);
   if (!turns) {
-    turns = { doc, states: new Map(), turns: new Map(), sources: 0 };
-    byDoc.set(doc, turns);
+    const created: DocumentTurns = {
+      doc,
+      states: new Map(),
+      turns: new Map(),
+      sources: 0,
+      destroyed: false,
+    };
+    turns = created;
+    byDoc.set(doc, created);
+    doc.subscribeDestroyed(() => destroy(created));
   }
   return turns;
+}
+
+/** The document went away, and its history with it: nothing lands any more. */
+function destroy(turns: DocumentTurns): void {
+  turns.destroyed = true;
+  for (const turn of turns.turns.values()) {
+    clearTimer(turn);
+    discard(turns, turn);
+  }
+  turns.turns.clear();
+  turns.states.clear();
+}
+
+function discard(turns: DocumentTurns, turn: Turn): void {
+  const action = turn.open;
+  if (!action) return;
+  turn.open = null;
+  action.discard();
+  forgetPreApplySelection(turns.doc, turn.origin);
 }
 
 function bound<T>(map: Map<string, T>, keep: (value: T) => boolean): void {
@@ -87,19 +120,22 @@ function clearTimer(turn: Turn): void {
 function land(turns: DocumentTurns, turn: Turn): void {
   clearTimer(turn);
   const action = turn.open;
-  if (!action) return;
+  if (!action || turns.destroyed) return;
   turn.open = null;
   const landed = action.commit({
     ...(turn.landed ? { continues: turn.landed } : {}),
     keepRedo: true,
   });
   if (landed) turn.landed = action;
+  // A new step took its selection when it was added; one that joined an earlier step, or
+  // held nothing, never will.
+  forgetPreApplySelection(turns.doc, turn.origin);
 }
 
 /** Land `runId`'s open hold when it may: now, after the grace, or not yet. */
 function settle(turns: DocumentTurns, runId: string): void {
   const turn = turns.turns.get(runId);
-  if (!turn?.open || turn.writes > 0) return;
+  if (turns.destroyed || !turn?.open || turn.writes > 0) return;
   clearTimer(turn);
   if (turns.sources === 0) {
     land(turns, turn);
@@ -115,13 +151,13 @@ function settle(turns: DocumentTurns, runId: string): void {
 
 /**
  * One agent write of run `runId` is about to be applied: apply it under `origin`, and call
- * `end` once all of it is in (a write applied in parts ends after its last part).
- * `'destroyed'`: the document went away mid-write, and with it the history to land in.
+ * `end` once all of it is in (a write applied in parts ends after its last part, however
+ * it ended — a destroyed document is handled here).
  */
 export function beginAgentTurnWrite(
   doc: WorkspaceDoc,
   runId: string,
-): { readonly origin: AgentOrigin; end(outcome?: 'applied' | 'destroyed'): void } {
+): { readonly origin: AgentOrigin; end(): void } {
   const turns = turnsOf(doc);
   let turn = turns.turns.get(runId);
   if (!turn) {
@@ -146,16 +182,10 @@ export function beginAgentTurnWrite(
   let ended = false;
   return {
     origin: owned.origin,
-    end(outcome = 'applied') {
+    end() {
       if (ended) return;
       ended = true;
       owned.writes -= 1;
-      if (outcome === 'destroyed') {
-        clearTimer(owned);
-        owned.open?.discard();
-        owned.open = null;
-        return;
-      }
       settle(turns, runId);
     },
   };
@@ -169,11 +199,12 @@ export function reportAgentTurn(
   authority: AgentTurnAuthority,
 ): void {
   const turns = turnsOf(doc);
+  if (turns.destroyed) return;
   const known = turns.states.get(runId);
   if (
     authority === 'summary' &&
     known &&
-    (state !== 'ended' || known.state === 'ended')
+    (known.state === 'ended' || (known.authority === 'live' && state !== 'ended'))
   )
     return;
   turns.states.delete(runId);
@@ -183,6 +214,17 @@ export function reportAgentTurn(
   if (!turn) return;
   if (state === 'running') clearTimer(turn);
   else settle(turns, runId);
+}
+
+/**
+ * The live log that reported turn `runId` is gone (disconnected, or no longer observed): what
+ * it said stays the turn's state until a summary says otherwise, or the log comes back.
+ */
+export function releaseLiveAgentTurn(doc: WorkspaceDoc, runId: string): void {
+  const turns = byDoc.get(doc);
+  const known = turns?.states.get(runId);
+  if (!turns || known?.authority !== 'live' || known.state === 'ended') return;
+  turns.states.set(runId, { state: known.state, authority: 'summary' });
 }
 
 /**

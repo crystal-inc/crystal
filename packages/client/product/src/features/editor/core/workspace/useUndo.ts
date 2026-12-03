@@ -230,6 +230,16 @@ export function rememberPreApplySelection(
   );
 }
 
+/**
+ * The step written under `origin` will not be added (it joined an earlier step, or was
+ * discarded): drop the selection remembered for it.
+ */
+export function forgetPreApplySelection(doc: WorkspaceDoc, origin: unknown): void {
+  const byOrigin = preApplySelections.get(doc);
+  if (!byOrigin?.delete(origin) || byOrigin.size > 0) return;
+  preApplySelections.delete(doc);
+}
+
 function createSelectionSidecar(doc: WorkspaceDoc): SelectionSidecar {
   const owners = new Set<SelectionOwner>();
   const onAdded = (event: UndoEvent) => {
