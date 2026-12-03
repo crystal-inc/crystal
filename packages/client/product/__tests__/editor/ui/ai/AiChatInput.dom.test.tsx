@@ -136,10 +136,10 @@ describe('AiChatInput', () => {
     });
     expect(image.src).toBe('asset://hero');
     expect(image.classList.contains('size-[84px]')).toBe(true);
-    expect(image.closest('[title]')?.classList.contains('border')).toBe(true);
-    expect(
-      image.closest('[title]')?.classList.contains('border-border/60'),
-    ).toBe(true);
+    // The tile is the box around the tooltip trigger that holds the picture.
+    const imageTile = image.closest('[data-tooltip-trigger]')?.parentElement;
+    expect(imageTile?.classList.contains('border')).toBe(true);
+    expect(imageTile?.classList.contains('border-border/60')).toBe(true);
     expect(screen.getByText('brief.md')).toBeTruthy();
     expect(
       screen.getByLabelText('Attached files').classList.contains('h-[84px]'),
@@ -214,8 +214,12 @@ describe('AiChatInput', () => {
       />,
     );
     const chips = screen.getByRole('list', { name: 'Attached files' });
-    expect(within(chips).getByText('hero.png')).toBeTruthy();
-    expect(within(chips).getByText('brief.md')).toBeTruthy();
+    // Each chip is a thumbnail marked #n, named by its attachment.
+    expect(within(chips).getByText('#1')).toBeTruthy();
+    expect(within(chips).getByText('#2')).toBeTruthy();
+    expect(
+      within(chips).getByRole('button', { name: 'Remove hero.png' }),
+    ).toBeTruthy();
     await user.click(
       within(chips).getByRole('button', { name: 'Remove brief.md' }),
     );
@@ -239,7 +243,7 @@ describe('AiChatInput', () => {
     );
 
     const label = screen.getByText(longName);
-    const tile = label.parentElement;
+    const tile = label.parentElement?.parentElement;
     expect(tile?.classList.contains('size-[84px]')).toBe(true);
     expect(tile?.classList.contains('border')).toBe(true);
     expect(tile?.classList.contains('border-border/60')).toBe(true);
