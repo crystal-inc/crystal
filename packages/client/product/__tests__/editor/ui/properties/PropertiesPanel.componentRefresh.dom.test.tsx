@@ -157,7 +157,8 @@ describe('properties panel component toggle', () => {
     );
     const card = graph.getNode('card')!;
     expect(card.parentId).toBeNull();
-    expect(card.name).toBe('Card 1');
+    // The set keeps the authored name as written (6f8787a2e) and hands it back.
+    expect(card.name).toBe('Card');
     expect(hasComponent(card, 'componentVariant')).toBe(false);
     expect(hasComponent(card, 'componentLayer')).toBe(false);
     expect(card.components.transform).toMatchObject({ x: 40, y: 30 });
