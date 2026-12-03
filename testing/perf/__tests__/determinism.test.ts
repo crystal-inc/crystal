@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
+import { DEFAULT_VIEWPORT, worldToScreen } from '@repo/engine/geometry';
 import { bootEditor } from '../src/boot/bootEditor';
 import type { HostCounts } from '../src/host/recordingHost';
 
@@ -96,9 +97,10 @@ async function clickSelectRunThenPanAway(workspaceId: string): Promise<HostCount
     booted.flushFrames(3);
     booted.resetCounters();
 
-    // Screen (250, 250) is the rect's middle at the default camera, empty canvas otherwise.
-    pointer(booted.canvas, 'pointerdown', 250, 250);
-    pointer(booted.canvas, 'pointerup', 250, 250);
+    // The rect's middle at the default camera; empty canvas under any other one.
+    const { x, y } = worldToScreen({ x: 200, y: 200 }, DEFAULT_VIEWPORT);
+    pointer(booted.canvas, 'pointerdown', x, y);
+    pointer(booted.canvas, 'pointerup', x, y);
     booted.flushFrames(3);
     const measured = { ...booted.counts };
 
