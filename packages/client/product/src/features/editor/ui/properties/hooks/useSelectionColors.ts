@@ -38,6 +38,20 @@ import {
 
 const NO_COLORS: readonly SelectionColor[] = [];
 
+/** What one write record answers for: a document, the graph read and a selection on one page. */
+interface SelectionColorScope {
+  readonly doc: Parameters<typeof createSelectionColorWrites>[0]['doc'];
+  readonly graph: object;
+  readonly pageId: string;
+  readonly selectionKey: string;
+}
+
+const sameScope = (left: SelectionColorScope, right: SelectionColorScope) =>
+  left.doc === right.doc &&
+  left.graph === right.graph &&
+  left.pageId === right.pageId &&
+  left.selectionKey === right.selectionKey;
+
 /** Derived color rows; the active edit owns a snapshot of their exact slots. */
 export function useSelectionColors() {
   const doc = useWorkspaceDoc();
@@ -61,28 +75,31 @@ export function useSelectionColors() {
   );
   // This view's own record for one document, page and selection: its last
   // writes, and whether only this document's own edits reached the colours
-  // since a row was read — such a row may still edit.
-  const ownWrites = useRef<ReturnType<
-    typeof createSelectionColorWrites
-  > | null>(null);
+  // since a row was read — such a row may still edit. The view holds one
+  // record at a time: the walk and the edits take the one for their scope,
+  // and taking another disposes the one held, so none is left listening.
+  const ownWrites = useRef<{
+    readonly scope: SelectionColorScope;
+    readonly writes: ReturnType<typeof createSelectionColorWrites>;
+  } | null>(null);
+  const writesOf = (scope: SelectionColorScope) => {
+    const held = ownWrites.current;
+    if (held && sameScope(held.scope, scope)) return held.writes;
+    held?.writes.dispose();
+    const writes = createSelectionColorWrites({ doc: scope.doc, pageId: scope.pageId });
+    ownWrites.current = { scope, writes };
+    return writes;
+  };
   // A StrictMode remount stops and resumes the record a walk already started.
   useMountEffect(() => {
-    ownWrites.current?.revive();
-    return () => ownWrites.current?.dispose();
+    ownWrites.current?.writes.revive();
+    return () => ownWrites.current?.writes.dispose();
   });
-  const colorWalk = useMemo(
-    () => {
-      const writes = pageId
-        ? createSelectionColorWrites({ doc, pageId })
-        : null;
-      const work = createInspectorWork(function* () {
-        if (!graph || !pageId || !writes) return NO_COLORS;
-        // The record of the walk in progress is the one this view keeps.
-        if (ownWrites.current !== writes) {
-          ownWrites.current?.dispose();
-          ownWrites.current = writes;
-        }
-        const read = writes.observe();
+  const colorWork = useMemo(
+    () =>
+      createInspectorWork(function* () {
+        if (!graph || !pageId) return NO_COLORS;
+        const read = writesOf({ doc, graph, pageId, selectionKey }).observe();
         const colors = yield* collectSelectionColorSteps({
           pageId,
           graph,
@@ -91,15 +108,12 @@ export function useSelectionColors() {
         });
         read(colors);
         return colors;
-      });
-      return { writes, work };
-    },
+      }),
     // The address values are identical for this key, and `revision` restarts
     // the same work, so the mounted rows keep their last result meanwhile.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [doc, graph, pageId, selectionKey],
   );
-  const colorWork = colorWalk.work;
   const { value, pending } = useInspectorWork(colorWork, revision);
   const colors = value ?? NO_COLORS;
   useMountEffect(() => () => session.current?.cancel());
@@ -110,7 +124,8 @@ export function useSelectionColors() {
         : 'Unable to change selection colors',
       { severity: 'error' },
     );
-  const writesFor = () => colorWalk.writes ?? undefined;
+  const writesFor = () =>
+    graph && pageId ? writesOf({ doc, graph, pageId, selectionKey }) : undefined;
   const createSession = (entry: SelectionColor) => {
     if (!pageId) throw new Error('The selection is no longer available');
     return new SelectionColorEditSession({

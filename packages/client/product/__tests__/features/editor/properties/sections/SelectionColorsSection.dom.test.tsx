@@ -191,6 +191,47 @@ describe('Selection colors inspector', () => {
     }
   });
 
+  it('leaves no write record listening after selection changes with edits in between', async () => {
+    const { doc, user } = await setup();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const live = new Set<object>();
+    const subscribeAll = graph.subscribeAll.bind(graph);
+    const spy = vi
+      .spyOn(graph, 'subscribeAll')
+      .mockImplementation((...args: Parameters<typeof graph.subscribeAll>) => {
+        const token = {};
+        live.add(token);
+        const stop = subscribeAll(...args);
+        return () => {
+          live.delete(token);
+          stop();
+        };
+      });
+    try {
+      const opacity = { name: 'Selection color FF0000 opacity' };
+      for (const [index, selection] of [['frame'], ['first', 'second'], ['frame'], ['second', 'first']].entries()) {
+        act(() =>
+          useSelectionStore
+            .getState()
+            .setSelection(selection.map((id) => nodeSceneTarget(id))),
+        );
+        // Each walk adopts the record its edits then write through.
+        const input = await screen.findByRole('textbox', opacity);
+        await user.click(input);
+        await user.clear(input);
+        await user.type(input, `${90 - index * 10}{Enter}`);
+        await waitFor(() =>
+          expect(graph.getNode('second')?.components.fills?.fills[0]?.opacity).toBeCloseTo((90 - index * 10) / 100),
+        );
+      }
+      expect(live.size).toBeGreaterThan(0);
+      cleanup();
+      expect(live.size).toBe(0);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('refuses an edit from a stale row whose slot was recolored meanwhile', async () => {
     const { doc, user } = await setup();
     const graph = doc.getPages()[0]!.sceneGraph;
