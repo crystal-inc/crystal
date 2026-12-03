@@ -23,11 +23,18 @@ vi.mock('@/features/editor/ui/editor/components/CanvasRoot', () => ({
 vi.mock('@/features/agent/ui/AgentCanvasOverlay', () => ({
   AgentCanvasOverlay: () => null,
 }));
+// Like the agent overlay and the comment layer, the import veil reads a canvas session this menu test does not mount.
+vi.mock('@/features/editor/ui/editor/components/ImportSkeletonOverlay', () => ({
+  ImportSkeletonOverlay: () => null,
+}));
 vi.mock('@/features/editor/ui/editor/canvas/EditorImagePlacer', () => ({
   EditorImagePlacer: () => null,
 }));
 vi.mock('@/features/text-editor/TextEditorOverlay', () => ({
   TextEditorOverlay: () => null,
+}));
+vi.mock('@/features/comments/ui/CommentLayer', () => ({
+  CommentLayer: () => null,
 }));
 afterEach(() => {
   cleanup();
