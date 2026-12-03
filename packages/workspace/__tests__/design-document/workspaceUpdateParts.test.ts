@@ -64,6 +64,31 @@ describe('workspace update parts', () => {
     }
   });
 
+  it('does not size an update by a long history of removals the document already holds', async () => {
+    const base = await WorkspaceTesting.open({ workspaceId: 'parts-held-history-base' });
+    const seed = Y.encodeStateAsUpdate(base.ydoc);
+    const writer = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-held-history-writer' }, seed);
+    const reader = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-held-history-reader' }, seed);
+    try {
+      const writerGraph = writer.getPages()[0]!.sceneGraph;
+      // Removed nodes between kept ones: one delete range each.
+      for (let i = 0; i < 400; i += 1) {
+        writerGraph.addNode({ ...createNode('rect'), id: `gone-${i}` });
+        writerGraph.addNode({ ...createNode('rect'), id: `kept-${i}` });
+        writerGraph.removeNode(`gone-${i}`);
+      }
+      Y.applyUpdate(reader.ydoc, Y.encodeStateAsUpdate(writer.ydoc));
+      const before = Y.encodeStateVector(writer.ydoc);
+      writerGraph.updateNode('kept-0', { name: 'renamed' });
+      const later = Y.encodeStateAsUpdate(writer.ydoc, before);
+      const ranges = [...Y.decodeUpdate(later).ds.clients.values()].reduce((sum, r) => sum + r.length, 0);
+      expect(ranges).toBeGreaterThanOrEqual(400);
+      expect(workspaceUpdatePartsIfLarge(reader.ydoc, later, 128)).toBeNull();
+    } finally {
+      for (const doc of [base, writer, reader]) await doc.destroy();
+    }
+  });
+
   it('resolves a long chain of forward references in linear work', () => {
     const CHAIN = 6000;
     // Two clients take turns appending, each item following the other's

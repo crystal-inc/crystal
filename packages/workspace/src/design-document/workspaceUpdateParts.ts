@@ -10,6 +10,8 @@ const READ_STRUCTS_PER_APPLIED = 2;
 const SCAN_STRUCTS_PER_APPLIED = 4;
 /** Units of work (structs examined) between suspensions of a preparation. */
 const SCAN_STEP = 64;
+/** How much cheaper walking deletes the document already holds is charged. */
+const HELD_SCAN_DISCOUNT = 16;
 
 export interface WorkspaceUpdatePart {
   /** Applies the part to the document; absent when the part only prepared. */
@@ -426,31 +428,34 @@ class UpdateParts implements WorkspaceUpdateParts {
     const meter = new Meter();
     for (const [client, ranges] of this.ds!.clients) {
       const indexes = this.byClient.get(client);
-      const cursor = new StoreCursor(store, client, meter);
+      const cursor = new StoreCursor(store, client);
       for (const { clock, len } of ranges) {
-        meter.charge(1);
-        if (meter.due()) {
-          yield;
-          cursor.invalidate();
-        }
         const end = clock + len;
         let at = clock;
+        // An update carries its whole delete set. What the document already
+        // deleted (or collected) is no work and must not size the update, so
+        // walking it is charged at a discount: bounded, but not the verdict.
+        let held = true;
         while (at < Math.min(end, cursor.state())) {
           const struct = cursor.structAt(at);
           const stop = Math.min(end, cursor.state(), struct.id.clock + struct.length);
-          // An update carries its whole delete set; what the document already
-          // deleted (or collected) is no work and must not size the update.
           if (!struct.deleted) {
+            held = false;
             const role = struct instanceof Y.Item ? this.storeRole(struct) : OTHER;
             if (role.kind === 'node' && struct.id.clock === at) this.noteRemoved(struct as Y.Item, role.owner!);
             this.assign(role.owner, client, at, stop - at);
           }
           at = stop;
-          meter.charge(1);
+          meter.charge(1 + cursor.takeSearchCost(), struct.deleted);
           if (meter.due()) {
             yield;
             cursor.invalidate();
           }
+        }
+        meter.charge(1, held && at === end);
+        if (meter.due()) {
+          yield;
+          cursor.invalidate();
         }
         if (indexes && at < end) {
           // This update's own structs: never changed by a transaction.
@@ -795,15 +800,19 @@ function* removalOrder(removed: RemovedNodesByPage): Generator<void, RemovalOrde
 /** Work counted in structs examined; a suspension falls due every step. */
 class Meter {
   private spent = 0;
+  private held = 0;
 
-  charge(units: number): void {
-    this.spent += units;
+  /** `held`: work on what the document already holds, at a discount. */
+  charge(units: number, held = false): void {
+    if (held) this.held += units;
+    else this.spent += units;
   }
 
   /** Whether a suspension is due; the caller suspends when it is. */
   due(): boolean {
-    if (this.spent < SCAN_STEP) return false;
+    if (this.spent + this.held / HELD_SCAN_DISCOUNT < SCAN_STEP) return false;
     this.spent = 0;
+    this.held = 0;
     return true;
   }
 }
@@ -824,19 +833,25 @@ class StoreCursor {
   private structs: (Y.Item | Y.GC)[] | null = null;
   private known = 0;
   private hint = -1;
+  private searchCost = 0;
   private readonly store: Y.Doc['store'];
   private readonly client: number;
-  private readonly meter: Meter;
 
-  constructor(store: Y.Doc['store'], client: number, meter: Meter) {
+  constructor(store: Y.Doc['store'], client: number) {
     this.store = store;
     this.client = client;
-    this.meter = meter;
   }
 
   invalidate(): void {
     this.structs = null;
     this.hint = -1;
+  }
+
+  /** What the searches since the last call cost; the caller charges it. */
+  takeSearchCost(): number {
+    const cost = this.searchCost;
+    this.searchCost = 0;
+    return cost;
   }
 
   /** The next clock of this client the document lacks. */
@@ -855,7 +870,7 @@ class StoreCursor {
         return struct;
       }
     }
-    this.meter.charge(Math.ceil(Math.log2(structs.length + 1)));
+    this.searchCost += Math.ceil(Math.log2(structs.length + 1));
     this.hint = Y.findIndexSS(structs, clock);
     return structs[this.hint]!;
   }
