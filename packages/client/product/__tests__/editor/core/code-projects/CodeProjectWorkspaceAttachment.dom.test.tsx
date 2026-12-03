@@ -13,6 +13,8 @@ const mock = vi.hoisted(() => ({
   opened: vi.fn(),
   register: vi.fn(),
   contextKey: 'canvas',
+  /** Overrides the current document; `undefined` means the attached one. */
+  current: undefined as WorkspaceDoc | null | undefined,
 }));
 vi.mock('@/features/editor/core/hooks/useEditorTabs', () => ({
   useOptionalEditorTabsOwner: () => ({}),
@@ -33,7 +35,7 @@ vi.mock('@/features/editor/core/workspace/EditorSpaceContext', () => ({
   useEditorSpace: () => ({}),
 }));
 vi.mock('@/features/editor/core/engine/currentDoc', () => ({
-  getCurrentDoc: () => mock.doc,
+  getCurrentDoc: () => (mock.current === undefined ? mock.doc : mock.current),
 }));
 vi.mock('@/features/editor/core/workspace/workspaceEditAuthority', () => ({
   assertWorkspaceCanEdit: vi.fn(),
@@ -59,6 +61,7 @@ afterEach(async () => {
   vi.clearAllMocks();
   mock.principal = 'alice';
   mock.contextKey = 'canvas';
+  mock.current = undefined;
   mock.doc = null;
 });
 async function attach() {
@@ -97,7 +100,7 @@ it('opens the preview through the tab actions and records it', async () => {
   f.unmount();
   expect(mock.unregister).toHaveBeenCalledOnce();
 });
-it('rejects cross-workspace results, cancelled callbacks, another tab context and a changed account', async () => {
+it('rejects cross-workspace results, cancelled callbacks, another tab context, another current document and a changed account', async () => {
   const f = await attach();
   expect(() =>
     f.open({ ...project, workspaceId: 'other' }, new AbortController().signal),
@@ -108,9 +111,23 @@ it('rejects cross-workspace results, cancelled callbacks, another tab context an
     'workspace-unavailable',
   );
   mock.contextKey = 'canvas';
+  mock.current = null;
+  expect(() => f.open(project, new AbortController().signal)).toThrow(
+    'workspace-unavailable',
+  );
+  mock.current = undefined;
   mock.principal = 'bob';
   expect(() => f.open(project, new AbortController().signal)).toThrow(
     'workspace-unavailable',
   );
   expect(mock.open).not.toHaveBeenCalled();
+});
+
+it('reports a preview the tab actions could not open and records nothing', async () => {
+  const f = await attach();
+  mock.open.mockReturnValueOnce(false);
+  expect(() => f.open(project, new AbortController().signal)).toThrow(
+    'The project preview could not be opened.',
+  );
+  expect(mock.opened).not.toHaveBeenCalled();
 });
