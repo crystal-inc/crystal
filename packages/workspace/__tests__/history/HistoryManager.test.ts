@@ -672,6 +672,51 @@ describe('HistoryManager (store-agnostic)', () => {
         expect(values).toEqual([2, 1, 0, 1, 2, 3]);
       });
 
+      it('does not let an action storing the value another writer left hide that writer', () => {
+        const world = setup();
+        const { manager, store, routes } = world;
+        store.write(remote, () => store.create(node, { x: 0 }));
+        const action = sliced(manager, routes);
+        store.write(agent, () => store.set(node, 'x', 1));
+        edit(world, 'Typing', 2);
+        store.write(agent, () => store.set(node, 'x', 2));
+        action.commit();
+
+        expect(manager.undo(store)?.label).toBe('Typing');
+        expect(x(store)).toBe(1);
+        expect(manager.undo(store)?.label).toBe('Agent');
+        expect(x(store)).toBe(0);
+        manager.redo(store);
+        manager.redo(store);
+        expect(x(store)).toBe(2);
+      });
+
+      it('undoes a held action history stopped following without keeping its timeline', () => {
+        const world = setup();
+        const { manager, store, routes, now } = world;
+        store.write(remote, () => store.create(node, { x: 0 }));
+        const action = sliced(manager, routes);
+        store.write(agent, () => store.set(node, 'x', 1));
+        manager.clear();
+        const scope = manager.beginScope('Action', { label: 'Action' }, [user]);
+        store.write(user, () => store.set(node, 'x', 2));
+        now.value += 1_000;
+        store.write({ label: 'Typing' }, () => store.set(node, 'x', 1));
+        manager.commitScope(scope);
+        action.commit();
+        expect(manager.timelineCount).toBe(1);
+
+        expect(manager.undo(store)?.label).toBe('Typing');
+        expect(manager.undo(store)?.label).toBe('Action');
+        expect(manager.undo(store)?.label).toBe('Agent');
+        expect(x(store)).toBe(0);
+        manager.redo(store);
+        expect(x(store)).toBe(1);
+        // A new edit drops what is left to redo: nothing keeps the timeline.
+        edit(world, 'Later', 5);
+        expect(manager.timelineCount).toBe(0);
+      });
+
       it('starts no timeline for later edits once the held action settles', () => {
         for (const end of ['commit', 'discard'] as const) {
           const world = setup();

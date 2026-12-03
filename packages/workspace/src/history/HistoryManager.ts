@@ -496,10 +496,16 @@ export class HistoryManager {
         }
         timeline = this.startTimeline(key, first, step.before);
       }
-      if (equal && !timeline.seen.has(lineage)) {
-        if (!historyValuesEqual(step.before, this.timelineValue(timeline)))
-          this.settleTimeline(timeline, step.before);
-        continue;
+      // It moves the action's own write only when that write is the one
+      // counting: over another writer's value it would hide that writer,
+      // and the action's step does not take it in either (`appendSteps`).
+      if (equal) {
+        const counting = this.countingWrite(timeline);
+        if (counting < 0 || timeline.writes[counting]!.lineage !== lineage) {
+          if (!historyValuesEqual(step.before, this.timelineValue(timeline)))
+            this.settleTimeline(timeline, step.before);
+          continue;
+        }
       }
       if (!timeline.seen.has(lineage)) {
         // The entry wrote the property before its timeline began, and that
@@ -647,11 +653,17 @@ export class HistoryManager {
       this.countingWrite(timeline, rules.flip) >= 0
     )
       return null;
+    decided.add(timeline);
+    // History no longer follows that action (cleared while it was held): its
+    // step moves the base and takes no place in the timeline.
+    if (owner.retired) {
+      timeline.base = step.before;
+      return { write: step.before };
+    }
     // Undo: its write leaves `after` over the `before` it replaced. Redo
     // (the counterpart's step): it leaves `before` over `after`.
     this.placeWrite(timeline, owner, owner.active ? step.after : step.before, 'first');
     if (owner.active) timeline.base = step.before;
-    decided.add(timeline);
     return { write: step.before };
   }
 

@@ -30,8 +30,8 @@
  * other write already left (ABA), or the value already there. A transaction
  * writes a property at most once (as the Yjs recorder reports it). A write
  * storing the value already there is reported, as Yjs reports one, but
- * changes no timeline: in the log it takes a place only after a write of its
- * own action, and its entry may undo to an unchanged document (it counts as
+ * changes no timeline: in the log it takes a place only over its own
+ * action's write when that write is the one counting, and its entry may undo to an unchanged document (it counts as
  * a change, see (b)).
  *
  * Vanilla `fc.assert(fc.property(...))`, as elsewhere in this package.
@@ -61,7 +61,8 @@ type Event =
   | { readonly kind: 'scopeWrite'; readonly writes: readonly Write[] }
   | { readonly kind: 'close'; readonly commit: boolean }
   | { readonly kind: 'undo' }
-  | { readonly kind: 'redo' };
+  | { readonly kind: 'redo' }
+  | { readonly kind: 'clear' };
 
 interface Scenario {
   readonly events: readonly Event[];
@@ -110,6 +111,7 @@ const scenarios = (values: fc.Arbitrary<number>): fc.Arbitrary<Scenario> => {
       },
       { weight: 1, arbitrary: fc.constant<Event>({ kind: 'undo' }) },
       { weight: 1, arbitrary: fc.constant<Event>({ kind: 'redo' }) },
+      { weight: 1, arbitrary: fc.constant<Event>({ kind: 'clear' }) },
     ),
     { minLength: 1, maxLength: 16 },
   );
@@ -130,7 +132,7 @@ function run({ events: sequence, agentEnd }: Scenario): void {
   const { manager, store, routes, now } = setup();
   const user = { kind: 'local' };
   const agent = { kind: 'agent', label: 'Agent' };
-  store.write(remote, () => store.create(NODE, { x: 0, y: 0, z: 0 }));
+  store.write(remote, () => store.create(NODE, { x: 0, y: 0, z: 0, w: 0 }));
   const held = manager.holdAction(agent, 'first-write');
   routes.set(agent, (batch) => held.record(batch));
 
@@ -183,18 +185,27 @@ function run({ events: sequence, agentEnd }: Scenario): void {
       }
       if (entry === PERMANENT) continue;
       equal.push({ entry, key: w.key });
-      // It takes a place only after a write of its own action.
-      if (log.some((other) => other.entry === entry && other.key === w.key))
-        log.push({ ...w, entry });
+      // It takes a place only over its own action's write, when that is the
+      // one counting: over another writer's value it would hide that writer.
+      const active = activeEntries();
+      const counting = log.findLast(
+        (other) =>
+          other.key === w.key && (other.entry === PERMANENT || active.has(other.entry)),
+      );
+      if (counting?.entry === entry) log.push({ ...w, entry });
     }
     return logged.length > 0;
   };
 
+  function activeEntries() {
+    const active = new Set(manager.undoEntries().map(keyOf));
+    if (agentHeld) active.add(AGENT_PENDING);
+    return active;
+  }
   const read = () =>
     Object.fromEntries(KEYS.map((key) => [key, store.get(NODE, key)]));
   const model = () => {
-    const active = new Set(manager.undoEntries().map(keyOf));
-    if (agentHeld) active.add(AGENT_PENDING);
+    const active = activeEntries();
     const state: Record<string, unknown> = { x: 0, y: 0, z: 0 };
     for (const w of log)
       if (w.entry === PERMANENT || active.has(w.entry)) state[w.key] = w.value;
@@ -203,7 +214,13 @@ function run({ events: sequence, agentEnd }: Scenario): void {
   const steps: string[] = [];
   const context = () =>
     `${JSON.stringify({ sequence, agentEnd })}\nsteps: ${steps.join(', ')}`;
-  const check = (at: string) => expect(read(), `${at}: ${context()}`).toEqual(model());
+  /** History was cleared while the agent write was held: from then on it
+   * follows that write by its step alone, so only (c) and the release of
+   * every timeline are checked. */
+  let cleared = false;
+  const check = (at: string) => {
+    if (!cleared) expect(read(), `${at}: ${context()}`).toEqual(model());
+  };
 
   const endsWhereItStarted = (entry: number) => {
     const first = new Map<string, unknown>();
@@ -247,7 +264,7 @@ function run({ events: sequence, agentEnd }: Scenario): void {
     // undoes an entry that wrote a property back to where it started,
     // which history counts as a change of its own (see `keeps effects when
     // an ordinary coalesced edit ends where it started`).
-    if (ran.length === 0 && !endsWhereItStarted(keyOf(entry)))
+    if (!cleared && ran.length === 0 && !endsWhereItStarted(keyOf(entry)))
       expect(read(), `${at} was a no-op: ${context()}`).not.toEqual(before);
     return true;
   };
@@ -294,7 +311,11 @@ function run({ events: sequence, agentEnd }: Scenario): void {
       const open = scope;
       if (open) apply(user, event.writes, () => keyOf(open.entry!));
     } else if (event.kind === 'close') close(event.commit);
-    else if (!scope) step(event.kind);
+    else if (event.kind === 'clear') {
+      if (scope) continue;
+      manager.clear();
+      cleared = true;
+    } else if (!scope) step(event.kind);
     check(`after event ${index}`);
   }
   close(true);
@@ -320,6 +341,13 @@ function run({ events: sequence, agentEnd }: Scenario): void {
   const depth = manager.undoDepth;
   for (let i = 0; i < depth / 2 && step('undo'); i += 1);
   while (step('redo'));
+
+  // Every timeline goes with the entries that wrote it: once all are undone
+  // and a new edit drops them from redo, none is left.
+  while (step('undo'));
+  manager.stopCapturing();
+  store.write({ label: 'Last' }, () => store.set(NODE, 'w', 1));
+  expect(manager.timelineCount, context()).toBe(0);
 }
 
 describe('history across a sliced agent write', () => {
