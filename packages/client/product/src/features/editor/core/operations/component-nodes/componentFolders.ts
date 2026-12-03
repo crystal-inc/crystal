@@ -3,7 +3,7 @@ import type { OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import type { DocumentComponentEntry } from '../../components/documentComponents';
-import { runWorkspaceAction } from '../../workspace/workspaceActions';
+import { submitWorkspaceAction } from '../../workspace/workspaceActions';
 import {
   applyPageEditIntents,
   planPageEditIntents,
@@ -86,7 +86,7 @@ async function renameAll(
   const changed = renames.filter(([entry, name]) => entry.name !== name);
   if (changed.length === 0) return { ok: true };
   try {
-    await runWorkspaceAction(doc, label, (mutation) => {
+    await submitWorkspaceAction(doc, label, (mutation) => {
       for (const [entry, name] of changed) {
         const page = doc.getPage(entry.pageId);
         if (!page) continue;
