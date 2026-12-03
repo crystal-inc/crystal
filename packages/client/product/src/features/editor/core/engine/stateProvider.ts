@@ -492,12 +492,12 @@ export function createStateProvider(
           'Removed component sources settle only inside their own commit',
         );
       }
-      // A repair can leave a layer unwritable: it is diagnosed, not refused.
+      // A repair can leave a layer unwritable: the settle diagnoses it.
       settleComponentSourceScope(
         doc,
         scenes as WorkspaceMutationContext,
         nodes,
-        { ...TOKEN_GEOMETRY_PROPAGATION, unwritable: 'diagnose' },
+        TOKEN_GEOMETRY_PROPAGATION,
       );
     },
 

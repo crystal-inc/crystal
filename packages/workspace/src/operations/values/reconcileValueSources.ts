@@ -12,12 +12,20 @@ import {
   type ValueSourceResolutionSnapshot,
 } from './propagateValueSources';
 
-export type ValueSourceInvalidation =
+export type ValueSourceInvalidation = (
   | { readonly kind: 'paths'; readonly paths: Set<string>; readonly consumers?: readonly ConsumerAddress[] }
   | { readonly kind: 'context'; readonly before: ValueSourceResolutionSnapshot; readonly consumers?: readonly ConsumerAddress[] }
   /** Every consumer: settle a document whose consumers were never resolved. */
   | { readonly kind: 'environment' }
-  | { readonly kind: 'consumers'; readonly consumers: readonly ConsumerAddress[] };
+  | { readonly kind: 'consumers'; readonly consumers: readonly ConsumerAddress[] }
+) & {
+  /**
+   * Bindings the write itself declared (new or changed sources). One whose
+   * layer cannot take it refuses the write; every other binding is carried,
+   * and an unwritable carried one is diagnosed.
+   */
+  readonly declared?: readonly ConsumerAddress[];
+};
 
 function consumersForInvalidation(
   doc: ValueSourceWorkspace,
@@ -55,6 +63,7 @@ export function reconcileValueSources(
       mutation.context,
       consumersForInvalidation(doc, invalidation, options),
       options,
+      invalidation.declared,
     );
   } finally {
     mutation.close();
@@ -71,7 +80,7 @@ export async function reconcileValueSourcesInSlices(
   const mutation = createWorkspaceMutationContext(doc);
   try {
     const consumers = consumersForInvalidation(doc, invalidation, options);
-    await propagateConsumerValueSourcesInSlices(doc, mutation.context, consumers, slices, options);
+    await propagateConsumerValueSourcesInSlices(doc, mutation.context, consumers, slices, options, invalidation.declared);
   } finally {
     mutation.close();
   }

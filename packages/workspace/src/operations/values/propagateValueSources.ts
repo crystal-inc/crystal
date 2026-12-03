@@ -19,7 +19,7 @@
  */
 
 import { resolveSceneTarget, type SceneGraphLike } from '@repo/engine/scene';
-import { EditIntentRejectedError } from '@repo/engine/operations';
+import { EditIntentRejectedError, planEditIntents } from '@repo/engine/operations';
 import type { ValueSource } from '@repo/engine/nodes';
 import {
   compositePropertySourceTargetForBinding,
@@ -28,6 +28,7 @@ import {
   isPropertySourceTarget,
   preparePropertySource,
   resolvePropertySourceNode,
+  type PropertySourceError,
   type PropertySourceResult,
   resolveAndWriteSource,
   asPureReference,
@@ -62,13 +63,6 @@ export interface ValueSourcePropagationOptions {
     graph: SceneGraphLike,
     consumers: readonly ConsumerAddress[],
   ) => void;
-  /**
-   * What a binding whose layer no longer takes edits does. `refuse` (the
-   * default) throws and rolls the action back. `diagnose` is for a settle after
-   * a removal, which can leave a layer unwritable (an override naming a removed
-   * variant): the binding keeps its last value and records why.
-   */
-  readonly unwritable?: 'refuse' | 'diagnose';
 }
 
 export type ValueSourceResolutionSnapshot = TokenResolutionEnvironment;
@@ -115,14 +109,22 @@ export function propagateAllValueSources(
   return propagateConsumerValueSources(doc, mutation, doc.valueSourceIndex.getAllConsumers(), options);
 }
 
-/** Settle only the authored slots touched by an external document write. */
+/**
+ * Settle the given bindings. Propagation re-evaluates declarations the
+ * document already carries, so it never refuses the write that moved them: a
+ * binding whose layer no longer takes edits (an override on a layer its new
+ * source does not draw) keeps its last value and records why. Only a binding
+ * DECLARED by the same write, listed in `declared`, refuses it when its layer
+ * cannot take it — the declaration itself is the invalid input.
+ */
 export function propagateConsumerValueSources(
   doc: ValueSourceWorkspace,
   mutation: WorkspaceMutationContext,
   consumers: readonly ConsumerAddress[],
   options: ValueSourcePropagationOptions = {},
+  declared: readonly ConsumerAddress[] = [],
 ): readonly PropertySourceResult[] {
-  const work = prepareConsumerPropagation(doc, mutation, consumers, options);
+  const work = prepareConsumerPropagation(doc, mutation, consumers, options, declared);
   work.writeSlice(() => true);
   return work.results;
 }
@@ -134,8 +136,9 @@ export async function propagateConsumerValueSourcesInSlices(
   consumers: readonly ConsumerAddress[],
   slices: WriteSlices,
   options: ValueSourcePropagationOptions = {},
+  declared: readonly ConsumerAddress[] = [],
 ): Promise<readonly PropertySourceResult[]> {
-  const work = prepareConsumerPropagation(doc, mutation, consumers, options);
+  const work = prepareConsumerPropagation(doc, mutation, consumers, options, declared);
   await writeInSlices(slices, work.writeSlice);
   return work.results;
 }
@@ -145,9 +148,11 @@ function prepareConsumerPropagation(
   mutation: WorkspaceMutationContext,
   consumers: readonly ConsumerAddress[],
   options: ValueSourcePropagationOptions,
+  declared: readonly ConsumerAddress[],
 ): { results: PropertySourceResult[]; writeSlice: SliceWriter } {
+  const declaredKeys = new Set(declared.map(consumerAddressKey));
   const consumersByPage = new Map<string, Map<string, ConsumerAddress>>();
-  for (const address of consumers) {
+  for (const address of [...declared, ...consumers]) {
     const page = consumersByPage.get(address.pageId);
     const key = consumerAddressKey(address);
     if (page) page.set(key, address);
@@ -172,6 +177,7 @@ function prepareConsumerPropagation(
             const address = next.value;
             const resolved = resolveAndWriteConsumer(
               doc, mutation, doc.tokenStore, graph, address, preparedComposites, options,
+              declaredKeys.has(consumerAddressKey(address)),
             );
             results.push(...resolved);
             if (resolved.some(({ ok }) => ok)) resolvedConsumers.push(address);
@@ -404,8 +410,11 @@ export function reconcileAllPropertySourceDiagnostics(doc: ValueSourceWorkspace)
       ...(currentNode ? { currentNode } : {}),
       ...(source.modifier === undefined ? {} : { modifier: source.modifier }),
     });
-    if (result.ok) doc.propertySourceDiagnostics.resolve(address);
-    else doc.propertySourceDiagnostics.record(address, source, result.error);
+    if (!result.ok) doc.propertySourceDiagnostics.record(address, source, result.error);
+    // The planner decides whether the layer takes the write, as when settling.
+    else if (!planEditIntents({ pageId: address.pageId, graph: page.sceneGraph, components: doc.componentIndex }, result.value.intents).ok)
+      doc.propertySourceDiagnostics.record(address, source, unwritableDiagnostic(address));
+    else doc.propertySourceDiagnostics.resolve(address);
   }
 }
 
@@ -426,6 +435,7 @@ function resolveAndWriteConsumer(
   address: ConsumerAddress,
   preparedComposites: Set<string>,
   options: ValueSourcePropagationOptions,
+  declared: boolean,
 ): readonly PropertySourceResult[] {
   const pageId = address.pageId;
   const nodeId =
@@ -461,7 +471,7 @@ function resolveAndWriteConsumer(
     const compositeKey = compositeSourceKey(address, entry.source, compositeTarget);
     if (!preparedComposites.has(compositeKey)) {
       preparedComposites.add(compositeKey);
-      const result = settleUnlessUnwritable(doc, address, entry, options, () =>
+      const result = settleUnlessUnwritable(doc, address, entry, declared, () =>
         setPropertySource(doc, mutation, {
           pageId,
           sceneTarget: address.sceneTarget,
@@ -483,7 +493,7 @@ function resolveAndWriteConsumer(
     return propertySourceResults;
   }
   if (propertyTarget && compositeTarget === null) {
-    const result = settleUnlessUnwritable(doc, address, entry, options, () =>
+    const result = settleUnlessUnwritable(doc, address, entry, declared, () =>
       setPropertySource(doc, mutation, {
         pageId,
         sceneTarget: address.sceneTarget,
@@ -517,29 +527,34 @@ function resolveAndWriteConsumer(
 }
 
 /**
- * Resolve one binding; under `unwritable: 'diagnose'`, a binding whose layer
- * no longer takes edits keeps its last value and records why instead of
- * refusing the action. Planning refuses before anything is written.
+ * Resolve one binding. A carried binding whose layer no longer takes edits
+ * keeps its last value and records why; a `declared` one refuses the action.
+ * Planning refuses before anything is written, so nothing is half-applied.
  */
 function settleUnlessUnwritable(
   doc: ValueSourceWorkspace,
   address: ConsumerAddress,
   source: ValueSource,
-  options: ValueSourcePropagationOptions,
+  declared: boolean,
   write: () => PropertySourceResult,
 ): PropertySourceResult | null {
-  if (options.unwritable !== 'diagnose') return write();
+  if (declared) return write();
   try {
     return write();
   } catch (error) {
     if (!(error instanceof EditIntentRejectedError)) throw error;
-    doc.propertySourceDiagnostics.record(address, source, {
-      code: 'incompatible-target-shape',
-      propertyTarget: propertyTargetForBindingTarget(address.bindingTarget),
-      message: 'This layer no longer takes edits; the value is kept as it was.',
-    });
+    doc.propertySourceDiagnostics.record(address, source, unwritableDiagnostic(address));
     return null;
   }
+}
+
+/** Why a carried binding keeps its last value: its layer refuses the write. */
+function unwritableDiagnostic(address: ConsumerAddress): PropertySourceError {
+  return {
+    code: 'incompatible-target-shape',
+    propertyTarget: propertyTargetForBindingTarget(address.bindingTarget),
+    message: 'This layer no longer takes edits; the value is kept as it was.',
+  };
 }
 
 function updateCompositeDiagnostics(

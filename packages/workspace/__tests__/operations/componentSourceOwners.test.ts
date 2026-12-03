@@ -251,21 +251,38 @@ describe('a binding a removal leaves unwritable', () => {
     }
   });
 
-  it('still refuses a Token change that reaches it', async () => {
+  it('keeps it diagnosed through a Token change that reaches it, which lands', async () => {
     const doc = await build('owners-unwritable-token', shape);
     try {
       await run(doc, (mutation) => {
         removeNodesPreservingComponentInstances(doc, mutation, { pageId: doc.getPages()[0]!.id, nodeIds: ['c-v'] });
       });
+      const tokenId = parseTokenId('dark-set-size');
       const result = await new WorkspaceActionRunner(doc).run('Token', (mutation) => {
         const before = captureValueSourceResolutions(doc);
-        const tokenId = parseTokenId('dark-set-size');
         mutation.tokens().setToken('dark-set', tokenId, {
           id: tokenId, setId: 'dark-set', path: 'size', name: 'size', type: 'number', value: { type: 'number', source: '0.7' },
         });
         propagateChangedValueSources(doc, mutation, before);
       });
-      expect(result.ok).toBe(false);
+      expect(result.ok).toBe(true);
+      expect(doc.tokenStore.getToken(tokenId)?.value).toEqual({ type: 'number', source: '0.7' });
+      expect(doc.propertySourceDiagnostics.getAll().map(({ consumerAddress }) => consumerAddress.sceneTarget)).toEqual([target]);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('keeps it diagnosed through an undo of an unrelated edit', async () => {
+    const doc = await build('owners-unwritable-undo', shape);
+    try {
+      await run(doc, (mutation) => {
+        removeNodesPreservingComponentInstances(doc, mutation, { pageId: doc.getPages()[0]!.id, nodeIds: ['c-v'] });
+      });
+      await doc.atomic('Rename', () => doc.getPages()[0]!.sceneGraph.updateNode('a', { name: 'Renamed' }));
+      doc.undo.undo();
+      expect(doc.getPages()[0]!.sceneGraph.getNode('a')?.name).not.toBe('Renamed');
+      expect(doc.propertySourceDiagnostics.getAll().map(({ consumerAddress }) => consumerAddress.sceneTarget)).toEqual([target]);
     } finally {
       await doc.destroy();
     }
@@ -307,11 +324,12 @@ describe('nested edit application', () => {
 describe("a set's own component", () => {
   const set = (defaultVariantId: string, axes: number) =>
     ({ componentSet: { defaultVariantId, variantAxes: Array.from({ length: axes }, (_, index) => ({ id: `axis-${index}`, name: `Axis ${index}`, values: [] })) } }) as never;
+  const writes = (component: string, before: never, after: never) =>
+    writesComponentSource({ getPage: () => undefined, getPages: () => [] }, { pageId: 'p', nodeId: 'n', component, before, after });
   it('changes a source only through its default variant', () => {
-    expect(writesComponentSource('componentSet', set('v', 0), set('v', 1))).toBe(false);
-    expect(writesComponentSource('componentSet', set('v', 0), set('v2', 0))).toBe(true);
-    expect(writesComponentSource('instance', set('v', 0), set('v', 0))).toBe(true);
-    expect(writesComponentSource('fills', set('v', 0), set('v', 0))).toBe(false);
+    expect(writes('componentSet', set('v', 0), set('v', 1))).toBe(false);
+    expect(writes('componentSet', set('v', 0), set('v2', 0))).toBe(true);
+    expect(writes('fills', set('v', 0), set('v', 0))).toBe(false);
   });
 });
 

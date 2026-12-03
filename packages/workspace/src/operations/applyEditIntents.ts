@@ -22,7 +22,11 @@ import {
 import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
 import type { ValueSourceWorkspace } from '../design-document/WorkspaceSceneView';
 import type { WorkspaceMutationContext } from '../mutations';
-import { componentSourceScopeRoots, settleComponentSourceScope } from './values/componentSourceScope';
+import {
+  componentSourceScopeRoots,
+  componentSourceWritesOfPlans,
+  settleComponentSourceScope,
+} from './values/componentSourceScope';
 import type { ValueSourcePropagationOptions } from './values/propagateValueSources';
 
 export interface ApplyEditIntentsInput {
@@ -49,9 +53,13 @@ export function applyEditIntents(
   const roots = outer ?? new Map<string, { readonly pageId: string; readonly nodeId: string }>();
   if (!outer) pendingSourceRoots.set(mutation, roots);
   try {
-    const plans = applyEditIntentsToGraph(doc, mutation.scene(input.pageId), input);
-    for (const nodeId of componentSourceScopeRoots(plans))
-      roots.set(`${input.pageId}\u0000${nodeId}`, { pageId: input.pageId, nodeId });
+    const graph = mutation.scene(input.pageId);
+    const plans = planEditIntentsOrThrow(doc, graph, input);
+    // Read before the write: whether a plan moves a source is a comparison.
+    const sourceWrites = componentSourceWritesOfPlans(input.pageId, graph, plans);
+    applyPlannedEditIntents(graph, plans);
+    for (const root of componentSourceScopeRoots(doc, sourceWrites))
+      roots.set(`${root.pageId}\u0000${root.nodeId}`, root);
     // A nested call (a settle writing a binding) leaves its roots to the
     // outermost one, which settles them once with its own options.
     while (!outer && roots.size > 0) {
@@ -77,6 +85,16 @@ export function applyEditIntentsToGraph(
   graph: SceneGraphLike,
   input: ApplyEditIntentsInput,
 ): readonly PlannedEditIntent[] {
+  const plans = planEditIntentsOrThrow(doc, graph, input);
+  applyPlannedEditIntents(graph, plans);
+  return plans;
+}
+
+function planEditIntentsOrThrow(
+  doc: Pick<WorkspaceDoc, 'componentIndex'>,
+  graph: SceneGraphLike,
+  input: ApplyEditIntentsInput,
+): readonly PlannedEditIntent[] {
   const result = planEditIntents(
     {
       pageId: input.pageId,
@@ -89,12 +107,13 @@ export function applyEditIntentsToGraph(
   if (!result.ok) {
     throw new EditIntentRejectedError(result.intent, result.decision);
   }
-  const plans = result.plans;
+  return result.plans;
+}
 
+function applyPlannedEditIntents(graph: SceneGraphLike, plans: readonly PlannedEditIntent[]): void {
   graph.batchUpdate(() => {
     for (const plan of plans) applyPlannedEditIntent(graph, plan);
   });
-  return plans;
 }
 
 function applyPlannedEditIntent(

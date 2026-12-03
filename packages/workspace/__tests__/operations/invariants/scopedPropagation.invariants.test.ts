@@ -490,13 +490,6 @@ function writeSwap(mutation: WorkspaceMutationContext, pageId: string, nodeId: s
   else if (graph.getNode(nodeId)?.components.componentProperties) graph.removeComponent(nodeId, 'componentProperties');
 }
 
-/**
- * A removal can leave a binding's layer unwritable (an override naming a
- * removed variant); every later propagation would refuse it. Both documents
- * diagnose it instead, so the comparison runs on.
- */
-const DIAGNOSE = { unwritable: 'diagnose' } as const;
-
 type ComponentStep = typeof componentStep extends fc.Arbitrary<infer T> ? T : never;
 
 /** One write that changes what some slot renders, through the operation that owns it. */
@@ -512,7 +505,7 @@ function applySourceStep(
   switch (step.kind) {
     case 'swap':
       writeSwap(mutation, pageId, `i${step.index}`, input.instances[step.index]!.set, step.swap);
-      if (scoped) settleComponentSourceScope(doc, mutation, [{ pageId, nodeId: `i${step.index}` }], DIAGNOSE);
+      if (scoped) settleComponentSourceScope(doc, mutation, [{ pageId, nodeId: `i${step.index}` }]);
       return;
     case 'reset': {
       // The swap goes; the bound overrides under the slot stay.
@@ -525,7 +518,7 @@ function applySourceStep(
           group: { kind: 'property' as const, property: componentFieldTarget('instance', path) },
         })),
       });
-      resetInstanceTargets(doc, mutation, plan, DIAGNOSE);
+      resetInstanceTargets(doc, mutation, plan);
       return;
     }
     case 'ref':
@@ -534,13 +527,13 @@ function applySourceStep(
         nodeId: `s${step.set}-slot`,
         field: 'mainComponent',
         defId: step.bound ? 'slot' : null,
-      }, DIAGNOSE);
+      });
       return;
     case 'default':
       // No operation writes a default alone: a patch settles the set it wrote.
       if (!graph.getNode(step.set) || !graph.getNode(`${step.set}-${step.variant}`)) return;
       graph.updateComponent(step.set, 'componentSet', { defaultVariantId: `${step.set}-${step.variant}` });
-      if (scoped) settleComponentSourceScope(doc, mutation, [{ pageId, nodeId: step.set }], DIAGNOSE);
+      if (scoped) settleComponentSourceScope(doc, mutation, [{ pageId, nodeId: step.set }]);
       return;
     case 'remove': {
       const set = graph.getNode(step.set)?.components.componentSet;
@@ -573,21 +566,21 @@ describe('scoped Token Theme scope over component instances', () => {
                 sceneTarget: { kind: 'node', nodeId: step.nodeId },
                 groupId: 'scheme',
                 themeId: step.theme,
-              }, DIAGNOSE);
+              });
               if (!result.ok) throw new Error(JSON.stringify(result));
             });
             await act(full, (mutation) => {
               const graph = mutation.scene(full.getPages()[0]!.id);
               if (step.theme) graph.updateComponent(step.nodeId, 'themeOverrides', { overrides: { scheme: step.theme } });
               else if (graph.getNode(step.nodeId)?.components.themeOverrides) graph.removeComponent(step.nodeId, 'themeOverrides');
-              propagateAllValueSources(full, mutation, DIAGNOSE);
+              propagateAllValueSources(full, mutation);
             });
           } else {
             // The scoped document settles through the owner of each write alone.
             await act(scoped, (mutation) => applySourceStep(scoped, mutation, input, step, true));
             await act(full, (mutation) => {
               applySourceStep(full, mutation, input, step, false);
-              propagateAllValueSources(full, mutation, DIAGNOSE);
+              propagateAllValueSources(full, mutation);
             });
           }
           expect(nodes(scoped)).toBe(nodes(full));

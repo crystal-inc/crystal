@@ -3,7 +3,7 @@
  * drawn through it: their bound overrides resolve again, as after a full
  * propagation, without the whole document.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import { createSwitchComponentIntent, type EditIntent } from '@repo/engine/operations';
 import { componentLayerId, resolveSceneTarget, type SceneTarget } from '@repo/engine/scene';
@@ -45,10 +45,14 @@ async function build(workspaceId: string, backend: 'yjs' | 'compact', bound: boo
   const page = doc.getPages()[0]!;
   const graph = page.sceneGraph;
   await doc.atomic('Seed', () => {
-    for (const id of ['b', 'c', 'a']) {
+    for (const id of ['b', 'c', 'd', 'a']) {
       graph.addNode(Object.assign(createTestNode('frame', {
         componentSet: { defaultVariantId: `${id}-v`, variantAxes: [] },
-        ...(id === 'a' ? { componentPropertyDefs: { definitions: [{ id: 'slot', name: 'Slot', type: 'instanceSwap', defaultValue: 'b' }] } } : {}),
+        ...(id === 'a' ? { componentPropertyDefs: { definitions: [
+          { id: 'slot', name: 'Slot', type: 'instanceSwap', defaultValue: 'b' },
+          { id: 'label', name: 'Label', type: 'text', defaultValue: 'Label' },
+          { id: 'shown', name: 'Shown', type: 'boolean', defaultValue: true },
+        ] } } : {}),
       }), { id }));
       graph.addNode(Object.assign(createTestNode('frame', { componentVariant: { coordinates: {} } }), { id: `${id}-v` }), id);
       if (id === 'a') {
@@ -58,8 +62,9 @@ async function build(workspaceId: string, backend: 'yjs' | 'compact', bound: boo
           ...(bound ? { componentPropertyRefs: { mainComponent: 'slot' } } : {}),
         }), { id: 'nested' }), 'a-v');
       } else {
+        // D draws no layer at the bound layer's path.
         graph.addNode(Object.assign(createTestNode('rect', {
-          componentLayer: { id: LAYER },
+          componentLayer: { id: id === 'd' ? componentLayerId('other-layer') : LAYER },
           ...(id === 'c' ? { themeOverrides: { overrides: { scheme: 'dark' } } } : {}),
         }), { id: `${id}-child` }), `${id}-v`);
       }
@@ -115,5 +120,50 @@ describe('a swap re-resolves the layers drawn through the slot', () => {
         }
       });
     }
+  }
+});
+
+describe('a write that cannot move a source', () => {
+  for (const backend of ['yjs', 'compact'] as const) {
+    it(`settles nothing: text and boolean property values, ${backend}`, async () => {
+      const doc = await build(`source-scope-inert-${backend}`, backend, true);
+      try {
+        const pageId = doc.getPages()[0]!.id;
+        const set = (defId: string, value: string | boolean) =>
+          resolveSetInstancePropertyIntent(doc.getPages()[0]!.sceneGraph, doc.componentRegistry, pageId, { instanceId: 'i', defId, value });
+        const walk = vi.spyOn(doc.valueSourceIndex, 'getConsumersForNode');
+        await run(doc, (mutation) => applyEditIntents(doc, mutation, { pageId, intents: [set('label', 'Buy now'), set('shown', false)] }));
+        expect(JSON.stringify(doc.getPages()[0]!.sceneGraph.getNode('i')?.components)).toContain('Buy now');
+        expect(walk).not.toHaveBeenCalled();
+        // A swap in the same kind of write still settles.
+        await run(doc, (mutation) => applyEditIntents(doc, mutation, { pageId, intents: [set('slot', 'c')] }));
+        expect(walk).toHaveBeenCalled();
+        expect(opacity(doc)).toBe(0.6);
+      } finally {
+        await doc.destroy();
+      }
+    });
+  }
+});
+
+describe('a binding the new source no longer draws', () => {
+  for (const backend of ['yjs', 'compact'] as const) {
+    it(`is diagnosed, and the swap lands, ${backend}`, async () => {
+      const doc = await build(`source-scope-stale-${backend}`, backend, true);
+      try {
+        const pageId = doc.getPages()[0]!.id;
+        const slotTo = (value: string) =>
+          resolveSetInstancePropertyIntent(doc.getPages()[0]!.sceneGraph, doc.componentRegistry, pageId, { instanceId: 'i', defId: 'slot', value });
+        await run(doc, (mutation) => applyEditIntents(doc, mutation, { pageId, intents: [slotTo('d')] }));
+        expect(JSON.stringify(doc.getPages()[0]!.sceneGraph.getNode('i')?.components)).toContain('"value":"d"');
+        expect(doc.propertySourceDiagnostics.getAll().map(({ consumerAddress }) => consumerAddress.sceneTarget)).toEqual([target]);
+        // Swapping back makes the binding resolve again.
+        await run(doc, (mutation) => applyEditIntents(doc, mutation, { pageId, intents: [slotTo('c')] }));
+        expect(opacity(doc)).toBe(0.6);
+        expect(doc.propertySourceDiagnostics.getAll()).toEqual([]);
+      } finally {
+        await doc.destroy();
+      }
+    });
   }
 });

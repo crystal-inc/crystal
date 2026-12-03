@@ -43,6 +43,9 @@ export {
   COMPONENT_SOURCE_COMPONENTS,
   writesComponentSource,
   componentSourceScopeRoots,
+  componentSourceWritesOfPlans,
   settleComponentSourceScope,
+  settleComponentSourceWrites,
+  type ComponentSourceWrite,
 } from './componentSourceScope';
 export { reconcileValueSources, reconcileValueSourcesInSlices, type ValueSourceInvalidation } from './reconcileValueSources';

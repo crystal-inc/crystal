@@ -3,7 +3,7 @@ import type { ValueSourceWorkspace } from '../design-document/WorkspaceSceneView
 import type { WorkspaceMutationContext } from '../mutations';
 import type { SetComponentPropertyRefInput } from './types';
 import type { ValueSourcePropagationOptions } from './values/propagateValueSources';
-import { settleComponentSourceScope } from './values/componentSourceScope';
+import { settleComponentSourceWrites } from './values/componentSourceScope';
 
 const REF_FIELDS = ['visible', 'characters', 'mainComponent'] as const;
 
@@ -39,7 +39,12 @@ export function setComponentPropertyRef(
     graph.removeComponent(input.nodeId, 'componentPropertyRefs');
     if (Object.keys(kept).length > 0) graph.updateComponent(input.nodeId, 'componentPropertyRefs', kept);
   }
-  if (input.field === 'mainComponent')
-    settleComponentSourceScope(doc, mutation, [{ pageId: input.pageId, nodeId: input.nodeId }], options);
+  settleComponentSourceWrites(doc, mutation, [{
+    pageId: input.pageId,
+    nodeId: input.nodeId,
+    component: 'componentPropertyRefs',
+    before: node.components,
+    after: graph.getNode(input.nodeId)?.components,
+  }], options);
   return true;
 }

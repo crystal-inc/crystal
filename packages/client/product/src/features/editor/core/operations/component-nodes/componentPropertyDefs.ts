@@ -5,11 +5,12 @@ import type {
   EditComponentPropertyInput,
   DeleteComponentPropertyInput,
 } from '@repo/workspace/operations';
-import type {
-  ComponentPropertyDef,
-  ComponentPropertyRefsComponent,
+import {
+  hasComponent,
+  type ComponentPropertyDef,
+  type ComponentPropertyRefsComponent,
+  type NodeComponents,
 } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
 import { removeInstancePropertyOverrideGroup } from '@repo/engine/scene';
 import { generateId } from '@repo/shared';
 import {
@@ -20,7 +21,7 @@ import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import {
-  settleComponentSourceScope,
+  settleComponentSourceWrites,
   type WorkspaceDoc,
   type WorkspaceMutationContext,
 } from '@repo/workspace';
@@ -28,19 +29,30 @@ import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenG
 
 const REF_FIELDS = ['visible', 'characters', 'mainComponent'] as const;
 
-/** A default or a removed swap property changes what the set's slots render. */
+/**
+ * Settle what the set's slots render, when the edit of its definitions
+ * changed it (a swap default, a removed swap property); the workspace decides.
+ */
 function settleSetSourceScope(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
   setId: string,
+  before: NodeComponents | undefined,
   context?: WorkspaceSceneContext,
 ): void {
-  const page = findScenePage(doc, context?.graph ?? requireGraph());
+  const graph = context?.graph ?? requireGraph();
+  const page = findScenePage(doc, graph);
   if (page)
-    settleComponentSourceScope(
+    settleComponentSourceWrites(
       doc,
       mutation,
-      [{ pageId: page.id, nodeId: setId }],
+      [{
+        pageId: page.id,
+        nodeId: setId,
+        component: 'componentPropertyDefs',
+        before,
+        after: graph.getNode(setId)?.components,
+      }],
       TOKEN_GEOMETRY_PROPAGATION,
     );
 }
@@ -187,9 +199,9 @@ export async function editComponentProperty(
     doc,
     'Edit component property',
     async (mutation) => {
+      const before = (context?.graph ?? requireGraph()).getNode(input.setId)?.components;
       const result = await _editComponentProperty(input, context);
-      if (result.ok && input.patch.defaultValue !== undefined)
-        settleSetSourceScope(doc, mutation, input.setId, context);
+      if (result.ok) settleSetSourceScope(doc, mutation, input.setId, before, context);
       return result;
     },
     context,
@@ -307,8 +319,9 @@ export async function deleteComponentProperty(
     doc,
     'Delete component property',
     async (mutation) => {
+      const before = (context?.graph ?? requireGraph()).getNode(input.setId)?.components;
       const result = await _deleteComponentProperty(input, context);
-      if (result.ok) settleSetSourceScope(doc, mutation, input.setId, context);
+      if (result.ok) settleSetSourceScope(doc, mutation, input.setId, before, context);
       return result;
     },
     context,

@@ -185,6 +185,7 @@ export {
 } from './design-document/pageStripOrder';
 export {
   consumerAddressKey,
+  nodeValueSourceConsumers,
   ValueSourceIndex,
   type ConsumerAddress,
 } from './indexes/ValueSourceIndex';
@@ -263,7 +264,10 @@ export {
   COMPONENT_SOURCE_COMPONENTS,
   writesComponentSource,
   componentSourceScopeRoots,
+  componentSourceWritesOfPlans,
   settleComponentSourceScope,
+  settleComponentSourceWrites,
+  type ComponentSourceWrite,
   reconcileValueSources,
   reconcileValueSourcesInSlices,
   type ValueSourceInvalidation,

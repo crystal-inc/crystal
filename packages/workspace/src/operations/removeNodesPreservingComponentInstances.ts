@@ -26,6 +26,6 @@ export function removeNodesPreservingComponentInstances(
     nodeIds: input.nodeIds,
   });
   // A repair can leave a layer unwritable (an override naming a removed
-  // variant): that binding is diagnosed rather than refusing the removal.
-  settleComponentSourceScope(doc, mutation, sourceChangedNodes, { ...options, unwritable: 'diagnose' });
+  // variant): the settle diagnoses that binding rather than refusing the removal.
+  settleComponentSourceScope(doc, mutation, sourceChangedNodes, options);
 }

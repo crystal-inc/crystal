@@ -3,7 +3,7 @@
  * resolves the layers drawn through that slot within the same write, though the
  * graph's lifecycle hooks only reach the component index after the commit.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { setPropertySource, WorkspaceActionRunner, type WorkspaceDoc } from '@repo/workspace';
 import { createTestNode } from '@repo/engine/testing';
@@ -39,7 +39,7 @@ async function build(workspaceId: string, backend: 'yjs' | 'compact'): Promise<W
   const page = doc.getPages()[0]!;
   const graph = page.sceneGraph;
   await doc.atomic('Seed', () => {
-    for (const id of ['b', 'c', 'a']) {
+    for (const id of ['b', 'c', 'd', 'a']) {
       graph.addNode(Object.assign(createTestNode('frame', {
         componentSet: { defaultVariantId: `${id}-v`, variantAxes: [] },
         ...(id === 'a' ? { componentPropertyDefs: { definitions: [{ id: 'slot', name: 'Slot', type: 'instanceSwap', defaultValue: 'b' }] } } : {}),
@@ -52,7 +52,9 @@ async function build(workspaceId: string, backend: 'yjs' | 'compact'): Promise<W
           componentPropertyRefs: { mainComponent: 'slot' },
         }), { id: 'nested' }), 'a-v');
       } else {
-        graph.addNode(Object.assign(createTestNode('rect', { componentLayer: { id: LAYER } }), { id: `${id}-child` }), `${id}-v`);
+        // D draws no layer at the bound layer's path.
+        const layer = id === 'd' ? componentLayerId('other-layer') : LAYER;
+        graph.addNode(Object.assign(createTestNode('rect', { componentLayer: { id: layer } }), { id: `${id}-child` }), `${id}-v`);
       }
     }
     // C's second variant is already themed: it shows once it is the default.
@@ -110,4 +112,30 @@ describe('applyPatch component source scope', () => {
       });
     }
   }
+});
+
+describe('applyPatch over a binding the new source no longer draws', () => {
+  for (const backend of ['yjs', 'compact'] as const) {
+    it(`lands the swap and diagnoses the binding, ${backend}`, async () => {
+      const doc = await build(`patch-source-stale-${backend}`, backend);
+      const result = await applyPatch(doc, [{ op: 'set', id: 'i', attrs: { props: { slot: 'd' } }, unset: [] }], { label: 'Agent', authority: { kind: 'agent' } });
+      expect(result.rejected).toEqual([]);
+      expect(doc.getPages()[0]!.sceneGraph.getNode('i')?.components.componentProperties?.values.slot).toBe('d');
+      expect(doc.propertySourceDiagnostics.getAll().map(({ consumerAddress }) => consumerAddress.sceneTarget)).toEqual([target]);
+    });
+  }
+});
+
+describe('applyPatch over a property value that names no source', () => {
+  it('settles nothing drawn through the set', async () => {
+    const doc = await build('patch-source-inert', 'yjs');
+    const walk = vi.spyOn(doc.componentIndex, 'getInstances');
+    // `nested` sits in A's variant: settling it would visit A's instances.
+    const text = await applyPatch(doc, [{ op: 'set', id: 'nested', attrs: { props: { caption: 'Buy now' } }, unset: [] }], { label: 'Agent' });
+    expect(text.rejected).toEqual([]);
+    expect(walk).not.toHaveBeenCalled();
+    const swap = await applyPatch(doc, [{ op: 'set', id: 'nested', attrs: { props: { caption: 'c' } }, unset: [] }], { label: 'Agent' });
+    expect(swap.rejected).toEqual([]);
+    expect(walk).toHaveBeenCalled();
+  });
 });

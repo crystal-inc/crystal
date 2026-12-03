@@ -13,11 +13,14 @@ import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
 import { validateProgramDefinition } from '@repo/paint';
 import {
   AtomicError,
+  consumerAddressKey,
+  nodeValueSourceConsumers,
   writesComponentSource,
   captureValueSourceResolutions,
   consumersInTokenThemeScope,
   reconcileValueSources,
   reconcileValueSourcesInSlices,
+  type ConsumerAddress,
   type ValueSourceInvalidation,
   type ValueSourceResolutionSnapshot,
 } from '@repo/workspace';
@@ -152,6 +155,12 @@ class Writer {
   readonly changedTokenPaths = new Set<string>();
   readonly writtenNodes = new Set<string>();
   readonly tokenScopeRoots = new Set<string>();
+  /**
+   * Nodes whose bindings this patch authored: an added node (`null`, every
+   * binding is new) or one whose sources it set, with the sources it had
+   * before the patch by page-independent slot.
+   */
+  readonly declaringNodes = new Map<string, ReadonlyMap<string, string> | null>();
   tokenContextChanged = false;
   tokenEnvironmentChanged = false;
 
@@ -326,6 +335,7 @@ class Writer {
       return rejectAdd('engine-error', String(error));
     }
     this.writtenNodes.add(node.id);
+    this.declaringNodes.set(node.id, null);
     if (node.parentId === null) this.createdRoots.push(node.id);
     this.applied += 1;
   }
@@ -368,6 +378,8 @@ class Writer {
       }
     }
     if (built.name !== node.name) graph.updateNode(op.id, { name: built.name });
+    if ((dirty.has('valueSources') || dirty.has('instanceOverrides')) && !this.declaringNodes.has(op.id))
+      this.declaringNodes.set(op.id, slotSources(found.pageId, node));
     for (const key of dirty) {
       const next = built.components[key];
       if (COLLECTION_KEYS.has(key) && next !== undefined) {
@@ -391,8 +403,9 @@ class Writer {
     // Theme chain of everything drawn through this node.
     if (
       dirty.has('themeOverrides') ||
-      dirty.has('instanceOverrides') ||
-      [...dirty].some((key) => writesComponentSource(key, node.components, built.components))
+      [...dirty].some((component) => writesComponentSource(this.workspace, {
+        pageId: found.pageId, nodeId: op.id, component, before: node.components, after: built.components,
+      }))
     )
       this.tokenScopeRoots.add(op.id);
     this.applied += 1;
@@ -785,12 +798,23 @@ export async function applyPatch(workspace: WritableCrystalWorkspace, patch: Cry
           workspace.valueSourceIndex.getConsumersForNode(pageId, nodeId)),
         ...consumersInTokenThemeScope(workspace, scopeRoots),
       ];
+      // A binding the patch wrote that its layer cannot take refuses the patch;
+      // one it only re-evaluates is diagnosed.
+      const declared: ConsumerAddress[] = [];
+      for (const [nodeId, previous] of writer.declaringNodes) {
+        const found = writer.locate(nodeId);
+        if (!found) continue;
+        for (const address of workspace.valueSourceIndex.getConsumersForNode(found.pageId, nodeId)) {
+          const source = workspace.valueSourceIndex.getSource(address);
+          if (previous === null || previous.get(slotKey(address)) !== JSON.stringify(source)) declared.push(address);
+        }
+      }
       if ((writer.tokenContextChanged || writer.tokenEnvironmentChanged) && before !== null)
-        return { kind: 'context', before, consumers };
-      if (writer.tokenEnvironmentChanged) return { kind: 'environment' };
+        return { kind: 'context', before, consumers, declared };
+      if (writer.tokenEnvironmentChanged) return { kind: 'environment', declared };
       if (writer.changedTokenPaths.size)
-        return { kind: 'paths', paths: writer.changedTokenPaths, consumers };
-      return consumers.length ? { kind: 'consumers', consumers } : null;
+        return { kind: 'paths', paths: writer.changedTokenPaths, consumers, declared };
+      return consumers.length ? { kind: 'consumers', consumers, declared } : null;
     };
     const writeSlice = patchSliceWriter(writer, patch);
     const { slices } = options;
@@ -835,4 +859,17 @@ export async function applyPatch(workspace: WritableCrystalWorkspace, patch: Cry
     refreshSourceIndex();
   }
   return { applied: writer.applied, rejected: writer.rejected, createdRootIds: writer.createdRoots };
+}
+
+/** A binding slot independent of the page its node sits on. */
+function slotKey(address: ConsumerAddress): string {
+  return consumerAddressKey({ ...address, pageId: '' });
+}
+
+/** A node's binding sources by page-independent slot. */
+function slotSources(pageId: string, node: BaseNode): ReadonlyMap<string, string> {
+  const sources = new Map<string, string>();
+  for (const { address, source } of nodeValueSourceConsumers(pageId, node).values())
+    sources.set(slotKey(address), JSON.stringify(source));
+  return sources;
 }

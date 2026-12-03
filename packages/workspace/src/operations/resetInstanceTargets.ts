@@ -9,7 +9,7 @@ import {
 } from '@repo/engine/scene';
 import type { WorkspaceMutationContext } from '../mutations';
 import type { ValueSourceWorkspace } from '../design-document/WorkspaceSceneView';
-import { settleComponentSourceScope } from './values/componentSourceScope';
+import { settleComponentSourceWrites } from './values/componentSourceScope';
 import type { ValueSourcePropagationOptions } from './values/propagateValueSources';
 
 export type ResetInstanceTargetRequest =
@@ -110,7 +110,7 @@ export function planResetInstanceTargets(
 /**
  * Apply one preflighted reset plan through its owning page mutation. A reset
  * override may have picked what a slot renders (a swap, a property value) or a
- * Theme, so the layers drawn through each reset instance are settled too.
+ * Theme; the layers drawn through an instance whose reset did are settled too.
  */
 export function resetInstanceTargets(
   doc: ValueSourceWorkspace,
@@ -119,15 +119,20 @@ export function resetInstanceTargets(
   options: ValueSourcePropagationOptions = {},
 ): void {
   const graph = mutation.scene(plan.pageId);
+  const writes = plan.updates.map(({ instanceId, properties }) => {
+    const before = graph.getNode(instanceId)?.components;
+    return {
+      pageId: plan.pageId,
+      nodeId: instanceId,
+      component: 'instanceOverrides',
+      before,
+      after: before && { ...before, instanceOverrides: { properties: [...properties] } },
+    };
+  });
   for (const update of plan.updates) {
     graph.updateComponent(update.instanceId, 'instanceOverrides', {
       properties: update.properties,
     });
   }
-  settleComponentSourceScope(
-    doc,
-    mutation,
-    plan.updates.map(({ instanceId }) => ({ pageId: plan.pageId, nodeId: instanceId })),
-    options,
-  );
+  settleComponentSourceWrites(doc, mutation, writes, options);
 }
