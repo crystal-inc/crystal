@@ -3,6 +3,8 @@ name: "@repo/paint architecture"
 description: "Architecture and API docs for @repo/paint"
 globs: "packages/paint/**"
 applyTo: "packages/paint/**"
+paths:
+  - "packages/paint/**"
 ---
 
 # @repo/paint

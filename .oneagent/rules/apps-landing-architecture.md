@@ -3,6 +3,8 @@ name: "landing architecture"
 description: "Architecture and API docs for landing"
 globs: "apps/landing/**"
 applyTo: "apps/landing/**"
+paths:
+  - "apps/landing/**"
 ---
 
 # Crystal Landing

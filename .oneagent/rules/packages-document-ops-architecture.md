@@ -3,6 +3,8 @@ name: "@repo/document-ops architecture"
 description: "Architecture and API docs for @repo/document-ops"
 globs: "packages/document-ops/**"
 applyTo: "packages/document-ops/**"
+paths:
+  - "packages/document-ops/**"
 ---
 
 # @repo/document-ops

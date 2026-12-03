@@ -3,6 +3,8 @@ name: 'Performance and debugging'
 description: 'General method for diagnosing unfamiliar bugs and performance problems at their source'
 globs: '**/*.{ts,tsx,js,rs}'
 applyTo: '**/*.{ts,tsx,js,rs}'
+paths:
+  - "**/*.{ts,tsx,js,rs}"
 ---
 
 # Diagnosing new problems

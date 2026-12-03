@@ -3,6 +3,8 @@ name: "@repo/renderer architecture"
 description: "Architecture and API docs for @repo/renderer"
 globs: "packages/renderer/**"
 applyTo: "packages/renderer/**"
+paths:
+  - "packages/renderer/**"
 ---
 
 # @repo/renderer
