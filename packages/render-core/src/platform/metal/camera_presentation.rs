@@ -499,6 +499,25 @@ struct IdleScreen {
 // SAFETY: the screen texture is only read by a copy, under the lock above.
 unsafe impl Send for IdleScreen {}
 
+impl PublishedFrames {
+    /// The readiness observer of a ready frame a newer exact frame replaced
+    /// on screen. Its retry can never be shown, and until it reports, its
+    /// display credit holds a drawable: a later frame would get no lease and
+    /// take the copy path. An observer a submission in flight still holds
+    /// (`exact_observer`) is left to that submission's receipt.
+    fn superseded_observer(&self) -> Option<PresentedFrameCallback> {
+        let ready = self.ready.as_ref()?;
+        let (exact, _) = self.output.last_exact?;
+        if exact.scope != ready.snapshot.scope || exact.ordinal <= ready.snapshot.ordinal {
+            return None;
+        }
+        let observer = ready.observer.as_ref()?;
+        (Arc::strong_count(observer) == 1)
+            .then(|| observer.take())
+            .flatten()
+    }
+}
+
 #[derive(Default)]
 struct PublishedFrames {
     ready: Option<Arc<ReadyFrame>>,
@@ -669,6 +688,11 @@ impl Shared {
             || self.camera.ready_output_scope() != Some(output.snapshot.scope)
             || !frames.output.permits(output, latest)
         {
+            // A refused retry of the ready frame releases its own lease first.
+            drop(exact_observer);
+            let superseded = frames.superseded_observer();
+            drop(frames);
+            drop(superseded);
             return SubmitOutcome::Refused;
         }
         let submission = frames.output.submit(output);
@@ -720,7 +744,10 @@ impl Shared {
             command.addCompletedHandler(block2::RcBlock::as_ptr(&release));
         }
         command.commit();
+        let superseded = frames.superseded_observer();
         drop(frames);
+        // Reported unshown outside the frame lock, like any receipt.
+        drop(superseded);
         // The display callback, or the drawable's release, now owns the receipt.
         drop(receipt_slot);
         SubmitOutcome::Submitted
@@ -772,6 +799,15 @@ impl Drop for OutputReceipt {
                 observer(time);
             }
         }
+        // A skipped attempt left the observer for its retry. A newer exact
+        // frame already submitted makes that retry impossible.
+        drop(self.exact_observer.take());
+        let superseded = shared
+            .frames
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .superseded_observer();
+        drop(superseded);
         shared.camera.wake();
     }
 }
@@ -1995,6 +2031,75 @@ mod tests {
             command.waitUntilCompleted();
             assert_eq!(command.status(), MTLCommandBufferStatus::Completed);
             assert_eq!(shared.candidate(false).unwrap().source.snapshot.ordinal, 2);
+        });
+    }
+
+    /// A ready frame whose exact attempt was skipped keeps its readiness
+    /// observer for the retry, until a newer exact frame is submitted: that
+    /// retry can never be shown, so its display credit is released at once
+    /// instead of holding a drawable until the next copy is published.
+    #[test]
+    fn a_newer_exact_frame_releases_the_superseded_retry_observer() {
+        autoreleasepool(|_| {
+            let Some(device) = objc2_metal::MTLCreateSystemDefaultDevice() else {
+                return;
+            };
+            let shape = TextureShape {
+                width: 16,
+                height: 16,
+                format: MTLPixelFormat::BGRA8Unorm,
+            };
+            let shared = Arc::new(Shared::default());
+            shared.camera.activate(SCOPE.0);
+            let (did_display, display) = std::sync::mpsc::channel::<f64>();
+            let observer = Arc::new(SceneObserver(Mutex::new(Some(Box::new(move |time| {
+                did_display.send(time).unwrap()
+            })))));
+            shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
+                texture: shape.allocate(&device).unwrap(),
+                snapshot: snapshot(1, 1, 0.),
+                background: None,
+                fixed_chrome: false,
+                observer: Some(Arc::clone(&observer)),
+            }));
+            // Frame 1's first attempt was skipped: its receipt leaves the
+            // observer for a retry.
+            let first = shared
+                .frames
+                .lock()
+                .unwrap()
+                .output
+                .submit(FrameOutput::exact(snapshot(1, 1, 0.), None));
+            drop(OutputReceipt {
+                shared: Arc::downgrade(&shared),
+                submission: first,
+                exact_observer: Some(Arc::clone(&observer)),
+                preview_observer: None,
+                shown_at: None,
+            });
+            assert!(display.try_recv().is_err());
+            assert!(observer.0.lock().unwrap().is_some(), "kept for the retry");
+            drop(observer);
+
+            // Frame 2 presents directly; frame 1's retry is now impossible.
+            let second = shared
+                .frames
+                .lock()
+                .unwrap()
+                .output
+                .submit(FrameOutput::exact(snapshot(2, 1, 0.), None));
+            drop(OutputReceipt {
+                shared: Arc::downgrade(&shared),
+                submission: second,
+                exact_observer: None,
+                preview_observer: None,
+                shown_at: Some(1.),
+            });
+            assert_eq!(
+                display.try_recv(),
+                Err(std::sync::mpsc::TryRecvError::Disconnected),
+                "the superseded observer reported the frame unshown"
+            );
         });
     }
 

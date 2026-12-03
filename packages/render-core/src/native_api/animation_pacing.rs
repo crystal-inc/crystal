@@ -1,11 +1,14 @@
 //! The one decision of when the autonomous loop may start a frame. Fresh state
 //! (input, modifiers, a commit) and clock-driven pixels may pipeline behind one
 //! unresolved drawable; owed continuations (unfinished tiles, settles) wait until
-//! none is queued. No frame starts behind two: with the drawable on screen
-//! they hold every drawable a `CAMetalLayer` has, however late the display
-//! shows frames. The render thread keeps receiving (and coalescing) every
-//! mutation while it waits, so the frame it then renders shows the newest
-//! state.
+//! none is queued. No frame starts behind two, or three while the display
+//! shows a frame three refreshes after its submission: the render thread keeps
+//! receiving (and coalescing) every mutation while it waits, so the frame it
+//! then renders shows the newest state.
+//!
+//! When a frame may start and when the render thread may wait for a drawable
+//! are separate decisions. A frame rendered ahead of a free drawable is handed
+//! to the presentation worker, which waits for one instead.
 use super::{messages::Msg, present_clock::PresentClock, PresentedFrameCallback};
 use super::{CameraFrameAdmission, CameraPresentation};
 pub(crate) use crate::trace::FrameDemand;
@@ -24,8 +27,7 @@ impl FrameDemand {
         match self {
             // Unbounded, input queued up to the swapchain depth (3 drawables)
             // and reached the display 2–3 vsyncs late. One drawable may wait for
-            // presentation while its successor renders. With the one on screen
-            // that is every drawable, so no display latency deepens it.
+            // presentation while its successor renders.
             Self::Fresh | Self::Clock => 2,
             // Nothing queued: an input arriving now is never behind owed work.
             Self::Continuation => 1,
@@ -98,6 +100,10 @@ struct Credits {
     waiting: Option<FrameDemand>,
     /// Scene frames holding a drawable lease (`lease_scene_drawable`).
     leased: usize,
+    /// Smoothed time from submission to display, in ms.
+    display_latency_ms: Option<f64>,
+    /// Frames queued at once to show a frame on every refresh.
+    display_depth: usize,
 }
 
 /// Drawables a `CAMetalLayer` hands out (`maximumDrawableCount`, default 3).
@@ -125,17 +131,36 @@ impl Credits {
         }
     }
 
-    /// A scene frame waits for its own window of scene frames, and for a
-    /// drawable. Camera frames do not count against the window, but they hold
-    /// drawables: the layer's drawables are the unresolved submissions plus
-    /// the one shown, so no frame starts behind `FREE_DRAWABLE_QUEUE`
-    /// submissions of any queue, at any display latency (`camera_deadline`
-    /// keeps the same). A display that shows frames late cannot be fed a
-    /// deeper queue: the extra frame would only wait in `nextDrawable`.
-    ///
-    /// Expiry lets a frame start past a callback Core Animation never
-    /// delivers; whether its presentation may then wait for a drawable is
-    /// `drawable_free`'s strict answer, not this one.
+    /// A frame shown `latency_ms` after submission: a queue shallower than that many refreshes skips refreshes.
+    fn displayed_after(&mut self, latency_ms: f64, interval_ms: f64) {
+        if !(latency_ms.is_finite() && interval_ms > 0.) {
+            return;
+        }
+        let smoothed = self
+            .display_latency_ms
+            .map_or(latency_ms, |previous| previous * 0.75 + latency_ms * 0.25);
+        self.display_latency_ms = Some(smoothed);
+        // Submissions land a few ms after a refresh, displays exactly on one.
+        let refreshes = (smoothed / interval_ms - 0.25).ceil().max(0.) as usize;
+        self.display_depth = refreshes.min(MAX_DISPLAY_DEPTH);
+    }
+
+    /// Submissions a frame of this kind may start behind.
+    fn window(&self, demand: FrameDemand) -> usize {
+        match demand {
+            FrameDemand::Continuation => demand.window(),
+            _ => demand.window().max(self.display_depth),
+        }
+    }
+
+    /// A scene frame waits for its own window of scene frames, and for the
+    /// pool: camera frames do not count against the window, but they hold
+    /// drawables. Up to `FREE_DRAWABLE_QUEUE` unresolved submissions a frame
+    /// still finds a drawable beside the one on screen; a display that shows
+    /// frames three refreshes late keeps one more frame rendering ahead. That
+    /// frame has no free drawable when it finishes, so it gets no lease
+    /// (`drawable_free`) and the presentation worker waits for its drawable,
+    /// never the render thread.
     fn admission(
         &self,
         demand: FrameDemand,
@@ -146,9 +171,13 @@ impl Credits {
             .unresolved
             .values()
             .filter(|entry| entry.queue == OutputQueue::Scene);
-        let own = Self::pool_deadline(scene, demand.window(), stale_after);
-        let drawables =
-            Self::pool_deadline(self.unresolved.values(), FREE_DRAWABLE_QUEUE, stale_after);
+        let window = self.window(demand);
+        let own = Self::pool_deadline(scene, window, stale_after);
+        let drawables = Self::pool_deadline(
+            self.unresolved.values(),
+            window.max(FREE_DRAWABLE_QUEUE),
+            stale_after,
+        );
         own.into_iter()
             .chain(drawables)
             .filter(|deadline| now < *deadline)
@@ -168,15 +197,16 @@ impl Credits {
     }
 
     fn camera_deadline(&self, now: Instant) -> Option<Instant> {
-        // A camera frame takes a drawable only while one is free, and never
-        // the one a scene frame leased: an exact frame outranks a projection
-        // of an older one. The lease ends, and wakes the camera, with that
-        // frame's present.
-        let free = FREE_DRAWABLE_QUEUE.saturating_sub(self.leased);
-        if free == 0 {
-            return Some(now + STALE_DRAWABLE);
+        // A camera frame takes a drawable only while one is free. While a scene
+        // frame holds a lease it counts every unresolved submission, however
+        // old, exactly as the lease did: an expired credit (a late callback)
+        // must not let the camera take the drawable the lease promised. The
+        // lease ends, and wakes the camera, with that frame's present.
+        if self.leased > 0 {
+            return (self.unresolved.len() + self.leased >= FREE_DRAWABLE_QUEUE)
+                .then_some(now + STALE_DRAWABLE);
         }
-        Self::pool_deadline(self.unresolved.values(), free, STALE_DRAWABLE)
+        Self::pool_deadline(self.unresolved.values(), FREE_DRAWABLE_QUEUE, STALE_DRAWABLE)
             .filter(|deadline| *deadline > now)
     }
 
@@ -400,7 +430,19 @@ impl Drop for Submission {
             }
         }
 
+        let interval = pacing.present_clock().interval();
         let mut credits = pacing.credits();
+        if let (Some(shown), Some(submitted), Some(interval)) = (
+            self.shown_at.filter(|_| scene),
+            credits
+                .unresolved
+                .get(&self.ordinal)
+                .map(|entry| entry.since),
+            interval,
+        ) {
+            let latency = shown.saturating_duration_since(submitted).as_secs_f64() * 1000.;
+            credits.displayed_after(latency, interval);
+        }
         credits.resolve(self.ordinal, self.queue, self.displayed);
         let wake = credits.waiting.is_some_and(|demand| {
             credits
@@ -539,44 +581,131 @@ mod tests {
         }
     }
 
-    /// The layer has `MAX_DISPLAY_DEPTH` drawables and keeps the one on
-    /// screen, so a frame starts only behind fewer than `FREE_DRAWABLE_QUEUE`
-    /// submissions of any queue, whatever the mix of scene and camera frames.
-    /// No display latency deepens that: a queue three deep (once allowed for
-    /// a display three refreshes behind) left the render thread blocked in
-    /// `nextDrawable`. Expired credits admit a frame; only fresh ones wait.
+    /// A display one refresh slower than the queue gets one more frame
+    /// rendering ahead; owed work never pipelines. The extra frame is never
+    /// leased a drawable: it is presented by the worker.
     #[test]
-    fn a_frame_starts_only_while_a_drawable_stays_free_at_every_queue_depth() {
+    fn the_queue_follows_how_long_the_display_takes() {
         let start = Instant::now();
         let stale = Duration::from_millis(100);
-        for scene in 0..=MAX_DISPLAY_DEPTH {
-            for camera in 0..=MAX_DISPLAY_DEPTH {
-                let mut credits = Credits::default();
-                let mut ordinal = 0;
-                for queue in std::iter::repeat_n(OutputQueue::Scene, scene)
-                    .chain(std::iter::repeat_n(OutputQueue::Camera, camera))
-                {
-                    ordinal += 1;
-                    credits.submit(ordinal, start, queue);
-                }
-                for demand in [FrameDemand::Fresh, FrameDemand::Clock, FrameDemand::Continuation] {
-                    let free = scene < demand.window() && scene + camera < FREE_DRAWABLE_QUEUE;
+        let mut credits = Credits::default();
+        credits.submit(1, start, OutputQueue::Scene);
+        credits.submit(2, start, OutputQueue::Scene);
+        assert!(matches!(
+            credits.admission(FrameDemand::Clock, start, stale),
+            FrameAdmission::WaitUntil(_)
+        ));
+        // Shown three refreshes after submission (composited): queue three.
+        for _ in 0..8 {
+            credits.displayed_after(47.5, 16.67);
+        }
+        for demand in [FrameDemand::Clock, FrameDemand::Fresh] {
+            assert_eq!(
+                credits.admission(demand, start, stale),
+                FrameAdmission::Ready(demand)
+            );
+        }
+        assert!(!credits.drawable_free(), "the frame ahead waits on the worker");
+        assert!(matches!(
+            credits.admission(FrameDemand::Continuation, start, stale),
+            FrameAdmission::WaitUntil(_)
+        ));
+        credits.submit(3, start, OutputQueue::Scene);
+        assert!(matches!(
+            credits.admission(FrameDemand::Clock, start, stale),
+            FrameAdmission::WaitUntil(_)
+        ));
+        // Shown two refreshes after submission again: back to two.
+        for _ in 0..12 {
+            credits.displayed_after(30.5, 16.67);
+        }
+        credits.resolve(3, OutputQueue::Scene, false);
+        assert!(matches!(
+            credits.admission(FrameDemand::Clock, start, stale),
+            FrameAdmission::WaitUntil(_)
+        ));
+        // Never deeper than the layer's drawables.
+        credits.displayed_after(400., 16.67);
+        assert!(credits.window(FrameDemand::Clock) <= MAX_DISPLAY_DEPTH);
+    }
+
+    /// At every display depth and mix of queued scene and camera frames, a
+    /// frame starts only within its window, and the render thread may wait for
+    /// a drawable (`drawable_free`) only when one stays free beside the one on
+    /// screen, whatever the depth. Expired credits admit a frame; only fresh
+    /// ones wait.
+    #[test]
+    fn admission_follows_the_depth_but_a_lease_only_a_free_drawable() {
+        let start = Instant::now();
+        let stale = Duration::from_millis(100);
+        for depth in 0..=MAX_DISPLAY_DEPTH {
+            for scene in 0..=MAX_DISPLAY_DEPTH {
+                for camera in 0..=MAX_DISPLAY_DEPTH {
+                    let mut credits = Credits {
+                        display_depth: depth,
+                        ..Credits::default()
+                    };
+                    let mut ordinal = 0;
+                    for queue in std::iter::repeat_n(OutputQueue::Scene, scene)
+                        .chain(std::iter::repeat_n(OutputQueue::Camera, camera))
+                    {
+                        ordinal += 1;
+                        credits.submit(ordinal, start, queue);
+                    }
+                    for demand in [FrameDemand::Fresh, FrameDemand::Clock, FrameDemand::Continuation] {
+                        let window = match demand {
+                            FrameDemand::Continuation => 1,
+                            _ => depth.max(2),
+                        };
+                        let starts =
+                            scene < window && scene + camera < window.max(FREE_DRAWABLE_QUEUE);
+                        assert_eq!(
+                            credits.admission(demand, start, stale).ready().is_some(),
+                            starts,
+                            "{demand:?} at depth {depth} behind {scene} scene + {camera} camera"
+                        );
+                        assert_eq!(
+                            credits.admission(demand, start + stale, stale),
+                            FrameAdmission::Ready(demand),
+                            "expired credits never hold a frame back"
+                        );
+                    }
+                    assert_eq!(credits.drawable_free(), scene + camera < FREE_DRAWABLE_QUEUE);
+                    // The camera never queues past the free drawable either.
                     assert_eq!(
-                        credits.admission(demand, start, stale).ready().is_some(),
-                        free,
-                        "{demand:?} behind {scene} scene + {camera} camera frames"
-                    );
-                    assert_eq!(
-                        credits.admission(demand, start + stale, stale),
-                        FrameAdmission::Ready(demand),
-                        "expired credits never hold a frame back"
+                        credits.camera_deadline(start).is_none(),
+                        scene + camera < FREE_DRAWABLE_QUEUE
                     );
                 }
-                // Whether the render thread may wait for a drawable ignores
-                // expiry: without one the frame goes to the worker instead.
-                assert_eq!(credits.drawable_free(), scene + camera < FREE_DRAWABLE_QUEUE);
             }
         }
+    }
+
+    /// A late callback's expired credit lets the camera queue a frame, but
+    /// never into the drawable a scene frame leased.
+    #[test]
+    fn a_leased_drawable_stays_with_the_scene_past_an_expired_credit() {
+        let (send, _receive) = channel();
+        let pacing = AnimationPacing::new(send);
+        let late = pacing.observe(None, false);
+        let mut credits = pacing.credits();
+        for credit in credits.unresolved.values_mut() {
+            credit.since -= STALE_DRAWABLE + Duration::from_millis(20);
+        }
+        drop(credits);
+        // Without a lease the expired credit no longer holds the camera back.
+        assert!(pacing.credits().camera_deadline(Instant::now()).is_none());
+        let lease = pacing.lease_scene_drawable().expect("one drawable is free");
+        assert!(matches!(
+            pacing.observe_camera(None),
+            CameraFrameAdmission::WaitUntil(_)
+        ));
+        drop(lease);
+        assert!(matches!(
+            pacing.observe_camera(None),
+            CameraFrameAdmission::Ready(_)
+        ));
+        drop(late);
     }
 
     /// A scene frame's lease keeps its drawable from the camera worker, and
