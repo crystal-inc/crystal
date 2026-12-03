@@ -742,6 +742,15 @@ describe('PropertiesPanel — live authored edits', () => {
         normalX: 0,
         normalY: 1,
       }),
+      // The new frame's name, above it. Labels are no longer gated by LOD here;
+      // render-core shows one only where it fits (92f76b874).
+      expect.objectContaining({
+        text: 'Frame 1',
+        anchorX: 0,
+        anchorY: 0,
+        normalY: -1,
+        fitBasedVisibility: true,
+      }),
     ]);
 
     expect(chrome.labels[0]?.tangentY === 0).toBe(true);
