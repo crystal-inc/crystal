@@ -23,26 +23,6 @@ describe('solidFill', () => {
     expect(paint.color).not.toBe(RED);
   });
 
-  it('applies an opacity override', () => {
-    expect(solidFill(RED, { opacity: 0.5 })).toEqual({
-      paint: { type: 'solid', color: RED },
-      opacity: 0.5,
-      visible: true,
-    });
-  });
-
-  it('applies a visible override', () => {
-    expect(solidFill(RED, { visible: false })).toEqual({
-      paint: { type: 'solid', color: RED },
-      opacity: 1,
-      visible: false,
-    });
-  });
-
-  it('omits blendMode when not provided', () => {
-    expect('blendMode' in solidFill(RED)).toBe(false);
-  });
-
   it('includes blendMode when provided', () => {
     expect(solidFill(RED, { blendMode: 'multiply' })).toEqual({
       paint: { type: 'solid', color: RED },

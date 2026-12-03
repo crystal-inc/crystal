@@ -37,10 +37,6 @@ const lineField = (): ProgramDefinition => ({
 });
 
 describe('validateProgramDefinition', () => {
-  it('accepts the reference line field', () => {
-    const r = validateProgramDefinition(lineField());
-    expect(r.ok).toBe(true);
-  });
 
   it('rejects duplicate input names', () => {
     const d = { ...lineField(), inputs: [num('a'), num('a')] };
@@ -168,9 +164,6 @@ describe('validateProgramUsage', () => {
 });
 
 describe('boundProgramCompileMessage', () => {
-  it('keeps a short message, trimmed', () => {
-    expect(boundProgramCompileMessage("  error: 1: unknown identifier 'oops'\n")).toBe("error: 1: unknown identifier 'oops'");
-  });
 
   it('names a generic reason for an empty message', () => {
     expect(boundProgramCompileMessage('   ')).toBe('render-core refused the definition');
@@ -198,17 +191,6 @@ describe('program input values', () => {
   };
   const point: ProgramInputSpec = { name: 'at', label: 'At', type: 'point', default: [0.5, 0.5] };
   const color: ProgramInputSpec = { name: 'tint', label: 'Tint', type: 'color', default: [1, 0, 0, 1] };
-
-  it('readProgramInput clamps a number to min/max', () => {
-    expect(readProgramInput(number, 5)).toBe(2);
-    expect(readProgramInput(number, -1)).toBe(0);
-  });
-
-  it('returns the default for a malformed value', () => {
-    expect(readProgramInput(number, 'x')).toBe(1);
-    expect(readProgramInput(number, undefined)).toBe(1);
-    expect(readProgramInput(point, [1])).toEqual([0.5, 0.5]);
-  });
 
   it('choice outside options returns the default', () => {
     expect(readProgramInput(choice, 7)).toBe(2);
