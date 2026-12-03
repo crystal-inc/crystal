@@ -438,9 +438,13 @@ class UpdateParts implements WorkspaceUpdateParts {
         while (at < Math.min(end, cursor.state())) {
           const struct = cursor.structAt(at);
           const stop = Math.min(end, cursor.state(), struct.id.clock + struct.length);
-          const role = struct instanceof Y.Item ? this.storeRole(struct) : OTHER;
-          if (role.kind === 'node' && struct.id.clock === at) this.noteRemoved(struct as Y.Item, role.owner!);
-          this.assign(role.owner, client, at, stop - at);
+          // An update carries its whole delete set; what the document already
+          // deleted (or collected) is no work and must not size the update.
+          if (!struct.deleted) {
+            const role = struct instanceof Y.Item ? this.storeRole(struct) : OTHER;
+            if (role.kind === 'node' && struct.id.clock === at) this.noteRemoved(struct as Y.Item, role.owner!);
+            this.assign(role.owner, client, at, stop - at);
+          }
           at = stop;
           meter.charge(1);
           if (meter.due()) {

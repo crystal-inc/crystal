@@ -35,6 +35,35 @@ describe('workspace update parts', () => {
     }
   });
 
+  it('does not size an update by deletes the document already holds', async () => {
+    const base = await WorkspaceTesting.open({ workspaceId: 'parts-held-deletes-base' });
+    const graph = base.getPages()[0]!.sceneGraph;
+    graph.batchUpdate(() => {
+      graph.addNode({ ...createNode('frame'), id: 'bulk' });
+      for (let i = 0; i < 180; i += 1)
+        graph.addNode({ ...createNode('rect'), id: `bulk-${i}` }, 'bulk');
+    });
+    const seed = Y.encodeStateAsUpdate(base.ydoc);
+    const writer = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-held-deletes-writer' }, seed);
+    const reader = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-held-deletes-reader' }, seed);
+    try {
+      const writerGraph = writer.getPages()[0]!.sceneGraph;
+      let before = Y.encodeStateVector(writer.ydoc);
+      writerGraph.removeNode('bulk');
+      const removal = Y.encodeStateAsUpdate(writer.ydoc, before);
+      expect(workspaceUpdatePartsIfLarge(reader.ydoc, removal, 128)).not.toBeNull();
+      Y.applyUpdate(reader.ydoc, removal);
+      // A later small write carries the whole delete set again, already applied.
+      before = Y.encodeStateVector(writer.ydoc);
+      writerGraph.addNode({ ...createNode('rect'), id: 'after-bulk' });
+      const later = Y.encodeStateAsUpdate(writer.ydoc, before);
+      expect(Y.decodeUpdate(later).ds.clients.size).toBeGreaterThan(0);
+      expect(workspaceUpdatePartsIfLarge(reader.ydoc, later, 128)).toBeNull();
+    } finally {
+      for (const doc of [base, writer, reader]) await doc.destroy();
+    }
+  });
+
   it('resolves a long chain of forward references in linear work', () => {
     const CHAIN = 6000;
     // Two clients take turns appending, each item following the other's
