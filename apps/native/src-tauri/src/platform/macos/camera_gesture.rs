@@ -3,7 +3,8 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ptr::NonNull;
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use block2::RcBlock;
@@ -68,16 +69,46 @@ struct InputRoutes {
     release_at: Option<f64>,
 }
 
+// Wall time minus media time (ms), as WebKit fixes `performance.timeOrigin`
+// when a document starts loading. Media time stops while the Mac sleeps, so a
+// document loaded after a sleep counts from a later origin. 0 = unmeasured.
+static EVENT_CLOCK_ORIGIN_MS: AtomicU64 = AtomicU64::new(0);
+
+fn measure_event_clock_origin_ms() -> f64 {
+    let epoch_seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64();
+    (epoch_seconds - objc2_quartz_core::CACurrentMediaTime()) * 1000.
+}
+
 fn event_clock_origin_ms() -> f64 {
-    static ORIGIN: OnceLock<f64> = OnceLock::new();
-    *ORIGIN.get_or_init(|| {
-        let epoch_seconds = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs_f64();
-        // WebKit's performance.timeOrigin also stays fixed for the view.
-        (epoch_seconds - objc2_quartz_core::CACurrentMediaTime()) * 1000.
-    })
+    let bits = EVENT_CLOCK_ORIGIN_MS.load(Ordering::Acquire);
+    if bits != 0 {
+        return f64::from_bits(bits);
+    }
+    let measured = measure_event_clock_origin_ms();
+    match EVENT_CLOCK_ORIGIN_MS.compare_exchange(
+        0,
+        measured.to_bits(),
+        Ordering::AcqRel,
+        Ordering::Acquire,
+    ) {
+        Ok(_) => measured,
+        Err(current) => f64::from_bits(current),
+    }
+}
+
+/// The editor's document started loading and its clock counts from now, so
+/// native times on the previous origin no longer compare with its receipts.
+pub(crate) fn on_page_load(webview: &tauri::Webview, event: tauri::webview::PageLoadEvent) {
+    if webview.label() != "main" || !matches!(event, tauri::webview::PageLoadEvent::Started) {
+        return;
+    }
+    EVENT_CLOCK_ORIGIN_MS.store(measure_event_clock_origin_ms().to_bits(), Ordering::Release);
+    if let Some(routes) = webview.try_state::<GestureRoutes>() {
+        routes.cancel();
+    }
 }
 
 fn event_clock_now_ms() -> f64 {

@@ -621,6 +621,10 @@ pub fn run() {
             platform::macos::traffic_lights::reapply(&main.as_ref().window());
             Ok(())
         })
+        .on_page_load(|_webview, _payload| {
+            #[cfg(target_os = "macos")]
+            platform::macos::camera_gesture::on_page_load(_webview, _payload.event());
+        })
         .on_window_event(|_window, _event| {
             #[cfg(target_os = "macos")]
             platform::macos::window_geometry::on_window_event(_window, _event);
