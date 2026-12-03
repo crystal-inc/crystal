@@ -309,19 +309,21 @@ it('rolls back the original tracked insertion if birth materialization fails', a
   expect(reported).toHaveBeenCalled();
 });
 
-it.each(['non-convergence', 'writer'] as const)(
+// An unsettled layout keeps stored geometry instead of refusing (16f5bc5f9);
+// an exhausted budget still refuses the commit.
+it.each(['budget-exceeded', 'writer'] as const)(
   'rolls back a failed terminal %s without losing the original creation inverse',
   async (failure) => {
     const f = await fixture();
     await f.begin();
     const child = f.child();
-    if (failure === 'non-convergence')
+    if (failure === 'budget-exceeded')
       vi.spyOn(f.projection, 'project').mockReturnValueOnce({
         patches: new Map(),
         passes: 1,
         stageDurations: [],
         diagnostics: [
-          { kind: 'non-convergence', passes: 1, stages: [], affectedIds: [] },
+          { kind: 'budget-exceeded', passes: 1, stages: [], affectedIds: [] },
         ],
       });
     else {
@@ -345,7 +347,7 @@ it.each(['non-convergence', 'writer'] as const)(
       writer.mockImplementation(failingUpdate);
     }
     await expect(f.finish()).rejects.toThrow(
-      failure === 'non-convergence' ? 'did not converge' : 'terminal failed',
+      failure === 'budget-exceeded' ? 'did not converge' : 'terminal failed',
     );
     expect(f.graph.getNode(child.id)!.components.transform).toMatchObject({
       width: 5,
