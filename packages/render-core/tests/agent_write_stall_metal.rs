@@ -14,6 +14,8 @@
 //! `AGENT_BATCH=n` cards per delta (default 200), `AGENT_MODE=edit` rewrites
 //! existing cards instead of adding new ones, `AGENT_MODE=stack` piles the new
 //! cards onto the ones on screen, `AGENT_FRAMES=1` prints every frame.
+//! `AGENT_BLUR=1` gives every 50th seeded card's body a layer blur, so the
+//! page in view carries a bleed margin.
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
 #[path = "support/text_fixture.rs"]
@@ -92,6 +94,16 @@ fn shadow() -> Vec<u8> {
     b
 }
 
+fn blur() -> Vec<u8> {
+    let mut b = 1u16.to_le_bytes().to_vec();
+    b.extend_from_slice(&[EFFECT_BLUR, 1, BLEND_NORMAL, 0]);
+    b.extend_from_slice(&0u32.to_le_bytes());
+    for v in [0f32, 0., 8., 0.] {
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    b
+}
+
 fn upsert(buf: &mut Vec<u8>, core: &[u8], sections: &[u8]) {
     buf.push(OP_UPSERT);
     buf.extend_from_slice(&[0u8; 3]);
@@ -127,10 +139,17 @@ fn card(buf: &mut Vec<u8>, i: u32, slot: u32, rgba: u32) -> u32 {
         &core(id, ROOT, KIND_FRAME, x, y, CARD_W, CARD_H, SECTION_BIT_FILLS | SECTION_BIT_EFFECTS),
         &frame,
     );
+    let blurred = i % 50 == 0 && i < seed_cards() && std::env::var("AGENT_BLUR").is_ok();
+    let mut body = fills(rgba);
+    let mut body_mask = SECTION_BIT_FILLS;
+    if blurred {
+        body.extend(blur());
+        body_mask |= SECTION_BIT_EFFECTS;
+    }
     upsert(
         buf,
-        &core(id + 1, id, KIND_RECT, 12., 12., CARD_W - 24., 70., SECTION_BIT_FILLS),
-        &fills(rgba),
+        &core(id + 1, id, KIND_RECT, 12., 12., CARD_W - 24., 70., body_mask),
+        &body,
     );
     upsert(
         buf,

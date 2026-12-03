@@ -124,6 +124,9 @@ fn ranges_overlap(a: TileRange, b: TileRange) -> bool {
 /// The most ids one catch-up re-tests; past it a fresh query is cheaper.
 const SCENE_EDIT_LIMIT: usize = 16_384;
 
+/// Re-tests a catch-up may spend beyond the size of the query it updates.
+const CATCH_UP_SLACK: usize = 256;
+
 /// Nodes the scene edits since revision `from` may have moved in or out of a
 /// spatial query: the ids written or removed, and the subtrees of those whose
 /// placement, visibility, hierarchy or effects changed (what reaches a
@@ -132,7 +135,14 @@ struct SceneEdits {
     from: u64,
     to: u64,
     ids: HashSet<u32>,
-    overflow: bool,
+}
+
+impl SceneEdits {
+    /// Add `id`; `false` once the journal would exceed what a catch-up re-tests.
+    fn note(&mut self, id: u32) -> bool {
+        self.ids.insert(id);
+        self.ids.len() <= SCENE_EDIT_LIMIT
+    }
 }
 
 fn reaches_subtree(change: NodeChange) -> bool {
@@ -235,43 +245,49 @@ pub(super) struct ResourceNeeds {
 
 impl ResourceNeeds {
     /// Record a scene edit that took the pool from revision `from` to its
-    /// current one. Consecutive edits accumulate; a gap starts over, and the
-    /// next plan then queries its region afresh.
+    /// current one. Consecutive edits accumulate. Nothing is recorded when no
+    /// catch-up could use it — no query at `from`, a query with a bleed
+    /// margin, or a `direct` translation drag — and a journal that outgrows
+    /// `SCENE_EDIT_LIMIT` is dropped: the next plan then queries afresh.
     pub(super) fn note_scene_edit(
         &mut self,
         pool: &ShapesPool,
         from: u64,
         applied: &crate::scene::apply_delta_v2::AppliedDelta,
+        direct: bool,
     ) {
         let to = pool.scene_revision();
         if to == from {
             return;
         }
+        let usable = !direct && self.query.as_ref().is_some_and(|query| query.bleed == 0.0);
         let mut edits = match self.edits.take() {
-            Some(edits) if edits.to == from => edits,
-            _ => SceneEdits { from, to, ids: HashSet::new(), overflow: false },
+            Some(edits) if usable && edits.to == from => edits,
+            _ if usable && self.query.as_ref().is_some_and(|query| query.scene == from) => {
+                SceneEdits { from, to, ids: HashSet::new() }
+            }
+            _ => return,
         };
         edits.to = to;
-        if !edits.overflow {
-            edits.ids.extend(applied.upserted.iter().chain(&applied.removed).copied());
-            let mut below: Vec<u32> = applied
-                .changes
-                .iter()
-                .filter(|(_, change)| reaches_subtree(**change))
-                .flat_map(|(id, _)| pool.children_of(*id).iter().copied())
-                .collect();
-            let mut visited = 0usize;
-            while let Some(id) = below.pop() {
-                visited += 1;
-                if visited > SCENE_EDIT_LIMIT {
-                    break;
-                }
-                edits.ids.insert(id);
-                below.extend_from_slice(pool.children_of(id));
+        for &id in applied.upserted.iter().chain(&applied.removed) {
+            if !edits.note(id) {
+                return;
             }
-            if visited > SCENE_EDIT_LIMIT || edits.ids.len() > SCENE_EDIT_LIMIT {
-                edits.overflow = true;
-                edits.ids = HashSet::new();
+        }
+        // Expand each subtree one node at a time, so a node with many
+        // children never collects them past the limit.
+        let mut expand: Vec<u32> = applied
+            .changes
+            .iter()
+            .filter(|(_, change)| reaches_subtree(**change))
+            .map(|(&id, _)| id)
+            .collect();
+        while let Some(parent) = expand.pop() {
+            for &child in pool.children_of(parent) {
+                if !edits.note(child) {
+                    return;
+                }
+                expand.push(child);
             }
         }
         self.edits = Some(edits);
@@ -302,13 +318,23 @@ impl ResourceNeeds {
         }
         let mut changed = HashSet::new();
         if query.scene != key.scene {
-            let edits = edits.filter(|e| e.from == query.scene && e.to == key.scene && !e.overflow)?;
+            let edits = edits.filter(|e| e.from == query.scene && e.to == key.scene)?;
             changed = edits.ids;
         }
-        changed.extend(grid.membership_changes_since(query.grid)?.iter().copied());
-        if changed.len() > SCENE_EDIT_LIMIT {
+        let moved = grid.membership_changes_since(query.grid)?;
+        // Never spend more than the fresh query would: it visits about the
+        // ids its region holds, a catch-up about the ids it re-tests.
+        let budget = query.candidates.len() + CATCH_UP_SLACK;
+        if changed.len() + moved.len() > budget {
             return None;
         }
+        changed.extend(moved.iter().copied());
+        // Only an id indexed in the region, or one the query held, can change
+        // what it holds; the rest of an edit stream is elsewhere.
+        let region = TileGrid::index_range(&query.world);
+        changed.retain(|&id| {
+            query.candidates.contains(&id) || within(grid, region, id)
+        });
         // A variant's reach is read through every instance drawing it.
         if changed.iter().any(|&id| pool.is_variant_key(id)) {
             return None;
@@ -316,18 +342,25 @@ impl ResourceNeeds {
         // Every term of the bleed a changed node can affect (its own margin,
         // its world, inherited support, an ancestor gaining a child) is
         // evaluated over the changed nodes and their ancestors. The others
-        // were below one pixel when the query measured them.
+        // were below one pixel when the query measured them. A changed node
+        // that claims a margin itself gives up before the closure is built.
         if pool.effect_node_count() > 0 {
             let live: Vec<u32> = changed.iter().copied().filter(|&id| pool.get(id).is_some()).collect();
+            if live.iter().any(|&id| {
+                pool.get(id).is_some_and(|shape| {
+                    shape.effects.iter().any(|effect| effect.visible && crate::render::effects::claims_bleed_margin(effect))
+                })
+            }) {
+                return None;
+            }
             let relevant = crate::render::paint::relevant_from_ids(live.into_iter(), pool);
             if super::compose::tile_bleed_bucket(pool, &relevant, key.factor, modifiers) != 0 {
                 return None;
             }
         }
         // With no bleed the query holds exactly the ids indexed in its region.
-        let region = TileGrid::index_range(&query.world);
         for &id in &changed {
-            if grid.tiles_of(id).is_some_and(|tiles| ranges_overlap(tiles, region)) {
+            if within(grid, region, id) {
                 query.candidates.insert(id);
             } else {
                 query.candidates.remove(&id);
@@ -1373,6 +1406,68 @@ mod tests {
             state.resource_needs = kept;
         }
         assert!(queries_saved > 100, "edits must be caught up, not re-queried ({queries_saved})");
+    }
+
+    /// Where no catch-up can apply, edits are not journaled at all; an edit
+    /// stream far from the view is caught up without re-testing its nodes.
+    #[test]
+    fn journaling_costs_nothing_where_catch_up_cannot_apply() {
+        use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(256, 128).unwrap();
+        let mut state = RenderState::new(ctx, screen, Viewport {
+            surface_w: 256., surface_h: 128., ..Default::default()
+        });
+        let text = |id, x: f32| Shape {
+            id, parent: ROOT_PARENT, kind: Kind::Text, x, y: 10., w: 30., h: 12.,
+            text: Some(Default::default()),
+            ..Default::default()
+        };
+        let clock = InstantClock::new();
+        state.apply_edit_for_test(vec![text(1, 10.)], &[]);
+        prepare_resource_needs(&mut state, &clock, f64::MAX);
+
+        // A stream far outside a sparse view: re-testing it would cost more
+        // than querying the view, so the view is queried.
+        for step in 0..20u32 {
+            let queries = test_spatial_queries();
+            let batch: Vec<_> = (0..200).map(|k| text(100 + step * 200 + k, 50_000. + k as f32)).collect();
+            state.apply_edit_for_test(batch, &[]);
+            prepare_resource_needs(&mut state, &clock, f64::MAX);
+            assert_eq!(state.resource_needs.candidates, HashSet::from([1]));
+            assert_eq!(test_spatial_queries(), queries + 1);
+        }
+        // A small edit is caught up without a query.
+        let queries = test_spatial_queries();
+        state.apply_edit_for_test(vec![text(9, 70.)], &[]);
+        prepare_resource_needs(&mut state, &clock, f64::MAX);
+        assert_eq!(state.resource_needs.candidates, HashSet::from([1, 9]));
+        assert_eq!(test_spatial_queries(), queries);
+
+        // A parent with more children than a catch-up re-tests drops the journal.
+        let parent = Shape { id: 90_000, kind: Kind::Frame, x: 60_000., w: 10., h: 10., ..Default::default() };
+        let children: Vec<_> = (0..SCENE_EDIT_LIMIT as u32 + 1)
+            .map(|k| Shape { parent: 90_000, ..text(100_000 + k, 0.) })
+            .collect();
+        state.apply_edit_for_test(std::iter::once(parent.clone()).chain(children).collect(), &[]);
+        assert!(state.resource_needs.edits.is_none());
+        prepare_resource_needs(&mut state, &clock, f64::MAX);
+        state.apply_edit_for_test(vec![Shape { x: 61_000., ..parent }], &[]);
+        assert!(state.resource_needs.edits.is_none(), "a subtree past the limit is not collected");
+
+        // A blur in view gives the query a bleed margin: nothing is journaled.
+        state.apply_edit_for_test(vec![Shape {
+            effects: vec![Effect {
+                kind: EffectKind::Blur, visible: true, blend_mode: BlendMode::Normal,
+                rgba: 0, offset: (0., 0.), radius: 12., spread: 0., program: None,
+            }],
+            ..text(2, 40.)
+        }], &[]);
+        prepare_resource_needs(&mut state, &clock, f64::MAX);
+        assert_ne!(state.resource_needs.query.as_ref().unwrap().bleed, 0.0);
+        state.apply_edit_for_test(vec![text(3, 60.)], &[]);
+        assert!(state.resource_needs.edits.is_none());
+        prepare_resource_needs(&mut state, &clock, f64::MAX);
+        assert_eq!(state.resource_needs.candidates, HashSet::from([1, 2, 3, 9]));
     }
 }
 
