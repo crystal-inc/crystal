@@ -26,12 +26,11 @@ on:
   repository_dispatch:
     types: [crystal-server-updated]
 
-# Temporarily paused to conserve GitHub Actions minutes.
-# Automatic notifications remain paused; a maintainer can run a reviewed
-# pointer update explicitly. This job only opens a pointer PR, never builds/deploys.
+# A maintainer can also run it by hand with a reviewed server SHA. Either way
+# it only opens a pointer PR; it never builds or deploys.
 jobs:
   bump:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'repository_dispatch' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     # This job is the ONLY sanctioned submodule-pointer bumper — locally the
     # pre-commit guard drops the pointer from commits, so devs never bump by
@@ -167,14 +166,6 @@ jobs:
       #
       # A GitHub App installation token is not subject to that guard, so the PR
       # it opens triggers workflows normally.
-      #
-      # PREREQUISITE: crystal-sync-bot must hold `pull_requests: write` alongside
-      # its existing `contents: write`. As of writing it does NOT (the org
-      # installation grants contents:write + metadata:read only). Requesting the
-      # permissions explicitly below makes this step fail LOUDLY at token-mint
-      # time — the API returns 422 naming the missing permission — instead of
-      # failing cryptically with a 403 at PR creation. Grant it in the App's
-      # settings, then approve the permission update on the org installation.
       - name: Generate App token (for opening the PR in crystal)
         id: pr-token
         uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
