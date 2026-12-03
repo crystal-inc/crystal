@@ -851,6 +851,27 @@ describe('HistoryManager (store-agnostic)', () => {
         expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 'z')]).toEqual([1, 0, 1]);
       });
 
+      it('forgets a turn during an open atomic action that then rolls back', () => {
+        const { manager, store, routes, now } = setup();
+        store.write(remote, () => store.create(node, { x: 0, y: 0, z: 0 }));
+        const landed = turn(manager, routes);
+        store.write(agent, () => store.set(node, 'x', 1));
+        landed.commit({ keepRedo: true });
+        const undone = turn(manager, routes);
+        store.write(agent, () => store.set(node, 'z', 1));
+        undone.commit({ keepRedo: true });
+        manager.undo(store);
+        now.value += 1_000;
+        const scope = manager.beginScope('Action', { label: 'Action' }, [user]);
+        store.write(user, () => store.set(node, 'y', 1));
+        expect(manager.forgetHeld(landed)).toBe(true);
+        expect(manager.forgetHeld(undone)).toBe(true);
+        manager.rollbackScope(scope, store);
+        expect(store.get(node, 'y')).toBe(0);
+        expect(manager.undoEntries()).toEqual([]);
+        expect(manager.redoDepth).toBe(0);
+      });
+
       it('bounds the redo stack that landings keep, releasing what trimmed entries retain', () => {
         const { manager, store, routes, retentions } = setup({ value: 1000 }, 3);
         store.write(remote, () => store.create(node, { x: 0 }));

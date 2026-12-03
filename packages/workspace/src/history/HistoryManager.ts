@@ -1222,11 +1222,14 @@ export class HistoryManager {
    */
   forget(entry: HistoryEntry): boolean {
     const mutable = entry as MutableEntry;
-    for (const stack of [this.undoStack, this.redoStack]) {
+    const scope = this.scope;
+    for (const stack of [this.undoStack, this.redoStack, scope?.detachedRedo ?? []]) {
       const at = stack.indexOf(mutable);
       if (at < 0) continue;
       this.followSharedProperties(mutable);
       stack.splice(at, 1);
+      if (stack === this.undoStack && scope && at < scope.baselineUndoLength)
+        scope.baselineUndoLength -= 1;
       const own = new Set(mutable.lineages);
       for (const lineage of own)
         for (const timeline of lineage.timelines) {
