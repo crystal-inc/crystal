@@ -206,3 +206,103 @@ it('projects and emits the same nested Fill reflow after a preview departure', (
     graph.destroy();
   }
 });
+
+/** A page of Fill sections, each holding Fill rows of fixed cards. */
+function buildFillPage(cardsPerRow: number) {
+  const graph = createStandaloneSceneGraph();
+  const flex = (
+    vertical: 'hug' | 'fixed',
+    direction: 'vertical' | 'horizontal' = 'vertical',
+  ) => ({
+    ...DEFAULT_FLEX_LAYOUT,
+    direction,
+    sizing: { horizontal: 'fixed' as const, vertical },
+    padding: { top: 0, right: 0, bottom: 0, left: 0 },
+    distribution: { mode: 'packed', gap: 4 } as const,
+  });
+  const fill = {
+    layoutChild: {
+      ...DEFAULT_FLEX_ITEM_LAYOUT,
+      sizing: { horizontal: 'fill' as const, vertical: 'hug' as const },
+    },
+  };
+  const frame = (
+    id: string,
+    parentId: string | null,
+    init: Parameters<typeof createTestNode>[1],
+  ) => graph.addNode({ ...createTestNode('frame', init), id }, parentId);
+  graph.batchUpdate(() => {
+    frame('page', null, {
+      transform: { width: 4000, height: 100 },
+      children: { clipContent: false, flexLayout: flex('hug') },
+    });
+    for (let s = 0; s < 4; s++) {
+      frame(`section-${s}`, 'page', {
+        transform: { width: 4000, height: 100 },
+        children: { clipContent: false, flexLayout: flex('hug') },
+        ...fill,
+      });
+      for (let r = 0; r < 3; r++) {
+        const row = `row-${s}-${r}`;
+        frame(row, `section-${s}`, {
+          transform: { width: 4000, height: 40 },
+          children: {
+            clipContent: false,
+            flexLayout: flex('hug', 'horizontal'),
+          },
+          ...fill,
+        });
+        const cards = s === 0 && r === 0 ? 2 : cardsPerRow;
+        for (let c = 0; c < cards; c++) {
+          const card = `card-${s}-${r}-${c}`;
+          frame(card, row, {
+            transform: { width: 40, height: 40 },
+            children: { clipContent: false, flexLayout: flex('fixed') },
+          });
+          graph.addNode(
+            {
+              ...createTestNode('rect', {
+                transform: { width: 40, height: 20 },
+              }),
+              id: `rect-${s}-${r}-${c}`,
+            },
+            card,
+          );
+        }
+      }
+    }
+  });
+  materializeSceneGeometry(graph, [...graph.getAllNodes().keys()]);
+  return graph;
+}
+
+const recordCount = (buffer: ArrayBuffer) =>
+  new DataView(buffer).getUint32(6, true);
+
+it.each([10, 40])(
+  'keeps an edit that reallocates nothing to its own islands (%i cards a row)',
+  (cardsPerRow) => {
+    const graph = buildFillPage(cardsPerRow);
+    const localScene = new LocalScene(graph);
+    const serializer = new DeltaSerializerV2(graph, localScene);
+    try {
+      serializer.serializeBulk();
+      // rect + card island (2) + row island (3) + section island (4) + page
+      // island (5): nothing inside a Fill sibling can move.
+      graph.updateComponent('rect-0-0-0', 'transform', { width: 30 });
+      expect(
+        recordCount(serializer.serializeIncremental(new Set(['rect-0-0-0']))),
+      ).toBeLessThanOrEqual(16);
+
+      // A preview frame follows the same rule.
+      const owner = localScene.forOwner(Symbol('preview'));
+      owner.overrideNode('rect-0-0-0', { transform: { width: 25 } });
+      expect(
+        recordCount(serializer.serializeIncremental(new Set(['rect-0-0-0']))),
+      ).toBeLessThanOrEqual(16);
+    } finally {
+      serializer.dispose();
+      graph.destroy();
+    }
+  },
+);

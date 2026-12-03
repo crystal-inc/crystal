@@ -60,7 +60,7 @@ export interface Script {
    *  only to scope `expectSelectionCount` to this script's declared scene. */
   scene: string;
   /** Seed the same source and consumers before opening the measured window. */
-  fixture?: 'variant';
+  fixture?: 'variant' | 'flex-page';
   steps: Step[];
 }
 

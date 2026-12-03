@@ -7,7 +7,6 @@ import {
 import { isCurrentFlexFlowChild } from '@repo/engine/layout';
 import { getParentingConfig, type BaseNode } from '@repo/engine/nodes';
 import { visitSceneHierarchy, type SceneGraphLike } from '@repo/engine/scene';
-import { collectFlexAllocationBranches } from '../../../render-core/delta/flexAllocationBranches';
 import { projectWireAutoLayout } from '../../../render-core/delta/projectWireAutoLayout';
 import { projectedSceneGraph } from '../../../rendering/helpers/projectedSceneGraph';
 
@@ -60,11 +59,13 @@ export function projectAutoLayoutDeparture(
   if (containers.size === 0) return null;
 
   try {
-    const branches = collectFlexAllocationBranches(containers.values(), (id) =>
-      graph.getChildren(id),
+    // The projection itself descends into each container whose allocation
+    // the departure changes.
+    const projection = projectWireAutoLayout(
+      [...containers.values()],
+      graph,
+      undefined,
     );
-    const input = Array.from(branches.values(), ({ container }) => container);
-    const projection = projectWireAutoLayout(input, graph, undefined);
     if (!projection.converged) return null;
     const settled = projectedSceneGraph(
       graph,
@@ -112,7 +113,8 @@ export function projectAutoLayoutDeparture(
     index.bulkLoad(bounds);
     return {
       graph: settled,
-      affects: (id) => changed.has(id) || visited.has(id) || branches.has(id),
+      affects: (id) =>
+        changed.has(id) || visited.has(id) || projection.containerIds.has(id),
       query: (window) => index.search(window),
     };
   } catch {

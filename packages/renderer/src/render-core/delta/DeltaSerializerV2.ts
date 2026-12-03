@@ -61,7 +61,6 @@ import {
 import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
 export type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
 import { coreBlendMode } from './coreBlendWire';
-import { collectFlexAllocationBranches } from './flexAllocationBranches';
 import type { AssetRegistry } from '../channels/assetRegistry';
 import type { TextLayoutMetricsProvider } from '../../text-metrics/types';
 import {
@@ -1462,18 +1461,24 @@ export class DeltaSerializerV2 {
         changedIds ?? this.drainGraphChanges(),
       );
       this.refreshBlockedConsumers(graphChanged);
-      const committedChanged = this.withOuterAutoLayoutDependents(
-        this.withDependentInstances(graphChanged),
-      );
+      const dependents = this.withDependentInstances(graphChanged);
+      const committedChanged = this.withOuterAutoLayoutDependents(dependents);
       const overlayAffected = new Set([...this.invalidatedOverlayIds]);
+      const sources = this.withOverlayComponentConsumers(
+        new Set([...committedChanged, ...overlayAffected]),
+        committedChanged,
+      );
+      // Islands around what changed, in the effective hierarchy. A committed
+      // island's own members are not seeds: an island whose solve reallocates
+      // a nested container pulls that one in during the encode.
+      const seeds = new Set([...dependents, ...overlayAffected]);
+      for (const id of sources) if (!committedChanged.has(id)) seeds.add(id);
       const effectiveChanged = withRevealed(
         this.withoutWithheld(
-          this.withEffectiveAutoLayoutDependents(
-            this.withOverlayComponentConsumers(
-              new Set([...committedChanged, ...overlayAffected]),
-              committedChanged,
-            ),
-          ),
+          new Set([
+            ...sources,
+            ...this.withEffectiveAutoLayoutDependents(seeds),
+          ]),
         ),
       );
       const sourceVersion = this.graph.getVersion();
@@ -1637,8 +1642,10 @@ export class DeltaSerializerV2 {
     return expanded;
   }
 
-  /** Re-emit the affected Flex branches so sibling positions and nested Fill
-   * allocations change in the same frame as the triggering edit. */
+  /** Re-emit each enclosing Flex island (the container and its direct
+   * children) so sibling positions change in the same frame as the edit. An
+   * island whose solve changes a nested container's allocation pulls that
+   * container's island in during the encode (`projectWireAutoLayout`). */
   private withOuterAutoLayoutDependents(
     changedIds: ReadonlySet<string>,
   ): ReadonlySet<string> {
@@ -1687,12 +1694,9 @@ export class DeltaSerializerV2 {
     if (containers.size === 0) return changedIds;
 
     const expanded = new Set(changedIds);
-    for (const { container, children } of collectFlexAllocationBranches(
-      containers.values(),
-      childrenOf,
-    ).values()) {
-      expanded.add(container.id);
-      for (const child of children) expanded.add(child.id);
+    for (const id of containers.keys()) {
+      expanded.add(id);
+      for (const child of childrenOf(id)) expanded.add(child.id);
     }
     return expanded;
   }

@@ -33,5 +33,12 @@
     "scenes": ["mixed-1506", "mixed-4506"],
     "expected": "O(1)",
     "tolerance": 1.3
+  },
+  {
+    "metric": "deltaRecords",
+    "script": "flex-edit",
+    "scenes": ["mixed-1506", "mixed-4506"],
+    "expected": "O(1)",
+    "tolerance": 1.3
   }
 ]

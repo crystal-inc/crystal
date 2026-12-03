@@ -12,6 +12,7 @@ describe('listScriptIds', () => {
         'drag-many',
         'drag-one',
         'draw-rect',
+        'flex-edit',
         'hover',
         'idle',
         'live-programs',
@@ -23,7 +24,7 @@ describe('listScriptIds', () => {
         'zoom',
       ]),
     );
-    expect(ids).toHaveLength(14);
+    expect(ids).toHaveLength(15);
   });
 });
 

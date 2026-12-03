@@ -1,4 +1,4 @@
-import type { BaseNode } from '@repo/engine/nodes';
+import type { BaseNode, TransformComponent } from '@repo/engine/nodes';
 import { devTrace } from '@repo/shared';
 import { projectedComponentIndex } from '../../rendering/helpers/projectedComponentIndex';
 import {
@@ -13,6 +13,7 @@ import {
   settleNestedFlexLayout,
   canonicalizeFlexState,
   createRuntimeFlexState,
+  isCurrentFlexFlowChild,
   resolveFlexLayout,
 } from '@repo/engine/layout';
 import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
@@ -27,6 +28,11 @@ export interface WireAutoLayoutProjection<
   Graph extends SceneGraphLike = SceneGraph,
 > {
   readonly nodes: ReadonlyMap<string, BaseNode>;
+  /** Every node as it entered the batch, before any Flex solve. */
+  readonly entered: ReadonlyMap<string, BaseNode>;
+  /** The Flex containers settled: the input's, plus every container a solve
+   * gave a new allocation (see `ReflowBaseline`). */
+  readonly containerIds: ReadonlySet<string>;
   /** Results already resolved against this exact effective graph and text
    * projection. Encoding consumes them before this call-local batch ends. */
   readonly occurrences: ReadonlyMap<string, ResolveInstanceTreeResult>;
@@ -47,6 +53,17 @@ export interface WireAutoLayoutProjection<
 
 const MAX_TRACED_UNSETTLED_IDS = 16;
 
+/**
+ * The box a node's children were last laid out for, when that is not the box
+ * it entered the batch with (a wire mirror still holding an earlier projected
+ * allocation). A container whose solve gives a child container a size
+ * different from this baseline pulls that child into the settlement, so a
+ * changed allocation reaches the descendants it moves — and only those.
+ */
+export type ReflowBaseline = (
+  id: string,
+) => Readonly<TransformComponent> | undefined;
+
 export function projectWireAutoLayout<Graph extends SceneGraphLike>(
   inputNodes: readonly BaseNode[],
   graph: Graph,
@@ -56,6 +73,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
     'getEffectiveNode' | 'getEffectiveParentId' | 'getEffectiveChildEntries'
   >,
   textProjection?: InstanceTextLayoutProjection,
+  reflowBaseline?: ReflowBaseline,
 ): WireAutoLayoutProjection<Graph> {
   const inputById = new Map(inputNodes.map((node) => [node.id, node]));
   const effectiveNode = (id: string): BaseNode | undefined => {
@@ -202,11 +220,12 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
     }
     return children;
   };
+  const containerIds = new Set(containers.map((node) => node.id));
   const settlement = settleNestedFlexLayout(
     containers.map((node) => node.id),
-    (id, changed) => {
-      const sourceContainer = inputById.get(id)!;
-      const container = effectiveOf(sourceContainer.id, sourceContainer);
+    (id, changed, reach) => {
+      // A reached container was projected when its parent placed it.
+      const container = effectiveOf(id, inputById.get(id) ?? nodes.get(id)!);
       const children = effectiveChildren(container.id).map((child) =>
         effectiveOf(child.id, child),
       );
@@ -269,6 +288,23 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
         ) {
           nodes.set(childId, nextChild);
         }
+        if (
+          !containerIds.has(childId) &&
+          child.components.children?.flexLayout !== undefined &&
+          child.components.appearance.visible &&
+          isCurrentFlexFlowChild(child)
+        ) {
+          const baseline =
+            reflowBaseline?.(childId) ?? unsolved.get(childId)!.components.transform;
+          const next = nextChild.components.transform;
+          if (
+            next.width !== baseline.width ||
+            next.height !== baseline.height
+          ) {
+            containerIds.add(childId);
+            reach(childId, container.id);
+          }
+        }
       }
       return true;
     },
@@ -276,6 +312,8 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
   if (settlement.converged)
     return {
       nodes,
+      entered: unsolved,
+      containerIds,
       occurrences,
       graph: projectionGraph,
       resolution: effectiveResolution,
@@ -289,6 +327,8 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
   }));
   return {
     nodes: unsolved,
+    entered: unsolved,
+    containerIds,
     occurrences,
     graph: projectionGraph,
     resolution: effectiveResolution,
