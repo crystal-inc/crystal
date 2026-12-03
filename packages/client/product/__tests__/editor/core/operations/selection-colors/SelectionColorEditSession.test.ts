@@ -1070,9 +1070,9 @@ describe('a row computed before a peer write', () => {
     graph.updateCollectionItem('second', 'fills', slot, { paint: green });
     release();
     await busy;
-    await expect(committed).rejects.toThrow(
-      'The selection color paint slot has changed',
-    );
+    await expect(committed).rejects.toMatchObject({
+      message: 'The selection color paint slot has changed',
+    });
     expect(fillOf(graph, 'second')).toMatchObject({
       paint: green,
       opacity: 1,

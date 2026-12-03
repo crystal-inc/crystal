@@ -28,6 +28,7 @@ import { createSceneSelection } from '@/features/editor/core/selection/sceneSele
 import { SelectionColorsSection } from '@/features/editor/ui/properties/sections/SelectionColorsSection';
 import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 import { notify } from '@repo/ui-kit/feedback/notify';
+import { observeWorkspaceActions } from '@/features/editor/core/workspace/workspaceActionEvents';
 
 vi.mock('@repo/ui-kit/feedback/notify', async (importOriginal) => {
   const actual =
@@ -241,6 +242,37 @@ describe('Selection colors inspector', () => {
       clock.mockRestore();
       schedule.mockRestore();
     }
+  });
+
+  it('reports a refusal found once a queued edit runs with the same text as an early one', async () => {
+    const { doc, user } = await setup();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    let slot: string | undefined;
+    act(() => { slot = graph.ensureCollectionItemId('first', 'fills', 1); });
+    const input = await screen.findByRole('textbox', {
+      name: 'Selection color 0000FF opacity',
+    });
+    vi.mocked(notify).mockClear();
+    // A peer's recolor lands once the early check passed, as the queued
+    // commit starts.
+    const recolorFirst = observeWorkspaceActions(doc, (event) => {
+      if (event.label === 'Change selection colors' && event.phase === 'started')
+        graph.updateCollectionItem('first', 'fills', slot!, {
+          paint: { type: 'solid', color: { r: 0, g: 1, b: 0, a: 1 } },
+        });
+    });
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '50{Enter}');
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledWith(
+        'The selection color paint slot has changed',
+        { severity: 'error' },
+      ),
+    );
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(graph.getCollectionItem('first', 'fills', slot!)?.opacity).toBe(1);
+    recolorFirst();
   });
 
   it('keeps the selected stop token after deleting an earlier stop with occurrence-local IDs', async () => {

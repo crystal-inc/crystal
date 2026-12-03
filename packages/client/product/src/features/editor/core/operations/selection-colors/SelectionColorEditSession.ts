@@ -25,6 +25,7 @@ import {
   applyEditIntents,
   setPropertySource,
   type WorkspaceDoc,
+  AtomicError,
 } from '@repo/workspace';
 import { equalPaint, type Paint } from '@repo/paint';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
@@ -67,6 +68,17 @@ function paintForOccurrence(
   };
 }
 
+/** A row's slot no longer holds what the row showed: nothing was written. */
+class SelectionColorRefusal extends Error {}
+
+/** The refusal itself when the queued write refused, not the action's wrapper. */
+function unwrapRefusal(error: unknown): unknown {
+  return error instanceof AtomicError &&
+    error.cause instanceof SelectionColorRefusal
+    ? error.cause
+    : error;
+}
+
 /** A slot value a row may edit from: what it showed, or this view's own write. */
 export interface SelectionColorSlotValue {
   readonly paint: Paint;
@@ -92,7 +104,7 @@ function readSelectionColorSlot(
     target: occurrence.target,
   });
   if (!current)
-    throw new Error('A selection color layer is no longer available');
+    throw new SelectionColorRefusal('A selection color layer is no longer available');
   const written =
     accepted === null ? undefined : accepted?.written(occurrence);
   const holds = (item: { paint: Paint; opacity: number }) =>
@@ -106,19 +118,19 @@ function readSelectionColorSlot(
   if (occurrence.kind === 'text') {
     const fragment = current.node.components.text?.doc;
     if (!fragment)
-      throw new Error('The selection color text layer was removed');
+      throw new SelectionColorRefusal('The selection color text layer was removed');
     const reference = textRangeReferenceForTarget(current) ?? fragment;
     if (
       occurrence.range.anchor !== undefined &&
       !resolvePinnedTextRange(reference, occurrence.range)
     )
-      throw new Error('The selection color text range was removed');
+      throw new SelectionColorRefusal('The selection color text range was removed');
     if (
       occurrence.range.anchor === undefined &&
       textSchema.nodeFromJSON(textFragmentToPmJson(fragment)).textContent !==
         occurrence.textContentAtCapture
     )
-      throw new Error('The selection color text content changed');
+      throw new SelectionColorRefusal('The selection color text content changed');
     const items = readTextRangeFills(
       fragment,
       current.node.components.fills?.fills ?? [],
@@ -135,7 +147,7 @@ function readSelectionColorSlot(
         (item.referenceId !== undefined ||
           items?.length !== occurrence.collectionLength))
     )
-      throw new Error('The selection color text paint slot has changed');
+      throw new SelectionColorRefusal('The selection color text paint slot has changed');
     return { current, item };
   }
   const items =
@@ -152,7 +164,7 @@ function readSelectionColorSlot(
       (item.referenceId !== undefined ||
         items?.length !== occurrence.collectionLength))
   )
-    throw new Error('The selection color paint slot has changed');
+    throw new SelectionColorRefusal('The selection color paint slot has changed');
   return { current, item };
 }
 
@@ -413,7 +425,9 @@ export class SelectionColorEditSession {
           });
           return appliedValues({ doc, pageId, graph: this.graph() }, entry);
         },
-      );
+      ).catch((error: unknown) => {
+        throw unwrapRefusal(error);
+      });
       this.options.writes?.record(applied);
     } finally {
       this.release();
@@ -481,7 +495,9 @@ export async function bindSelectionColor(options: {
             (paint.stops.every((stop) => typeof stop.id === 'string') &&
               !paint.stops.some((stop) => stop.id === stopId))
           )
-            throw new Error('The sampled gradient stop is no longer available');
+            throw new Error(
+              'The sampled gradient stop is no longer available',
+            );
           bindingTarget = { ...bindingTarget, stopId };
         }
         const result = setPropertySource(
@@ -505,6 +521,8 @@ export async function bindSelectionColor(options: {
       }
       return appliedValues(scope, options.entry);
     },
-  );
+  ).catch((error: unknown) => {
+    throw unwrapRefusal(error);
+  });
   options.writes?.record(applied);
 }
