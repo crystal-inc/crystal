@@ -29,6 +29,11 @@ import type { RecentEditorView } from '../editor-tabs/recentEditorViews';
 import { getClientHost } from '@/platform';
 import { normalizeBrowserUrl } from '@/platform/BrowserHost';
 import { browserMatchesAddress } from '../browser/browserContent';
+import { SPACES_ENABLED } from '../editor-tabs/spacesEnabled';
+import {
+  loopbackPreviewUrl,
+  openPreviewExternally,
+} from '../code-projects/openPreviewExternally';
 import {
   persistWorkspaceRef,
   type StoredWorkspaceRef,
@@ -426,6 +431,14 @@ export function useEditorTabActions() {
   };
   const openBrowserPreview = (url: string) => {
     const address = normalizeBrowserUrl(url);
+    if (!SPACES_ENABLED) {
+      // Without Spaces a local preview opens in the system browser.
+      const browser = getClientHost().browser;
+      const external = loopbackPreviewUrl(address);
+      if (!browser || !external) return false;
+      browser.openExternal(external).catch(() => undefined);
+      return true;
+    }
     return openBrowser('main', address, undefined, () => {
       if (!editor) return false;
       // Older preview cards only stored the address. A unique live match can
@@ -449,7 +462,15 @@ export function useEditorTabActions() {
     project: { id: string; name: string; workspaceId: string },
     target?: SpaceTabTarget,
   ) => {
-    if (!getClientHost().browser || !editor) return false;
+    const browser = getClientHost().browser;
+    if (!browser || !editor) return false;
+    if (!SPACES_ENABLED) {
+      // Without Spaces the preview opens in the system browser once it is ready.
+      const preview = owner.previews.entry(project);
+      openPreviewExternally(preview, (url) => browser.openExternal(url));
+      preview.open();
+      return true;
+    }
     const existing =
       !target &&
       editor.focusBrowserSpace(

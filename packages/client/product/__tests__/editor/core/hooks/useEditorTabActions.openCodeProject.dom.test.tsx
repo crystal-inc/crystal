@@ -1,5 +1,7 @@
 import { renderHook } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CodeProjectPreviewState } from '@repo/api-contracts';
+import { createCodeProjectPreviews } from '@/features/editor/core/code-projects/codeProjectPreviews';
 import { FIRST_PANEL_SPACE_PANE } from '@/features/editor/core/editor-space/panelSpacePanes';
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
 
@@ -9,6 +11,8 @@ const mock = vi.hoisted(() => {
   const content = { close: vi.fn() };
   const preview = { open: vi.fn() };
   return {
+    flags: { spaces: true },
+    openExternal: vi.fn(async (_url: string) => undefined),
     content,
     preview,
     createBrowser: vi.fn((): typeof content | null => content),
@@ -62,11 +66,19 @@ vi.mock('@/navigation/RouterProvider', () => ({
   useNavigation: () => ({}),
 }));
 vi.mock('@/platform', () => ({
-  getClientHost: () => ({ browser: {} }),
+  getClientHost: () => ({ browser: { openExternal: mock.openExternal } }),
+}));
+vi.mock('@/features/editor/core/editor-tabs/spacesEnabled', () => ({
+  get SPACES_ENABLED() {
+    return mock.flags.spaces;
+  },
 }));
 
 afterEach(() => {
   vi.clearAllMocks();
+  vi.useRealTimers();
+  mock.flags.spaces = true;
+  mock.entry.mockImplementation(() => mock.preview);
   mock.createBrowser.mockImplementation(() => mock.content);
   mock.focusBrowserSpace.mockImplementation(() => false);
   mock.openBrowserSpace.mockImplementation(() => true);
@@ -127,4 +139,76 @@ it('replaces the requested view without looking for another one', () => {
   });
   expect(mock.openBrowserSpace).not.toHaveBeenCalled();
   expect(mock.preview.open).toHaveBeenCalledOnce();
+});
+
+describe('with Spaces off', () => {
+  const ready: CodeProjectPreviewState = {
+    phase: 'ready',
+    attemptId: 'attempt',
+    url: 'http://localhost:5173',
+    step: null,
+    error: null,
+    logs: '',
+    pid: 1,
+    processGroupId: 1,
+    logFile: null,
+  };
+  const previews = () =>
+    createCodeProjectPreviews(async () => ({
+      project: {
+        ...project,
+        directory: '/local/project',
+        status: 'ready',
+        preview: { command: 'npm run dev' },
+        runtime: ready,
+      },
+    }));
+
+  it('opens the project preview in the system browser', async () => {
+    vi.useFakeTimers();
+    mock.flags.spaces = false;
+    const owned = previews();
+    mock.entry.mockImplementation(((ref: typeof project) =>
+      owned.entry(ref)) as never);
+    expect(openCodeProject()(project)).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mock.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'http://localhost:5173/',
+    );
+    expect(mock.createBrowser).not.toHaveBeenCalled();
+    expect(mock.openBrowserSpace).not.toHaveBeenCalled();
+    expect(mock.focusBrowserSpace).not.toHaveBeenCalled();
+  });
+
+  it('opens a preview the agent already launched', async () => {
+    vi.useFakeTimers();
+    mock.flags.spaces = false;
+    const owned = previews();
+    mock.entry.mockImplementation(((ref: typeof project) =>
+      owned.entry(ref)) as never);
+    // CodeProjectWorkspaceAttachment: open, then hand over the launched attempt.
+    expect(openCodeProject()(project)).toBe(true);
+    owned.entry(project).opened({
+      ...project,
+      directory: '/local/project',
+      status: 'ready',
+      runtime: ready,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mock.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'http://localhost:5173/',
+    );
+  });
+
+  it('opens a local preview address in the system browser, and nothing else', () => {
+    mock.flags.spaces = false;
+    const actions = renderHook(() => useEditorTabActions()).result.current;
+    expect(actions.openBrowserPreview('http://127.0.0.1:3000')).toBe(true);
+    expect(mock.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'http://127.0.0.1:3000/',
+    );
+    expect(actions.openBrowserPreview('https://example.com')).toBe(false);
+    expect(mock.openExternal).toHaveBeenCalledOnce();
+    expect(mock.openBrowserSpace).not.toHaveBeenCalled();
+  });
 });
