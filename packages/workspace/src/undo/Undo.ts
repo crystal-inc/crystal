@@ -554,17 +554,17 @@ export class Undo {
       throw new Error('Atomic history scope is already settled');
   }
 
-  /**
-   * Take the entry a held action landed in out of history: the action was
-   * taken back outside it (see `HistoryManager.forget`). False when it has
-   * no entry on either stack.
-   */
   /** The entry a held action landed in, while it is in history. */
   heldEntry(held: HeldHistoryAction): HistoryEntry | undefined {
     const action = this.heldActions.get(held);
     return action ? this.history.heldEntry(action) : undefined;
   }
 
+  /**
+   * Take the entry a held action landed in out of history: the action was
+   * taken back outside it (see `HistoryManager.forget`). False when it has
+   * no entry on either stack.
+   */
   forgetHeld(held: HeldHistoryAction): boolean {
     const action = this.heldActions.get(held);
     return action ? this.history.forgetHeld(action) : false;

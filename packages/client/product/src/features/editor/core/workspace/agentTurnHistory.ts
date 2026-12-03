@@ -27,10 +27,11 @@ export type AgentTurnState = 'running' | 'paused' | 'ended';
 
 /**
  * Who reports a state: `live` events are the turn's own log, in order; a `summary` (a polled
- * session listing) may be stale. A summary sets a turn's state unless the log reported it,
- * or when it says the turn ended (the log can close for good before the end reaches it).
- * Once the log that reported a state is gone ({@link releaseLiveAgentTurn}), summaries decide
- * again, so a turn whose log closed while it ran does not stay held for good.
+ * session listing) may be stale. A summary sets a turn's state unless the log reported one
+ * that is still there, or the turn already ended: a listing polled ahead of the log, saying
+ * a running turn ended, waits for the log. Once the log that reported a state is gone
+ * ({@link releaseLiveAgentTurn}), summaries decide again, so a turn whose log closed while it
+ * ran (before its end reached it) does not stay held for good.
  */
 export type AgentTurnAuthority = 'live' | 'summary';
 
@@ -70,7 +71,11 @@ interface DocumentTurns {
   destroyed: boolean;
 }
 
-/** Turn states and landed turns kept per document; the oldest go first. */
+/**
+ * Turn states and landed turns kept per document; the oldest go first. A turn still holding
+ * writes, or with a step still in history, is kept past it: forgetting it must reach those
+ * steps. Those are bounded by the open holds and by history's own depth.
+ */
 const LIMIT = 256;
 
 // Live owners keyed weakly by their document: a destroyed document releases its turns.
@@ -119,10 +124,31 @@ function discard(turns: DocumentTurns, turn: Turn): void {
   forgetPreApplySelection(turns.doc, turn.origin);
 }
 
-function bound<T>(map: Map<string, T>, keep: (value: T) => boolean): void {
-  for (const [key, value] of map) {
+function bound<T>(map: Map<string, T>): void {
+  for (const key of map.keys()) {
     if (map.size <= LIMIT) return;
-    if (!keep(value)) map.delete(key);
+    map.delete(key);
+  }
+}
+
+function noteForgotten(turns: DocumentTurns, runId: string): void {
+  turns.forgotten.add(runId);
+  for (const oldest of turns.forgotten) {
+    if (turns.forgotten.size <= LIMIT) break;
+    turns.forgotten.delete(oldest);
+  }
+}
+
+/** Drop the oldest turns past {@link LIMIT} that hold nothing and have no step in history. */
+function boundTurns(turns: DocumentTurns): void {
+  const undo = turns.doc.undo;
+  for (const [runId, turn] of turns.turns) {
+    if (turns.turns.size <= LIMIT) return;
+    if (turn.open || turn.landings.some((held) => undo.heldEntry(held) !== undefined))
+      continue;
+    turns.turns.delete(runId);
+    // A taken-back turn stays taken back: a late write of it is still forgotten.
+    if (turn.forgotten) noteForgotten(turns, runId);
   }
 }
 
@@ -173,7 +199,7 @@ function turnOf(turns: DocumentTurns, runId: string): Turn {
       timer: null,
     };
     turns.turns.set(runId, turn);
-    bound(turns.turns, (other) => other.open !== null);
+    boundTurns(turns);
   }
   return turn;
 }
@@ -228,27 +254,33 @@ export function beginAgentTurnWrite(
   };
 }
 
-/** Report what is known of turn `runId` (see {@link AgentTurnAuthority}). */
+/**
+ * Report what is known of turn `runId` (see {@link AgentTurnAuthority}). Answers the turn's
+ * state once the report is taken or refused: a refused summary leaves the state it had, which
+ * a caller tracking unended turns must keep tracking (null for a document going away).
+ */
 export function reportAgentTurn(
   doc: WorkspaceDoc,
   runId: string,
   state: AgentTurnState,
   authority: AgentTurnAuthority,
-): void {
+): AgentTurnState | null {
   const turns = turnsOf(doc);
-  if (turns.destroyed) return;
+  if (turns.destroyed) return null;
   const known = turns.states.get(runId);
   // The log decides while it is there (a listing can be older than what it reported);
   // once it is gone, the newest listing does.
   if (authority === 'summary' && known && (known.state === 'ended' || known.authority === 'live'))
-    return;
+    return known.state;
   turns.states.delete(runId);
   turns.states.set(runId, { state, authority });
-  bound(turns.states, () => false);
+  bound(turns.states);
   const turn = turns.turns.get(runId);
-  if (!turn) return;
-  if (state === 'running') clearTimer(turn);
-  else settle(turns, runId);
+  if (turn) {
+    if (state === 'running') clearTimer(turn);
+    else settle(turns, runId);
+  }
+  return state;
 }
 
 /**
@@ -267,6 +299,11 @@ export function releaseLiveAgentTurn(doc: WorkspaceDoc, runId: string): void {
  * the user's history, undone ones included (redo must not bring its values back), so Cmd+Z
  * never finds it changing nothing and reaches past it. Its writes still in flight, or
  * arriving later, are forgotten as they land rather than becoming a step of their own.
+ *
+ * This runs when the Undo turn is known to have landed (its answer, or `turn.undone` in the
+ * log), which may be before this client has the update carrying its compensation: neither
+ * names that update. A Cmd+Z made in that window is concurrent with the compensation where
+ * both write the same property, and the document settles it as any concurrent pair.
  */
 export function forgetAgentTurn(doc: WorkspaceDoc, runId: string): void {
   const turns = byDoc.get(doc);
@@ -274,11 +311,7 @@ export function forgetAgentTurn(doc: WorkspaceDoc, runId: string): void {
   const turn = turns.turns.get(runId);
   if (!turn) {
     // Known before any of its writes arrive (a replayed log): none of them lands.
-    turns.forgotten.add(runId);
-    for (const oldest of turns.forgotten) {
-      if (turns.forgotten.size <= LIMIT) break;
-      turns.forgotten.delete(oldest);
-    }
+    noteForgotten(turns, runId);
     return;
   }
   turn.forgotten = true;

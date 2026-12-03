@@ -101,6 +101,18 @@ describe('agent turn history', () => {
     await doc.destroy();
   });
 
+  it('still forgets a landed turn after many later turns in the document', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'turn-history-forget-old' });
+    write(doc, 'run-old', 'first').end();
+    expect(doc.undo.undoEntries()).toHaveLength(1);
+    // Many later turns that land nothing keep the old turn's step on top of history.
+    for (let i = 0; i < 300; i++) beginAgentTurnWrite(doc, `run-${i}`).end();
+    expect(doc.undo.undoEntries()).toHaveLength(1);
+    forgetAgentTurn(doc, 'run-old');
+    expect(doc.undo.undoEntries()).toHaveLength(0);
+    await doc.destroy();
+  });
+
   it('holds nothing in a document already being destroyed', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'turn-history-dead' });
     await doc.destroy();

@@ -260,6 +260,51 @@ describe('canvas document activity ownership', () => {
       await doc.destroy();
     });
 
+    it('still ends a turn a listing called ended while its log said it ran', async () => {
+      const doc = await WorkspaceTesting.open({ workspaceId: 'activity-registry' });
+      let next!: () => void;
+      const later = new Promise<void>((resolve) => (next = resolve));
+      const timelines = createAgentTimelineRegistry({
+        graceMs: 0,
+        open: () => async (_since, signal) =>
+          (async function* (): AsyncIterable<AgentSessionStreamItem> {
+            const base = { sessionPath: [], createdAt: '2026-10-14T00:00:00Z' };
+            yield { ...base, seq: 1, turnId: 't-1', payload: { kind: 'turn.started', ordinal: 1 } };
+            yield { kind: 'caught-up', seq: 1 };
+            await later;
+            // Its end never reaches the log; the session moves on to the next turn.
+            yield { ...base, seq: 2, turnId: 't-2', payload: { kind: 'turn.started', ordinal: 2 } };
+            await new Promise<void>((resolve) =>
+              signal.addEventListener('abort', () => resolve(), { once: true }),
+            );
+          })(),
+      });
+      let notify!: (sessions: readonly AgentSessionSummary[]) => void;
+      const registry = createAgentCanvasActivityRegistry({
+        timelines,
+        observeSessions: (_id, report) => {
+          notify = report;
+          report([{ ...summary('active', 'running'), lastTurn: { turnId: 't-1', status: 'running' } }]);
+          return () => {};
+        },
+      });
+      const lease = registry.acquire(doc);
+      await vi.waitFor(() => expect(lease.store.getSnapshot().runs).toHaveLength(1));
+      writeTurn(doc, 't-1', 'agent-node');
+      // A listing polled ahead of the log: the log still decides, so the turn stays held.
+      notify([{ ...summary('active', 'completed'), lastTurn: { turnId: 't-1', status: 'completed' } }]);
+      await settle();
+      expect(doc.undo.undoEntries()).toHaveLength(0);
+      next();
+      await vi.waitFor(() => expect(doc.undo.undoEntries()).toHaveLength(1), {
+        timeout: AGENT_TURN_LANDING_GRACE_MS * 4,
+      });
+      lease.release();
+      registry.dispose();
+      timelines.dispose();
+      await doc.destroy();
+    });
+
     it('keeps a new turn held while a stale listing still names the previous one', async () => {
       const doc = await WorkspaceTesting.open({ workspaceId: 'activity-registry' });
       // The log replays the previous turn's start after the new turn was noted.

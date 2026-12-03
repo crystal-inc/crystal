@@ -93,9 +93,12 @@ export function createAgentCanvasActivityRegistry(input: {
     authority: AgentTurnAuthority,
     seq: number | null = null,
   ) => {
-    reportAgentTurn(entry.document, turnId, state, authority);
+    // A listing refused while the log decides leaves the turn as the log said: it stays open
+    // here, so releasing the log or a later turn's start still reaches it.
+    const known =
+      reportAgentTurn(entry.document, turnId, state, authority) ?? state;
     let open = entry.openTurns.get(sessionId);
-    if (state === 'ended') {
+    if (known === 'ended') {
       open?.delete(turnId);
       if (open?.size === 0) entry.openTurns.delete(sessionId);
       return;

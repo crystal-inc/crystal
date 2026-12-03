@@ -1214,8 +1214,11 @@ export class HistoryManager {
    * The takeback reaches the store as another writer's write, before or
    * after this call: until the property is written again, history also
    * expects the value this action left where its write was the one counting
-   * ({@link Timeline.pending}), so the order does not matter. False when it
-   * is on neither stack.
+   * ({@link Timeline.pending}), so the order does not matter to history. It
+   * does not decide the stored value: a local write made before the takeback
+   * arrived (an undo of the user's own edit over this action's value) is
+   * concurrent with it, and the store settles that pair by its own rule for
+   * concurrent writes, as with any peer's. False when it is on neither stack.
    */
   forget(entry: HistoryEntry): boolean {
     const mutable = entry as MutableEntry;
