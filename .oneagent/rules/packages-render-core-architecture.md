@@ -3,6 +3,8 @@ name: "@repo/render-core architecture"
 description: "Architecture and API docs for @repo/render-core"
 globs: "packages/render-core/**"
 applyTo: "packages/render-core/**"
+paths:
+  - "packages/render-core/**"
 ---
 
 # @repo/render-core

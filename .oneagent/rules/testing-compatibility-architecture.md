@@ -3,6 +3,8 @@ name: "compatibility architecture"
 description: "Architecture and API docs for compatibility"
 globs: "testing/compatibility/**"
 applyTo: "testing/compatibility/**"
+paths:
+  - "testing/compatibility/**"
 ---
 
 # Released-client compatibility evidence

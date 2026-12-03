@@ -60,7 +60,7 @@
     "profiler:test:foundation": "pnpm exec tsx scripts/generate-profiler-trace.ts --check && pnpm --filter=@repo/renderer test -- trace --exclude '**/qualifyProfileCli.test.ts' && pnpm --filter=native exec vitest run __tests__/host/profileRecording.test.ts __tests__/profileRecording.architecture.test.ts __tests__/host/frameCommitParity.test.ts __tests__/invariants/frameCommitCodec.invariants.test.ts && cargo test --manifest-path packages/render-core/Cargo.toml --features metal --test trace_schema_v2 --test trace_recorder --test trace_sink --test trace_frame_commit && cargo test --manifest-path apps/native/src-tauri/Cargo.toml -p crystal-native --test native_profile_trace",
     "profiler:bench:foundation": "NODE_OPTIONS=--expose-gc pnpm --filter=@repo/product exec node --expose-gc ./node_modules/vitest/vitest.mjs run __tests__/editor/bench/causalProfilerFoundation.bench.test.ts",
     "profiler:bench:canvas-diagnostic": "NODE_OPTIONS=--expose-gc pnpm --filter=@repo/product exec node --expose-gc ./node_modules/vitest/vitest.mjs run __tests__/editor/bench/causalProfilerCanvasDiagnostic.bench.test.ts",
-    "sync:agents": "pnpm dlx oneagent@latest generate -y",
+    "sync:agents": "pnpm dlx oneagent@0.5.0 generate -y",
     "sync:rules": "tsx scripts/sync-readme-rules.ts && pnpm sync:agents",
     "postinstall": "bash scripts/postinstall.sh",
     "ensure:links": "bash scripts/ensure-links.sh",

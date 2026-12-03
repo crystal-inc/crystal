@@ -3,6 +3,8 @@ name: "@crystal/mcp architecture"
 description: "Architecture and API docs for @crystal/mcp"
 globs: "apps/mcp/**"
 applyTo: "apps/mcp/**"
+paths:
+  - "apps/mcp/**"
 ---
 
 # Local MCP
