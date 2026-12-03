@@ -8,6 +8,7 @@ import type { PlannedEditIntent } from '@repo/engine/operations';
 import type { InstancePropertyOverride, SceneGraphLike } from '@repo/engine/scene';
 import type { NodeComponents } from '@repo/engine/nodes';
 import type { PropertySourceResult } from '@repo/engine/tokens';
+import { canonicalJsonStringify } from '@repo/shared';
 import type { ValueSourceWorkspace, WorkspaceSceneView } from '../../design-document/WorkspaceSceneView';
 import type { WorkspaceMutationContext } from '../../mutations/WorkspaceMutationContext';
 import {
@@ -18,6 +19,7 @@ import {
 
 /** Components whose value can pick the source a slot or instance renders. */
 export const COMPONENT_SOURCE_COMPONENTS: ReadonlySet<string> = new Set([
+  'componentSet',
   'instance',
   'componentProperties',
   'componentPropertyDefs',
@@ -44,7 +46,11 @@ export interface ComponentSourceWrite {
  *   text and boolean values never do;
  * - an instance override of any of these, or of a layer's Theme.
  */
-export function writesComponentSource(doc: WorkspaceSceneView, write: ComponentSourceWrite): boolean {
+export function writesComponentSource(
+  doc: WorkspaceSceneView,
+  write: ComponentSourceWrite,
+  sets: ComponentSetLookup = componentSetLookup(doc),
+): boolean {
   const { before, after } = write;
   switch (write.component) {
     case 'componentSet':
@@ -62,11 +68,11 @@ export function writesComponentSource(doc: WorkspaceSceneView, write: ComponentS
       const was = before?.componentProperties?.values ?? {};
       const is = after?.componentProperties?.values ?? {};
       for (const id of new Set([...Object.keys(was), ...Object.keys(is)]))
-        if (was[id] !== is[id] && (namesComponentSet(doc, was[id]) || namesComponentSet(doc, is[id]))) return true;
+        if (was[id] !== is[id] && (sets.names(was[id]) || sets.names(is[id]))) return true;
       return false;
     }
     case 'instanceOverrides':
-      return sourceOverrides(doc, before) !== sourceOverrides(doc, after);
+      return sourceOverrides(sets, before) !== sourceOverrides(sets, after);
     default:
       return false;
   }
@@ -78,8 +84,9 @@ export function componentSourceScopeRoots(
   writes: Iterable<ComponentSourceWrite>,
 ): { pageId: string; nodeId: string }[] {
   const roots = new Map<string, { pageId: string; nodeId: string }>();
+  const sets = componentSetLookup(doc);
   for (const write of writes)
-    if (writesComponentSource(doc, write))
+    if (writesComponentSource(doc, write, sets))
       roots.set(`${write.pageId}\u0000${write.nodeId}`, { pageId: write.pageId, nodeId: write.nodeId });
   return [...roots.values()];
 }
@@ -155,34 +162,54 @@ function swapDefaults(components: NodeComponents | undefined): string {
 }
 
 /** The overrides of `components` that pick a slot's source or a layer's Theme, canonically. */
-function sourceOverrides(doc: WorkspaceSceneView, components: NodeComponents | undefined): string {
+function sourceOverrides(sets: ComponentSetLookup, components: NodeComponents | undefined): string {
   const entries: string[] = [];
   for (const override of components?.instanceOverrides?.properties ?? [])
-    if (isSourceOverride(doc, override)) entries.push(JSON.stringify([override.layerPath, override.property, override.value]));
+    if (isSourceOverride(sets, override)) entries.push(canonicalJsonStringify([override.layerPath, override.property, override.value]));
   return JSON.stringify(entries.sort());
 }
 
-function isSourceOverride(doc: WorkspaceSceneView, { property, value }: InstancePropertyOverride): boolean {
+function isSourceOverride(sets: ComponentSetLookup, { property, value }: InstancePropertyOverride): boolean {
   if (property.kind !== 'component-field') return false;
   switch (property.component) {
     case 'themeOverrides':
-    case 'instance':
     case 'componentSet':
       return true;
+    case 'instance':
+      return property.path[0] !== 'interactiveVariants';
     case 'componentPropertyRefs':
       return property.path[0] === undefined || property.path[0] === 'mainComponent';
     case 'componentProperties':
-      return value.kind !== 'value' || namesComponentSet(doc, value.value) ||
+      return value.kind !== 'value' || sets.names(value.value) ||
         (value.value !== null && typeof value.value === 'object' &&
-          Object.values(value.value).some((entry) => namesComponentSet(doc, entry)));
+          Object.values(value.value).some((entry) => sets.names(entry)));
     default:
       return false;
   }
 }
 
-/** A swap value names a component set; a text value naming one too is read as a swap (a miss, not an error). */
-function namesComponentSet(doc: WorkspaceSceneView, value: unknown): boolean {
-  if (typeof value !== 'string') return false;
-  for (const page of doc.getPages()) if (page.sceneGraph.getNode(value)?.components.componentSet) return true;
-  return false;
+/** Whether a value names a component set, each id read once per lookup. */
+export interface ComponentSetLookup {
+  names(value: unknown): boolean;
+}
+
+/**
+ * A lookup over the document as it is, plus `existed`: ids that were sets
+ * before the write (a swap to a set the same write removed still names one).
+ * A text value naming a set is read as a swap (a miss, not an error).
+ */
+export function componentSetLookup(doc: WorkspaceSceneView, existed?: ReadonlySet<string>): ComponentSetLookup {
+  const known = new Map<string, boolean>();
+  return {
+    names(value) {
+      if (typeof value !== 'string') return false;
+      if (existed?.has(value)) return true;
+      let names = known.get(value);
+      if (names === undefined) {
+        names = doc.getPages().some((page) => page.sceneGraph.getNode(value)?.components.componentSet !== undefined);
+        known.set(value, names);
+      }
+      return names;
+    },
+  };
 }

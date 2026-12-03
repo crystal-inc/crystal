@@ -1024,8 +1024,8 @@ describe('Theme references', () => {
           properties: [
             {
               layerPath: [componentLayerId('layer')],
-              property: { kind: 'component-field', component: 'themeOverrides', path: [] },
-              value: { kind: 'value', value: { overrides: { brand: 'dark' } } },
+              property: { kind: 'component-field', component: 'themeOverrides', path: ['overrides'] },
+              value: { kind: 'value', value: { brand: 'dark' } },
             },
           ],
         },

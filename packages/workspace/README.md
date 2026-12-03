@@ -116,9 +116,15 @@ override on a layer the new swap does not draw, or one a reset or removal left)
 keeps its last value and gains a diagnostic; swapping back resolves it again.
 Only a binding the same write DECLARED refuses it: `setPropertySource` called
 directly, or the `declared` bindings of a `ValueSourceInvalidation` (the
-bindings an `applyPatch` wrote). `reconcileAllPropertySourceDiagnostics`, run
-after every undo and redo, plans the write the same way, so it keeps that
-diagnostic.
+bindings an `applyPatch` wrote). A lock stops the user editing a layer, not a
+declared value re-resolving: propagation plans with `reevaluation`, so a
+locked bound layer follows its Tokens, Themes and source swaps.
+
+`reconcileAllPropertySourceDiagnostics`, run after every undo and redo, keeps
+undo as cheap as preparing every consumer: a binding whose layer the restored
+state no longer draws is diagnosed, a clean one stays clean, and a diagnosed
+one is cleared only when the planner (with `reevaluation`, over the target
+already resolved) would write nothing — a stale value keeps its diagnostic.
 
 Which writes move a source is decided in one place,
 `operations/values/componentSourceScope.ts` (`writesComponentSource`), from

@@ -7,7 +7,7 @@
 import { describe, expect } from 'vitest';
 import { fc, it } from '@fast-check/vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { componentFieldTarget } from '@repo/engine/nodes';
+import { componentFieldTarget, type PropertyTarget } from '@repo/engine/nodes';
 import { componentLayerId, type InstancePropertyOverride } from '@repo/engine/scene';
 import { parseTokenId, type TokenSetStatus } from '@repo/engine/tokens';
 import { WorkspaceTesting } from '../../../src/testing';
@@ -275,6 +275,11 @@ const SETS_SHAPE: readonly SetShape[] = [
 const CHAIN = 4;
 const INSTANCE_COUNT = 4;
 const LAYER = (id: string) => componentLayerId(id);
+/** What a slot's source override writes: its set and its variant. */
+const SWAP_PROPERTIES: readonly PropertyTarget[] = [
+  componentFieldTarget('instance', ['componentSetId']),
+  componentFieldTarget('instance', ['variantId']),
+];
 const LAYER_SOURCES = ['{size}', '{alt}', '{size} * 0.5', '0.3'] as const;
 
 /** Paths that resolve under every swap: a slot of s1 may show s0 (no slot of
@@ -288,9 +293,7 @@ function layerPaths(owner: number): readonly (readonly string[])[] {
 }
 
 const swapConfig = fc.record({
-  // `whole` overrides the slot's entire instance component at once, which the
-  // engine does not read as a swap: the scope need not follow it either.
-  kind: fc.constantFrom('none' as const, 'override' as const, 'whole' as const, 'property' as const),
+  kind: fc.constantFrom('none' as const, 'override' as const, 'property' as const),
   target: fc.constantFrom('x0', 'x1', 'default'),
 });
 type SwapConfig = typeof swapConfig extends fc.Arbitrary<infer T> ? T : never;
@@ -379,16 +382,8 @@ function swapComponents(instanceSet: number, swap: SwapConfig, kept: readonly In
       ? [
           { layerPath: [LAYER('slot')], property: componentFieldTarget('instance', ['componentSetId']), value: { kind: 'value', value: target } },
           { layerPath: [LAYER('slot')], property: componentFieldTarget('instance', ['variantId']), value: { kind: 'value', value: `${target}-v` } },
-        ] as InstancePropertyOverride[]
-      : swap.kind === 'whole' && swaps
-        ? ([
-            {
-              layerPath: [LAYER('slot')],
-              property: componentFieldTarget('instance', []),
-              value: { kind: 'value', value: { componentSetId: target, variantId: `${target}-v` } },
-            },
-          ] as InstancePropertyOverride[])
-        : [];
+        ]
+      : [];
   return {
     instanceOverrides: {
       properties: [
@@ -512,10 +507,10 @@ function applySourceStep(
       const target = { kind: 'instance-layer' as const, instanceId: `i${step.index}`, layerPath: [LAYER('slot')] };
       const plan = planResetInstanceTargets(graph, {
         pageId,
-        resets: [['componentSetId'], ['variantId'], []].map((path) => ({
+        resets: SWAP_PROPERTIES.map((property) => ({
           kind: 'group' as const,
           target,
-          group: { kind: 'property' as const, property: componentFieldTarget('instance', path) },
+          group: { kind: 'property' as const, property },
         })),
       });
       resetInstanceTargets(doc, mutation, plan);

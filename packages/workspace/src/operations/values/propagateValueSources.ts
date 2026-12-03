@@ -410,11 +410,26 @@ export function reconcileAllPropertySourceDiagnostics(doc: ValueSourceWorkspace)
       ...(currentNode ? { currentNode } : {}),
       ...(source.modifier === undefined ? {} : { modifier: source.modifier }),
     });
-    if (!result.ok) doc.propertySourceDiagnostics.record(address, source, result.error);
-    // The planner decides whether the layer takes the write, as when settling.
-    else if (!planEditIntents({ pageId: address.pageId, graph: page.sceneGraph, components: doc.componentIndex }, result.value.intents).ok)
+    if (!result.ok) {
+      doc.propertySourceDiagnostics.record(address, source, result.error);
+      continue;
+    }
+    // A layer the restored state no longer draws cannot take the value.
+    if (resolvedNode === undefined) {
       doc.propertySourceDiagnostics.record(address, source, unwritableDiagnostic(address));
-    else doc.propertySourceDiagnostics.resolve(address);
+      continue;
+    }
+    // A clean binding stays clean. A diagnosed one is cleared only when its
+    // layer takes the value and already holds what the binding produces, as
+    // the settle's planner decides; a stale value keeps the diagnostic.
+    if (doc.propertySourceDiagnostics.get(address) === undefined) continue;
+    const plan = planEditIntents(
+      { pageId: address.pageId, graph: page.sceneGraph, components: doc.componentIndex, reevaluation: true },
+      result.value.intents,
+      resolvedNode,
+    );
+    if (!plan.ok) doc.propertySourceDiagnostics.record(address, source, unwritableDiagnostic(address));
+    else if (plan.plans.length === 0) doc.propertySourceDiagnostics.resolve(address);
   }
 }
 
@@ -477,6 +492,7 @@ function resolveAndWriteConsumer(
           sceneTarget: address.sceneTarget,
           bindingTarget: compositeTarget,
           preserveOverrides: true,
+          reevaluation: !declared,
           authoredSource: entry.source,
           tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
           ...(entry.modifier === undefined ? {} : { modifier: entry.modifier }),
@@ -499,6 +515,7 @@ function resolveAndWriteConsumer(
         sceneTarget: address.sceneTarget,
         bindingTarget: propertyTarget,
         authoredSource: entry.source,
+        reevaluation: !declared,
         tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
         ...(entry.modifier === undefined ? {} : { modifier: entry.modifier }),
       }),

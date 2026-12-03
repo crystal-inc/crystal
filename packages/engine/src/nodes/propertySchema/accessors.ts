@@ -772,13 +772,17 @@ function nodeCollectionItems(
     : [];
 }
 
-/** Shared write permission for properties and selection commands. Unlock is the sole lock exception. */
+/**
+ * Shared write permission for properties and selection commands. A lock stops
+ * edits of the layer; unlocking it and re-resolving a value the document
+ * already declares (`reevaluation`) are the exceptions.
+ */
 export function resolveTargetEditDecision(
-  context: Pick<EditTargetContext, 'node' | 'readOnly'>,
+  context: Pick<EditTargetContext, 'node' | 'readOnly' | 'reevaluation'>,
   allowLocked = false,
 ): EditDecision {
   if (context.readOnly) return { enabled: false, reason: 'read-only' };
-  if (context.node.components.appearance.locked && !allowLocked)
+  if (context.node.components.appearance.locked && !allowLocked && context.reevaluation !== true)
     return { enabled: false, reason: 'locked' };
   return { enabled: true };
 }
@@ -858,7 +862,7 @@ export function preparePropertyAvailability(
         Reflect.get(context.node.components, component) !== undefined
           ? '1'
           : '0';
-    const key = `${context.node.type}|${context.readOnly ? 1 : 0}|${context.node.components.appearance.locked ? 1 : 0}|${context.target.kind}|${presence}`;
+    const key = `${context.node.type}|${context.readOnly ? 1 : 0}|${context.reevaluation ? 1 : 0}|${context.node.components.appearance.locked ? 1 : 0}|${context.target.kind}|${presence}`;
     if (!classes.has(key)) classes.set(key, context);
   }
   const representatives = [...classes.values()];

@@ -146,6 +146,28 @@ describe('a write that cannot move a source', () => {
   }
 });
 
+describe('a swap through locked source layers', () => {
+  for (const backend of ['yjs', 'compact'] as const) {
+    it(`re-resolves the bound layer with no diagnostic, ${backend}`, async () => {
+      const doc = await build(`source-scope-locked-${backend}`, backend, true);
+      try {
+        await doc.atomic('Lock', () => {
+          for (const id of ['b-child', 'c-child']) doc.getPages()[0]!.sceneGraph.updateComponent(id, 'appearance', { locked: true });
+        });
+        const pageId = doc.getPages()[0]!.id;
+        await run(doc, (mutation) => applyEditIntents(doc, mutation, {
+          pageId,
+          intents: [resolveSetInstancePropertyIntent(doc.getPages()[0]!.sceneGraph, doc.componentRegistry, pageId, { instanceId: 'i', defId: 'slot', value: 'c' })],
+        }));
+        expect(opacity(doc)).toBe(0.6);
+        expect(doc.propertySourceDiagnostics.getAll()).toEqual([]);
+      } finally {
+        await doc.destroy();
+      }
+    });
+  }
+});
+
 describe('a binding the new source no longer draws', () => {
   for (const backend of ['yjs', 'compact'] as const) {
     it(`is diagnosed, and the swap lands, ${backend}`, async () => {
@@ -156,6 +178,11 @@ describe('a binding the new source no longer draws', () => {
           resolveSetInstancePropertyIntent(doc.getPages()[0]!.sceneGraph, doc.componentRegistry, pageId, { instanceId: 'i', defId: 'slot', value });
         await run(doc, (mutation) => applyEditIntents(doc, mutation, { pageId, intents: [slotTo('d')] }));
         expect(JSON.stringify(doc.getPages()[0]!.sceneGraph.getNode('i')?.components)).toContain('"value":"d"');
+        expect(doc.propertySourceDiagnostics.getAll().map(({ consumerAddress }) => consumerAddress.sceneTarget)).toEqual([target]);
+        // Undo restores the drawn layer and its value; redo takes them away again.
+        doc.undo.undo();
+        expect(doc.propertySourceDiagnostics.getAll()).toEqual([]);
+        doc.undo.redo();
         expect(doc.propertySourceDiagnostics.getAll().map(({ consumerAddress }) => consumerAddress.sceneTarget)).toEqual([target]);
         // Swapping back makes the binding resolve again.
         await run(doc, (mutation) => applyEditIntents(doc, mutation, { pageId, intents: [slotTo('c')] }));

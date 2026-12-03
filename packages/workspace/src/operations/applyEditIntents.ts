@@ -33,6 +33,11 @@ export interface ApplyEditIntentsInput {
   readonly pageId: string;
   readonly intents: readonly EditIntent[];
   readonly readOnly?: boolean;
+  /**
+   * The intents re-resolve values the document already declares (a carried
+   * binding settled), so a layer's lock does not refuse them.
+   */
+  readonly reevaluation?: boolean;
   /** How the bindings an edit's new slot source moves are settled. */
   readonly propagation?: ValueSourcePropagationOptions;
 }
@@ -101,6 +106,7 @@ function planEditIntentsOrThrow(
       graph,
       components: doc.componentIndex,
       ...(input.readOnly === undefined ? {} : { readOnly: input.readOnly }),
+      ...(input.reevaluation === undefined ? {} : { reevaluation: input.reevaluation }),
     },
     input.intents,
   );

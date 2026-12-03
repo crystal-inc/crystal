@@ -26,7 +26,7 @@ import {
   propagateConsumerValueSourcesInSlices,
 } from '../../src/operations/values/propagateValueSources';
 import { setPropertySource } from '../../src/operations/values/setPropertySource';
-import { settleComponentSourceScope, writesComponentSource } from '../../src/operations/values/componentSourceScope';
+import { componentSetLookup, settleComponentSourceScope, writesComponentSource } from '../../src/operations/values/componentSourceScope';
 import { reconcileValueSourcesInSlices } from '../../src/operations/values/reconcileValueSources';
 import { planResetInstanceTargets, resetInstanceTargets } from '../../src/operations/resetInstanceTargets';
 import { removeNodesPreservingComponentInstances } from '../../src/operations/removeNodesPreservingComponentInstances';
@@ -218,7 +218,12 @@ describe('a settle reports what it resolved to the propagation options', () => {
     const doc = await build('owners-sliced-options', { bound: true, swap: 'value' });
     try {
       const onConsumersResolved = vi.fn();
-      await run(doc, async () => {
+      await run(doc, async (mutation) => {
+        // A Token the reconcile has to carry to the bound layer.
+        const tokenId = parseTokenId('dark-set-size');
+        mutation.tokens().setToken('dark-set', tokenId, {
+          id: tokenId, setId: 'dark-set', path: 'size', name: 'size', type: 'number', value: { type: 'number', source: '0.7' },
+        });
         await reconcileValueSourcesInSlices(
           doc,
           { kind: 'environment' },
@@ -227,6 +232,7 @@ describe('a settle reports what it resolved to the propagation options', () => {
         );
       });
       expect(onConsumersResolved).toHaveBeenCalledTimes(1);
+      expect(opacity(doc)).toBe(0.7);
     } finally {
       await doc.destroy();
     }
@@ -326,6 +332,12 @@ describe("a set's own component", () => {
     ({ componentSet: { defaultVariantId, variantAxes: Array.from({ length: axes }, (_, index) => ({ id: `axis-${index}`, name: `Axis ${index}`, values: [] })) } }) as never;
   const writes = (component: string, before: never, after: never) =>
     writesComponentSource({ getPage: () => undefined, getPages: () => [] }, { pageId: 'p', nodeId: 'n', component, before, after });
+  it('reads a swap to a set the same write removed as a swap', () => {
+    const view = { getPage: () => undefined, getPages: () => [] };
+    const write = { pageId: 'p', nodeId: 'n', component: 'componentProperties', before: { componentProperties: { values: { slot: 'gone' } } } as never, after: {} as never };
+    expect(writesComponentSource(view, write)).toBe(false);
+    expect(writesComponentSource(view, write, componentSetLookup(view, new Set(['gone'])))).toBe(true);
+  });
   it('changes a source only through its default variant', () => {
     expect(writes('componentSet', set('v', 0), set('v', 1))).toBe(false);
     expect(writes('componentSet', set('v', 0), set('v2', 0))).toBe(true);

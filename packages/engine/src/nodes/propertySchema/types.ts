@@ -51,6 +51,11 @@ export interface EditTargetContext {
   /** Stable CRDT baseline when the node is a detached planning or preview view. */
   readonly textRangeReference?: XmlFragment;
   readonly readOnly?: boolean;
+  /**
+   * The write re-resolves a value the document already declares (a bound
+   * Token re-evaluated), not an edit of the layer: a lock does not stop it.
+   */
+  readonly reevaluation?: boolean;
 }
 
 export interface ResolveEditDecisionInput {

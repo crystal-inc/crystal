@@ -265,6 +265,8 @@ export {
   writesComponentSource,
   componentSourceScopeRoots,
   componentSourceWritesOfPlans,
+  componentSetLookup,
+  type ComponentSetLookup,
   settleComponentSourceScope,
   settleComponentSourceWrites,
   type ComponentSourceWrite,

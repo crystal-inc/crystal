@@ -38,6 +38,11 @@ export interface SetPropertySourceInput {
   /** Normalize an explicit edit of the displayed text Fill scope before binding. */
   readonly textFillScope?: true;
   readonly preserveOverrides?: boolean;
+  /**
+   * Re-resolve the source the document already carries at this slot
+   * (propagation): a layer's lock does not refuse it.
+   */
+  readonly reevaluation?: boolean;
 }
 
 export interface SetPropertySourcesInput {
@@ -181,10 +186,12 @@ export function setPropertySource(
       };
     }
     // Everything else is a legal declaration the world has stopped cooperating
-    // with: keep it, keep the value it last produced, and say why.
-    if (address) {
+    // with: keep it, keep the value it last produced, and say why. Re-evaluating
+    // a source the document already carries needs no write.
+    if (address && !(input.reevaluation === true && carriesSource(doc, address, source))) {
       applyEditIntents(doc, mutation, {
         pageId: input.pageId,
+        ...(input.reevaluation === undefined ? {} : { reevaluation: input.reevaluation }),
         intents: [
           {
             kind: 'set-binding-source',
@@ -194,8 +201,8 @@ export function setPropertySource(
           },
         ],
       });
-      doc.propertySourceDiagnostics.record(address, source, prepared.error);
     }
+    if (address) doc.propertySourceDiagnostics.record(address, source, prepared.error);
     return prepared;
   }
 
@@ -204,6 +211,7 @@ export function setPropertySource(
     doc.propertySourceDiagnostics.get(address) !== undefined;
   const plans = applyEditIntents(doc, mutation, {
     pageId: input.pageId,
+    ...(input.reevaluation === undefined ? {} : { reevaluation: input.reevaluation }),
     intents: prepared.value.intents,
   });
   if (address && input.authoredSource !== null) {

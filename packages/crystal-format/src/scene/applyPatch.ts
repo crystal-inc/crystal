@@ -13,6 +13,7 @@ import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
 import { validateProgramDefinition } from '@repo/paint';
 import {
   AtomicError,
+  componentSetLookup,
   consumerAddressKey,
   nodeValueSourceConsumers,
   writesComponentSource,
@@ -29,7 +30,7 @@ import { opNodeId, type CrystalPatch, type CrystalPatchOp } from '../diff/patch'
 import { writeScopeAllows, type TokenSetWriteGrant, type TokenWriteScope } from '../diff/writeScope';
 import { reorderedSiblings, unmovedIds } from '../diff/reorder';
 import { ATTR_SPECS, attrsFromComponents, componentsFromAttrs } from '../model/attrs';
-import { sameCanonical as same } from '../model/canonical';
+import { canonicalString, sameCanonical as same } from '../model/canonical';
 import type { CrystalAttrs, CrystalThemeGroup } from '../model/types';
 import { baseNodeFromCrystalNode, crystalNodeFromBaseNode } from './nodeConversion';
 
@@ -161,6 +162,8 @@ class Writer {
    * before the patch by page-independent slot.
    */
   readonly declaringNodes = new Map<string, ReadonlyMap<string, string> | null>();
+  /** The component sets before the patch: a swap to one it removes still names a set. */
+  private readonly setsBefore: ReadonlySet<string>;
   tokenContextChanged = false;
   tokenEnvironmentChanged = false;
 
@@ -174,6 +177,7 @@ class Writer {
     this.workspace = workspace;
     this.authority = authority;
     this.nodePages = workspace.createNodePageLookup();
+    this.setsBefore = new Set(workspace.componentRegistry.getAllComponentSets().map(({ address }) => address.nodeId));
   }
 
   reject(op: CrystalPatchOp, reason: ApplyRejection['reason'], message: string, id?: string): void {
@@ -401,11 +405,12 @@ class Writer {
     this.writtenNodes.add(op.id);
     // A Theme or a slot's source (a swap, a property, a default) moves the
     // Theme chain of everything drawn through this node.
+    let sets: ReturnType<typeof componentSetLookup> | undefined;
     if (
       dirty.has('themeOverrides') ||
       [...dirty].some((component) => writesComponentSource(this.workspace, {
         pageId: found.pageId, nodeId: op.id, component, before: node.components, after: built.components,
-      }))
+      }, sets ??= componentSetLookup(this.workspace, this.setsBefore)))
     )
       this.tokenScopeRoots.add(op.id);
     this.applied += 1;
@@ -806,7 +811,7 @@ export async function applyPatch(workspace: WritableCrystalWorkspace, patch: Cry
         if (!found) continue;
         for (const address of workspace.valueSourceIndex.getConsumersForNode(found.pageId, nodeId)) {
           const source = workspace.valueSourceIndex.getSource(address);
-          if (previous === null || previous.get(slotKey(address)) !== JSON.stringify(source)) declared.push(address);
+          if (previous === null || previous.get(slotKey(address)) !== canonicalString(source)) declared.push(address);
         }
       }
       if ((writer.tokenContextChanged || writer.tokenEnvironmentChanged) && before !== null)
@@ -870,6 +875,6 @@ function slotKey(address: ConsumerAddress): string {
 function slotSources(pageId: string, node: BaseNode): ReadonlyMap<string, string> {
   const sources = new Map<string, string>();
   for (const { address, source } of nodeValueSourceConsumers(pageId, node).values())
-    sources.set(slotKey(address), JSON.stringify(source));
+    sources.set(slotKey(address), canonicalString(source));
   return sources;
 }
