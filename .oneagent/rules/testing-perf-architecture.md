@@ -12,7 +12,7 @@ gestures — the same interaction code paths a user's pointer and keyboard
 trigger — against `@repo/product`, and reports **work counts**, not elapsed
 time.
 
-> The editor boots, its frames are steppable and counted, thirteen committed
+> The editor boots, its frames are steppable and counted, fifteen committed
 > scenario scripts drive real input through it, and `runScenario` loads a
 > scene, runs a script, and turns the result into `PerfResult[]` — one record
 > per (phase, metric). Two classes of CI check ride on that: **scaling gates**
@@ -226,6 +226,9 @@ step, in order:
   `pointermove` (there is no `pointerdown` to carry it otherwise). Omitted,
   every existing script's click/drag/release shape is unchanged byte-for-byte.
 - **`resize-node`** changes a layer's width through the scene graph. The
+  `flex-edit` script adds a page of Fill sections whose rows grow with the
+  scene (`addFlexPageFixture`) and resizes a layer in a two-card row, which
+  reallocates nothing around it. The
   `variant-edit` script installs a variant with one child and four instances
   before measurement, then resizes the source child twice and settles each edit.
 - **`key`** dispatches `keydown` (`repeat` times, each `flushFrames(1)`
@@ -620,7 +623,7 @@ A gate can never be declared on `geometryPatches` / `geometryPasses` /
 map `collect.ts` exports, not a second copy of the four names) and throw
 rather than silently treating a `null` value as a measured `0`.
 
-**The committed `gates.json`** declares five gates, each measured
+**The committed `gates.json`** declares six gates, each measured
 against `mixed-1506` and `mixed-4506` (a ~2.99x node-count separation —
 `4506 / 1506`, computed from `SCENE_MANIFEST`, not a round "3x"):
 
@@ -631,6 +634,7 @@ against `mixed-1506` and `mixed-4506` (a ~2.99x node-count separation —
 | `framesSignalled`     | `pan`     | `O(1)`   | `12 / 12` = 1.000 |
 | `deltaRecords`        | `variant-edit` | `O(1)` | `10 / 10` = 1.000 |
 | `framesSignalled`     | `variant-edit` | `O(1)` | `2 / 2` = 1.000 |
+| `deltaRecords`        | `flex-edit` | `O(1)` | `22 / 22` = 1.000 |
 
 Each gate uses a tolerance of 1.3. Resize replaces hover for the resolver gate because the
 parent-entry fast path now correctly handles every hit in the hover script
