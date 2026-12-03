@@ -129,6 +129,8 @@ function manualFrames() {
   vi.stubGlobal('cancelAnimationFrame', (id: number) => queue.delete(id));
   return {
     pending: () => queue.size,
+    /** Every frame ever requested, cancelled ones included. */
+    requested: () => next,
     draw() {
       const callbacks = [...queue.values()];
       queue.clear();
@@ -172,21 +174,24 @@ function showOnCanvas(doc: WorkspaceDoc, engine?: CanvasEngineResetPort): () => 
 /**
  * Applies a 600-node write to a shown document on a mocked clock, drawing a
  * frame each `interval` whose own work (rendering, the canvas) takes
- * `frameWork`, until it lands or `maxFrames` were drawn.
+ * `frameWork` (per frame index), until it lands or `maxFrames` were drawn.
  */
 async function applyOverFrames({
   workspaceId,
   interval,
   frameWork,
   maxFrames,
+  shown = true,
 }: {
   workspaceId: string;
   interval: number;
-  frameWork: number;
+  frameWork: number | ((frame: number) => number);
   maxFrames: number;
+  /** Whether a canvas shows the document; the tab is visible either way. */
+  shown?: boolean;
 }) {
   const { doc, graph, update } = await largeWrite(workspaceId, 600);
-  const hide = showOnCanvas(doc);
+  const hide = shown ? showOnCanvas(doc) : () => {};
   const frames = manualFrames();
   // The frame deadline never fires here: every frame is drawn on time.
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -229,14 +234,20 @@ async function applyOverFrames({
       const before = work;
       frames.draw();
       // The frame's own work runs after its callbacks, before any task.
-      now += frameWork;
+      now += typeof frameWork === 'number' ? frameWork : frameWork(drawn);
       for (let i = 0; i < 10_000 && !landed && frames.pending() === 0; i++)
         await yieldToHost();
       drawn += 1;
       busiestFrame = Math.max(busiestFrame, work - before);
     }
     if (landed) await apply.done;
-    return { landed, drawn, busiestFrame, work, nodes: graph.getAllNodes().size };
+    return {
+      landed,
+      drawn,
+      busiestFrame,
+      work,
+      nodes: graph.getAllNodes().size,
+    };
   } finally {
     clock.mockRestore();
     vi.useRealTimers();
@@ -307,26 +318,37 @@ it('keeps integrating a visible document whose view stops issuing frames', async
   }
 });
 
-it('integrates a document no canvas shows in task slices, waiting for no frame', async () => {
-  const { doc, graph, update } = await largeWrite('parted-not-shown', 600);
-  const frames = manualFrames();
-  const restore = slowParts();
-  try {
-    const apply = applyWorkspaceUpdateInParts({
-      document: doc,
-      parts: createWorkspaceUpdateParts(doc.ydoc, update),
-      origin: {},
-      commit,
-    });
-    // The tab is visible and draws frames, but none of them shows this write.
-    await apply.done;
-    expect(graph.getAllNodes().size).toBe(600);
-    expect(frames.pending()).toBe(0);
-  } finally {
-    restore();
-    vi.unstubAllGlobals();
-    await doc.destroy();
-  }
+it('keeps every frame’s reserve in a visible tab where no canvas shows the document', async () => {
+  const INTERVAL = 1000 / 60;
+  // Another document's canvas, a loading surface or an editor booting draws
+  // these frames: the write must leave them their time all the same.
+  const { landed, busiestFrame, drawn, nodes } = await applyOverFrames({
+    workspaceId: 'parted-not-shown',
+    interval: INTERVAL,
+    frameWork: 0,
+    maxFrames: 10_000,
+    shown: false,
+  });
+  expect(landed).toBe(true);
+  expect(nodes).toBe(600);
+  expect(drawn).toBeGreaterThan(1);
+  expect(busiestFrame).toBeLessThan(INTERVAL);
+});
+
+it('keeps the reserve on normal frames after one long frame', async () => {
+  const INTERVAL = 1000 / 60;
+  const { landed, busiestFrame, nodes } = await applyOverFrames({
+    workspaceId: 'parted-long-frame',
+    interval: INTERVAL,
+    // One frame renders for 30 ms, the rest are idle.
+    frameWork: (frame) => (frame === 3 ? 30 : 0),
+    maxFrames: 10_000,
+  });
+  expect(landed).toBe(true);
+  expect(nodes).toBe(600);
+  // The long gap is not taken for the display's interval: no frame after it
+  // is given more than the time before its reserve.
+  expect(busiestFrame).toBeLessThan(INTERVAL * (1 - 0.35) + 2);
 });
 
 it('keeps integrating a hidden document, in slices, with no frames', async () => {
@@ -356,7 +378,8 @@ it('keeps integrating a hidden document, in slices, with no frames', async () =>
     expect(await firstSlice).toBeLessThan(2000);
     await apply.done;
     expect(graph.getAllNodes().size).toBe(2000);
-    expect(frames.pending()).toBe(0);
+    // A hidden tab draws no frame; the write never asks for one.
+    expect(frames.requested()).toBe(0);
   } finally {
     restore();
     vi.unstubAllGlobals();

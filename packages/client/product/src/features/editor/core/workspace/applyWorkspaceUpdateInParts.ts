@@ -32,8 +32,15 @@ const FRAME_MIN_SLICE_SHARE = 0.125;
 /** A frame interval is assumed until two frames measure it. */
 const DEFAULT_FRAME_INTERVAL_MS = 1000 / 60;
 /**
+ * The display's interval is the shortest gap among this many recent frames:
+ * a long frame or a skipped one lengthens a gap, never shortens it.
+ */
+const FRAME_INTERVAL_SAMPLES = 16;
+/** Gaps outside this range are no display's interval. */
+const FRAME_INTERVAL_RANGE_MS = { min: 4, max: 50 } as const;
+/**
  * A visible WebKit view can stop issuing frames; a part waits no longer than
- * this for one before it runs from a task.
+ * this for one before it runs from tasks until frames come again.
  */
 const FRAME_DEADLINE_MS = 50;
 /**
@@ -46,6 +53,8 @@ const PART_TARGET_MS = 2;
 // The first partition has no measured cost yet. On an empty page 256 structs
 // took 18 ms including scene observers, before the next task could adapt.
 const PART_STRUCTS = { initial: 32, min: 16, max: 4096 } as const;
+/** What a struct is assumed to cost until a part measures it. */
+const ASSUMED_STRUCT_MS = 18 / 256;
 
 /**
  * The parts of a live write large enough to integrate across tasks, or `null`
@@ -231,6 +240,8 @@ export function applyWorkspaceUpdateInParts({
     }
   };
   let minStructs: number = PART_STRUCTS.initial;
+  // Bounds a part by what is left of its slice, measured from the last part.
+  let structMs = ASSUMED_STRUCT_MS;
   let finished = false;
   let hurried = false;
   let frame: number | undefined;
@@ -241,9 +252,14 @@ export function applyWorkspaceUpdateInParts({
   // is due, which bounds the slices until it.
   let frameStart = Number.NEGATIVE_INFINITY;
   let lastFrameTime: number | undefined;
+  const frameGaps: number[] = [];
   let frameInterval = DEFAULT_FRAME_INTERVAL_MS;
   let nextFrameDue = Number.NEGATIVE_INFINITY;
   let frameSliceOwed = false;
+  // The view issued no frame within the deadline: nothing is drawn to keep a
+  // reserve for, so slices run from tasks until a frame comes again.
+  let framesStalled = false;
+  let taskQueued = false;
   const stopWaitingForFrame = () => {
     if (frame !== undefined) cancelAnimationFrame(frame);
     frame = undefined;
@@ -310,7 +326,13 @@ export function applyWorkspaceUpdateInParts({
         () => {
           for (;;) {
             const started = performance.now();
-            const part = parts.next(minStructs);
+            // A part fits what is left of the slice, at least the smallest
+            // part: a short slice still lands one, never a far larger one.
+            const asked = Math.min(
+              minStructs,
+              Math.max(PART_STRUCTS.min, Math.floor((deadline - started) / structMs)),
+            );
+            const part = parts.next(asked);
             if (part === null) {
               spent = true;
               return;
@@ -325,15 +347,15 @@ export function applyWorkspaceUpdateInParts({
               // Paced by the work the part did, which can exceed what was
               // asked where one node's writes span further. At most double:
               // a cheap part says little about the next one.
-              if (ms > 0)
+              const size = part.size ?? asked;
+              if (ms > 0 && size > 0) {
+                structMs = ms / size;
                 minStructs = Math.min(
                   PART_STRUCTS.max,
                   minStructs * 2,
-                  Math.max(
-                    PART_STRUCTS.min,
-                    Math.round(((part.size ?? minStructs) * PART_TARGET_MS) / ms),
-                  ),
+                  Math.max(PART_STRUCTS.min, Math.round((size * PART_TARGET_MS) / ms)),
                 );
+              }
             }
             if (performance.now() >= deadline) return;
           }
@@ -364,19 +386,30 @@ export function applyWorkspaceUpdateInParts({
       abort(error);
     }
   };
-  // A hidden tab draws nothing; a document no canvas shows draws nothing of
-  // this write, though the tab's frames go on for something else.
-  const tabHidden = () => hurried || documentHidden();
-  const unpresented = () =>
-    tabHidden() || getLiveDocumentCanvasSessions(document).length === 0;
+  // A hidden tab draws nothing, so its slices need leave nothing to frames.
+  // A visible one keeps every frame's reserve, whatever canvas it draws:
+  // another document's, a loading surface's, an editor booting.
+  const unpresented = () => hurried || documentHidden();
   /** What is left for parts before the next frame's reserve. */
   const frameRoom = () =>
     nextFrameDue - frameInterval * FRAME_RESERVE_SHARE - performance.now();
   const paced = () => typeof requestAnimationFrame === 'function';
-  const runTask = () =>
+  // One task at a time: a frame arriving while one is queued only marks the
+  // slice it owes, which that task then runs.
+  const runTask = () => {
+    if (taskQueued) return;
+    taskQueued = true;
     yieldToHost().then(() => {
-      if (tabHidden()) return run(UNPRESENTED_SLICE_MS);
-      if (!paced() || unpresented()) return run(PART_BUDGET_MS);
+      taskQueued = false;
+      if (finished) return;
+      if (unpresented()) {
+        frameSliceOwed = false;
+        return run(UNPRESENTED_SLICE_MS);
+      }
+      if (!paced() || framesStalled) {
+        frameSliceOwed = false;
+        return run(PART_BUDGET_MS);
+      }
       if (frameSliceOwed) {
         frameSliceOwed = false;
         // This task follows the frame's own work, however long it ran: the
@@ -396,41 +429,30 @@ export function applyWorkspaceUpdateInParts({
       if (room <= 0) return schedule();
       run(Math.min(PART_BUDGET_MS, room));
     });
-  const startFrame = (time: number) => {
-    stopWaitingForFrame();
+  };
+  /** The display's interval: the shortest of the recent gaps between frames. */
+  const learnInterval = (time: number) => {
     if (lastFrameTime !== undefined) {
-      const measured = time - lastFrameTime;
-      // A skipped or stalled frame is not the display's interval.
-      if (measured >= 4 && measured <= 50) frameInterval = measured;
+      const gap = time - lastFrameTime;
+      if (gap >= FRAME_INTERVAL_RANGE_MS.min && gap <= FRAME_INTERVAL_RANGE_MS.max) {
+        frameGaps.push(gap);
+        if (frameGaps.length > FRAME_INTERVAL_SAMPLES) frameGaps.shift();
+        frameInterval = Math.min(...frameGaps);
+      }
     }
     lastFrameTime = time;
+  };
+  const startFrame = (time: number) => {
+    stopWaitingForFrame();
+    framesStalled = false;
+    learnInterval(time);
     // A frame's timestamp is when it began, which its callback follows.
     frameStart = Math.min(time, performance.now());
     frameSliceOwed = true;
     runTask();
   };
-  // A shown document works in task slices between frames: the first after a
-  // frame always gets a share of the interval, the rest run up to a reserve
-  // before the next frame, so frames and input keep their time and the write
-  // progresses on every frame. One no canvas shows runs in task slices, which
-  // the host does not throttle like timers; a hidden tab's are longer.
-  const schedule = () => {
-    if (finished) return;
-    if (
-      unpresented() ||
-      !paced() ||
-      frameRoom() > 0
-    ) {
-      runTask();
-      return;
-    }
+  const waitForFrame = () => {
     frame = requestAnimationFrame(startFrame);
-    // A view that stops issuing frames while visible must not stall the write.
-    frameDeadline = setTimeout(() => {
-      frameDeadline = undefined;
-      lastFrameTime = undefined;
-      startFrame(performance.now());
-    }, FRAME_DEADLINE_MS);
     // Hidden while it waits, the frame never comes.
     onVisibility = () => {
       if (!documentHidden()) return;
@@ -438,6 +460,38 @@ export function applyWorkspaceUpdateInParts({
       schedule();
     };
     globalThis.document?.addEventListener('visibilitychange', onVisibility);
+  };
+  // A visible tab works in task slices between frames: the first after a
+  // frame always gets a share of the interval, the rest run up to a reserve
+  // before the next frame, so frames and input keep their time and the write
+  // progresses on every frame. A hidden tab's slices run as tasks, which the
+  // host does not throttle like timers.
+  const schedule = () => {
+    if (finished) return;
+    if (unpresented() || !paced()) {
+      runTask();
+      return;
+    }
+    if (framesStalled) {
+      // Watching for the frame that ends the stall, still working meanwhile.
+      if (frame === undefined) waitForFrame();
+      runTask();
+      return;
+    }
+    if (frameRoom() > 0) {
+      runTask();
+      return;
+    }
+    waitForFrame();
+    // A view that stops issuing frames while visible must not stall the
+    // write. Its timer is no frame: neither the interval nor the grid of
+    // frames is read from it.
+    frameDeadline = setTimeout(() => {
+      frameDeadline = undefined;
+      lastFrameTime = undefined;
+      framesStalled = true;
+      runTask();
+    }, FRAME_DEADLINE_MS);
   };
   // The work that admitted the update and the first integration slice need
   // separate turns, just like successive slices of the same update.
