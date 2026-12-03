@@ -224,7 +224,12 @@ function appendReflowedRecords(
       ctx.admitsReflow?.(id) === false
     )
       continue;
-    records.push({ op: OPS.UPSERT, node: entered, parentId });
+    // The authored node, as every record carries: `entered` may already hold
+    // an instance's resolved box, which would hide the projected one.
+    const authored =
+      ctx.effectiveScene?.getEffectiveNode(id) ?? ctx.graph.getNode(id);
+    if (!authored) continue;
+    records.push({ op: OPS.UPSERT, node: { ...authored, parentId }, parentId });
   }
 }
 
