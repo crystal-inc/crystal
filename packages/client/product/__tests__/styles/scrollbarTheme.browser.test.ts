@@ -6,7 +6,7 @@ afterEach(() => {
 });
 
 describe('themed scrollbar', () => {
-  it('uses the compact width and the shared input surface color', () => {
+  it('draws a 4px thumb inside an 8px bar in the scrollbar greys', () => {
     const area = document.createElement('div');
     area.className = 'scrollbar-themed';
     area.style.cssText = 'height: 40px; overflow-y: scroll; width: 80px;';
@@ -20,9 +20,18 @@ describe('themed scrollbar', () => {
     const scrollbarStyle = getComputedStyle(area, '::-webkit-scrollbar');
     const thumbStyle = getComputedStyle(area, '::-webkit-scrollbar-thumb');
 
-    expect(scrollbarStyle.width).toBe('4px');
+    // An 8px bar whose thumb clips a 2px transparent border, so it reads as
+    // 4px but stays easy to grab, in the scrollbar greys (183f584b4).
+    expect(scrollbarStyle.width).toBe('8px');
+    expect(thumbStyle.borderTopWidth).toBe('2px');
+    expect(thumbStyle.backgroundClip).toBe('padding-box');
+    const probe = document.createElement('div');
+    probe.style.backgroundColor = rootStyle
+      .getPropertyValue('--scrollbar-thumb')
+      .trim();
+    document.body.append(probe);
     expect(thumbStyle.backgroundColor).toBe(
-      rootStyle.getPropertyValue('--panel-input-bg').trim(),
+      getComputedStyle(probe).backgroundColor,
     );
   });
 });
