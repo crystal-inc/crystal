@@ -1,5 +1,8 @@
 //! Live viewport capture with a real WKWebView. Requires a macOS GUI session.
-#![allow(dead_code)] // Include the real guest modules; exercise only viewport capture here.
+// Include the real guest modules; exercise only viewport capture here. With
+// `harness = false` their own unit tests are compiled out, leaving those
+// tests' imports unused.
+#![allow(dead_code, unused_imports)]
 #[cfg(target_os = "macos")]
 #[path = "../src/browser/types.rs"]
 mod types;
@@ -140,8 +143,8 @@ fn main() {
                 .decode(url.split_once(',').unwrap().1)
                 .unwrap(),
         );
-        let bitmap = NSBitmapImageRep::imageRepWithData(&data).unwrap();
-        bitmap
+        
+        NSBitmapImageRep::imageRepWithData(&data).unwrap()
     };
     let capture = || {
         let bitmap = decode(capture_raw(BrowserScreenshotOptions::default()).unwrap());

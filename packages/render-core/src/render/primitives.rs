@@ -177,7 +177,7 @@ pub(crate) fn rounded_rect_dashes(
                     centre.x + radius,
                     centre.y + radius,
                 );
-                Rect::intersects(&w, &oval.with_outset((0.5, 0.5))).then_some((0.0, len))
+                Rect::intersects(&w, oval.with_outset((0.5, 0.5))).then_some((0.0, len))
             }
         };
         let Some((lo, hi)) = shown else {

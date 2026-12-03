@@ -584,6 +584,7 @@ impl Registry {
         fs::remove_dir_all(root)?;
         Ok(())
     }
+    #[cfg(feature = "e2e-runtime")]
     pub fn cleanup_created(&self, account: &str, library: &str) -> Result<(), LocalLibraryError> {
         if self.profile.test_run.is_none() {
             return Err(LocalLibraryError::InvalidIdentity);

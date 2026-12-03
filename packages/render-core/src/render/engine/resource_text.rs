@@ -309,7 +309,7 @@ pub(super) fn layout_limit() -> usize {
     let limit = super::text_nodes::MAX_TEXT_LAYOUTS_PER_FRAME as usize;
     #[cfg(test)]
     {
-        return TEST_LAYOUT_LIMIT.with(|test_limit| limit.min(test_limit.get()));
+        TEST_LAYOUT_LIMIT.with(|test_limit| limit.min(test_limit.get()))
     }
     #[cfg(not(test))]
     {
@@ -337,7 +337,7 @@ pub(super) fn with_test_layout_limit<T>(limit: usize, body: impl FnOnce() -> T) 
 pub(super) fn discovery_limit() -> usize {
     #[cfg(test)]
     {
-        return TEST_DISCOVERY_LIMIT.with(|limit| 8192.min(limit.get()));
+        TEST_DISCOVERY_LIMIT.with(|limit| 8192.min(limit.get()))
     }
     #[cfg(not(test))]
     {
