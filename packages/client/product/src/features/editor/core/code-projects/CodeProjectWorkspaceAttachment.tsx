@@ -33,6 +33,7 @@ async function untilOpened(
   opening: Promise<ExternalPreviewOutcome>,
   signal: AbortSignal,
 ) {
+  signal.throwIfAborted();
   const outcome = await new Promise<ExternalPreviewOutcome>(
     (resolve, reject) => {
       const abort = () => reject(signal.reason);
@@ -78,7 +79,11 @@ function BoundAttachment({ document }: { document: WorkspaceDoc }) {
           name: project.name,
           workspaceId: document.id,
         };
-        const external = actions.openCodeProjectExternally(ref, project);
+        const external = actions.openCodeProjectExternally(
+          ref,
+          project,
+          signal,
+        );
         if (external) return untilOpened(external, signal);
         if (!actions.openCodeProject(ref))
           throw new Error('The project preview could not be opened.');

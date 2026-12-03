@@ -194,6 +194,67 @@ it('opens the browser once for requests made while one is pending', async () => 
   expect(openExternal).toHaveBeenCalledTimes(2);
 });
 
+it('stops the opening, releasing the preview, once its only caller withdraws', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  const openExternal = vi.fn(async (_url: string) => undefined);
+  const controller = new AbortController();
+  const outcome = openPreviewExternally(
+    f.entry,
+    openExternal,
+    controller.signal,
+  );
+  f.entry.open();
+  await vi.advanceTimersByTimeAsync(0);
+  f.setRuntime({ phase: 'starting' });
+  controller.abort();
+  await expect(outcome).resolves.toEqual({ ok: false, reason: 'stopped' });
+  await vi.advanceTimersByTimeAsync(700);
+  const polled = f.commands.length;
+  f.setRuntime({ phase: 'ready', url: 'http://localhost:51234' });
+  await vi.advanceTimersByTimeAsync(EXTERNAL_PREVIEW_START_TIMEOUT_MS);
+  expect(openExternal).not.toHaveBeenCalled();
+  // The lease was released: nothing keeps polling the helper.
+  expect(f.commands).toHaveLength(polled);
+});
+
+it('keeps opening for a caller that stays when another withdraws', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  const openExternal = vi.fn(async (_url: string) => undefined);
+  const leaving = new AbortController();
+  const staying = new AbortController();
+  const left = openPreviewExternally(f.entry, openExternal, leaving.signal);
+  f.entry.open();
+  const stayed = openPreviewExternally(f.entry, openExternal, staying.signal);
+  await vi.advanceTimersByTimeAsync(0);
+  leaving.abort();
+  await expect(left).resolves.toEqual({ ok: false, reason: 'stopped' });
+  f.setRuntime({ phase: 'ready', url: 'http://localhost:51234' });
+  await vi.advanceTimersByTimeAsync(700);
+  expect(openExternal).toHaveBeenCalledExactlyOnceWith(
+    'http://localhost:51234/',
+  );
+  await expect(stayed).resolves.toEqual({
+    ok: true,
+    url: 'http://localhost:51234/',
+  });
+});
+
+it('answers a caller that already withdrew at once, holding nothing', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  const openExternal = vi.fn(async (_url: string) => undefined);
+  await expect(
+    openPreviewExternally(f.entry, openExternal, AbortSignal.abort()),
+  ).resolves.toEqual({ ok: false, reason: 'stopped' });
+  f.entry.open();
+  await vi.advanceTimersByTimeAsync(0);
+  f.setRuntime({ phase: 'ready', url: 'http://localhost:51234' });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(openExternal).not.toHaveBeenCalled();
+});
+
 it('reports an opener that rejects, and refuses a remote address', async () => {
   const openExternal = vi.fn(async (_url: string) => {
     throw new Error('denied');

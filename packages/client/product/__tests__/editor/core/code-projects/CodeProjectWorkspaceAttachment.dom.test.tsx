@@ -10,7 +10,7 @@ const mock = vi.hoisted(() => ({
   principal: 'alice',
   open: vi.fn(() => true),
   /** `null`: Spaces on, the preview opens in a tab. */
-  external: vi.fn((): Promise<unknown> | null => null),
+  external: vi.fn((..._args: unknown[]): Promise<unknown> | null => null),
   unregister: vi.fn(),
   opened: vi.fn(),
   register: vi.fn(),
@@ -152,6 +152,7 @@ it('without Spaces, answers only once the system browser opened the preview', as
   expect(mock.external).toHaveBeenCalledWith(
     { id: 'project', name: 'Storefront', workspaceId: 'canvas' },
     project,
+    expect.any(AbortSignal),
   );
   expect(mock.open).not.toHaveBeenCalled();
   expect(mock.opened).not.toHaveBeenCalled();
@@ -174,4 +175,16 @@ it('without Spaces, stops waiting when the request is cancelled', async () => {
   const opening = f.open(project, controller.signal);
   controller.abort(new Error('cancelled'));
   await expect(opening).rejects.toThrow('cancelled');
+});
+
+it('without Spaces, rejects a request cancelled while its opening was handed out', async () => {
+  const f = await attach();
+  const controller = new AbortController();
+  mock.external.mockImplementationOnce(() => {
+    controller.abort(new Error('cancelled'));
+    return new Promise(() => undefined);
+  });
+  await expect(f.open(project, controller.signal)).rejects.toThrow(
+    'cancelled',
+  );
 });

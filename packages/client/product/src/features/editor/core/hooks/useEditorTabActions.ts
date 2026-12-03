@@ -463,17 +463,21 @@ export function useEditorTabActions() {
   };
   /**
    * Without Spaces a preview opens in the system browser once it is ready.
-   * `launched` is an attempt the agent already started. `null` with Spaces on.
+   * `launched` is an attempt the agent already started; `signal` withdraws
+   * its request. `null` with Spaces on.
    */
   const openCodeProjectExternally = (
     project: { id: string; name: string; workspaceId: string },
     launched?: CodeProject,
+    signal?: AbortSignal,
   ) => {
     const browser = getClientHost().browser;
     if (SPACES_ENABLED || !browser) return null;
     const preview = owner.previews.entry(project);
-    const outcome = openPreviewExternally(preview, (url) =>
-      browser.openExternal(url),
+    const outcome = openPreviewExternally(
+      preview,
+      (url) => browser.openExternal(url),
+      signal,
     );
     if (launched) preview.opened(launched);
     else preview.open();

@@ -24,11 +24,19 @@ export type ExternalPreviewOutcome =
       readonly reason: ExternalOpenFailure | 'stopped' | 'unavailable';
     };
 
-/** One pending external opening per preview entry; a second request joins it. */
-const pending = new WeakMap<
-  CodeProjectPreview,
-  Promise<ExternalPreviewOutcome>
->();
+/**
+ * One pending external opening per preview entry; a second request joins it.
+ * `waiters` counts the callers still interested; the opening is stopped once
+ * every one of them has withdrawn.
+ */
+interface PendingOpening {
+  readonly outcome: Promise<ExternalPreviewOutcome>;
+  waiters: number;
+  readonly stop: () => void;
+}
+const pending = new WeakMap<CodeProjectPreview, PendingOpening>();
+
+const STOPPED: ExternalPreviewOutcome = { ok: false, reason: 'stopped' };
 
 /** A preview address another app may open: http(s) on this machine, without credentials. */
 export function loopbackPreviewUrl(value: string): string | null {
@@ -87,32 +95,63 @@ export function openLoopbackPreview(
  * Holds the preview until the attempt it observes next settles, then hands a
  * ready loopback address to the system browser. Earlier observations are ignored.
  * Resolves to what happened; never rejects.
+ *
+ * `signal` withdraws this caller: its promise resolves `stopped` at once, and
+ * once every caller of a shared opening has withdrawn the opening stops,
+ * releasing the preview, so nothing opens after the request was cancelled.
+ * A caller without a signal stays until the opening settles.
  */
 export function openPreviewExternally(
   preview: CodeProjectPreview,
   openExternal: (url: string) => Promise<void>,
+  signal?: AbortSignal,
 ): Promise<ExternalPreviewOutcome> {
-  const current = pending.get(preview);
-  if (current) return current;
+  if (signal?.aborted) return Promise.resolve(STOPPED);
+  const opening = pending.get(preview) ?? start(preview, openExternal);
+  if (!opening) return Promise.resolve({ ok: false, reason: 'unavailable' });
+  opening.waiters += 1;
+  if (!signal) return opening.outcome;
+  return new Promise<ExternalPreviewOutcome>((resolve) => {
+    const withdraw = () => {
+      resolve(STOPPED);
+      opening.waiters -= 1;
+      if (opening.waiters === 0) opening.stop();
+    };
+    signal.addEventListener('abort', withdraw, { once: true });
+    opening.outcome.then((result) => {
+      signal.removeEventListener('abort', withdraw);
+      resolve(result);
+    });
+  });
+}
+
+function start(
+  preview: CodeProjectPreview,
+  openExternal: (url: string) => Promise<void>,
+): PendingOpening | null {
   let release: () => void;
   try {
     release = preview.acquire();
   } catch {
-    return Promise.resolve({ ok: false, reason: 'unavailable' });
+    return null;
   }
   const previous = preview.getSnapshot().runtime;
+  let stop!: () => void;
   const outcome = new Promise<ExternalPreviewOutcome>((resolve) => {
     let settled = false;
-    const settle = (result: ExternalPreviewOutcome | Promise<ExternalPreviewOutcome>) => {
+    const settle = (
+      result: ExternalPreviewOutcome | Promise<ExternalPreviewOutcome>,
+    ) => {
       if (settled) return;
       settled = true;
       pending.delete(preview);
       clearTimeout(timer);
       preview.signal.removeEventListener('abort', dispose);
-      stop();
+      unsubscribe();
       release();
       resolve(result);
     };
+    stop = () => settle(STOPPED);
     const dispose = () => settle({ ok: false, reason: 'unavailable' });
     const timer = setTimeout(
       () =>
@@ -121,7 +160,7 @@ export function openPreviewExternally(
         ),
       EXTERNAL_PREVIEW_START_TIMEOUT_MS,
     );
-    const stop = preview.subscribe(() => {
+    const unsubscribe = preview.subscribe(() => {
       const { runtime } = preview.getSnapshot();
       if (runtime === previous) return;
       if (runtime.phase === 'ready' && runtime.url)
@@ -131,11 +170,11 @@ export function openPreviewExternally(
         );
       else if (runtime.phase === 'failed')
         settle(fail(preview, 'start-failed', runtime.error));
-      else if (runtime.phase === 'stopped')
-        settle({ ok: false, reason: 'stopped' });
+      else if (runtime.phase === 'stopped') settle(STOPPED);
     });
     preview.signal.addEventListener('abort', dispose, { once: true });
   });
-  pending.set(preview, outcome);
-  return outcome;
+  const opening: PendingOpening = { outcome, waiters: 0, stop };
+  pending.set(preview, opening);
+  return opening;
 }
