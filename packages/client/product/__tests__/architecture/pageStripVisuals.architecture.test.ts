@@ -14,31 +14,38 @@ const styles = readFileSync(
   'utf8',
 );
 
-function scopeBlock(selector: ':root' | '.dark'): Block {
+/**
+ * Every top-level rule of one theme scope, in source order. The stylesheet has
+ * several `:root` / `.dark` rules (e.g. the dark text-selection override added
+ * in 0198ab5b5), and a later one wins, so a token is read across all of them.
+ */
+function scopeBlocks(selector: ':root' | '.dark'): readonly Block[] {
   const stylesheet = parse(styles, { context: 'stylesheet' });
   if (stylesheet.type !== 'StyleSheet') {
     throw new Error(`Expected a stylesheet, received ${stylesheet.type}`);
   }
 
-  const block = (stylesheet as StyleSheet).children
+  const blocks = (stylesheet as StyleSheet).children
     .toArray()
-    .find(
-      (node) =>
-        node.type === 'Rule' && generate(node.prelude).trim() === selector,
+    .flatMap((node) =>
+      node.type === 'Rule' && generate(node.prelude).trim() === selector
+        ? [node.block]
+        : [],
     );
-  if (!block || block.type !== 'Rule') {
+  if (blocks.length === 0) {
     throw new Error(`Missing ${selector} scope in index.css`);
   }
-  return block.block;
+  return blocks;
 }
 
-function tokenValue(block: Block, property: string): string {
-  const declaration = block.children
-    .toArray()
-    .find(
+function tokenValue(blocks: readonly Block[], property: string): string {
+  const declaration = blocks
+    .flatMap((block) => block.children.toArray())
+    .filter(
       (node): node is Declaration =>
         node.type === 'Declaration' && node.property === property,
-    );
+    )
+    .at(-1);
   if (!declaration) throw new Error(`Missing ${property} in theme scope`);
   return generate(declaration.value)
     .replace(/\s+/g, ' ')
@@ -52,7 +59,7 @@ const neutralMix = (percentage: number, background = 'transparent') =>
 
 describe('page-strip visual tokens', () => {
   it('reuses panel group edges and the opaque work-surface tab fill in both themes', () => {
-    for (const tokenTheme of [scopeBlock(':root'), scopeBlock('.dark')]) {
+    for (const tokenTheme of [scopeBlocks(':root'), scopeBlocks('.dark')]) {
       expect(tokenValue(tokenTheme, '--page-group-bg')).toBe(
         'var(--panel-input-bg)',
       );
@@ -66,7 +73,7 @@ describe('page-strip visual tokens', () => {
   });
 
   it('keeps every interaction token neutral in both themes', () => {
-    for (const tokenTheme of [scopeBlock(':root'), scopeBlock('.dark')]) {
+    for (const tokenTheme of [scopeBlocks(':root'), scopeBlocks('.dark')]) {
       expect(tokenValue(tokenTheme, '--page-tab-hover-bg')).toBe(
         neutralMix(4, 'var(--app-surface-bg)'),
       );
