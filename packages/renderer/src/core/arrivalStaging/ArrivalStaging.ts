@@ -656,27 +656,39 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     graph: StagingGraph,
     ids: ReadonlySet<string>,
   ): void {
+    // Announced like a departure's own members: what joins leaves the indexes.
+    const joined = new Set<string>();
+    const join = (departure: Departure, root: string) => {
+      const subtree = new Set<string>();
+      collectSubtree(graph, root, subtree);
+      for (const id of subtree) {
+        if (departure.members.has(id)) continue;
+        departure.members.add(id);
+        joined.add(id);
+      }
+    };
     if (ids.has(ALL_SENTINEL)) {
       for (const departure of this.departures)
-        for (const root of departure.roots)
-          collectSubtree(graph, root, departure.members);
-      return;
-    }
-    for (const id of ids) {
-      if (this.isDeparting(id) || graph.getNode(id) === undefined) continue;
-      const seen = new Set<string>();
-      for (
-        let current = graph.getNode(id)?.parentId ?? null;
-        current !== null && !seen.has(current);
-        current = graph.getNode(current)?.parentId ?? null
-      ) {
-        seen.add(current);
-        const departure = this.departureOf(current);
-        if (departure === undefined) continue;
-        collectSubtree(graph, id, departure.members);
-        break;
+        for (const root of departure.roots) join(departure, root);
+    } else {
+      for (const id of ids) {
+        if (this.isDeparting(id) || graph.getNode(id) === undefined) continue;
+        const seen = new Set<string>();
+        for (
+          let current = graph.getNode(id)?.parentId ?? null;
+          current !== null && !seen.has(current);
+          current = graph.getNode(current)?.parentId ?? null
+        ) {
+          seen.add(current);
+          const departure = this.departureOf(current);
+          if (departure === undefined) continue;
+          join(departure, id);
+          break;
+        }
       }
     }
+    if (joined.size === 0) return;
+    for (const listener of [...this.departListeners]) listener(joined);
   }
 
   private departureOf(id: string): Departure | undefined {

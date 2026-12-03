@@ -165,6 +165,48 @@ describe('a departing subtree', () => {
     s.harness.dispose();
   });
 
+  it('takes an indexed subtree moved under it off the canvas with it', () => {
+    const s = setup();
+    const moved = createNode('frame', {
+      transform: { x: 500, y: 500, width: 80, height: 80 },
+      children: { clipContent: false },
+    });
+    s.graph.addNode(moved, null);
+    const inner = createNode('rect', {
+      transform: { x: 10, y: 10, width: 40, height: 40 },
+    });
+    s.graph.addNode(inner, moved.id);
+    s.harness.frame();
+    const innerCentre = { x: 530, y: 530 };
+    expect(
+      hitTestGrab(s.graph, innerCentre, VIEWPORT, s.spatialIndex, new Set()),
+    ).toBe(inner.id);
+
+    const departure = s.harness.staging.port.beginDeparture({
+      pageId: 'page',
+      rootIds: [s.departing],
+    });
+    // A peer reparents the frame into the subtree being removed.
+    s.graph.moveNode(moved.id, s.departing);
+    s.harness.frame();
+    for (const id of [moved.id, inner.id]) {
+      expect(s.harness.staging.isStaged(id)).toBe(true);
+      expect(s.spatialIndex.has(id)).toBe(false);
+      expect(s.insertionIndex.has(id)).toBe(false);
+    }
+    // Nothing is left to point at where the frame used to be.
+    expect(
+      hitTestGrab(s.graph, innerCentre, VIEWPORT, s.spatialIndex, new Set()),
+    ).toBeNull();
+    expect(
+      s.spatialIndex.search({ x: 500, y: 500, width: 80, height: 80 }),
+    ).toEqual([]);
+    departure.end();
+    s.harness.frame();
+    expect(s.spatialIndex.has(inner.id)).toBe(true);
+    s.harness.dispose();
+  });
+
   it('is not a snap target of its siblings while it departs', () => {
     const s = setup();
     const targetIds = () =>
