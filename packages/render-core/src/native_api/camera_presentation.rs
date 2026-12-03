@@ -3,7 +3,6 @@
 //! complete camera, so a busy renderer cannot delay its replacement.
 
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
 
 use crate::render::Viewport;
 
@@ -113,8 +112,6 @@ struct CameraInput {
     intent: u64,
     revision: u64,
     pose: Option<(CameraPose, CameraOrder)>,
-    /// When a camera was last published or cancelled.
-    last_input: Option<Instant>,
     #[cfg(target_os = "macos")]
     gesture: CameraGesture,
     #[cfg(target_os = "macos")]
@@ -161,7 +158,6 @@ impl CameraInput {
         }
         self.revision += 1;
         self.pose = Some((pose, order));
-        self.last_input = Some(Instant::now());
         true
     }
 }
@@ -283,7 +279,6 @@ impl CameraPresentation {
             state.clear_pose();
             state.cancelled_anchor = anchor;
             state.revision += 1;
-            state.last_input = Some(Instant::now());
             self.wake();
         }
     }
@@ -325,15 +320,6 @@ impl CameraPresentation {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         (state.scene_scope.replacements_pending == 0)
             .then_some((state.activation, state.scene_scope.epoch))
-    }
-
-    /// Whether a camera arrived or was cancelled within `window`: only then
-    /// can a projection soon want a copy of the scene.
-    pub(crate) fn input_within(&self, window: Duration) -> bool {
-        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        state
-            .last_input
-            .is_some_and(|at| at.elapsed() <= window)
     }
 
     pub(crate) fn attach_presenter(&self) {

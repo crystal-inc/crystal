@@ -223,16 +223,6 @@ fn present_observed(
     presented: Option<crate::native_api::PresentedFrameCallback>,
 ) {
     let drawable: Retained<ProtocolObject<dyn MTLDrawable>> = (&drawable).into();
-    observe_presented(&drawable, presented);
-    command_buffer.presentDrawable(&drawable);
-    command_buffer.commit();
-}
-
-/// Call `presented` with the display time once `drawable` is shown.
-fn observe_presented(
-    drawable: &ProtocolObject<dyn MTLDrawable>,
-    presented: Option<crate::native_api::PresentedFrameCallback>,
-) {
     if let Some(presented) = presented {
         let callback = std::sync::Mutex::new(Some(presented));
         let block = block2::RcBlock::new(
@@ -250,6 +240,8 @@ fn observe_presented(
         // Metal copies the valid block before this retained local is released.
         unsafe { drawable.addPresentedHandler(block2::RcBlock::as_ptr(&block)) };
     }
+    command_buffer.presentDrawable(&drawable);
+    command_buffer.commit();
 }
 
 // ─────────────────────────── GPU-side frame timing ───────────────────────────
@@ -589,9 +581,9 @@ impl SendLayer {
 unsafe impl Send for SendLayer {}
 
 /// On-screen [`FrameTarget`](crate::native_api::FrameTarget). The canvas draws
-/// into a persistent BGRA surface and acquires a drawable after submitting the
-/// scene, when GPU work can overlap the wait. On desktop it also keeps a copy of
-/// the presented scene so a worker can reproject it while the next scene renders.
+/// into a persistent BGRA surface. On desktop a dedicated presenter takes
+/// completed scene copies and owns every drawable. Other targets acquire a
+/// drawable after submitting the scene, when GPU work can overlap the wait.
 ///
 /// The persistent screen also means read-backs read the rendered frame itself,
 /// and a frame that found no drawable is still on the screen for the retry.
@@ -630,11 +622,11 @@ impl LayerTarget {
     pub fn new(layer: SendLayer, queue: Retained<ProtocolObject<dyn MTLCommandQueue>>) -> Self {
         #[cfg(target_os = "macos")]
         let camera = (|| {
-            let presenter_queue = queue.device().newCommandQueue()?;
+            let queue = queue.device().newCommandQueue()?;
             // SAFETY: the desktop presenter owns all drawable operations.
             // This target retains the layer for size and device metadata only.
             let layer = unsafe { SendLayer::new_unchecked(layer.0.clone()) };
-            camera_presentation::CameraPresenter::spawn(layer, presenter_queue, queue.clone())
+            camera_presentation::CameraPresenter::spawn(layer, queue)
         })();
         Self {
             layer,
@@ -739,10 +731,7 @@ impl LayerTarget {
         self.sync_drawable_size(state);
         #[cfg(debug_assertions)]
         self.debug_assert_device_parity();
-        // SAFETY: render-thread drawable access, serialized with the presenter
-        // worker inside `prepare_scene`.
-        let layer = unsafe { self.layer.as_raw_unchecked() };
-        self.camera.as_mut()?.prepare_scene(layer, source, state)
+        self.camera.as_mut()?.prepare_scene(&self.queue, &source, state)
     }
 }
 
@@ -763,13 +752,6 @@ impl crate::native_api::FrameTarget for LayerTarget {
     fn set_camera_admission(&mut self, admission: crate::native_api::CameraAdmission) {
         if let Some(camera) = &self.camera {
             camera.set_admission(admission);
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    fn set_scene_drawable_gate(&mut self, gate: crate::native_api::SceneDrawableGate) {
-        if let Some(camera) = &self.camera {
-            camera.set_drawable_gate(gate);
         }
     }
 
@@ -869,28 +851,12 @@ impl LayerTarget {
         observer: Option<crate::native_api::PresentedFrameCallback>,
     ) -> crate::native_api::FramePresentOutcome {
         #[cfg(target_os = "macos")]
-        if let (Some(camera), Some(mut scene)) = (&self.camera, self.pending_scene.take()) {
-            // Present the screen directly, as without a presenter. The bracket
-            // closes behind the present; the projection copy follows outside it.
-            let presented =
-                autoreleasepool(|_| camera.present_scene(&self.queue, &mut scene, observer));
-            let shown = presented.shown();
-            if shown {
-                self.timer.close_frame(&self.queue);
-            }
-            // An unshown frame stays accepted when its copy can still be shown.
-            let retained = autoreleasepool(|_| camera.retain_scene(&self.queue, scene, presented));
-            return match (shown, retained) {
-                (true, _) => crate::native_api::FramePresentOutcome::Presented,
-                (false, true) => {
-                    self.timer.close_frame(&self.queue);
-                    crate::native_api::FramePresentOutcome::Presented
-                }
-                (false, false) => {
-                    self.timer.abort_frame();
-                    crate::native_api::FramePresentOutcome::Failed
-                }
-            };
+        if let (Some(camera), Some(scene)) = (&self.camera, self.pending_scene.take()) {
+            camera.submit_scene(scene, observer);
+            // The desktop queue owns only drawable output. This bracket
+            // measures scene production and the copy that makes it portable.
+            self.timer.close_frame(&self.queue);
+            return crate::native_api::FramePresentOutcome::Presented;
         }
         // The acquired copy exists only after the scene's final Skia flush.
         // Keep drawable ownership free of all further Skia calls.
@@ -1032,261 +998,5 @@ mod tests {
             "the screen persists across presents"
         );
         assert_eq!(target.end_frame(&mut ctx), FramePresentOutcome::Failed);
-    }
-
-    /// With a camera owner, each exact frame is still submitted to its drawable
-    /// on the scene queue before `end_frame` returns (unless the projecting
-    /// worker holds the drawable turn: then it is handed to the worker). An
-    /// idle camera copies nothing; once camera input
-    /// arrives, the projection copy uses at most two textures.
-    #[test]
-    #[cfg(target_os = "macos")]
-    fn exact_frames_present_directly_while_a_bounded_snapshot_follows() {
-        if make_context().is_none() {
-            eprintln!("no Metal device; skipping");
-            return;
-        }
-        let layer = CAMetalLayer::new();
-        layer.setPixelFormat(objc2_metal::MTLPixelFormat::BGRA8Unorm);
-        layer.setFramebufferOnly(false);
-        // SAFETY: the test thread is the only user of this layer.
-        let send = unsafe { SendLayer::new_unchecked(layer) };
-        let metal = make_context().unwrap();
-        let layer = unsafe { send.into_raw_unchecked() };
-        layer.setDevice(Some(&metal.device));
-        let mut ctx = metal.skia;
-        let screen = layer_screen_surface(&mut ctx, 64, 64).unwrap();
-        let mut target = LayerTarget::new(unsafe { SendLayer::new_unchecked(layer) }, metal.queue);
-        let mut state = scene_state(ctx.clone(), screen);
-        crate::native_api::FrameTarget::initialize_renderer(&mut target, &mut state);
-        let camera = crate::native_api::FrameTarget::camera_presentation(&target).unwrap();
-        camera.activate(Some((1, 1)));
-        // The scene ordinal of the last exact frame (`ready_ordinal`'s unit).
-        fn ordinal_of_exact(presenter: &camera_presentation::CameraPresenter) -> u64 {
-            presenter.last_exact_ordinal().unwrap()
-        }
-        let mut ordinal = 0;
-        for frame in 0..9 {
-            use crate::native_api::FrameTarget;
-            assert!(target.begin_frame(&mut ctx, &mut state));
-            state.set_viewport(frame as f32, 0., 1., 64., 64., 1.);
-            if frame >= 3 {
-                // The camera the editor is following lands with this frame.
-                let (view, _, _) = state.screen_capture_camera();
-                camera.offer(
-                    (1, 1),
-                    frame,
-                    0,
-                    [view.tx, view.ty, view.scale, view.surface_w, view.surface_h, view.dpr],
-                );
-            }
-            state.render(1000., &InstantClock::new());
-            if !target.acquire_presentation(&mut ctx, &mut state) {
-                eprintln!("no drawable for a standalone layer here; skipping");
-                return;
-            }
-            assert_eq!(target.end_frame(&mut ctx), FramePresentOutcome::Presented);
-            let presenter = target.camera.as_ref().unwrap();
-            // Submitted before `end_frame` returns, unless the worker held the
-            // drawable turn (it projects while the camera moves): then the
-            // frame was handed to it and it submits the exact frame itself.
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-            while presenter.last_submission().is_none_or(|(at, _)| at <= ordinal)
-                && std::time::Instant::now() < deadline
-            {
-                std::thread::sleep(std::time::Duration::from_millis(2));
-            }
-            let (submitted, exact) = presenter.last_submission().unwrap();
-            assert!(exact, "frame {frame} is an exact output");
-            assert!(submitted > ordinal, "frame {frame} was submitted");
-            ordinal = submitted;
-            assert!(presenter.snapshot_textures() <= 2);
-            // Let the queue drain so the worker can publish and allocate.
-            let drain = target.queue.commandBuffer().unwrap();
-            drain.commit();
-            drain.waitUntilCompleted();
-            std::thread::sleep(std::time::Duration::from_millis(5));
-            if frame < 3 {
-                assert_eq!(presenter.snapshot_textures(), 0, "frame {frame}: idle camera");
-                assert!(presenter.ready_ordinal().is_none(), "frame {frame}: no copy");
-            }
-            if frame == 2 {
-                // A gesture starts while the next exact frame is still
-                // rendering: the scene on screen becomes the projection source.
-                let (view, _, _) = state.screen_capture_camera();
-                camera.offer(
-                    (1, 1),
-                    2,
-                    0,
-                    [view.tx + 40., view.ty, view.scale, view.surface_w, view.surface_h, view.dpr],
-                );
-                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-                while presenter.ready_ordinal() != Some(ordinal_of_exact(presenter))
-                    && std::time::Instant::now() < deadline
-                {
-                    std::thread::sleep(std::time::Duration::from_millis(5));
-                }
-                assert_eq!(
-                    presenter.ready_ordinal(),
-                    Some(ordinal_of_exact(presenter)),
-                    "the idle exact frame on screen was copied for the gesture"
-                );
-            }
-        }
-        let presenter = target.camera.as_ref().unwrap();
-        assert!(presenter.ready_ordinal().is_some(), "a projection source was retained");
-        assert!(presenter.snapshot_textures() <= 2);
-
-        // Once the gesture is over, idle frames copy nothing although its
-        // last pose stays published, and the spare texture is reclaimed.
-        std::thread::sleep(std::time::Duration::from_millis(1100));
-        let source = presenter.ready_ordinal();
-        for frame in 0..4 {
-            use crate::native_api::FrameTarget;
-            assert!(target.begin_frame(&mut ctx, &mut state));
-            state.set_viewport(8., 0., 1., 64., 64., 1.);
-            state.render(1000., &InstantClock::new());
-            if !target.acquire_presentation(&mut ctx, &mut state) {
-                return;
-            }
-            assert_eq!(target.end_frame(&mut ctx), FramePresentOutcome::Presented);
-            let drain = target.queue.commandBuffer().unwrap();
-            drain.commit();
-            drain.waitUntilCompleted();
-            std::thread::sleep(std::time::Duration::from_millis(20));
-            let presenter = target.camera.as_ref().unwrap();
-            assert_eq!(presenter.ready_ordinal(), source, "idle frame {frame} was copied");
-        }
-        std::thread::sleep(std::time::Duration::from_millis(1300));
-        let presenter = target.camera.as_ref().unwrap();
-        assert!(
-            presenter.snapshot_textures() <= 1,
-            "only the published source keeps a texture after idle"
-        );
-    }
-
-    /// While the worker holds the drawable turn (it may be waiting in
-    /// `nextDrawable`), the render thread does not wait for it, even with a
-    /// lease: the frame takes the hand-off path and the worker presents it.
-    #[test]
-    #[cfg(target_os = "macos")]
-    fn a_contended_drawable_turn_hands_the_frame_to_the_worker() {
-        use crate::native_api::FrameTarget;
-        use std::time::{Duration, Instant};
-        let Some(metal) = make_context() else {
-            eprintln!("no Metal device; skipping");
-            return;
-        };
-        let layer = CAMetalLayer::new();
-        layer.setPixelFormat(objc2_metal::MTLPixelFormat::BGRA8Unorm);
-        layer.setFramebufferOnly(false);
-        layer.setDevice(Some(&metal.device));
-        let mut ctx = metal.skia;
-        let screen = layer_screen_surface(&mut ctx, 64, 64).unwrap();
-        // SAFETY: the test thread is the render thread of this layer.
-        let mut target = LayerTarget::new(unsafe { SendLayer::new_unchecked(layer) }, metal.queue);
-        let mut state = scene_state(ctx.clone(), screen);
-        target.initialize_renderer(&mut state);
-        // Pacing would grant the drawable: only the turn is contended.
-        target.set_scene_drawable_gate(std::sync::Arc::new(|| {
-            Some(Box::new(()) as crate::native_api::SceneDrawableLease)
-        }));
-
-        let mut presented = false;
-        {
-            let turn = target.camera.as_ref().unwrap().hold_drawable_turn();
-            for _ in 0..100 {
-                assert!(target.begin_frame(&mut ctx, &mut state));
-                state.render(1000., &InstantClock::new());
-                let started = Instant::now();
-                let accepted = target.acquire_presentation(&mut ctx, &mut state);
-                assert!(
-                    started.elapsed() < Duration::from_millis(250),
-                    "the render thread waited {:?} for the drawable turn",
-                    started.elapsed()
-                );
-                if accepted {
-                    assert_eq!(target.end_frame(&mut ctx), FramePresentOutcome::Presented);
-                    presented = true;
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            assert!(presented, "the frame was handed to the worker");
-            let presenter = target.camera.as_ref().unwrap();
-            assert_eq!(presenter.last_submission(), None, "the render thread presented nothing");
-            drop(turn);
-        }
-        let presenter = target.camera.as_ref().unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while presenter.last_submission().is_none() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(
-            matches!(presenter.last_submission(), Some((_, true))),
-            "the worker presented the exact frame once it had the turn"
-        );
-    }
-
-    /// While pacing cannot promise a free drawable (late or missing presented
-    /// callbacks, an occluded window), the render thread never asks Core
-    /// Animation for one, so it never waits out `nextDrawable`'s timeout.
-    /// Each attempt returns at once and the frame is handed to the worker as
-    /// a copy, which presents it. No camera owner is needed for that retry.
-    /// (An unwindowed layer never withholds drawables, so what is checked is
-    /// that the render thread does not present the frame itself.)
-    #[test]
-    #[cfg(target_os = "macos")]
-    fn without_a_free_drawable_the_render_thread_hands_the_frame_to_the_worker() {
-        use crate::native_api::FrameTarget;
-        use std::time::{Duration, Instant};
-        let Some(metal) = make_context() else {
-            eprintln!("no Metal device; skipping");
-            return;
-        };
-        let layer = CAMetalLayer::new();
-        layer.setPixelFormat(objc2_metal::MTLPixelFormat::BGRA8Unorm);
-        layer.setFramebufferOnly(false);
-        layer.setDevice(Some(&metal.device));
-        let mut ctx = metal.skia;
-        let screen = layer_screen_surface(&mut ctx, 64, 64).unwrap();
-        // SAFETY: the test thread is the render thread of this layer.
-        let mut target = LayerTarget::new(unsafe { SendLayer::new_unchecked(layer) }, metal.queue);
-        let mut state = scene_state(ctx.clone(), screen);
-        target.initialize_renderer(&mut state);
-        // What pacing answers while its submissions hold every drawable.
-        target.set_scene_drawable_gate(std::sync::Arc::new(|| None));
-
-        let mut presented = false;
-        for _ in 0..100 {
-            assert!(target.begin_frame(&mut ctx, &mut state));
-            state.render(1000., &InstantClock::new());
-            let started = Instant::now();
-            let accepted = target.acquire_presentation(&mut ctx, &mut state);
-            assert!(
-                started.elapsed() < Duration::from_millis(250),
-                "the render thread waited {:?} for a drawable",
-                started.elapsed()
-            );
-            if accepted {
-                assert_eq!(target.end_frame(&mut ctx), FramePresentOutcome::Presented);
-                presented = true;
-                break;
-            }
-            // The worker allocates the copy's texture meanwhile.
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert!(presented, "the frame was handed to the worker");
-        let presenter = target.camera.as_ref().unwrap();
-        assert_eq!(presenter.last_submission(), None, "the render thread presented nothing");
-
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while presenter.last_submission().is_none() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(
-            matches!(presenter.last_submission(), Some((_, true))),
-            "the worker presented the exact frame"
-        );
     }
 }
