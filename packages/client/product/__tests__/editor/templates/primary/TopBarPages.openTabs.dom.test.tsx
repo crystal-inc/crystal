@@ -126,7 +126,7 @@ describe('tabs are the open views', () => {
     ).toBeTruthy();
   });
 
-  it('deletes a page through the pages dialog and moves to its neighbour', async () => {
+  it('deletes a page through the pages dialog and returns to the page used before it', async () => {
     const { user, doc } = await renderPages();
     await user.click(within(strip()).getByRole('tab', { name: 'Home' }));
     const dialog = await openDocumentPages(user);
@@ -143,8 +143,10 @@ describe('tabs are the open views', () => {
         'About',
       ]),
     );
+    // Deleting the active page returns to the tab used before it, as closing
+    // one does (d0cd553f6), rather than to the page beside it.
     expect(
-      within(strip()).getByRole('tab', { name: 'About', selected: true }),
+      within(strip()).getByRole('tab', { name: 'Page 1', selected: true }),
     ).toBeTruthy();
     expect(within(strip()).queryByRole('tab', { name: 'Home' })).toBeNull();
   });
