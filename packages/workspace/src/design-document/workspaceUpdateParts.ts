@@ -758,7 +758,8 @@ function findStructIndex(
 
 /**
  * The id of the page whose live `nodes` map `type` is, read from the document
- * as it is now: a page another write adds between parts counts from then on.
+ * as it is now: a page another write adds between parts counts for every item
+ * whose role is read after that (roles already read are kept).
  */
 function pageOfNodes(pagesRoot: Y.Map<unknown>, type: unknown): string | undefined {
   if (!(type instanceof Y.Map)) return undefined;

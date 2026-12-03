@@ -378,16 +378,29 @@ describe('workspace update parts', () => {
         }
       });
       const pageUpdate = Y.encodeStateAsUpdate(writer.ydoc, Y.encodeStateVector(parted.ydoc));
-      // ...and then removes it, in a write whose parts exist before the page does.
+      // ...and then removes it, in a write whose parts exist before the page
+      // does, and which also adds enough elsewhere to be decoded over parts.
       const before = Y.encodeStateVector(writer.ydoc);
+      const first = writer.getPages()[0]!.sceneGraph;
       writer.ydoc.transact(() => {
         for (let r = 0; r < 3; r += 1) target.removeNode(`s${r}`);
+        for (let i = 0; i < 64; i += 1) {
+          const node = createNode('rect', { transform: { x: i, y: 0, width: 10, height: 10 } });
+          node.id = `elsewhere-${i}`;
+          first.addNode(node, null);
+        }
       });
       const update = Y.encodeStateAsUpdate(writer.ydoc, before);
       Y.applyUpdate(whole.ydoc, pageUpdate);
       Y.applyUpdate(whole.ydoc, update);
 
       const parts = createWorkspaceUpdateParts(parted.ydoc, update);
+      // Decoding has begun (a preparing part, its own task) when the page
+      // lands. Every role is read before the first part applies, so this is
+      // the last moment another write can change how the update is grouped.
+      const preparing = parts.next(1);
+      expect(preparing).not.toBeNull();
+      expect(preparing!.apply).toBeUndefined();
       Y.applyUpdate(parted.ydoc, pageUpdate);
       const partedGraph = parted.getPage(page.id)!.sceneGraph;
       const removedRoots: (readonly string[])[] = [];
