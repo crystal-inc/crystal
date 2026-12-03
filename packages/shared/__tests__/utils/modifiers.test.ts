@@ -17,6 +17,7 @@ describe('isApplePlatformUA', () => {
   it.each([
     ['Macintosh', true],
     ['iPhone', true],
+    ['iPad', true],
     ['Windows NT 10.0', false],
   ])('reads %s as apple=%s', (userAgent, expected) => {
     expect(isApplePlatformUA(userAgent)).toBe(expected);
@@ -30,13 +31,22 @@ describe('normalizeCanvasModifiers', () => {
     ['Windows', { metaKey: false, ctrlKey: true }, true],
     ['Windows', { metaKey: true, ctrlKey: false }, false],
   ] as const)(
-    'normalizes the platform primary modifier',
+    'normalizes the platform primary modifier and physical Control',
     (ua, keys, expected) => {
       expect(
-        normalizeCanvasModifiers({ ...EMPTY_MODIFIERS, ...keys }, ua).primary,
-      ).toBe(expected);
+        normalizeCanvasModifiers({ ...EMPTY_MODIFIERS, ...keys }, ua),
+      ).toMatchObject({ primary: expected, snapBypass: keys.ctrlKey });
     },
   );
+
+  it('keeps duplicate and snap bypass independent', () => {
+    expect(
+      normalizeCanvasModifiers(
+        { ...EMPTY_MODIFIERS, altKey: true, ctrlKey: false },
+        'Macintosh',
+      ),
+    ).toMatchObject({ duplicate: true, snapBypass: false });
+  });
 
   it('reads snap bypass off PHYSICAL Control, even where Cmd is primary', () => {
     const held = normalizeCanvasModifiers(

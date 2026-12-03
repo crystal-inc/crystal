@@ -5,6 +5,19 @@ import {
 } from '../../src/utils/cacheScope';
 
 describe('createCacheScope', () => {
+  it('keeps cache data in independent owner scopes', () => {
+    const first = createCacheScope();
+    const second = createCacheScope();
+    const firstMap = first.map<string, number>();
+    const secondMap = second.map<string, number>();
+
+    firstMap.set('value', 1);
+    secondMap.set('value', 2);
+
+    expect(firstMap.get('value')).toBe(1);
+    expect(secondMap.get('value')).toBe(2);
+  });
+
   it('clears maps, sets and slots and invalidates asynchronous tokens', () => {
     const scope = createCacheScope();
     const map = scope.map<string, object>();

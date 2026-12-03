@@ -112,6 +112,10 @@ describe('cloneCanonicalJson', () => {
 });
 
 describe('sha256Bytes', () => {
+  it('digests bytes and the equivalent ASCII string identically', () => {
+    expect(sha256Bytes(new TextEncoder().encode('abc'))).toBe(sha256('abc'));
+  });
+
   it('digests non-UTF-8 bytes without corrupting them', () => {
     // 0xFF is not valid UTF-8. Round-tripping through a string would replace it
     // with U+FFFD and silently hash a different payload.

@@ -13,7 +13,8 @@ function file(name: string, type: string): File {
 }
 
 describe('isSvgFile', () => {
-  it('matches by extension when MIME is empty (Finder drag often omits MIME)', () => {
+  it('matches by SVG MIME or by extension when Finder omits MIME', () => {
+    expect(isSvgFile(file('icon', SVG_MIME))).toBe(true);
     expect(isSvgFile(file('icon.svg', ''))).toBe(true);
   });
 
@@ -33,7 +34,8 @@ describe('isImageMime', () => {
     expect(isImageMime('image/jpeg')).toBe(true);
   });
 
-  it('rejects empty / nullish / non-string values', () => {
+  it('rejects non-image and missing MIME values', () => {
+    expect(isImageMime('text/plain')).toBe(false);
     expect(isImageMime('')).toBe(false);
     expect(isImageMime(undefined)).toBe(false);
     expect(isImageMime(null)).toBe(false);
@@ -66,8 +68,10 @@ describe('isRasterImageFile', () => {
 });
 
 describe('looksLikeSvgMarkup', () => {
-  it('tolerates leading whitespace', () => {
+  it('accepts a bare root and tolerates leading whitespace or a BOM', () => {
+    expect(looksLikeSvgMarkup('<svg>')).toBe(true);
     expect(looksLikeSvgMarkup('   \n  <svg/>')).toBe(true);
+    expect(looksLikeSvgMarkup('\uFEFF<svg/>')).toBe(true);
   });
 
   it('accepts XML declaration before the root', () => {
@@ -76,7 +80,8 @@ describe('looksLikeSvgMarkup', () => {
     expect(looksLikeSvgMarkup('<?xml version="1.0" encoding="UTF-8"?>\n<svg/>')).toBe(true);
   });
 
-  it('accepts XML declaration + DOCTYPE + whitespace combo', () => {
+  it('accepts a DOCTYPE with or without an XML declaration', () => {
+    expect(looksLikeSvgMarkup('<!DOCTYPE svg>\n<svg/>')).toBe(true);
     expect(
       looksLikeSvgMarkup(
         '\uFEFF<?xml version="1.0"?>\n<!DOCTYPE svg PUBLIC "..." "...">\n  <svg xmlns="..."></svg>',

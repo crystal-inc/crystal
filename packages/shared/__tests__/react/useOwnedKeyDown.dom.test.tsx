@@ -44,6 +44,24 @@ it('claims the key before an earlier window shortcut and before executing the ac
   }
 });
 
+it('preserves native input ownership, including events retargeted to window', () => {
+  const onAction = vi.fn();
+  render(createElement(Editor, { onAction }));
+  const input = document.createElement('input');
+  document.body.append(input);
+  input.focus();
+  for (const target of [input, window]) {
+    const event = new KeyboardEvent('keydown', {
+      key: 'Backspace',
+      bubbles: true,
+      cancelable: true,
+    });
+    target.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  }
+  expect(onAction).not.toHaveBeenCalled();
+});
+
 it('leaves composition, consumed events and unmatched keys alone', () => {
   const onAction = vi.fn();
   render(createElement(Editor, { onAction }));

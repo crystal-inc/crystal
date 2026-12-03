@@ -3,6 +3,7 @@ import {
   CANONICAL_JSON_LIMITS,
   canonicalJsonStringify,
   hashCanonicalJsonValue,
+  sha256,
 } from '../src/canonicalJson';
 
 const DEFAULT_MAX = CANONICAL_JSON_LIMITS.maxStringLength;
@@ -58,6 +59,18 @@ describe('canonical JSON string budget', () => {
 
     expect(() => hashCanonicalJsonValue({ document })).toThrow(/is too long/);
     expect(CANONICAL_JSON_LIMITS.maxStringLength).toBe(DEFAULT_MAX);
+  });
+
+  it('produces the digest of the same canonical text the stringifier writes', () => {
+    const budget = { maxStringLength: DEFAULT_MAX * 2 };
+    const document = 'y'.repeat(DEFAULT_MAX + 10);
+    const value = { b: 1, document, a: 2 };
+    const canonicalText = `{"a":2,"b":1,"document":"${document}"}`;
+
+    expect(canonicalJsonStringify(value, budget)).toBe(canonicalText);
+    expect(hashCanonicalJsonValue(value, budget)).toBe(
+      `sha256:${sha256(canonicalText)}`,
+    );
   });
 
   it('bounds UTF-16 code units, not UTF-8 bytes', () => {
