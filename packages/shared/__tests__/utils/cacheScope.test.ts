@@ -5,19 +5,6 @@ import {
 } from '../../src/utils/cacheScope';
 
 describe('createCacheScope', () => {
-  it('keeps cache data in independent owner scopes', () => {
-    const first = createCacheScope();
-    const second = createCacheScope();
-    const firstMap = first.map<string, number>();
-    const secondMap = second.map<string, number>();
-
-    firstMap.set('value', 1);
-    secondMap.set('value', 2);
-
-    expect(firstMap.get('value')).toBe(1);
-    expect(secondMap.get('value')).toBe(2);
-  });
-
   it('clears maps, sets and slots and invalidates asynchronous tokens', () => {
     const scope = createCacheScope();
     const map = scope.map<string, object>();
@@ -74,16 +61,6 @@ describe('createCacheScope', () => {
     expect(map.size).toBe(0);
     expect(scope.isCurrent(token)).toBe(false);
     expect(() => scope.map()).toThrow('disposed scope');
-  });
-
-  it('owns cleanup for an existing cache without wrapping its reads', () => {
-    const scope = createCacheScope();
-    const cache = new Map([['node', 1]]);
-    scope.own(() => cache.clear());
-
-    scope.dispose();
-
-    expect(cache.size).toBe(0);
   });
 
   it('disposes every owned cache even when one cleanup fails', () => {

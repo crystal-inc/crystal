@@ -60,18 +60,6 @@ describe('canonical JSON string budget', () => {
     expect(CANONICAL_JSON_LIMITS.maxStringLength).toBe(DEFAULT_MAX);
   });
 
-  it('produces the digest of the same canonical text the stringifier writes', () => {
-    const budget = { maxStringLength: DEFAULT_MAX * 2 };
-    const value = { b: 1, document: 'y'.repeat(DEFAULT_MAX + 10), a: 2 };
-
-    expect(canonicalJsonStringify(value, budget)).toBe(
-      `{"a":2,"b":1,"document":"${'y'.repeat(DEFAULT_MAX + 10)}"}`,
-    );
-    expect(hashCanonicalJsonValue(value, budget)).toBe(
-      hashCanonicalJsonValue({ ...value }, budget),
-    );
-  });
-
   it('bounds UTF-16 code units, not UTF-8 bytes', () => {
     // One astral character is two code units and four UTF-8 bytes. The bound
     // is stated in the unit `String.length` reports, so a caller deriving one

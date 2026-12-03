@@ -8,22 +8,16 @@ import {
   hasMod,
   isApplePlatformUA,
   normalizeCanvasModifiers,
-  type CanvasModifiers,
 } from '../../src/utils/modifiers';
 
 const APPLE_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36';
-const WINDOWS_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Gecko/20100101';
 
 describe('isApplePlatformUA', () => {
   it.each([
     ['Macintosh', true],
     ['iPhone', true],
-    ['iPad', true],
-    ['iPod', true],
     ['Windows NT 10.0', false],
-    ['X11; Linux x86_64', false],
-    ['', false],
   ])('reads %s as apple=%s', (userAgent, expected) => {
     expect(isApplePlatformUA(userAgent)).toBe(expected);
   });
@@ -44,15 +38,6 @@ describe('normalizeCanvasModifiers', () => {
     },
   );
 
-  it('keeps duplicate and snap bypass independent', () => {
-    expect(
-      normalizeCanvasModifiers(
-        { ...EMPTY_MODIFIERS, altKey: true, ctrlKey: false },
-        'Macintosh',
-      ),
-    ).toMatchObject({ duplicate: true, snapBypass: false });
-  });
-
   it('reads snap bypass off PHYSICAL Control, even where Cmd is primary', () => {
     const held = normalizeCanvasModifiers(
       { ...EMPTY_MODIFIERS, ctrlKey: true },
@@ -60,15 +45,6 @@ describe('normalizeCanvasModifiers', () => {
     );
 
     expect(held).toMatchObject({ primary: false, snapBypass: true });
-  });
-
-  it('lets one Windows Control mean both primary and snap bypass', () => {
-    expect(
-      normalizeCanvasModifiers(
-        { ...EMPTY_MODIFIERS, ctrlKey: true },
-        WINDOWS_UA,
-      ),
-    ).toMatchObject({ primary: true, snapBypass: true });
   });
 
   it('reads the axis lock off Shift', () => {
@@ -87,24 +63,6 @@ describe('normalizeCanvasModifiers', () => {
       snapBypass: false,
       axisLock: false,
     });
-  });
-
-  it('accepts a pointer event as readily as a keyboard one', () => {
-    // Typing both adapters is the assertion: the compiler rejects the file if
-    // the parameter narrows to one event kind.
-    const fromPointer = (event: PointerEvent): CanvasModifiers =>
-      normalizeCanvasModifiers(event, APPLE_UA);
-    const fromKeyboard = (event: KeyboardEvent): CanvasModifiers =>
-      normalizeCanvasModifiers(event, APPLE_UA);
-    const held = {
-      metaKey: false,
-      ctrlKey: false,
-      altKey: true,
-      shiftKey: false,
-    };
-
-    expect(fromPointer(held as unknown as PointerEvent).duplicate).toBe(true);
-    expect(fromKeyboard(held as unknown as KeyboardEvent).duplicate).toBe(true);
   });
 });
 

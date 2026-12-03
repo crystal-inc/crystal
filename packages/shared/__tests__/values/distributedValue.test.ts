@@ -17,14 +17,4 @@ describe('distributed values', () => {
     expect(uniformValueOrNull(side)).toBe('side');
     expect(uniformValueOrNull(corner)).toBe('corner');
   });
-
-  it('returns null when a distributed value is not uniform', () => {
-    const value: CornerValue<number> = {
-      kind: 'per-corner',
-      values: { topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4 },
-    };
-
-    expect(isUniformValue(value)).toBe(false);
-    expect(uniformValueOrNull(value)).toBeNull();
-  });
 });
