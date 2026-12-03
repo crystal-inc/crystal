@@ -29,16 +29,11 @@ Just keep it clear who is who:
   made or endorsed by us;
 - do not use the name or logo as the name or logo of your own product.
 
-## Forks
+## Modified versions
 
-You are welcome to fork, modify and redistribute the code under the licence.
-A published fork must:
-
-- use its own name, logo and icons;
-- not suggest that it is an official Crystal product, or that we endorse it.
-
-You may describe where it comes from with a factual sentence, for example:
-"An unofficial fork based on the Crystal source code."
+A modified version of Crystal that is distributed or offered as a service
+must use its own name, logo and icons, and must not suggest that it is an
+official Crystal product or that we endorse it.
 
 ## Official channels
 
