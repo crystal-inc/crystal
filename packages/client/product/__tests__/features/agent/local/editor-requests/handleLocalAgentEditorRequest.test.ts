@@ -255,6 +255,17 @@ describe("the helper's per-op budget", () => {
       (value) => (settled = { value }),
       (error: unknown) => (settled = { error }),
     );
+    // Building the scene yields on real host tasks (ae89aa355), which fake
+    // time does not run; let them reach the rasterizer before time moves.
+    for (let task = 0; task < 1000 && seen.length === 0; task += 1)
+      await new Promise<void>((resolve) => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => {
+          channel.port1.close();
+          resolve();
+        };
+        channel.port2.postMessage(null);
+      });
     await vi.advanceTimersByTimeAsync(LOCAL_AGENT_EDITOR_TIMEOUTS.renderMs - 1);
     expect(seen).toHaveLength(1);
     expect(seen[0]!.aborted).toBe(false);
