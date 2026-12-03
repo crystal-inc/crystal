@@ -789,8 +789,10 @@ export class SpatialIndexSystem implements EngineSystem {
         return false;
       const boxes: [string, Bounds][] = [];
       const targets: [string, Bounds][] = [];
+      // What a departure took off the canvas since stays out, as in `update`.
+      const notStaged = this.notStaged();
       for (const id of prepared.order) {
-        if (graph.getNode(id) === undefined) continue;
+        if (graph.getNode(id) === undefined || !notStaged(id)) continue;
         boxes.push([id, prepared.bounds.get(id)!]);
         const insertion = prepared.insertion.get(id) ?? null;
         if (insertion === null) this.context.insertionIndex.remove(id);
