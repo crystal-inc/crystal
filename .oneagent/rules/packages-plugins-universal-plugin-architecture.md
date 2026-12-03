@@ -3,6 +3,8 @@ name: "@crystal/universal-plugin architecture"
 description: "Architecture and API docs for @crystal/universal-plugin"
 globs: "packages/plugins/universal-plugin/**"
 applyTo: "packages/plugins/universal-plugin/**"
+paths:
+  - "packages/plugins/universal-plugin/**"
 ---
 
 # @crystal/universal-plugin

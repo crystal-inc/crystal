@@ -3,6 +3,8 @@ name: "@repo/product architecture"
 description: "Architecture and API docs for @repo/product"
 globs: "packages/client/product/**"
 applyTo: "packages/client/product/**"
+paths:
+  - "packages/client/product/**"
 ---
 
 # @repo/product

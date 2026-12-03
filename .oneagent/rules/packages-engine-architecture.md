@@ -3,6 +3,8 @@ name: "@repo/engine architecture"
 description: "Architecture and API docs for @repo/engine"
 globs: "packages/engine/**"
 applyTo: "packages/engine/**"
+paths:
+  - "packages/engine/**"
 ---
 
 # @repo/engine

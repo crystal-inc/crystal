@@ -3,6 +3,9 @@ name: "Testing conventions"
 description: "File-name suffixes, folder layout, and helper naming for test files across the monorepo"
 globs: "**/*.test.{ts,tsx}, **/__tests__/**/_*.ts"
 applyTo: "**/*.test.{ts,tsx}, **/__tests__/**/_*.ts"
+paths:
+  - "**/*.test.{ts,tsx}"
+  - "**/__tests__/**/_*.ts"
 ---
 
 # Testing conventions

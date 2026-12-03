@@ -3,6 +3,8 @@ name: "e2e architecture"
 description: "Architecture and API docs for e2e"
 globs: "testing/e2e/**"
 applyTo: "testing/e2e/**"
+paths:
+  - "testing/e2e/**"
 ---
 
 # Crystal E2E
