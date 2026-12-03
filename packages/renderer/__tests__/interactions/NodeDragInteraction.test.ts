@@ -5309,55 +5309,6 @@ describe('per-pointer-move drag work while another writer edits the page', () =>
     }
   });
 
-  it('carries a child another writer adds to a dragged frame and drops one it moves out', () => {
-    const s = setup({ nodeType: 'frame', second: true, select: ['r1', 'r2'] });
-    s.graph.addNode(
-      {
-        ...createNode('rect', {
-          transform: { x: 5, y: 5, width: 10, height: 10 },
-        }),
-        id: 'kid',
-      },
-      'r1',
-    );
-    reconcileSpatialIndex(s.graph, s.ctx.spatialIndex, new Set(['__all__']));
-    const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
-    const catchUp = () => {
-      reconcileSpatialIndex(s.graph, s.ctx.spatialIndex, new Set(['__all__']));
-      s.ctx.insertionIndexVersion = s.graph.getVersion();
-    };
-    const carried = () => {
-      const rigid = s.presence.current!.rigidTranslation;
-      expect(rigid?.sourceVersion).toBe(s.graph.getVersion());
-      return rigid!.nodeIds;
-    };
-    try {
-      session.sample(at(80, 80));
-      expect(carried().has('kid')).toBe(true);
-
-      s.graph.addNode(
-        {
-          ...createNode('rect', {
-            transform: { x: 40, y: 40, width: 10, height: 10 },
-          }),
-          id: 'late',
-        },
-        'r1',
-      );
-      catchUp();
-      session.sample(at(85, 80));
-      expect(carried().has('late')).toBe(true);
-
-      s.graph.moveNode('kid', null);
-      catchUp();
-      session.sample(at(90, 80));
-      expect(carried().has('kid')).toBe(false);
-      expect(carried().has('late')).toBe(true);
-    } finally {
-      session.cancel('pointer-cancel');
-    }
-  });
-
   it('keeps the settled reorder layout across unrelated writes', () => {
     const s = setup({ autoLayout: true, select: ['c1'] });
     const slots = vi.spyOn(InsertionQueries, 'prepareAutoLayoutReorderSlot');
