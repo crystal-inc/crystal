@@ -42,7 +42,7 @@ const identities: readonly ProductRuntimeContext[] = [
 ];
 
 it.each(identities)(
-  'keeps default-off privacy controls in Profile settings for $kind even when cloud profile is unavailable',
+  'keeps default-off privacy controls under Appearance for $kind even when cloud profile is unavailable',
   (identity) => {
     const auth = signedInProductAuth();
     render(
@@ -55,11 +55,13 @@ it.each(identities)(
       </QueryClientProvider>,
     );
     const privacy = screen.getByRole('region', { name: 'Analytics privacy' });
+    // Privacy stands directly under Appearance (4849a546a), in no section of its own.
+    expect(privacy.closest('[data-settings-section]')).toBeNull();
     expect(
-      privacy
-        .closest('[data-settings-section]')
-        ?.getAttribute('data-settings-section'),
-    ).toBe('profile');
+      document
+        .querySelector('[data-settings-section="appearance"]')
+        ?.nextElementSibling?.contains(privacy),
+    ).toBe(true);
     const share = within(privacy).getByRole('switch', {
       name: 'Share usage data',
     });
