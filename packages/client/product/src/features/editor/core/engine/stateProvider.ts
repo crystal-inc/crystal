@@ -532,6 +532,10 @@ export function createStateProvider(
         },
       );
     },
+    followCreationProperties: () =>
+      updateView(() =>
+        state.selection.getState().followCreationProperties(),
+      ),
     select: (targets, presentation) =>
       updateView(() =>
         state.selection.getState().setSelection(targets, presentation),

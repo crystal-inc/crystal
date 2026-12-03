@@ -139,6 +139,12 @@ export interface CanvasStateProvider {
   getCreationProperties<Type extends NodeType>(
     type: Type,
   ): CreationPropertiesFor<Type>;
+  /**
+   * The selection did not change, but its members may have been edited:
+   * creation defaults follow them as they followed the action that selected
+   * them. The host decides whether anything it captured from moved.
+   */
+  followCreationProperties?(): void;
   /** Optional host capability for persisting post-transform creation defaults. */
   createCreationPropertyCapture?():
     | ((targets: readonly SceneTarget[]) => void)

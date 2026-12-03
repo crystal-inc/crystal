@@ -326,24 +326,25 @@ describe('MarqueeInteraction — spatial-index-backed selection', () => {
 });
 
 describe('MarqueeInteraction — creation defaults on an unchanged selection', () => {
-  it('recaptures only after a graph edit, not on every move', () => {
+  it('asks the host to follow the members instead of capturing on each move', () => {
     const { graph, marquee, state, rect } = setup();
-    const capture = vi.fn();
-    const factory = vi.fn(() => capture);
-    Object.assign(state, { createCreationPropertyCapture: factory });
+    const follow = vi.fn();
+    const factory = vi.fn();
+    Object.assign(state, {
+      followCreationProperties: follow,
+      createCreationPropertyCapture: factory,
+    });
     marquee.onPointerDown({ shiftKey: false } as PointerEvent, { x: -10, y: -10 }, rect);
     marquee.onPointerMove({} as PointerEvent, { x: 110, y: 110 }, rect);
     expect(state.select).toHaveBeenCalledTimes(1);
-    for (let i = 1; i <= 20; i += 1)
-      marquee.onPointerMove({} as PointerEvent, { x: 110 + i, y: 110 + i }, rect);
-    expect(state.select).toHaveBeenCalledTimes(1);
-    expect(factory).not.toHaveBeenCalled();
-
+    expect(follow).not.toHaveBeenCalled();
     graph.updateComponent('a', 'transform', { width: 90 });
-    marquee.onPointerMove({} as PointerEvent, { x: 140, y: 140 }, rect);
-    marquee.onPointerMove({} as PointerEvent, { x: 141, y: 141 }, rect);
-    expect(factory).toHaveBeenCalledOnce();
-    expect(capture).toHaveBeenCalledWith([{ kind: 'node', nodeId: 'a' }]);
+    for (let i = 1; i <= 3; i += 1)
+      marquee.onPointerMove({} as PointerEvent, { x: 140 + i, y: 140 + i }, rect);
+    expect(state.select).toHaveBeenCalledTimes(1);
+    // Whether anything the capture read moved is the host's to decide.
+    expect(follow).toHaveBeenCalledTimes(3);
+    expect(factory).not.toHaveBeenCalled();
     marquee.onPointerUp({} as PointerEvent);
   });
 });
