@@ -10,6 +10,10 @@ import {
 } from '@/features/agent/local/localAgentDocumentBridge';
 
 import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
+import {
+  attachAgentTurnLifecycle,
+  reportAgentTurn,
+} from '@/features/editor/core/workspace/agentTurnHistory';
 import { workspaceWritesLanded } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
 
 type Listener = (update: LocalAgentUpdate) => void;
@@ -156,7 +160,57 @@ it('observes one live write around apply and settles recovery silently', async (
   }
 });
 
-it('applies agent updates untracked and never echoes them back', async () => {
+it('lands a turn’s writes as one undo step once it ends, never echoing them back', async () => {
+  const graph = doc.getPages()[0]!.sceneGraph;
+  const f = fakeHost();
+  const release = attachAgentTurnLifecycle(doc);
+  reportAgentTurn(doc, 'turn', 'running', 'live');
+  const detach = attachLocalAgentDocument(doc, f.host);
+  const writer = await WorkspaceTesting.openFromUpdate(
+    { workspaceId: 'writer' },
+    Y.encodeStateAsUpdate(doc.ydoc),
+  );
+  try {
+    await flush();
+    const pushed = f.host.pushEditorUpdate.mock.calls.length;
+    const entries = doc.undo.undoEntries().length;
+    const writerGraph = writer.getPage(doc.getPages()[0]!.id)!.sceneGraph;
+    const emit = (sequence: number, id: string) => {
+      const before = Y.encodeStateVector(writer.ydoc);
+      writerGraph.addNode({ ...createTestNode('rect'), id });
+      f.emit({
+        kind: 'update',
+        documentId: doc.id,
+        update: Y.encodeStateAsUpdate(writer.ydoc, before),
+        commit: {
+          generation: 0,
+          serverSequence: sequence,
+          stateHash: 'sha256:' + '0'.repeat(64),
+          author: { kind: 'agent', runId: 'turn', onBehalfOf: 'user' },
+        },
+      });
+    };
+    emit(1, 'first');
+    emit(2, 'second');
+    await flush();
+    expect(graph.getNode('first')).toBeDefined();
+    expect(graph.getNode('second')).toBeDefined();
+    expect(doc.undo.undoEntries()).toHaveLength(entries);
+    expect(f.host.pushEditorUpdate.mock.calls.length).toBe(pushed);
+
+    reportAgentTurn(doc, 'turn', 'ended', 'live');
+    expect(doc.undo.undoEntries()).toHaveLength(entries + 1);
+    await doc.undo.undoAsync();
+    expect(graph.getNode('first')).toBeUndefined();
+    expect(graph.getNode('second')).toBeUndefined();
+  } finally {
+    release();
+    await detach();
+    await writer.destroy();
+  }
+});
+
+it('applies a write naming no turn untracked and never echoes it back', async () => {
   const f = fakeHost();
   attachLocalAgentDocument(doc, f.host);
   await flush();

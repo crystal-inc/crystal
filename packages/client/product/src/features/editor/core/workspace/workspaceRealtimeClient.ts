@@ -75,12 +75,8 @@ import {
   deleteSetCovers,
   type CatchUpBasis,
 } from './documentSync/updateCoverage';
-import {
-  agentOriginFor,
-  isAgentOrigin,
-  releaseAgentOrigins,
-} from './agentOrigins';
-import { rememberPreApplySelection } from './useUndo';
+import { isAgentOrigin, releaseAgentOrigins } from './agentOrigins';
+import { beginAgentTurnWrite } from './agentTurnHistory';
 import { MAX_DOCUMENT_BYTES_CEILING } from './documentSync/documentByteCeiling';
 import type {
   AppliedWorkspaceAuthorityV1,
@@ -1202,28 +1198,33 @@ export function createWorkspaceRealtimeClient(
     );
   };
 
+  /** The run a row's agent wrote for THIS user, whose turn owns the row's undo step. */
+  const ownRun = (author: RealtimeAuthor | undefined): string | null => {
+    const me = options.currentUserId?.() ?? null;
+    return author?.kind === 'agent' && me !== null && author.onBehalfOf === me
+      ? author.runId
+      : null;
+  };
+
   /**
-   * Applies one canonical row. A row an agent wrote for THIS user lands under its run's
-   * tracked origin, as its own labelled undo entry; everything else stays remote.
+   * Applies one canonical row. A row an agent wrote for THIS user joins its turn's undo step
+   * (see `agentTurnHistory`); everything else stays remote.
    */
   const applyCanonicalUpdate = (
     update: Uint8Array,
     author: RealtimeAuthor | undefined,
   ): void => {
-    const me = options.currentUserId?.() ?? null;
-    if (author?.kind !== 'agent' || me === null || author.onBehalfOf !== me) {
+    const runId = ownRun(author);
+    if (runId === null) {
       Y.applyUpdate(options.document.ydoc, update, REMOTE_WORKSPACE_ORIGIN);
       return;
     }
-    // The unified agent event log does not publish canonical-row step labels.
-    // Default labels are immediate; no listener retains old Undo stack items.
-    const origin = agentOriginFor(options.document, author.runId, 'Agent');
-    rememberPreApplySelection(options.document);
-    // Close the capture window on both sides: within it history merges any tracked
-    // writes, which would fold a step into the user's own edit or the next step.
-    options.document.undo.stopCapturing();
-    Y.applyUpdate(options.document.ydoc, update, origin);
-    options.document.undo.stopCapturing();
+    const write = beginAgentTurnWrite(options.document, runId);
+    try {
+      Y.applyUpdate(options.document.ydoc, update, write.origin);
+    } finally {
+      write.end();
+    }
   };
 
   /** The live write being integrated in parts, if any. */
@@ -1239,44 +1240,32 @@ export function createWorkspaceRealtimeClient(
     commit: WorkspaceCanonicalCommit,
     applied: () => void,
   ): PartedWorkspaceApply => {
-    const { author } = commit;
-    const me = options.currentUserId?.() ?? null;
-    const agent =
-      author?.kind === 'agent' && me !== null && author.onBehalfOf === me;
-    const origin = agent
-      ? agentOriginFor(options.document, author.runId, 'Agent')
-      : REMOTE_WORKSPACE_ORIGIN;
-    // The commit owns one undo entry even when its parts span the capture window.
-    const history = agent
-      ? options.document.undo.holdAction(origin, {
-          includeExcluded: false,
-          placement: 'first-write',
-        })
-      : null;
-    if (agent) rememberPreApplySelection(options.document);
+    const runId = ownRun(commit.author);
+    // Its parts join the turn's step however many tasks they span.
+    const write =
+      runId === null ? null : beginAgentTurnWrite(options.document, runId);
     try {
       const handle = applyWorkspaceUpdateInParts({
         document: options.document,
         parts,
-        origin,
+        origin: write?.origin ?? REMOTE_WORKSPACE_ORIGIN,
         commit,
         settled: (outcome) => {
           if (partedApply === handle) partedApply = null;
-          if (!history) return;
           // A destroyed document has no history left to land in. A write that
-          // stopped midway lands as far as it got: no hold stays open.
-          if (
+          // stopped midway is in as far as it got: the turn lands by its own rules.
+          write?.end(
             outcome.kind === 'aborted' &&
-            outcome.error instanceof WorkspaceDestroyedDuringApplyError
-          )
-            history.discard();
-          else history.commit();
+              outcome.error instanceof WorkspaceDestroyedDuringApplyError
+              ? 'destroyed'
+              : 'applied',
+          );
         },
         applied,
       });
       return handle;
     } catch (error) {
-      history?.discard();
+      write?.end();
       throw error;
     }
   };

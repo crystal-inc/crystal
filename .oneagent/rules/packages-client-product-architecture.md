@@ -391,6 +391,22 @@ other tabs see the same result. If a later edit overlaps, the server preserves
 that edit and reports the skipped changes; a full conflict leaves the turn
 eligible to retry.
 
+**Cmd+Z and a running turn.** The agent's writes land in the document as they
+come, but stay out of the user's undo history while their turn runs: Cmd+Z and
+Cmd+Shift+Z act only on the user's own edits. An edit the turn wrote over is
+undone as its own step (its selection comes back, the agent's value stays) and
+never reaches past it to an older edit. When the turn ends (completed, failed,
+cancelled, paused) everything it wrote lands on top as ONE step labelled
+`Agent`, so the next Cmd+Z undoes the whole turn; a write applied after the end
+was reported joins that step while nothing came between. `agentTurnHistory`
+(`features/editor/core/workspace`) owns this per document and run id; the
+document's agent activity observer reports turn states from the session log
+(and, never overriding it, the session listing). A turn not reported yet is
+held too; one still held when the connection closes, or when the last observer
+goes, lands as one step. With no observer at all each write lands at once,
+joining the step before it when nothing came between. Hosted and on-device
+turns behave the same. **Undo turn** is unchanged.
+
 The agent writes the document live through canonical server commands. Each tool
 call has a card in the chat and each write appears on the canvas through realtime.
 The end-of-turn review reports lint and visual feedback when available. The
@@ -436,9 +452,10 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   helper only while the AI panel shows it (`useLocalAgentDocumentStatus`) or
   once an agent request needed it (until it closes); opening a file costs the
   helper nothing. `localAgentDocumentBridge` keeps the mirror in sync: editor
-  edits are merged (`Y.mergeUpdates`) into one push at a time, agent writes are
-  applied under an untracked origin (never on Cmd+Z; undo of agent work is the
-  turn's own), and any gap is closed by a two-way catch-up (`syncDocument`) that
+  edits are merged (`Y.mergeUpdates`) into one push at a time, agent writes
+  join their turn's undo step (see "Cmd+Z and a running turn"; a catch-up write
+  naming no turn stays outside history) and are never echoed back, and any gap
+  is closed by a two-way catch-up (`syncDocument`) that
   never replaces the helper's replica. Requests that read or write the
   document wait until its mirror is in sync.
 - **Look and measured geometry.** The helper never imports the renderer; when

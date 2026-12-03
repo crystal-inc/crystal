@@ -1,7 +1,15 @@
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import type { WorkspaceDoc } from '@repo/workspace';
-import type { AgentSessionSummary } from '@repo/api-contracts';
+import type {
+  AgentSessionEvent,
+  AgentSessionSummary,
+} from '@repo/api-contracts';
 import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
+import {
+  attachAgentTurnLifecycle,
+  reportAgentTurn,
+  type AgentTurnState,
+} from '@/features/editor/core/workspace/agentTurnHistory';
 import {
   createAgentCanvasActivityStore,
   type AgentCanvasActivityStore,
@@ -13,6 +21,7 @@ interface Entry {
   readonly store: AgentCanvasActivityStore;
   readonly sessions: Map<string, () => void>;
   readonly releaseCanonical: () => void;
+  readonly releaseTurns: () => void;
   borrowers: number;
   disposed: boolean;
   releaseSessions: (() => void) | null;
@@ -33,6 +42,25 @@ export interface AgentCanvasActivityRegistry {
   dispose(): void;
 }
 
+/** What a session event says of its turn's state, for the turn's undo step. */
+function turnStateOf(
+  kind: AgentSessionEvent['payload']['kind'],
+): AgentTurnState | null {
+  switch (kind) {
+    case 'turn.queued':
+    case 'turn.started':
+    case 'turn.resumed':
+      return 'running';
+    case 'turn.paused':
+    case 'turn.completed':
+    case 'turn.failed':
+    case 'turn.cancelled':
+      return 'ended';
+    default:
+      return null;
+  }
+}
+
 /** One acquired document observes all its own sessions even when no chat is open. */
 export function createAgentCanvasActivityRegistry(input: {
   timelines: AgentTimelineRegistry;
@@ -49,9 +77,12 @@ export function createAgentCanvasActivityRegistry(input: {
     if (entry.disposed || entry.sessions.has(sessionId)) return;
     const release = input.timelines.observe(sessionId, (observation) => {
       if (entry.disposed) return;
-      if (observation.kind === 'event')
+      if (observation.kind === 'event') {
         entry.store.receive(sessionId, observation.event, observation.delivery);
-      else if (observation.kind === 'ready') entry.store.ready(sessionId);
+        const { turnId, payload } = observation.event;
+        const state = turnStateOf(payload.kind);
+        if (turnId && state) reportAgentTurn(entry.document, turnId, state, 'live');
+      } else if (observation.kind === 'ready') entry.store.ready(sessionId);
       else entry.store.disconnected(sessionId);
     });
     entry.sessions.set(sessionId, release);
@@ -61,6 +92,7 @@ export function createAgentCanvasActivityRegistry(input: {
     entry.disposed = true;
     entry.releaseSessions?.();
     entry.releaseCanonical();
+    entry.releaseTurns();
     for (const release of entry.sessions.values()) release();
     entry.sessions.clear();
     entry.store.dispose();
@@ -71,6 +103,16 @@ export function createAgentCanvasActivityRegistry(input: {
     sessions: readonly AgentSessionSummary[] | undefined,
   ): void => {
     if (entry.disposed) return;
+    for (const { lastTurn } of sessions ?? [])
+      if (lastTurn)
+        reportAgentTurn(
+          entry.document,
+          lastTurn.turnId,
+          lastTurn.status === 'queued' || lastTurn.status === 'running'
+            ? 'running'
+            : 'ended',
+          'summary',
+        );
     if (!sessions) {
       for (const release of entry.sessions.values()) release();
       entry.sessions.clear();
@@ -124,6 +166,7 @@ export function createAgentCanvasActivityRegistry(input: {
             },
             'after-presentation',
           ),
+          releaseTurns: attachAgentTurnLifecycle(document),
         };
         entries.set(document, created);
         entry = created;
@@ -150,6 +193,7 @@ export function createAgentCanvasActivityRegistry(input: {
     notePending(documentId, sessionId, turnId, frameIds, pageId) {
       for (const entry of entries.values()) {
         if (entry.document.id !== documentId) continue;
+        reportAgentTurn(entry.document, turnId, 'running', 'live');
         entry.store.notePending(sessionId, turnId, frameIds, pageId);
         attach(entry, sessionId);
       }
