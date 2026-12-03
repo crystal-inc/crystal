@@ -1119,5 +1119,32 @@ mod tests {
         let presenter = target.camera.as_ref().unwrap();
         assert!(presenter.ready_ordinal().is_some(), "a projection source was retained");
         assert!(presenter.snapshot_textures() <= 2);
+
+        // Once the gesture is over, idle frames copy nothing although its
+        // last pose stays published, and the spare texture is reclaimed.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        let source = presenter.ready_ordinal();
+        for frame in 0..4 {
+            use crate::native_api::FrameTarget;
+            assert!(target.begin_frame(&mut ctx, &mut state));
+            state.set_viewport(8., 0., 1., 64., 64., 1.);
+            state.render(1000., &InstantClock::new());
+            if !target.acquire_presentation(&mut ctx, &mut state) {
+                return;
+            }
+            assert_eq!(target.end_frame(&mut ctx), FramePresentOutcome::Presented);
+            let drain = target.queue.commandBuffer().unwrap();
+            drain.commit();
+            drain.waitUntilCompleted();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let presenter = target.camera.as_ref().unwrap();
+            assert_eq!(presenter.ready_ordinal(), source, "idle frame {frame} was copied");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1300));
+        let presenter = target.camera.as_ref().unwrap();
+        assert!(
+            presenter.snapshot_textures() <= 1,
+            "only the published source keeps a texture after idle"
+        );
     }
 }

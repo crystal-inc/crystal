@@ -69,6 +69,12 @@ impl SceneObserver {
     }
 }
 
+/// Whether two poses describe the same backing surface.
+fn same_surface(a: CameraPose, b: CameraPose) -> bool {
+    let (a, b) = (a.viewport(), b.viewport());
+    (a.surface_w, a.surface_h, a.dpr) == (b.surface_w, b.surface_h, b.dpr)
+}
+
 fn compatible_camera_projection(source: CameraPose, next: CameraPose, fixed_chrome: bool) -> bool {
     let source_scale = source.viewport().scale;
     let next_scale = next.viewport().scale;
@@ -625,6 +631,24 @@ impl Shared {
         let Some(command) = queue.commandBuffer() else {
             return SubmitOutcome::Failed;
         };
+        // Register the display callback before taking the frame lock. Core
+        // Animation may run a drawable's presented handler inside `present`,
+        // under its own lock, and the receipt then takes the frame lock: adding
+        // a handler while holding the frame lock would invert the two.
+        let presentable: Retained<ProtocolObject<dyn MTLDrawable>> = (&drawable).into();
+        let receipt_slot: Arc<Mutex<Option<OutputReceipt>>> = Arc::new(Mutex::new(None));
+        {
+            let receipt_slot = Arc::clone(&receipt_slot);
+            observe_presented(
+                &presentable,
+                Some(Box::new(move |time| {
+                    let receipt = receipt_slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+                    if let Some(mut receipt) = receipt {
+                        receipt.shown_at = Some(time);
+                    }
+                })),
+            );
+        }
         let mut frames = self.frames.lock().unwrap_or_else(|e| e.into_inner());
         let latest = ProjectionRequest::latest(&self.camera);
         let output = output(latest);
@@ -661,25 +685,17 @@ impl Shared {
                 });
             unsafe { command.addCompletedHandler(block2::RcBlock::as_ptr(&retain_frame)) };
         }
-        let mut receipt = OutputReceipt {
+        *receipt_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(OutputReceipt {
             shared: Arc::downgrade(self),
             submission,
             exact_observer,
             preview_observer,
             shown_at: None,
-        };
-        let drawable: Retained<ProtocolObject<dyn MTLDrawable>> = (&drawable).into();
-        observe_presented(
-            &drawable,
-            Some(Box::new(move |time| {
-                receipt.shown_at = Some(time);
-                drop(receipt);
-            })),
-        );
+        });
         // Released when scheduled, as `presentDrawable:` would present it;
         // completion releases a buffer that never reports scheduling.
         let ordinal = submission.ordinal;
-        let pending = Arc::new(Mutex::new(Some(PendingDrawable(drawable))));
+        let pending = Arc::new(Mutex::new(Some(PendingDrawable(presentable))));
         let release = {
             let shared = Arc::clone(self);
             block2::RcBlock::new(move |_: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
@@ -693,6 +709,8 @@ impl Shared {
         }
         command.commit();
         drop(frames);
+        // The display callback, or the drawable's release, now owns the receipt.
+        drop(receipt_slot);
         SubmitOutcome::Submitted
     }
 
@@ -864,12 +882,21 @@ impl Shared {
     /// project. The scene renderer copies only while camera input is live, so
     /// a gesture that starts after a quiet spell finds no copy of the frame on
     /// screen; this takes it from the screen before the next frame draws.
+    ///
+    /// Only while camera input is live: the last pose outlives the gesture,
+    /// and an idle frame copied for it would cost a full-screen pass per frame.
     fn copy_idle_screen(self: &Arc<Self>, latest: Option<ProjectionRequest>) -> bool {
+        if !self.camera.input_within(CAMERA_INPUT_LIVE) {
+            return false;
+        }
         let mut idle = self.idle_screen.lock().unwrap_or_else(|e| e.into_inner());
         let Some(screen) = idle.as_ref() else {
             return false;
         };
-        if latest.is_none_or(|latest| latest.scope != screen.snapshot.scope) {
+        // A copy of another scope or surface size could never be projected.
+        if latest.is_none_or(|latest| {
+            latest.scope != screen.snapshot.scope || !same_surface(latest.pose, screen.snapshot.pose)
+        }) {
             return false;
         }
         let Some(queue) = self.scene_queue.get() else {
@@ -879,16 +906,18 @@ impl Shared {
         let Some(slot) = self.snapshot_slot(&screen.source) else {
             return false;
         };
-        let screen = idle.take().expect("checked above");
+        // A failed copy leaves the scene to the next attempt.
         let copied = self.copy_screen(&queue.0, screen, slot);
-        drop(idle);
+        if copied {
+            *idle = None;
+        }
         copied
     }
 
     fn copy_screen(
         self: &Arc<Self>,
         queue: &ProtocolObject<dyn MTLCommandQueue>,
-        screen: IdleScreen,
+        screen: &IdleScreen,
         slot: Arc<Texture>,
     ) -> bool {
         let Some(command) = queue.commandBuffer() else {
@@ -978,7 +1007,7 @@ impl CameraPresenter {
         if let (Some(screen), Some(queue)) = (idle, self.shared.scene_queue.get()) {
             if self.shared.camera.input_within(CAMERA_INPUT_LIVE) {
                 if let Some(slot) = self.shared.snapshot_slot(&screen.source) {
-                    self.shared.copy_screen(&queue.0, screen, slot);
+                    self.shared.copy_screen(&queue.0, &screen, slot);
                 }
             }
         }

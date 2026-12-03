@@ -143,10 +143,14 @@ impl Credits {
         }
     }
 
-    /// A scene frame waits for its own window of scene frames, and for a free
-    /// drawable: camera frames fill refreshes the scene misses, so they do not
-    /// count against its window, but a frame started with every drawable
-    /// queued would block the render thread in `nextDrawable`.
+    /// A scene frame waits for its own window of scene frames, and for a
+    /// drawable. Camera frames do not count against the window, but they hold
+    /// drawables: Core Animation keeps the drawable on screen until a newer
+    /// one replaces it, so the layer's drawables are the unresolved
+    /// submissions plus the one shown, and a frame started past that would
+    /// block the render thread in `nextDrawable`. With camera frames in
+    /// flight the scene therefore queues no deeper than its own window, or
+    /// than what leaves one drawable free (`camera_deadline` keeps the same).
     fn admission(
         &self,
         demand: FrameDemand,
@@ -157,9 +161,13 @@ impl Credits {
             .unresolved
             .values()
             .filter(|entry| entry.queue == OutputQueue::Scene);
-        let own = Self::pool_deadline(scene, self.window(demand), stale_after);
-        let drawables =
-            Self::pool_deadline(self.unresolved.values(), MAX_DISPLAY_DEPTH, stale_after);
+        let window = self.window(demand);
+        let own = Self::pool_deadline(scene, window, stale_after);
+        let drawables = Self::pool_deadline(
+            self.unresolved.values(),
+            window.max(MAX_DISPLAY_DEPTH - 1),
+            stale_after,
+        );
         own.into_iter()
             .chain(drawables)
             .filter(|deadline| now < *deadline)
@@ -707,7 +715,7 @@ mod tests {
         assert!(!pacing.admits(FrameDemand::Fresh));
 
         drop(next_camera);
-        assert!(pacing.admits(FrameDemand::Fresh));
+        assert!(!pacing.admits(FrameDemand::Fresh), "no drawable left beside the shown one");
         assert!(!pacing.admits(FrameDemand::Continuation));
         scene(2.);
         assert_eq!(pacing.in_flight(), 1, "other GPU queue retains its credit");
@@ -729,17 +737,14 @@ mod tests {
         let CameraFrameAdmission::Ready(first) = pacing.observe_camera(None) else {
             panic!("a camera frame fits beside one scene frame");
         };
-        // One scene frame and one camera frame leave a drawable free.
-        assert!(pacing.admits(FrameDemand::Fresh));
-        let second_scene = pacing.observe(None, true);
-        // Three drawables queued: the next scene frame would block in
+        // A scene frame, a camera frame and the frame on screen hold all
+        // three drawables: the next scene frame would block in
         // `nextDrawable`, so it waits instead, as long as they are fresh.
         assert!(!pacing.admits(FrameDemand::Fresh));
         assert!(!pacing.admits(FrameDemand::Clock));
         first(1.);
-        scene(2.);
         assert!(pacing.admits(FrameDemand::Fresh));
-        drop(second_scene);
+        drop(scene);
     }
 
     #[test]
