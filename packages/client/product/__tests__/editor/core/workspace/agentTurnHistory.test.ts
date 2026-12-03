@@ -6,6 +6,7 @@ import {
   AGENT_TURN_LANDING_GRACE_MS,
   attachAgentTurnLifecycle,
   beginAgentTurnWrite,
+  forgetAgentTurn,
   releaseLiveAgentTurn,
   reportAgentTurn,
 } from '@/features/editor/core/workspace/agentTurnHistory';
@@ -72,5 +73,39 @@ describe('agent turn history', () => {
     expect(doc.undo.undoEntries()).toHaveLength(1);
     release();
     await doc.destroy();
+  });
+
+  it('forgets a turn’s writes still in flight when its Undo turn lands', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'turn-history-forget-in-flight' });
+    const inFlight = write(doc, 'run-1', 'agent-node');
+    forgetAgentTurn(doc, 'run-1');
+    inFlight.end();
+    expect(doc.undo.undoEntries()).toHaveLength(0);
+    expect(doc.undo.redoEntries()).toHaveLength(0);
+    await doc.destroy();
+  });
+
+  it('forgets every step of the turn, undone ones included, and what lands after', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'turn-history-forget-all' });
+    write(doc, 'run-1', 'first').end();
+    // The user undoes the turn's step; its tail then lands as a step of its own.
+    await doc.undo.undoAsync();
+    write(doc, 'run-1', 'tail').end();
+    expect(doc.undo.undoEntries()).toHaveLength(1);
+    expect(doc.undo.redoEntries()).toHaveLength(1);
+    forgetAgentTurn(doc, 'run-1');
+    expect(doc.undo.undoEntries()).toHaveLength(0);
+    expect(doc.undo.redoEntries()).toHaveLength(0);
+    write(doc, 'run-1', 'late').end();
+    expect(doc.undo.undoEntries()).toHaveLength(0);
+    await doc.destroy();
+  });
+
+  it('holds nothing in a document already being destroyed', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'turn-history-dead' });
+    await doc.destroy();
+    const turn = beginAgentTurnWrite(doc, 'run-1');
+    expect(turn.origin.runId).toBe('run-1');
+    expect(() => turn.end()).not.toThrow();
   });
 });

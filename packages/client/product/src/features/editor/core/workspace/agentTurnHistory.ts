@@ -43,8 +43,14 @@ interface Turn {
   readonly origin: AgentOrigin;
   /** The hold the turn's current writes go into, until it lands. */
   open: HeldTurn | null;
-  /** The last hold that landed an entry: later writes continue it. */
-  landed: HeldTurn | null;
+  /**
+   * The holds that landed the turn's steps, one per step still in history (the user undid
+   * an earlier step before a later write came, so it got a step of its own); the last one
+   * is the step later writes continue.
+   */
+  readonly landings: HeldTurn[];
+  /** Taken back outside history (Undo turn): whatever of it lands is forgotten too. */
+  forgotten: boolean;
   writes: number;
   timer: ReturnType<typeof setTimeout> | null;
 }
@@ -58,6 +64,8 @@ interface DocumentTurns {
   readonly doc: WorkspaceDoc;
   readonly states: Map<string, KnownState>;
   readonly turns: Map<string, Turn>;
+  /** Turns taken back before any write of theirs arrived (a replayed log). */
+  readonly forgotten: Set<string>;
   sources: number;
   destroyed: boolean;
 }
@@ -75,17 +83,24 @@ function turnsOf(doc: WorkspaceDoc): DocumentTurns {
       doc,
       states: new Map(),
       turns: new Map(),
+      forgotten: new Set(),
       sources: 0,
       destroyed: false,
     };
     turns = created;
     byDoc.set(doc, created);
-    doc.subscribeDestroyed(() => destroy(created));
+    // A document already going away has no history to hold in, and will not notify.
+    if (doc.isDestroyed) created.destroyed = true;
+    else doc.subscribeDestroyed(() => destroy(created));
   }
   return turns;
 }
 
-/** The document went away, and its history with it: nothing lands any more. */
+/**
+ * The document went away, and its history with it: nothing lands any more. This runs from
+ * the store's own destroy, after history and its recorder were torn down, so discarding
+ * only drops bookkeeping (a retention released then is a no-op).
+ */
 function destroy(turns: DocumentTurns): void {
   turns.destroyed = true;
   for (const turn of turns.turns.values()) {
@@ -120,16 +135,47 @@ function clearTimer(turn: Turn): void {
 function land(turns: DocumentTurns, turn: Turn): void {
   clearTimer(turn);
   const action = turn.open;
-  if (!action || turns.destroyed) return;
+  if (!action || turns.destroyed || turns.doc.isDestroyed) return;
   turn.open = null;
+  const last = turn.landings.at(-1);
   const landed = action.commit({
-    ...(turn.landed ? { continues: turn.landed } : {}),
+    ...(last ? { continues: last } : {}),
     keepRedo: true,
   });
-  if (landed) turn.landed = action;
+  if (landed && turn.forgotten) turns.doc.undo.forgetHeld(action);
+  else if (landed) {
+    const undo = turns.doc.undo;
+    const entry = undo.heldEntry(action);
+    // One that joined the last step is that step; steps that left history are let go.
+    if (!last || undo.heldEntry(last) !== entry) {
+      turn.landings.splice(
+        0,
+        turn.landings.length,
+        ...turn.landings.filter((held) => undo.heldEntry(held) !== undefined),
+        action,
+      );
+    }
+  }
   // A new step took its selection when it was added; one that joined an earlier step, or
   // held nothing, never will.
   forgetPreApplySelection(turns.doc, turn.origin);
+}
+
+function turnOf(turns: DocumentTurns, runId: string): Turn {
+  let turn = turns.turns.get(runId);
+  if (!turn) {
+    turn = {
+      origin: agentOriginFor(turns.doc, runId, 'Agent'),
+      open: null,
+      landings: [],
+      forgotten: turns.forgotten.delete(runId),
+      writes: 0,
+      timer: null,
+    };
+    turns.turns.set(runId, turn);
+    bound(turns.turns, (other) => other.open !== null);
+  }
+  return turn;
 }
 
 /** Land `runId`'s open hold when it may: now, after the grace, or not yet. */
@@ -159,19 +205,10 @@ export function beginAgentTurnWrite(
   runId: string,
 ): { readonly origin: AgentOrigin; end(): void } {
   const turns = turnsOf(doc);
-  let turn = turns.turns.get(runId);
-  if (!turn) {
-    turn = {
-      origin: agentOriginFor(doc, runId, 'Agent'),
-      open: null,
-      landed: null,
-      writes: 0,
-      timer: null,
-    };
-    turns.turns.set(runId, turn);
-    bound(turns.turns, (other) => other.open !== null);
-  }
-  const owned = turn;
+  // Nothing is held in a document going away: the write goes in as it is.
+  if (turns.destroyed || doc.isDestroyed)
+    return { origin: { kind: 'agent', runId, label: 'Agent', host: doc }, end() {} };
+  const owned = turnOf(turns, runId);
   if (!owned.open) {
     // Undoing this step restores the selection from before its first write.
     rememberPreApplySelection(doc, owned.origin);
@@ -201,11 +238,9 @@ export function reportAgentTurn(
   const turns = turnsOf(doc);
   if (turns.destroyed) return;
   const known = turns.states.get(runId);
-  if (
-    authority === 'summary' &&
-    known &&
-    (known.state === 'ended' || (known.authority === 'live' && state !== 'ended'))
-  )
+  // The log decides while it is there (a listing can be older than what it reported);
+  // once it is gone, the newest listing does.
+  if (authority === 'summary' && known && (known.state === 'ended' || known.authority === 'live'))
     return;
   turns.states.delete(runId);
   turns.states.set(runId, { state, authority });
@@ -228,16 +263,28 @@ export function releaseLiveAgentTurn(doc: WorkspaceDoc, runId: string): void {
 }
 
 /**
- * Turn `runId` was taken back outside history (its Undo turn landed): its step leaves the
- * user's history, so Cmd+Z never finds it changing nothing and reaches past it.
+ * Turn `runId` was taken back outside history (its Undo turn landed): every step of it leaves
+ * the user's history, undone ones included (redo must not bring its values back), so Cmd+Z
+ * never finds it changing nothing and reaches past it. Its writes still in flight, or
+ * arriving later, are forgotten as they land rather than becoming a step of their own.
  */
 export function forgetAgentTurn(doc: WorkspaceDoc, runId: string): void {
   const turns = byDoc.get(doc);
-  const turn = turns?.turns.get(runId);
-  if (!turns || !turn) return;
+  if (!turns || turns.destroyed || doc.isDestroyed) return;
+  const turn = turns.turns.get(runId);
+  if (!turn) {
+    // Known before any of its writes arrive (a replayed log): none of them lands.
+    turns.forgotten.add(runId);
+    for (const oldest of turns.forgotten) {
+      if (turns.forgotten.size <= LIMIT) break;
+      turns.forgotten.delete(oldest);
+    }
+    return;
+  }
+  turn.forgotten = true;
+  for (const held of turn.landings.splice(0)) doc.undo.forgetHeld(held);
+  // Writes still in flight land when they are in, and are forgotten then.
   if (turn.open && turn.writes === 0) land(turns, turn);
-  if (turn.landed) doc.undo.forgetHeld(turn.landed);
-  turn.landed = null;
 }
 
 /**

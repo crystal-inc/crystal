@@ -4,6 +4,7 @@ import type {
   AgentSessionStreamItem,
 } from '@repo/api-contracts';
 import { WorkspaceTesting } from '@repo/workspace/testing';
+import type { WorkspaceDoc } from '@repo/workspace';
 import { createAgentTimelineRegistry } from '@/features/agent/application/agentTimelineRegistry';
 import { createAgentCanvasActivityRegistry } from '@/features/agent/application/agentCanvasActivityRegistry';
 import {
@@ -187,45 +188,105 @@ describe('canvas document activity ownership', () => {
     timelines.dispose();
     await doc.destroy();
   });
-  it('lands a turn a later turn of its session superseded, though its own end never came', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'activity-registry' });
-    const timelines = createAgentTimelineRegistry({
-      graceMs: 0,
-      open: () => async (_since, signal) =>
-        (async function* (): AsyncIterable<AgentSessionStreamItem> {
-          yield { kind: 'caught-up', seq: 0 };
-          await new Promise<void>((resolve) =>
-            signal.addEventListener('abort', () => resolve(), { once: true }),
-          );
-        })(),
+  describe('a turn whose end never reaches this client', () => {
+    type Started = { seq: number; turnId: string };
+    /** A session log that carries `started`, then stays open. */
+    const logOf = (started: readonly Started[], gate: Promise<void> = Promise.resolve()) =>
+      createAgentTimelineRegistry({
+        graceMs: 0,
+        open: () => async (_since, signal) =>
+          (async function* (): AsyncIterable<AgentSessionStreamItem> {
+            await gate;
+            for (const { seq, turnId } of started)
+              yield {
+                seq,
+                turnId,
+                sessionPath: [],
+                createdAt: '2026-10-14T00:00:00Z',
+                payload: { kind: 'turn.started', ordinal: seq },
+              };
+            yield { kind: 'caught-up', seq: started.at(-1)?.seq ?? 0 };
+            await new Promise<void>((resolve) =>
+              signal.addEventListener('abort', () => resolve(), { once: true }),
+            );
+          })(),
+      });
+    const writeTurn = (doc: WorkspaceDoc, turnId: string, id: string) => {
+      const graph = doc.getPages()[0]!.sceneGraph;
+      const write = beginAgentTurnWrite(doc, turnId);
+      doc.ydoc.transact(() => graph.addNode({ ...createTestNode('rect'), id }), write.origin);
+      write.end();
+    };
+    const settle = () =>
+      new Promise((resolve) => setTimeout(resolve, AGENT_TURN_LANDING_GRACE_MS * 2));
+
+    it('lands a turn its session log started a later turn after', async () => {
+      const doc = await WorkspaceTesting.open({ workspaceId: 'activity-registry' });
+      let next!: () => void;
+      const later = new Promise<void>((resolve) => (next = resolve));
+      const timelines = createAgentTimelineRegistry({
+        graceMs: 0,
+        open: () => async (_since, signal) =>
+          (async function* (): AsyncIterable<AgentSessionStreamItem> {
+            const base = { sessionPath: [], createdAt: '2026-10-14T00:00:00Z' };
+            yield { ...base, seq: 1, turnId: 't-1', payload: { kind: 'turn.started', ordinal: 1 } };
+            yield { kind: 'caught-up', seq: 1 };
+            await later;
+            yield { ...base, seq: 2, turnId: 't-2', payload: { kind: 'turn.started', ordinal: 2 } };
+            await new Promise<void>((resolve) =>
+              signal.addEventListener('abort', () => resolve(), { once: true }),
+            );
+          })(),
+      });
+      const registry = createAgentCanvasActivityRegistry({
+        timelines,
+        observeSessions: (_id, notify) => {
+          notify([{ ...summary('active', 'running'), lastTurn: { turnId: 't-1', status: 'running' } }]);
+          return () => {};
+        },
+      });
+      const lease = registry.acquire(doc);
+      await vi.waitFor(() => expect(lease.store.getSnapshot().runs).toHaveLength(1));
+      writeTurn(doc, 't-1', 'agent-node');
+      await settle();
+      expect(doc.undo.undoEntries()).toHaveLength(0);
+      next();
+      await vi.waitFor(() => expect(doc.undo.undoEntries()).toHaveLength(1), {
+        timeout: AGENT_TURN_LANDING_GRACE_MS * 4,
+      });
+      lease.release();
+      registry.dispose();
+      timelines.dispose();
+      await doc.destroy();
     });
-    let notify!: (sessions: readonly AgentSessionSummary[]) => void;
-    const registry = createAgentCanvasActivityRegistry({
-      timelines,
-      observeSessions: (_id, report) => {
-        notify = report;
-        report([summary('active', 'running')]);
-        return () => {};
-      },
+
+    it('keeps a new turn held while a stale listing still names the previous one', async () => {
+      const doc = await WorkspaceTesting.open({ workspaceId: 'activity-registry' });
+      // The log replays the previous turn's start after the new turn was noted.
+      let replay!: () => void;
+      const replayed = new Promise<void>((resolve) => (replay = resolve));
+      const timelines = logOf([{ seq: 1, turnId: 't-0' }], replayed);
+      let notify!: (sessions: readonly AgentSessionSummary[]) => void;
+      const registry = createAgentCanvasActivityRegistry({
+        timelines,
+        observeSessions: (_id, report) => {
+          notify = report;
+          return () => {};
+        },
+      });
+      const lease = registry.acquire(doc);
+      registry.notePending('activity-registry', 'active', 't-1', []);
+      writeTurn(doc, 't-1', 'agent-node');
+      // Refetched before the server lists the new turn.
+      notify([{ ...summary('active', 'completed'), lastTurn: { turnId: 't-0', status: 'completed' } }]);
+      replay();
+      await settle();
+      expect(doc.undo.undoEntries()).toHaveLength(0);
+      lease.release();
+      registry.dispose();
+      timelines.dispose();
+      await doc.destroy();
     });
-    const lease = registry.acquire(doc);
-    const graph = doc.getPages()[0]!.sceneGraph;
-    const write = beginAgentTurnWrite(doc, 't-active');
-    doc.ydoc.transact(
-      () => graph.addNode({ ...createTestNode('rect'), id: 'agent-node' }),
-      write.origin,
-    );
-    write.end();
-    expect(doc.undo.undoEntries()).toHaveLength(0);
-    // The session's next turn is under way: the first one is not running any more.
-    notify([{ ...summary('active', 'running'), lastTurn: { turnId: 't-next', status: 'running' } }]);
-    await vi.waitFor(() => expect(doc.undo.undoEntries()).toHaveLength(1), {
-      timeout: AGENT_TURN_LANDING_GRACE_MS * 4,
-    });
-    lease.release();
-    registry.dispose();
-    timelines.dispose();
-    await doc.destroy();
   });
 
   it('ignores session discovery that completes after document release', async () => {

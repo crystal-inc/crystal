@@ -20,6 +20,7 @@ import {
   AGENT_TURN_LANDING_GRACE_MS,
   attachAgentTurnLifecycle,
   forgetAgentTurn,
+  releaseLiveAgentTurn,
   reportAgentTurn,
 } from '@/features/editor/core/workspace/agentTurnHistory';
 import { createEditorSpace } from '@/features/editor/core/editor-space/editorSpace';
@@ -747,15 +748,18 @@ describe('an agent turn still running', () => {
     await client.dispose();
   });
 
-  it('lets a summary end a turn whose log closed, never reopen one, nor pause a live one', async () => {
+  it('lets a summary end a turn once its log closed, never reopen one, nor decide a live one', async () => {
     const doc = await openDoc();
     const release = attachAgentTurnLifecycle(doc);
     reportAgentTurn(doc, 'run-1', 'running', 'live');
     const { client, socket } = await connect(doc, 'user-1');
     rows(doc, socket)(await peerRectUpdate(doc, 'hero'));
+    // While the log is there, a listing (possibly older than it) decides nothing.
     reportAgentTurn(doc, 'run-1', 'paused', 'summary');
+    reportAgentTurn(doc, 'run-1', 'ended', 'summary');
     await new Promise((resolve) => setTimeout(resolve, AGENT_TURN_LANDING_GRACE_MS * 2));
     expect(doc.undo.undoEntries()).toHaveLength(0);
+    releaseLiveAgentTurn(doc, 'run-1');
     reportAgentTurn(doc, 'run-1', 'ended', 'summary');
     await landed(doc, 1);
     reportAgentTurn(doc, 'run-1', 'running', 'summary');
