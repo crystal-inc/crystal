@@ -37,6 +37,7 @@ import {
   type TokenResolutionSnapshot,
   type TokenStore,
   type TokenThemePair,
+  propertyTargetForBindingTarget,
 } from '@repo/engine/tokens';
 import { compositeSourceKey } from './compositeSourceKey';
 import type { ValueSourceWorkspace } from '../../design-document/WorkspaceSceneView';
@@ -61,6 +62,13 @@ export interface ValueSourcePropagationOptions {
     graph: SceneGraphLike,
     consumers: readonly ConsumerAddress[],
   ) => void;
+  /**
+   * What a binding whose layer no longer takes edits does. `refuse` (the
+   * default) throws and rolls the action back. `diagnose` is for a settle after
+   * a removal, which can leave a layer unwritable (an override naming a removed
+   * variant): the binding keeps its last value and records why.
+   */
+  readonly unwritable?: 'refuse' | 'diagnose';
 }
 
 export type ValueSourceResolutionSnapshot = TokenResolutionEnvironment;
@@ -151,13 +159,14 @@ function prepareConsumerPropagation(
     for (const [pageId, page] of consumersByPage) {
       if (!doc.getPage(pageId)) continue;
       const graph = mutation.scene(pageId);
+      const source = doc.getPage(pageId)!.sceneGraph;
       const preparedComposites = new Set<string>();
       const resolvedConsumers: ConsumerAddress[] = [];
       const addresses = page.values();
       let next = addresses.next();
       yield (more) => {
         // A peer may remove the page while an earlier slice yields.
-        if (!doc.getPage(pageId)) return false;
+        if (doc.getPage(pageId)?.sceneGraph !== source) return false;
         graph.batchUpdate(() => {
           while (!next.done) {
             const address = next.value;
@@ -239,38 +248,24 @@ export function consumersForChangedContext(
 }
 
 /**
- * The nodes whose own Theme override, or an override an instance carries for
- * one of its layers, names one of `themes`. Walks every node: it answers only
- * a Theme's validity changing, which no active pair sees.
+ * The nodes whose own Theme override names one of `themes` in its Group, or
+ * that carry an override for a layer's Theme naming one of their ids. Read
+ * from the component index, so pages whose graph is not loaded are not read.
  */
 function nodesNamingTokenThemes(
   doc: ValueSourceWorkspace,
   themes: readonly TokenThemePair[],
 ): { pageId: string; nodeId: string }[] {
-  const themeIds = new Set(themes.map(({ themeId }) => themeId));
-  const names = (overrides: Readonly<Record<string, string>> | undefined) =>
-    overrides !== undefined && themes.some(({ groupId, themeId }) => overrides[groupId] === themeId);
-  const mentions = (value: unknown): boolean =>
-    typeof value === 'string'
-      ? themeIds.has(value)
-      : value !== null && typeof value === 'object' && Object.values(value).some(mentions);
-  const nodes: { pageId: string; nodeId: string }[] = [];
-  for (const page of doc.getPages()) {
-    for (const node of page.sceneGraph.getAllNodes().values()) {
-      if (
-        names(node.components.themeOverrides?.overrides) ||
-        node.components.instanceOverrides?.properties.some(
-          ({ property, value }) =>
-            property.kind === 'component-field' &&
-            property.component === 'themeOverrides' &&
-            value.kind === 'value' &&
-            mentions(value.value),
-        )
-      )
-        nodes.push({ pageId: page.id, nodeId: node.id });
+  const nodes = new Map<string, { pageId: string; nodeId: string }>();
+  for (const { groupId, themeId } of themes) {
+    for (const address of doc.componentRegistry.getThemeReferences(themeId)) {
+      const node = doc.getPage(address.pageId)?.sceneGraph.getNode(address.nodeId);
+      const own = node?.components.themeOverrides?.overrides[groupId] === themeId;
+      if (own || node?.components.instanceOverrides)
+        nodes.set(`${address.pageId}\u0000${address.nodeId}`, address);
     }
   }
-  return nodes;
+  return [...nodes.values()];
 }
 
 /**
@@ -466,7 +461,7 @@ function resolveAndWriteConsumer(
     const compositeKey = compositeSourceKey(address, entry.source, compositeTarget);
     if (!preparedComposites.has(compositeKey)) {
       preparedComposites.add(compositeKey);
-      const result = unlessUnwritable(() =>
+      const result = settleUnlessUnwritable(doc, address, entry, options, () =>
         setPropertySource(doc, mutation, {
           pageId,
           sceneTarget: address.sceneTarget,
@@ -480,12 +475,15 @@ function resolveAndWriteConsumer(
       if (result) {
         propertySourceResults.push(result);
         updateCompositeDiagnostics(doc, address, entry, result);
+      } else {
+        // Another part of the composite may still be writable.
+        preparedComposites.delete(compositeKey);
       }
     }
     return propertySourceResults;
   }
   if (propertyTarget && compositeTarget === null) {
-    const result = unlessUnwritable(() =>
+    const result = settleUnlessUnwritable(doc, address, entry, options, () =>
       setPropertySource(doc, mutation, {
         pageId,
         sceneTarget: address.sceneTarget,
@@ -519,17 +517,28 @@ function resolveAndWriteConsumer(
 }
 
 /**
- * A binding whose layer no longer takes edits (an override naming a variant
- * that is gone) keeps its last value, as one whose node is gone does: settling
- * the rest of the document must not refuse the action that moved it.
- * Planning refuses before anything is written.
+ * Resolve one binding; under `unwritable: 'diagnose'`, a binding whose layer
+ * no longer takes edits keeps its last value and records why instead of
+ * refusing the action. Planning refuses before anything is written.
  */
-function unlessUnwritable(write: () => PropertySourceResult): PropertySourceResult | null {
+function settleUnlessUnwritable(
+  doc: ValueSourceWorkspace,
+  address: ConsumerAddress,
+  source: ValueSource,
+  options: ValueSourcePropagationOptions,
+  write: () => PropertySourceResult,
+): PropertySourceResult | null {
+  if (options.unwritable !== 'diagnose') return write();
   try {
     return write();
   } catch (error) {
-    if (error instanceof EditIntentRejectedError) return null;
-    throw error;
+    if (!(error instanceof EditIntentRejectedError)) throw error;
+    doc.propertySourceDiagnostics.record(address, source, {
+      code: 'incompatible-target-shape',
+      propertyTarget: propertyTargetForBindingTarget(address.bindingTarget),
+      message: 'This layer no longer takes edits; the value is kept as it was.',
+    });
+    return null;
   }
 }
 

@@ -4,7 +4,13 @@ import {
   isWorkspaceEditable,
   getWorkspaceEditAuthority,
 } from '../workspace/workspaceEditAuthority';
-import type { WorkspaceDoc } from '@repo/workspace';
+import {
+  settleComponentSourceScope,
+  type WorkspaceDoc,
+  type WorkspaceMutationContext,
+} from '@repo/workspace';
+import type { SceneGraphsByPage } from '@repo/engine/scene';
+import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 import type { PresenceProvider } from '@repo/renderer';
 import { getCurrentLocalScene } from './currentLocalScene';
 import { registerCanonicalSelectionProvider } from '@repo/renderer/core/CanonicalSelectionSpatialFold';
@@ -443,7 +449,9 @@ export function createStateProvider(
                 'graph-capability',
               ),
             }));
-            return fn(mutationScene, mutation);
+            return withCommitDocument(doc, mutation, () =>
+              fn(mutationScene, mutation),
+            );
           },
           captureHistorySelection,
         );
@@ -468,10 +476,29 @@ export function createStateProvider(
       const { receipt } = await runWorkspaceActionWithReceipt(
         doc,
         label,
-        (mutation) => fn(mutation.scene(page.id), mutation),
+        (mutation) =>
+          withCommitDocument(doc, mutation, () =>
+            fn(mutation.scene(page.id), mutation),
+          ),
         captureHistorySelection,
       );
       return receipt;
+    },
+
+    settleRemovedComponentSources: (scenes, nodes) => {
+      const doc = commitDocuments.get(scenes);
+      if (!doc) {
+        throw new Error(
+          'Removed component sources settle only inside their own commit',
+        );
+      }
+      // A repair can leave a layer unwritable: it is diagnosed, not refused.
+      settleComponentSourceScope(
+        doc,
+        scenes as WorkspaceMutationContext,
+        nodes,
+        { ...TOKEN_GEOMETRY_PROPAGATION, unwritable: 'diagnose' },
+      );
     },
 
     commitEditIntents: (label, intents) => {
@@ -732,4 +759,28 @@ export function createViewStateProvider(
       return page.sceneGraph;
     },
   });
+}
+
+/** The document each open commit's scene capability writes, while it runs. */
+const commitDocuments = new WeakMap<SceneGraphsByPage, WorkspaceDoc>();
+
+/** Run a commit callback with its document known; a synchronous one stays synchronous. */
+function withCommitDocument<T>(
+  doc: WorkspaceDoc,
+  mutation: WorkspaceMutationContext,
+  run: () => T,
+): T {
+  commitDocuments.set(mutation, doc);
+  let result: T;
+  try {
+    result = run();
+  } catch (error) {
+    commitDocuments.delete(mutation);
+    throw error;
+  }
+  if (result instanceof Promise) {
+    return result.finally(() => commitDocuments.delete(mutation)) as T;
+  }
+  commitDocuments.delete(mutation);
+  return result;
 }

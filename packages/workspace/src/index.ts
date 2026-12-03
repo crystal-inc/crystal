@@ -261,6 +261,7 @@ export {
   propagateChangedValueSources,
   consumersInTokenThemeScope,
   COMPONENT_SOURCE_COMPONENTS,
+  writesComponentSource,
   componentSourceScopeRoots,
   settleComponentSourceScope,
   reconcileValueSources,

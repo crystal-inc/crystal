@@ -162,6 +162,8 @@ describe('scoped Token propagation', () => {
     const scoped = await build('scoped-theme-validity');
     const full = await build('scoped-theme-validity-full');
     try {
+      // The nodes naming it come from the component index, not a walk of the page.
+      const walk = vi.spyOn(scoped.getPages()[0]!.sceneGraph, 'getAllNodes');
       const results = await run(scoped, (mutation) => {
         const before = captureValueSourceResolutions(scoped);
         blueJoins(mutation);
@@ -173,6 +175,7 @@ describe('scoped Token propagation', () => {
       });
       expect(width(scoped)).toBe(width(full));
       expect(results).toHaveLength(1);
+      expect(walk).not.toHaveBeenCalled();
     } finally {
       await scoped.destroy();
       await full.destroy();

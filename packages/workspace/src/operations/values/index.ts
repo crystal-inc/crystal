@@ -41,6 +41,7 @@ export {
 
 export {
   COMPONENT_SOURCE_COMPONENTS,
+  writesComponentSource,
   componentSourceScopeRoots,
   settleComponentSourceScope,
 } from './componentSourceScope';

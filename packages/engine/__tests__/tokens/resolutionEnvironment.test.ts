@@ -124,6 +124,22 @@ describe('diffTokenResolutionEnvironments', () => {
     });
   });
 
+  it('names every Group pair of an inactive Theme two Groups list when its entries change', () => {
+    const { store } = createStore();
+    store.addTokenThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['light', 'dark'] });
+    store.addTokenThemeGroup({ id: 'brand', name: 'Brand', themeIds: ['dark'] });
+    store.addTokenTheme({ id: 'light', name: 'Light', groupId: 'scheme', sets: [] });
+    store.addTokenTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
+    store.setActiveTokenTheme('scheme', 'light');
+    expect(
+      changeOf(store, () => store.updateTokenTheme('dark', { sets: [{ setId: 'base', status: 'enabled' }] })),
+    ).toEqual({
+      kind: 'paths',
+      paths: new Set(),
+      themes: [{ groupId: 'scheme', themeId: 'dark' }, { groupId: 'brand', themeId: 'dark' }],
+    });
+  });
+
   it('answers every path when the validity of an active Theme changes', () => {
     const { store } = createStore();
     store.addTokenThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['light'] });

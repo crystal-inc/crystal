@@ -45,15 +45,31 @@ export function applyEditIntents(
   mutation: WorkspaceMutationContext,
   input: ApplyEditIntentsInput,
 ): readonly PlannedEditIntent[] {
-  const plans = applyEditIntentsToGraph(doc, mutation.scene(input.pageId), input);
-  settleComponentSourceScope(
-    doc,
-    mutation,
-    componentSourceScopeRoots(plans).map((nodeId) => ({ pageId: input.pageId, nodeId })),
-    input.propagation,
-  );
-  return plans;
+  const outer = pendingSourceRoots.get(mutation);
+  const roots = outer ?? new Map<string, { readonly pageId: string; readonly nodeId: string }>();
+  if (!outer) pendingSourceRoots.set(mutation, roots);
+  try {
+    const plans = applyEditIntentsToGraph(doc, mutation.scene(input.pageId), input);
+    for (const nodeId of componentSourceScopeRoots(plans))
+      roots.set(`${input.pageId}\u0000${nodeId}`, { pageId: input.pageId, nodeId });
+    // A nested call (a settle writing a binding) leaves its roots to the
+    // outermost one, which settles them once with its own options.
+    while (!outer && roots.size > 0) {
+      const batch = [...roots.values()];
+      roots.clear();
+      settleComponentSourceScope(doc, mutation, batch, input.propagation);
+    }
+    return plans;
+  } finally {
+    if (!outer) pendingSourceRoots.delete(mutation);
+  }
 }
+
+/** Source roots an `applyEditIntents` call has yet to settle, per open action. */
+const pendingSourceRoots = new WeakMap<
+  WorkspaceMutationContext,
+  Map<string, { readonly pageId: string; readonly nodeId: string }>
+>();
 
 /** @internal Shared executor for already-authorized Workspace operation paths. */
 export function applyEditIntentsToGraph(

@@ -20,15 +20,19 @@ import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import type { WorkspaceMutationContext } from '../../src/mutations';
 import {
+  captureValueSourceResolutions,
   propagateAllValueSources,
+  propagateChangedValueSources,
   propagateConsumerValueSourcesInSlices,
 } from '../../src/operations/values/propagateValueSources';
 import { setPropertySource } from '../../src/operations/values/setPropertySource';
-import { settleComponentSourceScope } from '../../src/operations/values/componentSourceScope';
+import { settleComponentSourceScope, writesComponentSource } from '../../src/operations/values/componentSourceScope';
 import { reconcileValueSourcesInSlices } from '../../src/operations/values/reconcileValueSources';
 import { planResetInstanceTargets, resetInstanceTargets } from '../../src/operations/resetInstanceTargets';
 import { removeNodesPreservingComponentInstances } from '../../src/operations/removeNodesPreservingComponentInstances';
 import { setComponentPropertyRef } from '../../src/operations/setComponentPropertyRef';
+import { applyEditIntents } from '../../src/operations/applyEditIntents';
+import { resolveSetInstancePropertyIntent } from '../../src/operations/resolveSetInstancePropertyIntent';
 
 type Doc = Awaited<ReturnType<typeof WorkspaceTesting.open>>;
 
@@ -45,8 +49,11 @@ const target: SceneTarget = { kind: 'instance-layer', instanceId: 'i', layerPath
 interface Shape {
   /** The nested slot follows A's `slot` property. */
   readonly bound: boolean;
-  /** `i`'s own swap: a property value, or an override on the root. */
-  readonly swap?: 'value' | 'override';
+  /**
+   * `i`'s own swap: a property value, an override of it on the root, or an
+   * override of the nested slot's set and variant, which names `c-v` itself.
+   */
+  readonly swap?: 'value' | 'override' | 'slot';
   /** C's default variant is themed dark; a second, unthemed variant follows it. */
   readonly twoVariants?: boolean;
 }
@@ -73,6 +80,10 @@ async function build(workspaceId: string, shape: Shape): Promise<Doc> {
     property: componentFieldTarget('componentProperties', ['values', 'slot']),
     value: { kind: 'value', value: 'c' },
   };
+  const slotSwap: InstancePropertyOverride[] = [
+    { layerPath: [NESTED], property: componentFieldTarget('instance', ['componentSetId']), value: { kind: 'value', value: 'c' } },
+    { layerPath: [NESTED], property: componentFieldTarget('instance', ['variantId']), value: { kind: 'value', value: 'c-v' } },
+  ];
   await doc.atomic('Seed', () => {
     for (const id of ['b', 'c', 'a']) {
       graph.addNode(Object.assign(createTestNode('frame', {
@@ -100,7 +111,7 @@ async function build(workspaceId: string, shape: Shape): Promise<Doc> {
     graph.addNode(Object.assign(createTestNode('frame', {
       instance: { componentSetId: 'a', variantId: 'a-v' },
       instanceOverrides: {
-        properties: shape.swap === 'override' ? [swapOverride] : [],
+        properties: shape.swap === 'override' ? [swapOverride] : shape.swap === 'slot' ? slotSwap : [],
       },
       ...(shape.swap === 'value' ? { componentProperties: { values: { slot: 'c' } } } : {}),
     }), { id: 'i' }));
@@ -219,6 +230,88 @@ describe('a settle reports what it resolved to the propagation options', () => {
     } finally {
       await doc.destroy();
     }
+  });
+});
+
+describe('a binding a removal leaves unwritable', () => {
+  // `i`'s slot override names the variant `c-v` the removal takes.
+  const shape: Shape = { bound: false, swap: 'slot', twoVariants: true };
+
+  it('is diagnosed by the removal, not refused', async () => {
+    const doc = await build('owners-unwritable-removal', shape);
+    try {
+      expect(opacity(doc)).toBe(0.6);
+      await run(doc, (mutation) => {
+        removeNodesPreservingComponentInstances(doc, mutation, { pageId: doc.getPages()[0]!.id, nodeIds: ['c-v'] });
+      });
+      expect(doc.getPages()[0]!.sceneGraph.getNode('c-v')).toBeUndefined();
+      expect(doc.propertySourceDiagnostics.getAll().map(({ consumerAddress }) => consumerAddress.sceneTarget)).toEqual([target]);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('still refuses a Token change that reaches it', async () => {
+    const doc = await build('owners-unwritable-token', shape);
+    try {
+      await run(doc, (mutation) => {
+        removeNodesPreservingComponentInstances(doc, mutation, { pageId: doc.getPages()[0]!.id, nodeIds: ['c-v'] });
+      });
+      const result = await new WorkspaceActionRunner(doc).run('Token', (mutation) => {
+        const before = captureValueSourceResolutions(doc);
+        const tokenId = parseTokenId('dark-set-size');
+        mutation.tokens().setToken('dark-set', tokenId, {
+          id: tokenId, setId: 'dark-set', path: 'size', name: 'size', type: 'number', value: { type: 'number', source: '0.7' },
+        });
+        propagateChangedValueSources(doc, mutation, before);
+      });
+      expect(result.ok).toBe(false);
+    } finally {
+      await doc.destroy();
+    }
+  });
+});
+
+describe('nested edit application', () => {
+  it("leaves its source roots to the outermost call, settled with that call's options", async () => {
+    const doc = await build('owners-nested-apply', { bound: true });
+    try {
+      const pageId = doc.getPages()[0]!.id;
+      const slotTo = (value: string) =>
+        resolveSetInstancePropertyIntent(doc.getPages()[0]!.sceneGraph, doc.componentRegistry, pageId, { instanceId: 'i', defId: 'slot', value });
+      let nested = false;
+      const onConsumersResolved = vi.fn();
+      await run(doc, (mutation) => {
+        applyEditIntents(doc, mutation, {
+          pageId,
+          intents: [slotTo('c')],
+          propagation: {
+            onConsumersResolved: (...args) => {
+              onConsumersResolved(...args);
+              if (nested) return;
+              nested = true;
+              // A write the settle itself makes, with no options of its own.
+              applyEditIntents(doc, mutation, { pageId, intents: [slotTo('b')] });
+            },
+          },
+        });
+      });
+      expect(opacity(doc)).toBe(0.2);
+      expect(onConsumersResolved).toHaveBeenCalledTimes(2);
+    } finally {
+      await doc.destroy();
+    }
+  });
+});
+
+describe("a set's own component", () => {
+  const set = (defaultVariantId: string, axes: number) =>
+    ({ componentSet: { defaultVariantId, variantAxes: Array.from({ length: axes }, (_, index) => ({ id: `axis-${index}`, name: `Axis ${index}`, values: [] })) } }) as never;
+  it('changes a source only through its default variant', () => {
+    expect(writesComponentSource('componentSet', set('v', 0), set('v', 1))).toBe(false);
+    expect(writesComponentSource('componentSet', set('v', 0), set('v2', 0))).toBe(true);
+    expect(writesComponentSource('instance', set('v', 0), set('v', 0))).toBe(true);
+    expect(writesComponentSource('fills', set('v', 0), set('v', 0))).toBe(false);
   });
 });
 

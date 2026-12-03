@@ -90,7 +90,11 @@ export function diffTokenResolutionEnvironments(
     const sets = new Set<string>();
     addDifferentEntries(sets, beforeTheme, afterTheme);
     if (sets.size === 0) continue;
-    for (const groupId of new Set([beforeTheme?.groupId, afterTheme?.groupId])) {
+    // A Group may list a Theme another Group owns: an override names it through either.
+    const groupIds = new Set([beforeTheme?.groupId, afterTheme?.groupId]);
+    for (const environment of [before, after])
+      for (const [groupId, group] of environment.groups) if (group.themeIds.includes(themeId)) groupIds.add(groupId);
+    for (const groupId of groupIds) {
       if (groupId === undefined || named.has(pairKey(groupId, themeId))) continue;
       named.add(pairKey(groupId, themeId));
       themes.push({ groupId, themeId });

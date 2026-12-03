@@ -53,8 +53,15 @@ interface PageComponentIndex {
   readonly indexedByNodeId: Map<string, IndexedNode>;
   readonly instanceComponentSetIdByNodeId: Map<string, string>;
   /** Component-set ids a node's own data names as an instance swap. */
-  readonly swapValuesByNodeId: Map<string, ReadonlySet<string>>;
-  readonly nodeIdsBySwapValue: Map<string, Set<string>>;
+  readonly swapRefs: NodeRefs;
+  /** Token Theme ids a node's own Theme override, or one it carries for a layer, names. */
+  readonly themeRefs: NodeRefs;
+}
+
+/** Values each node names, and the nodes naming each value. */
+interface NodeRefs {
+  readonly byNode: Map<string, ReadonlySet<string>>;
+  readonly byValue: Map<string, Set<string>>;
 }
 
 export interface WorkspaceComponentSetEntry {
@@ -229,10 +236,8 @@ export class ComponentRegistry
         instanceComponentSetIdByNodeId: new Map(
           page.instanceComponentSetIdByNodeId,
         ),
-        swapValuesByNodeId: new Map(page.swapValuesByNodeId),
-        nodeIdsBySwapValue: new Map(
-          [...page.nodeIdsBySwapValue].map(([id, ids]) => [id, new Set(ids)]),
-        ),
+        swapRefs: copyRefs(page.swapRefs),
+        themeRefs: copyRefs(page.themeRefs),
       });
     }
     captured.restoreRemovedSources(this.removedSourceByReference.values());
@@ -366,7 +371,18 @@ export class ComponentRegistry
   getSwapReferences(componentSetId: string): readonly ComponentNodeAddress[] {
     const result: ComponentNodeAddress[] = [];
     for (const [pageId, page] of this.pages) {
-      for (const nodeId of page.nodeIdsBySwapValue.get(componentSetId) ?? [])
+      for (const nodeId of page.swapRefs.byValue.get(componentSetId) ?? [])
+        result.push({ pageId, nodeId });
+    }
+    return result;
+  }
+
+  /** Nodes whose own Theme override, or one they carry for an instance layer,
+   * names `themeId` in any Group, on every page whose graph is bound. */
+  getThemeReferences(themeId: string): readonly ComponentNodeAddress[] {
+    const result: ComponentNodeAddress[] = [];
+    for (const [pageId, page] of this.pages) {
+      for (const nodeId of page.themeRefs.byValue.get(themeId) ?? [])
         result.push({ pageId, nodeId });
     }
     return result;
@@ -444,6 +460,10 @@ export class ComponentRegistry
           : componentSetAncestors(graph, node);
         if (!placementOnly && previous?.componentSet) sourceSets.add(nodeId);
         this.notify(pageId, nodeId, sourceSets);
+        if (node !== undefined && (componentKey === 'themeOverrides' || componentKey === 'instanceOverrides')) {
+          const page = this.ensurePage(pageId, graph);
+          trackRefs(page.themeRefs, nodeId, themeOverrideValues(node));
+        }
         if (
           node !== undefined &&
           (componentKey === 'componentProperties' ||
@@ -451,10 +471,10 @@ export class ComponentRegistry
             componentKey === 'instanceOverrides')
         ) {
           const page = this.ensurePage(pageId, graph);
-          untrackSwapValues(page, nodeId);
-          trackSwapValues(page, node);
+          trackRefs(page.swapRefs, nodeId, componentSwapValues(node));
           return;
         }
+        if (componentKey === 'themeOverrides') return;
         if (
           componentKey !== 'componentSet' &&
           componentKey !== 'componentVariant' &&
@@ -649,8 +669,8 @@ export class ComponentRegistry
       layerNodeIdByVariantIdAndPath: new Map(),
       indexedByNodeId: new Map(),
       instanceComponentSetIdByNodeId: new Map(),
-      swapValuesByNodeId: new Map(),
-      nodeIdsBySwapValue: new Map(),
+      swapRefs: { byNode: new Map(), byValue: new Map() },
+      themeRefs: { byNode: new Map(), byValue: new Map() },
     };
     this.pages.set(pageId, created);
     return created;
@@ -691,7 +711,8 @@ export class ComponentRegistry
   }
 
   private indexNode(page: PageComponentIndex, node: BaseNode): boolean {
-    trackSwapValues(page, node);
+    trackRefs(page.swapRefs, node.id, componentSwapValues(node));
+    trackRefs(page.themeRefs, node.id, themeOverrideValues(node));
     const componentSet = hasComponent(node, 'componentSet');
     if (componentSet) page.componentSetIds.add(node.id);
 
@@ -749,7 +770,8 @@ export class ComponentRegistry
   }
 
   private untrackNode(page: PageComponentIndex, nodeId: string): boolean {
-    untrackSwapValues(page, nodeId);
+    trackRefs(page.swapRefs, nodeId, undefined);
+    trackRefs(page.themeRefs, nodeId, undefined);
     const indexed = page.indexedByNodeId.get(nodeId);
     if (!indexed) return false;
     if (indexed.componentSet) page.componentSetIds.delete(nodeId);
@@ -844,23 +866,41 @@ export class ComponentRegistry
   }
 }
 
-function trackSwapValues(page: PageComponentIndex, node: BaseNode): void {
-  const values = componentSwapValues(node);
+/** Replace what `nodeId` names in `refs` with `values`. */
+function trackRefs(refs: NodeRefs, nodeId: string, values: ReadonlySet<string> | undefined): void {
+  for (const value of refs.byNode.get(nodeId) ?? []) {
+    const nodeIds = refs.byValue.get(value);
+    nodeIds?.delete(nodeId);
+    if (nodeIds?.size === 0) refs.byValue.delete(value);
+  }
+  refs.byNode.delete(nodeId);
   if (values === undefined) return;
-  page.swapValuesByNodeId.set(node.id, values);
-  for (const value of values)
-    getOrCreate(page.nodeIdsBySwapValue, value, () => new Set()).add(node.id);
+  refs.byNode.set(nodeId, values);
+  for (const value of values) getOrCreate(refs.byValue, value, () => new Set()).add(nodeId);
 }
 
-function untrackSwapValues(page: PageComponentIndex, nodeId: string): void {
-  const values = page.swapValuesByNodeId.get(nodeId);
-  if (values === undefined) return;
-  page.swapValuesByNodeId.delete(nodeId);
-  for (const value of values) {
-    const nodeIds = page.nodeIdsBySwapValue.get(value);
-    nodeIds?.delete(nodeId);
-    if (nodeIds?.size === 0) page.nodeIdsBySwapValue.delete(value);
-  }
+function copyRefs(refs: NodeRefs): NodeRefs {
+  return {
+    byNode: new Map(refs.byNode),
+    byValue: new Map([...refs.byValue].map(([value, ids]) => [value, new Set(ids)])),
+  };
+}
+
+/** Token Theme ids a node's Theme override names, or an override it carries
+ * for a layer's Theme override (any shape: every string in its value). */
+function themeOverrideValues(node: BaseNode): ReadonlySet<string> | undefined {
+  const { themeOverrides, instanceOverrides } = node.components;
+  if (!themeOverrides && !instanceOverrides) return undefined;
+  const values = new Set<string>();
+  const add = (value: unknown): void => {
+    if (typeof value === 'string') values.add(value);
+    else if (value !== null && typeof value === 'object') for (const entry of Object.values(value)) add(entry);
+  };
+  add(themeOverrides?.overrides);
+  for (const { property, value } of instanceOverrides?.properties ?? [])
+    if (property.kind === 'component-field' && property.component === 'themeOverrides' && value.kind === 'value')
+      add(value.value);
+  return values.size > 0 ? values : undefined;
 }
 
 /** Set ids this node's own data can put into a nested slot: swap defaults,

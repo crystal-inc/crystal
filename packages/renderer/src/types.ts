@@ -227,6 +227,17 @@ export interface CanvasStateProvider {
     ) => void | Promise<void>,
   ): Promise<CanvasHistoryReceipt>;
 
+  /**
+   * Settle, inside the running `commit`, the bindings drawn through nodes a
+   * removal there rewrote to change what a slot renders (the removal's
+   * `sourceChangedNodes`). `scenes` is the commit's own scene capability.
+   * Optional: a host without Token bindings has nothing to settle.
+   */
+  settleRemovedComponentSources?(
+    scenes: SceneGraphsByPage,
+    nodes: readonly { readonly pageId: string; readonly nodeId: string }[],
+  ): void;
+
   /** Commit exact semantic edits as one undoable workspace action. */
   commitEditIntents(
     label: string,

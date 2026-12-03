@@ -4,6 +4,7 @@
  * every layer drawn through it, exactly as a Theme override does.
  */
 import type { PlannedEditIntent } from '@repo/engine/operations';
+import type { NodeComponents } from '@repo/engine/nodes';
 import type { PropertySourceResult } from '@repo/engine/tokens';
 import type { ValueSourceWorkspace } from '../../design-document/WorkspaceSceneView';
 import type { WorkspaceMutationContext } from '../../mutations/WorkspaceMutationContext';
@@ -13,17 +14,27 @@ import {
   type ValueSourcePropagationOptions,
 } from './propagateValueSources';
 
-/**
- * Components whose value picks the source a slot or instance renders. A set's
- * default variant is what a slot swapped to that set draws.
- */
+/** Components whose value picks the source a slot or instance renders. */
 export const COMPONENT_SOURCE_COMPONENTS: ReadonlySet<string> = new Set([
-  'componentSet',
   'instance',
   'componentProperties',
   'componentPropertyDefs',
   'componentPropertyRefs',
 ]);
+
+/**
+ * Whether writing component `key` from `before` to `after` changes what some
+ * slot renders. Of a set's own component only its default variant does: it is
+ * what a slot swapped to the set draws; its axes are names.
+ */
+export function writesComponentSource(
+  key: string,
+  before: NodeComponents,
+  after: NodeComponents,
+): boolean {
+  if (key === 'componentSet') return before.componentSet?.defaultVariantId !== after.componentSet?.defaultVariantId;
+  return COMPONENT_SOURCE_COMPONENTS.has(key);
+}
 
 /** The nodes whose rendered source a batch of planned edits can change. */
 export function componentSourceScopeRoots(plans: readonly PlannedEditIntent[]): string[] {
