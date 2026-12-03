@@ -237,16 +237,15 @@ it('retries pending Stop with its original HTTP origin after a new foreground re
     chat.unmount();
     h.links.remember('https://crystal.test/workspace/file?linkId=replacement');
     const reopened = h.mount();
-    await waitFor(() =>
-      expect(reopened.result.current.state.running).toBe(true),
-    );
-    act(() => reopened.result.current.actions.stop());
-    await h.service.undoTurn('replayed-turn');
+    // The pending Stop is acknowledged at once (5f1094dcd); the new reader
+    // retries it before following the stream.
     await waitFor(() =>
       expect(
         h.calls.filter((request) => request.url.endsWith('/cancelTurn')),
       ).toHaveLength(2),
     );
+    expect(reopened.result.current.state.running).toBe(false);
+    await h.service.undoTurn('replayed-turn');
     expect(
       h.calls
         .filter(
