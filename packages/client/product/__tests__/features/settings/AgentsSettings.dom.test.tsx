@@ -18,6 +18,7 @@ import { getClientHost, type LocalAiHost } from '@/platform';
 import { AgentsSettings } from '@/features/settings/AgentsSettings';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
+import { createAgentMetadataQueries } from '@/features/agent/queries/agentMetadataQueries';
 
 const themeStyles = readFileSync(
   resolve(process.cwd(), 'src/styles/index.css'),
@@ -36,6 +37,25 @@ afterEach(() => {
   cleanup();
   getClientHost().localAi = previousLocalAi;
 });
+
+/**
+ * The agent service reading its model catalogue from `discover`. Settings reads models through the
+ * service's own query cache (55f1c2801), so overriding `listModels` alone is not enough.
+ */
+function serviceDiscovering(
+  client: QueryClient,
+  discover: () => Promise<AgentModelCatalog>,
+) {
+  const service = createTestProductServices().agent;
+  return {
+    ...service,
+    listModels: discover,
+    queries: createAgentMetadataQueries(client, {
+      models: () => discover(),
+      sessions: async () => [],
+    }),
+  };
+}
 
 function model(
   adapterId: 'codex-cli' | 'claude-code-cli',
@@ -89,14 +109,14 @@ it('reads provider readiness and refreshes shared model discovery after a connec
     status: async () => null,
     dispose: async () => undefined,
   };
-  const service = createTestProductServices().agent;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  const service = serviceDiscovering(client, discover);
   const user = userEvent.setup();
   render(
     <QueryClientProvider client={client}>
-      <AgentSessionProvider service={{ ...service, listModels: discover }}>
+      <AgentSessionProvider service={service}>
         <AgentsSettings />
       </AgentSessionProvider>
     </QueryClientProvider>,
@@ -187,13 +207,13 @@ it('shows ready Codex while Claude is still being checked', async () => {
     prepareProvider: async () => undefined,
     connectProvider: async () => ({ phase: 'cancelled' }),
   } as LocalAiHost;
-  const service = createTestProductServices().agent;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  const service = serviceDiscovering(client, discover);
   render(
     <QueryClientProvider client={client}>
-      <AgentSessionProvider service={{ ...service, listModels: discover }}>
+      <AgentSessionProvider service={service}>
         <AgentsSettings />
       </AgentSessionProvider>
     </QueryClientProvider>,
