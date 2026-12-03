@@ -1,8 +1,13 @@
-import type { WorkspaceDoc } from '@repo/workspace';
+import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
 import type { OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
+import { createSetPropertyIntent } from '@repo/engine/operations';
 import type { DocumentComponentEntry } from '../../components/documentComponents';
-import { renameComponentNode } from './renameComponentNode';
+import { runWorkspaceAction } from '../../workspace/workspaceActions';
+import {
+  applyPageEditIntents,
+  planPageEditIntents,
+} from '../../workspace/semanticEdits';
 
 /**
  * Folder operations of the Components panel. A folder is the path in its
@@ -80,28 +85,27 @@ async function renameAll(
 ): Promise<OperationResult> {
   const changed = renames.filter(([entry, name]) => entry.name !== name);
   if (changed.length === 0) return { ok: true };
-  let failure: OperationResult | null = null;
-  await doc
-    .atomic(label, async () => {
+  try {
+    await runWorkspaceAction(doc, label, (mutation) => {
       for (const [entry, name] of changed) {
         const page = doc.getPage(entry.pageId);
         if (!page) continue;
-        const result = await renameComponentNode(
-          { nodeId: entry.componentSetId as NodeId, name },
-          { doc, page, graph: page.sceneGraph },
-        );
-        if (!result.ok) {
-          failure = result;
-          throw new Error(result.error?.message ?? 'rename failed');
-        }
+        const intents = [
+          createSetPropertyIntent(
+            { kind: 'node', nodeId: entry.componentSetId as NodeId },
+            { kind: 'node-field', field: 'name' },
+            name,
+          ),
+        ];
+        if (planPageEditIntents(doc, page.id, page.sceneGraph, intents))
+          applyPageEditIntents(doc, mutation, page.id, intents);
       }
-    })
-    .catch((error: unknown) => {
-      failure ??= invalid(
-        error instanceof Error ? error.message : String(error),
-      );
     });
-  return failure ?? { ok: true };
+    return { ok: true };
+  } catch (error) {
+    const cause = error instanceof AtomicError ? error.cause : error;
+    return invalid(cause instanceof Error ? cause.message : String(cause));
+  }
 }
 
 function invalid(message: string): OperationResult {
