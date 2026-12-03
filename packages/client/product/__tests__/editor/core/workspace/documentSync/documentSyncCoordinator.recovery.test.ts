@@ -28,7 +28,7 @@ function capture(doc: Y.Doc, mutate: () => void): Uint8Array {
  */
 function scenario() {
   const live = new Y.Doc();
-  live.getMap('meta').set('title', 'Glaze');
+  live.getMap('meta').set('title', 'Sample');
   const server = new Y.Doc();
   Y.applyUpdate(server, Y.encodeStateAsUpdate(live));
   // Written locally, never delivered: in neither the outbox nor the server.
@@ -134,7 +134,7 @@ it('a catch-up lands ahead of a refused queue and retires the updates it covers 
   expect(await outbox.listEntries('a')).toEqual([]);
   expect(server.getArray('items').toArray()).toEqual(['a', 'c']);
   expect(server.getMap('meta').toJSON()).toEqual({
-    title: 'Glaze',
+    title: 'Sample',
     elsewhere: true,
   });
 });
