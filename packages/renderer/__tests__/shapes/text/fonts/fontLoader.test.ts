@@ -1000,6 +1000,7 @@ describe('FontLoader', () => {
       expect(new Uint8Array(entry!.buffer)).toEqual(
         new Uint8Array(cachedBuffer),
       );
+      expect(entry!.buffer).not.toBe(cachedBuffer);
       // LRU touched so the cached font stays hot. Inter is a single-binary
       // entry (no urlType), so the lookup carries no subsetTag.
       expect(touchFontMock).toHaveBeenCalledWith(
@@ -1053,6 +1054,7 @@ describe('FontLoader', () => {
       expect(new Uint8Array(entry!.buffer)).toEqual(
         new Uint8Array(freshBuffer),
       );
+      expect(entry!.buffer).not.toBe(freshBuffer);
     });
 
     it('cache miss for css-then-binary font persists every fetched subset keyed by subsetTag', async () => {
