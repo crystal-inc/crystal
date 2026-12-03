@@ -32,11 +32,14 @@ it('stops a write whose document is destroyed while it integrates, rejecting it'
     }),
   );
   const applied: string[] = [];
+  let settled = 0;
   const apply = applyWorkspaceUpdateInParts({
     document: doc,
     parts: createWorkspaceUpdateParts(doc.ydoc, Y.encodeStateAsUpdate(writer.ydoc, vector)),
     origin: {},
     commit,
+    // The realtime client lands its undo hold here: it must end on every exit.
+    settled: () => (settled += 1),
     applied: () => applied.push('applied'),
   });
   try {
@@ -48,8 +51,33 @@ it('stops a write whose document is destroyed while it integrates, rejecting it'
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(changes).toBe(seen);
     expect(applied).toEqual([]);
+    expect(settled).toBe(1);
     expect(workspaceWritesLanded(doc)).toBeUndefined();
   } finally {
     await writer.destroy();
+  }
+});
+
+it('settles a write whose part fails, rejecting it', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'parted-aborted' });
+  let settled = 0;
+  const failure = new Error('part failed');
+  try {
+    const apply = applyWorkspaceUpdateInParts({
+      document: doc,
+      parts: {
+        next: () => {
+          throw failure;
+        },
+      } as unknown as Parameters<typeof applyWorkspaceUpdateInParts>[0]['parts'],
+      origin: {},
+      commit,
+      settled: () => (settled += 1),
+    });
+    await expect(apply.done).rejects.toBe(failure);
+    expect(settled).toBe(1);
+    expect(workspaceWritesLanded(doc)).toBeUndefined();
+  } finally {
+    await doc.destroy();
   }
 });

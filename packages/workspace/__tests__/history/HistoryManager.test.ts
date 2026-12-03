@@ -672,6 +672,67 @@ describe('HistoryManager (store-agnostic)', () => {
         expect(values).toEqual([2, 1, 0, 1, 2, 3]);
       });
 
+      it('starts no timeline for later edits once the held action settles', () => {
+        for (const end of ['commit', 'discard'] as const) {
+          const world = setup();
+          const { manager, store, routes } = world;
+          store.write(remote, () => store.create(node, { x: 0, y: 0 }));
+          const action = sliced(manager, routes);
+          store.write(agent, () => store.set(node, 'y', 1));
+          action[end]();
+          edit(world, 'Edit 1', 1);
+          edit(world, 'Edit 2', 2);
+          expect(manager.timelineCount, end).toBe(0);
+        }
+      });
+
+      it('stops following a held action when history is cleared or destroyed', () => {
+        for (const end of ['clear', 'destroy'] as const) {
+          const world = setup();
+          const { manager, store, routes } = world;
+          store.write(remote, () => store.create(node, { x: 0 }));
+          const action = sliced(manager, routes);
+          store.write(agent, () => store.set(node, 'x', 1));
+          edit(world, 'Edit 1', 2);
+          expect(manager.timelineCount, end).toBe(1);
+          manager[end]();
+          expect(manager.timelineCount, end).toBe(0);
+          // Its later parts and other writers start nothing.
+          store.write(agent, () => store.set(node, 'x', 3));
+          edit(world, 'Edit 2', 4);
+          edit(world, 'Edit 3', 5);
+          expect(manager.timelineCount, end).toBe(0);
+          expect(action.commit(), end).toBe(true);
+          expect(manager.timelineCount, end).toBe(0);
+          if (end === 'clear') {
+            // Its step alone (from before its first part) undoes it.
+            expect(manager.undo(store)?.label).toBe('Edit 3');
+            expect(manager.undo(store)?.label).toBe('Edit 2');
+            expect(manager.undo(store)?.label).toBe('Agent');
+            expect(x(store)).toBe(0);
+          }
+        }
+      });
+
+      it('does not let a write storing the value already there hide an edit', () => {
+        for (const writer of ['agent', 'peer'] as const) {
+          const world = setup();
+          const { manager, store, routes } = world;
+          store.write(remote, () => store.create(node, { x: 0, fill: 'red' }));
+          const action = sliced(manager, routes);
+          edit(world, 'Older', 1);
+          manager.stopCapturing();
+          store.write({ label: 'Fill' }, () => store.set(node, 'fill', 'blue'));
+          // The Yjs recorder reports a set to an equal value as a change.
+          store.write(writer === 'agent' ? agent : remote, () =>
+            store.set(node, 'fill', 'blue'),
+          );
+          expect(manager.undo(store)?.label, writer).toBe('Fill');
+          expect([store.get(node, 'fill'), x(store)], writer).toEqual(['red', 1]);
+          action.commit();
+        }
+      });
+
       it('lets a peer write on top win, and keeps it when the entries under it are undone', () => {
         const world = setup();
         const { manager, store, routes } = world;

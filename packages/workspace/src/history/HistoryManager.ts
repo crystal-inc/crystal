@@ -264,8 +264,8 @@ export class HistoryManager {
   private counterpart: MutableEntry | null = null;
   /** Property step key → its write timeline. */
   private readonly timelines = new Map<string, Timeline>();
-  /** Held actions open (see `recording`). */
-  private openHeld = 0;
+  /** Held actions open (see `recording`) → the entry each writes into. */
+  private readonly openHolds = new Map<object, () => MutableEntry | undefined>();
   /** Timelines started while actions were open, pruned when the last one
    * settles. */
   private readonly startedTimelines = new Set<Timeline>();
@@ -476,12 +476,18 @@ export class HistoryManager {
   private noteWrites(entry: MutableEntry, steps: readonly HistoryStep[]): void {
     if (!this.recording && this.timelines.size === 0) return;
     const lineage = entry.lineages[0]!;
+    // History stopped following this action (cleared while it was held).
+    if (lineage.retired) return;
     for (const step of steps) {
       if (step.kind !== 'property') continue;
       const key = stepKey(step);
+      // A write storing the value already there (Yjs reports one) takes no
+      // place of its own: it would hide the writes under it. It moves only
+      // its action's own write.
+      const equal = historyValuesEqual(step.before, step.after);
       let timeline = this.timelines.get(key);
       if (!timeline) {
-        if (!this.recording) continue;
+        if (!this.recording || equal) continue;
         // One action's writes alone are what its own step says.
         const first = this.firstWriters.get(key);
         if (!first || first.retired || first === lineage) {
@@ -489,6 +495,11 @@ export class HistoryManager {
           continue;
         }
         timeline = this.startTimeline(key, first, step.before);
+      }
+      if (equal && !timeline.seen.has(lineage)) {
+        if (!historyValuesEqual(step.before, this.timelineValue(timeline)))
+          this.settleTimeline(timeline, step.before);
+        continue;
       }
       if (!timeline.seen.has(lineage)) {
         // The entry wrote the property before its timeline began, and that
@@ -514,6 +525,12 @@ export class HistoryManager {
       if (step.kind !== 'property') continue;
       const key = stepKey(step);
       let timeline = this.timelines.get(key);
+      // Storing the value the timeline leaves hides nothing under it.
+      if (
+        historyValuesEqual(step.before, step.after) &&
+        (!timeline || historyValuesEqual(step.after, this.timelineValue(timeline)))
+      )
+        continue;
       if (!timeline) {
         // Over an action's write, it is newer than that write.
         const first = this.firstWriters.get(key);
@@ -602,9 +619,9 @@ export class HistoryManager {
     // One inversion decides a property once (a rollback's entries can
     // all have written it).
     if (decided.has(timeline)) return null;
-    decided.add(timeline);
     const owners = rules.ownersOf(index);
     if (owners.some((lineage) => timeline.seen.has(lineage))) {
+      decided.add(timeline);
       const next = this.writeValue(timeline, this.countingWrite(timeline, rules.flip));
       if (historyValuesEqual(next, current)) {
         // Nothing to write, but the way back reconsiders the property: what
@@ -634,12 +651,13 @@ export class HistoryManager {
     // (the counterpart's step): it leaves `before` over `after`.
     this.placeWrite(timeline, owner, owner.active ? step.after : step.before, 'first');
     if (owner.active) timeline.base = step.before;
+    decided.add(timeline);
     return { write: step.before };
   }
 
   /** Timelines start while an atomic or held action is open. */
   private get recording(): boolean {
-    return this.openHeld > 0 || this.scope !== null;
+    return this.openHolds.size > 0 || this.scope !== null;
   }
 
   private endRecording(): void {
@@ -796,10 +814,11 @@ export class HistoryManager {
     const retained: HistoryRetention[] = [];
     let scopeAtFirstWrite: HistoryScope | null = null;
     let open = true;
-    this.openHeld += 1;
+    const hold = {};
+    this.openHolds.set(hold, () => entry);
     const settle = () => {
       open = false;
-      this.openHeld -= 1;
+      this.openHolds.delete(hold);
     };
     const insertionIndex = () => {
       if (entry && placement === 'first-write') {
@@ -819,6 +838,8 @@ export class HistoryManager {
         if (batch.steps.length === 0) return;
         if (!entry) {
           entry = this.createEntry(origin, false, placement === 'first-write');
+          // History was cleared since the hold began: it no longer follows it.
+          if (!this.openHolds.has(hold)) entry.lineages[0]!.retired = true;
           if (placement === 'first-write') {
             scopeAtFirstWrite = this.scope;
             this.clearRedo();
@@ -1088,6 +1109,9 @@ export class HistoryManager {
         const dropped = !entry.localOnly && !performed;
         if (dropped && entry.effects.length === 0) {
           if (carried.length === 0) {
+            // Gone now, not once the step lands: the next entry's inversion
+            // must not count a dropped redo's writes.
+            this.retireLineages([entry], false);
             dead.push(entry, counterpart);
             continue;
           }
@@ -1279,7 +1303,14 @@ export class HistoryManager {
       }
       this.scope.detachedRedo.length = 0;
     }
-    // Nothing is left to undo or redo: no write timeline matters any more.
+    // Nothing is left to undo or redo: no write timeline matters any more,
+    // and history stops following the held actions' writes (they still land
+    // as entries of their own).
+    for (const held of this.openHolds.values()) {
+      const entry = held();
+      if (entry) entries.push(entry);
+    }
+    this.openHolds.clear();
     for (const entry of entries)
       for (const lineage of entry.lineages) {
         lineage.retired = true;
@@ -1438,8 +1469,20 @@ export class HistoryManager {
         continue;
       }
       const existing = entry.steps[at]!;
-      if (existing.kind === 'property' && step.kind === 'property')
-        entry.steps[at] = { ...existing, after: step.after };
+      if (existing.kind === 'property' && step.kind === 'property') {
+        // Storing the value another writer left since is no change of this
+        // entry's: folding it in would claim that writer's change.
+        if (
+          historyValuesEqual(step.before, step.after) &&
+          !historyValuesEqual(existing.after, step.before)
+        )
+          continue;
+        // A step that so far stored only the value it found is no change of
+        // its own either: the new write's `before` is the one to keep.
+        entry.steps[at] = historyValuesEqual(existing.before, existing.after)
+          ? step
+          : { ...existing, after: step.after };
+      }
       else if (existing.kind === 'lifecycle' && step.kind === 'lifecycle')
         entry.steps[at] = { ...existing, after: step.after };
       else if (existing.kind === 'text' && step.kind === 'text')

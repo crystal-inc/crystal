@@ -27,9 +27,12 @@
  *     entry is reported popped in the same step.
  *
  * Values are drawn from a small pool, so a write often stores a value some
- * other write already left (ABA). A transaction writes a property at most
- * once (as the Yjs recorder reports it), and a write storing the value
- * already there is not made (the store would report no change).
+ * other write already left (ABA), or the value already there. A transaction
+ * writes a property at most once (as the Yjs recorder reports it). A write
+ * storing the value already there is reported, as Yjs reports one, but
+ * changes no timeline: in the log it takes a place only after a write of its
+ * own action, and its entry may undo to an unchanged document (it counts as
+ * a change, see (b)).
  *
  * Vanilla `fc.assert(fc.property(...))`, as elsewhere in this package.
  */
@@ -155,6 +158,8 @@ function run({ events: sequence, agentEnd }: Scenario): void {
   const PERMANENT = -2;
   let agentHeld = true;
   let log: LoggedWrite[] = [];
+  /** Writes that stored the value already there (see the header). */
+  let equal: { entry: number; key: string }[] = [];
   let scope: HistoryScope | null = null;
   let actions = 0;
   const apply = (
@@ -166,15 +171,23 @@ function run({ events: sequence, agentEnd }: Scenario): void {
     const logged: LoggedWrite[] = [];
     store.write(origin, () => {
       for (const w of writes) {
-        if (store.get(NODE, w.key) === w.value) continue;
         logged.push({ ...w, entry: 0, before: store.get(NODE, w.key) });
         store.set(NODE, w.key, w.value);
       }
     });
-    if (logged.length === 0) return false;
     const entry = landed();
-    for (const w of logged) log.push({ ...w, entry });
-    return true;
+    for (const w of logged) {
+      if (w.before !== w.value) {
+        log.push({ ...w, entry });
+        continue;
+      }
+      if (entry === PERMANENT) continue;
+      equal.push({ entry, key: w.key });
+      // It takes a place only after a write of its own action.
+      if (log.some((other) => other.entry === entry && other.key === w.key))
+        log.push({ ...w, entry });
+    }
+    return logged.length > 0;
   };
 
   const read = () =>
@@ -200,7 +213,10 @@ function run({ events: sequence, agentEnd }: Scenario): void {
       if (!first.has(w.key)) first.set(w.key, w.before);
       last.set(w.key, w.value);
     }
-    return [...first].some(([key, before]) => before === last.get(key));
+    return (
+      equal.some((w) => w.entry === entry) ||
+      [...first].some(([key, before]) => before === last.get(key))
+    );
   };
 
   /** One undo or redo, checked (a) – (c). Returns whether there was one. */
@@ -245,6 +261,7 @@ function run({ events: sequence, agentEnd }: Scenario): void {
       const gone = new Set([...closing.entries].map(keyOf));
       manager.rollbackScope(closing, store);
       log = log.filter((w) => !gone.has(w.entry));
+      equal = equal.filter((w) => !gone.has(w.entry));
     }
   };
 
@@ -288,11 +305,12 @@ function run({ events: sequence, agentEnd }: Scenario): void {
     const agentEntry = manager
       .undoEntries()
       .find((entry) => entry.label === 'Agent');
-    for (const w of log)
+    for (const w of [...log, ...equal])
       if (w.entry === AGENT_PENDING) w.entry = agentEntry ? keyOf(agentEntry) : PERMANENT;
   } else {
     held.discard();
-    for (const w of log) if (w.entry === AGENT_PENDING) w.entry = PERMANENT;
+    for (const w of [...log, ...equal])
+      if (w.entry === AGENT_PENDING) w.entry = PERMANENT;
   }
   check(`after the agent write ends (${agentEnd})`);
 
