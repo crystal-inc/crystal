@@ -22,6 +22,7 @@ const WORK_SURFACE_SOURCE = join(
 );
 const APP_SHELL_INDEX_SOURCE = join(SOURCE_ROOT, 'shared/app-shell/index.ts');
 const PRODUCT_STYLES_SOURCE = join(SOURCE_ROOT, 'styles/index.css');
+const WORK_SURFACE_MODULE_SOURCE = join(SOURCE_ROOT, 'shared/work-surface.ts');
 
 function productionFiles(directory: string): readonly string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -81,19 +82,33 @@ function directDeclarationValues(
 }
 
 it('owns the approved work-surface color in one neutral module', () => {
-  // `styles/index.css` declares `--app-prompt-tray-bg`, a chrome token for the
-  // AI composer's tray that happens to share the light hex; it is themed on
-  // its own (dark `#111111`, not the work surface's `#242424`), so it is not a
-  // second owner of the work-surface colour.
-  expect(productionLiteralOccurrences('#fafafa')).toEqual([
-    'shared/work-surface.ts',
-    'styles/index.css',
-  ]);
-  const promptTray = directScopeBlocks(
-    parseStyleSheet(readFileSync(PRODUCT_STYLES_SOURCE, 'utf8')),
-    ':root',
-  ).flatMap((block) => directDeclarationValues(block, '--app-prompt-tray-bg'));
-  expect(promptTray).toEqual(['#fafafa']);
+  // The colour itself is @repo/workspace's DEFAULT_PAGE_CANVAS_COLOR, which a
+  // page preview is drawn on too (3354bfe30); the product binds it once.
+  expect(readFileSync(WORK_SURFACE_MODULE_SOURCE, 'utf8')).toContain(
+    'export const DEFAULT_WORK_SURFACE_COLOR = DEFAULT_PAGE_CANVAS_COLOR;',
+  );
+  // No product source restates the hex. The stylesheet carries it only as
+  // chrome tokens themed on their own — the composer's tray and the
+  // `color.bg.subtle` surfaces (7f7551374), each dark on its own value rather
+  // than the work surface's — so none of them is a second owner.
+  expect(
+    productionLiteralOccurrences('#fafafa').filter(
+      (file) => file !== 'styles/index.css',
+    ),
+  ).toEqual([]);
+  const stylesheet = parseStyleSheet(
+    readFileSync(PRODUCT_STYLES_SOURCE, 'utf8'),
+  );
+  const holders = directScopeBlocks(stylesheet, ':root')
+    .flatMap((block) => block.children.toArray())
+    .filter(
+      (node): node is Declaration =>
+        node.type === 'Declaration' &&
+        generate(node.value).trim().toLowerCase() === '#fafafa',
+    )
+    .map((declaration) => declaration.property)
+    .sort();
+  expect(holders).toEqual(['--app-prompt-tray-bg', '--app-subtle-bg']);
 });
 
 it('keeps consumers coupled to the neutral owner without re-exporting it', () => {
@@ -121,24 +136,20 @@ it('preserves the renderer-owned canvas dot declarations', () => {
   const lightThemeBlocks = directScopeBlocks(stylesheet, ':root');
   const darkThemeBlocks = directScopeBlocks(stylesheet, '.dark');
 
+  // One @theme block. `:root` and `.dark` each span several rules (a toast's
+  // tokens, 5e2fb1d13; the dark text-selection override, 0198ab5b5), so the dot
+  // is read across all of a scope's rules and must still be declared once.
   expect(themeBlocks).toHaveLength(1);
-  expect(lightThemeBlocks).toHaveLength(1);
-  expect(darkThemeBlocks).toHaveLength(1);
-
   const [themeBlock] = themeBlocks;
-  const [lightThemeBlock] = lightThemeBlocks;
-  const [darkThemeBlock] = darkThemeBlocks;
-  if (!themeBlock || !lightThemeBlock || !darkThemeBlock) {
-    throw new Error('Expected all work-surface CSS scopes');
-  }
+  if (!themeBlock) throw new Error('Expected the @theme block');
+  const acrossScope = (blocks: readonly Block[], property: string) =>
+    blocks.flatMap((block) => directDeclarationValues(block, property));
 
   expect(directDeclarationValues(themeBlock, '--color-canvas-dot')).toEqual([
     'var(--canvas-dot)',
   ]);
-  expect(directDeclarationValues(lightThemeBlock, '--canvas-dot')).toEqual([
-    '#d3d3d3',
-  ]);
-  expect(directDeclarationValues(darkThemeBlock, '--canvas-dot')).toEqual([
+  expect(acrossScope(lightThemeBlocks, '--canvas-dot')).toEqual(['#d3d3d3']);
+  expect(acrossScope(darkThemeBlocks, '--canvas-dot')).toEqual([
     'rgba(255, 255, 255, 0.22)',
   ]);
 });
