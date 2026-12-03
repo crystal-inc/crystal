@@ -289,6 +289,41 @@ it('completes a walk whose request moves meanwhile, then reruns it, and stops af
   }
 });
 
+it('reserves Selection colors for a selection across layers while its first walk runs', async () => {
+  const fixture = await renderEditorFixture(<PrimaryPropertiesPanel />, {
+    ids: [],
+    nodes: largeSelection(400),
+  });
+  const section = () =>
+    screen.queryByRole('button', { name: 'Selection colors' });
+  const slices = sliceByHand();
+  try {
+    act(() =>
+      useSelectionStore.getState().setSelection([nodeSceneTarget('outside')]),
+    );
+    // One plain layer has nothing to gather across layers: nothing reserved.
+    expect(section()).toBeNull();
+    act(() =>
+      useSelectionStore.getState().setSelection([nodeSceneTarget('frame')]),
+    );
+    expect(slices.tasks.length).toBeGreaterThan(0);
+    const reserved = section();
+    expect(reserved).toBeTruthy();
+    for (let step = 0; slices.tasks.length && step < 2_000; step++) {
+      await act(async () => {
+        slices.tasks.shift()!();
+      });
+    }
+    expect(section()).toBe(reserved);
+    expect(
+      screen.getByRole('button', { name: 'Edit selection color 00FF00' }),
+    ).toBeTruthy();
+  } finally {
+    slices.restore();
+    await fixture.close();
+  }
+});
+
 it('keeps selection colors editable while writes inside the selection keep them recomputing', async () => {
   const fixture = await renderEditorFixture(<PrimaryPropertiesPanel />, {
     ids: ['frame'],
