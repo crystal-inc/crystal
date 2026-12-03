@@ -135,6 +135,11 @@ const PRIMITIVES: readonly LibraryToken[] = [
   atomic('font.tracking.normal', 'letterSpacing', '0'),
   atomic('font.tracking.loose', 'letterSpacing', '5%'),
 
+  // Line height narrows the same two ways, plus a fixed pixel value.
+  atomic('font.leading.tight', 'lineHeight', '120%'),
+  atomic('font.leading.normal', 'lineHeight', '150%'),
+  atomic('font.leading.fixed', 'lineHeight', '24px'),
+
   atomic('size.control.sm', 'sizing', '24px'),
   atomic('size.control.md', 'sizing', '32px'),
   atomic('size.control.lg', 'sizing', '40px'),
