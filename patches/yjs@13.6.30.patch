@@ -466,9 +466,9 @@ index d50f7262ce53030e935954a20ee7104fba9c8ea0..6516a499b9dc9bb1a3b9191dc1043249
  const readContentAny = decoder => {
    const len = decoder.readLen();
 -  const cs = [];
-+  // Sized up front: growing an empty array by push reserves ~17 slots, and a
-+  // map entry holds one value — most of an item's memory went to empty slots.
-+  const cs = new Array(len);
++  // Sized up front, as far as a real value list goes (the length is untrusted):
++  // growing an empty array by push reserves ~17 slots for a one-value entry.
++  const cs = len <= 1024 ? new Array(len) : [];
    for (let i = 0; i < len; i++) {
 -    cs.push(decoder.readAny());
 +    cs[i] = decoder.readAny();
@@ -909,9 +909,9 @@ index 192cbd07886886b31a9ff797d806cddcf01b578a..aaaa85d36754eb5d0f299e58cfe54c60
  const readContentAny = decoder => {
    const len = decoder.readLen();
 -  const cs = [];
-+  // Sized up front: growing an empty array by push reserves ~17 slots, and a
-+  // map entry holds one value — most of an item's memory went to empty slots.
-+  const cs = new Array(len);
++  // Sized up front, as far as a real value list goes (the length is untrusted):
++  // growing an empty array by push reserves ~17 slots for a one-value entry.
++  const cs = len <= 1024 ? new Array(len) : [];
    for (let i = 0; i < len; i++) {
 -    cs.push(decoder.readAny());
 +    cs[i] = decoder.readAny();
