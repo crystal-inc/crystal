@@ -42,6 +42,8 @@ pub use frame_commit::{
     FRAME_ERR_CONTEXT, FRAME_ERR_MAGIC, FRAME_ERR_TRUNCATED, FRAME_ERR_UNKNOWN_TAG,
     FRAME_ERR_VERSION, FRAME_MAGIC,
 };
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+pub(crate) use animation_pacing::AnimationPacing;
 pub use frame_target::{
     CameraAdmission, CameraDisplayObserver, CameraFrameAdmission, FramePresentOutcome,
     FrameTarget, OffscreenTarget, SceneDrawableGate, SceneDrawableLease,

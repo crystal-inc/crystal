@@ -810,7 +810,16 @@ pub(super) struct PreparedScene {
     /// Held until the present is submitted (the scene is dropped after it).
     _lease: Option<SceneDrawableLease>,
     drawable: Option<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
-    slot: Option<Arc<Texture>>,
+    slot: Option<SnapshotSlot>,
+}
+
+/// A snapshot texture, and the readiness observer of the ready frame whose
+/// texture it took (`snapshot_slot`). That frame was superseded by the scene
+/// being copied, not lost: its observer is held until the newer frame was
+/// observed, so the pacing does not take it for the latest pose and redraw it.
+pub(super) struct SnapshotSlot {
+    texture: Arc<Texture>,
+    _superseded: Option<Arc<SceneObserver>>,
 }
 
 /// A copy of a presented scene that becomes the projection source once it completes.
@@ -836,7 +845,7 @@ impl Shared {
         &self,
         source: &ProtocolObject<dyn MTLTexture>,
         render_demand: bool,
-    ) -> Option<Arc<Texture>> {
+    ) -> Option<SnapshotSlot> {
         let shape = TextureShape::of(source);
         // The worker allocates independently and never waits for the pool.
         let mut pool = if render_demand {
@@ -855,8 +864,11 @@ impl Shared {
             .iter()
             .find(|(size, texture)| *size == shape && Arc::strong_count(texture) == 1)
             .map(|(_, texture)| Arc::clone(texture));
-        if available.is_some() {
-            return available;
+        if let Some(texture) = available {
+            return Some(SnapshotSlot {
+                texture,
+                _superseded: None,
+            });
         }
         let exhausted = pool.unavailable == Some(shape);
         let full = pool.slots.iter().filter(|(size, _)| *size == shape).count()
@@ -897,7 +909,10 @@ impl Shared {
         });
         if let Some(retired) = retired {
             drop(pool);
-            return Some(Arc::clone(&retired.texture));
+            return Some(SnapshotSlot {
+                texture: Arc::clone(&retired.texture),
+                _superseded: retired.observer.clone(),
+            });
         }
         if !(exhausted && render_demand) {
             return None;
@@ -980,7 +995,7 @@ impl Shared {
             return false;
         };
         // A failed copy leaves the scene to the next attempt.
-        let copied = self.copy_screen(&queue.0, screen, slot);
+        let copied = self.copy_screen(&queue.0, screen, slot.texture);
         if copied {
             *idle = None;
         }
@@ -1080,7 +1095,7 @@ impl CameraPresenter {
         if let (Some(screen), Some(queue)) = (idle, self.shared.scene_queue.get()) {
             if self.shared.camera.input_within(CAMERA_INPUT_LIVE) {
                 if let Some(slot) = self.shared.snapshot_slot(&screen.source, true) {
-                    self.shared.copy_screen(&queue.0, &screen, slot);
+                    self.shared.copy_screen(&queue.0, &screen, slot.texture);
                 }
             }
         }
@@ -1236,7 +1251,13 @@ impl CameraPresenter {
         presented: PresentedScene,
     ) -> bool {
         let mut idle = self.shared.idle_screen.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(texture) = scene.slot else {
+        // The observer of a ready frame this copy superseded reports with
+        // this function's end, after the scene's own frame was observed.
+        let Some(SnapshotSlot {
+            texture,
+            _superseded,
+        }) = scene.slot
+        else {
             // Uncopied, the scene stays copyable until the next frame starts.
             *idle = (scene.snapshot.scope.0.is_some() && scene.background.is_some()).then(|| {
                 IdleScreen {
@@ -2043,16 +2064,16 @@ mod tests {
             let reused = presenter
                 .shared.snapshot_slot(&input.0, true)
                 .expect("the only texture is available after its lease ends");
-            assert_eq!(Arc::as_ptr(&reused), snapshot_texture.as_ptr());
+            assert_eq!(Arc::as_ptr(&reused.texture), snapshot_texture.as_ptr());
             assert!(shared.candidate(false).is_none());
 
             let command = queue.commandBuffer().unwrap();
-            assert!(encode_copy(&command, &input.0, &reused.0));
+            assert!(encode_copy(&command, &input.0, &reused.texture.0));
             presenter.shared.publish(SnapshotCopy {
                 command: command.clone(),
                 frame: ReadyFrame {
                     snapshot: snapshot(2, 1, 0.),
-                    texture: reused,
+                    texture: reused.texture,
                     background: None,
                     fixed_chrome: false,
                     observer: None,
@@ -2227,8 +2248,58 @@ mod tests {
             let slot = shared
                 .snapshot_slot(&source.0, true)
                 .expect("the render demand takes the superseded ready texture");
-            assert_eq!(Arc::as_ptr(&slot), ready_ptr);
+            assert_eq!(Arc::as_ptr(&slot.texture), ready_ptr);
             assert!(shared.frames.lock().unwrap().ready.is_none());
+            drop(presenting);
+        });
+    }
+
+    /// The ready frame a render demand's copy supersedes is reported once the
+    /// newer frame was observed, so pacing never takes it for the latest pose
+    /// lost: no redraw, and the static redraw allowance is left untouched.
+    #[test]
+    fn a_ready_frame_superseded_by_a_render_demand_is_not_redrawn() {
+        autoreleasepool(|_| {
+            let Some(device) = objc2_metal::MTLCreateSystemDefaultDevice() else {
+                return;
+            };
+            let shape = TextureShape {
+                width: 16,
+                height: 16,
+                format: MTLPixelFormat::BGRA8Unorm,
+            };
+            let source = shape.allocate(&device).unwrap();
+            let presenting = shape.allocate(&device).unwrap();
+            let ready = shape.allocate(&device).unwrap();
+            let (wake, woken) = std::sync::mpsc::channel();
+            let pacing = crate::native_api::AnimationPacing::new(wake);
+            let shared = Shared::default();
+            shared.camera.activate(SCOPE.0);
+            *shared.snapshots.lock().unwrap() = SnapshotPool {
+                wanted: Some(shape),
+                slots: vec![(shape, Arc::clone(&presenting)), (shape, Arc::clone(&ready))],
+                ..SnapshotPool::default()
+            };
+            // Frame N-1 was handed to the worker without a drawable: its
+            // ready copy holds the only reference to its readiness observer.
+            let handed_off = pacing.observe(None, false);
+            shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
+                snapshot: snapshot(1, 1, 0.),
+                texture: Arc::clone(&ready),
+                background: None,
+                fixed_chrome: false,
+                observer: Some(Arc::new(SceneObserver(Mutex::new(Some(handed_off))))),
+            }));
+            drop(ready);
+            // Frame N's copy takes N-1's texture before N is observed.
+            let slot = shared
+                .snapshot_slot(&source.0, true)
+                .expect("the render demand takes the superseded ready texture");
+            let newer = pacing.observe(None, false);
+            drop(slot);
+            assert!(!pacing.take_discard(), "a superseded frame is not redrawn");
+            assert!(woken.try_recv().is_err(), "nor is a redraw asked for");
+            newer(1.);
             drop(presenting);
         });
     }
