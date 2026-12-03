@@ -108,20 +108,12 @@ describe('ProductApp behind the auth boundary', () => {
       answers: { ...EMPTY_ONBOARDING_ANSWERS },
     });
     const { user } = renderProduct('/', await signedInServer());
-    await screen.findByRole('heading', { name: 'What’s your main role?' });
-    expect(screen.queryByRole('region', { name: 'Recents' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Skip' }));
     await screen.findByRole('heading', {
-      name: 'Where did you first hear about Crystal?',
+      name: 'What do you design most days?',
     });
-    for (const title of [
-      'How will you use Crystal?',
-      'What have you designed with?',
-      'What will you create?',
-    ]) {
-      await user.click(screen.getByRole('button', { name: 'Skip' }));
-      await screen.findByRole('heading', { name: title });
-    }
+    expect(screen.queryByRole('region', { name: 'Recents' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Skip for now' }));
+    await screen.findByRole('heading', { name: 'How did you find Crystal?' });
     await user.click(screen.getByRole('button', { name: 'Skip' }));
     expect(await screen.findByRole('region', { name: 'Recents' })).toBeTruthy();
     expect(accountRpc.complete).toHaveBeenCalledTimes(1);
@@ -131,7 +123,7 @@ describe('ProductApp behind the auth boundary', () => {
     renderProduct('/editor/workspace-1', createFakeAuthServer());
 
     expect(
-      await screen.findByRole('heading', { name: 'Welcome to Crystal' }),
+      await screen.findByRole('heading', { name: 'Log in to Crystal' }),
     ).toBeTruthy();
     expect(
       screen.queryByRole('heading', { name: 'Editor workspace-1' }),
@@ -145,7 +137,7 @@ describe('ProductApp behind the auth boundary', () => {
 
     expect(
       await screen.findByRole('heading', {
-        name: 'Create your Crystal account',
+        name: 'Create your account',
       }),
     ).toBeTruthy();
   });
@@ -155,7 +147,7 @@ describe('ProductApp behind the auth boundary', () => {
 
     expect(await screen.findByRole('region', { name: 'Recents' })).toBeTruthy();
     expect(
-      screen.queryByRole('heading', { name: 'Welcome to Crystal' }),
+      screen.queryByRole('heading', { name: 'Log in to Crystal' }),
     ).toBeNull();
     expect(window.location.pathname).toBe('/');
   });
@@ -175,7 +167,9 @@ describe('ProductApp behind the auth boundary', () => {
     expect(within(settings).getByText(',', { selector: 'kbd' })).toBeTruthy();
     await user.click(settings);
 
-    expect(await screen.findByRole('region', { name: 'Profile' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Settings' }),
+    ).toBeTruthy();
     expect(window.location.pathname).toBe('/settings/profile');
   });
 
@@ -197,7 +191,7 @@ describe('ProductApp behind the auth boundary', () => {
       expect(window.location.pathname).toBe(path);
       fireEvent.keyDown(window, keys);
       expect(
-        await screen.findByRole('region', { name: 'Profile' }),
+        await screen.findByRole('heading', { level: 1, name: 'Settings' }),
       ).toBeTruthy();
       expect(window.location.pathname).toBe('/settings/profile');
 
@@ -205,14 +199,14 @@ describe('ProductApp behind the auth boundary', () => {
       fireEvent.keyDown(window, { ...keys, repeat: true });
       fireEvent.keyDown(window, keys);
       expect(window.history.length).toBe(historyLength);
-      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Go to dashboard' }));
       expect(window.location.pathname).toBe(path);
     },
   );
 
   it('does not register the settings shortcut on the sign-in screen', async () => {
     renderProduct('/auth/sign-in', createFakeAuthServer());
-    await screen.findByRole('heading', { name: 'Welcome to Crystal' });
+    await screen.findByRole('heading', { name: 'Log in to Crystal' });
     fireEvent.keyDown(window, {
       key: ',',
       metaKey: isApplePlatform,
@@ -236,7 +230,7 @@ describe('ProductApp behind the auth boundary', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
 
     expect(
-      await screen.findByRole('heading', { name: 'Welcome to Crystal' }),
+      await screen.findByRole('heading', { name: 'Log in to Crystal' }),
     ).toBeTruthy();
     await waitFor(() => expect(server.isSignedIn()).toBe(false));
     expect(window.history.length).toBe(historyLength);
