@@ -75,6 +75,10 @@ export {
 } from './resetInstanceTargets';
 export { resolveSetInstancePropertyIntent } from './resolveSetInstancePropertyIntent';
 export {
+  setComponentPropertyRef,
+  type SetComponentPropertyRefOnPageInput,
+} from './setComponentPropertyRef';
+export {
   removeNodesPreservingComponentInstances,
   type RemoveNodesPreservingComponentInstancesInput,
 } from './removeNodesPreservingComponentInstances';

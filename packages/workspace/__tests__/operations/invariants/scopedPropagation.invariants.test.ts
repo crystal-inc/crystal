@@ -20,6 +20,10 @@ import {
 } from '../../../src/operations/values/propagateValueSources';
 import { setPropertySource } from '../../../src/operations/values/setPropertySource';
 import { setNodeTokenThemeOverride } from '../../../src/operations/tokenThemes';
+import { settleComponentSourceScope } from '../../../src/operations/values/componentSourceScope';
+import { planResetInstanceTargets, resetInstanceTargets } from '../../../src/operations/resetInstanceTargets';
+import { setComponentPropertyRef } from '../../../src/operations/setComponentPropertyRef';
+import { removeNodesPreservingComponentInstances } from '../../../src/operations/removeNodesPreservingComponentInstances';
 
 type Doc = Awaited<ReturnType<typeof WorkspaceTesting.open>>;
 
@@ -48,7 +52,8 @@ const scenario = fc.record({
   themes: fc.tuple(themeSets, themeSets),
   active: fc.option(fc.constantFrom(...THEMES), { nil: null }),
   consumers: fc.array(
-    fc.record({ source: consumerSource, override: fc.option(fc.constantFrom(...THEMES), { nil: null }) }),
+    // `blue` joins and leaves the Group as a step: until then the override dangles.
+    fc.record({ source: consumerSource, override: fc.option(fc.constantFrom(...THEMES, 'blue'), { nil: null }) }),
     { minLength: 4, maxLength: 10 },
   ),
 });
@@ -62,6 +67,8 @@ const change = fc.oneof(
   fc.record({ kind: fc.constant('theme' as const), theme: fc.constantFrom(...THEMES), sets: themeSets }),
   fc.record({ kind: fc.constant('remove-set' as const), set: fc.constantFrom(...SETS) }),
   fc.record({ kind: fc.constant('base-font' as const), size: fc.constantFrom(12, 16, 20) }),
+  fc.record({ kind: fc.constant('blue-joins' as const), sets: themeSets }),
+  fc.record({ kind: fc.constant('blue-leaves' as const) }),
 );
 
 type Scenario = typeof scenario extends fc.Arbitrary<infer T> ? T : never;
@@ -148,12 +155,29 @@ function apply(doc: Doc, mutation: WorkspaceMutationContext, step: Change): void
       return;
     case 'base-font':
       store.setBaseFontSize(step.size);
+      return;
+    case 'blue-joins': {
+      if (!store.getTokenTheme('blue'))
+        store.addTokenTheme({ id: 'blue', name: 'blue', groupId: 'scheme', sets: themeConfig(step.sets) });
+      const themeIds = store.getTokenThemeGroup('scheme')?.themeIds ?? [];
+      if (!themeIds.includes('blue')) store.updateTokenThemeGroup('scheme', { themeIds: [...themeIds, 'blue'] });
+      return;
+    }
+    case 'blue-leaves': {
+      const themeIds = store.getTokenThemeGroup('scheme')?.themeIds ?? [];
+      store.updateTokenThemeGroup('scheme', { themeIds: themeIds.filter((id) => id !== 'blue') });
+    }
   }
 }
 
+/** Every node's components; a node a detach created is matched by content, its id being generated. */
 function nodes(doc: Doc): string {
   const graph = doc.getPages()[0]!.sceneGraph;
-  return JSON.stringify([...graph.getAllNodes()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, node]) => node.components));
+  return JSON.stringify(
+    [...graph.getAllNodes()]
+      .map(([id, node]) => (/^\d+$/.test(id) ? '' : id) + JSON.stringify(node.components))
+      .sort(),
+  );
 }
 
 describe('scoped Token propagation', () => {
@@ -184,7 +208,11 @@ describe('scoped Token propagation', () => {
   );
   it.prop(
     [
-      scenario,
+      // Setting an override refuses a node that already names a dangling Theme.
+      scenario.map((input) => ({
+        ...input,
+        consumers: input.consumers.map((consumer) => ({ ...consumer, override: consumer.override === 'blue' ? null : consumer.override })),
+      })),
       fc.array(
         fc.record({ index: fc.nat(9), theme: fc.option(fc.constantFrom(...THEMES), { nil: null }) }),
         { minLength: 1, maxLength: 3 },
@@ -260,14 +288,22 @@ function layerPaths(owner: number): readonly (readonly string[])[] {
 }
 
 const swapConfig = fc.record({
-  kind: fc.constantFrom('none' as const, 'override' as const, 'property' as const),
+  // `whole` overrides the slot's entire instance component at once, which the
+  // engine does not read as a swap: the scope need not follow it either.
+  kind: fc.constantFrom('none' as const, 'override' as const, 'whole' as const, 'property' as const),
   target: fc.constantFrom('x0', 'x1', 'default'),
 });
 type SwapConfig = typeof swapConfig extends fc.Arbitrary<infer T> ? T : never;
 const swapTarget = (owner: number, target: SwapConfig['target']) =>
   target === 'default' ? SETS_SHAPE[owner]!.slot! : target;
 
+/** Layers that may start dark, so a swap between sources moves what a binding reads. */
+const DARK_CANDIDATES = SETS_SHAPE.flatMap(({ id }, set) =>
+  (set >= CHAIN ? [`${id}-v`, `${id}-v2`] : [id]).flatMap((prefix) => [`${prefix}-l0`, `${prefix}-l1`]),
+);
+
 const componentScenario = fc.record({
+  dark: fc.subarray(DARK_CANDIDATES),
   slotModes: fc.array(fc.constantFrom('plain', 'property'), { minLength: CHAIN - 1, maxLength: CHAIN - 1 }),
   sources: fc.array(fc.constantFrom(...LAYER_SOURCES), { minLength: SETS_SHAPE.length * 2, maxLength: SETS_SHAPE.length * 2 }),
   instances: fc.array(
@@ -292,8 +328,12 @@ const OVERRIDE_TARGETS = [
   ...SETS_SHAPE.slice(0, CHAIN).flatMap(setNodes),
   ...Array.from({ length: INSTANCE_COUNT }, (_, index) => [`i${index}`, `w${index}`]).flat(),
 ];
+/** Side sets carry a second variant, so their default can move between two. */
+const SIDE_SETS = SETS_SHAPE.slice(CHAIN).map(({ id }) => id);
 /** Layers reached only through a swap, the ones a bound override's chain reads. */
-const SIDE_TARGETS = SETS_SHAPE.slice(CHAIN).flatMap(({ id }) => [`${id}-l0`, `${id}-l1`, `${id}-slot`]);
+const SIDE_TARGETS = SIDE_SETS.flatMap((id) =>
+  ['v', 'v2'].flatMap((variant) => [`${id}-${variant}-l0`, `${id}-${variant}-l1`, `${id}-${variant}-slot`]),
+);
 const componentStep = fc.oneof(
   {
     arbitrary: fc.record({
@@ -304,6 +344,13 @@ const componentStep = fc.oneof(
     weight: 3,
   },
   { arbitrary: fc.record({ kind: fc.constant('swap' as const), index: fc.nat(INSTANCE_COUNT - 1), swap: swapConfig }), weight: 1 },
+  // A reset of the instance's swap overrides on its slot.
+  { arbitrary: fc.record({ kind: fc.constant('reset' as const), index: fc.nat(INSTANCE_COUNT - 1) }), weight: 2 },
+  // A chain set's slot bound to, or unbound from, its swap property.
+  { arbitrary: fc.record({ kind: fc.constant('ref' as const), set: fc.integer({ min: 1, max: CHAIN - 1 }), bound: fc.boolean() }), weight: 2 },
+  { arbitrary: fc.record({ kind: fc.constant('default' as const), set: fc.constantFrom(...SIDE_SETS), variant: fc.constantFrom('v', 'v2') }), weight: 1 },
+  // A removal of a side set's default variant, or of a whole side set.
+  { arbitrary: fc.record({ kind: fc.constant('remove' as const), set: fc.constantFrom(...SIDE_SETS), whole: fc.boolean() }), weight: 1 },
 );
 
 function addThemedTokens(doc: Doc): void {
@@ -333,7 +380,15 @@ function swapComponents(instanceSet: number, swap: SwapConfig, kept: readonly In
           { layerPath: [LAYER('slot')], property: componentFieldTarget('instance', ['componentSetId']), value: { kind: 'value', value: target } },
           { layerPath: [LAYER('slot')], property: componentFieldTarget('instance', ['variantId']), value: { kind: 'value', value: `${target}-v` } },
         ] as InstancePropertyOverride[]
-      : [];
+      : swap.kind === 'whole' && swaps
+        ? ([
+            {
+              layerPath: [LAYER('slot')],
+              property: componentFieldTarget('instance', []),
+              value: { kind: 'value', value: { componentSetId: target, variantId: `${target}-v` } },
+            },
+          ] as InstancePropertyOverride[])
+        : [];
   return {
     instanceOverrides: {
       properties: [
@@ -361,28 +416,34 @@ async function buildComponents(id: string, input: ComponentScenario): Promise<Do
         ...(property ? { componentPropertyDefs: { definitions: [{ id: 'slot', name: 'Slot', type: 'instanceSwap', defaultValue: slotSet! }] } } : {}),
       });
       setNode.id = setId;
-      const variant = createTestNode('frame', { componentVariant: { coordinates: {} } });
-      variant.id = `${setId}-v`;
       graph.addNode(setNode);
-      graph.addNode(variant, setNode.id);
-      for (const layer of [0, 1]) {
-        const child = createTestNode('rect', {
-          componentLayer: { id: LAYER(`l${layer}`) },
-          valueSources: { sources: { 'appearance:opacity': { source: input.sources[set * 2 + layer]! } } },
-        });
-        child.id = `${setId}-l${layer}`;
-        graph.addNode(child, variant.id);
-      }
-      if (slotSet) {
-        const slot = createTestNode('frame', {
-          componentLayer: { id: LAYER('slot') },
-          instance: { componentSetId: slotSet, variantId: `${slotSet}-v` },
-          ...(property ? { componentPropertyRefs: { mainComponent: 'slot' } } : {}),
-        });
-        slot.id = `${setId}-slot`;
-        graph.addNode(slot, variant.id);
+      const side = set >= CHAIN;
+      for (const variantName of side ? ['v', 'v2'] : ['v']) {
+        // Chain sets keep their original node ids; a side set's layers carry their variant.
+        const prefix = side ? `${setId}-${variantName}` : setId;
+        const variant = createTestNode('frame', { componentVariant: { coordinates: {} } });
+        variant.id = `${setId}-${variantName}`;
+        graph.addNode(variant, setNode.id);
+        for (const layer of [0, 1]) {
+          const child = createTestNode('rect', {
+            componentLayer: { id: LAYER(`l${layer}`) },
+            valueSources: { sources: { 'appearance:opacity': { source: input.sources[set * 2 + layer]! } } },
+          });
+          child.id = `${prefix}-l${layer}`;
+          graph.addNode(child, variant.id);
+        }
+        if (slotSet) {
+          const slot = createTestNode('frame', {
+            componentLayer: { id: LAYER('slot') },
+            instance: { componentSetId: slotSet, variantId: `${slotSet}-v` },
+            ...(property ? { componentPropertyRefs: { mainComponent: 'slot' } } : {}),
+          });
+          slot.id = `${prefix}-slot`;
+          graph.addNode(slot, variant.id);
+        }
       }
     });
+    for (const nodeId of input.dark) graph.updateComponent(nodeId, 'themeOverrides', { overrides: { scheme: 'dark' } });
     input.instances.forEach(({ set, swap, late }, index) => {
       const wrapper = createTestNode('frame');
       wrapper.id = `w${index}`;
@@ -429,9 +490,66 @@ function writeSwap(mutation: WorkspaceMutationContext, pageId: string, nodeId: s
   else if (graph.getNode(nodeId)?.components.componentProperties) graph.removeComponent(nodeId, 'componentProperties');
 }
 
+type ComponentStep = typeof componentStep extends fc.Arbitrary<infer T> ? T : never;
+
+/** One write that changes what some slot renders, through the operation that owns it. */
+function applySourceStep(
+  doc: Doc,
+  mutation: WorkspaceMutationContext,
+  input: ComponentScenario,
+  step: Exclude<ComponentStep, { kind: 'override' }>,
+  scoped: boolean,
+): void {
+  const pageId = doc.getPages()[0]!.id;
+  const graph = mutation.scene(pageId);
+  switch (step.kind) {
+    case 'swap':
+      writeSwap(mutation, pageId, `i${step.index}`, input.instances[step.index]!.set, step.swap);
+      if (scoped) settleComponentSourceScope(doc, mutation, [{ pageId, nodeId: `i${step.index}` }]);
+      return;
+    case 'reset': {
+      // The swap goes; the bound overrides under the slot stay.
+      const target = { kind: 'instance-layer' as const, instanceId: `i${step.index}`, layerPath: [LAYER('slot')] };
+      const plan = planResetInstanceTargets(graph, {
+        pageId,
+        resets: [['componentSetId'], ['variantId'], []].map((path) => ({
+          kind: 'group' as const,
+          target,
+          group: { kind: 'property' as const, property: componentFieldTarget('instance', path) },
+        })),
+      });
+      resetInstanceTargets(doc, mutation, plan);
+      return;
+    }
+    case 'ref':
+      setComponentPropertyRef(doc, mutation, {
+        pageId,
+        nodeId: `s${step.set}-slot`,
+        field: 'mainComponent',
+        defId: step.bound ? 'slot' : null,
+      });
+      return;
+    case 'default':
+      // No operation writes a default alone: a patch settles the set it wrote.
+      if (!graph.getNode(step.set) || !graph.getNode(`${step.set}-${step.variant}`)) return;
+      graph.updateComponent(step.set, 'componentSet', { defaultVariantId: `${step.set}-${step.variant}` });
+      if (scoped) settleComponentSourceScope(doc, mutation, [{ pageId, nodeId: step.set }]);
+      return;
+    case 'remove': {
+      const set = graph.getNode(step.set)?.components.componentSet;
+      if (!set) return;
+      if (step.whole) {
+        removeNodesPreservingComponentInstances(doc, mutation, { pageId, nodeIds: [step.set] });
+      } else if (graph.getChildIds(step.set).length > 1) {
+        removeNodesPreservingComponentInstances(doc, mutation, { pageId, nodeIds: [set.defaultVariantId] });
+      }
+    }
+  }
+}
+
 describe('scoped Token Theme scope over component instances', () => {
-  it.prop([componentScenario, fc.array(componentStep, { minLength: 1, maxLength: 4 })], { numRuns: 100 })(
-    'a node Theme override writes the same document as propagating every consumer, through swaps',
+  it.prop([componentScenario, fc.array(componentStep, { minLength: 1, maxLength: 5 })], { numRuns: 100 })(
+    'a node Theme override or a source change writes the same document as propagating every consumer, through swaps',
     async (input, steps) => {
       const id = `${Math.random()}`;
       const scoped = await buildComponents(`scoped-components-${id}`, input);
@@ -439,32 +557,32 @@ describe('scoped Token Theme scope over component instances', () => {
       try {
         expect(nodes(scoped)).toBe(nodes(full));
         for (const step of steps) {
-          if (step.kind === 'swap') {
-            const set = input.instances[step.index]!.set;
-            for (const doc of [scoped, full]) {
-              await act(doc, (mutation) => {
-                writeSwap(mutation, doc.getPages()[0]!.id, `i${step.index}`, set, step.swap);
-                propagateAllValueSources(doc, mutation);
+          if (step.kind === 'override') {
+            if (!scoped.getPages()[0]!.sceneGraph.getNode(step.nodeId)) continue;
+            const pageId = scoped.getPages()[0]!.id;
+            await act(scoped, (mutation) => {
+              const result = setNodeTokenThemeOverride(scoped, mutation, {
+                pageId,
+                sceneTarget: { kind: 'node', nodeId: step.nodeId },
+                groupId: 'scheme',
+                themeId: step.theme,
               });
-            }
-            continue;
-          }
-          const pageId = scoped.getPages()[0]!.id;
-          await act(scoped, (mutation) => {
-            const result = setNodeTokenThemeOverride(scoped, mutation, {
-              pageId,
-              sceneTarget: { kind: 'node', nodeId: step.nodeId },
-              groupId: 'scheme',
-              themeId: step.theme,
+              if (!result.ok) throw new Error(JSON.stringify(result));
             });
-            if (!result.ok) throw new Error(JSON.stringify(result));
-          });
-          await act(full, (mutation) => {
-            const graph = mutation.scene(full.getPages()[0]!.id);
-            if (step.theme) graph.updateComponent(step.nodeId, 'themeOverrides', { overrides: { scheme: step.theme } });
-            else if (graph.getNode(step.nodeId)?.components.themeOverrides) graph.removeComponent(step.nodeId, 'themeOverrides');
-            propagateAllValueSources(full, mutation);
-          });
+            await act(full, (mutation) => {
+              const graph = mutation.scene(full.getPages()[0]!.id);
+              if (step.theme) graph.updateComponent(step.nodeId, 'themeOverrides', { overrides: { scheme: step.theme } });
+              else if (graph.getNode(step.nodeId)?.components.themeOverrides) graph.removeComponent(step.nodeId, 'themeOverrides');
+              propagateAllValueSources(full, mutation);
+            });
+          } else {
+            // The scoped document settles through the owner of each write alone.
+            await act(scoped, (mutation) => applySourceStep(scoped, mutation, input, step, true));
+            await act(full, (mutation) => {
+              applySourceStep(full, mutation, input, step, false);
+              propagateAllValueSources(full, mutation);
+            });
+          }
           expect(nodes(scoped)).toBe(nodes(full));
         }
       } finally {

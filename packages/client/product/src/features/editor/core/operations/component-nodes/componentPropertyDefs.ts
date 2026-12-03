@@ -24,6 +24,7 @@ import {
   type WorkspaceDoc,
   type WorkspaceMutationContext,
 } from '@repo/workspace';
+import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 
 const REF_FIELDS = ['visible', 'characters', 'mainComponent'] as const;
 
@@ -35,7 +36,13 @@ function settleSetSourceScope(
   context?: WorkspaceSceneContext,
 ): void {
   const page = findScenePage(doc, context?.graph ?? requireGraph());
-  if (page) settleComponentSourceScope(doc, mutation, [{ pageId: page.id, nodeId: setId }]);
+  if (page)
+    settleComponentSourceScope(
+      doc,
+      mutation,
+      [{ pageId: page.id, nodeId: setId }],
+      TOKEN_GEOMETRY_PROPAGATION,
+    );
 }
 
 function readDefs(

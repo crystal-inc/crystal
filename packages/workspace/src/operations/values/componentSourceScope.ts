@@ -7,10 +7,18 @@ import type { PlannedEditIntent } from '@repo/engine/operations';
 import type { PropertySourceResult } from '@repo/engine/tokens';
 import type { ValueSourceWorkspace } from '../../design-document/WorkspaceSceneView';
 import type { WorkspaceMutationContext } from '../../mutations/WorkspaceMutationContext';
-import { consumersInTokenThemeScope, propagateConsumerValueSources } from './propagateValueSources';
+import {
+  consumersInTokenThemeScope,
+  propagateConsumerValueSources,
+  type ValueSourcePropagationOptions,
+} from './propagateValueSources';
 
-/** Components whose value picks the source a slot or instance renders. */
+/**
+ * Components whose value picks the source a slot or instance renders. A set's
+ * default variant is what a slot swapped to that set draws.
+ */
 export const COMPONENT_SOURCE_COMPONENTS: ReadonlySet<string> = new Set([
+  'componentSet',
   'instance',
   'componentProperties',
   'componentPropertyDefs',
@@ -33,7 +41,8 @@ export function settleComponentSourceScope(
   doc: ValueSourceWorkspace,
   mutation: WorkspaceMutationContext,
   roots: readonly { readonly pageId: string; readonly nodeId: string }[],
+  options: ValueSourcePropagationOptions = {},
 ): readonly PropertySourceResult[] {
   if (roots.length === 0) return [];
-  return propagateConsumerValueSources(doc, mutation, consumersInTokenThemeScope(doc, roots));
+  return propagateConsumerValueSources(doc, mutation, consumersInTokenThemeScope(doc, roots), options);
 }

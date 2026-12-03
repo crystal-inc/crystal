@@ -19,6 +19,7 @@
  */
 
 import { resolveSceneTarget, type SceneGraphLike } from '@repo/engine/scene';
+import { EditIntentRejectedError } from '@repo/engine/operations';
 import type { ValueSource } from '@repo/engine/nodes';
 import {
   compositePropertySourceTargetForBinding,
@@ -35,6 +36,7 @@ import {
   type TokenResolutionEnvironment,
   type TokenResolutionSnapshot,
   type TokenStore,
+  type TokenThemePair,
 } from '@repo/engine/tokens';
 import { compositeSourceKey } from './compositeSourceKey';
 import type { ValueSourceWorkspace } from '../../design-document/WorkspaceSceneView';
@@ -123,8 +125,9 @@ export async function propagateConsumerValueSourcesInSlices(
   mutation: WorkspaceMutationContext,
   consumers: readonly ConsumerAddress[],
   slices: WriteSlices,
+  options: ValueSourcePropagationOptions = {},
 ): Promise<readonly PropertySourceResult[]> {
-  const work = prepareConsumerPropagation(doc, mutation, consumers, {});
+  const work = prepareConsumerPropagation(doc, mutation, consumers, options);
   await writeInSlices(slices, work.writeSlice);
   return work.results;
 }
@@ -153,6 +156,8 @@ function prepareConsumerPropagation(
       const addresses = page.values();
       let next = addresses.next();
       yield (more) => {
+        // A peer may remove the page while an earlier slice yields.
+        if (!doc.getPage(pageId)) return false;
         graph.batchUpdate(() => {
           while (!next.done) {
             const address = next.value;
@@ -228,8 +233,44 @@ export function consumersForChangedContext(
     doc.tokenStore.captureResolutionEnvironment(resolutionLens(options)),
   );
   if (change.kind === 'all') return [...doc.valueSourceIndex.getAllConsumers()];
-  if (change.paths.size === 0) return [];
-  return consumersForChangedPaths(doc, new Set(change.paths), options);
+  const consumers = change.paths.size === 0 ? [] : consumersForChangedPaths(doc, new Set(change.paths), options);
+  if (change.themes) consumers.push(...consumersInTokenThemeScope(doc, nodesNamingTokenThemes(doc, change.themes)));
+  return consumers;
+}
+
+/**
+ * The nodes whose own Theme override, or an override an instance carries for
+ * one of its layers, names one of `themes`. Walks every node: it answers only
+ * a Theme's validity changing, which no active pair sees.
+ */
+function nodesNamingTokenThemes(
+  doc: ValueSourceWorkspace,
+  themes: readonly TokenThemePair[],
+): { pageId: string; nodeId: string }[] {
+  const themeIds = new Set(themes.map(({ themeId }) => themeId));
+  const names = (overrides: Readonly<Record<string, string>> | undefined) =>
+    overrides !== undefined && themes.some(({ groupId, themeId }) => overrides[groupId] === themeId);
+  const mentions = (value: unknown): boolean =>
+    typeof value === 'string'
+      ? themeIds.has(value)
+      : value !== null && typeof value === 'object' && Object.values(value).some(mentions);
+  const nodes: { pageId: string; nodeId: string }[] = [];
+  for (const page of doc.getPages()) {
+    for (const node of page.sceneGraph.getAllNodes().values()) {
+      if (
+        names(node.components.themeOverrides?.overrides) ||
+        node.components.instanceOverrides?.properties.some(
+          ({ property, value }) =>
+            property.kind === 'component-field' &&
+            property.component === 'themeOverrides' &&
+            value.kind === 'value' &&
+            mentions(value.value),
+        )
+      )
+        nodes.push({ pageId: page.id, nodeId: node.id });
+    }
+  }
+  return nodes;
 }
 
 /**
@@ -425,31 +466,36 @@ function resolveAndWriteConsumer(
     const compositeKey = compositeSourceKey(address, entry.source, compositeTarget);
     if (!preparedComposites.has(compositeKey)) {
       preparedComposites.add(compositeKey);
-      const result = setPropertySource(doc, mutation, {
-        pageId,
-        sceneTarget: address.sceneTarget,
-        bindingTarget: compositeTarget,
-        preserveOverrides: true,
-        authoredSource: entry.source,
-        tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
-        ...(entry.modifier === undefined ? {} : { modifier: entry.modifier }),
-      });
-      propertySourceResults.push(result);
-      updateCompositeDiagnostics(doc, address, entry, result);
+      const result = unlessUnwritable(() =>
+        setPropertySource(doc, mutation, {
+          pageId,
+          sceneTarget: address.sceneTarget,
+          bindingTarget: compositeTarget,
+          preserveOverrides: true,
+          authoredSource: entry.source,
+          tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
+          ...(entry.modifier === undefined ? {} : { modifier: entry.modifier }),
+        }),
+      );
+      if (result) {
+        propertySourceResults.push(result);
+        updateCompositeDiagnostics(doc, address, entry, result);
+      }
     }
     return propertySourceResults;
   }
   if (propertyTarget && compositeTarget === null) {
-    propertySourceResults.push(
+    const result = unlessUnwritable(() =>
       setPropertySource(doc, mutation, {
         pageId,
         sceneTarget: address.sceneTarget,
-        bindingTarget: propertyTarget!,
+        bindingTarget: propertyTarget,
         authoredSource: entry.source,
         tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
         ...(entry.modifier === undefined ? {} : { modifier: entry.modifier }),
       }),
     );
+    if (result) propertySourceResults.push(result);
     return propertySourceResults;
   }
 
@@ -470,6 +516,21 @@ function resolveAndWriteConsumer(
     entry.subField,
   );
   return propertySourceResults;
+}
+
+/**
+ * A binding whose layer no longer takes edits (an override naming a variant
+ * that is gone) keeps its last value, as one whose node is gone does: settling
+ * the rest of the document must not refuse the action that moved it.
+ * Planning refuses before anything is written.
+ */
+function unlessUnwritable(write: () => PropertySourceResult): PropertySourceResult | null {
+  try {
+    return write();
+  } catch (error) {
+    if (error instanceof EditIntentRejectedError) return null;
+    throw error;
+  }
 }
 
 function updateCompositeDiagnostics(

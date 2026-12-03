@@ -137,6 +137,48 @@ describe('scoped Token propagation', () => {
     }
   });
 
+  it('re-resolves only the nodes naming an inactive Theme whose validity changed', async () => {
+    const build = async (workspaceId: string) => {
+      const doc = await boundDoc(workspaceId);
+      doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.tokenThemeStore.createTokenTheme({
+        id: 'light', name: 'Light', groupId: 'scheme',
+        sets: [{ setId: 'space', status: 'enabled' }, { setId: 'extra', status: 'enabled' }],
+      });
+      doc.tokenThemeStore.selectTokenTheme('scheme', 'light');
+      // n0 names a Theme its Group does not hold yet.
+      await run(doc, (mutation) => {
+        mutation.scene(doc.getPages()[0]!.id).updateComponent('n0', 'themeOverrides', { overrides: { scheme: 'blue' } });
+        propagateAllValueSources(doc, mutation);
+      });
+      return doc;
+    };
+    const blueJoins = (mutation: WorkspaceMutationContext) => {
+      const store = mutation.tokens();
+      store.addTokenTheme({ id: 'blue', name: 'Blue', groupId: 'scheme', sets: [{ setId: 'space', status: 'enabled' }] });
+      store.updateTokenThemeGroup('scheme', { themeIds: ['light', 'blue'] });
+    };
+    const width = (doc: Doc) => doc.getPages()[0]!.sceneGraph.getNode('n0')?.components.transform.width;
+    const scoped = await build('scoped-theme-validity');
+    const full = await build('scoped-theme-validity-full');
+    try {
+      const results = await run(scoped, (mutation) => {
+        const before = captureValueSourceResolutions(scoped);
+        blueJoins(mutation);
+        return propagateChangedValueSources(scoped, mutation, before);
+      });
+      await run(full, (mutation) => {
+        blueJoins(mutation);
+        propagateAllValueSources(full, mutation);
+      });
+      expect(width(scoped)).toBe(width(full));
+      expect(results).toHaveLength(1);
+    } finally {
+      await scoped.destroy();
+      await full.destroy();
+    }
+  });
+
   it('a Token import re-resolves only the consumers of the paths it brings', async () => {
     const doc = await boundDoc('scoped-import', false);
     try {

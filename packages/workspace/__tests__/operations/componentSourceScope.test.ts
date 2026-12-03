@@ -15,10 +15,6 @@ import { applyEditIntents } from '../../src/operations/applyEditIntents';
 import { resolveSetInstancePropertyIntent } from '../../src/operations/resolveSetInstancePropertyIntent';
 import { propagateAllValueSources } from '../../src/operations/values/propagateValueSources';
 import { setPropertySource } from '../../src/operations/values/setPropertySource';
-import {
-  componentSourceScopeRoots,
-  settleComponentSourceScope,
-} from '../../src/operations/values/componentSourceScope';
 
 type Doc = Awaited<ReturnType<typeof WorkspaceTesting.open>>;
 
@@ -105,8 +101,7 @@ describe('a swap re-resolves the layers drawn through the slot', () => {
           expect(opacity(doc)).toBe(0.2);
           await run(doc, (mutation) => {
             const pageId = doc.getPages()[0]!.id;
-            const plans = applyEditIntents(doc, mutation, { pageId, intents: [swap(doc)] });
-            settleComponentSourceScope(doc, mutation, componentSourceScopeRoots(plans).map((nodeId) => ({ pageId, nodeId })));
+            applyEditIntents(doc, mutation, { pageId, intents: [swap(doc)] });
           });
           await run(full, (mutation) => {
             applyEditIntents(full, mutation, { pageId: full.getPages()[0]!.id, intents: [swap(full)] });

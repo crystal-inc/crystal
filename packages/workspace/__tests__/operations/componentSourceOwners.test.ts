@@ -1,0 +1,266 @@
+/**
+ * Every write that changes the source a slot renders settles the layers drawn
+ * through it in the same action, at the operation that writes it: a reset of a
+ * swap override, a slot bound to a swap property, a removal that repairs swaps
+ * or a set's default variant. A settle also reports what it resolved to the
+ * caller's propagation options, sliced or not.
+ */
+import { describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
+import { createTestNode } from '@repo/engine/testing';
+import { componentFieldTarget } from '@repo/engine/nodes';
+import {
+  componentLayerId,
+  resolveSceneTarget,
+  type InstancePropertyOverride,
+  type SceneTarget,
+} from '@repo/engine/scene';
+import { parseTokenId } from '@repo/engine/tokens';
+import { WorkspaceTesting } from '../../src/testing';
+import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
+import type { WorkspaceMutationContext } from '../../src/mutations';
+import {
+  propagateAllValueSources,
+  propagateConsumerValueSourcesInSlices,
+} from '../../src/operations/values/propagateValueSources';
+import { setPropertySource } from '../../src/operations/values/setPropertySource';
+import { settleComponentSourceScope } from '../../src/operations/values/componentSourceScope';
+import { reconcileValueSourcesInSlices } from '../../src/operations/values/reconcileValueSources';
+import { planResetInstanceTargets, resetInstanceTargets } from '../../src/operations/resetInstanceTargets';
+import { removeNodesPreservingComponentInstances } from '../../src/operations/removeNodesPreservingComponentInstances';
+import { setComponentPropertyRef } from '../../src/operations/setComponentPropertyRef';
+
+type Doc = Awaited<ReturnType<typeof WorkspaceTesting.open>>;
+
+async function run<T>(doc: Doc, fn: (mutation: WorkspaceMutationContext) => T): Promise<T> {
+  const result = await new WorkspaceActionRunner(doc).run('Act', fn);
+  if (!result.ok) throw result.error.cause;
+  return result.value;
+}
+
+const NESTED = componentLayerId('nested');
+const LAYER = componentLayerId('x-layer');
+const target: SceneTarget = { kind: 'instance-layer', instanceId: 'i', layerPath: [NESTED, LAYER] };
+
+interface Shape {
+  /** The nested slot follows A's `slot` property. */
+  readonly bound: boolean;
+  /** `i`'s own swap: a property value, or an override on the root. */
+  readonly swap?: 'value' | 'override';
+  /** C's default variant is themed dark; a second, unthemed variant follows it. */
+  readonly twoVariants?: boolean;
+}
+
+/**
+ * A's slot shows B by default. C's layer carries a dark Theme override, B's
+ * none, so `i`'s bound layer reads 0.6 through C and 0.2 through B.
+ */
+async function build(workspaceId: string, shape: Shape): Promise<Doc> {
+  const doc = await WorkspaceTesting.open({ workspaceId });
+  for (const [setId, source] of [['light-set', '0.2'], ['dark-set', '0.6']] as const) {
+    doc.tokenStore.addSet({ id: setId, name: setId, tokens: {} });
+    const tokenId = parseTokenId(`${setId}-size`);
+    doc.tokenStore.setToken(setId, tokenId, { id: tokenId, setId, path: 'size', name: 'size', type: 'number', value: { type: 'number', source } });
+  }
+  doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+  for (const [id, on, off] of [['light', 'light-set', 'dark-set'], ['dark', 'dark-set', 'light-set']] as const)
+    doc.tokenThemeStore.createTokenTheme({ id, name: id, groupId: 'scheme', sets: [{ setId: on, status: 'enabled' }, { setId: off, status: 'disabled' }] });
+  doc.tokenThemeStore.selectTokenTheme('scheme', 'light');
+  const page = doc.getPages()[0]!;
+  const graph = page.sceneGraph;
+  const swapOverride: InstancePropertyOverride = {
+    layerPath: [],
+    property: componentFieldTarget('componentProperties', ['values', 'slot']),
+    value: { kind: 'value', value: 'c' },
+  };
+  await doc.atomic('Seed', () => {
+    for (const id of ['b', 'c', 'a']) {
+      graph.addNode(Object.assign(createTestNode('frame', {
+        componentSet: { defaultVariantId: `${id}-v`, variantAxes: [] },
+        ...(id === 'a' ? { componentPropertyDefs: { definitions: [{ id: 'slot', name: 'Slot', type: 'instanceSwap', defaultValue: 'b' }] } } : {}),
+      }), { id }));
+      graph.addNode(Object.assign(createTestNode('frame', { componentVariant: { coordinates: {} } }), { id: `${id}-v` }), id);
+      if (id === 'a') {
+        graph.addNode(Object.assign(createTestNode('frame', {
+          componentLayer: { id: NESTED },
+          instance: { componentSetId: 'b', variantId: 'b-v' },
+          ...(shape.bound ? { componentPropertyRefs: { mainComponent: 'slot' } } : {}),
+        }), { id: 'nested' }), 'a-v');
+      } else {
+        graph.addNode(Object.assign(createTestNode('rect', {
+          componentLayer: { id: LAYER },
+          ...(id === 'c' ? { themeOverrides: { overrides: { scheme: 'dark' } } } : {}),
+        }), { id: `${id}-child` }), `${id}-v`);
+      }
+    }
+    if (shape.twoVariants) {
+      graph.addNode(Object.assign(createTestNode('frame', { componentVariant: { coordinates: {} } }), { id: 'c-v2' }), 'c');
+      graph.addNode(Object.assign(createTestNode('rect', { componentLayer: { id: LAYER } }), { id: 'c-child2' }), 'c-v2');
+    }
+    graph.addNode(Object.assign(createTestNode('frame', {
+      instance: { componentSetId: 'a', variantId: 'a-v' },
+      instanceOverrides: {
+        properties: shape.swap === 'override' ? [swapOverride] : [],
+      },
+      ...(shape.swap === 'value' ? { componentProperties: { values: { slot: 'c' } } } : {}),
+    }), { id: 'i' }));
+  });
+  await run(doc, (mutation) => {
+    const result = setPropertySource(doc, mutation, {
+      pageId: page.id, sceneTarget: target, bindingTarget: { kind: 'appearance', field: 'opacity' }, authoredSource: '{size}',
+    });
+    if (!result.ok) throw new Error(JSON.stringify(result));
+    propagateAllValueSources(doc, mutation);
+  });
+  return doc;
+}
+
+function opacity(doc: Doc): number | undefined {
+  const page = doc.getPages()[0]!;
+  return resolveSceneTarget({ pageId: page.id, graph: page.sceneGraph, components: doc.componentIndex, target })
+    ?.node.components.appearance.opacity;
+}
+
+/** Runs `write` on a scoped document and, with a full propagation, on a twin. */
+async function compare(name: string, shape: Shape, write: (doc: Doc, mutation: WorkspaceMutationContext) => void) {
+  const scoped = await build(`owners-${name}`, shape);
+  const full = await build(`owners-full-${name}`, shape);
+  try {
+    await run(scoped, (mutation) => write(scoped, mutation));
+    await run(full, (mutation) => {
+      write(full, mutation);
+      propagateAllValueSources(full, mutation);
+    });
+    return { scoped: opacity(scoped), full: opacity(full) };
+  } finally {
+    await scoped.destroy();
+    await full.destroy();
+  }
+}
+
+describe('a write that changes what a slot renders settles it', () => {
+  it('a reset of a swap override', async () => {
+    const result = await compare('reset', { bound: true, swap: 'override' }, (doc, mutation) => {
+      const page = doc.getPages()[0]!;
+      const plan = planResetInstanceTargets(page.sceneGraph, {
+        pageId: page.id,
+        resets: [{ kind: 'group', target: { kind: 'node', nodeId: 'i' }, group: { kind: 'component-property', definitionId: 'slot' } }],
+      });
+      expect(plan.updates).toHaveLength(1);
+      resetInstanceTargets(doc, mutation, plan);
+    });
+    expect(result.full).toBe(0.2);
+    expect(result.scoped).toBe(0.2);
+  });
+
+  it('a slot bound to a swap property', async () => {
+    const result = await compare('ref', { bound: false, swap: 'value' }, (doc, mutation) => {
+      setComponentPropertyRef(doc, mutation, { pageId: doc.getPages()[0]!.id, nodeId: 'nested', field: 'mainComponent', defId: 'slot' });
+    });
+    expect(result.full).toBe(0.6);
+    expect(result.scoped).toBe(0.6);
+  });
+
+  it('a slot unbound from its swap property', async () => {
+    const result = await compare('unref', { bound: true, swap: 'value' }, (doc, mutation) => {
+      setComponentPropertyRef(doc, mutation, { pageId: doc.getPages()[0]!.id, nodeId: 'nested', field: 'mainComponent', defId: null });
+    });
+    expect(result.full).toBe(0.2);
+    expect(result.scoped).toBe(0.2);
+  });
+
+  it('a removal that drops a swap to the removed set', async () => {
+    const result = await compare('remove-set', { bound: true, swap: 'override' }, (doc, mutation) => {
+      removeNodesPreservingComponentInstances(doc, mutation, { pageId: doc.getPages()[0]!.id, nodeIds: ['c'] });
+    });
+    expect(result.full).toBe(0.2);
+    expect(result.scoped).toBe(0.2);
+  });
+
+  it("a removal of the swapped set's default variant", async () => {
+    const result = await compare('remove-default', { bound: true, swap: 'value', twoVariants: true }, (doc, mutation) => {
+      removeNodesPreservingComponentInstances(doc, mutation, { pageId: doc.getPages()[0]!.id, nodeIds: ['c-v'] });
+    });
+    expect(result.full).toBe(0.2);
+    expect(result.scoped).toBe(0.2);
+  });
+});
+
+describe('a settle reports what it resolved to the propagation options', () => {
+  it('settleComponentSourceScope', async () => {
+    const doc = await build('owners-options', { bound: true });
+    try {
+      const onConsumersResolved = vi.fn();
+      await run(doc, (mutation) => {
+        const pageId = doc.getPages()[0]!.id;
+        mutation.scene(pageId).updateComponent('i', 'componentProperties', { values: { slot: 'c' } });
+        settleComponentSourceScope(doc, mutation, [{ pageId, nodeId: 'i' }], { onConsumersResolved });
+      });
+      expect(opacity(doc)).toBe(0.6);
+      expect(onConsumersResolved).toHaveBeenCalledTimes(1);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('a sliced reconcile', async () => {
+    const doc = await build('owners-sliced-options', { bound: true, swap: 'value' });
+    try {
+      const onConsumersResolved = vi.fn();
+      await run(doc, async () => {
+        await reconcileValueSourcesInSlices(
+          doc,
+          { kind: 'environment' },
+          { budgetMs: 1000, yield: async () => {} },
+          { onConsumersResolved },
+        );
+      });
+      expect(onConsumersResolved).toHaveBeenCalledTimes(1);
+    } finally {
+      await doc.destroy();
+    }
+  });
+});
+
+describe('sliced propagation', () => {
+  it('neither writes nor reports a page a peer removed between its slices', async () => {
+    const doc = await build('owners-removed-page', { bound: true, swap: 'value' });
+    try {
+      const other = doc.getPage(doc.addPage('Other'))!;
+      const graph = other.sceneGraph;
+      await doc.atomic('Seed other', () => {
+        for (let index = 0; index < 4; index++) {
+          graph.addNode(Object.assign(createTestNode('rect', {
+            valueSources: { sources: { 'appearance:opacity': { source: '{size}' } } },
+          }), { id: `r${index}` }));
+        }
+      });
+      const consumers = doc.valueSourceIndex.getAllConsumers().filter(({ pageId }) => pageId === other.id);
+      expect(consumers).toHaveLength(4);
+      let removed = false;
+      const onConsumersResolved = vi.fn();
+      let results: readonly unknown[] = [];
+      await run(doc, async (mutation) => {
+        results = await propagateConsumerValueSourcesInSlices(doc, mutation, consumers, {
+          budgetMs: 0,
+          yield: async () => {
+            if (removed) return;
+            removed = true;
+            const peer = await WorkspaceTesting.openFromUpdate({ workspaceId: 'owners-removed-page-peer' }, Y.encodeStateAsUpdate(doc.ydoc));
+            const vector = Y.encodeStateVector(peer.ydoc);
+            peer.removePage(other.id);
+            Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer.ydoc, vector), 'remote');
+            await peer.destroy();
+          },
+        }, { onConsumersResolved });
+      });
+      expect(removed).toBe(true);
+      // The first slice wrote r0 before the removal; nothing after it.
+      expect(results).toHaveLength(1);
+      expect(onConsumersResolved).not.toHaveBeenCalled();
+      expect(doc.getPage(other.id)).toBeUndefined();
+    } finally {
+      await doc.destroy();
+    }
+  });
+});

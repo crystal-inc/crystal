@@ -100,16 +100,37 @@ describe('diffTokenResolutionEnvironments', () => {
     });
   });
 
-  it('answers every path when the base font size or Theme validity changes', () => {
+  it('answers every path when the base font size changes', () => {
     const { store } = createStore();
     expect(changeOf(store, () => store.setBaseFontSize(20))).toEqual({ kind: 'all' });
+  });
+
+  it('names a Theme whose validity changed while no active Theme is it, instead of every path', () => {
+    const { store } = createStore();
     expect(
       changeOf(store, () => {
         store.addTokenThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: [] });
         store.addTokenTheme({ id: 'light', name: 'Light', groupId: 'scheme', sets: [] });
         store.updateTokenThemeGroup('scheme', { themeIds: ['light'] });
       }),
-    ).toEqual({ kind: 'all' });
+    ).toEqual({ kind: 'paths', paths: new Set(), themes: [{ groupId: 'scheme', themeId: 'light' }] });
+    store.addTokenTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
+    store.setActiveTokenTheme('scheme', 'light');
+    // An inactive Theme joining the Group moves only the nodes that name it.
+    expect(changeOf(store, () => store.updateTokenThemeGroup('scheme', { themeIds: ['light', 'dark'] }))).toEqual({
+      kind: 'paths',
+      paths: new Set(),
+      themes: [{ groupId: 'scheme', themeId: 'dark' }],
+    });
+  });
+
+  it('answers every path when the validity of an active Theme changes', () => {
+    const { store } = createStore();
+    store.addTokenThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['light'] });
+    store.addTokenTheme({ id: 'light', name: 'Light', groupId: 'scheme', sets: [] });
+    store.addTokenTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
+    store.setActiveTokenTheme('scheme', 'light');
+    expect(changeOf(store, () => store.updateTokenThemeGroup('scheme', { themeIds: [] }))).toEqual({ kind: 'all' });
   });
 });
 

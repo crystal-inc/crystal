@@ -12,11 +12,10 @@ import {
 import type { SceneGraphLike } from '@repo/engine/scene';
 import {
   applyEditIntents,
-  componentSourceScopeRoots,
-  settleComponentSourceScope,
   type WorkspaceDoc,
   type WorkspaceMutationContext,
 } from '@repo/workspace';
+import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
@@ -95,11 +94,9 @@ export function applyPageEditIntents(
   pageId: string,
   intents: readonly EditIntent[],
 ) {
-  const plans = applyEditIntents(doc, mutation, { pageId, intents });
-  settleComponentSourceScope(
-    doc,
-    mutation,
-    componentSourceScopeRoots(plans).map((nodeId) => ({ pageId, nodeId })),
-  );
-  return plans;
+  return applyEditIntents(doc, mutation, {
+    pageId,
+    intents,
+    propagation: TOKEN_GEOMETRY_PROPAGATION,
+  });
 }

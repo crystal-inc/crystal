@@ -20,25 +20,39 @@ import {
   writeValueSourceEntries,
 } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
+import type { ValueSourceWorkspace } from '../design-document/WorkspaceSceneView';
 import type { WorkspaceMutationContext } from '../mutations';
+import { componentSourceScopeRoots, settleComponentSourceScope } from './values/componentSourceScope';
+import type { ValueSourcePropagationOptions } from './values/propagateValueSources';
 
 export interface ApplyEditIntentsInput {
   readonly pageId: string;
   readonly intents: readonly EditIntent[];
   readonly readOnly?: boolean;
+  /** How the bindings an edit's new slot source moves are settled. */
+  readonly propagation?: ValueSourcePropagationOptions;
 }
 
 /**
  * Plan the complete batch before writing anything, then apply every accepted
  * plan through the page-scoped mutation capability. A rejection throws inside
  * the caller's Workspace action so the whole batch rolls back as one unit.
+ * An edit that changes what a slot renders settles the layers drawn through
+ * it in the same action.
  */
 export function applyEditIntents(
-  doc: Pick<WorkspaceDoc, 'componentIndex'>,
+  doc: ValueSourceWorkspace,
   mutation: WorkspaceMutationContext,
   input: ApplyEditIntentsInput,
 ): readonly PlannedEditIntent[] {
-  return applyEditIntentsToGraph(doc, mutation.scene(input.pageId), input);
+  const plans = applyEditIntentsToGraph(doc, mutation.scene(input.pageId), input);
+  settleComponentSourceScope(
+    doc,
+    mutation,
+    componentSourceScopeRoots(plans).map((nodeId) => ({ pageId: input.pageId, nodeId })),
+    input.propagation,
+  );
+  return plans;
 }
 
 /** @internal Shared executor for already-authorized Workspace operation paths. */

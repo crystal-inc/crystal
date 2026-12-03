@@ -150,6 +150,7 @@ export {
   diffTokenResolutionEnvironments,
   type TokenResolutionEnvironment,
   type TokenResolutionEnvironmentChange,
+  type TokenThemePair,
 } from './resolutionEnvironment';
 export {
   TokenStore,

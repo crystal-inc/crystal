@@ -8,6 +8,7 @@ import {
   propagateConsumerValueSources,
   propagateConsumerValueSourcesInSlices,
   consumersForChangedContext,
+  type ValueSourcePropagationOptions,
   type ValueSourceResolutionSnapshot,
 } from './propagateValueSources';
 
@@ -21,18 +22,19 @@ export type ValueSourceInvalidation =
 function consumersForInvalidation(
   doc: ValueSourceWorkspace,
   invalidation: ValueSourceInvalidation,
+  options: ValueSourcePropagationOptions,
 ): readonly ConsumerAddress[] {
   switch (invalidation.kind) {
     case 'consumers':
       return invalidation.consumers;
     case 'paths':
       return [
-        ...consumersForChangedPaths(doc, invalidation.paths),
+        ...consumersForChangedPaths(doc, invalidation.paths, options),
         ...(invalidation.consumers ?? []),
       ];
     case 'context':
       return [
-        ...consumersForChangedContext(doc, invalidation.before),
+        ...consumersForChangedContext(doc, invalidation.before, options),
         ...(invalidation.consumers ?? []),
       ];
     case 'environment':
@@ -44,13 +46,15 @@ function consumersForInvalidation(
 export function reconcileValueSources(
   doc: ValueSourceWorkspace,
   invalidation: ValueSourceInvalidation,
+  options: ValueSourcePropagationOptions = {},
 ): readonly PropertySourceResult[] {
   const mutation = createWorkspaceMutationContext(doc);
   try {
     return propagateConsumerValueSources(
       doc,
       mutation.context,
-      consumersForInvalidation(doc, invalidation),
+      consumersForInvalidation(doc, invalidation, options),
+      options,
     );
   } finally {
     mutation.close();
@@ -62,11 +66,12 @@ export async function reconcileValueSourcesInSlices(
   doc: ValueSourceWorkspace,
   invalidation: ValueSourceInvalidation,
   slices: WriteSlices,
+  options: ValueSourcePropagationOptions = {},
 ): Promise<void> {
   const mutation = createWorkspaceMutationContext(doc);
   try {
-    const consumers = consumersForInvalidation(doc, invalidation);
-    await propagateConsumerValueSourcesInSlices(doc, mutation.context, consumers, slices);
+    const consumers = consumersForInvalidation(doc, invalidation, options);
+    await propagateConsumerValueSourcesInSlices(doc, mutation.context, consumers, slices, options);
   } finally {
     mutation.close();
   }

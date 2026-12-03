@@ -55,6 +55,12 @@ async function build(workspaceId: string, backend: 'yjs' | 'compact'): Promise<W
         graph.addNode(Object.assign(createTestNode('rect', { componentLayer: { id: LAYER } }), { id: `${id}-child` }), `${id}-v`);
       }
     }
+    // C's second variant is already themed: it shows once it is the default.
+    graph.addNode(Object.assign(createTestNode('frame', { componentVariant: { coordinates: {} } }), { id: 'c-v2' }), 'c');
+    graph.addNode(Object.assign(createTestNode('rect', {
+      componentLayer: { id: LAYER },
+      themeOverrides: { overrides: { scheme: 'dark' } },
+    }), { id: 'c-child2' }), 'c-v2');
     graph.addNode(Object.assign(createTestNode('frame', {
       instance: { componentSetId: 'a', variantId: 'a-v' },
       instanceOverrides: { properties: [] },
@@ -80,12 +86,14 @@ const DEFAULT_C: CrystalPatch = [
   { op: 'set', id: 'a', attrs: { propDefs: [{ id: 'slot', name: 'Slot', type: 'instanceSwap', defaultValue: 'c' }] }, unset: [] },
 ];
 const PROPERTY_C: CrystalPatch = [{ op: 'set', id: 'i', attrs: { props: { slot: 'c' } }, unset: [] }];
+const DEFAULT_VARIANT_C: CrystalPatch = [{ op: 'set', id: 'c', attrs: { defaultVariant: 'c-v2' }, unset: [] }];
 
 /** Patches applied in order; the last one leaves `i`'s slot showing the dark C. */
 const sequences: Record<string, readonly CrystalPatch[]> = {
   'a default swap and a Theme in the new source, one patch': [[...DEFAULT_C, ...THEME_C]],
   'a default swap alone, the new source already themed': [THEME_C, DEFAULT_C],
   'an instance property swap alone, the new source already themed': [THEME_C, PROPERTY_C],
+  "the swapped set's default variant alone": [PROPERTY_C, DEFAULT_VARIANT_C],
 };
 
 describe('applyPatch component source scope', () => {
