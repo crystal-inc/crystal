@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { createWorkspaceUpdateParts } from '@repo/workspace';
+import { createWorkspaceUpdateParts, type WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createTestNode } from '@repo/engine/testing';
 import {
@@ -141,8 +141,52 @@ const tasks = async (count: number) => {
   for (let i = 0; i < count; i++) await yieldToHost();
 };
 
-it('works between frames up to their reserve, and lands at least as fast as task slices did', async () => {
-  const { doc, graph, update } = await largeWrite('parted-per-frame', 600);
+/** Shows `doc` on a canvas, as a mounted editor view does; returns the release. */
+function showOnCanvas(doc: WorkspaceDoc, engine?: CanvasEngineResetPort): () => void {
+  const page = doc.getPages()[0]!;
+  const session = {
+    document: doc,
+    binding: { isCurrent: () => true },
+    getEngine: () => engine,
+  } as unknown as CanvasSession;
+  const space = createEditorSpace();
+  const releases = [
+    space.register({
+      descriptor: {
+        viewId: 'main',
+        paneId: 'main',
+        resource: { kind: 'canvas', key: page.id },
+      },
+      signal: new AbortController().signal,
+      canvasSession: () => session,
+      commands: {},
+      release: () => {},
+    }),
+    mainCanvasSession.publish({ session, space }),
+  ];
+  return () => {
+    for (const release of releases.reverse()) release();
+  };
+}
+
+/**
+ * Applies a 600-node write to a shown document on a mocked clock, drawing a
+ * frame each `interval` whose own work (rendering, the canvas) takes
+ * `frameWork`, until it lands or `maxFrames` were drawn.
+ */
+async function applyOverFrames({
+  workspaceId,
+  interval,
+  frameWork,
+  maxFrames,
+}: {
+  workspaceId: string;
+  interval: number;
+  frameWork: number;
+  maxFrames: number;
+}) {
+  const { doc, graph, update } = await largeWrite(workspaceId, 600);
+  const hide = showOnCanvas(doc);
   const frames = manualFrames();
   // The frame deadline never fires here: every frame is drawn on time.
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -168,7 +212,6 @@ it('works between frames up to their reserve, and lands at least as fast as task
       };
     },
   } as typeof inner;
-  const INTERVAL = 1000 / 60;
   try {
     const apply = applyWorkspaceUpdateInParts({ document: doc, parts, origin: {}, commit });
     let landed = false;
@@ -180,34 +223,71 @@ it('works between frames up to their reserve, and lands at least as fast as task
       // Run tasks until the write waits for a frame, as a host would.
       for (let i = 0; i < 10_000 && !landed && frames.pending() === 0; i++)
         await yieldToHost();
-      if (landed) break;
-      expect(drawn).toBeLessThan(10_000);
+      if (landed || drawn >= maxFrames) break;
       now = Math.max(now, nextFrame);
-      nextFrame = now + INTERVAL;
+      nextFrame = now + interval;
       const before = work;
       frames.draw();
+      // The frame's own work runs after its callbacks, before any task.
+      now += frameWork;
       for (let i = 0; i < 10_000 && !landed && frames.pending() === 0; i++)
         await yieldToHost();
       drawn += 1;
       busiestFrame = Math.max(busiestFrame, work - before);
     }
-    await apply.done;
-    expect(graph.getAllNodes().size).toBe(600);
-    // Each frame interval keeps its reserve: parts never fill a frame.
-    expect(busiestFrame).toBeLessThan(INTERVAL);
-    // Task slices of 4 ms after a clamped timer ran about half the time;
-    // frames used up to their reserve land the same work in no more frames.
-    expect(drawn).toBeLessThanOrEqual(Math.ceil(work / (INTERVAL / 2)) + 1);
+    if (landed) await apply.done;
+    return { landed, drawn, busiestFrame, work, nodes: graph.getAllNodes().size };
   } finally {
     clock.mockRestore();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    hide();
     await doc.destroy();
   }
+}
+
+it('works between frames up to their reserve, and lands at least as fast as task slices did', async () => {
+  const INTERVAL = 1000 / 60;
+  const { landed, drawn, busiestFrame, work, nodes } = await applyOverFrames({
+    workspaceId: 'parted-per-frame',
+    interval: INTERVAL,
+    frameWork: 0,
+    maxFrames: 10_000,
+  });
+  expect(landed).toBe(true);
+  expect(nodes).toBe(600);
+  // Each frame interval keeps its reserve: parts never fill a frame.
+  expect(busiestFrame).toBeLessThan(INTERVAL);
+  // Task slices of 4 ms after a clamped timer ran about half the time;
+  // frames used up to their reserve land the same work in no more frames.
+  expect(drawn).toBeLessThanOrEqual(Math.ceil(work / (INTERVAL / 2)) + 1);
 });
+
+it.each([60, 120])(
+  'progresses on every frame at %i Hz while each frame’s own work leaves no room before the next',
+  async (hz) => {
+    const interval = 1000 / hz;
+    // An animated canvas or a gesture: every frame renders for 80% of it.
+    const frameWork = interval * 0.8;
+    // At least an eighth of each interval goes to the write.
+    const bound = (work: number) => Math.ceil(work / (interval / 8)) + 2;
+    const { landed, drawn, busiestFrame, work, nodes } = await applyOverFrames({
+      workspaceId: `parted-busy-${hz}`,
+      interval,
+      frameWork,
+      maxFrames: 2000,
+    });
+    expect(landed).toBe(true);
+    expect(nodes).toBe(600);
+    expect(drawn).toBeLessThanOrEqual(bound(work));
+    // What the write adds to a frame stays under one interval.
+    expect(busiestFrame).toBeLessThan(interval);
+  },
+);
 
 it('keeps integrating a visible document whose view stops issuing frames', async () => {
   const { doc, graph, update } = await largeWrite('parted-no-frames', 600);
+  const hide = showOnCanvas(doc);
   const frames = manualFrames();
   try {
     const apply = applyWorkspaceUpdateInParts({
@@ -221,6 +301,29 @@ it('keeps integrating a visible document whose view stops issuing frames', async
     expect(graph.getAllNodes().size).toBe(600);
     expect(frames.pending()).toBe(0);
   } finally {
+    hide();
+    vi.unstubAllGlobals();
+    await doc.destroy();
+  }
+});
+
+it('integrates a document no canvas shows in task slices, waiting for no frame', async () => {
+  const { doc, graph, update } = await largeWrite('parted-not-shown', 600);
+  const frames = manualFrames();
+  const restore = slowParts();
+  try {
+    const apply = applyWorkspaceUpdateInParts({
+      document: doc,
+      parts: createWorkspaceUpdateParts(doc.ydoc, update),
+      origin: {},
+      commit,
+    });
+    // The tab is visible and draws frames, but none of them shows this write.
+    await apply.done;
+    expect(graph.getAllNodes().size).toBe(600);
+    expect(frames.pending()).toBe(0);
+  } finally {
+    restore();
     vi.unstubAllGlobals();
     await doc.destroy();
   }
@@ -263,6 +366,7 @@ it('keeps integrating a hidden document, in slices, with no frames', async () =>
 
 it('lands a hurried write in slices that wait for no frame', async () => {
   const { doc, graph, update } = await largeWrite('parted-hurried');
+  const hide = showOnCanvas(doc);
   const frames = manualFrames();
   const restore = slowParts();
   const activity: string[] = [];
@@ -290,6 +394,7 @@ it('lands a hurried write in slices that wait for no frame', async () => {
     expect(activity).toEqual(['before', 'applied']);
   } finally {
     stop();
+    hide();
     restore();
     vi.unstubAllGlobals();
     await doc.destroy();
@@ -325,32 +430,12 @@ it('keeps integrating while the host throttles its timers', async () => {
 it('abandons the presentation of a write that stops midway, and releases its canvas whatever its owner throws', async () => {
   const { doc, graph, update } = await largeWrite('parted-stops');
   const restore = slowParts();
-  const page = doc.getPages()[0]!;
   const landing = { inert: false, claim: vi.fn(), end: vi.fn(), cancel: vi.fn() };
   const engine = {
     id: 'main',
     landings: { beginLanding: vi.fn(() => landing), beginDeparture: vi.fn() },
   } as unknown as CanvasEngineResetPort;
-  const session = {
-    document: doc,
-    binding: { isCurrent: () => true },
-    getEngine: () => engine,
-  } as unknown as CanvasSession;
-  const space = createEditorSpace();
-  const releases = [
-    space.register({
-      descriptor: {
-        viewId: 'main',
-        paneId: 'main',
-        resource: { kind: 'canvas', key: page.id },
-      },
-      signal: new AbortController().signal,
-      canvasSession: () => session,
-      commands: {},
-      release: () => {},
-    }),
-    mainCanvasSession.publish({ session, space }),
-  ];
+  const hide = showOnCanvas(doc, engine);
   const activity: string[] = [];
   const stop = subscribeWorkspaceCanonicalActivity(doc, (event) =>
     activity.push(event.phase),
@@ -384,7 +469,7 @@ it('abandons the presentation of a write that stops midway, and releases its can
     expect(activity).toEqual(['before', 'abandoned']);
   } finally {
     stop();
-    for (const release of releases.reverse()) release();
+    hide();
     restore();
     await doc.destroy();
   }

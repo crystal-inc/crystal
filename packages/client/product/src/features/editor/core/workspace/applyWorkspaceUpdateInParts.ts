@@ -19,10 +19,16 @@ const PARTED_APPLY_MIN_STRUCTS = 128;
 /** Main-thread time one task may spend integrating parts of a live write. */
 const PART_BUDGET_MS = 4;
 /**
- * What each frame interval leaves to rendering and input: between frames,
- * task slices run until the next frame is this close.
+ * The share of a frame interval left to the next frame's own work and input:
+ * between frames, task slices run until the next frame is this close.
  */
-const FRAME_RESERVE_MS = 6;
+const FRAME_RESERVE_SHARE = 0.35;
+/**
+ * The share of a frame interval the first slice after a frame always gets,
+ * however long the frame's own work ran: a canvas busy every frame (an
+ * animation, a gesture) still lets the write progress, a frame at a time.
+ */
+const FRAME_MIN_SLICE_SHARE = 0.125;
 /** A frame interval is assumed until two frames measure it. */
 const DEFAULT_FRAME_INTERVAL_MS = 1000 / 60;
 /**
@@ -31,8 +37,8 @@ const DEFAULT_FRAME_INTERVAL_MS = 1000 / 60;
  */
 const FRAME_DEADLINE_MS = 50;
 /**
- * One slice of a write nobody watches (a hidden document, or one closing):
- * no frames to share, but input and timers still run between slices.
+ * One slice of a write in a hidden tab, or one closing: no frames to share,
+ * but input and timers still run between slices.
  */
 const UNPRESENTED_SLICE_MS = 50;
 /** What one part should cost; part sizes follow the cost measured so far. */
@@ -230,11 +236,14 @@ export function applyWorkspaceUpdateInParts({
   let frame: number | undefined;
   let frameDeadline: ReturnType<typeof setTimeout> | undefined;
   let onVisibility: (() => void) | undefined;
-  // The last frame's start on the performance clock, and the interval measured
-  // between frames, bound the task slices that follow a frame.
+  // The last frame's start on the performance clock and the interval measured
+  // between frames; the first task after a frame then sets when the next one
+  // is due, which bounds the slices until it.
   let frameStart = Number.NEGATIVE_INFINITY;
   let lastFrameTime: number | undefined;
   let frameInterval = DEFAULT_FRAME_INTERVAL_MS;
+  let nextFrameDue = Number.NEGATIVE_INFINITY;
+  let frameSliceOwed = false;
   const stopWaitingForFrame = () => {
     if (frame !== undefined) cancelAnimationFrame(frame);
     frame = undefined;
@@ -355,17 +364,35 @@ export function applyWorkspaceUpdateInParts({
       abort(error);
     }
   };
-  const unpresented = () => hurried || documentHidden();
-  /** What the current frame interval still has for parts, before its reserve. */
+  // A hidden tab draws nothing; a document no canvas shows draws nothing of
+  // this write, though the tab's frames go on for something else.
+  const tabHidden = () => hurried || documentHidden();
+  const unpresented = () =>
+    tabHidden() || getLiveDocumentCanvasSessions(document).length === 0;
+  /** What is left for parts before the next frame's reserve. */
   const frameRoom = () =>
-    frameStart + frameInterval - FRAME_RESERVE_MS - performance.now();
+    nextFrameDue - frameInterval * FRAME_RESERVE_SHARE - performance.now();
   const paced = () => typeof requestAnimationFrame === 'function';
   const runTask = () =>
     yieldToHost().then(() => {
-      if (unpresented()) return run(UNPRESENTED_SLICE_MS);
-      if (!paced()) return run(PART_BUDGET_MS);
+      if (tabHidden()) return run(UNPRESENTED_SLICE_MS);
+      if (!paced() || unpresented()) return run(PART_BUDGET_MS);
+      if (frameSliceOwed) {
+        frameSliceOwed = false;
+        // This task follows the frame's own work, however long it ran: the
+        // next frame is due at the first interval boundary after now.
+        const elapsed = performance.now() - frameStart;
+        nextFrameDue =
+          frameStart + (Math.floor(Math.max(0, elapsed) / frameInterval) + 1) * frameInterval;
+        return run(
+          Math.min(
+            PART_BUDGET_MS,
+            Math.max(frameInterval * FRAME_MIN_SLICE_SHARE, frameRoom()),
+          ),
+        );
+      }
       const room = frameRoom();
-      // The frame came due meanwhile: wait for it.
+      // The next frame's reserve has begun: wait for it.
       if (room <= 0) return schedule();
       run(Math.min(PART_BUDGET_MS, room));
     });
@@ -379,12 +406,14 @@ export function applyWorkspaceUpdateInParts({
     lastFrameTime = time;
     // A frame's timestamp is when it began, which its callback follows.
     frameStart = Math.min(time, performance.now());
+    frameSliceOwed = true;
     runTask();
   };
-  // A visible document works in task slices between frames, up to a reserve
-  // before the next one, so frames and input keep their time. A hidden one
-  // draws no frames: its slices run as tasks, which the host does not
-  // throttle like timers.
+  // A shown document works in task slices between frames: the first after a
+  // frame always gets a share of the interval, the rest run up to a reserve
+  // before the next frame, so frames and input keep their time and the write
+  // progresses on every frame. One no canvas shows runs in task slices, which
+  // the host does not throttle like timers; a hidden tab's are longer.
   const schedule = () => {
     if (finished) return;
     if (
