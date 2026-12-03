@@ -137,7 +137,6 @@ class UpdateParts implements WorkspaceUpdateParts {
   /** Per owner, the indexes of the structs it owns. */
   private readonly ownerStructs = new Map<Owner, number[]>();
   private readonly storeRoles = new Map<Y.Item, ItemRole>();
-  private readonly nodeMaps: Map<unknown, string>;
   private readonly pagesRoot: Y.Map<unknown>;
   private ds: DeleteSet | null = null;
   private assignment: Generator<void, void, void> | null = null;
@@ -160,7 +159,6 @@ class UpdateParts implements WorkspaceUpdateParts {
   constructor(ydoc: Y.Doc, reader: ReturnType<typeof Y.createUpdateReader>) {
     this.ydoc = ydoc;
     this.reader = reader;
-    this.nodeMaps = pageNodeMaps(ydoc);
     this.pagesRoot = ydoc.getMap(PAGES);
   }
 
@@ -352,15 +350,21 @@ class UpdateParts implements WorkspaceUpdateParts {
     let role: ItemRole = OTHER;
     const parent = item.parent;
     if (parent === this.pagesRoot && item.parentSub !== null) role = { owner: undefined, kind: 'page' };
-    else if (item.content instanceof Y.ContentType && this.nodeMaps.has(item.content.type))
+    else if (
+      item.content instanceof Y.ContentType &&
+      pageOfNodes(this.pagesRoot, item.content.type) !== undefined
+    )
       role = { owner: undefined, kind: 'nodes' };
-    else if (this.nodeMaps.has(parent) && item.parentSub !== null)
+    else if (item.parentSub !== null && pageOfNodes(this.pagesRoot, parent) !== undefined)
       role = { owner: nodeOwner(item.parentSub), kind: 'node' };
     else {
       for (let type = parent; type instanceof Y.AbstractType; ) {
         const holder = type._item;
         if (!holder) break;
-        if (this.nodeMaps.has(holder.parent) && holder.parentSub !== null) {
+        if (
+          holder.parentSub !== null &&
+          pageOfNodes(this.pagesRoot, holder.parent) !== undefined
+        ) {
           role = { owner: nodeOwner(holder.parentSub), kind: 'other' };
           break;
         }
@@ -401,7 +405,7 @@ class UpdateParts implements WorkspaceUpdateParts {
     // A node the update also writes (moved, created again) is not removed.
     if (this.ownerStructs.has(owner)) return;
     if (entry.deleted || entry.parentSub === null) return;
-    const pageId = this.nodeMaps.get(entry.parent);
+    const pageId = pageOfNodes(this.pagesRoot, entry.parent);
     if (pageId === undefined) return;
     const nodes = entry.parent as Y.Map<unknown>;
     if (nodes._map.get(entry.parentSub) !== entry) return;
@@ -752,13 +756,17 @@ function findStructIndex(
   return struct.id.clock <= clock && !(struct instanceof Y.Skip) ? index : undefined;
 }
 
-function pageNodeMaps(ydoc: Y.Doc): Map<unknown, string> {
-  const nodeMaps = new Map<unknown, string>();
-  for (const [pageId, page] of ydoc.getMap<Y.Map<unknown>>(PAGES).entries()) {
-    const nodes = page.get(NODES) as Y.Map<unknown> | undefined;
-    if (nodes?._item) nodeMaps.set(nodes, pageId);
-  }
-  return nodeMaps;
+/**
+ * The id of the page whose live `nodes` map `type` is, read from the document
+ * as it is now: a page another write adds between parts counts from then on.
+ */
+function pageOfNodes(pagesRoot: Y.Map<unknown>, type: unknown): string | undefined {
+  if (!(type instanceof Y.Map)) return undefined;
+  const nodes = type._item;
+  if (!nodes || nodes.deleted || nodes.parentSub !== NODES) return undefined;
+  const page = nodes.parent instanceof Y.Map ? nodes.parent._item : null;
+  if (!page || page.deleted || page.parent !== pagesRoot) return undefined;
+  return page.parentSub ?? undefined;
 }
 
 /** Removed owners children first, and the topmost node ids on each page. */
