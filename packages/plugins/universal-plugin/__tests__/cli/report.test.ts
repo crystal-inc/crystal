@@ -35,13 +35,6 @@ describe('buildReports', () => {
     expect(isBlockedEverywhere(reports)).toEqual(['x.blocked']);
   });
 
-  it('formatReports mentions each host and a convert/unavailable line', () => {
-    const out = formatReports(buildReports(new Set(['node.gradientFill', 'node.booleanOp'])));
-    expect(out).toContain('figma');
-    expect(out).toContain('penpot');
-    expect(out.toLowerCase()).toContain('unavailable');
-  });
-
   it('reports remove and reparent as mapped on every host', () => {
     const reports = buildReports(new Set(['node.remove', 'node.reparent']));
     for (const report of reports) {

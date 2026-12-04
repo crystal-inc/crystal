@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { SDK_API_VERSION } from '@crystal/universal-plugin';
 import { negotiate, type HostProfile } from '../src/version';
 import { cap } from '../src/capabilities';
 
@@ -11,6 +12,7 @@ const profile = (caps: string[]): HostProfile => ({
 
 describe('capability negotiation', () => {
   it('passes when version floor met and all required caps present', () => {
+    expect(SDK_API_VERSION).toBeTypeOf('string');
     const r = negotiate({ universal: '>=1.2', capabilities: [cap('text'), cap('autoLayoutFlex')] },
                         profile(['text', 'autoLayoutFlex']), '1.3.0');
     expect(r.ok).toBe(true);
