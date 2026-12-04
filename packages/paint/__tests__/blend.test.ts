@@ -27,4 +27,3 @@ describe('linear-burn blend mode', () => {
     expect(equalFill(subtractive, base)).toBe(false);
   });
 });
-
