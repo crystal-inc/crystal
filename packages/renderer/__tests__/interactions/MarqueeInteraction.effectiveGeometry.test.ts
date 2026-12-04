@@ -181,12 +181,10 @@ function fixture(
 }
 const partial: Bounds = { x: 80, y: 80, width: 70, height: 70 };
 
-// Known bug: it cases assert the desired visible-scene selection.
-// Remove the expected-failure markers when marquee adopts effective geometry.
 describe('MarqueeInteraction — effective Auto Layout geometry', () => {
   it.each(['horizontal', 'vertical'] as const)(
-    'real %s layout retains canonical positions while projecting visible children',
-    (direction) => {
+    'selects the visible child after real %s layout without changing saved positions',
+    async (direction) => {
       const f = fixture({ direction });
       expect(f.graph.getNode(f.first.id)?.components.transform).toMatchObject({
         x: 200,
@@ -201,6 +199,7 @@ describe('MarqueeInteraction — effective Auto Layout geometry', () => {
         direction === 'horizontal' ? { x: 100, y: 30 } : { x: 30, y: 100 },
       );
       expect(f.h.ctx.state.commit).not.toHaveBeenCalled();
+      expect(await f.drag(partial)).toEqual(new Set([f.first.id]));
     },
   );
 
@@ -212,15 +211,7 @@ describe('MarqueeInteraction — effective Auto Layout geometry', () => {
     },
   );
 
-  it.each(['horizontal', 'vertical'] as const)(
-    'selects the visible child and excludes its displaced sibling after real %s layout',
-    async (direction) => {
-      const f = fixture({ direction });
-      expect(await f.drag(partial)).toEqual(new Set([f.first.id]));
-    },
-  );
-
-  it('indexes settled layout without a linear preview candidate search', () => {
+  it('indexes settled layout and filters candidates using visible geometry', async () => {
     const f = fixture();
     const scene = f.visibleScene();
     expect(f.h.ctx.spatialIndex.search(partial)).toContain(f.first.id);
@@ -229,10 +220,7 @@ describe('MarqueeInteraction — effective Auto Layout geometry', () => {
       x: 130,
       y: 130,
     });
-  });
 
-  it('still selects the wrong child when candidate lookup supplies every node', async () => {
-    const f = fixture();
     // Isolate narrow-phase geometry: no element can be lost by the index here.
     vi.spyOn(f.h.ctx.spatialIndex, 'search').mockReturnValue([
       f.parent.id,
@@ -290,11 +278,12 @@ describe('MarqueeInteraction — effective Auto Layout geometry', () => {
     );
   });
 
-  it('refreshes both the index and precise bounds after an overlay changes during marquee', async () => {
+  it('refreshes a live marquee after preview, ancestor and layout changes', async () => {
     const f = fixture();
     f.handler.onPointerDown(down(80, 80), f.canvas);
     f.handler.onPointerMove(move(150, 150), f.canvas);
     expect(f.h.selection.selectedIds).toEqual(new Set([f.first.id]));
+
     const preview = f.h.ctx.localScene.forOwner(Symbol('layout-change'));
     preview.batch(() => {
       preview.overrideNode(f.first.id, { transform: { x: 250 } });
@@ -302,30 +291,22 @@ describe('MarqueeInteraction — effective Auto Layout geometry', () => {
     });
     f.handler.onPointerMove(move(151, 151), f.canvas);
     expect(f.h.selection.selectedIds).toEqual(new Set([f.second.id]));
-    await f.handler.onPointerUp(up(151, 151), f.canvas);
-  });
-
-  it('refreshes geometry when a canonical ancestor moves during marquee', async () => {
-    const f = fixture();
-    f.handler.onPointerDown(down(80, 80), f.canvas);
-    f.handler.onPointerMove(move(150, 150), f.canvas);
+    preview.clear();
+    f.handler.onPointerMove(move(152, 152), f.canvas);
     expect(f.h.selection.selectedIds).toEqual(new Set([f.first.id]));
+
     f.graph.updateComponent(f.parent.id, 'transform', { x: 300 });
-    f.handler.onPointerMove(move(151, 151), f.canvas);
+    f.handler.onPointerMove(move(153, 153), f.canvas);
     expect(f.h.selection.selectedIds).toEqual(new Set());
-    await f.handler.onPointerUp(up(151, 151), f.canvas);
-  });
-
-  it('returns to canonical selection when derived geometry is released', async () => {
-    const f = fixture();
-    f.handler.onPointerDown(down(80, 80), f.canvas);
-    f.handler.onPointerMove(move(150, 150), f.canvas);
+    f.graph.updateComponent(f.parent.id, 'transform', { x: 100 });
+    f.handler.onPointerMove(move(154, 154), f.canvas);
     expect(f.h.selection.selectedIds).toEqual(new Set([f.first.id]));
+
     f.h.ctx.localScene.clearAll();
     f.syncIndex();
-    f.handler.onPointerMove(move(151, 151), f.canvas);
+    f.handler.onPointerMove(move(155, 155), f.canvas);
     expect(f.h.selection.selectedIds).toEqual(new Set([f.second.id]));
-    await f.handler.onPointerUp(up(151, 151), f.canvas);
+    await f.handler.onPointerUp(up(155, 155), f.canvas);
   });
 
   it('does not rescan the page or reread overlay nodes on subsequent marquee moves', async () => {

@@ -118,18 +118,6 @@ describe('MarqueeInteraction — spatial-index-backed selection', () => {
     expect(selected).toEqual(new Set(['a']));
   });
 
-  it('selects a partially intersected child without selecting its frame', () => {
-    const { drag } = setup((graph) => {
-      graph.addNode({ ...createNode('frame', {
-        transform: { x: 800, y: 0, width: 200, height: 200, rotation: 0 },
-      }), id: 'parent' });
-      graph.addNode({ ...createNode('rect', {
-        transform: { x: 50, y: 50, width: 100, height: 100, rotation: 0 },
-      }), id: 'child' }, 'parent');
-    });
-    expect(drag({ x: 840, y: 40, width: 20, height: 20 })).toEqual(new Set(['child']));
-  });
-
   it.each(['frame', 'section'] as const)(
     'requires full enclosure of a %s with children',
     (type) => {
@@ -142,17 +130,27 @@ describe('MarqueeInteraction — spatial-index-backed selection', () => {
     },
   );
 
-  it.each(NODE_TYPES.filter((type) => type !== 'slice'))(
-    'partially selects a childless %s regardless of its click policy',
-    (type) => {
-      const { drag } = setup((graph) => {
-        graph.addNode({ ...createNode(type, {
-          transform: { x: 800, y: 0, width: 200, height: 200, rotation: 0 },
-        }), id: 'leaf' });
-      });
-      expect(drag({ x: 790, y: -10, width: 20, height: 20 })).toEqual(new Set(['leaf']));
-    },
-  );
+  it('partially selects childless nodes regardless of their click policy', () => {
+    const leaves = NODE_TYPES.filter((type) => type !== 'slice').map(
+      (type, index) => ({ type, x: 800 + index * 400 }),
+    );
+    const { drag } = setup((graph) => {
+      for (const { type, x } of leaves) {
+        graph.addNode({
+          ...createNode(type, {
+            transform: { x, y: 0, width: 200, height: 200, rotation: 0 },
+          }),
+          id: type,
+        });
+      }
+    });
+
+    for (const { type, x } of leaves) {
+      expect(drag({ x: x - 10, y: -10, width: 20, height: 20 }), type).toEqual(
+        new Set([type]),
+      );
+    }
+  });
 
   it('reaches a nested frame without selecting its partially covered outer frame', () => {
     const { drag } = setup((graph) => {

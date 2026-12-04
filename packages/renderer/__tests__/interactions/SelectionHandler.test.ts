@@ -2753,7 +2753,7 @@ describe('SelectionHandler Auto Layout spacing', () => {
     expect(t.undo!.undoStack).toHaveLength(0);
     t.handler.destroy();
   });
-  it('opens a text field with its value selected so typing replaces it', async () => {
+  it('selects the padding input value, commits on Enter, and closes on deselection', async () => {
     const t = spacing();
     await send(t, 'pointerdown', 410, 500);
     await send(t, 'pointerup', 410, 500);
@@ -2764,18 +2764,10 @@ describe('SelectionHandler Auto Layout spacing', () => {
       0,
       input.value.length,
     ]);
-    t.handler.destroy();
-  });
-  it('clicks padding to type, Enter commits and deselection closes the input', async () => {
-    const t = spacing();
-    await send(t, 'pointerdown', 410, 500);
-    await send(t, 'pointerup', 410, 500);
-    const input = t.ctx.interactionSurface!.querySelector('input');
-    expect(input).not.toBeNull();
-    input!.value = '31.25';
-    input!.dispatchEvent(new Event('input', { bubbles: true }));
+    input.value = '31.25';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
     expect(padding(t).left).toBe(31.25);
-    input!.dispatchEvent(
+    input.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
     );
     await t.ctx.interactionTasks.beginReset();

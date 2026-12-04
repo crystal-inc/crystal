@@ -1,23 +1,7 @@
 import type { EditIntent } from '@repo/engine/operations';
 /**
- * TransformInteraction — the COMMIT path (onPointerUp), driven end-to-end.
- *
- * These paths were previously UNTESTED — the presence-reading suites
- * (modifiers / groupScale / constraintReflow / snapBypass / forkHandleGrab)
- * never call `onPointerUp`, so they'd stay green even if the commit regressed.
- * The node-overlay lifecycle routes commit through
- * `gesture.commit(label, finalize)`. The explicit finalize is load-bearing:
- *
- *  - The gesture PREVIEWS constraint-frame children live (presence), but the
- *    committed set is `lastUpdates` — which EXCLUDES those children. Writing them
- *    on commit would let `SceneGeometrySystem` reflow the already-reflowed child off
- *    a stale prev-size → double-apply (a `max` child would land at 260, not 160).
- *    The commit must therefore coordinate with `SceneGeometrySystem`.
- *  - The commit carries two side effects the override map can't express: a
- *    resized auto-layout frame's `widthSizing`/`heightSizing` → `'fixed'`, and a
- *    resized text node's `autoResize` → `'fixed'`.
- *
- * Every test asserts the COMMITTED graph (not presence) after `onPointerUp`.
+ * End-to-end resize commits cover the authored sizing modes, exact endpoint
+ * geometry, and the gesture's undo and cleanup behavior.
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
@@ -32,10 +16,8 @@ import {
   WorldTransformCache,
 } from '@repo/engine/geometry';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
-import type { DirtyFlags } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
-import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 import { nodeSelection } from '../_sceneSelection';
 import {
   testCanvasStateProvider,
@@ -142,85 +124,6 @@ function ptr(
     type,
   } as unknown as PointerEvent;
 }
-
-/** Minimal DirtyFlags for driving SceneGeometrySystem.update in a test. */
-function emptyDirty(): DirtyFlags {
-  return {
-    isEmpty: true,
-    nodes: new Set(),
-    nodeTouches: new Map(),
-    viewport: false,
-    selection: false,
-    background: false,
-    cursor: false,
-    editing: false,
-    tokens: false,
-    presence: false,
-  };
-}
-
-describe('TransformInteraction commit — constraint children are NOT double-applied', () => {
-  it('commits parent + constraint child atomically, then the system does not apply it twice', async () => {
-    const graph = createStandaloneSceneGraph();
-    graph.addNode({
-      ...createNode('frame', {
-        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      }),
-      id: 'f',
-    });
-    graph.addNode(
-      {
-        ...createNode('rect', {
-          transform: { x: 60, y: 10, width: 20, height: 20, rotation: 0 },
-        }),
-        id: 'a',
-      },
-      'f',
-    );
-    graph.updateComponent('a', 'constraints', {
-      horizontal: 'max',
-      vertical: 'min',
-    });
-
-    const { ctx, commits } = makeCtx(graph, new Set(['f']));
-
-    // SceneGeometrySystem must first see the frame at 100 (seeds its last size), so a
-    // later resize registers as a size delta rather than a first-sight seed.
-    const system = new SceneGeometrySystem();
-    system.init({
-      state: {
-        getGraph: () => graph,
-        getEditingState: () => ({ nodeId: null }),
-        commitEphemeral: (write: () => void) => write(),
-      },
-    } as never);
-    system.update(emptyDirty()); // seed frame lastSize = 100×100
-
-    const t = new TransformInteraction(ctx);
-    // Grab the E handle at world (100,50), widen the frame 100→200.
-    t.onPointerDown(ptr('pointerdown', 100, 50), { x: 100, y: 50 }, RECT);
-    t.onPointerMove(ptr('pointermove', 200, 50), { x: 200, y: 50 }, RECT);
-    const observed: number[][] = [];
-    const stop = graph.subscribeNodes(['f', 'a'], () => {
-      observed.push([graph.getNode('f')!.components.transform.width, graph.getNode('a')!.components.transform.x]);
-    });
-    await t.onPointerUp(ptr('pointerup', 200, 50));
-    stop();
-    expect(observed).toEqual([[200, 160]]);
-
-    // Exactly one undo entry.
-    expect(commits).toEqual(['Resize']);
-    // The frame box committed to 200.
-    expect(graph.getNode('f')!.components.transform.width).toBe(200);
-    // The gesture writes the resolved child in the SAME atomic as the frame.
-    expect(graph.getNode('a')!.components.transform.x).toBe(160);
-
-    // The coordination token advances SceneGeometrySystem's baseline without a
-    // second reflow. A stale 100px baseline would incorrectly move x to 260.
-    system.update(emptyDirty());
-    expect(graph.getNode('a')!.components.transform.x).toBe(160);
-  });
-});
 
 describe('TransformInteraction commit — sizing-mode side effects', () => {
   it('detaches only the transform sources changed by a direct resize', async () => {

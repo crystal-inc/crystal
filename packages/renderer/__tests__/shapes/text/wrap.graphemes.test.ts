@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { layoutTextDoc } from '../../../src/shapes/text/layout';
+import { graphemeBoundaries } from '../../../src/shapes/text/graphemeBoundaries';
 import { getMeasureContext, measureRunWidth } from '../../../src/shapes/text/measure';
 import { buildCanvasFontString } from '../../../src/shapes/text/fontString';
 import type { LayoutOptions } from '../../../src/shapes/text/types';
@@ -15,6 +16,14 @@ function hasLoneSurrogate(s: string): boolean {
 }
 
 describe('wrap.ts graphemeToCodeUnit', () => {
+  it('finds exact UTF-16 boundaries across combined graphemes and plain text', () => {
+    const text = 'a 😀👨‍👩‍👧e\u0301🇵🇱1\uFE0F\u20E3👋🏽b';
+    expect(graphemeBoundaries(text)).toEqual([0, 1, 2, 4, 12, 14, 18, 21, 25]);
+    expect(graphemeBoundaries('')).toEqual([]);
+    expect(graphemeBoundaries('   ')).toEqual([0, 1, 2]);
+    expect(graphemeBoundaries('a'.repeat(200))).toHaveLength(200);
+  });
+
   it('populates one grapheme per ASCII char', () => {
     const layout = layoutTextDoc(makeFragmentFromPlainText('hello'), NO_WRAP_OPTS);
     const run = layout.lines[0]!.runs[0]!;

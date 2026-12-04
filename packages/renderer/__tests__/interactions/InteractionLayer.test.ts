@@ -364,96 +364,89 @@ function realPenCoordinator() {
 }
 
 describe('InteractionLayer', () => {
-  it('routes to highest priority handler that canHandle', () => {
+  it('routes each owned stream to the highest eligible handler and wakes only latched gestures', () => {
+    const ctx = context();
     const layer = createLayer();
-    const low = new MockHandler(10, true);
-    const high = new MockHandler(100, true);
+    const low = new MockHandler(10, false);
+    const high = new MockHandler(100, false);
+    const lowEligible = vi.spyOn(low, 'canHandle');
+    const highEligible = vi.spyOn(high, 'canHandle');
     layer.register(low);
     layer.register(high);
-    layer.initAll(context() as any);
+    layer.initAll(ctx as never);
 
-    layer.route(
-      new PointerEvent('pointerdown'),
-      document.createElement('canvas'),
-    );
+    expect(ctx.canvas.style.touchAction).toBe('none');
+    const idleFrames = ctx.renderRequests();
+    layer.route(pointer('pointerdown', 1, 1), ctx.canvas);
+    layer.route(pointer('pointermove', 1), ctx.canvas);
+    layer.route(pointer('pointermove', 1), ctx.canvas);
+    expect(ctx.renderRequests()).toBe(idleFrames);
+    expect(high.handleCalled).toBe(false);
+    expect(low.handleCalled).toBe(false);
+    const idleHighMoves = [...high.moves];
+    const idleLowMoves = [...low.moves];
+
+    highEligible.mockReturnValue(true);
+    lowEligible.mockReturnValue(true);
+    layer.route(pointer('pointerdown', 7, 1), ctx.canvas);
     expect(high.handleCalled).toBe(true);
     expect(low.handleCalled).toBe(false);
+    expect(ctx.renderRequests()).toBe(idleFrames + 1);
+
+    layer.route(pointer('pointermove', 8, 1), ctx.canvas);
+    layer.route(pointer('pointerup', 8), ctx.canvas);
+    expect(high.moves).toEqual(idleHighMoves);
+    expect(high.ups).toEqual([]);
+    expect(low.moves).toEqual(idleLowMoves);
+
+    const frames = ctx.renderRequests();
+    layer.route(pointer('pointermove', 7, 1), ctx.canvas);
+    expect(ctx.renderRequests()).toBe(frames + 1);
+    layer.route(pointer('pointermove', 7, 1), ctx.canvas);
+    expect(ctx.renderRequests()).toBe(frames + 2);
+    layer.route(pointer('pointerup', 7), ctx.canvas);
+    expect(ctx.renderRequests()).toBe(frames + 3);
+    expect(high.moves).toEqual([...idleHighMoves, 7, 7]);
+    expect(high.ups).toEqual([7]);
+
+    highEligible.mockReturnValue(false);
+    high.handleCalled = false;
+    layer.route(pointer('pointerdown', 9, 1), ctx.canvas);
+    layer.route(pointer('pointerup', 9), ctx.canvas);
+    expect(high.handleCalled).toBe(false);
+    expect(high.ups).toEqual([7]);
+    expect(low.handleCalled).toBe(true);
+    expect(low.ups).toEqual([9]);
   });
 
-  it('skips handlers that cannot handle', () => {
-    const layer = createLayer();
-    const skip = new MockHandler(100, false);
-    const handle = new MockHandler(10, true);
-    layer.register(skip);
-    layer.register(handle);
-    layer.initAll(context() as any);
-
-    layer.route(
-      new PointerEvent('pointerdown'),
-      document.createElement('canvas'),
-    );
-    expect(skip.handleCalled).toBe(false);
-    expect(handle.handleCalled).toBe(true);
-  });
-
-  it('owns one pointer stream and rejects events from foreign pointers', () => {
-    const layer = createLayer();
-    const handler = new MockHandler(10, true);
-    layer.register(handler);
-    layer.initAll(context() as any);
-    const canvas = document.createElement('canvas');
-
-    layer.route(pointer('pointerdown', 7), canvas);
-    layer.route(pointer('pointermove', 8), canvas);
-    layer.route(pointer('pointerup', 8), canvas);
-    layer.route(pointer('pointermove', 7), canvas);
-    layer.route(pointer('pointerup', 7), canvas);
-
-    expect(handler.moves).toEqual([7]);
-    expect(handler.ups).toEqual([7]);
-  });
-
-  it('pointercancel cancels without pointer-up commit', () => {
+  it('distinguishes pointer cancellation, pressed capture loss and released capture loss', () => {
+    const ctx = context();
     const layer = createLayer();
     const handler = new MockHandler(10, true);
     layer.register(handler);
-    layer.initAll(context() as any);
-    const canvas = document.createElement('canvas');
+    layer.initAll(ctx as never);
 
-    layer.route(pointer('pointerdown', 3), canvas);
-    layer.route(pointer('pointercancel', 3), canvas);
-
+    layer.route(pointer('pointerdown', 3), ctx.canvas);
+    layer.route(pointer('pointercancel', 3), ctx.canvas);
+    layer.route(pointer('pointerup', 3), ctx.canvas);
     expect(handler.cancellations).toEqual(['pointer-cancel']);
     expect(handler.ups).toEqual([]);
-  });
+    expect(handler.isInteractionActive()).toBe(false);
 
-  it('lost capture while the button remains pressed cancels without committing', () => {
-    const layer = createLayer();
-    const handler = new MockHandler(10, true);
-    layer.register(handler);
-    layer.initAll(context() as any);
-    const canvas = document.createElement('canvas');
-
-    layer.route(pointer('pointerdown', 3, 1), canvas);
-    layer.route(pointer('lostpointercapture', 3, 1), canvas);
-
-    expect(handler.cancellations).toEqual(['lost-capture']);
+    layer.route(pointer('pointerdown', 4, 1), ctx.canvas);
+    layer.route(pointer('lostpointercapture', 4, 1), ctx.canvas);
+    layer.route(pointer('pointerup', 4), ctx.canvas);
+    expect(handler.cancellations).toEqual(['pointer-cancel', 'lost-capture']);
     expect(handler.ups).toEqual([]);
-  });
+    expect(handler.isInteractionActive()).toBe(false);
 
-  it('lost capture after button release finishes once when it precedes pointerup', () => {
-    const layer = createLayer();
-    const handler = new MockHandler(10, true);
-    layer.register(handler);
-    layer.initAll(context() as any);
-    const canvas = document.createElement('canvas');
-
-    layer.route(pointer('pointerdown', 3, 1), canvas);
-    layer.route(pointer('lostpointercapture', 3, 0), canvas);
-    layer.route(pointer('pointerup', 3, 0), canvas);
-
-    expect(handler.cancellations).toEqual([]);
-    expect(handler.ups).toEqual([3]);
+    layer.route(pointer('pointerdown', 5, 1), ctx.canvas);
+    layer.route(pointer('lostpointercapture', 5), ctx.canvas);
+    expect(handler.ups).toEqual([5]);
+    layer.route(pointer('pointerup', 5), ctx.canvas);
+    expect(handler.ups).toEqual([5]);
+    expect(handler.cancellations).toEqual(['pointer-cancel', 'lost-capture']);
+    expect(handler.isInteractionActive()).toBe(false);
   });
 
   it('cancels an interaction immediately when the active page changes', () => {
@@ -496,62 +489,45 @@ describe('InteractionLayer', () => {
     expect(handler.ups).toEqual([]);
   });
 
-  it('window blur cancels the active interaction and ignores late pointer termination', () => {
+  it('cancels on blur, pagehide and hidden visibility without accepting late releases', () => {
+    const ctx = context();
     const layer = createLayer();
     const handler = new MockHandler(10, true);
     layer.register(handler);
-    const ctx = context();
-    layer.initAll(ctx as any);
+    layer.initAll(ctx as never);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
 
     layer.route(pointer('pointerdown', 4, 1), ctx.canvas);
     window.dispatchEvent(new Event('blur'));
-    layer.route(pointer('lostpointercapture', 4, 0), ctx.canvas);
-    layer.route(pointer('pointerup', 4, 0), ctx.canvas);
-
+    layer.route(pointer('lostpointercapture', 4), ctx.canvas);
+    layer.route(pointer('pointerup', 4), ctx.canvas);
     expect(handler.cancellations).toEqual(['window-blur']);
     expect(handler.ups).toEqual([]);
-  });
-
-  it('pagehide cancels the active interaction', () => {
-    const layer = createLayer();
-    const handler = new MockHandler(10, true);
-    layer.register(handler);
-    const ctx = context();
-    layer.initAll(ctx as any);
+    expect(handler.isInteractionActive()).toBe(false);
 
     layer.route(pointer('pointerdown', 5, 1), ctx.canvas);
     window.dispatchEvent(new Event('pagehide'));
-
-    expect(handler.cancellations).toEqual(['page-hidden']);
+    layer.route(pointer('pointerup', 5), ctx.canvas);
+    expect(handler.cancellations).toEqual(['window-blur', 'page-hidden']);
     expect(handler.ups).toEqual([]);
-  });
-
-  it('visibilitychange cancels only when the document becomes hidden', () => {
-    const layer = createLayer();
-    const handler = new MockHandler(10, true);
-    layer.register(handler);
-    const ctx = context();
-    layer.initAll(ctx as any);
-    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    expect(handler.isInteractionActive()).toBe(false);
 
     layer.route(pointer('pointerdown', 6, 1), ctx.canvas);
     visibility.mockReturnValue('visible');
     document.dispatchEvent(new Event('visibilitychange'));
-    expect(handler.cancellations).toEqual([]);
+    expect(handler.isInteractionActive()).toBe(true);
+    expect(handler.cancellations).toEqual(['window-blur', 'page-hidden']);
 
     visibility.mockReturnValue('hidden');
     document.dispatchEvent(new Event('visibilitychange'));
-
-    expect(handler.cancellations).toEqual(['page-hidden']);
+    layer.route(pointer('pointerup', 6), ctx.canvas);
+    expect(handler.cancellations).toEqual([
+      'window-blur',
+      'page-hidden',
+      'page-hidden',
+    ]);
     expect(handler.ups).toEqual([]);
-  });
-
-  it('declares canvas pointer ownership before any gesture starts', () => {
-    const layer = createLayer();
-    const ctx = context();
-    layer.initAll(ctx as any);
-
-    expect(ctx.canvas.style.touchAction).toBe('none');
+    expect(handler.isInteractionActive()).toBe(false);
   });
 
   it('freezes new input, cancels the active gesture, and drains async terminal work', async () => {
@@ -1072,25 +1048,6 @@ describe('InteractionLayer', () => {
     expect(handler.cancellations).toEqual(['reset']);
   });
 
-  it('unwinds creation tool, then selection, one Escape press at a time', () => {
-    const ctx = context({
-      activeTool: { activeTool: 'shapes', activeSubTool: 'rect' },
-      selectedIds: ['shape-1'],
-    });
-    const layer = createLayer();
-    layer.initAll(ctx as never);
-
-    ctx.pressEscape();
-    expect(ctx.activeTool()).toEqual({
-      activeTool: 'move',
-      activeSubTool: 'move',
-    });
-    expect(ctx.selectedIds()).toEqual(['shape-1']);
-
-    ctx.pressEscape();
-    expect(ctx.selectedIds()).toEqual([]);
-  });
-
   it('clears a selected logical instance layer on Escape', () => {
     const ctx = context({
       selectedTargets: [
@@ -1109,41 +1066,43 @@ describe('InteractionLayer', () => {
     expect(ctx.clearSelectionCalls()).toBe(1);
   });
 
-  it.each([
-    ['Move / Hand', 'move', 'hand'],
-    ['Frame', 'frame', 'frame'],
-    ['Frame / Slice', 'frame', 'slice'],
-    ['Section', 'section', 'section'],
-    ['Rectangle', 'shapes', 'rect'],
-    ['Ellipse', 'shapes', 'ellipse'],
-    ['Polygon', 'shapes', 'polygon'],
-    ['Star', 'shapes', 'star'],
-    ['Line', 'shapes', 'line'],
-    ['Arrow', 'shapes', 'arrow'],
-    ['Pen', 'pen', 'pen'],
-    ['Pencil', 'pen', 'pencil'],
-    ['Text', 'text', 'text'],
-    ['Comment', 'comment', 'comment'],
-    ['Components', 'components', 'components'],
-  ])(
-    'resets %s to move/move while preserving selection',
-    (_label, tool, subTool) => {
-      const ctx = context({
-        activeTool: { activeTool: tool, activeSubTool: subTool },
-        selectedIds: ['shape-1'],
-      });
-      const layer = createLayer();
-      layer.initAll(ctx as never);
+  it('returns each tool to Move before the next Escape clears the selection', () => {
+    const ctx = context({ selectedIds: ['shape-1'] });
+    const layer = createLayer();
+    layer.initAll(ctx as never);
+    const tools = [
+      ['move', 'hand'],
+      ['frame', 'frame'],
+      ['frame', 'slice'],
+      ['section', 'section'],
+      ['shapes', 'ellipse'],
+      ['shapes', 'polygon'],
+      ['shapes', 'star'],
+      ['shapes', 'line'],
+      ['shapes', 'arrow'],
+      ['pen', 'pen'],
+      ['pen', 'pencil'],
+      ['text', 'text'],
+      ['comment', 'comment'],
+      ['components', 'components'],
+      ['shapes', 'rect'],
+    ] as const;
 
+    for (const [tool, subTool] of tools) {
+      ctx.state.setActiveSubTool(tool, subTool);
       ctx.pressEscape();
-
-      expect(ctx.activeTool()).toEqual({
+      expect(ctx.activeTool(), `${tool}/${subTool}`).toEqual({
         activeTool: 'move',
         activeSubTool: 'move',
       });
       expect(ctx.selectedIds()).toEqual(['shape-1']);
-    },
-  );
+      expect(ctx.clearSelectionCalls()).toBe(0);
+    }
+
+    ctx.pressEscape();
+    expect(ctx.selectedIds()).toEqual([]);
+    expect(ctx.clearSelectionCalls()).toBe(1);
+  });
 
   it('lets Escape clear Pen selection after Enter committed the path and returned to Move', async () => {
     const pen = realPenCoordinator();
@@ -1231,22 +1190,32 @@ describe('InteractionLayer', () => {
     });
   });
 
-  it.each([
-    ['Alt', { altKey: true }],
-    ['Control', { ctrlKey: true }],
-    ['Meta', { metaKey: true }],
-    ['Shift', { shiftKey: true }],
-  ] as const)('handles Escape while %s remains held', (_modifier, keys) => {
+  it('handles Escape on successive pointer streams with each held modifier', () => {
     const ctx = context();
     const handler = new EscapeHandler({ handled: true, releasePointer: true });
     const layer = createLayer();
     layer.register(handler);
     layer.initAll(ctx as never);
-    layer.route(pointer('pointerdown', 1, 1), ctx.canvas);
+    const modifiers = [
+      ['Alt', { altKey: true }],
+      ['Control', { ctrlKey: true }],
+      ['Meta', { metaKey: true }],
+      ['Shift', { shiftKey: true }],
+    ] as const;
+    const accepted: number[] = [];
 
-    ctx.pressEscape(keys);
-
-    expect(handler.escapedPointerEvents).toHaveLength(1);
+    for (const [index, [modifier, keys]] of modifiers.entries()) {
+      const pointerId = index + 1;
+      layer.route(pointer('pointerdown', pointerId, 1), ctx.canvas);
+      ctx.pressEscape(keys);
+      accepted.push(pointerId);
+      expect(
+        handler.escapedPointerEvents.map((event) => event.pointerId),
+        modifier,
+      ).toEqual(accepted);
+      layer.route(pointer('pointerup', pointerId), ctx.canvas);
+      expect(handler.ups).toEqual([]);
+    }
   });
 
   it('leaves editable DOM targets to their local UI', () => {
@@ -1460,52 +1429,6 @@ describe('InteractionLayer', () => {
     expect(viewport).toMatchObject({ x: 30, y: 40 });
     expect(cursor.resetTemporary).toHaveBeenCalledTimes(1);
     expect(resolution).toEqual({ handled: true, releasePointer: true });
-  });
-});
-
-/**
- * A gesture draws things that exist nowhere but on the gesture — the marquee
- * band, a creation preview, the guides a snap puts down. Nothing in the
- * document changes when they move, so nothing announces them, and the frame
- * that draws them has to be asked for.
- *
- * The layer asks, once, for every gesture. That is deliberately not each
- * gesture's job: an interaction written next year would have to remember, and
- * the one that forgot would look exactly like this bug — a band the user is
- * dragging that stays invisible until something unrelated wakes the loop.
- */
-describe('gesture frames', () => {
-  it('asks for a frame for every event a live gesture consumes', () => {
-    const ctx = context();
-    const layer = createLayer();
-    const handler = new MockHandler(10, true);
-    layer.register(handler);
-    layer.initAll(ctx as never);
-
-    const before = ctx.renderRequests();
-    layer.route(pointer('pointerdown', 1, 1), ctx.canvas);
-    layer.route(pointer('pointermove', 1, 1), ctx.canvas);
-    layer.route(pointer('pointermove', 1, 1), ctx.canvas);
-    layer.route(pointer('pointerup', 1, 0), ctx.canvas);
-
-    // Down, two moves, and the release that takes the chrome away again.
-    expect(ctx.renderRequests() - before).toBe(4);
-  });
-
-  it('asks for nothing while no gesture is latched', () => {
-    const ctx = context();
-    const layer = createLayer();
-    // Claims nothing, so a pointerdown latches no handler and a move is
-    // ordinary hover — whose own changes travel through the state store.
-    layer.register(new MockHandler(10, false));
-    layer.initAll(ctx as never);
-
-    const before = ctx.renderRequests();
-    layer.route(pointer('pointerdown', 1, 1), ctx.canvas);
-    layer.route(pointer('pointermove', 1, 0), ctx.canvas);
-    layer.route(pointer('pointermove', 1, 0), ctx.canvas);
-
-    expect(ctx.renderRequests() - before).toBe(0);
   });
 });
 

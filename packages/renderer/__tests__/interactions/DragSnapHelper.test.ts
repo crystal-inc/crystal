@@ -1,10 +1,8 @@
 /**
  * DragSnapHelper computes the snap-corrected drag delta and feeds its guides to
- * the snap-guide store. The drag skips it while `modifiers.snapBypass` (physical
- * Control) is held; the modifier semantics are pinned below.
+ * the snap-guide store. Modifier normalization is tested by @repo/shared.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { normalizeCanvasModifiers } from '@repo/shared';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import type { CanvasStateProvider } from '../../src/types';
@@ -108,28 +106,5 @@ describe('object snap reach after zoom changes', () => {
     scale = 1;
     expect(session.computeSnap({ ...bounds, x: 155.1 }, graph).dx).toBe(0);
     expect(session.computeSnap({ ...bounds, x: 155 }, graph).dx).toBe(-5);
-  });
-});
-
-describe('drag snap-bypass modifier', () => {
-  const mods = (keys: { metaKey?: boolean; ctrlKey?: boolean }) =>
-    normalizeCanvasModifiers({
-      metaKey: false,
-      ctrlKey: false,
-      altKey: false,
-      shiftKey: false,
-      ...keys,
-    }).snapBypass;
-
-  it('Control bypasses snapping', () => {
-    expect(mods({ ctrlKey: true })).toBe(true);
-  });
-
-  it('Cmd does not bypass snapping', () => {
-    expect(mods({ metaKey: true })).toBe(false);
-  });
-
-  it('no modifier snaps normally', () => {
-    expect(mods({})).toBe(false);
   });
 });

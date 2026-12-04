@@ -617,7 +617,7 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
     return graph;
   }
 
-  it('hovers the dragged element where it is DRAWN, not where it was committed', () => {
+  it('follows the drawn positions of a dragged element and its stationary neighbor', () => {
     const graph = twoRects();
     const h = makeHarness(graph);
     handler.init(h.ctx);
@@ -627,33 +627,12 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
     h.setPresence(dragPresence(graph, 'a', 150, 0));
 
     handler.onPointerMove(move(200, 50), canvas);
-
     expect(h.selection.hoveredId).toBe('a');
-  });
-
-  it('stops hovering the pre-drag footprint, where nothing is drawn any more', () => {
-    const graph = twoRects();
-    const h = makeHarness(graph);
-    handler.init(h.ctx);
-    const canvas = makeCanvas();
-
-    h.setPresence(dragPresence(graph, 'a', 150, 0));
 
     handler.onPointerMove(move(50, 50), canvas);
-
     expect(h.selection.hoveredId).toBeNull();
-  });
-
-  it('still reaches a stationary element, measured where IT is drawn', () => {
-    const graph = twoRects();
-    const h = makeHarness(graph);
-    handler.init(h.ctx);
-    const canvas = makeCanvas();
-
-    h.setPresence(dragPresence(graph, 'a', 150, 0));
 
     handler.onPointerMove(move(350, 50), canvas);
-
     expect(h.selection.hoveredId).toBe('b');
   });
 

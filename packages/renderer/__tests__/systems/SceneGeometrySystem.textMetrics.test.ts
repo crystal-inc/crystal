@@ -38,6 +38,7 @@ import {
   measureTextIntrinsic,
   textBoxFromMetrics,
 } from '../../src/systems/sceneGeometry/textIntrinsicSize';
+import { createTextLayoutMetricsRequest } from '../../src/text-metrics/createTextLayoutMetricsRequest';
 import {
   setActiveTextLayoutMetricsProvider,
   TextLayoutMetricsError,
@@ -109,10 +110,11 @@ function makeContext(
   } | null = null,
 ) {
   const commitEphemeralMock = vi.fn((fn: () => void) => fn());
+  const commitMock = vi.fn(() => Promise.resolve());
   const state = {
     getGraph: () => graph,
     commitEphemeral: commitEphemeralMock,
-    commit: vi.fn(() => Promise.resolve()),
+    commit: commitMock,
     getEditingState: () => ({
       nodeId: editing?.nodeId ?? null,
       cursorPos: 0,
@@ -124,7 +126,7 @@ function makeContext(
         ? (editing?.defaults ?? DEFAULT_TEXT_CREATION_PROPERTIES)
         : null) as CanvasStateProvider['getCreationProperties'],
   };
-  return { state, commitEphemeralMock };
+  return { state, commitEphemeralMock, commitMock };
 }
 
 /**
@@ -157,25 +159,28 @@ afterEach(() => {
   setActiveTextLayoutMetricsProvider(null);
 });
 
-function textGraph(
+function addTextToGraph(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
   mode: AutoResize,
   box: { readonly width: number; readonly height: number },
-  json: object = paragraphJSON('Hello'),
-) {
-  const graph = createStandaloneSceneGraph();
+  json = paragraphJSON('Hello'),
+): string {
   const node = createNode('text', {
-    transform: {
-      x: 0,
-      y: 0,
-      width: box.width,
-      height: box.height,
-      rotation: 0,
-    },
+    transform: { x: 0, y: 0, width: box.width, height: box.height, rotation: 0 },
   });
   graph.addNode(node);
   graph.updateComponent(node.id, 'text', { autoResize: mode });
   writeContent(graph, node.id, json);
-  return { graph, nodeId: node.id };
+  return node.id;
+}
+
+function textGraph(
+  mode: AutoResize,
+  box: { readonly width: number; readonly height: number },
+  json = paragraphJSON('Hello'),
+) {
+  const graph = createStandaloneSceneGraph();
+  return { graph, nodeId: addTextToGraph(graph, mode, box, json) };
 }
 
 /**
@@ -247,23 +252,6 @@ describe('text intrinsic sizing — resize-mode policy', () => {
     });
   });
 
-  it('never narrows: a fractional measurement never reaches the transform below its own content', () => {
-    const { width, height } = sizeAfter('auto-both', {
-      width: 300,
-      height: 80,
-      provider: constantProvider({
-        logicalSize: { width: 129.25, height: 121.5 },
-        firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
-      }),
-    });
-    // Ceiled, not rounded: 129.25 -> 130 (rounding to nearest would give 129,
-    // a box a quarter-pixel narrower than the glyphs it holds), 121.5 -> 122.
-    expect(width).toBe(130);
-    expect(width).toBeGreaterThanOrEqual(129.25);
-    expect(height).toBe(122);
-    expect(height).toBeGreaterThanOrEqual(121.5);
-  });
-
   it('leaves an already-integral measurement untouched', () => {
     // Ceiling a value that is already a whole pixel must not grow it further.
     const { width, height } = sizeAfter('auto-both', {
@@ -302,33 +290,121 @@ describe('text intrinsic sizing — resize-mode policy', () => {
     });
   });
 
-  it('quantizes to a box that always contains its content, and storage leaves it untouched', () => {
-    // `textBoxFromMetrics` ceils before this ever reaches the plan, so the
-    // scene graph's own write boundary — which still runs, for every node
-    // type — has nothing left to round: the stored box IS the ceiled one.
-    const { graph, nodeId } = textGraph('auto-both', {
-      width: 300,
-      height: 80,
-    });
-    install(
-      constantProvider({
-        logicalSize: { width: 129.25, height: 121.5 },
-        firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
-      }),
+  it('privately sizes all eligible authored boxes and reuses their settled measurements', () => {
+    const graph = createStandaloneSceneGraph();
+    const both = addTextToGraph(
+      graph,
+      'auto-both',
+      { width: 137, height: 41 },
+      multiParagraphJSON(['Line A', '', 'Line B']),
     );
-    const system = new SceneGeometrySystem();
-    system.init({
-      state: makeContext(graph).state,
-      localScene: geometryTestScene(graph),
-    } as never);
-    system.update();
-
-    expect(
-      geometryTestScene(graph).getEffectiveNode(nodeId)!.components.transform,
-    ).toMatchObject({
-      width: 130,
-      height: 122,
+    const heightOnly = addTextToGraph(
+      graph,
+      'auto-height',
+      { width: 80, height: 1 },
+      multiParagraphJSON(['The quick brown fox', 'jumps over the dog']),
+    );
+    const singleLine = addTextToGraph(
+      graph,
+      'auto-width',
+      { width: 1, height: 1 },
+      multiParagraphJSON(['Line one', 'Line two', 'Line three']),
+    );
+    const emptyBoth = addTextToGraph(
+      graph,
+      'auto-both',
+      { width: 0, height: 0 },
+      paragraphJSON(''),
+    );
+    const emptyHeight = addTextToGraph(
+      graph,
+      'auto-height',
+      { width: 100, height: 0 },
+      paragraphJSON(''),
+    );
+    const fixed = addTextToGraph(graph, 'fixed', { width: 200, height: 50 });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
+    graph.addNode(rect);
+
+    const measured = new Map<string, { width: number; fullHeight: number }>([
+      [both, { width: 129.25, fullHeight: 121.5 }],
+      [heightOnly, { width: 150, fullHeight: 40 }],
+      [singleLine, { width: 110, fullHeight: 60 }],
+      [emptyBoth, { width: 0, fullHeight: 20 }],
+      [emptyHeight, { width: 0, fullHeight: 20 }],
+    ]);
+    const requests: TextLayoutMetricsRequest[] = [];
+    install({
+      internFont: () => 0,
+      measureText(request) {
+        const size = measured.get(request.nodeId);
+        if (!size)
+          throw new Error(`Unexpected measurement of ${request.nodeId}`);
+        requests.push(request);
+        return {
+          revision: request.revision,
+          logicalSize: { width: size.width, height: size.fullHeight },
+          firstLine: { blockSize: 20, baselineFromTop: 16 },
+        };
+      },
+    });
+
+    const { state, commitEphemeralMock, commitMock } = makeContext(graph);
+    const localScene = geometryTestScene(graph);
+    const system = new SceneGeometrySystem();
+    system.init({ state, localScene } as never);
+    try {
+      system.update();
+
+      expect(requests.map(({ nodeId }) => nodeId).sort()).toEqual(
+        [...measured.keys()].sort(),
+      );
+      expect(requests.find(({ nodeId }) => nodeId === both)).toMatchObject({
+        boxWidth: 137,
+        boxHeight: 41,
+      });
+      expect(
+        requests.find(({ nodeId }) => nodeId === emptyBoth)?.document
+          .byteLength,
+      ).toBeGreaterThan(0);
+
+      const boxes = [
+        [both, { width: 130, height: 122 }, { width: 137, height: 41 }],
+        [heightOnly, { width: 80, height: 40 }, { width: 80, height: 1 }],
+        [singleLine, { width: 110, height: 20 }, { width: 1, height: 1 }],
+        [emptyBoth, { width: 0, height: 20 }, { width: 0, height: 0 }],
+        [emptyHeight, { width: 100, height: 20 }, { width: 100, height: 0 }],
+        [fixed, { width: 200, height: 50 }, { width: 200, height: 50 }],
+        [rect.id, { width: 100, height: 100 }, { width: 100, height: 100 }],
+      ] as const;
+      const expectBoxes = () => {
+        for (const [id, effective, authored] of boxes) {
+          expect(
+            localScene.getEffectiveNode(id)?.components.transform,
+            id,
+          ).toMatchObject(effective);
+          expect(graph.getNode(id)?.components.transform, id).toMatchObject(
+            authored,
+          );
+        }
+      };
+      expectBoxes();
+
+      system.update();
+      // Force another frame through the version gate without changing layout.
+      graph.updateComponent(both, 'appearance', { opacity: 0.5 });
+      system.update();
+
+      expectBoxes();
+      expect(requests).toHaveLength(measured.size);
+      expect(commitEphemeralMock).not.toHaveBeenCalled();
+      expect(commitMock).not.toHaveBeenCalled();
+    } finally {
+      system.destroy();
+      graph.destroy();
+    }
   });
 
   it('falls back to the full measured height when there is no first line', () => {
@@ -343,14 +419,6 @@ describe('text intrinsic sizing — resize-mode policy', () => {
         { width: 999, height: 999 },
       ),
     ).toEqual({ width: 40, height: 12 });
-  });
-
-  it('never reads a wrapping mode’s width from the measurement', () => {
-    // In a wrapped mode the provider reports the UNWRAPPED intrinsic width
-    // (render-core's `max_intrinsic_width`), which is not the box the user set.
-    expect(
-      textBoxFromMetrics('auto-height', CANONICAL, { width: 42, height: 7 }),
-    ).toEqual({ width: 42, height: 122 });
   });
 });
 
@@ -737,23 +805,6 @@ describe('text intrinsic sizing — when a measurement is taken', () => {
     return { graph, node };
   };
 
-  it('measures once for an unchanged payload, however often it is asked', () => {
-    const { graph, node } = text();
-    const provider = constantProvider({
-      logicalSize: { width: 129.25, height: 121.5 },
-      firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
-    });
-    clearTextIntrinsicMetricsCache(provider);
-
-    const component = geometryTestScene(graph).getEffectiveNode(node.id)!
-      .components.text!;
-    const box = { width: 200, height: 40 };
-    measureTextIntrinsic(provider, node.id, component, box);
-    measureTextIntrinsic(provider, node.id, component, box);
-
-    expect(provider.requests.length).toBe(1);
-  });
-
   it('keeps a page of more than 4096 texts measured', () => {
     const { graph, node } = text();
     const component = graph.getNode(node.id)!.components.text!;
@@ -774,51 +825,35 @@ describe('text intrinsic sizing — when a measurement is taken', () => {
     expect(provider.requests.length).toBe(ids.length);
   });
 
-  it('answers an equal document from a fresh component value', () => {
+  it('reuses unchanged text and invalidates measurement for settings and body edits', () => {
     const { graph, node } = text();
     const provider = constantProvider({
-      logicalSize: { width: 129.25, height: 121.5 },
-      firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
+      logicalSize: CANONICAL.logicalSize,
+      firstLine: CANONICAL.firstLine,
     });
     clearTextIntrinsicMetricsCache(provider);
-    const component = graph.getNode(node.id)!.components.text!;
-    const box = { width: 200, height: 40 };
-    measureTextIntrinsic(provider, node.id, component, box);
-    // A copy of the slot (the same body, same settings) is the same request.
-    measureTextIntrinsic(provider, node.id, { ...component }, box);
-    expect(provider.requests.length).toBe(1);
-    // A setting outside the body is part of the key.
-    measureTextIntrinsic(provider, node.id, { ...component, maxLines: 2 }, box);
-    expect(provider.requests.length).toBe(2);
-  });
 
-  it('re-measures when the document changes, at the next revision', () => {
-    const { graph, node } = text();
-    const provider = constantProvider({
-      logicalSize: { width: 129.25, height: 121.5 },
-      firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
-    });
-    clearTextIntrinsicMetricsCache(provider);
     const box = { width: 200, height: 40 };
+    const component = () =>
+      geometryTestScene(graph).getEffectiveNode(node.id)!.components.text!;
+    const size = () =>
+      measureTextIntrinsic(provider, node.id, component(), box);
+    const first = size();
+    expect(size()).toEqual(first);
+    expect(
+      measureTextIntrinsic(provider, node.id, { ...component() }, box),
+    ).toEqual(first);
+    expect(provider.requests.map(({ revision }) => revision)).toEqual([0]);
 
-    measureTextIntrinsic(
-      provider,
-      node.id,
-      geometryTestScene(graph).getEffectiveNode(node.id)!.components.text!,
-      box,
-    );
+    graph.updateComponent(node.id, 'text', { maxLines: 2 });
+    size();
+    expect(provider.requests.map(({ revision }) => revision)).toEqual([0, 1]);
+
     writeContent(graph, node.id, paragraphJSON('Hello!'));
-    measureTextIntrinsic(
-      provider,
-      node.id,
-      geometryTestScene(graph).getEffectiveNode(node.id)!.components.text!,
-      box,
-    );
-
-    expect(provider.requests.length).toBe(2);
-    expect(provider.requests[1]!.revision).toBe(
-      provider.requests[0]!.revision + 1,
-    );
+    size();
+    expect(provider.requests.map(({ revision }) => revision)).toEqual([
+      0, 1, 2,
+    ]);
   });
 
   it('re-measures a wrapping mode when the box width moves, and an unwrapped mode never does', () => {
@@ -999,12 +1034,17 @@ describe('text intrinsic sizing — first-frame lifecycle', () => {
     }
   });
 
-  it('sizes a click-created empty node from the caret’s typing style', () => {
-    // The first frame of a click-created node IS the empty-document case: PM
-    // keeps the pending style in `storedMarks`, so the only way it can reach
-    // the measurement is through the synthesized zero-length run.
+  it('sends the caret’s typing style only for the actively edited empty node', () => {
+    // The pending style lives in PM storedMarks, so on its first frame the
+    // actively edited node must carry it in a synthesized zero-length run.
     const { graph, nodeId } = scenario();
     writeContent(graph, nodeId, paragraphJSON(''));
+    const inactiveId = addTextToGraph(
+      graph,
+      'auto-both',
+      { width: 1, height: 1 },
+      paragraphJSON(''),
+    );
 
     const provider = new FixtureTextLayoutMetricsProvider();
     provider.register(nodeId, 0, {
@@ -1012,31 +1052,70 @@ describe('text intrinsic sizing — first-frame lifecycle', () => {
       logicalSize: { width: 0, height: 24 },
       firstLine: { blockSize: 24, baselineFromTop: 19 },
     });
+    provider.register(inactiveId, 0, {
+      revision: 0,
+      logicalSize: { width: 0, height: 20 },
+      firstLine: { blockSize: 20, baselineFromTop: 16 },
+    });
     install(provider);
 
-    const { state } = makeContext(graph, {
-      nodeId,
-      defaults: {
-        ...DEFAULT_TEXT_CREATION_PROPERTIES,
-        fontSize: 30,
-        lineHeight: { unit: 'px', value: 24 },
-      },
-    });
+    const defaults: TextCreationProperties = {
+      ...DEFAULT_TEXT_CREATION_PROPERTIES,
+      fontSize: 30,
+      lineHeight: { unit: 'px', value: 24 },
+    };
+    const { state } = makeContext(graph, { nodeId, defaults });
+    const localScene = geometryTestScene(graph);
     const system = new SceneGeometrySystem();
-    system.init({ state, localScene: geometryTestScene(graph) } as never);
-    system.update();
+    system.init({ state, localScene } as never);
+    try {
+      system.update();
 
-    expect(
-      geometryTestScene(graph).getEffectiveNode(nodeId)!.components.transform,
-    ).toMatchObject({
-      width: 0,
-      height: 24,
-    });
-    // The style reached the provider inside the DOCUMENT, not beside it — the
-    // request has no channel of its own for it, deliberately, because paint
-    // reads the same flattening.
-    expect(provider.requests[0]).not.toHaveProperty('emptyDocumentStyle');
-    expect(provider.requests[0]!.document.byteLength).toBeGreaterThan(0);
+      expect(
+        localScene.getEffectiveNode(nodeId)?.components.transform,
+      ).toMatchObject({
+        width: 0,
+        height: 24,
+      });
+      expect(
+        localScene.getEffectiveNode(inactiveId)?.components.transform,
+      ).toMatchObject({
+        width: 0,
+        height: 20,
+      });
+      expect(provider.requests.map((request) => request.nodeId).sort()).toEqual(
+        [nodeId, inactiveId].sort(),
+      );
+      const actual = provider.requests.find(
+        (request) => request.nodeId === nodeId,
+      )!;
+      const inactive = provider.requests.find(
+        (request) => request.nodeId === inactiveId,
+      )!;
+      expect(actual).not.toHaveProperty('emptyDocumentStyle');
+
+      // Inspect requests actually made by the system. The explicit encodings
+      // distinguish a missing caret style from a style that leaked to its neighbour.
+      const canonical = (id: string) => ({
+        nodeId: id,
+        revision: 0,
+        text: graph.getNode(id)!.components.text!,
+        boxWidth: 1,
+        boxHeight: 1,
+        internFont: provider.internFont,
+      });
+      const plain = createTextLayoutMetricsRequest(canonical(inactiveId));
+      const styled = createTextLayoutMetricsRequest({
+        ...canonical(nodeId),
+        emptyParagraphStyle: { ...defaults, italic: false },
+      });
+      expect(inactive.document).toEqual(plain.document);
+      expect(actual.document).toEqual(styled.document);
+      expect(actual.document).not.toEqual(inactive.document);
+    } finally {
+      system.destroy();
+      graph.destroy();
+    }
   });
 });
 

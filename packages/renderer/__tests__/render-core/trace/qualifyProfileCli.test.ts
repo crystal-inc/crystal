@@ -234,20 +234,13 @@ const interruptedReport = {
 };
 
 describe('profiler:qualify', { timeout: QUALIFIER_TEST_TIMEOUT_MS }, () => {
-  it('prints the exact qualified-session report with exit 0', () => {
-    const result = runQualifier(qualifiedFixture);
-
-    expectExitStatus(result, 0);
-    expect(result.stderr).toBe('');
-    expect(result.stdout).toBe(jsonOutput(qualifiedReport));
-  });
-
-  it('returns byte-identical JSON for identical input', () => {
+  it('prints the exact qualified report and repeats it byte for byte', () => {
     const first = runQualifier(qualifiedFixture);
     const second = runQualifier(qualifiedFixture);
 
     expectExitStatus(first, 0);
     expect(first.stderr).toBe('');
+    expect(first.stdout).toBe(jsonOutput(qualifiedReport));
     expectExitStatus(second, 0);
     expect(second.stderr).toBe('');
     expect(second.stdout).toBe(first.stdout);

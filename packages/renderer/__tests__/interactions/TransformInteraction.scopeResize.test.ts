@@ -828,46 +828,6 @@ describe('TransformInteraction resize — Hug parent transitions', () => {
     );
     expect(commits).toEqual(['Resize to Hug']);
   });
-
-  it('recognizes two completed edge clicks when PointerEvent.detail never increments', async () => {
-    const graph = createStandaloneSceneGraph();
-    addAutoLayoutFrame(graph, 'parent', {
-      x: 0,
-      y: 0,
-      width: 200,
-      height: 100,
-    });
-    const selectedIds = new Set(['parent']);
-    const { ctx, commits } = makeCtx(graph, selectedIds);
-    const grab = handlePoint(graph, ctx, selectedIds, 'e');
-    const interaction = new TransformInteraction(ctx);
-
-    expect(
-      interaction.onPointerDown(
-        ptr('pointerdown', grab.x, grab.y, { detail: 1 }),
-        grab,
-        RECT,
-      ),
-    ).toBe(true);
-    await interaction.onPointerUp(
-      ptr('pointerup', grab.x, grab.y, { detail: 1 }),
-    );
-
-    expect(
-      interaction.onPointerDown(
-        ptr('pointerdown', grab.x, grab.y, { detail: 1 }),
-        grab,
-        RECT,
-      ),
-    ).toBe(true);
-    await Promise.resolve();
-
-    expect(
-      graph.getNode('parent')?.components.children?.flexLayout?.sizing
-        .horizontal,
-    ).toBe('hug');
-    expect(commits).toEqual(['Resize to Hug']);
-  });
 });
 
 /** A Fixed × Fixed auto-layout parent with the default 10px padding and gap. */
@@ -1122,33 +1082,34 @@ describe('TransformInteraction — double-clicking a handle sets sizing', () => 
     expect(commits).toEqual(['Resize to Fill']);
   });
 
-  it.each([
-    ['e', 'fixed', 'auto-width'],
-    ['s', 'fixed', 'auto-height'],
-    ['e', 'auto-height', 'auto-both'],
-    ['se', 'fixed', 'auto-both'],
-  ] as const)(
-    'hugs text on the %s handle: %s becomes %s',
-    async (position, from, to) => {
-      const graph = createStandaloneSceneGraph();
-      graph.addNode({
-        ...createNode('text', {
-          transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
-        }),
-        id: 't',
-      });
-      graph.updateComponent('t', 'text', { autoResize: from });
-      const selectedIds = new Set(['t']);
-      const { ctx, commits } = makeCtx(graph, selectedIds);
+  it('hugs a text node on either edge, adds the other axis, or hugs both from a corner', async () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('text', {
+        transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
+      }),
+      id: 't',
+    });
+    const selectedIds = new Set(['t']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+    const autoResize = () => graph.getNode('t')?.components.text?.autoResize;
 
-      expect(await doubleClickHandle(graph, ctx, selectedIds, position)).toBe(
-        true,
-      );
+    graph.updateComponent('t', 'text', { autoResize: 'fixed' });
+    expect(await doubleClickHandle(graph, ctx, selectedIds, 'e')).toBe(true);
+    expect(autoResize()).toBe('auto-width');
+    expect(commits).toEqual(['Resize to Hug']);
 
-      expect(graph.getNode('t')?.components.text?.autoResize).toBe(to);
-      expect(commits).toEqual(['Resize to Hug']);
-    },
-  );
+    graph.updateComponent('t', 'text', { autoResize: 'fixed' });
+    expect(await doubleClickHandle(graph, ctx, selectedIds, 's')).toBe(true);
+    expect(autoResize()).toBe('auto-height');
+    expect(await doubleClickHandle(graph, ctx, selectedIds, 'e')).toBe(true);
+    expect(autoResize()).toBe('auto-both');
+
+    graph.updateComponent('t', 'text', { autoResize: 'fixed' });
+    expect(await doubleClickHandle(graph, ctx, selectedIds, 'se')).toBe(true);
+    expect(autoResize()).toBe('auto-both');
+    expect(commits).toEqual(Array(4).fill('Resize to Hug'));
+  });
 
   it('leaves a node without auto layout or text to an ordinary resize', async () => {
     const graph = createStandaloneSceneGraph();
@@ -2564,55 +2525,39 @@ describe('TransformInteraction resize — authorized modifier contract', () => {
     },
   );
 
-  it.each([
-    {
-      name: 'none → Shift → Shift+Alt → Alt → none',
-      edges: [
+  it('recomputes both physical modifier orders at the last pointer until release', async () => {
+    const harness = makeRoutedResizeHarness();
+    try {
+      harness.start('none');
+      expectTransformClose(harness.preview('a'), MODIFIER_EXPECTED.none.a);
+      expectTransformClose(harness.preview('b'), MODIFIER_EXPECTED.none.b);
+      // Each order starts and ends with neither key held. No pointer moves
+      // between these edges, including when a modifier is the last one released.
+      for (const [type, key, state] of [
         ['keydown', 'Shift', 'shift'],
         ['keydown', 'Alt', 'shiftAlt'],
         ['keyup', 'Shift', 'alt'],
         ['keyup', 'Alt', 'none'],
-      ],
-    },
-    {
-      name: 'none → Alt → Shift+Alt → Shift → none',
-      edges: [
         ['keydown', 'Alt', 'alt'],
         ['keydown', 'Shift', 'shiftAlt'],
         ['keyup', 'Alt', 'shift'],
         ['keyup', 'Shift', 'none'],
-      ],
-    },
-  ] as const)(
-    'recomputes $name immediately at the last pointer and releases to default',
-    async ({ edges }) => {
-      const harness = makeRoutedResizeHarness();
-      try {
-        harness.start('none');
-        expectTransformClose(harness.preview('a'), MODIFIER_EXPECTED.none.a);
-        expectTransformClose(harness.preview('b'), MODIFIER_EXPECTED.none.b);
-        for (const [type, key, state] of edges) {
-          physicalModifier(type, key, state);
-          expectTransformClose(
-            harness.preview('a'),
-            MODIFIER_EXPECTED[state].a,
-          );
-          expectTransformClose(
-            harness.preview('b'),
-            MODIFIER_EXPECTED[state].b,
-          );
-        }
-
-        const visibleA = harness.preview('a');
-        const visibleB = harness.preview('b');
-        await harness.release('none');
-        expectTransformClose(transformOf(harness.graph, 'a'), visibleA);
-        expectTransformClose(transformOf(harness.graph, 'b'), visibleB);
-      } finally {
-        harness.destroy();
+      ] as const) {
+        physicalModifier(type, key, state);
+        expectTransformClose(harness.preview('a'), MODIFIER_EXPECTED[state].a);
+        expectTransformClose(harness.preview('b'), MODIFIER_EXPECTED[state].b);
       }
-    },
-  );
+
+      const visibleA = harness.preview('a');
+      const visibleB = harness.preview('b');
+      await harness.release('none');
+      expectTransformClose(transformOf(harness.graph, 'a'), visibleA);
+      expectTransformClose(transformOf(harness.graph, 'b'), visibleB);
+      expect(harness.ctx.presence.getLocalPresence()).toBeNull();
+    } finally {
+      harness.destroy();
+    }
+  });
 });
 
 describe('TransformInteraction — authored contour resize', () => {

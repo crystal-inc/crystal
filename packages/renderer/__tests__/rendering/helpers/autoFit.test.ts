@@ -49,41 +49,51 @@ function fittedFractionalSet() {
 }
 
 describe('projectAutoFitContainer', () => {
-  it('preserves the exact box and zero offsets for an already fitted fractional wrapper', () => {
+  it('reuses an already fitted wrapper and retains each real fractional edit', () => {
     const { set, variants } = fittedFractionalSet();
+    const variant = variants[0]!;
+    const settled = projectAutoFitContainer(set, variants);
+    expect(settled?.transform).toBe(set.components.transform);
+    expect(settled?.childOffset).toEqual({ x: 0, y: 0 });
 
-    const projection = projectAutoFitContainer(set, variants);
-
-    expect(projection?.transform).toBe(set.components.transform);
-    expect(projection?.childOffset).toEqual({ x: 0, y: 0 });
-  });
-
-  it.each([
-    ['x', 1e-8],
-    ['x', -1e-8],
-    ['y', 1e-8],
-    ['y', -1e-8],
-    ['width', 1e-8],
-    ['height', 1e-8],
-  ] as const)('retains a real subpixel %s change of %s', (field, delta) => {
-    const { set, variants } = fittedFractionalSet();
-    variants[0]!.components.transform[field] += delta;
-
-    const projection = projectAutoFitContainer(set, variants);
-
-    expect(projection).not.toBeNull();
-    if (field === 'x' || field === 'y') {
-      expect(Math.abs(projection!.childOffset[field])).toBeGreaterThan(
-        Math.abs(delta) / 2,
-      );
-    } else {
-      expect(
-        Math.abs(
-          projection!.transform[field] - set.components.transform[field],
-        ),
-      ).toBeGreaterThan(delta / 2);
+    const edits = [
+      ['x', 1e-8],
+      ['x', -1e-8],
+      ['y', 1e-8],
+      ['y', -1e-8],
+      ['width', 1e-8],
+      ['height', 1e-8],
+    ] as const;
+    for (const [field, delta] of edits) {
+      const description = `${field} ${delta}`;
+      const edited = {
+        ...variant,
+        components: {
+          ...variant.components,
+          transform: {
+            ...variant.components.transform,
+            [field]: variant.components.transform[field] + delta,
+          },
+        },
+      };
+      const projection = projectAutoFitContainer(set, [edited]);
+      expect(projection, description).not.toBeNull();
+      if (field === 'x' || field === 'y') {
+        expect(
+          Math.abs(projection!.childOffset[field]),
+          description,
+        ).toBeGreaterThan(Math.abs(delta) / 2);
+      } else {
+        expect(
+          Math.abs(
+            projection!.transform[field] - set.components.transform[field],
+          ),
+          description,
+        ).toBeGreaterThan(delta / 2);
+      }
     }
   });
+
   it('hugs the rotated variant box rather than its unrotated dimensions', () => {
     const { set, variants } = componentSet(1);
     variants[0]!.components.transform = {

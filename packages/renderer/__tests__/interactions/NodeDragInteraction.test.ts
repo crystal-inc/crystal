@@ -488,8 +488,10 @@ describe('NodeDragInteraction — translation via presence', () => {
     });
   });
 
-  it('keeps selection chrome through a press and twitch, hiding it only after drag starts', async () => {
-    const { drag, context, canvasRect } = setup({ select: ['r1'] });
+  it('keeps selection chrome through a click that moves and writes nothing', async () => {
+    const { drag, context, graph, presence, rec, canvasRect } = setup({
+      select: ['r1'],
+    });
     const producer = new ChromeProducer(context);
     const assertVisible = () => {
       const chrome = producer.build();
@@ -502,7 +504,13 @@ describe('NodeDragInteraction — translation via presence', () => {
     assertVisible();
     drag.onPointerMove(pmove(53, 51), { x: 53, y: 51 }, canvasRect);
     assertVisible();
+    const committedTransform = () => graph.getNode('r1')!.components.transform;
+    expect(
+      presence.current?.overrides.get('r1')?.transform ?? committedTransform(),
+    ).toMatchObject({ x: 10, y: 10 });
     expect(await drag.finish(pup())).toEqual({ kind: 'click' });
+    expect(rec.commits).toHaveLength(0);
+    expect(committedTransform()).toMatchObject({ x: 10, y: 10 });
     assertVisible();
 
     press(drag, 'r1', 50, 50);
@@ -519,50 +527,6 @@ describe('NodeDragInteraction — translation via presence', () => {
     await drag.finish(pup());
     assertVisible();
     producer.dispose();
-  });
-
-  it('a twitch under the screen drag threshold moves nothing and commits nothing', async () => {
-    const { drag, graph, presence, rec, canvasRect } = setup({
-      select: ['r1'],
-    });
-
-    press(drag, 'r1', 50, 50);
-    drag.onPointerMove(pmove(53, 51), { x: 53, y: 51 }, canvasRect);
-
-    const override = presence.current?.overrides.get('r1')?.transform;
-    if (override) expect(override).toMatchObject({ x: 10, y: 10 });
-    expect(await drag.finish(pup())).toEqual({ kind: 'click' });
-    expect(rec.commits).toHaveLength(0);
-    expect(graph.getNode('r1')!.components.transform).toMatchObject({
-      x: 10,
-      y: 10,
-    });
-  });
-
-  it('a single-node drag writes a local presence override, NOT the graph', () => {
-    const { drag, graph, presence, rec, canvasRect } = setup({
-      select: ['r1'],
-    });
-
-    // Grab r1's interior (it's selected → grabbable from anywhere inside).
-    expect(press(drag, 'r1', 50, 50)).toBe(true);
-    // Drag by (+40, +30). Cursor world == client at scale 1.
-    drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
-
-    // Presence reflects the in-flight drag.
-    expect(presence.current).not.toBeNull();
-    expect(presence.current!.kind).toBe('drag');
-    // A drag override carries the FULL transform (committed w/h/rotation + WORLD x/y).
-    expect(presence.current!.overrides.get('r1')!.transform).toMatchObject({
-      x: 50,
-      y: 40,
-    });
-
-    // Graph transform is UNTOUCHED mid-drag.
-    expect(graph.getNode('r1')!.components.transform.x).toBe(10);
-    expect(graph.getNode('r1')!.components.transform.y).toBe(10);
-    expect(rec.commits).toHaveLength(0);
-    expect(rec.commitEphemeralCount).toBe(0);
   });
 
   it('multi-select drag writes one override per node (each local to its parent)', () => {
@@ -1542,13 +1506,25 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
     expect(batchUpdate).toHaveBeenCalledOnce();
   });
 
-  it('pointerup commits exactly one labeled atomic and clears overlays', async () => {
+  it('previews through presence, then commits one labeled atomic and clears overlays', async () => {
     const { drag, graph, presence, localScene, rec, canvasRect } = setup({
       select: ['r1'],
     });
 
-    press(drag, 'r1', 50, 50);
+    expect(press(drag, 'r1', 50, 50)).toBe(true);
     drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
+    expect(presence.current?.kind).toBe('drag');
+    expect(presence.current?.overrides.get('r1')?.transform).toMatchObject({
+      x: 50,
+      y: 40,
+    });
+    expect(graph.getNode('r1')!.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+    });
+    expect(rec.commits).toHaveLength(0);
+    expect(rec.commitEphemeralCount).toBe(0);
+
     await drag.onPointerUp(pup());
 
     // Exactly one commit, labeled 'Move'. No ephemeral writes ever.
@@ -1899,8 +1875,10 @@ describe('NodeDragInteraction — snap feeds presence', () => {
  * the seam where threshold, lock, snap, dwell, reorder and commit are decided.
  */
 const MOVE_MODIFIERS = normalizeCanvasModifiers(EMPTY_MODIFIERS);
-const AXIS_LOCK_KEYS = { ...EMPTY_MODIFIERS, shiftKey: true };
-const AXIS_LOCK_MODIFIERS = normalizeCanvasModifiers(AXIS_LOCK_KEYS);
+const AXIS_LOCK_MODIFIERS = normalizeCanvasModifiers({
+  ...EMPTY_MODIFIERS,
+  shiftKey: true,
+});
 
 function startSession(
   s: Setup,
@@ -1954,14 +1932,12 @@ it.each([false, true])(
 );
 
 describe('CanvasNodeDragSession — Move', () => {
-  it('commits one Move for a travelled gesture and releases the projection', async () => {
+  it('commits the final sample in one Move and releases the projection', async () => {
     const s = setup({ select: ['r1'] });
     const session = startSession(s, 'r1', { x: 50, y: 50 });
 
-    session.sample({
-      pointerWorld: { x: 90, y: 90 },
-      modifiers: MOVE_MODIFIERS,
-    });
+    session.sample(at(60, 60));
+    session.sample(at(90, 90));
     const outcome = await session.finish();
 
     expect(outcome).toEqual({
@@ -2094,38 +2070,6 @@ describe('CanvasNodeDragSession — Move', () => {
     expect(s.rec.commits).toEqual([]);
     expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
       x: 10,
-      y: 10,
-    });
-  });
-
-  it('lands the LAST sample it was given, not an earlier one', async () => {
-    const s = setup({ select: ['r1'] });
-    const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-    session.sample(at(60, 60));
-    session.sample(at(90, 90));
-    await session.finish();
-
-    // Grab (50,50) on a node at (10,10); the LAST sample's delta is (40,40).
-    // The intermediate (60,60) would have landed it at (20,20).
-    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
-      x: 50,
-      y: 50,
-    });
-  });
-
-  it('locks the dominant axis while the axis-lock modifier is held', async () => {
-    const s = setup({ select: ['r1'] });
-    const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-    session.sample({
-      pointerWorld: { x: 90, y: 80 },
-      modifiers: AXIS_LOCK_MODIFIERS,
-    });
-
-    // +40 x dominates +30 y → y collapses to the node's start.
-    expect(s.presence.current!.overrides.get('r1')!.transform).toMatchObject({
-      x: 50,
       y: 10,
     });
   });

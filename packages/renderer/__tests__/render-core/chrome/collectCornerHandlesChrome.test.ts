@@ -93,79 +93,36 @@ function maxCornerDrift(
 }
 
 describe('collectCornerHandlesChrome', () => {
-  it('returns null when nothing is selected', () => {
-    const graph = makeGraph({ a: makeNode('a', {}, uniformValue(8)) });
-    expect(
-      collectCornerHandlesChrome({
-        ...baseInputs(),
-        selectedIds: new Set(),
-        graph,
-      }),
-    ).toBeNull();
-  });
-
-  it('returns null for a multi-selection', () => {
+  it('shows handles only on an eligible single selection at the current scale', () => {
     const graph = makeGraph({
-      a: makeNode('a', {}, uniformValue(8)),
-      b: makeNode('b', {}, uniformValue(8)),
+      standard: makeNode('standard', {}, uniformValue(8)),
+      alternate: makeNode('alternate', { x: 150 }, uniformValue(12)),
+      narrow: makeNode('narrow', { width: 30 }, uniformValue(8)),
+      short: makeNode('short', { height: 30 }, uniformValue(8)),
+      sharp: makeNode('sharp'),
     });
-    expect(
+    const base = baseInputs();
+    const read = (ids: string[], scale = 1, transformActive = false) =>
       collectCornerHandlesChrome({
-        ...baseInputs(),
-        selectedIds: new Set(['a', 'b']),
+        ...base,
         graph,
-      }),
-    ).toBeNull();
-  });
+        scale,
+        transformActive,
+        selectedIds: new Set(ids),
+      });
 
-  it('returns null when the node has no cornerRadius component', () => {
-    const graph = makeGraph({ a: makeNode('a') });
+    expect(read(['standard'])).not.toBeNull();
+    expect(read(['alternate'])).not.toBeNull();
+    expect(read([]), 'empty selection').toBeNull();
     expect(
-      collectCornerHandlesChrome({
-        ...baseInputs(),
-        selectedIds: new Set(['a']),
-        graph,
-      }),
+      read(['standard', 'alternate']),
+      'multiple selected nodes',
     ).toBeNull();
-  });
-
-  it('returns null while a transform gesture is active', () => {
-    const graph = makeGraph({ a: makeNode('a', {}, uniformValue(8)) });
-    expect(
-      collectCornerHandlesChrome({
-        ...baseInputs(),
-        transformActive: true,
-        selectedIds: new Set(['a']),
-        graph,
-      }),
-    ).toBeNull();
-  });
-
-  it('returns null when the node is below the 40px screen-size gate on either axis', () => {
-    // 100×100 world @ scale 0.3 → 30px screen, below CORNER_RADIUS_MIN_SIZE (40).
-    const graph = makeGraph({
-      a: makeNode('a', { width: 100, height: 100 }, uniformValue(8)),
-    });
-    expect(
-      collectCornerHandlesChrome({
-        ...baseInputs(),
-        scale: 0.3,
-        selectedIds: new Set(['a']),
-        graph,
-      }),
-    ).toBeNull();
-
-    // Tall but narrow: width below the gate at scale 1.
-    const graph2 = makeGraph({
-      a: makeNode('a', { width: 30, height: 100 }, uniformValue(8)),
-    });
-    expect(
-      collectCornerHandlesChrome({
-        ...baseInputs(),
-        selectedIds: new Set(['a']),
-        graph: graph2,
-      }),
-    ).toBeNull();
+    expect(read(['sharp']), 'missing corner radius').toBeNull();
+    expect(read(['standard'], 1, true), 'active transform').toBeNull();
+    expect(read(['standard'], 0.3), 'zoomed-out selection').toBeNull();
+    expect(read(['narrow']), 'screen width below the gate').toBeNull();
+    expect(read(['short']), 'screen height below the gate').toBeNull();
   });
 
   it('emits the world box + uniform radius broadened to four corners', () => {

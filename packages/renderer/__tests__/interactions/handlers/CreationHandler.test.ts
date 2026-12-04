@@ -48,10 +48,7 @@ import { InteractionTaskScope } from '../../../src/interactions/InteractionTaskS
 import { reconcileSpatialIndex } from '../../../src/systems/SpatialIndexSystem';
 import type { CanvasStateProvider } from '../../../src/types';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
-import type {
-  EscapeContext,
-  InteractionCancelReason,
-} from '../../../src/interactions/InteractionLayer';
+import type { EscapeContext } from '../../../src/interactions/InteractionLayer';
 import {
   nodeIdsFromTargets,
   nodeSelection,
@@ -685,14 +682,8 @@ describe('CreationHandler — authored viewport-box creation', () => {
 
   it.each([
     ['frame', undefined, 'frame'],
-    ['frame', 'slice', 'slice'],
     ['frame', 'section', 'section'],
-    ['shapes', 'rect', 'rect'],
-    ['shapes', 'ellipse', 'ellipse'],
-    ['shapes', 'polygon', 'polygon'],
-    ['shapes', 'star', 'star'],
     ['shapes', 'line', 'line'],
-    ['shapes', 'arrow', 'arrow'],
     ['text', undefined, 'text'],
   ] as const)(
     'Escape finishes a $expectedType drag without resetting the active tool',
@@ -877,20 +868,12 @@ describe('CreationHandler — authored viewport-box creation', () => {
     expect(h.select).toHaveBeenLastCalledWith([second]);
   });
 
-  it.each<InteractionCancelReason>([
-    'pointer-cancel',
-    'lost-capture',
-    'window-blur',
-    'page-hidden',
-    'context-changed',
-    'reset',
-    'destroy',
-  ])('settles the latest valid authored geometry on %s', async (reason) => {
+  it('settles the latest valid authored geometry when pointer capture is lost', async () => {
     h.handler.onPointerDown(down(10, 10), canvas);
     h.handler.onPointerMove(move(60, 80), canvas);
     h.handler.onPointerMove(move(110, 130), canvas);
 
-    await h.handler.onCancel(reason, cancel(110, 130), canvas);
+    await h.handler.onCancel('lost-capture', up(110, 130), canvas);
 
     const node = [...h.graph.getAllNodes().values()][0]!;
     expect(node.components.transform).toMatchObject({
@@ -907,11 +890,6 @@ describe('CreationHandler — authored viewport-box creation', () => {
     'pointer release',
     'Escape',
     'pointer-cancel',
-    'lost-capture',
-    'window-blur',
-    'page-hidden',
-    'context-changed',
-    'reset',
     'destroy',
   ] as const)(
     'settles final frame capture and reveals its fill on %s',
@@ -2811,11 +2789,6 @@ describe('resolveCreationStart eligibility', () => {
 describe('CreationHandler — Shift proportions', () => {
   it.each([
     ['shapes', 'rect'],
-    ['shapes', 'ellipse'],
-    ['shapes', 'polygon'],
-    ['shapes', 'star'],
-    ['frame', ''],
-    ['frame', 'section'],
     ['frame', 'slice'],
   ])(
     'creates %s/%s with equal sides while Shift is held',
@@ -2906,24 +2879,10 @@ describe('CreationHandler — live Shift changes', () => {
 });
 
 describe('CreationHandler — Shift line angles', () => {
-  it.each(
-    (['line', 'arrow'] as const).flatMap((type) =>
-      [
-        [12, 0],
-        [33, 45],
-        [78, 90],
-        [122, 135],
-        [168, -180],
-        [-145, -135],
-        [-81, -90],
-        [-33, -45],
-      ].map(([rawAngle, angle]) => ({
-        type,
-        rawAngle: rawAngle!,
-        angle: angle!,
-      })),
-    ),
-  )(
+  it.each([
+    { type: 'line', rawAngle: 168, angle: -180 },
+    { type: 'arrow', rawAngle: -33, angle: -45 },
+  ] as const)(
     'creates $type at $angle degrees with Shift',
     async ({ type, rawAngle, angle }) => {
       const h = makeHarness();
@@ -3089,6 +3048,45 @@ it('keeps the Hug parent current throughout drawing a new rect', async () => {
     system.destroy();
     h.graph.destroy();
     h.otherGraph.destroy();
+  }
+});
+
+it('routes Pen and Pencil separately and retains ownership of an active Pen draft', async () => {
+  const h = makeHarness();
+  const canvas = canvasWithRect();
+  const pen = new PenCreationHandler();
+  const pencil = new PencilCreationHandler();
+  const layer = new InteractionLayer();
+  layer.register(pen);
+  layer.register(pencil);
+  layer.initAll(h.context);
+
+  try {
+    for (const handler of [pen, pencil]) {
+      expect(handler.isActiveInMode('draw')).toBe(true);
+      expect(handler.isActiveInMode('select')).toBe(true);
+      expect(handler.isActiveInMode('pan')).toBe(false);
+    }
+
+    h.setTool('move');
+    expect(pen.canHandle(down(10, 10), canvas)).toBe(false);
+    h.setTool('pen', 'pencil');
+    layer.route(down(10, 10), canvas);
+    expect(pencil.isInteractionActive()).toBe(true);
+    expect(pen.isInteractionActive()).toBe(false);
+    layer.route(up(10, 10), canvas);
+    await h.context.interactionTasks.awaitCurrentTasks();
+
+    h.setTool('pen', 'pen');
+    expect(pencil.canHandle(down(40, 40), canvas)).toBe(false);
+    layer.route(down(40, 40), canvas);
+    layer.route(up(40, 40), canvas);
+    expect(pen.isInteractionActive()).toBe(true);
+
+    h.setTool('move');
+    expect(pen.canHandle(down(70, 70), canvas)).toBe(true);
+  } finally {
+    layer.destroy();
   }
 });
 

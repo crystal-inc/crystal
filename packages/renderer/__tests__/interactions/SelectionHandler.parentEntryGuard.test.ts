@@ -696,24 +696,6 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
     },
   );
 
-  it('selects the parent frame on the first click over a full-size child', async () => {
-    const s = setup();
-
-    await click(s, PRESS.full);
-
-    expect(s.selectedIds).toEqual(new Set(['frame']));
-  });
-
-  it('enters the child on the completed second click', async () => {
-    const s = setup();
-
-    await click(s, PRESS.full);
-    expect(s.selectedIds).toEqual(new Set(['frame']));
-
-    await click(s, PRESS.full);
-    expect(s.selectedIds).toEqual(new Set(['full']));
-  });
-
   it.each([false, true])(
     'reaches a full-size child of a selected root (Auto Layout: %s)',
     async (autoLayout) => {
@@ -1061,6 +1043,7 @@ describe('SelectionHandler — the child is owed the second RELEASE, not the pre
   it('still shows the parent selected between the second press and its release', async () => {
     const s = setup();
     await click(s, PRESS.full);
+    expect(s.selectedIds).toEqual(new Set(['frame']));
 
     s.handler.onPointerDown(
       pointerEvent('pointerdown', {
@@ -1084,6 +1067,7 @@ describe('SelectionHandler — the child is owed the second RELEASE, not the pre
   it('still shows the instance root selected between the second press and its release', async () => {
     const s = setup();
     await click(s, PRESS.instanceCover);
+    expect(s.selectedTargets).toEqual([nodeSceneTarget('instance')]);
 
     s.handler.onPointerDown(
       pointerEvent('pointerdown', {
@@ -1227,23 +1211,6 @@ describe('SelectionHandler — the guard reaches logical instance layers', () =>
       expect(s.selectedTargets).toEqual([nodeSceneTarget('instance')]);
     },
   );
-
-  it('selects the instance root on the first click over a covering layer', async () => {
-    const s = setup();
-
-    await click(s, PRESS.instanceCover);
-
-    expect(s.selectedTargets).toEqual([nodeSceneTarget('instance')]);
-  });
-
-  it('enters the covering logical layer on the completed second click', async () => {
-    const s = setup();
-
-    await click(s, PRESS.instanceCover);
-    await click(s, PRESS.instanceCover);
-
-    expect(s.selectedTargets).toEqual([instanceLayer('cover')]);
-  });
 
   it('does not enter the logical layer when the second press is cancelled', async () => {
     const s = setup();

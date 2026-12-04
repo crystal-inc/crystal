@@ -62,17 +62,31 @@ function graphNeedingOneRefit() {
 }
 
 describe('SceneGeometrySystem per-frame counters', () => {
-  it('counts the patches and passes of a frame that had work to do', () => {
-    const { graph } = graphNeedingOneRefit();
+  it('reports work, drains the frame, and distinguishes settled from skipped projection', () => {
+    const { graph, childId } = graphNeedingOneRefit();
     const system = new SceneGeometrySystem();
     system.init(makeContext(graph));
 
     system.update();
+    const worked = system.takeFrameStats();
+    expect(worked.patches).toBeGreaterThan(0);
+    expect(worked.passes).toBeGreaterThan(0);
+    expect(worked.nonConvergence).toBe(0);
+    expect(system.takeFrameStats()).toEqual({
+      patches: 0,
+      passes: 0,
+      nonConvergence: 0,
+      stages: [],
+    });
 
-    const stats = system.takeFrameStats();
-    expect(stats.patches).toBeGreaterThan(0);
-    expect(stats.passes).toBeGreaterThan(0);
-    expect(stats.nonConvergence).toBe(0);
+    system.update();
+    expect(system.takeFrameStats().passes).toBe(0);
+
+    // A dirty child forces another projection without changing the settled graph.
+    system.update(dirtyFor(childId));
+    const settled = system.takeFrameStats();
+    expect(settled.patches).toBe(0);
+    expect(settled.passes).toBeGreaterThan(0);
   });
 
   it('does not count a resource-pending diagnostic as non-convergence', () => {
@@ -95,53 +109,6 @@ describe('SceneGeometrySystem per-frame counters', () => {
     expect(system.takeFrameStats().nonConvergence).toBe(0);
   });
 
-  it('reports nothing written once the scene has settled', () => {
-    const { graph, childId } = graphNeedingOneRefit();
-    const system = new SceneGeometrySystem();
-    system.init(makeContext(graph));
-
-    system.update();
-    system.takeFrameStats();
-    // Run the projection again against a settled scene. The dirty set is what
-    // makes it run — nothing changed, so it must find nothing to write.
-    system.update(dirtyFor(childId));
-
-    const settled = system.takeFrameStats();
-    expect(settled.patches).toBe(0);
-    expect(settled.passes).toBeGreaterThan(0);
-  });
-
-  it('drains, so a frame the systems pass sat out reports zeros', () => {
-    const { graph } = graphNeedingOneRefit();
-    const system = new SceneGeometrySystem();
-    system.init(makeContext(graph));
-
-    system.update();
-    const worked = system.takeFrameStats();
-    const undrained = system.takeFrameStats();
-
-    expect(worked.patches).toBeGreaterThan(0);
-    expect(undrained).toEqual({
-      patches: 0,
-      passes: 0,
-      nonConvergence: 0,
-      stages: [],
-    });
-  });
-
-  it('distinguishes a projection that did not run from one that converged at once', () => {
-    const { graph } = graphNeedingOneRefit();
-    const system = new SceneGeometrySystem();
-    system.init(makeContext(graph));
-
-    system.update();
-    system.takeFrameStats();
-    // Nothing dirty and no version change since the last run — the projection
-    // is skipped, which is a different report from converging immediately.
-    system.update();
-
-    expect(system.takeFrameStats().passes).toBe(0);
-  });
 });
 
 describe('geometry fixpoint stage timing', () => {

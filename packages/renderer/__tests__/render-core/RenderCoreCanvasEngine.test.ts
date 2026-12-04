@@ -804,35 +804,10 @@ describe('initial render-surface size', () => {
     engine.destroy();
   });
 
-  it('synchronizes the surface once when the DOM canvas already has the expected size', () => {
-    vi.stubGlobal('devicePixelRatio', 1);
-    const { core, calls } = recordingCore();
-    const graph = seedGraph();
-    const sp = makeStateProvider(graph);
-    const canvas = makeCanvas();
-    const engine = new RenderCoreCanvasEngine(core, canvas);
-    const container = document.createElement('div');
-    Object.defineProperty(container, 'clientWidth', { value: 800 });
-    Object.defineProperty(container, 'clientHeight', { value: 600 });
-
-    engine.init(container, sp.provider, makePresence());
-
-    expect(calls.filter((call) => call.kind === 'resizeSurface')).toEqual([
-      { kind: 'resizeSurface', width: 800, height: 600 },
-    ]);
-
-    resizeObserverCallback?.([], {} as ResizeObserver);
-
-    expect(calls.filter((call) => call.kind === 'resizeSurface')).toEqual([
-      { kind: 'resizeSurface', width: 800, height: 600 },
-    ]);
-
-    engine.destroy();
-  });
 });
 
 describe('device-pixel-ratio change without a container resize (monitor move)', () => {
-  it('resizes the backing store when dpr changes even though the CSS size did not', () => {
+  it('syncs the backing store at startup and updates it when DPR alone changes', () => {
     // A window dragged between displays of different density (or a browser-zoom
     // step) changes devicePixelRatio WITHOUT changing the container's CSS size —
     // ResizeObserver never fires, so the once-per-resize dpr re-read misses it.
@@ -868,19 +843,24 @@ describe('device-pixel-ratio change without a container resize (monitor move)', 
       'the engine arms a dpr media-query watch',
     ).toBeGreaterThan(0);
 
+    const surfaceSizes = () => calls.filter((call) => call.kind === 'resizeSurface');
+    expect(surfaceSizes()).toEqual([
+      { kind: 'resizeSurface', width: 800, height: 600 },
+    ]);
     // The monitor move: dpr flips to 2, CSS size unchanged, NO ResizeObserver.
     vi.stubGlobal('devicePixelRatio', 2);
     for (const cb of [...mqListeners]) cb();
 
     expect(canvas.width).toBe(1600);
     expect(canvas.height).toBe(1200);
-    expect(
-      calls.filter((call) => call.kind === 'resizeSurface'),
-      'the Skia surface synchronizes initially and re-wraps at the new density',
-    ).toEqual([
+    const expectedSizes = [
       { kind: 'resizeSurface', width: 800, height: 600 },
       { kind: 'resizeSurface', width: 1600, height: 1200 },
-    ]);
+    ];
+    expect(surfaceSizes()).toEqual(expectedSizes);
+
+    resizeObserverCallback?.([], {} as ResizeObserver);
+    expect(surfaceSizes()).toEqual(expectedSizes);
 
     engine.destroy();
   });
@@ -1204,28 +1184,6 @@ describe('RenderCoreCanvasEngine', () => {
     });
   });
 
-  it('pushes the current background before the first render after context restore', () => {
-    const { core, calls } = recordingCore();
-    const graph = seedGraph();
-    const { provider } = makeStateProvider(graph);
-    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-    engine.systems.register(new SpatialIndexSystem());
-
-    engine.init(document.createElement('div'), provider, makePresence());
-    flushFrames(1);
-    calls.length = 0;
-
-    engine.reapplyAfterRestore();
-    flushFrames(1);
-
-    const kinds = calls.map((call) => call.kind);
-    expect(kinds.indexOf('setBackground')).toBeLessThan(
-      kinds.indexOf('render'),
-    );
-
-    engine.destroy();
-  });
-
   it('a live canvas-background gesture override wins over the committed theme for set_background', () => {
     const { core, calls } = recordingCore();
     const graph = seedGraph();
@@ -1314,33 +1272,6 @@ describe('RenderCoreCanvasEngine', () => {
       dot: 0xcccccc,
       pattern: 1,
     });
-
-    engine.destroy();
-  });
-
-  it('emits an INCREMENTAL delta on a subsequent frame (not a per-frame re-bulk)', () => {
-    const { core, calls } = recordingCore();
-    const graph = seedGraph();
-    const sp = makeStateProvider(graph);
-    const presence = makePresence();
-    const canvas = makeCanvas();
-    const engine = new RenderCoreCanvasEngine(core, canvas);
-    engine.systems.register(new SpatialIndexSystem());
-
-    engine.init(document.createElement('div'), sp.provider, presence);
-    flushFrames(1); // bulk frame
-    calls.length = 0;
-
-    // A node edit + a wake → second frame is an incremental dirty-pull.
-    graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 999 });
-    engine.markDirty();
-    flushFrames(1);
-
-    const applies = calls.filter((c) => c.kind === 'applyDeltas');
-    expect(applies.length).toBeGreaterThan(0);
-    expect(
-      applies.every((c) => c.kind === 'applyDeltas' && c.bulk === false),
-    ).toBe(true);
 
     engine.destroy();
   });
@@ -1489,42 +1420,6 @@ describe('RenderCoreCanvasEngine', () => {
     expect(firstApply).toMatchObject({ kind: 'applyDeltas', bulk: true });
     expect(invalidated).toHaveBeenCalledTimes(1);
     offInvalidation();
-
-    engine.destroy();
-  });
-
-  it('ViewportManager forwards viewport state to render-core', () => {
-    const { core, calls } = recordingCore();
-    const graph = seedGraph();
-    const sp = makeStateProvider(graph);
-    const presence = makePresence();
-    const canvas = makeCanvas();
-    const engine = new RenderCoreCanvasEngine(core, canvas);
-    engine.systems.register(new ViewportManager(engine.viewportSink));
-
-    engine.init(document.createElement('div'), sp.provider, presence);
-    flushFrames(1);
-    calls.length = 0;
-
-    // Pan/zoom the viewport + wake → ViewportManager pushes set_viewport. The
-    // viewport's SCREEN-CSS pan (x: -150, y: 75) is converted to render-core's
-    // WORLD-space pan by dividing by the scale (÷2 → -75, 37.5), so the on-screen
-    // device translation is tx·scale·dpr in render-core screen space.
-    sp.provider.setViewport({ x: -150, y: 75, scale: 2 });
-    engine.markDirty();
-    flushFrames(1);
-
-    const viewports = calls.filter((c) => c.kind === 'setViewport');
-    expect(viewports.length).toBeGreaterThan(0);
-    expect(
-      viewports.some(
-        (c) =>
-          c.kind === 'setViewport' &&
-          c.x === -75 &&
-          c.y === 37.5 &&
-          c.scale === 2,
-      ),
-    ).toBe(true);
 
     engine.destroy();
   });
@@ -1807,74 +1702,38 @@ describe('RenderCoreCanvasEngine', () => {
       },
     );
 
-    it('sleeps when idle — a frame with no change queues no further rAF', () => {
-      const { core } = recordingCore();
-      const graph = seedGraph();
-      const sp = makeStateProvider(graph);
-      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-      engine.systems.register(new SpatialIndexSystem());
-      engine.init(document.createElement('div'), sp.provider, makePresence());
-
-      // Drive the init-armed frame(s) to quiescence: keep flushing until the
-      // loop stops re-arming (sleeps). A bounded loop guards a runaway.
-      for (let i = 0; i < 10 && rafQueue.length > 0; i++) flushFrames(1);
-
-      // Idle: the loop is asleep (no rAF queued) and produces zero further frames.
-      expect(rafQueue.length).toBe(0);
-
-      engine.destroy();
-    });
-
-    it('wakes on a state change (the JS shell push) and runs a frame', () => {
-      const { core, calls } = recordingCore();
-      const graph = seedGraph();
-      const sp = makeStateProvider(graph);
-      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-      engine.systems.register(new SpatialIndexSystem());
-      engine.init(document.createElement('div'), sp.provider, makePresence());
-      for (let i = 0; i < 10 && rafQueue.length > 0; i++) flushFrames(1);
-      calls.length = 0;
-
-      // A state-subscription wake (the JS shell push) re-arms the loop.
-      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 321 });
-      sp.fire();
-      expect(rafQueue.length).toBeGreaterThan(0); // woken
-      flushFrames(1);
-
-      expect(calls.some((c) => c.kind === 'render')).toBe(true);
-
-      engine.destroy();
-    });
-
-    it('drops the per-frame poll-diff on a drain frame (no provider re-read)', () => {
-      // The 7f.2 win: a frame that wakes purely to drain a timesliced (Partial)
-      // core render — nothing in the provider changed — must SKIP the poll-diff.
-      // The first frame is Partial (re-arms the loop); the second is the drain.
-      // Spy on DirtyTracker.poll directly — it's the per-frame diff we drop on a
-      // drain frame (provider reads aren't a clean signal: ChromeProducer reads
-      // getSelection on every render, drain included).
+    it('drains without polling, goes idle and wakes for the next document edit', () => {
       const pollSpy = vi.spyOn(DirtyTracker.prototype, 'poll');
-      const { core } = recordingCore([RENDER_PARTIAL, RENDER_FULL]);
+      const { core, calls } = recordingCore([RENDER_PARTIAL, RENDER_FULL]);
       const graph = seedGraph();
       const sp = makeStateProvider(graph);
       const engine = new RenderCoreCanvasEngine(core, makeCanvas());
       engine.systems.register(new SpatialIndexSystem());
-      engine.init(document.createElement('div'), sp.provider, makePresence());
 
-      // Frame 1: signaled (init markAll) → polls. render() returns Partial →
-      // corePartialPending re-arms the loop for a drain frame.
-      flushFrames(1);
-      const pollsAfterFirst = pollSpy.mock.calls.length;
-      expect(pollsAfterFirst).toBeGreaterThan(0); // polled
+      try {
+        engine.init(document.createElement('div'), sp.provider, makePresence());
+        flushFrames(1);
+        const pollsAfterFirst = pollSpy.mock.calls.length;
+        expect(pollsAfterFirst).toBeGreaterThan(0);
+        expect(rafQueue).toHaveLength(1);
 
-      // Frame 2 is the DRAIN: no wake fired, so stateDirtySignaled is false →
-      // poll() is SKIPPED. The render still runs (drains the Partial), but the
-      // redundant full-state diff does not.
-      flushFrames(1);
-      expect(pollSpy.mock.calls.length).toBe(pollsAfterFirst);
+        // A Partial alone schedules the next paint without reading state again.
+        calls.length = 0;
+        flushFrames(1);
+        expect(pollSpy.mock.calls).toHaveLength(pollsAfterFirst);
+        expect(calls.filter((call) => call.kind === 'render')).toHaveLength(1);
+        expect(rafQueue).toHaveLength(0);
 
-      pollSpy.mockRestore();
-      engine.destroy();
+        calls.length = 0;
+        graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 321 });
+        sp.fire();
+        expect(rafQueue).toHaveLength(1);
+        flushFrames(1);
+        expect(calls.filter((call) => call.kind === 'render')).toHaveLength(1);
+      } finally {
+        pollSpy.mockRestore();
+        engine.destroy();
+      }
     });
   });
 
@@ -1894,9 +1753,11 @@ describe('RenderCoreCanvasEngine', () => {
       engine.init(document.createElement('div'), sp.provider, makePresence());
       calls.length = 0;
 
+      const queuedBefore = [...rafQueue];
       const drained = engine.settleToFull();
 
       expect(drained).toBe(true);
+      expect(rafQueue).toEqual(queuedBefore);
       // Exactly K+1 = 3 render calls (2 Partial + the terminating Full).
       expect(calls.filter((c) => c.kind === 'render')).toHaveLength(3);
       // Each drive pushes the full per-frame work (delta + viewport + bg).
@@ -1907,70 +1768,72 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
-    it('binds a switched page before it polls, as a live frame does', () => {
-      const { core, calls } = recordingCore([RENDER_FULL]);
+    it('binds the switched page before polling and returns after its first Full paint', () => {
+      const { core, calls } = recordingCore();
       const sp = makeStateProvider(seedGraph());
       const engine = new RenderCoreCanvasEngine(core, makeCanvas());
       engine.systems.register(new SpatialIndexSystem());
-      engine.init(document.createElement('div'), sp.provider, makePresence());
-      flushFrames(1);
-      const graph2 = createStandaloneSceneGraph();
-      graph2.addNode(
-        createNode('ellipse', {
-          transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 },
-        }),
-        null,
-      );
-      sp.setGraph(graph2);
-      calls.length = 0;
 
-      expect(engine.settleToFull()).toBe(true);
+      try {
+        engine.init(document.createElement('div'), sp.provider, makePresence());
+        flushFrames(1);
+        expect(rafQueue).toHaveLength(0);
+        const graph2 = createStandaloneSceneGraph();
+        graph2.addNode(
+          createNode('ellipse', {
+            transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 },
+          }),
+          null,
+        );
+        sp.setGraph(graph2);
+        calls.length = 0;
+        const queuedBefore = rafQueue.length;
 
-      const firstApply = calls.find((c) => c.kind === 'applyDeltas');
-      expect(firstApply).toMatchObject({ kind: 'applyDeltas', bulk: true });
-      engine.destroy();
+        expect(engine.settleToFull()).toBe(true);
+        const firstApply = calls.find((call) => call.kind === 'applyDeltas');
+        expect(firstApply).toMatchObject({ kind: 'applyDeltas', bulk: true });
+        expect(calls.filter((call) => call.kind === 'render')).toHaveLength(1);
+        expect(rafQueue).toHaveLength(queuedBefore);
+      } finally {
+        engine.destroy();
+      }
     });
 
-    it('returns true immediately when the first frame is Full (one render)', () => {
-      const { core, calls } = recordingCore([RENDER_FULL]);
-      const graph = seedGraph();
-      const sp = makeStateProvider(graph);
-      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-      engine.systems.register(new SpatialIndexSystem());
-      engine.init(document.createElement('div'), sp.provider, makePresence());
-      calls.length = 0;
-
-      const drained = engine.settleToFull();
-
-      expect(drained).toBe(true);
-      expect(calls.filter((c) => c.kind === 'render')).toHaveLength(1);
-
-      engine.destroy();
-    });
-
-    it('respects maxFrames: a never-Full core caps the loop and reports NOT drained', () => {
-      // render() always returns Partial → settleToFull never reaches Full and is
-      // bounded by maxFrames (proving the cap, not an infinite loop).
+    it('caps a pending Partial drain without disturbing its queued live frame', () => {
       const { core, calls } = recordingCore();
-      // Force every render to Partial by exhausting nothing — override directly.
-      core.render = (_now: number, _budget: number) => {
-        calls.push({ kind: 'render', budget: _budget });
-        return RENDER_PARTIAL;
+      let renderCode = RENDER_PARTIAL;
+      core.render = (_now, budget) => {
+        calls.push({ kind: 'render', budget });
+        return renderCode;
       };
-      const graph = seedGraph();
-      const sp = makeStateProvider(graph);
+      const sp = makeStateProvider(seedGraph());
       const engine = new RenderCoreCanvasEngine(core, makeCanvas());
       engine.systems.register(new SpatialIndexSystem());
-      engine.init(document.createElement('div'), sp.provider, makePresence());
-      calls.length = 0;
+      const cancelFrame = vi.spyOn(window, 'cancelAnimationFrame');
 
-      const drained = engine.settleToFull(5);
+      try {
+        engine.init(document.createElement('div'), sp.provider, makePresence());
+        flushFrames(1);
+        expect(rafQueue).toHaveLength(1);
+        const queuedBefore = [...rafQueue];
+        cancelFrame.mockClear();
+        calls.length = 0;
 
-      expect(drained).toBe(false);
-      // Capped at exactly maxFrames render calls — no overrun, no infinite loop.
-      expect(calls.filter((c) => c.kind === 'render')).toHaveLength(5);
+        expect(engine.settleToFull(5)).toBe(false);
+        expect(calls.filter((call) => call.kind === 'render')).toHaveLength(5);
+        expect(rafQueue).toEqual(queuedBefore);
+        expect(cancelFrame).not.toHaveBeenCalled();
 
-      engine.destroy();
+        renderCode = RENDER_FULL;
+        calls.length = 0;
+        expect(engine.settleToFull()).toBe(true);
+        expect(calls.filter((call) => call.kind === 'render')).toHaveLength(1);
+        expect(rafQueue).toEqual(queuedBefore);
+        expect(cancelFrame).not.toHaveBeenCalled();
+      } finally {
+        cancelFrame.mockRestore();
+        engine.destroy();
+      }
     });
 
     it('reports NOT drained while the WebGL context is lost (no render spin)', () => {
@@ -1991,25 +1854,6 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
-    it('does NOT touch the rAF loop (the natural frame-pacing axis is unaffected)', () => {
-      // settleToFull must not enqueue rAF frames — it's a synchronous capture
-      // step, orthogonal to the render-on-demand loop the flip gate's 9d measures.
-      const { core } = recordingCore([RENDER_PARTIAL, RENDER_FULL]);
-      const graph = seedGraph();
-      const sp = makeStateProvider(graph);
-      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-      engine.systems.register(new SpatialIndexSystem());
-      engine.init(document.createElement('div'), sp.provider, makePresence());
-      // Drain the init-armed frame so the queue is empty before we measure.
-      flushFrames(1);
-      const queuedBefore = rafQueue.length;
-
-      engine.settleToFull();
-
-      expect(rafQueue.length).toBe(queuedBefore);
-
-      engine.destroy();
-    });
   });
 
   describe('committed-edit incremental delta — double-drain regression guard (9d.4)', () => {
@@ -4464,67 +4308,59 @@ describe('per-frame push deduplication', () => {
     return { engine, calls, graph, sp };
   }
 
-  it('pushes set_viewport ONCE for a frame whose camera moved', () => {
-    const { engine, calls, sp } = mounted();
+  it('pushes only changed frame data, and re-seeds the host after restore', () => {
+    const { engine, calls, graph, sp } = mounted();
 
-    sp.provider.setViewport({ x: -150, y: 75, scale: 2 });
-    engine.markDirty();
-    flushFrames(1);
+    try {
+      engine.markDirty();
+      flushFrames(1);
+      expect(calls.filter((call) =>
+        call.kind === 'setViewport' || call.kind === 'setBackground' ||
+        call.kind === 'setChrome' || call.kind === 'applyDeltas',
+      )).toEqual([]);
 
-    // Two push sites run in the same frame — `ViewportManager.update` inside
-    // `systems.update`, then the explicit `pushViewport` that covers a drain
-    // frame where systems did NOT run. They must not BOTH reach the core.
-    expect(calls.filter((c) => c.kind === 'setViewport')).toEqual([
-      { kind: 'setViewport', x: -75, y: 37.5, scale: 2 },
-    ]);
+      calls.length = 0;
+      // Pan is CSS-space in the provider and world-space in the host.
+      // Both ViewportManager and the frame driver can request this push.
+      sp.provider.setViewport({ x: -150, y: 75, scale: 2 });
+      engine.markDirty();
+      flushFrames(1);
+      expect(calls.filter((call) => call.kind === 'setViewport')).toEqual([
+        { kind: 'setViewport', x: -75, y: 37.5, scale: 2 },
+      ]);
 
-    engine.destroy();
-  });
+      calls.length = 0;
+      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 999 });
+      engine.markDirty();
+      flushFrames(1);
+      expect(calls.filter((call) => call.kind === 'applyDeltas')).toEqual([
+        expect.objectContaining({ kind: 'applyDeltas', bulk: false }),
+      ]);
 
-  it('does not push set_viewport at all when the camera did not move', () => {
-    const { engine, calls } = mounted();
+      calls.length = 0;
+      // A frame label rides its world transform. A byte-length comparison
+      // alone would leave the old label visible at the old coordinates.
+      const frameId = graph.getRootIds()[1]!;
+      graph.updateComponent(frameId, 'transform', { x: 640 });
+      engine.markDirty();
+      flushFrames(1);
+      expect(calls.filter((call) => call.kind === 'setChrome')).toHaveLength(1);
 
-    engine.markDirty();
-    flushFrames(1);
-
-    expect(calls.filter((c) => c.kind === 'setViewport')).toEqual([]);
-
-    engine.destroy();
-  });
-
-  it('does not re-push an unchanged background', () => {
-    const { engine, calls } = mounted();
-
-    engine.markDirty();
-    flushFrames(1);
-
-    expect(calls.filter((c) => c.kind === 'setBackground')).toEqual([]);
-
-    engine.destroy();
-  });
-
-  it('does not re-push identical chrome', () => {
-    const { engine, calls } = mounted();
-
-    engine.markDirty();
-    flushFrames(1);
-
-    expect(calls.filter((c) => c.kind === 'setChrome')).toEqual([]);
-
-    engine.destroy();
-  });
-
-  it('skips an EMPTY incremental delta (nothing in the scene changed)', () => {
-    const { engine, calls } = mounted();
-
-    engine.markDirty();
-    flushFrames(1);
-
-    // A header-only buffer carries zero records and no flags — applying it is a
-    // no-op, so the round-trip is pure waste.
-    expect(calls.filter((c) => c.kind === 'applyDeltas')).toEqual([]);
-
-    engine.destroy();
+      calls.length = 0;
+      engine.reapplyAfterRestore();
+      flushFrames(1);
+      const kinds = calls.map((call) => call.kind);
+      expect(kinds).toContain('applyDeltas');
+      expect(calls.filter((call) => call.kind === 'setViewport')).toEqual([
+        { kind: 'setViewport', x: -75, y: 37.5, scale: 2 },
+      ]);
+      expect(kinds).toContain('setChrome');
+      expect(kinds).toContain('setBackground');
+      expect(kinds).toContain('render');
+      expect(kinds.indexOf('setBackground')).toBeLessThan(kinds.indexOf('render'));
+    } finally {
+      engine.destroy();
+    }
   });
 
   it('reflows a ready font without resending unchanged paragraphs and preserves concurrent edits', () => {
@@ -4597,64 +4433,6 @@ describe('per-frame push deduplication', () => {
     }
   });
 
-  it('still pushes a NON-empty incremental delta after an edit', () => {
-    const { engine, calls, graph } = mounted();
-
-    graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 999 });
-    engine.markDirty();
-    flushFrames(1);
-
-    const applies = calls.filter((c) => c.kind === 'applyDeltas');
-    expect(applies).toHaveLength(1);
-    expect(applies[0]).toMatchObject({ kind: 'applyDeltas', bulk: false });
-
-    engine.destroy();
-  });
-
-  it('re-pushes everything after a context restore (the core pools are empty)', () => {
-    const { engine, calls } = mounted();
-
-    engine.reapplyAfterRestore();
-    flushFrames(1);
-
-    // A restore drops the Rust RenderState, so the dedup memory must be cleared
-    // too — otherwise the re-seeded core keeps a default camera/background and
-    // the canvas comes back blank or mis-framed.
-    const kinds = calls.map((c) => c.kind);
-    expect(kinds).toContain('applyDeltas');
-    expect(kinds).toContain('setViewport');
-    expect(kinds).toContain('setChrome');
-    expect(kinds).toContain('setBackground');
-
-    engine.destroy();
-  });
-});
-
-describe('per-frame push deduplication — the change still gets through', () => {
-  it('re-pushes chrome when the chrome content actually changed', () => {
-    const { core, calls } = recordingCore();
-    const graph = seedGraph();
-    const sp = makeStateProvider(graph);
-    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-    engine.systems.register(new ViewportManager(engine.viewportSink));
-    engine.systems.register(new SpatialIndexSystem());
-    engine.init(document.createElement('div'), sp.provider, makePresence());
-    flushFrames(1);
-    calls.length = 0;
-
-    // Move the FRAME: its container label rides the world transform, so the
-    // encoded chrome differs from the frame before. The dedup must compare
-    // CONTENT — a cheaper identity check (same reference, same length) would
-    // silently freeze chrome on screen at its first-frame state.
-    const frameId = graph.getRootIds()[1]!;
-    graph.updateComponent(frameId, 'transform', { x: 640 });
-    engine.markDirty();
-    flushFrames(1);
-
-    expect(calls.filter((c) => c.kind === 'setChrome')).toHaveLength(1);
-
-    engine.destroy();
-  });
 });
 
 it('clears and repaints Auto Layout pointer chrome when the canvas is left without a hovered node', () => {
@@ -4892,28 +4670,37 @@ describe('first painted frame of a scene binding', () => {
     return { engine, sp, painted, unsubscribe };
   }
 
-  it('fires once, on the first Full frame after the graph is bound', () => {
-    const { engine, painted } = mount();
-    expect(painted).not.toHaveBeenCalled();
+  it('fires once per page after a Full paint and ignores a removed listener', () => {
+    const { engine, sp, painted } = mount([
+      RENDER_FULL,
+      RENDER_FULL,
+      RENDER_PARTIAL,
+      RENDER_PARTIAL,
+      RENDER_FULL,
+    ]);
+    const removed = vi.fn();
+    engine.subscribeFirstFrame(removed)();
 
-    flushFrames(1);
-    expect(painted).toHaveBeenCalledTimes(1);
+    try {
+      expect(painted).not.toHaveBeenCalled();
+      flushFrames(1);
+      expect(painted).toHaveBeenCalledTimes(1);
 
-    engine.markDirty();
-    flushFrames(3);
-    expect(painted).toHaveBeenCalledTimes(1);
-    engine.destroy();
-  });
+      engine.markDirty();
+      flushFrames(1);
+      expect(painted).toHaveBeenCalledTimes(1);
 
-  it('does not fire while the visible tile schedule is still Partial', () => {
-    const { engine, painted } = mount([RENDER_PARTIAL, RENDER_PARTIAL]);
+      sp.setGraph(seedGraph());
+      engine.markDirty();
+      flushFrames(2);
+      expect(painted).toHaveBeenCalledTimes(1);
 
-    flushFrames(2);
-    expect(painted).not.toHaveBeenCalled();
-
-    flushFrames(1);
-    expect(painted).toHaveBeenCalledTimes(1);
-    engine.destroy();
+      flushFrames(1);
+      expect(painted).toHaveBeenCalledTimes(2);
+      expect(removed).not.toHaveBeenCalled();
+    } finally {
+      engine.destroy();
+    }
   });
 
   it('does not fire while the bulk seed was rejected', () => {
@@ -4929,25 +4716,6 @@ describe('first painted frame of a scene binding', () => {
     engine.destroy();
   });
 
-  it('re-arms when the engine binds a new graph', () => {
-    const { engine, sp, painted } = mount();
-    flushFrames(1);
-    expect(painted).toHaveBeenCalledTimes(1);
-
-    sp.setGraph(seedGraph());
-    engine.markDirty();
-    flushFrames(1);
-    expect(painted).toHaveBeenCalledTimes(2);
-    engine.destroy();
-  });
-
-  it('stops notifying an unsubscribed listener', () => {
-    const { engine, painted, unsubscribe } = mount();
-    unsubscribe();
-    flushFrames(1);
-    expect(painted).not.toHaveBeenCalled();
-    engine.destroy();
-  });
 });
 
 it('restores an image-backed animation and its live instance after context loss', async () => {
@@ -5067,45 +4835,47 @@ describe('program pointer', () => {
       );
     return { engine, calls, pointers, asked, sp, canvas, move };
   }
-  it('pointer is published in world space after pan/zoom', () => {
-    const { engine, pointers, sp, move } = mounted({ value: true });
-    sp.provider.setViewport({ x: -150, y: 75, scale: 2 });
-    engine.markDirty();
-    flushFrames(1);
-    move(100, 200);
-    flushFrames(1);
-    expect(pointers.at(-1)).toEqual([125, 62.5, 1]);
-    // A pan under the still pointer moves it in world space.
-    sp.provider.setViewport({ x: 50, y: 75, scale: 2 });
-    engine.markDirty();
-    flushFrames(1);
-    expect(pointers.at(-1)).toEqual([25, 62.5, 1]);
-    // An unchanged pointer is not sent again.
-    const sent = pointers.length;
-    engine.markDirty();
-    flushFrames(1);
-    expect(pointers).toHaveLength(sent);
-    engine.destroy();
-  });
+  it('wakes on live pointer input, updates world coordinates and clears on leave', () => {
+    const { engine, calls, pointers, sp, canvas, move } = mounted({ value: true });
 
-  it('pointer leave publishes absent', () => {
-    const { engine, pointers, canvas, move } = mounted({ value: true });
-    move(100, 200, 1);
-    flushFrames(1);
-    expect(pointers.at(-1)).toEqual([100, 200, 3]);
-    canvas.dispatchEvent(new MouseEvent('pointerleave'));
-    flushFrames(1);
-    expect(pointers.at(-1)).toEqual([0, 0, 0]);
-    engine.destroy();
-  });
+    try {
+      move(100, 200, 1);
+      expect(rafQueue).toHaveLength(1);
+      flushFrames(1);
+      expect(calls.filter((call) => call.kind === 'render')).toHaveLength(1);
+      expect(pointers.at(-1)).toEqual([100, 200, 3]);
 
-  it('a pointer move wakes the loop while a pointer-reading program is on screen', () => {
-    const { engine, calls, move } = mounted({ value: true });
-    move(100, 200);
-    expect(rafQueue).toHaveLength(1);
-    flushFrames(1);
-    expect(calls.filter((c) => c.kind === 'render')).toHaveLength(1);
-    engine.destroy();
+      move(101, 201);
+      expect(rafQueue).toHaveLength(1);
+      flushFrames(1);
+      expect(pointers.at(-1)).toEqual([101, 201, 1]);
+
+      sp.provider.setViewport({ x: -150, y: 75, scale: 2 });
+      engine.markDirty();
+      flushFrames(1);
+      move(100, 200);
+      flushFrames(1);
+      expect(pointers.at(-1)).toEqual([125, 62.5, 1]);
+
+      // A pan under the still pointer moves it in world space.
+      sp.provider.setViewport({ x: 50, y: 75, scale: 2 });
+      engine.markDirty();
+      flushFrames(1);
+      expect(pointers.at(-1)).toEqual([25, 62.5, 1]);
+      const sent = pointers.length;
+      engine.markDirty();
+      flushFrames(1);
+      expect(pointers).toHaveLength(sent);
+
+      move(100, 200, 1);
+      flushFrames(1);
+      expect(pointers.at(-1)).toEqual([25, 62.5, 3]);
+      canvas.dispatchEvent(new MouseEvent('pointerleave'));
+      flushFrames(1);
+      expect(pointers.at(-1)).toEqual([0, 0, 0]);
+    } finally {
+      engine.destroy();
+    }
   });
 
   it('pointer moves without visible live programs schedule no frames', () => {

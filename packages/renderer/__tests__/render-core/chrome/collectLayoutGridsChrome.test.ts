@@ -81,129 +81,94 @@ const baseInputs = () => ({
 });
 
 describe('collectLayoutGridsChrome', () => {
-  it('returns no bands when no frame carries a layout grid', () => {
-    const graph = makeGraph({ a: makeFrame('a', {}) });
-    expect(collectLayoutGridsChrome({ ...baseInputs(), graph })).toEqual([]);
-  });
-
-  it('emits one vertical band per column at the projected world position + color', () => {
-    // columns min, count 2, size 40, gutter 20 → bands at local x 0 and 60, w 40.
+  it('draws columns, rows and clipped cells from every visible grid in scene order', () => {
     const graph = makeGraph({
-      a: makeFrame('a', { x: 0, y: 0, width: 200, height: 100 }, [grid({})]),
-    });
-    const bands = collectLayoutGridsChrome({ ...baseInputs(), graph });
-    expect(bands).toEqual([
-      { x: 0, y: 0, w: 40, h: 100, color: RED_U32 },
-      { x: 60, y: 0, w: 40, h: 100, color: RED_U32 },
-    ]);
-  });
-
-  it('offsets bands by the frame world position', () => {
-    const graph = makeGraph({
-      a: makeFrame('a', { x: 5, y: 6, width: 200, height: 100 }, [grid({})]),
-    });
-    const bands = collectLayoutGridsChrome({ ...baseInputs(), graph });
-    // Every band is shifted by the frame's world (x,y).
-    expect(bands).toEqual([
-      { x: 5, y: 6, w: 40, h: 100, color: RED_U32 },
-      { x: 65, y: 6, w: 40, h: 100, color: RED_U32 },
-    ]);
-  });
-
-  it('skips a grid whose visible flag is false', () => {
-    const graph = makeGraph({
-      a: makeFrame('a', {}, [grid({ visible: false })]),
-    });
-    expect(collectLayoutGridsChrome({ ...baseInputs(), graph })).toEqual([]);
-  });
-
-  it('emits horizontal bands for a rows grid (full width, per-row height)', () => {
-    // rows min, count 2, size 30, gutter 10, margin 0 on a 200×100 frame → local y
-    // 0 and 40, each h 30, spanning the full width.
-    const graph = makeGraph({
-      a: makeFrame('a', { x: 0, y: 0, width: 200, height: 100 }, [
+      origin: makeFrame('origin', {}, [grid({})]),
+      translated: makeFrame('translated', { x: 305, y: 6 }, [grid({})]),
+      rows: makeFrame('rows', { x: 600 }, [
         grid({ pattern: 'rows', count: 2, size: 30, gutter: 10 }),
       ]),
-    });
-    const bands = collectLayoutGridsChrome({ ...baseInputs(), graph });
-    expect(bands).toEqual([
-      { x: 0, y: 0, w: 200, h: 30, color: RED_U32 },
-      { x: 0, y: 40, w: 200, h: 30, color: RED_U32 },
-    ]);
-  });
-
-  it('emits one rect per cell for a grid pattern (x-cells × y-cells)', () => {
-    // A 100×80 frame with a 50px square grid → 2 x-cells × 2 y-cells = 4 rects.
-    const graph = makeGraph({
-      a: makeFrame('a', { x: 0, y: 0, width: 100, height: 80 }, [
+      cells: makeFrame('cells', { x: 900, width: 100, height: 80 }, [
         grid({ pattern: 'grid', size: 50 }),
       ]),
+      plain: makeFrame('plain', { y: 200 }),
+      hidden: makeFrame('hidden', { y: 400 }, [grid({ visible: false })]),
     });
-    const bands = collectLayoutGridsChrome({ ...baseInputs(), graph });
-    expect(bands).toHaveLength(4);
-    // Cells tile from the origin; the last row is clipped to the frame (80 → 50+30).
-    expect(bands).toContainEqual({ x: 0, y: 0, w: 50, h: 50, color: RED_U32 });
-    expect(bands).toContainEqual({ x: 50, y: 0, w: 50, h: 50, color: RED_U32 });
-    expect(bands).toContainEqual({ x: 0, y: 50, w: 50, h: 30, color: RED_U32 });
-    expect(bands).toContainEqual({
-      x: 50,
-      y: 50,
-      w: 50,
-      h: 30,
-      color: RED_U32,
-    });
-  });
 
-  it('walks EVERY frame-with-grids, not just one (reference-tool parity)', () => {
-    const graph = makeGraph({
-      a: makeFrame('a', { x: 0, y: 0, width: 200, height: 100 }, [
-        grid({ count: 1, size: 40 }),
-      ]),
-      b: makeFrame('b', { x: 300, y: 0, width: 200, height: 100 }, [
-        grid({ count: 1, size: 40 }),
-      ]),
-      plain: makeFrame('plain', { x: 0, y: 300 }), // no grid
-    });
-    const bands = collectLayoutGridsChrome({ ...baseInputs(), graph });
-    // One band from each grid-bearing frame; the plain frame contributes none.
-    expect(bands).toHaveLength(2);
-    expect(bands.map((b) => b.x).sort((m, n) => m - n)).toEqual([0, 300]);
+    expect(collectLayoutGridsChrome({ ...baseInputs(), graph })).toEqual([
+      { x: 0, y: 0, w: 40, h: 100, color: RED_U32 },
+      { x: 60, y: 0, w: 40, h: 100, color: RED_U32 },
+      { x: 305, y: 6, w: 40, h: 100, color: RED_U32 },
+      { x: 365, y: 6, w: 40, h: 100, color: RED_U32 },
+      { x: 600, y: 0, w: 200, h: 30, color: RED_U32 },
+      { x: 600, y: 40, w: 200, h: 30, color: RED_U32 },
+      { x: 900, y: 0, w: 50, h: 50, color: RED_U32 },
+      { x: 900, y: 50, w: 50, h: 30, color: RED_U32 },
+      { x: 950, y: 0, w: 50, h: 50, color: RED_U32 },
+      { x: 950, y: 50, w: 50, h: 30, color: RED_U32 },
+    ]);
   });
 });
 
 describe('collectLayoutGridsChrome — source summary', () => {
-  it.each([
-    { name: 'no definitions', definitions: undefined },
-    { name: 'empty definitions', definitions: [] },
-    { name: 'hidden grid', definitions: [grid({ visible: false })] },
-    {
-      name: 'collapsed grid',
-      definitions: [grid({ pattern: 'grid', size: 8 })],
-    },
-    { name: 'zero-count grid', definitions: [grid({ count: 0 })] },
-    {
-      name: 'zero-size grid',
-      definitions: [grid({ pattern: 'grid', size: 0 })],
-    },
-  ])(
-    'distinguishes source presence from output for $name',
-    ({ name, definitions }) => {
-      const graph = makeGraph({ a: makeFrame('a', { width: 0 }, definitions) });
+  it('counts source definitions separately from grid geometry on a collapsed frame', () => {
+    const nodes = { a: makeFrame('a', { width: 0 }) };
+    let version = 1;
+    const graph = { ...makeGraph(nodes), getVersion: () => version };
+    const input = { ...baseInputs(), graph };
+
+    expect(collectLayoutGridsChrome(input)).toEqual([]);
+    const cases: {
+      name: string;
+      definitions?: LayoutGrid[];
+      sourceCount: number;
+      geometrySensitive: boolean;
+    }[] = [
+      { name: 'no definitions', sourceCount: 0, geometrySensitive: false },
+      {
+        name: 'empty definitions',
+        definitions: [],
+        sourceCount: 0,
+        geometrySensitive: false,
+      },
+      {
+        name: 'hidden grid',
+        definitions: [grid({ visible: false })],
+        sourceCount: 1,
+        geometrySensitive: false,
+      },
+      {
+        name: 'collapsed grid',
+        definitions: [grid({ pattern: 'grid', size: 8 })],
+        sourceCount: 1,
+        geometrySensitive: true,
+      },
+      {
+        name: 'zero-count grid',
+        definitions: [grid({ count: 0 })],
+        sourceCount: 1,
+        geometrySensitive: false,
+      },
+      {
+        name: 'zero-size grid',
+        definitions: [grid({ pattern: 'grid', size: 0 })],
+        sourceCount: 1,
+        geometrySensitive: false,
+      },
+    ];
+    for (const { name, definitions, sourceCount, geometrySensitive } of cases) {
+      nodes.a = makeFrame('a', { width: 0 }, definitions);
+      version += 1;
       expect(
-        collectLayoutGridsChrome(
-          { ...baseInputs(), graph },
-          {
-            includeSourceSummary: true,
-          },
-        ),
+        collectLayoutGridsChrome(input, { includeSourceSummary: true }),
+        name,
       ).toEqual({
         bands: [],
-        hasGeometrySensitiveSources: name === 'collapsed grid',
-        // Any non-empty grid list is a source, whatever it emits.
-        sourceCount: (definitions?.length ?? 0) > 0 ? 1 : 0,
+        hasGeometrySensitiveSources: geometrySensitive,
+        sourceCount,
       });
-    },
-  );
+    }
+  });
 
   it('keeps band order and custom grid getter reads identical to the array API', () => {
     function fixture() {

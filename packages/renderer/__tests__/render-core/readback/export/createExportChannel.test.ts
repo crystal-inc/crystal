@@ -68,19 +68,44 @@ describe('createExportChannel', () => {
     expect(fake.requests).toEqual([{ kind: 'selection', nodeIds: [11, 7], scale: 1.25, format: 1, quality: 82, contentsOnly: false }]);
   });
 
-  it.each([{ roots: [] }, { roots: ['same', 'same'] }, { roots: Array.from({ length: 33 }, (_, index) => `root-${index}`) }])('refuses invalid selected roots before allocating: $roots', async ({ roots }) => {
+  it('validates selection roots and pixel ceilings before transport and bytes after it', async () => {
     const fake = fakeTransport({ kind: 'completed', bytes: PNG });
-    const channel = createExportChannel(fake.transport, () => ({ id: 1, generation: 'a' }));
-    expect(errorOf(await channel.exportSelection(roots, { scale: 1, format: 'png' })).kind).toBe('failed');
+    const channel = createExportChannel(fake.transport, () => ({
+      id: 1,
+      generation: 'a',
+    }));
+    for (const roots of [
+      [],
+      ['same', 'same'],
+      Array.from({ length: 33 }, (_, index) => `root-${index}`),
+    ]) {
+      expect(
+        errorOf(
+          await channel.exportSelection(roots, { scale: 1, format: 'png' }),
+        ).kind,
+      ).toBe('failed');
+      expect(fake.requests).toEqual([]);
+    }
+    expect(
+      errorOf(
+        await channel.exportSelection(['root'], {
+          scale: 2,
+          format: 'png',
+          bounds: { width: 10, height: 10 },
+          limits: { maxPixels: 399 },
+        }),
+      ),
+    ).toMatchObject({ kind: 'resource-limit', limit: 'pixels' });
     expect(fake.requests).toEqual([]);
-  });
-
-  it('preflights the selected union pixel and encoded byte ceilings', async () => {
-    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
-    const channel = createExportChannel(fake.transport, () => ({ id: 1, generation: 'a' }));
-    expect(errorOf(await channel.exportSelection(['root'], { scale: 2, format: 'png', bounds: { width: 10, height: 10 }, limits: { maxPixels: 399 } }))).toMatchObject({ kind: 'resource-limit', limit: 'pixels' });
-    expect(fake.requests).toEqual([]);
-    expect(errorOf(await channel.exportSelection(['root'], { scale: 1, format: 'png', limits: { maxBytes: 3 } }))).toMatchObject({ kind: 'resource-limit', limit: 'bytes' });
+    expect(
+      errorOf(
+        await channel.exportSelection(['root'], {
+          scale: 1,
+          format: 'png',
+          limits: { maxBytes: 3 },
+        }),
+      ),
+    ).toMatchObject({ kind: 'resource-limit', limit: 'bytes' });
     expect(fake.requests).toHaveLength(1);
   });
 
@@ -263,35 +288,36 @@ describe('createExportChannel', () => {
     void timedPdf;
   });
 
-  it('preflights node inputs before submitting transport work', async () => {
+  it('refuses invalid scales, missing sources and pre-aborted nodes before creating any job', async () => {
     const fake = fakeTransport({ kind: 'completed', bytes: PNG });
-    const channel = createExportChannel(fake.transport, () => ({
-      id: 7,
-      generation: 'doc-a',
-    }));
+    const resolveSource = (id: string) =>
+      id === 'node-a' ? { id: 7, generation: 'doc-a' } : undefined;
+    const channel = createExportChannel(fake.transport, resolveSource);
 
+    for (const scale of [0, Number.POSITIVE_INFINITY]) {
+      expect(
+        errorOf(await channel.exportNode('node-a', { scale, format: 'png' }))
+          .kind,
+      ).toBe('failed');
+      expect(fake.requests).toEqual([]);
+    }
     expect(
-      errorOf(await channel.exportNode('gone', { scale: 0, format: 'png' }))
+      errorOf(await channel.exportNode('gone', { scale: 1, format: 'png' }))
         .kind,
     ).toBe('failed');
     expect(fake.requests).toEqual([]);
-  });
 
-  it('rejects a non-finite node scale before submitting transport work', async () => {
-    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
-    const channel = createExportChannel(fake.transport, () => ({
-      id: 7,
-      generation: 'doc-a',
-    }));
-
+    const controller = new AbortController();
+    controller.abort();
     expect(
       errorOf(
         await channel.exportNode('node-a', {
-          scale: Number.POSITIVE_INFINITY,
+          scale: 1,
           format: 'png',
+          signal: controller.signal,
         }),
       ).kind,
-    ).toBe('failed');
+    ).toBe('cancelled');
     expect(fake.requests).toEqual([]);
   });
 
@@ -444,38 +470,6 @@ describe('createExportChannel', () => {
     },
   );
 
-  it('rejects an unknown source before transport submission', async () => {
-    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
-    const channel = createExportChannel(fake.transport, () => undefined);
-
-    expect(
-      errorOf(await channel.exportNode('gone', { scale: 1, format: 'png' }))
-        .kind,
-    ).toBe('failed');
-    expect(fake.requests).toEqual([]);
-  });
-
-  it('rejects an already-aborted request before transport submission', async () => {
-    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
-    const channel = createExportChannel(fake.transport, () => ({
-      id: 7,
-      generation: 'doc-a',
-    }));
-    const controller = new AbortController();
-    controller.abort();
-
-    expect(
-      errorOf(
-        await channel.exportNode('node-a', {
-          scale: 1,
-          format: 'png',
-          signal: controller.signal,
-        }),
-      ).kind,
-    ).toBe('cancelled');
-    expect(fake.requests).toEqual([]);
-  });
-
   it('enforces the pixel ceiling before transport submission', async () => {
     const fake = fakeTransport({ kind: 'completed', bytes: PNG });
     const channel = createExportChannel(fake.transport, () => ({
@@ -591,36 +585,39 @@ describe('createExportChannel', () => {
     },
   );
 
-  it('enforces the encoded byte ceiling after transport completion', async () => {
+  it('enforces the encoded byte ceiling after node and region transport completion', async () => {
     const fake = fakeTransport({ kind: 'completed', bytes: PNG });
-    const channel = createExportChannel(fake.transport, () => ({
-      id: 7,
-      generation: 'doc-a',
-    }));
+    const resolveSource = vi.fn((id: string) =>
+      id === 'node-a' ? { id: 7, generation: 'doc-a' } : undefined,
+    );
+    const channel = createExportChannel(fake.transport, resolveSource);
 
-    const error = errorOf(
+    const nodeError = errorOf(
       await channel.exportNode('node-a', {
         scale: 1,
         format: 'png',
         limits: { maxBytes: 2 },
       }),
     );
+    expect(nodeError).toMatchObject({ kind: 'resource-limit', limit: 'bytes' });
+    expect(fake.requests.map((request) => request.kind)).toEqual(['node']);
+    resolveSource.mockClear();
 
-    expect(error).toMatchObject({ kind: 'resource-limit', limit: 'bytes' });
-  });
-
-  it('enforces the encoded byte ceiling for region completion', async () => {
-    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
-    const channel = createExportChannel(fake.transport, () => undefined);
-
-    const error = errorOf(
+    const regionError = errorOf(
       await channel.exportRegion({
         ...REGION,
         limits: { maxBytes: 2 },
       }),
     );
-
-    expect(error).toMatchObject({ kind: 'resource-limit', limit: 'bytes' });
+    expect(regionError).toMatchObject({
+      kind: 'resource-limit',
+      limit: 'bytes',
+    });
+    expect(fake.requests.map((request) => request.kind)).toEqual([
+      'node',
+      'region',
+    ]);
+    expect(resolveSource).not.toHaveBeenCalled();
   });
 
   it('maps a synchronous transport submission failure without throwing', async () => {

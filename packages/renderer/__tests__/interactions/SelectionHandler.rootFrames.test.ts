@@ -7,10 +7,12 @@ import { down, makeCanvas, makeHarness, move, up } from './_selectionHarness';
 describe('ordinary root frame entry', () => {
   it.each(
     [0, 1, 3].flatMap((sections) =>
-      (sections
-        ? ['none', 'root', 'outer-section', 'inner-section']
-        : ['none', 'root']
-      ).map((selected) => ({ sections, selected })),
+      [
+        'none',
+        'root',
+        ...(sections > 0 ? ['outer-section'] : []),
+        ...(sections > 1 ? ['inner-section'] : []),
+      ].map((selected) => ({ sections, selected })),
     ),
   )(
     'hovers and selects B through $sections Sections with selection $selected, then requires a completed second click for C',

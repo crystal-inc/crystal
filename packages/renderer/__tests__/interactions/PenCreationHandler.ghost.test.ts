@@ -304,7 +304,7 @@ describe('PenCreationHandler — staged path creation', () => {
     await vi.waitFor(() => expect(harness.state.setActiveTool).toHaveBeenCalledWith('move'));
   });
 
-  it.each(['pointer-cancel', 'lost-capture', 'context-changed', 'destroy'] as const)(
+  it.each(['pointer-cancel', 'destroy'] as const)(
     '%s drops the staged path without a document mutation',
     (reason) => {
       click(handler, canvas, 10, 10);

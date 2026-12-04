@@ -1,108 +1,73 @@
-import { describe, it, expect } from 'vitest';
+import { it, expect } from 'vitest';
 import { layoutTextDoc } from '../../../src/shapes/text/layout';
-import { resolveLetterSpacing, resolveLineHeight } from '../../../src/shapes/text/measure';
 import { makeFragmentFromSpec, NO_WRAP_OPTS } from './_fixtures';
 
-describe('resolveLineHeight', () => {
-  it('auto unit → fontSize × 1.2', () => {
-    expect(resolveLineHeight({ unit: 'auto' }, 16)).toBeCloseTo(19.2, 5);
-    expect(resolveLineHeight({ unit: 'auto' }, 20)).toBeCloseTo(24, 5);
-  });
-
-  it('px unit → value verbatim', () => {
-    expect(resolveLineHeight({ unit: 'px', value: 30 }, 16)).toBe(30);
-  });
-
-  it('percent unit → fontSize × (value/100)', () => {
-    expect(resolveLineHeight({ unit: 'percent', value: 150 }, 16)).toBeCloseTo(24, 5);
-    expect(resolveLineHeight({ unit: 'percent', value: 100 }, 12)).toBeCloseTo(12, 5);
-  });
-
-  it('undefined → auto fallback', () => {
-    expect(resolveLineHeight(undefined, 16)).toBeCloseTo(19.2, 5);
-  });
-});
-
-describe('resolveLetterSpacing', () => {
-  it('px unit → value verbatim', () => {
-    expect(resolveLetterSpacing({ unit: 'px', value: 2 }, 16)).toBe(2);
-  });
-
-  it('px unit allows negative tracking', () => {
-    expect(resolveLetterSpacing({ unit: 'px', value: -1 }, 16)).toBe(-1);
-  });
-
-  it('percent unit → fontSize × (value/100)', () => {
-    expect(resolveLetterSpacing({ unit: 'percent', value: 10 }, 16)).toBeCloseTo(1.6, 5);
-    expect(resolveLetterSpacing({ unit: 'percent', value: 5 }, 20)).toBeCloseTo(1, 5);
-  });
-
-  it('undefined → 0', () => {
-    expect(resolveLetterSpacing(undefined, 16)).toBe(0);
-  });
-});
-
-describe('layoutTextDoc — line-height resolution per run', () => {
-  it('uses px lineHeight on the run', () => {
-    const fragment = makeFragmentFromSpec([
-      {
-        type: 'paragraph',
-        runs: [{ text: 'hi', marks: { lineHeight: { unit: 'px', value: 50 } } }],
+it('resolves line height and letter spacing from each paragraph’s authored marks', () => {
+  const cases = [
+    {
+      marks: {
+        fontSize: 16,
+        lineHeight: { unit: 'px', value: 50 },
+        letterSpacing: { unit: 'px', value: -1 },
       },
-    ]);
-    const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
-    expect(layout.lines[0]!.runs[0]!.blockSize).toBe(50);
-    expect(layout.lines[0]!.blockSize).toBe(50);
-  });
-
-  it('uses auto lineHeight as fontSize × 1.2', () => {
-    const fragment = makeFragmentFromSpec([
-      {
-        type: 'paragraph',
-        runs: [{ text: 'hi', marks: { fontSize: 20, lineHeight: { unit: 'auto' } } }],
+      height: 50,
+      spacing: -1,
+    },
+    {
+      marks: {
+        fontSize: 20,
+        lineHeight: { unit: 'auto' },
+        letterSpacing: { unit: 'px', value: 3 },
       },
-    ]);
-    const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
-    expect(layout.lines[0]!.runs[0]!.blockSize).toBeCloseTo(24, 5);
-  });
-
-  it('uses percent lineHeight relative to fontSize', () => {
-    const fragment = makeFragmentFromSpec([
-      {
-        type: 'paragraph',
-        runs: [{ text: 'hi', marks: { fontSize: 16, lineHeight: { unit: 'percent', value: 200 } } }],
+      height: 24,
+      spacing: 3,
+    },
+    {
+      marks: {
+        fontSize: 16,
+        lineHeight: { unit: 'percent', value: 200 },
+        letterSpacing: { unit: 'percent', value: 10 },
       },
-    ]);
-    const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
-    expect(layout.lines[0]!.runs[0]!.blockSize).toBeCloseTo(32, 5);
-  });
-});
-
-describe('layoutTextDoc — letter-spacing resolution per run', () => {
-  it('px letterSpacing surfaces on the run', () => {
-    const fragment = makeFragmentFromSpec([
-      {
-        type: 'paragraph',
-        runs: [{ text: 'hi', marks: { letterSpacing: { unit: 'px', value: 3 } } }],
+      height: 32,
+      spacing: 1.6,
+    },
+    {
+      marks: {
+        fontSize: 20,
+        lineHeight: { unit: 'percent', value: 100 },
+        letterSpacing: { unit: 'percent', value: 10 },
       },
-    ]);
-    const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
-    expect(layout.lines[0]!.runs[0]!.letterSpacing).toBe(3);
-  });
-
-  it('percent letterSpacing resolves against fontSize', () => {
-    const fragment = makeFragmentFromSpec([
-      {
-        type: 'paragraph',
-        runs: [
-          {
-            text: 'hi',
-            marks: { fontSize: 20, letterSpacing: { unit: 'percent', value: 10 } },
-          },
-        ],
+      height: 20,
+      spacing: 2,
+    },
+    {
+      marks: {
+        fontSize: 16,
+        lineHeight: { unit: 'percent', value: 150 },
+        letterSpacing: { unit: 'px', value: 2 },
       },
-    ]);
-    const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
-    expect(layout.lines[0]!.runs[0]!.letterSpacing).toBeCloseTo(2, 5);
-  });
+      height: 24,
+      spacing: 2,
+    },
+    {
+      marks: { fontSize: 20, letterSpacing: { unit: 'percent', value: 5 } },
+      height: 24,
+      spacing: 1,
+    },
+    { marks: { fontSize: 16 }, height: 19.2, spacing: 0 },
+  ];
+  const fragment = makeFragmentFromSpec(
+    cases.map(({ marks }, index) => ({
+      type: 'paragraph',
+      runs: [{ text: `Line ${index + 1}`, marks }],
+    })),
+  );
+  const { lines } = layoutTextDoc(fragment, NO_WRAP_OPTS);
+  expect(lines).toHaveLength(cases.length);
+  expect(lines[0]?.blockSize).toBe(50);
+  for (const [index, { height, spacing }] of cases.entries()) {
+    const run = lines[index]!.runs[0]!;
+    expect(run.blockSize, `line ${index + 1}`).toBeCloseTo(height, 5);
+    expect(run.letterSpacing, `line ${index + 1}`).toBeCloseTo(spacing, 5);
+  }
 });

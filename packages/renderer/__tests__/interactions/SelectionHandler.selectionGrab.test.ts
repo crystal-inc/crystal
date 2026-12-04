@@ -946,12 +946,27 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
       expect(s.selectedIds).toEqual(new Set(['a']));
     });
 
-    it('click EMPTY SPACE inside the box → the selection is cleared', async () => {
+    it('clears selection on an empty-box release without moving the document', async () => {
       const s = setup(['a', 'b']);
+      const before = [worldXY(s.graph, 'a'), worldXY(s.graph, 'b')];
+      const { x, y } = EMPTY_INSIDE_BOX;
 
-      await click(s, EMPTY_INSIDE_BOX);
+      s.handler.onPointerDown(
+        pointerEvent('pointerdown', { clientX: x, clientY: y }),
+        s.canvas,
+      );
 
+      expect(s.selectedIds).toEqual(new Set(['a', 'b']));
+      expect(s.state.clearSelection).not.toHaveBeenCalled();
+      expect(s.state.select).not.toHaveBeenCalled();
+
+      await s.handler.onPointerUp(
+        pointerEvent('pointerup', { clientX: x, clientY: y }),
+        s.canvas,
+      );
       expect(s.selectedIds).toEqual(new Set());
+      expect(s.rec.commits).toEqual([]);
+      expect([worldXY(s.graph, 'a'), worldXY(s.graph, 'b')]).toEqual(before);
     });
 
     it('click an UNSELECTED element inside the box → that element becomes the selection', async () => {
@@ -978,32 +993,6 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
 
       expect(s.selectedIds).toEqual(new Set(['c']));
       expect(s.rec.commits).toEqual([]);
-    });
-
-    it('a click inside the box commits nothing to the document', async () => {
-      const s = setup(['a', 'b']);
-      const before = [worldXY(s.graph, 'a'), worldXY(s.graph, 'b')];
-
-      await click(s, EMPTY_INSIDE_BOX);
-
-      expect(s.rec.commits).toEqual([]);
-      expect([worldXY(s.graph, 'a'), worldXY(s.graph, 'b')]).toEqual(before);
-    });
-
-    it('the press itself changes nothing — only the release decides', async () => {
-      const s = setup(['a', 'b']);
-
-      s.handler.onPointerDown(
-        pointerEvent('pointerdown', {
-          clientX: EMPTY_INSIDE_BOX.x,
-          clientY: EMPTY_INSIDE_BOX.y,
-        }),
-        s.canvas,
-      );
-
-      expect(s.selectedIds).toEqual(new Set(['a', 'b']));
-      expect(s.state.clearSelection).not.toHaveBeenCalled();
-      expect(s.state.select).not.toHaveBeenCalled();
     });
 
     it('a nudge too short to be a drag still selects what is under the cursor', async () => {

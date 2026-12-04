@@ -1,4 +1,5 @@
 import { geometryTestScene } from './_geometryTestScene';
+import { drainNodeChanges } from '../_nodeChanges';
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode, type NodeComponents } from '@repo/engine/nodes';
@@ -34,93 +35,105 @@ function emptyDirty(): DirtyFlags {
   };
 }
 
-/** Seed a plain (non-auto-layout) frame + one child, return {g, ids}. */
-function seedFrameWithChild(childConstraints: NodeComponents['constraints']) {
+it('seeds authored children and re-feeds each resize policy', () => {
   const g = createStandaloneSceneGraph();
-  const frame = createNode('frame', {
-    transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+  const frameTransform = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
+  const childTransform = { x: 10, y: 10, width: 20, height: 20, rotation: 0 };
+  const maxConstraints = { horizontal: 'max', vertical: 'min' } as const;
+  const frame = createNode('frame', { transform: frameTransform });
+  const scaleFrame = createNode('frame', { transform: frameTransform });
+  const defaultFrame = createNode('frame', { transform: frameTransform });
+  const pinned = createNode('rect', {
+    transform: childTransform,
+    constraints: maxConstraints,
   });
+  const scaled = createNode('rect', {
+    transform: childTransform,
+    constraints: { horizontal: 'scale', vertical: 'scale' },
+  });
+  const unconfigured = createNode('rect', { transform: childTransform });
   g.addNode(frame);
-  const child = createNode('rect', {
-    transform: { x: 10, y: 10, width: 20, height: 20, rotation: 0 },
+  g.addNode(scaleFrame);
+  g.addNode(defaultFrame);
+  g.addNode(pinned, frame.id);
+  g.addNode(scaled, scaleFrame.id);
+  g.addNode(unconfigured, defaultFrame.id);
+
+  const system = new SceneGeometrySystem();
+  system.init(makeContext(g));
+  system.update(emptyDirty());
+  const view = geometryTestScene(g);
+  expect(view.getEffectiveNode(pinned.id)?.components.transform.x).toBe(10);
+
+  g.batchUpdate(() => {
+    g.updateComponent(frame.id, 'transform', { width: 200 });
+    g.updateComponent(scaleFrame.id, 'transform', { width: 200, height: 200 });
+    g.updateComponent(defaultFrame.id, 'transform', {
+      width: 300,
+      height: 300,
+    });
   });
+  const dirty = emptyDirty();
+  system.update(dirty);
+
+  // Keep the 70px trailing margin, scale both axes, and leave the default child alone.
+  expect(view.getEffectiveNode(pinned.id)?.components.transform.x).toBe(110);
+  expect(view.getEffectiveNode(scaled.id)?.components.transform).toMatchObject({
+    x: 20,
+    y: 20,
+    width: 40,
+    height: 40,
+  });
+  expect(
+    view.getEffectiveNode(unconfigured.id)?.components.transform,
+  ).toMatchObject({
+    x: 10,
+    y: 10,
+    width: 20,
+    height: 20,
+  });
+  expect(dirty.nodes.has(pinned.id)).toBe(true);
+  expect(dirty.nodeTouches.get(pinned.id)?.has('transform')).toBe(true);
+});
+
+it('seeds a recreated frame without applying the previous size under the same id', () => {
+  const g = createStandaloneSceneGraph();
+  const frameTransform = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
+  const makeChild = () =>
+    createNode('rect', {
+      transform: { x: 10, y: 10, width: 20, height: 20, rotation: 0 },
+      constraints: { horizontal: 'max', vertical: 'min' },
+    });
+  const frame = createNode('frame', {
+    transform: { ...frameTransform, width: 200 },
+  });
+  const child = makeChild();
+  g.addNode(frame);
   g.addNode(child, frame.id);
-  if (childConstraints)
-    g.updateComponent(child.id, 'constraints', childConstraints);
-  return { g, frameId: frame.id, childId: child.id };
-}
-
-describe('SceneGeometrySystem — seed then resize', () => {
-  it('first sight is a no-op (seed only, no reflow)', () => {
-    const { g, childId } = seedFrameWithChild({
-      horizontal: 'max',
-      vertical: 'min',
-    });
-    const system = new SceneGeometrySystem();
-    system.init(makeContext(g));
+  const system = new SceneGeometrySystem();
+  system.init(makeContext(g));
+  try {
     system.update(emptyDirty());
+    const view = geometryTestScene(g);
+    expect(view.getEffectiveNode(child.id)?.components.transform.x).toBe(10);
+    drainNodeChanges(g);
 
-    // No resize happened; the child must not move on first sight.
-    expect(
-      geometryTestScene(g).getEffectiveNode(childId)?.components.transform.x,
-    ).toBe(10);
-  });
+    g.removeNode(frame.id);
+    const removed = drainNodeChanges(g);
+    expect(removed.nodes.has(frame.id)).toBe(true);
+    expect(removed.nodes.has(child.id)).toBe(true);
+    system.update({ ...emptyDirty(), ...removed, isEmpty: false });
 
-  it('applies the resolver after a resize (max child re-pins to the right)', () => {
-    const { g, frameId, childId } = seedFrameWithChild({
-      horizontal: 'max',
-      vertical: 'min',
-    });
-    const system = new SceneGeometrySystem();
-    system.init(makeContext(g));
-    system.update(emptyDirty()); // seed at 100×100
-
-    // Grow the frame 100 → 200 wide; run again.
-    g.updateComponent(frameId, 'transform', { width: 200 });
+    const replacement = createNode('frame', { transform: frameTransform });
+    g.addNode({ ...replacement, id: frame.id });
+    g.addNode({ ...makeChild(), id: child.id }, frame.id);
     system.update(emptyDirty());
-
-    // rightMargin = 100 - (10+20) = 70; x' = 200 - 70 - 20 = 110.
-    expect(
-      geometryTestScene(g).getEffectiveNode(childId)?.components.transform.x,
-    ).toBe(110);
-  });
-
-  it('scale child scales position + size on resize', () => {
-    const { g, frameId, childId } = seedFrameWithChild({
-      horizontal: 'scale',
-      vertical: 'scale',
-    });
-    const system = new SceneGeometrySystem();
-    system.init(makeContext(g));
-    system.update(emptyDirty());
-
-    g.updateComponent(frameId, 'transform', { width: 200, height: 200 });
-    system.update(emptyDirty());
-
-    const t =
-      geometryTestScene(g).getEffectiveNode(childId)?.components.transform;
-    expect(t?.x).toBe(20);
-    expect(t?.width).toBe(40);
-    expect(t?.y).toBe(20);
-    expect(t?.height).toBe(40);
-  });
-
-  it('default (no component) child pins top-left (min/min) — untouched on resize', () => {
-    const { g, frameId, childId } = seedFrameWithChild(undefined);
-    const system = new SceneGeometrySystem();
-    system.init(makeContext(g));
-    system.update(emptyDirty());
-
-    g.updateComponent(frameId, 'transform', { width: 300, height: 300 });
-    system.update(emptyDirty());
-
-    const t =
-      geometryTestScene(g).getEffectiveNode(childId)?.components.transform;
-    expect(t?.x).toBe(10);
-    expect(t?.y).toBe(10);
-    expect(t?.width).toBe(20);
-    expect(t?.height).toBe(20);
-  });
+    // Keeping the previous 200px baseline would move this child left by 100px.
+    expect(view.getEffectiveNode(child.id)?.components.transform.x).toBe(10);
+  } finally {
+    system.destroy();
+    g.destroy();
+  }
 });
 
 describe('SceneGeometrySystem — auto-layout ownership', () => {
@@ -247,57 +260,5 @@ describe('SceneGeometrySystem — skips a constraint-less container (group)', ()
       .transform;
     expect(t?.x).toBe(0);
     expect(t?.y).toBe(0);
-  });
-});
-
-describe('SceneGeometrySystem — cache pruning + re-feed', () => {
-  it('prunes lastSize entries for frames removed from the graph', () => {
-    const { g, frameId, childId } = seedFrameWithChild({
-      horizontal: 'max',
-      vertical: 'min',
-    });
-    const system = new SceneGeometrySystem();
-    system.init(makeContext(g));
-    system.update(emptyDirty()); // seed
-
-    // Remove the frame (and its child). Next pass prunes the cache; re-adding a
-    // frame at the SAME id must seed again (no stale delta → no reflow).
-    g.removeNode(frameId);
-    system.update(emptyDirty());
-
-    const reFrame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    g.addNode({ ...reFrame, id: frameId });
-    const reChild = createNode('rect', {
-      transform: { x: 10, y: 10, width: 20, height: 20, rotation: 0 },
-    });
-    g.addNode({ ...reChild, id: childId }, frameId);
-    g.updateComponent(childId, 'constraints', {
-      horizontal: 'max',
-      vertical: 'min',
-    });
-    system.update(emptyDirty()); // fresh seed — child must NOT move
-
-    expect(
-      geometryTestScene(g).getEffectiveNode(childId)?.components.transform.x,
-    ).toBe(10);
-  });
-
-  it('re-feeds moved child ids into THIS frame dirty set + nodeTouches', () => {
-    const { g, frameId, childId } = seedFrameWithChild({
-      horizontal: 'max',
-      vertical: 'min',
-    });
-    const system = new SceneGeometrySystem();
-    system.init(makeContext(g));
-    system.update(emptyDirty()); // seed
-
-    g.updateComponent(frameId, 'transform', { width: 200 });
-    const dirty = emptyDirty();
-    system.update(dirty);
-
-    expect(dirty.nodes.has(childId)).toBe(true);
-    expect(dirty.nodeTouches.get(childId)?.has('transform')).toBe(true);
   });
 });

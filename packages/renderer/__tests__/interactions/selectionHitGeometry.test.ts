@@ -289,26 +289,26 @@ describe('linear segment controls', () => {
 
 describe('selection edge resize', () => {
   it.each([
-    { height: 8, inset: 0.1, expected: null },
-    { height: 20, inset: 0.1, expected: null },
-    { height: 24, inset: 2, expected: 'n' },
-    { height: 24, inset: 2.01, expected: null },
-    { height: 32, inset: 6, expected: 'n' },
-    { height: 32, inset: 6.01, expected: null },
-    { height: 100, inset: 6, expected: 'n' },
-    { height: 100, inset: 6.01, expected: null },
+    { height: 8, resizeInset: null, moveInset: 0.1 },
+    { height: 20, resizeInset: null, moveInset: 0.1 },
+    { height: 24, resizeInset: 2, moveInset: 2.01 },
+    { height: 32, resizeInset: 6, moveInset: 6.01 },
+    { height: 100, resizeInset: 6, moveInset: 6.01 },
   ])(
-    'reserves 20 screen pixels for moving a $height px selection at inset $inset',
-    ({ height, inset, expected }) => {
+    'reserves screen space for moving a $height px selection',
+    ({ height, resizeInset, moveInset }) => {
       const graph = makeGraph({
         a: makeNode('a', { x: 0, y: 0, width: 200, height }),
       });
       const geometry = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
-      expect(hitTestHandles(50, inset, geometry)).toEqual(
-        expected === null
-          ? null
-          : { type: 'handle', position: expected, scopeIndex: 0 },
-      );
+      expect(hitTestHandles(50, moveInset, geometry)).toBeNull();
+      if (resizeInset !== null) {
+        expect(hitTestHandles(50, resizeInset, geometry)).toEqual({
+          type: 'handle',
+          position: 'n',
+          scopeIndex: 0,
+        });
+      }
     },
   );
 
@@ -347,13 +347,25 @@ describe('selection edge resize', () => {
   });
 
   it.each([
-    { width: 2, height: 957, x: -1, y: 5, position: 'nw' },
-    { width: 2, height: 957, x: 7.26, y: 5, position: 'ne' },
-    { width: 957, height: 2, x: 5, y: -1, position: 'nw' },
-    { width: 957, height: 2, x: 5, y: 7.26, position: 'sw' },
+    {
+      width: 2,
+      height: 957,
+      corners: [
+        { x: -1, y: 5, position: 'nw' },
+        { x: 7.26, y: 5, position: 'ne' },
+      ],
+    },
+    {
+      width: 957,
+      height: 2,
+      corners: [
+        { x: 5, y: -1, position: 'nw' },
+        { x: 5, y: 7.26, position: 'sw' },
+      ],
+    },
   ])(
-    'keeps $position corner resizing near an end when the corner square is hidden',
-    ({ width, height, x, y, position }) => {
+    'keeps corner resizing on a $width × $height selection with hidden corner squares',
+    ({ width, height, corners }) => {
       // A 2px rectangle at 313% is only 6.26 screen pixels across. Its
       // corner squares are hidden, but the corners must remain grabbable.
       const box = { x: 0, y: 0, width, height, rotation: 0, skew: 0 };
@@ -376,11 +388,13 @@ describe('selection edge resize', () => {
         viewport,
       );
       for (const path of [geometry, summaryGeometry]) {
-        expect(hitTestHandles(x, y, path)).toEqual({
-          type: 'handle',
-          position,
-          scopeIndex: 0,
-        });
+        for (const { x, y, position } of corners) {
+          expect(hitTestHandles(x, y, path)).toEqual({
+            type: 'handle',
+            position,
+            scopeIndex: 0,
+          });
+        }
       }
     },
   );
@@ -435,23 +449,25 @@ describe('selection edge resize', () => {
     expect(hitTestHandles(50, 12.01, geometry)).toBeNull();
   });
 
-  it.each([
-    [30, 20, 'n'],
-    [110, 33, 'e'],
-    [85, 70, 's'],
-    [10, 55, 'w'],
-    [30, 15, 'n'],
-    [115, 33, 'e'],
-  ])('resizes at screen (%s, %s) along the %s edge', (x, y, position) => {
+  it('resizes along the full selection edges and extends their outside hit bands', () => {
     const graph = makeGraph({
       a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }),
     });
     const geometry = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
-    expect(hitTestHandles(x, y, geometry)).toEqual({
-      type: 'handle',
-      position,
-      scopeIndex: 0,
-    });
+    for (const [x, y, position] of [
+      [30, 20, 'n'],
+      [110, 33, 'e'],
+      [85, 70, 's'],
+      [10, 55, 'w'],
+      [30, 15, 'n'],
+      [115, 33, 'e'],
+    ] as const) {
+      expect(hitTestHandles(x, y, geometry), `at (${x}, ${y})`).toEqual({
+        type: 'handle',
+        position,
+        scopeIndex: 0,
+      });
+    }
   });
 
   it('chooses the nearest control when enlarged resize targets overlap', () => {

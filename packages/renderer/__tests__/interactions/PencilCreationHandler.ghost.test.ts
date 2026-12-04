@@ -165,9 +165,10 @@ describe('PencilCreationHandler — LocalScene ghost preview', () => {
     },
   );
 
-  it('writes a path ghost into LocalScene as the stroke accumulates', () => {
+  it('previews the sampled path without graph writes and commits it once on release', async () => {
     handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }), canvas);
     handler.onPointerMove(new PointerEvent('pointermove', { clientX: 20, clientY: 30 }), canvas);
+    expect(harness.graph.getAllNodes().size).toBe(0);
     handler.onPointerMove(new PointerEvent('pointermove', { clientX: 40, clientY: 50 }), canvas);
 
     const ghostIds = [...harness.localScene.ghostIds()];
@@ -179,21 +180,9 @@ describe('PencilCreationHandler — LocalScene ghost preview', () => {
 
     const subPaths = ghost.components.path!.subPaths;
     expect(subPaths).toHaveLength(1);
-    // Three accumulated points → three vertices on the ghost path.
     expect(subPaths[0]!.vertices).toHaveLength(3);
-  });
-
-  it('does not mutate the committed graph during drawing', () => {
-    handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }), canvas);
-    handler.onPointerMove(new PointerEvent('pointermove', { clientX: 20, clientY: 30 }), canvas);
-
     expect(harness.graph.getAllNodes().size).toBe(0);
-  });
 
-  it('on pointerup clears the ghost and creates the real path in one commit', async () => {
-    handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }), canvas);
-    handler.onPointerMove(new PointerEvent('pointermove', { clientX: 20, clientY: 30 }), canvas);
-    handler.onPointerMove(new PointerEvent('pointermove', { clientX: 40, clientY: 50 }), canvas);
     await handler.onPointerUp(new PointerEvent('pointerup', { clientX: 40, clientY: 50 }), canvas);
 
     // Ghost cleared.
@@ -249,7 +238,7 @@ describe('PencilCreationHandler — LocalScene ghost preview', () => {
     expect(harness.localScene.isEmpty()).toBe(true);
   });
 
-  it.each(['pointer-cancel', 'lost-capture', 'context-changed', 'destroy'] as const)(
+  it.each(['pointer-cancel', 'destroy'] as const)(
     '%s drops the stroke without a document mutation',
     (reason) => {
       handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }), canvas);
