@@ -45,6 +45,7 @@ describe('<Input> display override', () => {
         value={value}
         displayValueOverride={displayValueOverride}
         onChange={onChange}
+        scrubStepsPerPixel={1}
       >
         <Input.Root>
           <Input.DragLabel>Padding</Input.DragLabel>
