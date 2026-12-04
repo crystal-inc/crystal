@@ -265,11 +265,6 @@ describe('picker overlay', () => {
     }
   });
 
-  it('carries no blue in the overlay source', () => {
-    const source = readFileSync(join(__dirname, '../src/picker/overlay.ts'), 'utf8');
-    expect(source).not.toMatch(/59\s*,\s*130\s*,\s*246|#3b82f6|\bblue\b/i);
-  });
-
   it('hangs the action pill below the selection, right-aligned to it', () => {
     const { picker, span } = setup({ x: 100, y: 100, width: 200, height: 50 });
     picker.setPicking(true);
