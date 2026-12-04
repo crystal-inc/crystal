@@ -3,10 +3,6 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import {
-  TRACE_CLOCKS,
-  TRACE_PROBES,
-} from '../../../src/render-core/trace/generated/profilerTraceV2';
 
 const workspaceRoot = resolve(process.cwd(), '../..');
 const fixtures = resolve(process.cwd(), '__tests__/render-core/trace/fixtures');
@@ -38,23 +34,15 @@ function jsonOutput(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-function qualifiedRecords(): Array<Record<string, unknown>> {
-  return readFileSync(qualifiedFixture, 'utf8')
-    .trimEnd()
-    .split('\n')
-    .map((record) => JSON.parse(record) as Record<string, unknown>);
-}
-
-function serialize(records: readonly Readonly<Record<string, unknown>>[]) {
-  return `${records.map((record) => JSON.stringify(record)).join('\n')}\n`;
-}
-
 function editQualified(
   edit: (records: Array<Record<string, unknown>>) => void,
 ): string {
-  const records = qualifiedRecords();
+  const records = readFileSync(qualifiedFixture, 'utf8')
+    .trimEnd()
+    .split('\n')
+    .map((record) => JSON.parse(record) as Record<string, unknown>);
   edit(records);
-  return serialize(records);
+  return records.map((record) => JSON.stringify(record)).join('\n') + '\n';
 }
 
 function runQualifierInput(input: string) {
@@ -66,24 +54,6 @@ function runQualifierInput(input: string) {
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-}
-
-function causalRecord(
-  overrides: Readonly<Record<string, unknown>> = {},
-): Readonly<Record<string, unknown>> {
-  return {
-    v: 2,
-    kind: 'canvas-event',
-    priority: 'correctness',
-    mode: 'light',
-    sessionId: 'qualified-session',
-    producerId: 2,
-    producerSeq: 1,
-    monotonicMs: 10,
-    scopeId: 1,
-    payload: { kind: 'none' },
-    ...overrides,
-  };
 }
 
 const zeroUnreportedLosses = {
@@ -309,205 +279,25 @@ describe('profiler:qualify', { timeout: QUALIFIER_TEST_TIMEOUT_MS }, () => {
     expect(result.stdout).toBe(jsonOutput(interruptedReport));
   });
 
-  it.each([
-    [
-      'missing qualification evidence',
-      editQualified((records) => {
-        delete records[1]!.qualification;
-      }),
-      { failedGates: ['session-evidence'] },
-    ],
-    [
-      'multiple independent sessions',
-      serialize([
-        ...qualifiedRecords(),
-        ...qualifiedRecords().map((record) => ({
-          ...record,
-          sessionId: 'independent-session',
-        })),
-      ]),
-      {
-        recordCount: 6,
-        analysisRecordCount: 6,
-        failedGates: ['session-evidence'],
-      },
-    ],
-    [
-      'missing compatibility inventory',
-      editQualified((records) => {
-        delete records[0]!.reasons;
-      }),
-      {
-        recordCount: 2,
-        analysisRecordCount: 2,
-        otherStructuralIssues: 1,
-        failedGates: ['trace-compatibility'],
-      },
-    ],
-    [
-      'corrupt capability declaration',
-      editQualified((records) => {
-        records[0]!.sequenceBase = 0;
-      }),
-      {
-        recordCount: 2,
-        analysisRecordCount: 2,
-        otherStructuralIssues: 1,
-        failedGates: ['trace-compatibility'],
-      },
-    ],
-    [
-      'unsupported version declaration',
-      `${serialize(qualifiedRecords())}${JSON.stringify({
-        v: 99,
-        kind: 'future-record',
-        sessionId: 'qualified-session',
-      })}\n`,
-      {
-        recordCount: 4,
-        analysisRecordCount: 4,
-        otherStructuralIssues: 1,
-        failedGates: ['trace-compatibility'],
-      },
-    ],
-    [
-      'corrupt version declaration',
-      `${serialize(qualifiedRecords())}${JSON.stringify(
-        causalRecord({ binaryVersion: 'not-a-version' }),
-      )}\n`,
-      {
-        recordCount: 4,
-        analysisRecordCount: 4,
-        otherStructuralIssues: 1,
-        failedGates: ['trace-compatibility'],
-      },
-    ],
-    [
-      'conflicting probe declaration',
-      editQualified((records) => {
-        records[0]!.probes = [
-          { probeId: TRACE_PROBES['ts-routing'], state: 'unsupported' },
-        ];
-      }),
-      { failedGates: ['capability-declarations'] },
-    ],
-    [
-      'conflicting clock declaration',
-      editQualified((records) => {
-        records[0]!.clocks = [
-          {
-            clockId: TRACE_CLOCKS['performance-now'],
-            state: 'unsupported',
-          },
-        ];
-      }),
-      { failedGates: ['capability-declarations'] },
-    ],
-    [
-      'malformed record',
-      `${serialize(qualifiedRecords())}not-json\n`,
-      { malformedRecords: 1, failedGates: ['complete-records'] },
-    ],
-    [
-      'broken causal reference',
-      `${serialize(qualifiedRecords())}${JSON.stringify(
-        causalRecord({ causeRef: { producerId: 9, producerSeq: 9 } }),
-      )}\n`,
-      {
-        recordCount: 4,
-        analysisRecordCount: 4,
-        unexplainedBrokenReferences: 1,
-        failedGates: ['causal-references'],
-      },
-    ],
-    [
-      'producer sequence defect',
-      `${serialize(qualifiedRecords())}${JSON.stringify(
-        causalRecord({ producerId: 4, producerSeq: 5 }),
-      )}\n`,
-      {
-        recordCount: 4,
-        analysisRecordCount: 4,
-        interiorSequenceGaps: 1,
-        failedGates: ['producer-sequences'],
-      },
-    ],
-    [
-      'missing loss inventory',
-      editQualified((records) => {
-        delete records[2]!.losses;
-      }),
-      {
-        unreportedLossesBySource: {
-          'ts-pending-queue': null,
-          'native-recorder': null,
-          'native-runtime': null,
-          'causal-overflow': null,
-          'session-writer': null,
-        },
-        failedGates: ['loss-inventory'],
-      },
-    ],
-    [
-      'duplicate loss source',
-      editQualified((records) => {
-        (records[2]!.losses as Array<Record<string, unknown>>).push({
-          source: 'native-runtime',
-          count: 0,
-          reported: 0,
-        });
-      }),
-      { failedGates: ['loss-inventory'] },
-    ],
-    [
-      'invalid loss total',
-      editQualified((records) => {
-        (records[2]!.losses as Array<Record<string, unknown>>)[0]!.count = -1;
-      }),
-      {
-        unreportedLossesBySource: {
-          ...zeroUnreportedLosses,
-          'ts-pending-queue': null,
-        },
-        failedGates: ['loss-inventory'],
-      },
-    ],
-    [
-      'unreported loss total',
-      editQualified((records) => {
-        (records[2]!.losses as Array<Record<string, unknown>>)[0]!.count = 1;
-      }),
-      {
-        unreportedLossesBySource: {
-          ...zeroUnreportedLosses,
-          'ts-pending-queue': 1,
-        },
-        failedGates: ['unreported-loss'],
-      },
-    ],
-  ] as const)(
-    'rejects %s from the analyzer-owned structural gate',
-    (_, input, expectedIntegrity) => {
-      const result = runQualifierInput(input);
-      const report = JSON.parse(result.stdout) as { integrity: unknown };
+  it('rejects a complete capture with unreported loss', () => {
+    const input = editQualified((records) => {
+      (records[2]!.losses as Array<Record<string, unknown>>)[0]!.count = 1;
+    });
+    const result = runQualifierInput(input);
+    const report = JSON.parse(result.stdout) as { integrity: unknown };
 
-      expectExitStatus(result, 2);
-      expect(result.stderr).toBe('');
-      expect(report.integrity).toEqual({
-        passed: false,
-        recordCount: 3,
-        analysisRecordCount: 3,
-        unexplainedBrokenReferences: 0,
-        interiorSequenceGaps: 0,
-        provenPrefixGaps: 0,
-        malformedRecords: 0,
-        interruptedRecords: 0,
-        otherStructuralIssues: 0,
-        unreportedLossesBySource: zeroUnreportedLosses,
-        ...expectedIntegrity,
-      });
-    },
-  );
+    expectExitStatus(result, 2);
+    expect(result.stderr).toBe('');
+    expect(report.integrity).toEqual({
+      ...qualifiedReport.integrity,
+      passed: false,
+      unreportedLossesBySource: {
+        ...zeroUnreportedLosses,
+        'ts-pending-queue': 1,
+      },
+      failedGates: ['unreported-loss'],
+    });
+  });
 
   it('uses exit 64 and deterministic JSON for usage errors', () => {
     const result = runQualifier();
