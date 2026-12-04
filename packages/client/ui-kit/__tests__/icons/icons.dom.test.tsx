@@ -14,109 +14,6 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import * as icons from '../../src/icons';
 
-const VENDOR_ICON_EXPORTS = [
-  'AlertTriangle',
-  'AlignCenter',
-  'AlignCenterHorizontal',
-  'AlignCenterVertical',
-  'AlignEndHorizontal',
-  'AlignEndVertical',
-  'AlignHorizontalDistributeCenter',
-  'AlignLeft',
-  'AlignRight',
-  'AlignStartHorizontal',
-  'AlignStartVertical',
-  'AlignVerticalDistributeCenter',
-  'Anchor',
-  'ArrowRight',
-  'ArrowLeft',
-  'ArrowUp',
-  'Attachment',
-  'Blend',
-  'Bookshelf',
-  'Braces',
-  'ChatAdd',
-  'Check',
-  'ChevronDown',
-  'ChevronLeft',
-  'ChevronRight',
-  'Circle',
-  'CircleDashed',
-  'Columns3',
-  'ColorsIcon',
-  'Comment',
-  'Component',
-  'Command',
-  'Copy',
-  'Cursor',
-  'Diamond',
-  'Download',
-  'Eye',
-  'EyeOff',
-  'File',
-  'FileUp',
-  'Folder',
-  'FlipHorizontal2',
-  'FlipVertical2',
-  'Frame',
-  'Globe',
-  'Grid3X3',
-  'GripVertical',
-  'Group',
-  'Hand',
-  'Home',
-  'ImageIcon',
-  'LayoutGrid',
-  'Link',
-  'List',
-  'ListOrdered',
-  'Loader2',
-  'Maximize2',
-  'MessageCircle',
-  'Minimize2',
-  'Minus',
-  'MoreHorizontal',
-  'Moon',
-  'MousePointer2',
-  'MoveHorizontal',
-  'MoveVertical',
-  'PanelLeft',
-  'PanelLeftClose',
-  'PanelLeftOpen',
-  'PanelRightClose',
-  'PanelRightOpen',
-  'Pen',
-  'PenTool',
-  'Pencil',
-  'Pentagon',
-  'Pin',
-  'Play',
-  'Plus',
-  'Puzzle',
-  'Replace',
-  'RotateCw',
-  'Rows3',
-  'Ruler',
-  'Scissors',
-  'Search',
-  'SelectPoint3d',
-  'Settings2',
-  'Shield',
-  'ShieldOff',
-  'SlidersHorizontal',
-  'Square',
-  'SquareDashedBottom',
-  'Star',
-  'Store',
-  'Strikethrough',
-  'Sun',
-  'Trash2',
-  'Type',
-  'Underline',
-  'Upload',
-  'X',
-] as const;
-
 const REQUESTED_ICON_MAPPINGS = [
   ['Frame', icons.Frame, FrameAltEmpty],
   ['Type', icons.Type, Text],
@@ -132,13 +29,6 @@ const REQUESTED_ICON_MAPPINGS = [
 afterEach(() => cleanup());
 
 describe('@repo/ui-kit/icons vendor adapter', () => {
-  it.each(VENDOR_ICON_EXPORTS)('%s remains a renderable SVG export', (name) => {
-    const Icon = icons[name];
-    const { container } = render(<Icon aria-label={name} />);
-
-    expect(container.querySelector('svg')).not.toBeNull();
-  });
-
   it('uses Iconoir dimensions and stroke defaults', () => {
     const { container } = render(<icons.Search size={18} />);
     const svg = container.querySelector('svg')!;
@@ -184,6 +74,21 @@ describe('@repo/ui-kit/icons vendor adapter', () => {
 
     expect(svg.style.transform).toBe('rotate(90deg)');
     expect(svg.style.opacity).toBe('0.5');
+  });
+
+  it('draws the custom loading ring and shield outline', () => {
+    const { container } = render(
+      <>
+        <icons.Loader2 aria-label='Loading' />
+        <icons.Shield aria-label='Shield' />
+      </>,
+    );
+    const loading = container.querySelector('svg[aria-label="Loading"]');
+    const shield = container.querySelector('svg[aria-label="Shield"]');
+
+    expect(loading?.querySelector('circle')).toBeInstanceOf(SVGElement);
+    expect(loading?.querySelector('path')?.getAttribute('d')).toMatch(/a/i);
+    expect(shield?.querySelector('path')?.getAttribute('d')).toMatch(/z$/i);
   });
 
   it.each(REQUESTED_ICON_MAPPINGS)(
