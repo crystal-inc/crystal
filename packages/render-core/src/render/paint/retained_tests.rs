@@ -193,7 +193,6 @@ fn retained_program_preserves_order_clips_nested_axes_and_child_selection() {
         surface_h: 192.,
         tx: 7.25,
         ty: 2.375,
-        ..Default::default()
     };
     let mut mods = Modifiers::new();
     for selected in [&[2][..], &[3][..], &[1, 4][..], &[3, 4][..]] {
@@ -293,7 +292,6 @@ fn retained_program_keeps_live_effects_and_unclipped_overflow_children() {
             surface_h: 192.,
             tx: 3.125,
             ty: -2.375,
-            ..Default::default()
         };
         let mut mods = Modifiers::new();
         mods.set_translation_group(&[2], 0., 0.);
@@ -391,7 +389,6 @@ fn retained_program_keeps_local_image_and_text_commands_under_exact_axes() {
         surface_h: 192.,
         tx: 2.25,
         ty: 1.125,
-        ..Default::default()
     };
     let mut mods = Modifiers::new();
     for selection in [&[2][..], &[3][..], &[4][..], &[3, 4][..]] {
