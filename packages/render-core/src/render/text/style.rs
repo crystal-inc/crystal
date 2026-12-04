@@ -91,6 +91,10 @@ pub(super) fn collect_decoration_overlays(
         cursor += len16;
     }
 }
+
+/// Rewrites a span's style while a paragraph is built.
+pub(super) type SpanStyleTransform<'a> = &'a dyn Fn(&TextStyle, &TextSpan) -> TextStyle;
+
 /// Build (NOT lay out) one `SkParagraph` from a decoded `TextParagraph`. Each
 /// span pushes its own `TextStyle` so per-run font/size/color apply. The
 /// paragraph's `align` maps to the Skia `TextAlign` (B.3) so Left/Center/Right
@@ -103,7 +107,7 @@ pub(super) fn build_paragraph(
     para: &TextParagraph,
     box_w: f32,
     max_lines: Option<usize>,
-    style_transform: Option<&dyn Fn(&TextStyle, &TextSpan) -> TextStyle>,
+    style_transform: Option<SpanStyleTransform<'_>>,
 ) -> Paragraph {
     use skia_safe::textlayout::TextAlign as SkAlign;
     let mut pstyle = ParagraphStyle::new();

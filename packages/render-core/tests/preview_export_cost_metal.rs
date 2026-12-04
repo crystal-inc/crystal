@@ -297,10 +297,9 @@ fn report(build: &str, label: &str, scene: SceneFixture, samples: &[Sample]) {
 #[test]
 #[ignore = "manual release-only export measurement; requires generated benchmark fixtures"]
 fn preview_export_cost_on_a_cold_detached_host() {
-    assert!(
-        !cfg!(debug_assertions),
-        "run this measurement with --release -- --ignored --nocapture",
-    );
+    if cfg!(debug_assertions) {
+        panic!("run this measurement with --release -- --ignored --nocapture");
+    }
     let samples_per_label = env_count("PREVIEW_EXPORT_BENCH_SAMPLES", DEFAULT_SAMPLES);
     let warmups = env_count("PREVIEW_EXPORT_BENCH_WARMUPS", DEFAULT_WARMUPS);
     let build = std::env::var("PREVIEW_EXPORT_BENCH_LABEL").unwrap_or_else(|_| "baseline".into());
@@ -340,7 +339,7 @@ fn preview_export_cost_on_a_cold_detached_host() {
 }
 
 /// Fixtures are generated and byte-checked by the actual TypeScript LocalScene
-/// + DeltaSerializerV2 test. The REVIEW fixture is an incremental overlay, not
+/// and DeltaSerializerV2 test. The REVIEW fixture is an incremental overlay, not
 /// a fabricated replacement canonical scene. No desktop screenshot is involved.
 #[test]
 fn checkpoint_observation_exports_review_overlay_and_scoped_live_pixels() {

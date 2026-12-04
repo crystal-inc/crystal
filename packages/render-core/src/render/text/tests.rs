@@ -2847,7 +2847,7 @@ fn fractional_shadow_and_ink_follow_the_same_authored_line_origins() {
         spread: 0.0,
     };
     let actual = fractional_raster(|canvas| {
-        paint_text_shadows(canvas, &cached, 4.0, 8.0, 0.0, &[shadow.clone()], 0.7)
+        paint_text_shadows(canvas, &cached, 4.0, 8.0, 0.0, std::slice::from_ref(&shadow), 0.7)
     });
     let expected = fractional_raster(|canvas| {
         for (index, line) in lines.iter().enumerate() {
@@ -2857,7 +2857,7 @@ fn fractional_shadow_and_ink_follow_the_same_authored_line_origins() {
                 4.0,
                 8.0 + index as f32 * height,
                 0.0,
-                &[shadow.clone()],
+                std::slice::from_ref(&shadow),
                 0.7,
             );
         }
@@ -3447,7 +3447,7 @@ fn image_glyph_fill_reuses_fit_crop_tile_and_tone_in_node_space() {
     let images=Images(source.image_snapshot());let fonts=FontStore::with_bundled();
     for fit in [ImageFit::Fill,ImageFit::Contain,ImageFit::Cover,ImageFit::Crop,ImageFit::Tile] {
         let image=ImageRef { asset_id:7, fit, crop:Some([0.5,0.,0.5,0.,1.,0.]), tile_scale:Some(20.),adjust:Some([0.2,0.,0.,0.,0.,0.,0.]) };
-        let mut run=span("MMMM","inter-400-normal",64.,0);run.fills=vec![Fill { visible:true,opacity:1.,blend_mode:BlendMode::Normal,paint:Paint::Image { image:image.clone() } }];
+        let mut run=span("MMMM","inter-400-normal",64.,0);run.fills=vec![Fill { visible:true,opacity:1.,blend_mode:BlendMode::Normal,paint:Paint::Image { image } }];
         let text=TextData { paragraphs:vec![paragraph(vec![run])],..Default::default() };
         let mut cached=layout_text(&fonts,&text,300.,100.,1,None);
         prepare_text_paints(&fonts,&text,&mut cached,&images,300.,100.);

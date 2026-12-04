@@ -37,14 +37,18 @@ pub(super) struct FillDecoration {
     pub mask: Picture,
     pub paints: Vec<(crate::scene::paint_data::BlendMode, Paint)>,
 }
+/// What a fill's prepared paint depends on for one image: Skia's unique image
+/// id, whether it is mipmapped, and its native width and height.
+type ImageIdentity = (u32, bool, u32, u32);
+
 #[derive(PartialEq)]
 pub(super) struct FillPaintKey {
     width: u32,
     height: u32,
-    images: Vec<(u32, Option<(u32, bool, u32, u32)>)>,
+    images: Vec<(u32, Option<ImageIdentity>)>,
 }
 
-fn image_identity(images: &dyn ImageProvider, id: u32) -> Option<(u32, bool, u32, u32)> {
+fn image_identity(images: &dyn ImageProvider, id: u32) -> Option<ImageIdentity> {
     images
         .image(id)
         .map(|(image, mipmapped, native)| (image.unique_id(), mipmapped, native.0, native.1))
