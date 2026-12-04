@@ -44,97 +44,6 @@ fn blur_write_reach(radius: f32) -> f32 {
     radius * 1.5
 }
 
-#[cfg(test)]
-mod support_tests {
-    use super::*;
-    use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
-
-    fn effect(kind: EffectKind, radius: f32, offset: (f32, f32)) -> Effect {
-        Effect { program: None,
-            kind,
-            visible: true,
-            blend_mode: BlendMode::Normal,
-            rgba: 0,
-            offset,
-            radius,
-            spread: 0.0,
-        }
-    }
-
-    #[test]
-    fn sequential_blurs_add_support_after_the_union_of_body_effects() {
-        let shape = Shape {
-            effects: vec![
-                effect(EffectKind::Blur, 10.0, (0.0, 0.0)),
-                effect(EffectKind::DropShadow, 4.0, (50.0, -7.0)),
-                effect(EffectKind::Blur, 20.0, (0.0, 0.0)),
-                effect(EffectKind::DropShadow, 2.0, (-8.0, 10.0)),
-            ],
-            ..Shape::default()
-        };
-        assert_eq!(
-            body_painted_outset_per_side(&shape),
-            [11.0, 13.0, 56.0, 13.0]
-        );
-        assert_eq!(subtree_effect_outset_per_side(&shape), [45.0; 4]);
-        assert_eq!(painted_outset_per_side(&shape), [56.0, 58.0, 101.0, 58.0]);
-        assert_eq!(filter_sample_reach(&shape), 90.0);
-    }
-
-    #[test]
-    fn hidden_and_zero_blurs_have_no_support() {
-        let mut hidden = effect(EffectKind::Blur, 100.0, (0.0, 0.0));
-        hidden.visible = false;
-        let shape = Shape {
-            effects: vec![
-                hidden,
-                effect(EffectKind::Blur, 0.0, (0.0, 0.0)),
-                effect(EffectKind::Blur, 8.0, (0.0, 0.0)),
-            ],
-            ..Shape::default()
-        };
-        assert_eq!(subtree_effect_outset_per_side(&shape), [12.0; 4]);
-    }
-
-    #[test]
-    fn backdrop_support_feeds_the_subtree_filters_without_stacking_backdrops() {
-        let shape = Shape {
-            effects: vec![
-                effect(EffectKind::BackgroundBlur, 8.0, (0.0, 0.0)),
-                effect(EffectKind::BackgroundBlur, 12.0, (0.0, 0.0)),
-                effect(EffectKind::Blur, 12.0, (0.0, 0.0)),
-            ],
-            ..Shape::default()
-        };
-        assert_eq!(filter_sample_reach(&shape), 72.0);
-        assert_eq!(painted_outset_per_side(&shape), [18.0; 4]);
-    }
-
-    #[test]
-    fn layer_blur_wraps_the_entire_text_stroke_support() {
-        use crate::scene::paint_data::{Paint, Stroke, StrokeCap};
-        let shape = Shape {
-            kind: Kind::Text,
-            strokes: vec![Stroke {
-                visible: true,
-                blend_mode: BlendMode::Normal,
-                position: StrokePosition::Center,
-                cap: StrokeCap::Butt,
-                opacity: 1.0,
-                width: 8.0,
-                dash: vec![],
-                dash_phase: 0.0,
-                paint: Paint::Solid { rgba: 0xFFFFFFFF },
-                border_contour: None,
-            }],
-            effects: vec![effect(EffectKind::Blur, 10.0, (0.0, 0.0))],
-            ..Shape::default()
-        };
-        assert_eq!(body_painted_outset_per_side(&shape), [8.0; 4]);
-        assert_eq!(painted_outset_per_side(&shape), [23.0; 4]);
-    }
-}
-
 /// Per-side painted reach in LOCAL units — `[left, top, right, bottom]`: how far
 /// this shape's paint extends past each edge of its transform box.
 ///
@@ -361,4 +270,95 @@ fn painted_outset_per_side_where(
 pub fn painted_outset(shape: &Shape) -> f32 {
     let [l, t, r, b] = painted_outset_per_side(shape);
     l.max(t).max(r).max(b)
+}
+
+#[cfg(test)]
+mod support_tests {
+    use super::*;
+    use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
+
+    fn effect(kind: EffectKind, radius: f32, offset: (f32, f32)) -> Effect {
+        Effect { program: None,
+            kind,
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            rgba: 0,
+            offset,
+            radius,
+            spread: 0.0,
+        }
+    }
+
+    #[test]
+    fn sequential_blurs_add_support_after_the_union_of_body_effects() {
+        let shape = Shape {
+            effects: vec![
+                effect(EffectKind::Blur, 10.0, (0.0, 0.0)),
+                effect(EffectKind::DropShadow, 4.0, (50.0, -7.0)),
+                effect(EffectKind::Blur, 20.0, (0.0, 0.0)),
+                effect(EffectKind::DropShadow, 2.0, (-8.0, 10.0)),
+            ],
+            ..Shape::default()
+        };
+        assert_eq!(
+            body_painted_outset_per_side(&shape),
+            [11.0, 13.0, 56.0, 13.0]
+        );
+        assert_eq!(subtree_effect_outset_per_side(&shape), [45.0; 4]);
+        assert_eq!(painted_outset_per_side(&shape), [56.0, 58.0, 101.0, 58.0]);
+        assert_eq!(filter_sample_reach(&shape), 90.0);
+    }
+
+    #[test]
+    fn hidden_and_zero_blurs_have_no_support() {
+        let mut hidden = effect(EffectKind::Blur, 100.0, (0.0, 0.0));
+        hidden.visible = false;
+        let shape = Shape {
+            effects: vec![
+                hidden,
+                effect(EffectKind::Blur, 0.0, (0.0, 0.0)),
+                effect(EffectKind::Blur, 8.0, (0.0, 0.0)),
+            ],
+            ..Shape::default()
+        };
+        assert_eq!(subtree_effect_outset_per_side(&shape), [12.0; 4]);
+    }
+
+    #[test]
+    fn backdrop_support_feeds_the_subtree_filters_without_stacking_backdrops() {
+        let shape = Shape {
+            effects: vec![
+                effect(EffectKind::BackgroundBlur, 8.0, (0.0, 0.0)),
+                effect(EffectKind::BackgroundBlur, 12.0, (0.0, 0.0)),
+                effect(EffectKind::Blur, 12.0, (0.0, 0.0)),
+            ],
+            ..Shape::default()
+        };
+        assert_eq!(filter_sample_reach(&shape), 72.0);
+        assert_eq!(painted_outset_per_side(&shape), [18.0; 4]);
+    }
+
+    #[test]
+    fn layer_blur_wraps_the_entire_text_stroke_support() {
+        use crate::scene::paint_data::{Paint, Stroke, StrokeCap};
+        let shape = Shape {
+            kind: Kind::Text,
+            strokes: vec![Stroke {
+                visible: true,
+                blend_mode: BlendMode::Normal,
+                position: StrokePosition::Center,
+                cap: StrokeCap::Butt,
+                opacity: 1.0,
+                width: 8.0,
+                dash: vec![],
+                dash_phase: 0.0,
+                paint: Paint::Solid { rgba: 0xFFFFFFFF },
+                border_contour: None,
+            }],
+            effects: vec![effect(EffectKind::Blur, 10.0, (0.0, 0.0))],
+            ..Shape::default()
+        };
+        assert_eq!(body_painted_outset_per_side(&shape), [8.0; 4]);
+        assert_eq!(painted_outset_per_side(&shape), [23.0; 4]);
+    }
 }

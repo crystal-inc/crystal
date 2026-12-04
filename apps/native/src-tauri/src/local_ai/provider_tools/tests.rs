@@ -70,8 +70,7 @@ pub(super) fn serve(
     let count = requests.clone();
     let server = std::thread::spawn(move || {
         let (mut socket, _) = listener.accept().unwrap();
-        let mut request = [0; 4096];
-        socket.read(&mut request).unwrap();
+        crate::test_support::http::read_request_head(&mut socket).expect("request head");
         count.fetch_add(1, Ordering::SeqCst);
         if let Some(release) = release {
             release.recv().unwrap();
@@ -356,9 +355,8 @@ fn shutdown_preserves_partial_and_next_launch_resumes_exact_range() {
     let server = std::thread::spawn(move || {
         for resumed in [false, true] {
             let (mut socket, _) = listener.accept().unwrap();
-            let mut request = [0; 4096];
-            let count = socket.read(&mut request).unwrap();
-            let request = String::from_utf8_lossy(&request[..count]);
+            let request = crate::test_support::http::read_request_head(&mut socket).expect("request head");
+            let request = String::from_utf8_lossy(&request);
             if resumed {
                 assert!(request.contains(&format!("range: bytes={prefix}-")));
                 assert!(request.contains("if-range: \"fixture\""));
@@ -520,10 +518,9 @@ fn selected_connector_interrupts_unselected_prefetch_when_capacity_drops() {
     let (started, observed) = tokio::sync::oneshot::channel();
     let codex_server = std::thread::spawn(move || {
         let (mut socket, _) = listener.accept().unwrap();
-        let mut request = [0; 4096];
-        socket.read(&mut request).unwrap();
+        crate::test_support::http::read_request_head(&mut socket).expect("request head");
         started.send(()).unwrap();
-        let _ = socket.read(&mut request);
+        let _ = socket.read(&mut [0; 4096]);
     });
     let (release, receive) = std::sync::mpsc::channel();
     let (url, _, claude_server) = serve(bytes, false, Some(receive));
@@ -578,9 +575,8 @@ fn full_or_changed_range_cache_identity_and_eviction_restart_without_appending()
             let mismatch = behavior == "etag" || behavior == "range";
             for attempt in 0..(if mismatch { 2 } else { 1 }) {
                 let (mut socket, _) = listener.accept().unwrap();
-                let mut request = [0; 4096];
-                let count = socket.read(&mut request).unwrap();
-                let request = String::from_utf8_lossy(&request[..count]);
+                let request = crate::test_support::http::read_request_head(&mut socket).expect("request head");
+                let request = String::from_utf8_lossy(&request);
                 let resuming = attempt == 0 && behavior != "identity" && behavior != "evicted";
                 assert_eq!(request.contains("range:"), resuming, "{behavior}");
                 if mismatch && attempt == 0 {
@@ -621,8 +617,7 @@ fn transient_server_failure_retries_but_stops_after_three_attempts() {
         let server = std::thread::spawn(move || {
             for attempt in 0..(if recover { 2 } else { 3 }) {
                 let (mut socket, _) = listener.accept().unwrap();
-                let mut request = [0; 4096];
-                socket.read(&mut request).unwrap();
+                crate::test_support::http::read_request_head(&mut socket).expect("request head");
                 if recover && attempt == 1 {
                     write!(
                         socket,
@@ -659,8 +654,7 @@ fn concurrent_explicit_requests_cannot_reserve_the_same_free_bytes_twice() {
     let (started, observed) = tokio::sync::oneshot::channel();
     let server = std::thread::spawn(move || {
         let (mut socket, _) = listener.accept().unwrap();
-        let mut request = [0; 4096];
-        socket.read(&mut request).unwrap();
+        crate::test_support::http::read_request_head(&mut socket).expect("request head");
         started.send(()).unwrap();
         receive.recv().unwrap();
         write!(
@@ -730,8 +724,7 @@ fn joined_requests_keep_both_tools_preparing_and_promote_their_reservations() {
             releases.push(release);
             servers.push(std::thread::spawn(move || {
                 let (mut socket, _) = listener.accept().unwrap();
-                let mut request = [0; 4096];
-                socket.read(&mut request).unwrap();
+                crate::test_support::http::read_request_head(&mut socket).expect("request head");
                 signal.send(()).unwrap();
                 wait.recv().unwrap();
                 write!(
@@ -794,8 +787,7 @@ fn a_valid_partial_resumes_with_space_for_only_the_remaining_bytes_and_staging()
     fs::write(manager.partial_path().with_extension("json"), serde_json::to_vec(&serde_json::json!({"url": artifact.url, "version": artifact.version, "architecture": artifact.architecture, "sha256": artifact.download_sha256, "total_bytes": artifact.download_bytes, "received_bytes": prefix, "etag": "\"fixture\""})).unwrap()).unwrap();
     let server = std::thread::spawn(move || {
         let (mut socket, _) = listener.accept().unwrap();
-        let mut request = [0; 4096];
-        socket.read(&mut request).unwrap();
+        crate::test_support::http::read_request_head(&mut socket).expect("request head");
         write!(socket, "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nETag: \"fixture\"\r\nConnection: close\r\n\r\n", bytes.len()-prefix, prefix, bytes.len()-1, bytes.len()).unwrap();
         socket.write_all(&bytes[prefix..]).unwrap();
     });
@@ -1175,10 +1167,9 @@ fn selected_current_tool_interrupts_same_provider_future_reservation_without_res
     let (started, observed) = tokio::sync::oneshot::channel();
     let future_server = std::thread::spawn(move || {
         let (mut socket, _) = listener.accept().unwrap();
-        let mut request = [0; 4096];
-        socket.read(&mut request).unwrap();
+        crate::test_support::http::read_request_head(&mut socket).expect("request head");
         started.send(()).unwrap();
-        let _ = socket.read(&mut request);
+        let _ = socket.read(&mut [0; 4096]);
     });
     let (url, _, current_server) = serve(bytes, false, None);
     current.url = url;
@@ -1251,8 +1242,7 @@ fn a_superseded_future_preparation_keeps_its_cache_until_its_last_waiter_finishe
     let (release, wait) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
         let (mut socket, _) = listener.accept().unwrap();
-        let mut request = [0; 4096];
-        socket.read(&mut request).unwrap();
+        crate::test_support::http::read_request_head(&mut socket).expect("request head");
         started.send(()).unwrap();
         wait.recv().unwrap();
         write!(

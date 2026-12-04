@@ -622,6 +622,7 @@ pub(super) struct TextPaintRefresh {
     pub deferred: Vec<u32>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn refresh_text_node_paints(
     pool: &dyn ShapeSource,
     fonts: &FontStore,

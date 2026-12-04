@@ -1,6 +1,6 @@
 //! Input/output contracts for provider preparation under a minimum-version policy.
 use super::*;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::TcpListener;
 use std::thread;
 use std::time::Duration;
@@ -36,15 +36,7 @@ impl ArtifactServer {
                         socket
                             .set_write_timeout(Some(Duration::from_secs(1)))
                             .unwrap();
-                        let mut request = Vec::new();
-                        let mut byte = [0];
-                        while request.len() < 4096 && !request.ends_with(b"\r\n\r\n") {
-                            if socket.read_exact(&mut byte).is_err() {
-                                break;
-                            }
-                            request.push(byte[0]);
-                        }
-                        if !request.ends_with(b"\r\n\r\n") {
+                        if crate::test_support::http::read_request_head(&mut socket).is_none() {
                             continue;
                         }
                         count.fetch_add(1, Ordering::AcqRel);

@@ -9,8 +9,12 @@ describe('stroke dash data model', () => {
 
   describe('equalStroke treats absent and empty patterns as solid', () => {
 
-    it('absent cap/offset === explicit butt/0', () => {
-      expect(equalStroke(solid(), { ...solid(), dashCap: 'butt', dashOffset: 0 })).toBe(true);
+    it('treats omitted dash settings as their defaults', () => {
+      const stroke = solid();
+      expect(equalStroke(stroke, { ...stroke, dashPattern: [] })).toBe(true);
+      expect(
+        equalStroke(stroke, { ...stroke, dashCap: 'butt', dashOffset: 0 }),
+      ).toBe(true);
     });
 
     it('same pattern is equal', () => {
