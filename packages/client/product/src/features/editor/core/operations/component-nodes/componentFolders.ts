@@ -1,4 +1,8 @@
-import { applyEditIntents, type WorkspaceDoc } from '@repo/workspace';
+import {
+  applyEditIntents,
+  AtomicError,
+  type WorkspaceDoc,
+} from '@repo/workspace';
 import type { OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import {
@@ -8,7 +12,7 @@ import {
   type EditIntent,
 } from '@repo/engine/operations';
 import type { DocumentComponentEntry } from '../../components/documentComponents';
-import { runWorkspaceAction } from '../../workspace/workspaceActions';
+import { submitWorkspaceAction } from '../../workspace/workspaceActions';
 
 /**
  * Folder operations of the Components panel. A folder is the path in its
@@ -86,31 +90,36 @@ async function renameAll(
 ): Promise<OperationResult> {
   const byPage = new Map<string, EditIntent[]>();
   for (const [entry, name] of renames) {
-    if (entry.name === name || !doc.getPage(entry.pageId)) continue;
+    if (entry.name === name) continue;
     const intents = byPage.get(entry.pageId) ?? [];
     intents.push(renameComponentIntent(entry.componentSetId as NodeId, name));
     byPage.set(entry.pageId, intents);
   }
   if (byPage.size === 0) return { ok: true };
-  for (const [pageId, intents] of byPage) {
-    const page = doc.getPage(pageId)!;
-    const planned = planEditIntents(
-      { pageId, graph: page.sceneGraph, components: doc.componentIndex },
-      intents,
-    );
-    if (!planned.ok)
-      return failed(
-        new EditIntentRejectedError(planned.intent, planned.decision).message,
-      );
-  }
   try {
-    await runWorkspaceAction(doc, label, (mutation) => {
-      for (const [pageId, intents] of byPage)
-        applyEditIntents(doc, mutation, { pageId, intents });
+    await submitWorkspaceAction(doc, label, (mutation) => {
+      // Check every page before the first write, after earlier actions settle.
+      const edits = [];
+      for (const [pageId, intents] of byPage) {
+        const page = doc.getPage(pageId);
+        if (!page) continue;
+        const planned = planEditIntents(
+          { pageId, graph: page.sceneGraph, components: doc.componentIndex },
+          intents,
+        );
+        if (!planned.ok)
+          throw new EditIntentRejectedError(planned.intent, planned.decision);
+        edits.push({ pageId, intents });
+      }
+      for (const edit of edits) applyEditIntents(doc, mutation, edit);
     });
     return { ok: true };
   } catch (error) {
-    return failed(error instanceof Error ? error.message : String(error));
+    const cause =
+      error instanceof AtomicError && error.cause instanceof EditIntentRejectedError
+        ? error.cause
+        : error;
+    return failed(cause instanceof Error ? cause.message : String(cause));
   }
 }
 
