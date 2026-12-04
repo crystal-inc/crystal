@@ -469,7 +469,7 @@ fn component_set_wrapper_is_rounded_dashed_and_uses_the_component_accent() {
         "a dash on the top edge must use the purple component accent",
     );
     assert!(
-        top_edge.iter().any(|pixel| *pixel == [255, 255, 255, 255]),
+        top_edge.contains(&[255, 255, 255, 255]),
         "the top edge must contain a real gap between dashes",
     );
 
@@ -2110,7 +2110,7 @@ fn auto_layout_paints_blue_padding_pink_gap_and_dashed_inner_boundary_only_when_
     assert_eq!(pixel_at(&image, 100, 45), [13, 153, 255, 255]);
     assert_ne!(pixel_at(&image, 65, 25), [255; 4]);
     let edge: Vec<_> = (20..130).map(|x| pixel_at(&image, x, 10)).collect();
-    assert!(edge.iter().any(|p| *p == [255; 4]), "dash gaps");
+    assert!(edge.contains(&[255; 4]), "dash gaps");
     assert!(edge.iter().any(|p| p[0] < 255), "dash ink");
     assert_eq!(pixel_at(&image, 30, 0), [255; 4], "no outer boundary");
 }
@@ -2391,7 +2391,7 @@ fn snap_segments_are_bounded_and_contact_size_is_zoom_invariant() {
                 (100.0 / scale, 180.0 / scale),
             ],
         };
-        super::snap_guides::draw_snap_lines(surface.canvas(), &[line.clone()], &vp(scale, 1.0));
+        super::snap_guides::draw_snap_lines(surface.canvas(), std::slice::from_ref(&line), &vp(scale, 1.0));
         super::snap_guides::draw_snap_contacts(surface.canvas(), &[line], &vp(scale, 1.0));
         let image = surface.image_snapshot();
         assert_eq!(pixel_at(&image, 100, 10), [255, 255, 255, 255]);

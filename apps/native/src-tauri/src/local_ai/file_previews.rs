@@ -108,7 +108,7 @@ impl FilePreviewState {
         } else {
             read_original(&grant, &request)
         }
-        .unwrap_or_else(|status| empty(status));
+        .unwrap_or_else(empty);
         if self.epoch() != Some(epoch) {
             return empty(StatusCode::NOT_FOUND);
         }

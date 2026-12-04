@@ -274,8 +274,7 @@ impl GaussianExecutor {
         let mut texture = &source.0;
         let mut previous_size = plan.input;
         let mut previous_scale = [1.0_f32; 2];
-        let mut stage_index = 0;
-        for (step, destination) in plan.stages.iter().zip(&stages) {
+        for (stage_index, (step, destination)) in plan.stages.iter().zip(&stages).enumerate() {
             let inverse = std::array::from_fn(|i| previous_scale[i] / step.scale[i]);
             let offsets: Vec<_> = plans
                 .iter()
@@ -305,7 +304,6 @@ impl GaussianExecutor {
                 inverse,
                 &offsets,
             )?;
-            stage_index += 1;
             texture = destination;
             previous_size = step.size;
             previous_scale = step.scale;
@@ -458,6 +456,7 @@ impl GaussianExecutor {
         Some(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn encode_resample(
         &self,
         command: &ProtocolObject<dyn MTLCommandBuffer>,
