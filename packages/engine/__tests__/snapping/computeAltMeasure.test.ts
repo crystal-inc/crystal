@@ -17,6 +17,8 @@ describe('computeAltMeasure', () => {
     expect(h!.x2).toBe(80); // hovered left
     // Vertical-overlap center: both span 0..50 → 25.
     expect(h!.y1).toBe(25);
+    expect(h!.startTick).toBe(true);
+    expect(h!.endTick).toBe(true);
   });
 
   it('measures the H gap when the hovered box is to the left', () => {
@@ -65,13 +67,5 @@ describe('computeAltMeasure', () => {
     const selected = b(0, 0, 100, 100);
     const hovered = b(20, 20, 40, 40); // fully contained
     expect(computeAltMeasure(selected, hovered)).toEqual([]);
-  });
-
-  it('carries both end-ticks via the standard measure-line shape', () => {
-    const selected = b(0, 0, 50, 50);
-    const hovered = b(80, 0, 40, 50);
-    const h = computeAltMeasure(selected, hovered).find((m) => m.y1 === m.y2)!;
-    expect(h.startTick).toBe(true);
-    expect(h.endTick).toBe(true);
   });
 });
