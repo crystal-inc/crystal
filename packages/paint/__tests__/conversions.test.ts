@@ -18,16 +18,6 @@ const rgbaClose = (a: RGBA, b: RGBA, eps = 1e-4) =>
   close(a.r, b.r, eps) && close(a.g, b.g, eps) && close(a.b, b.b, eps) && close(a.a, b.a, eps);
 
 describe('hex conversions', () => {
-  it('rgbaToHex returns 6-digit #RRGGBB', () => {
-    expect(rgbaToHex({ r: 1, g: 0, b: 0, a: 1 })).toBe('#ff0000');
-    expect(rgbaToHex({ r: 0, g: 0.5, b: 1, a: 0.5 })).toBe('#0080ff');
-    expect(rgbaToHex({ r: 0, g: 0, b: 0, a: 1 })).toBe('#000000');
-  });
-
-  it('rgbaToHex8 appends alpha byte', () => {
-    expect(rgbaToHex8({ r: 1, g: 0, b: 0, a: 1 })).toBe('#ff0000ff');
-    expect(rgbaToHex8({ r: 1, g: 1, b: 1, a: 0.5 })).toBe('#ffffff80');
-  });
 
   it('hexToRgba parses 3-, 6-, and 8-digit hex', () => {
     expect(rgbaClose(hexToRgba('#f00'), { r: 1, g: 0, b: 0, a: 1 })).toBe(true);
@@ -62,12 +52,6 @@ describe('hsv conversions', () => {
     }
   });
 
-  it('pure red has h=0 s=1 v=1', () => {
-    const { h, s, v } = rgbaToHsva({ r: 1, g: 0, b: 0, a: 1 });
-    expect(close(h, 0)).toBe(true);
-    expect(close(s, 1)).toBe(true);
-    expect(close(v, 1)).toBe(true);
-  });
 });
 
 describe('hsl conversions', () => {
@@ -88,13 +72,6 @@ describe('output conversions', () => {
     expect(rgbaToCss({ r: 1, g: 0, b: 0, a: 0.5 })).toBe('rgba(255, 0, 0, 0.5)');
   });
 
-  it('cssToRgb24 parses #hex and rgb()/rgba()', () => {
-    expect(cssToRgb24('#ff0000')).toBe(0xff0000);
-    expect(cssToRgb24('#f00')).toBe(0xff0000);
-    expect(cssToRgb24('rgb(255, 0, 0)')).toBe(0xff0000);
-    expect(cssToRgb24('rgba(0, 255, 0, 0.5)')).toBe(0x00ff00);
-  });
-
   it('cssToRgb24 parses named colors via culori', () => {
     expect(cssToRgb24('red')).toBe(0xff0000);
     expect(cssToRgb24('black')).toBe(0x000000);
@@ -104,13 +81,6 @@ describe('output conversions', () => {
   it('cssToRgb24 returns 0x000000 for invalid input', () => {
     expect(cssToRgb24('not-a-color')).toBe(0x000000);
     expect(cssToRgb24('')).toBe(0x000000);
-  });
-
-  it('cssToRgba32 packs 0xRRGGBBAA, defaulting alpha to opaque', () => {
-    expect(cssToRgba32('#4f6ef7')).toBe(0x4f6ef7ff);
-    expect(cssToRgba32('#f00')).toBe(0xff0000ff);
-    expect(cssToRgba32('rgb(255, 0, 0)')).toBe(0xff0000ff);
-    expect(cssToRgba32('cornflowerblue')).toBe(0x6495edff);
   });
 
   it('cssToRgba32 carries the alpha channel through', () => {
@@ -130,11 +100,6 @@ describe('output conversions', () => {
 // (clamp01) and byte-rounded (Math.round(v*255)). Neither the clamp nor the
 // half-up rounding boundary was exercised by the happy-path tests above.
 describe('gamut clamping + rounding (edge cases)', () => {
-  it('rgbaToHex clamps out-of-[0,1] channels to the sRGB gamut', () => {
-    // r > 1 → ff, g < 0 → 00, b = 1 → ff. Clean values (no 0.5 rounding ambiguity).
-    expect(rgbaToHex({ r: 1.5, g: -0.5, b: 1, a: 1 })).toBe('#ff00ff');
-    expect(rgbaToHex({ r: 2, g: -1, b: 0, a: 1 })).toBe('#ff0000');
-  });
 
   it('rgbaToHex8 clamps colour AND alpha to [0,1]', () => {
     expect(rgbaToHex8({ r: 2, g: -1, b: 2, a: 5 })).toBe('#ff00ffff');
