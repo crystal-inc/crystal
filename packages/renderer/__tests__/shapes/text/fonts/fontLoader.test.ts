@@ -997,7 +997,10 @@ describe('FontLoader', () => {
         await import('../../../../src/shapes/text/harfbuzzjs/fontRegistry');
       const entry = getRegistered('Inter', 400, false);
       expect(entry).not.toBeNull();
-      expect(entry!.buffer).toBe(cachedBuffer);
+      expect(entry!.buffer).not.toBe(cachedBuffer);
+      expect(new Uint8Array(entry!.buffer)).toEqual(
+        new Uint8Array(cachedBuffer),
+      );
       // LRU touched so the cached font stays hot. Inter is a single-binary
       // entry (no urlType), so the lookup carries no subsetTag.
       expect(touchFontMock).toHaveBeenCalledWith(
@@ -1043,12 +1046,15 @@ describe('FontLoader', () => {
       expect(persistedEntry.italic).toBe(false);
       expect(persistedEntry.ttf).toBe(freshBuffer);
       expect(persistedEntry.source).toBe('google');
-      // The same buffer reaches the registry.
+      // The registry retains its own copy of the fetched bytes.
       const { getRegistered } =
         await import('../../../../src/shapes/text/harfbuzzjs/fontRegistry');
       const entry = getRegistered('Inter', 400, false);
       expect(entry).not.toBeNull();
-      expect(entry!.buffer).toBe(freshBuffer);
+      expect(entry!.buffer).not.toBe(freshBuffer);
+      expect(new Uint8Array(entry!.buffer)).toEqual(
+        new Uint8Array(freshBuffer),
+      );
     });
 
     it('cache miss for css-then-binary font persists every fetched subset keyed by subsetTag', async () => {
