@@ -1,8 +1,18 @@
-import type { WorkspaceDoc } from '@repo/workspace';
+import {
+  applyEditIntents,
+  AtomicError,
+  type WorkspaceDoc,
+} from '@repo/workspace';
 import type { OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
+import {
+  createSetPropertyIntent,
+  EditIntentRejectedError,
+  planEditIntents,
+  type EditIntent,
+} from '@repo/engine/operations';
 import type { DocumentComponentEntry } from '../../components/documentComponents';
-import { renameComponentNode } from './renameComponentNode';
+import { submitWorkspaceAction } from '../../workspace/workspaceActions';
 
 /**
  * Folder operations of the Components panel. A folder is the path in its
@@ -78,32 +88,53 @@ async function renameAll(
   label: string,
   renames: readonly (readonly [DocumentComponentEntry, string])[],
 ): Promise<OperationResult> {
-  const changed = renames.filter(([entry, name]) => entry.name !== name);
-  if (changed.length === 0) return { ok: true };
-  let failure: OperationResult | null = null;
-  await doc
-    .atomic(label, async () => {
-      for (const [entry, name] of changed) {
-        const page = doc.getPage(entry.pageId);
+  const byPage = new Map<string, EditIntent[]>();
+  for (const [entry, name] of renames) {
+    if (entry.name === name) continue;
+    const intents = byPage.get(entry.pageId) ?? [];
+    intents.push(renameComponentIntent(entry.componentSetId as NodeId, name));
+    byPage.set(entry.pageId, intents);
+  }
+  if (byPage.size === 0) return { ok: true };
+  try {
+    await submitWorkspaceAction(doc, label, (mutation) => {
+      // Check every page before the first write, after earlier actions settle.
+      const edits = [];
+      for (const [pageId, intents] of byPage) {
+        const page = doc.getPage(pageId);
         if (!page) continue;
-        const result = await renameComponentNode(
-          { nodeId: entry.componentSetId as NodeId, name },
-          { doc, page, graph: page.sceneGraph },
+        const planned = planEditIntents(
+          { pageId, graph: page.sceneGraph, components: doc.componentIndex },
+          intents,
         );
-        if (!result.ok) {
-          failure = result;
-          throw new Error(result.error?.message ?? 'rename failed');
-        }
+        if (!planned.ok)
+          throw new EditIntentRejectedError(planned.intent, planned.decision);
+        edits.push({ pageId, intents });
       }
-    })
-    .catch((error: unknown) => {
-      failure ??= invalid(
-        error instanceof Error ? error.message : String(error),
-      );
+      for (const edit of edits) applyEditIntents(doc, mutation, edit);
     });
-  return failure ?? { ok: true };
+    return { ok: true };
+  } catch (error) {
+    const cause =
+      error instanceof AtomicError && error.cause instanceof EditIntentRejectedError
+        ? error.cause
+        : error;
+    return failed(cause instanceof Error ? cause.message : String(cause));
+  }
 }
 
 function invalid(message: string): OperationResult {
   return { ok: false, error: { code: 'invalid-name', message } };
+}
+
+function renameComponentIntent(nodeId: NodeId, name: string): EditIntent {
+  return createSetPropertyIntent(
+    { kind: 'node', nodeId },
+    { kind: 'node-field', field: 'name' },
+    name,
+  );
+}
+
+function failed(message: string): OperationResult {
+  return { ok: false, error: { code: 'update-node-failed', message } };
 }
