@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 // Pure, stateless — imported directly from its leaf home (fontLoader no longer
 // re-exports it; the re-export existed only for this test).
 import { rangesCover } from '../../../../src/shapes/text/harfbuzzjs/unicodeRange';
@@ -19,6 +19,177 @@ async function importLoader() {
 async function importManifest() {
   return import('./_sampleManifest');
 }
+
+describe('FontLoader subset helpers', () => {
+  let helpers: Awaited<ReturnType<typeof importLoader>>;
+
+  beforeAll(async () => {
+    vi.doUnmock('../../../../src/shapes/text/fonts/fontPersistence');
+    helpers = await importLoader();
+  });
+
+  afterAll(() => {
+    vi.resetModules();
+  });
+
+  it('buildSubsetsFromFontsourceMeta substitutes tokens for every subset in the metadata', () => {
+    const { buildSubsetsFromFontsourceMeta } = helpers;
+    const out = buildSubsetsFromFontsourceMeta(
+      {
+        subsets: ['latin', 'latin-ext', 'cyrillic'],
+        unicodeRange: {
+          latin: 'U+0000-00FF',
+          'latin-ext': 'U+0100-024F',
+          cyrillic: 'U+0400-045F',
+        },
+      },
+      'https://cdn/{subset}-{weight}-{style}.ttf',
+      700,
+      true,
+    );
+    expect(out).toHaveLength(3);
+    expect(out[0]).toEqual({
+      url: 'https://cdn/latin-700-italic.ttf',
+      unicodeRange: 'U+0000-00FF',
+      subsetLabel: 'latin',
+    });
+    expect(out[2]).toEqual({
+      url: 'https://cdn/cyrillic-700-italic.ttf',
+      unicodeRange: 'U+0400-045F',
+      subsetLabel: 'cyrillic',
+    });
+  });
+
+  it('buildSubsetsFromFontsourceMeta defaults unicodeRange to full-Unicode when missing', () => {
+    const { buildSubsetsFromFontsourceMeta } = helpers;
+    const out = buildSubsetsFromFontsourceMeta(
+      { subsets: ['math'] }, // no unicodeRange map provided
+      'https://cdn/{subset}-{weight}-{style}.ttf',
+      400,
+      false,
+    );
+    expect(out).toEqual([
+      {
+        url: 'https://cdn/math-400-normal.ttf',
+        unicodeRange: 'U+0-10FFFF',
+        subsetLabel: 'math',
+      },
+    ]);
+  });
+
+  it('extractAllSubsets parses Google Fonts style CSS with labeled @font-face blocks', () => {
+    const { extractAllSubsets } = helpers;
+    const css = `
+      /* cyrillic */
+      @font-face {
+        font-family: 'Roboto';
+        src: url(https://cdn/cyrillic.woff2) format('woff2');
+        unicode-range: U+0301, U+0400-045F;
+      }
+      /* latin-ext */
+      @font-face {
+        font-family: 'Roboto';
+        src: url(https://cdn/latin-ext.woff2) format('woff2');
+        unicode-range: U+0100-02BA, U+1E00-1EFF;
+      }
+      /* latin */
+      @font-face {
+        font-family: 'Roboto';
+        src: url(https://cdn/latin.woff2) format('woff2');
+        unicode-range: U+0000-00FF, U+0131;
+      }
+    `;
+    const subsets = extractAllSubsets(css);
+    expect(subsets).toHaveLength(3);
+    expect(subsets[0]?.subsetLabel).toBe('cyrillic');
+    expect(subsets[0]?.url).toBe('https://cdn/cyrillic.woff2');
+    expect(subsets[1]?.subsetLabel).toBe('latin-ext');
+    expect(subsets[2]?.subsetLabel).toBe('latin');
+  });
+
+  it('extractAllSubsets falls back to URL-derived label for unlabeled blocks', () => {
+    const { extractAllSubsets } = helpers;
+    const css = `@font-face { src: url(https://x/unlabeled.woff2); unicode-range: U+0000-007F; }`;
+    const subsets = extractAllSubsets(css);
+    expect(subsets).toHaveLength(1);
+    expect(subsets[0]?.subsetLabel).toMatch(/^subset-/);
+    expect(subsets[0]?.url).toBe('https://x/unlabeled.woff2');
+  });
+
+  it('extractAllSubsets correctly dedups bare blocks even when labeled blocks span more than 1000 chars', () => {
+    // Regression — the previous heuristic flagged any bare block within
+    // 1000 chars of a labeled block as duplicate. Real CSS responses with
+    // big `unicode-range` lists exceed 1000 chars per block, which broke
+    // dedup (false negatives → duplicate entries; later false positives →
+    // legit blocks suppressed). Proper extent overlap tracking handles
+    // this regardless of block size.
+    const { extractAllSubsets } = helpers;
+    // Build a labeled block whose body is > 1000 chars by stuffing a long
+    // unicode-range list. Then immediately follow with a DIFFERENT bare
+    // block at a fresh URL — must NOT be deduped, must appear in output.
+    const longRange = Array.from(
+      { length: 200 },
+      (_, i) =>
+        `U+${(0x100 + i * 16).toString(16).padStart(4, '0')}-${(0x100 + i * 16 + 15).toString(16).padStart(4, '0')}`,
+    ).join(', ');
+    expect(longRange.length).toBeGreaterThan(1000);
+    const css =
+      `/* japanese */\n@font-face { src: url(https://cdn/japanese.woff2); unicode-range: ${longRange}; }\n` +
+      `@font-face { src: url(https://cdn/standalone-bare.woff2); unicode-range: U+0000-007F; }`;
+    const subsets = extractAllSubsets(css);
+    // Should produce TWO entries: japanese (labeled) and standalone-bare (bare).
+    // Old heuristic would have dropped the bare entry — it's within 1000
+    // chars of the labeled start position (depending on the long-range
+    // body length, this either misclassifies the bare or drops a
+    // subsequent labeled block).
+    expect(subsets).toHaveLength(2);
+    expect(subsets[0]?.url).toBe('https://cdn/japanese.woff2');
+    expect(subsets[0]?.subsetLabel).toBe('japanese');
+    expect(subsets[1]?.url).toBe('https://cdn/standalone-bare.woff2');
+  });
+
+  it('extractAllSubsets does NOT double-count a labeled block on the bare pass', () => {
+    // The labeled regex matches `/* label */\n@font-face {...}`; the bare
+    // regex matches `@font-face {...}` standalone. The labeled block's
+    // inner `@font-face {...}` body WOULD match the bare regex too — extent
+    // overlap is what suppresses the duplicate.
+    const { extractAllSubsets } = helpers;
+    const css = `/* cyrillic */\n@font-face { src: url(https://cdn/a.woff2); unicode-range: U+0400-04FF; }`;
+    const subsets = extractAllSubsets(css);
+    expect(subsets).toHaveLength(1);
+    expect(subsets[0]?.subsetLabel).toBe('cyrillic');
+  });
+
+  it('parseUnicodeRange handles single codepoints, ranges, wildcards, comma lists', () => {
+    const { parseUnicodeRange } = helpers;
+    // Single codepoint
+    expect(parseUnicodeRange('U+0041')).toEqual([[0x41, 0x41]]);
+    // Range
+    expect(parseUnicodeRange('U+0000-007F')).toEqual([[0, 0x7f]]);
+    // Wildcard
+    expect(parseUnicodeRange('U+25??')).toEqual([[0x2500, 0x25ff]]);
+    // Comma list
+    const ranges = parseUnicodeRange('U+0100-017F, U+1E00-1EFF');
+    expect(ranges).toHaveLength(2);
+    expect(rangesCover(ranges, 0x0150)).toBe(true); // Ő (Polish/Hungarian)
+    expect(rangesCover(ranges, 0x1e00)).toBe(true);
+    expect(rangesCover(ranges, 0x0050)).toBe(false); // P (in basic Latin, not these ranges)
+  });
+
+  it('rangesCover correctly identifies Polish diacritics in latin-ext range', () => {
+    const { parseUnicodeRange } = helpers;
+    // latin-ext range from real Google Fonts CSS (Roboto)
+    const ranges = parseUnicodeRange('U+0100-02BA, U+02BD-02C5, U+1D00-1DBF');
+    expect(rangesCover(ranges, 0x0105)).toBe(true); // ą
+    expect(rangesCover(ranges, 0x0119)).toBe(true); // ę
+    expect(rangesCover(ranges, 0x0142)).toBe(true); // ł
+    expect(rangesCover(ranges, 0x015b)).toBe(true); // ś
+    expect(rangesCover(ranges, 0x0107)).toBe(true); // ć
+    expect(rangesCover(ranges, 0x0144)).toBe(true); // ń
+    expect(rangesCover(ranges, 0x017a)).toBe(true); // ź
+    expect(rangesCover(ranges, 0x017c)).toBe(true); // ż
+  });
+});
 
 describe('FontLoader', () => {
   beforeEach(() => {
@@ -767,164 +938,6 @@ describe('FontLoader', () => {
     await expect(loader.ensureFontLoaded('Roboto', 400, false)).rejects.toThrow(
       /subsetUrlTemplate/,
     );
-  });
-
-  it('buildSubsetsFromFontsourceMeta substitutes tokens for every subset in the metadata', async () => {
-    const { buildSubsetsFromFontsourceMeta } = await importLoader();
-    const out = buildSubsetsFromFontsourceMeta(
-      {
-        subsets: ['latin', 'latin-ext', 'cyrillic'],
-        unicodeRange: {
-          latin: 'U+0000-00FF',
-          'latin-ext': 'U+0100-024F',
-          cyrillic: 'U+0400-045F',
-        },
-      },
-      'https://cdn/{subset}-{weight}-{style}.ttf',
-      700,
-      true,
-    );
-    expect(out).toHaveLength(3);
-    expect(out[0]).toEqual({
-      url: 'https://cdn/latin-700-italic.ttf',
-      unicodeRange: 'U+0000-00FF',
-      subsetLabel: 'latin',
-    });
-    expect(out[2]).toEqual({
-      url: 'https://cdn/cyrillic-700-italic.ttf',
-      unicodeRange: 'U+0400-045F',
-      subsetLabel: 'cyrillic',
-    });
-  });
-
-  it('buildSubsetsFromFontsourceMeta defaults unicodeRange to full-Unicode when missing', async () => {
-    const { buildSubsetsFromFontsourceMeta } = await importLoader();
-    const out = buildSubsetsFromFontsourceMeta(
-      { subsets: ['math'] }, // no unicodeRange map provided
-      'https://cdn/{subset}-{weight}-{style}.ttf',
-      400,
-      false,
-    );
-    expect(out).toEqual([
-      {
-        url: 'https://cdn/math-400-normal.ttf',
-        unicodeRange: 'U+0-10FFFF',
-        subsetLabel: 'math',
-      },
-    ]);
-  });
-
-  it('extractAllSubsets parses Google Fonts style CSS with labeled @font-face blocks', async () => {
-    const { extractAllSubsets } = await importLoader();
-    const css = `
-      /* cyrillic */
-      @font-face {
-        font-family: 'Roboto';
-        src: url(https://cdn/cyrillic.woff2) format('woff2');
-        unicode-range: U+0301, U+0400-045F;
-      }
-      /* latin-ext */
-      @font-face {
-        font-family: 'Roboto';
-        src: url(https://cdn/latin-ext.woff2) format('woff2');
-        unicode-range: U+0100-02BA, U+1E00-1EFF;
-      }
-      /* latin */
-      @font-face {
-        font-family: 'Roboto';
-        src: url(https://cdn/latin.woff2) format('woff2');
-        unicode-range: U+0000-00FF, U+0131;
-      }
-    `;
-    const subsets = extractAllSubsets(css);
-    expect(subsets).toHaveLength(3);
-    expect(subsets[0]?.subsetLabel).toBe('cyrillic');
-    expect(subsets[0]?.url).toBe('https://cdn/cyrillic.woff2');
-    expect(subsets[1]?.subsetLabel).toBe('latin-ext');
-    expect(subsets[2]?.subsetLabel).toBe('latin');
-  });
-
-  it('extractAllSubsets falls back to URL-derived label for unlabeled blocks', async () => {
-    const { extractAllSubsets } = await importLoader();
-    const css = `@font-face { src: url(https://x/unlabeled.woff2); unicode-range: U+0000-007F; }`;
-    const subsets = extractAllSubsets(css);
-    expect(subsets).toHaveLength(1);
-    expect(subsets[0]?.subsetLabel).toMatch(/^subset-/);
-    expect(subsets[0]?.url).toBe('https://x/unlabeled.woff2');
-  });
-
-  it('extractAllSubsets correctly dedups bare blocks even when labeled blocks span more than 1000 chars', async () => {
-    // Regression — the previous heuristic flagged any bare block within
-    // 1000 chars of a labeled block as duplicate. Real CSS responses with
-    // big `unicode-range` lists exceed 1000 chars per block, which broke
-    // dedup (false negatives → duplicate entries; later false positives →
-    // legit blocks suppressed). Proper extent overlap tracking handles
-    // this regardless of block size.
-    const { extractAllSubsets } = await importLoader();
-    // Build a labeled block whose body is > 1000 chars by stuffing a long
-    // unicode-range list. Then immediately follow with a DIFFERENT bare
-    // block at a fresh URL — must NOT be deduped, must appear in output.
-    const longRange = Array.from(
-      { length: 200 },
-      (_, i) =>
-        `U+${(0x100 + i * 16).toString(16).padStart(4, '0')}-${(0x100 + i * 16 + 15).toString(16).padStart(4, '0')}`,
-    ).join(', ');
-    expect(longRange.length).toBeGreaterThan(1000);
-    const css =
-      `/* japanese */\n@font-face { src: url(https://cdn/japanese.woff2); unicode-range: ${longRange}; }\n` +
-      `@font-face { src: url(https://cdn/standalone-bare.woff2); unicode-range: U+0000-007F; }`;
-    const subsets = extractAllSubsets(css);
-    // Should produce TWO entries: japanese (labeled) and standalone-bare (bare).
-    // Old heuristic would have dropped the bare entry — it's within 1000
-    // chars of the labeled start position (depending on the long-range
-    // body length, this either misclassifies the bare or drops a
-    // subsequent labeled block).
-    expect(subsets).toHaveLength(2);
-    expect(subsets[0]?.url).toBe('https://cdn/japanese.woff2');
-    expect(subsets[0]?.subsetLabel).toBe('japanese');
-    expect(subsets[1]?.url).toBe('https://cdn/standalone-bare.woff2');
-  });
-
-  it('extractAllSubsets does NOT double-count a labeled block on the bare pass', async () => {
-    // The labeled regex matches `/* label */\n@font-face {...}`; the bare
-    // regex matches `@font-face {...}` standalone. The labeled block's
-    // inner `@font-face {...}` body WOULD match the bare regex too — extent
-    // overlap is what suppresses the duplicate.
-    const { extractAllSubsets } = await importLoader();
-    const css = `/* cyrillic */\n@font-face { src: url(https://cdn/a.woff2); unicode-range: U+0400-04FF; }`;
-    const subsets = extractAllSubsets(css);
-    expect(subsets).toHaveLength(1);
-    expect(subsets[0]?.subsetLabel).toBe('cyrillic');
-  });
-
-  it('parseUnicodeRange handles single codepoints, ranges, wildcards, comma lists', async () => {
-    const { parseUnicodeRange } = await importLoader();
-    // Single codepoint
-    expect(parseUnicodeRange('U+0041')).toEqual([[0x41, 0x41]]);
-    // Range
-    expect(parseUnicodeRange('U+0000-007F')).toEqual([[0, 0x7f]]);
-    // Wildcard
-    expect(parseUnicodeRange('U+25??')).toEqual([[0x2500, 0x25ff]]);
-    // Comma list
-    const ranges = parseUnicodeRange('U+0100-017F, U+1E00-1EFF');
-    expect(ranges).toHaveLength(2);
-    expect(rangesCover(ranges, 0x0150)).toBe(true); // Ő (Polish/Hungarian)
-    expect(rangesCover(ranges, 0x1e00)).toBe(true);
-    expect(rangesCover(ranges, 0x0050)).toBe(false); // P (in basic Latin, not these ranges)
-  });
-
-  it('rangesCover correctly identifies Polish diacritics in latin-ext range', async () => {
-    const { parseUnicodeRange } = await importLoader();
-    // latin-ext range from real Google Fonts CSS (Roboto)
-    const ranges = parseUnicodeRange('U+0100-02BA, U+02BD-02C5, U+1D00-1DBF');
-    expect(rangesCover(ranges, 0x0105)).toBe(true); // ą
-    expect(rangesCover(ranges, 0x0119)).toBe(true); // ę
-    expect(rangesCover(ranges, 0x0142)).toBe(true); // ł
-    expect(rangesCover(ranges, 0x015b)).toBe(true); // ś
-    expect(rangesCover(ranges, 0x0107)).toBe(true); // ć
-    expect(rangesCover(ranges, 0x0144)).toBe(true); // ń
-    expect(rangesCover(ranges, 0x017a)).toBe(true); // ź
-    expect(rangesCover(ranges, 0x017c)).toBe(true); // ż
   });
 
   it('destroy clears listeners (no further notifications)', async () => {
