@@ -128,6 +128,7 @@ impl Admission {
         }
         Ok(())
     }
+    #[allow(clippy::too_many_arguments)]
     pub async fn reserve(
         self: &Arc<Self>,
         identity: String,

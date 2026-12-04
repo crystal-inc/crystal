@@ -22,6 +22,10 @@
     //     its OWN files.
     //   - Naming `types` at all NARROWS automatic `@types` inclusion to exactly
     //     this list, so `@types/node` and friends are no longer auto-included.
+    // `product` source uses ES2023 library members (`findLastIndex`), so the
+    // program is checked against the target and library `product` declares.
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx",
     // `node` added alongside `vite/client` for `cli/generateScenes.ts` and
     // `src/scene/loadScene.ts`, the only files in this package that touch
@@ -34,6 +38,13 @@
       "@/*": ["../../packages/client/product/src/*"]
     }
   },
-  "include": ["src", "__tests__", "cli"],
+  // `product`'s ambient declarations are not reached through imports, so the
+  // one its source relies on (the render-core WASM module) is named here.
+  "include": [
+    "src",
+    "__tests__",
+    "cli",
+    "../../packages/client/product/src/shared/render-core/render-core.d.ts"
+  ],
   "exclude": ["node_modules", "dist"]
 }

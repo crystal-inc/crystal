@@ -161,8 +161,11 @@ describe('equalPaint', () => {
 describe('equalFill', () => {
   const baseFill: Fill = { paint: solidRed, opacity: 1, visible: true };
 
-  it('returns false when opacity differs', () => {
-    expect(equalFill(baseFill, { ...baseFill, opacity: 0.5 })).toBe(false);
+  it('compares opacity and ignores reference IDs', () => {
+    const a = { ...baseFill, referenceId: 'a' };
+    const b = { ...baseFill, referenceId: 'b' };
+    expect(equalFill(a, b)).toBe(true);
+    expect(equalFill(a, { ...b, opacity: 0.5 })).toBe(false);
   });
   it('returns false when visibility differs', () => {
     expect(equalFill(baseFill, { ...baseFill, visible: false })).toBe(false);
@@ -178,10 +181,11 @@ describe('equalStroke', () => {
     position: 'center',
   };
 
-  it('returns false when weight differs', () => {
-    expect(
-      equalStroke(baseStroke, { ...baseStroke, weight: uniformValue(2) }),
-    ).toBe(false);
+  it('compares weight and ignores reference IDs', () => {
+    const a = { ...baseStroke, referenceId: 'a' };
+    const b = { ...baseStroke, referenceId: 'b' };
+    expect(equalStroke(a, b)).toBe(true);
+    expect(equalStroke(a, { ...b, weight: uniformValue(2) })).toBe(false);
   });
   it('returns false when position differs', () => {
     expect(equalStroke(baseStroke, { ...baseStroke, position: 'inside' })).toBe(

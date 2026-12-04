@@ -100,8 +100,10 @@ impl Spool {
     }
     fn lock_with(&self, flags: libc::c_int) -> io::Result<Lock> {
         use std::os::fd::AsRawFd;
+        // A lock file: held with flock, never written, so never truncated.
         let file = OpenOptions::new()
             .create(true)
+            .truncate(false)
             .read(true)
             .write(true)
             .mode(0o600)
@@ -249,6 +251,7 @@ impl Spool {
             .collect())
     }
     #[cfg(test)]
+    #[allow(dead_code)] // reached from tests/native_crash.rs, which includes this file
     fn persist(
         &self,
         id: &str,
@@ -261,6 +264,7 @@ impl Spool {
         self.persist_captured(id, || Some((owner, None)), envelope)
     }
     #[cfg(test)]
+    #[allow(dead_code)] // reached from tests/native_crash.rs, which includes this file
     fn persist_captured(
         &self,
         id: &str,
@@ -408,6 +412,7 @@ impl Spool {
         consent.valid().then_some((Some(owner), Some(consent)))
     }
     #[cfg(test)]
+    #[allow(dead_code)] // reached from tests/native_crash.rs, which includes this file
     fn persist_launch(
         &self,
         id: &str,
@@ -432,6 +437,7 @@ impl Spool {
         )
     }
     #[cfg(test)]
+    #[allow(dead_code)] // reached from tests/native_crash.rs, which includes this file
     pub fn store_launch_for_test(
         &self,
         id: &str,
@@ -441,6 +447,7 @@ impl Spool {
         self.persist_launch(id, launch, |writer| writer.write_all(bytes))
     }
     #[cfg(test)]
+    #[allow(dead_code)] // reached from tests/native_crash.rs, which includes this file
     pub fn store_with_consent_for_test(
         &self,
         id: &str,
@@ -478,8 +485,10 @@ impl Spool {
     ) -> io::Result<(Lock, ReportMetadata, Vec<u8>)> {
         use std::os::fd::AsRawFd;
         uuid::Uuid::parse_str(id).map_err(|_| io::Error::other("invalid crash event id"))?;
+        // A lock file: held with flock, never written, so never truncated.
         let file = OpenOptions::new()
             .create(true)
+            .truncate(false)
             .read(true)
             .write(true)
             .mode(0o600)
@@ -515,6 +524,7 @@ impl Spool {
         File::open(dir)?.sync_all()
     }
     #[cfg(test)]
+    #[allow(dead_code)] // reached from tests/native_crash.rs, which includes this file
     pub fn store_for_test(&self, id: &str, owner: Option<&str>, bytes: &[u8]) -> io::Result<()> {
         self.persist(id, owner.map(str::to_owned), |writer| {
             writer.write_all(bytes)

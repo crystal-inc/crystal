@@ -292,9 +292,7 @@ mod tests {
         }
 
         fn children_of(&self, id: u32) -> &[u32] {
-            (id == self.root.id)
-                .then_some(self.children.as_slice())
-                .unwrap_or(&[])
+            if id == self.root.id { self.children.as_slice() } else { &[] }
         }
 
         fn text_version(&self, _id: u32) -> u64 {

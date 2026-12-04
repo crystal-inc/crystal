@@ -13,6 +13,12 @@ pub struct RuntimeState {
     local_library_run_id: String,
 }
 
+impl Default for RuntimeState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl RuntimeState {
     pub fn new() -> Self {
         let started_at = SystemTime::now()
