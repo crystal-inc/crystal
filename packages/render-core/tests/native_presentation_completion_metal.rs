@@ -121,8 +121,7 @@ fn text_preparation_must_finish_before_a_generation_can_be_presented() {
     host.set_background(0xffffff, 0, 0).unwrap();
     let generation = host.read_presentation_state().unwrap().scene_generation;
     let mut laid_out = 0;
-    let mut partials = 0;
-    for _ in 0..40 {
+    for (partials, _) in (0..40).enumerate() {
         let submitted = step(&host, &frames);
         laid_out += submitted.text_layouts;
         let before = host.read_presentation_state().unwrap();
@@ -144,7 +143,6 @@ fn text_preparation_must_finish_before_a_generation_can_be_presented() {
             host.shutdown();
             return;
         }
-        partials += 1;
     }
     panic!("budgeted text preparation must converge to a presented generation");
 }
@@ -196,8 +194,7 @@ fn budgeted_image_uploads_must_replace_placeholders_before_presentation_proof() 
     host.set_background(0xffffff, 0, 0).unwrap();
     let generation = host.read_presentation_state().unwrap().scene_generation;
     let mut uploads = 0;
-    let mut partials = 0;
-    for _ in 0..40 {
+    for (partials, _) in (0..40).enumerate() {
         let submitted = step(&host, &frames);
         uploads += submitted.image_uploads;
         assert_eq!(
@@ -230,7 +227,6 @@ fn budgeted_image_uploads_must_replace_placeholders_before_presentation_proof() 
             host.shutdown();
             return;
         }
-        partials += 1;
     }
     panic!("image upload continuation must converge to a presented generation");
 }
@@ -257,8 +253,7 @@ fn automatic_fidelity_restore_keeps_the_previous_receipt_until_full_completion()
     host.set_modifier_box(node, 5.0, 5.0, 50.0, 45.0, 8.0, 0.0, false).unwrap();
     let changed = host.read_presentation_state().unwrap();
     assert!(changed.scene_generation > previous.scene_generation);
-    let mut partials = 0;
-    for _ in 0..20 {
+    for (partials, _) in (0..20).enumerate() {
         let submitted = step(&host, &frames);
         let before = host.read_presentation_state().unwrap();
         assert_eq!(before.scene_generation, changed.scene_generation);
@@ -292,7 +287,6 @@ fn automatic_fidelity_restore_keeps_the_previous_receipt_until_full_completion()
             host.shutdown();
             return;
         }
-        partials += 1;
     }
     panic!("automatic fidelity restoration must converge to a presented generation");
 }

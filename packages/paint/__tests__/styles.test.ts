@@ -6,7 +6,7 @@ const RED: RGBA = { r: 1, g: 0, b: 0, a: 1 };
 
 describe('solidFill', () => {
   it('wraps a color in a solid paint with default opacity and visibility', () => {
-    expect(solidFill(RED)).toEqual({
+    expect(solidFill(RED)).toStrictEqual({
       paint: { type: 'solid', color: RED },
       opacity: 1,
       visible: true,

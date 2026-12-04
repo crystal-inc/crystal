@@ -13,7 +13,7 @@ pub use process::LocalAiProcessState;
 pub(crate) use process::{stop_child, verify_manifest};
 
 use serde_json::{json, Value};
-use tauri::{ipc::Channel, Manager, State};
+use tauri::{ipc::Channel, State};
 
 async fn expect_kind(state: &LocalAiProcessState, payload: Value, expected: &str) -> Result<Value, String> {
     let result = state.request(payload).await?;
