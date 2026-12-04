@@ -52,9 +52,9 @@ pub async fn browser_open_external_app(
             macos::open(&url, &application_id, send)
         })
         .await?;
-        return receive
+        receive
             .await
-            .map_err(|_| "Opening the browser was cancelled".to_string())?;
+            .map_err(|_| "Opening the browser was cancelled".to_string())?
     }
     #[cfg(not(target_os = "macos"))]
     {

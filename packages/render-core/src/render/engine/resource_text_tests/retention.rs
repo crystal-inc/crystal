@@ -45,7 +45,7 @@ fn apply_input(state: &mut RenderState, text_sources: &[u32], mode: &str, frame:
     match mode {
         "camera" => {
             state.set_viewport(
-                if frame % 2 == 0 { 1.0 } else { 0.0 },
+                if frame.is_multiple_of(2) { 1.0 } else { 0.0 },
                 0.0,
                 1.0,
                 128.0,

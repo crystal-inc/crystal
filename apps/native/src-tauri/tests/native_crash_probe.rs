@@ -2,7 +2,8 @@
 #[allow(dead_code)]
 #[path = "../src/native_crash.rs"]
 mod native_crash;
-#[allow(dead_code)]
+// `harness = false` compiles out the module's unit tests, leaving their imports unused.
+#[allow(dead_code, unused_imports)]
 #[path = "../src/native_crash_delivery.rs"]
 mod native_crash_delivery;
 use std::{

@@ -427,7 +427,9 @@ pub(super) fn read_stream(
     } else {
         "SELECT checkpoint,NULL,checkpoint_sequence,head_sequence FROM streams WHERE stream_id=?1"
     };
-    let meta: Option<(Option<Vec<u8>>, Option<Vec<u8>>, i64, i64)> = connection
+    // (checkpoint, checkpoint_digest, checkpoint_sequence, head_sequence)
+    type StreamRow = (Option<Vec<u8>>, Option<Vec<u8>>, i64, i64);
+    let meta: Option<StreamRow> = connection
         .query_row(sql, [stream], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
         })
