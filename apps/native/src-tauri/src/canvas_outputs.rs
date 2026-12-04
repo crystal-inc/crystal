@@ -355,13 +355,13 @@ pub async fn capture_canvas_window(app: tauri::AppHandle) -> Result<tauri::ipc::
             }
         })
         .map_err(|e| e.to_string())?;
-        return tauri::async_runtime::spawn_blocking(move || {
+        tauri::async_runtime::spawn_blocking(move || {
             rx.recv_timeout(std::time::Duration::from_secs(15))
                 .map_err(|e| e.to_string())?
                 .map(tauri::ipc::Response::new)
         })
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?
     }
     #[cfg(not(all(target_os = "macos", feature = "e2e-runtime")))]
     {
