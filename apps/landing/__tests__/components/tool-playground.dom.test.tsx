@@ -111,16 +111,6 @@ describe('ToolPlayground', () => {
     expect(heading?.textContent).toContain('Design without limits');
   });
 
-  it('creates nothing on a plain click — only a real drag draws', () => {
-    const { container } = render(<ToolPlayground />);
-    const surface = canvasOf(container);
-
-    fireEvent.pointerDown(surface, { button: 0, pointerId: 1, clientX: 400, clientY: 300 });
-    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 400, clientY: 300 });
-
-    expect(container.querySelectorAll('[data-playground-rect]')).toHaveLength(0);
-  });
-
   it('moves the existing rect on a body drag instead of creating another', () => {
     const { container } = render(<ToolPlayground />);
     const surface = canvasOf(container);
@@ -210,20 +200,29 @@ describe('ToolPlayground', () => {
     expect(cursor()).toBe('nesw');
   });
 
-  it('empty-canvas click with a selection only deselects; a rect click reselects it', () => {
+  it('only changes selection on clicks, before and after a drag creates a shape', () => {
     const { container } = render(<ToolPlayground />);
     const surface = canvasOf(container);
+    const click = (target: HTMLElement, clientX: number, clientY: number) => {
+      const pointer = { button: 0, pointerId: 1, clientX, clientY };
+      fireEvent.pointerDown(target, pointer);
+      fireEvent.pointerUp(target, pointer);
+    };
+
+    click(surface, 400, 300);
+    expect(container.querySelectorAll('[data-playground-rect]')).toHaveLength(0);
+
     createRect(surface);
     expect(container.querySelector('[data-handle="nw"]')).toBeTruthy();
 
-    fireEvent.pointerDown(surface, { button: 0, pointerId: 1, clientX: 50, clientY: 50 });
-    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 50, clientY: 50 });
-    expect(container.querySelector('[data-handle="nw"]')).toBeNull();
-    expect(container.querySelectorAll('[data-playground-rect]')).toHaveLength(1);
+    for (const coordinate of [50, 100]) {
+      click(surface, coordinate, coordinate);
+      expect(container.querySelector('[data-handle="nw"]')).toBeNull();
+      expect(container.querySelectorAll('[data-playground-rect]')).toHaveLength(1);
+    }
 
     const rect = container.querySelector<HTMLElement>('[data-playground-rect]')!;
-    fireEvent.pointerDown(rect, { button: 0, pointerId: 1, clientX: 400, clientY: 300 });
-    fireEvent.pointerUp(rect, { pointerId: 1, clientX: 400, clientY: 300 });
+    click(rect, 400, 300);
     expect(container.querySelector('[data-handle="nw"]')).toBeTruthy();
   });
 
@@ -255,20 +254,6 @@ describe('ToolPlayground', () => {
   // snapshot iframe, driven through contentDocument — jsdom loads no iframe
   // content, so their mirroring is covered by editor-panel-sync.dom.test.ts
   // against the embed file itself.
-
-  it('never click-creates, selected or not — clicks only manage selection', () => {
-    const { container } = render(<ToolPlayground />);
-    const surface = canvasOf(container);
-    createRect(surface);
-    // First empty click: deselect only.
-    fireEvent.pointerDown(surface, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
-    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 100, clientY: 100 });
-    expect(container.querySelectorAll('[data-playground-rect]')).toHaveLength(1);
-    // Second empty click, nothing selected: STILL no new shape.
-    fireEvent.pointerDown(surface, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
-    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 100, clientY: 100 });
-    expect(container.querySelectorAll('[data-playground-rect]')).toHaveLength(1);
-  });
 
   it('sprays gradient particles at the entry point and clears them after the burst', () => {
     vi.useFakeTimers();
