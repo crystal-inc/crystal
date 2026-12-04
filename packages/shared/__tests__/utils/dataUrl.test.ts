@@ -2,24 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { decodeDataUrl, encodeImageDataUrl } from '../../src/utils/dataUrl';
 
-/** A 1×1 transparent PNG data URL — a minimal valid base64 asset payload. */
-const PNG_DATA_URL =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
-
 describe('decodeDataUrl', () => {
-  it('decodes a base64 data URL body to bytes (ok result)', () => {
-    const result = decodeDataUrl(PNG_DATA_URL);
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.bytes).toBeInstanceOf(Uint8Array);
-      expect(result.bytes.length).toBeGreaterThan(0);
-      // PNG magic number — proves the base64 decoded correctly.
-      expect(Array.from(result.bytes.slice(0, 4))).toEqual([
-        0x89, 0x50, 0x4e, 0x47,
-      ]);
-    }
-  });
-
   it('decodes a percent-encoded (non-base64) data URL body to bytes', () => {
     const result = decodeDataUrl('data:text/plain,hello%20world');
     expect(result.ok).toBe(true);

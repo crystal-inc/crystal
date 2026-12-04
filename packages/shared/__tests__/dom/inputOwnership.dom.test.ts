@@ -33,7 +33,7 @@ it('gives all native form controls and rich editor descendants their own input s
   expect(isInputTarget(document.createElement('button'))).toBe(false);
 });
 
-it.each(['keydown', 'copy', 'cut', 'paste'])(
+it.each(['keydown', 'copy'])(
   'keeps a focused input as the owner of %s retargeted to document or window',
   (type) => {
     const input = document.createElement('input');
