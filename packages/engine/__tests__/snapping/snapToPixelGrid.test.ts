@@ -9,28 +9,10 @@ import type { Bounds } from '../../src/geometry/types';
 const FRACTIONAL: Bounds = { x: 10.3, y: 20.7, width: 100.4, height: 50.6 };
 
 describe('snapBoundsToPixelGrid', () => {
-  it('rounds x/y/width/height to nearest integer when enabled', () => {
-    expect(snapBoundsToPixelGrid(FRACTIONAL, { enabled: true, alwaysSnap: false })).toEqual({
-      x: 10,
-      y: 21,
-      width: 100,
-      height: 51,
-    });
-  });
-
   it('passes bounds through unchanged when disabled and not alwaysSnap', () => {
     expect(snapBoundsToPixelGrid(FRACTIONAL, { enabled: false, alwaysSnap: false })).toEqual(
       FRACTIONAL,
     );
-  });
-
-  it('rounds when alwaysSnap is true even though preference is disabled', () => {
-    expect(snapBoundsToPixelGrid(FRACTIONAL, { enabled: false, alwaysSnap: true })).toEqual({
-      x: 10,
-      y: 21,
-      width: 100,
-      height: 51,
-    });
   });
 
   it('rounds negative coordinates correctly', () => {

@@ -19,28 +19,6 @@ function makeGraph(): SceneGraph {
 }
 
 describe('getSnapTargets', () => {
-  it('returns other root nodes as siblings for a root-level node', () => {
-    const g = makeGraph();
-    const a = createNode('rect', {
-      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
-    });
-    const b = createNode('rect', {
-      transform: { x: 100, y: 0, width: 50, height: 50, rotation: 0 },
-    });
-    const c = createNode('rect', {
-      transform: { x: 200, y: 0, width: 50, height: 50, rotation: 0 },
-    });
-    g.addNode(a);
-    g.addNode(b);
-    g.addNode(c);
-
-    const targets = getSnapTargets(g, [a.id]);
-    const ids = targets.map((t) => t.id);
-    expect(ids).toContain(b.id);
-    expect(ids).toContain(c.id);
-    expect(ids).not.toContain(a.id);
-  });
-
   it('returns siblings + parent for a node inside a frame', () => {
     const g = makeGraph();
     const frame = createNode('frame', {
@@ -60,18 +38,6 @@ describe('getSnapTargets', () => {
     const ids = targets.map((t) => t.id);
     expect(ids).toContain(b.id);
     expect(ids).toContain(frame.id);
-    expect(ids).not.toContain(a.id);
-  });
-
-  it('excludes the node itself', () => {
-    const g = makeGraph();
-    const a = createNode('rect', {
-      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
-    });
-    g.addNode(a);
-
-    const targets = getSnapTargets(g, [a.id]);
-    const ids = targets.map((t) => t.id);
     expect(ids).not.toContain(a.id);
   });
 
@@ -176,6 +142,11 @@ describe('getSnapTargets', () => {
       expect(ids).toContain(a.id);
       expect(ids).toContain(c.id);
       expect(ids).not.toContain(b.id);
+
+      const siblings = getSnapTargets(g, [a.id]).map((t) => t.id);
+      expect(siblings).toContain(b.id);
+      expect(siblings).toContain(c.id);
+      expect(siblings).not.toContain(a.id);
     });
 
     it('keeps the parent frame when the anchor is the only exclusion left out', () => {
