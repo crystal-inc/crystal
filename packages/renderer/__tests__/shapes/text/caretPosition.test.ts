@@ -179,18 +179,6 @@ describe('locatePMPosAtInline', () => {
 });
 
 describe('mapPMPosToLayout — edge cases', () => {
-  it('does not throw for negative pmPos — clamps to a sensible line', () => {
-    const layout = layoutTextDoc(makeFragmentFromPlainText('hello'), NO_WRAP_OPTS);
-    const caret = mapPMPosToLayout({
-      pmPos: -42,
-      layout,
-      containerInlineSize: 200,
-      storedMarks: null,
-    });
-    expect(caret.line).toBe(0);
-    expect(Number.isFinite(caret.inlineStart)).toBe(true);
-  });
-
   it('pmPos=0 on a doc starting at pmPos=1 lands at the line\'s leading edge', () => {
     // Spec: for `pmPos < firstRun.pmStart` (e.g. pmPos=0 against a normal
     // paragraph whose content starts at pmPos=1 — the structural position

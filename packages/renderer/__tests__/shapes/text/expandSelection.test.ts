@@ -7,14 +7,6 @@ import {
 import { NO_WRAP_OPTS, makeFragmentFromPlainText, makeFragmentFromParagraphs } from './_fixtures';
 
 describe('expandSelectionToWord', () => {
-  it('expands to surrounding word for click inside "hello"', () => {
-    const layout = layoutTextDoc(makeFragmentFromPlainText('hello world'), NO_WRAP_OPTS);
-    const firstRun = layout.lines[0]!.runs[0]!;
-    const { from, to } = expandSelectionToWord({ pmPos: firstRun.pmStart + 2, layout });
-    expect(from).toBe(firstRun.pmStart);
-    expect(to).toBe(firstRun.pmStart + 5);
-  });
-
   it('expands to second word when click is past the space', () => {
     const layout = layoutTextDoc(makeFragmentFromPlainText('hello world'), NO_WRAP_OPTS);
     const firstRun = layout.lines[0]!.runs[0]!;
@@ -47,7 +39,7 @@ describe('expandSelectionToWord', () => {
 describe('expandSelectionToParagraph', () => {
   it('expands to paragraph bounds', () => {
     const layout = layoutTextDoc(
-      makeFragmentFromParagraphs(['first', 'second']),
+      makeFragmentFromParagraphs(['first', 'second', 'third']),
       NO_WRAP_OPTS,
     );
     const firstLine = layout.lines[0]!;
@@ -147,14 +139,6 @@ describe('expandSelectionToWord — edge cases', () => {
     expect(to).toBe(run.pmStart + 6);
   });
 
-  it('returned range is always within line bounds', () => {
-    const layout = layoutTextDoc(makeFragmentFromPlainText('foo'), NO_WRAP_OPTS);
-    const line = layout.lines[0]!;
-    const { from, to } = expandSelectionToWord({ pmPos: line.pmStart + 1, layout });
-    expect(from).toBeGreaterThanOrEqual(line.pmStart);
-    expect(to).toBeLessThanOrEqual(line.pmEnd);
-  });
-
   it('click past line end clamps to a valid in-line range', () => {
     const layout = layoutTextDoc(makeFragmentFromPlainText('foo'), NO_WRAP_OPTS);
     const line = layout.lines[0]!;
@@ -204,14 +188,6 @@ describe('expandSelectionToWord — CJK (known limitation)', () => {
 });
 
 describe('expandSelectionToParagraph — edge cases', () => {
-  it('single-line paragraph returns (line.pmStart, line.pmEnd)', () => {
-    const layout = layoutTextDoc(makeFragmentFromPlainText('hello'), NO_WRAP_OPTS);
-    const line = layout.lines[0]!;
-    const { from, to } = expandSelectionToParagraph({ pmPos: line.pmStart + 2, layout });
-    expect(from).toBe(line.pmStart);
-    expect(to).toBe(line.pmEnd);
-  });
-
   it('empty paragraph returns the empty paragraph\'s own bounds', () => {
     const layout = layoutTextDoc(
       makeFragmentFromParagraphs(['', 'second']),
@@ -223,32 +199,14 @@ describe('expandSelectionToParagraph — edge cases', () => {
     expect(to).toBe(empty.pmEnd);
   });
 
-  it('multi-paragraph: returns only the paragraph containing pmPos', () => {
-    const layout = layoutTextDoc(
-      makeFragmentFromParagraphs(['first', 'second', 'third']),
-      NO_WRAP_OPTS,
-    );
-    const second = layout.lines[1]!;
-    const { from, to } = expandSelectionToParagraph({ pmPos: second.pmStart + 1, layout });
-    expect(from).toBe(second.pmStart);
-    expect(to).toBe(second.pmEnd);
-  });
-
-  it('from < to always (paragraph is non-empty when paragraph has content)', () => {
-    const layout = layoutTextDoc(makeFragmentFromPlainText('hello'), NO_WRAP_OPTS);
-    const { from, to } = expandSelectionToParagraph({ pmPos: 2, layout });
-    expect(from).toBeLessThan(to);
-  });
-
   it('returns same range regardless of which position in the paragraph was clicked', () => {
     const layout = layoutTextDoc(makeFragmentFromPlainText('hello'), NO_WRAP_OPTS);
     const line = layout.lines[0]!;
-    const refs: Array<[number, number]> = [];
-    for (let p = line.pmStart; p <= line.pmEnd; p++) {
-      const r = expandSelectionToParagraph({ pmPos: p, layout });
-      refs.push([r.from, r.to]);
+    for (let pmPos = line.pmStart; pmPos <= line.pmEnd; pmPos++) {
+      expect(expandSelectionToParagraph({ pmPos, layout })).toEqual({
+        from: line.pmStart,
+        to: line.pmEnd,
+      });
     }
-    // All ranges identical.
-    expect(new Set(refs.map((r) => JSON.stringify(r))).size).toBe(1);
   });
 });

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   TRACE_ACTIONS,
@@ -126,16 +129,32 @@ function session(
     .join('');
 }
 
-function editSession(
+const qualifiedInput = readFileSync(
+  resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    'fixtures/qualified-session.ndjson',
+  ),
+  'utf8',
+);
+
+function editQualified(
   edit: (records: Array<Record<string, unknown>>) => void,
 ): string {
-  const records = session()
+  const records = qualifiedInput
     .trimEnd()
     .split('\n')
     .map((record) => JSON.parse(record) as Record<string, unknown>);
   edit(records);
   return records.map(line).join('');
 }
+
+const zeroUnreportedLosses = {
+  'ts-pending-queue': 0,
+  'native-recorder': 0,
+  'native-runtime': 0,
+  'causal-overflow': 0,
+  'session-writer': 0,
+};
 
 function causalRecord(
   overrides: Readonly<Record<string, unknown>> = {},
@@ -214,59 +233,84 @@ describe('qualifyCapture', () => {
   it.each([
     [
       'missing qualification evidence',
-      editSession((records) => {
+      editQualified((records) => {
         delete records[1]!.qualification;
       }),
-      ['session-evidence'],
+      { failedGates: ['session-evidence'] },
     ],
     [
       'multiple independent sessions',
-      `${session()}${session().replaceAll(
-        'qualified-session',
-        'independent-session',
-      )}`,
-      ['session-evidence'],
+      qualifiedInput + editQualified((records) => {
+        for (const record of records) record.sessionId = 'independent-session';
+      }),
+      {
+        recordCount: 6,
+        analysisRecordCount: 6,
+        failedGates: ['session-evidence'],
+      },
     ],
     [
       'missing compatibility inventory',
-      editSession((records) => {
+      editQualified((records) => {
         delete records[0]!.reasons;
       }),
-      ['trace-compatibility'],
+      {
+        recordCount: 2,
+        analysisRecordCount: 2,
+        otherStructuralIssues: 1,
+        failedGates: ['trace-compatibility'],
+      },
     ],
     [
       'corrupt capability declaration',
-      editSession((records) => {
+      editQualified((records) => {
         records[0]!.sequenceBase = 0;
       }),
-      ['trace-compatibility'],
+      {
+        recordCount: 2,
+        analysisRecordCount: 2,
+        otherStructuralIssues: 1,
+        failedGates: ['trace-compatibility'],
+      },
     ],
     [
       'unsupported version declaration',
-      `${session()}${line({
+      qualifiedInput + line({
         v: 99,
         kind: 'future-record',
         sessionId: 'qualified-session',
-      })}`,
-      ['trace-compatibility'],
+      }),
+      {
+        recordCount: 4,
+        analysisRecordCount: 4,
+        otherStructuralIssues: 1,
+        failedGates: ['trace-compatibility'],
+      },
     ],
     [
       'corrupt version declaration',
-      `${session()}${line(causalRecord({ binaryVersion: 'not-a-version' }))}`,
-      ['trace-compatibility'],
+      qualifiedInput + line(
+        causalRecord({ binaryVersion: 'not-a-version' }),
+      ),
+      {
+        recordCount: 4,
+        analysisRecordCount: 4,
+        otherStructuralIssues: 1,
+        failedGates: ['trace-compatibility'],
+      },
     ],
     [
       'conflicting probe declaration',
-      editSession((records) => {
+      editQualified((records) => {
         records[0]!.probes = [
           { probeId: TRACE_PROBES['ts-routing'], state: 'unsupported' },
         ];
       }),
-      ['capability-declarations'],
+      { failedGates: ['capability-declarations'] },
     ],
     [
       'conflicting clock declaration',
-      editSession((records) => {
+      editQualified((records) => {
         records[0]!.clocks = [
           {
             clockId: TRACE_CLOCKS['performance-now'],
@@ -274,74 +318,126 @@ describe('qualifyCapture', () => {
           },
         ];
       }),
-      ['capability-declarations'],
+      { failedGates: ['capability-declarations'] },
     ],
-    ['malformed record', `${session()}not-json\n`, ['complete-records']],
+    [
+      'malformed record',
+      qualifiedInput + 'not-json\n',
+      { malformedRecords: 1, failedGates: ['complete-records'] },
+    ],
     [
       'broken causal reference',
-      `${session()}${line(
+      qualifiedInput + line(
         causalRecord({ causeRef: { producerId: 9, producerSeq: 9 } }),
-      )}`,
-      ['causal-references'],
+      ),
+      {
+        recordCount: 4,
+        analysisRecordCount: 4,
+        unexplainedBrokenReferences: 1,
+        failedGates: ['causal-references'],
+      },
     ],
     [
       'producer sequence defect',
-      `${session()}${line(causalRecord({ producerId: 4, producerSeq: 5 }))}`,
-      ['producer-sequences'],
+      qualifiedInput + line(
+        causalRecord({ producerId: 4, producerSeq: 5 }),
+      ),
+      {
+        recordCount: 4,
+        analysisRecordCount: 4,
+        interiorSequenceGaps: 1,
+        failedGates: ['producer-sequences'],
+      },
     ],
     [
       'missing loss inventory',
-      editSession((records) => {
+      editQualified((records) => {
         delete records[2]!.losses;
       }),
-      ['loss-inventory'],
-    ],
-    [
-      'duplicate terminal loss inventory',
-      `${session()}${line({
-        ...(JSON.parse(session().trimEnd().split('\n')[2]!) as Record<
-          string,
-          unknown
-        >),
-        seq: 2,
-        producerSeq: 4,
-      })}`,
-      ['loss-inventory'],
+      {
+        unreportedLossesBySource: {
+          'ts-pending-queue': null,
+          'native-recorder': null,
+          'native-runtime': null,
+          'causal-overflow': null,
+          'session-writer': null,
+        },
+        failedGates: ['loss-inventory'],
+      },
     ],
     [
       'duplicate loss source',
-      editSession((records) => {
+      editQualified((records) => {
         (records[2]!.losses as Array<Record<string, unknown>>).push({
           source: 'native-runtime',
           count: 0,
           reported: 0,
         });
       }),
-      ['loss-inventory'],
+      { failedGates: ['loss-inventory'] },
     ],
     [
       'invalid loss total',
-      editSession((records) => {
+      editQualified((records) => {
         (records[2]!.losses as Array<Record<string, unknown>>)[0]!.count = -1;
       }),
-      ['loss-inventory'],
+      {
+        unreportedLossesBySource: {
+          ...zeroUnreportedLosses,
+          'ts-pending-queue': null,
+        },
+        failedGates: ['loss-inventory'],
+      },
     ],
     [
       'unreported loss total',
-      editSession((records) => {
+      editQualified((records) => {
         (records[2]!.losses as Array<Record<string, unknown>>)[0]!.count = 1;
       }),
-      ['unreported-loss'],
+      {
+        unreportedLossesBySource: {
+          ...zeroUnreportedLosses,
+          'ts-pending-queue': 1,
+        },
+        failedGates: ['unreported-loss'],
+      },
     ],
   ] as const)(
     'reports the exact structural gate for %s',
-    (_, input, failedGates) => {
-      const qualification = qualifyCapture(parseProfileTrace(input));
+    (_, input, expectedIntegrity) => {
+      const { structuralGate } = qualifyCapture(parseProfileTrace(input));
 
-      expect(qualification.structuralGate.failedGates).toEqual(failedGates);
-      expect(qualification.structuralGate.passed).toBe(false);
+      expect(structuralGate).toEqual({
+        passed: false,
+        recordCount: 3,
+        analysisRecordCount: 3,
+        unexplainedBrokenReferences: 0,
+        interiorSequenceGaps: 0,
+        provenPrefixGaps: 0,
+        malformedRecords: 0,
+        interruptedRecords: 0,
+        otherStructuralIssues: 0,
+        unreportedLossesBySource: zeroUnreportedLosses,
+        ...expectedIntegrity,
+      });
     },
   );
+
+  it('reports the exact structural gate for duplicate terminal loss inventory', () => {
+    const completeSession = session();
+    const input = `${completeSession}${line({
+      ...(JSON.parse(completeSession.trimEnd().split('\n')[2]!) as Record<
+        string,
+        unknown
+      >),
+      seq: 2,
+      producerSeq: 4,
+    })}`;
+    const { structuralGate } = qualifyCapture(parseProfileTrace(input));
+
+    expect(structuralGate.failedGates).toEqual(['loss-inventory']);
+    expect(structuralGate.passed).toBe(false);
+  });
 
   it('keeps unknown host facts analyzable but marks the capture incomplete', () => {
     const parsed = parseProfileTrace(
