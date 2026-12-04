@@ -1,5 +1,5 @@
 use super::*;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -12,8 +12,7 @@ fn serve(bytes: Vec<u8>) -> (String, Arc<AtomicUsize>) {
     std::thread::spawn(move || {
         for socket in listener.incoming() {
             let Ok(mut socket) = socket else { return };
-            let mut request = [0; 4096];
-            let _ = socket.read(&mut request);
+            let _ = crate::test_support::http::read_request_head(&mut socket);
             count.fetch_add(1, Ordering::SeqCst);
             let _ = write!(
                 socket,
