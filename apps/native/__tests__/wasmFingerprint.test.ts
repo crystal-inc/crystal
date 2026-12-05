@@ -34,48 +34,36 @@ afterEach(async () => {
 });
 
 describe('render-core WASM artifact fingerprint', () => {
-  it('rebuilds after a source input changes and otherwise takes the fast path', async () => {
+  it('reuses unchanged WASM and rebuilds for source, identity binder, and toolchain changes', async () => {
     const root = await createFixture();
+    const stamp = () => readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8');
 
     await ensureWasm(root);
-    const firstStamp = await readFile(
-      join(root, 'dist/.wasm-build-fingerprint'),
-      'utf8',
-    );
+    const firstStamp = await stamp();
     expect(await buildCount(root)).toBe(1);
 
     await ensureWasm(root);
     expect(await buildCount(root)).toBe(1);
-    expect(
-      await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8'),
-    ).toBe(firstStamp);
+    expect(await stamp()).toBe(firstStamp);
 
     await writeFile(join(root, 'src/lib.rs'), 'pub fn changed() {}\n');
     await ensureWasm(root);
     expect(await buildCount(root)).toBe(2);
-    expect(
-      await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8'),
-    ).not.toBe(firstStamp);
-  });
-
-  it('treats the render-core build identity binder as a WASM input', async () => {
-    const root = await createFixture();
-    await ensureWasm(root);
-    const firstStamp = await readFile(
-      join(root, 'dist/.wasm-build-fingerprint'),
-      'utf8',
-    );
+    const sourceStamp = await stamp();
+    expect(sourceStamp).not.toBe(firstStamp);
 
     await writeFile(
       join(root, 'build.rs'),
       'fn main() { println!("changed"); }\n',
     );
     await ensureWasm(root);
+    expect(await buildCount(root)).toBe(3);
+    const identityStamp = await stamp();
+    expect(identityStamp).not.toBe(sourceStamp);
 
-    expect(await buildCount(root)).toBe(2);
-    expect(
-      await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8'),
-    ).not.toBe(firstStamp);
+    await ensureWasm(root, { rustcVersion: 'rustc fixture 2' });
+    expect(await buildCount(root)).toBe(4);
+    expect(await stamp()).not.toBe(identityStamp);
   });
 
   it('does not advance the fingerprint stamp when rebuilding fails', async () => {
@@ -156,22 +144,6 @@ describe('render-core WASM artifact fingerprint', () => {
     await writeFile(vendorSource, 'pub fn vendored_changed() {}\n');
 
     expect(await fingerprint(root, {})).not.toBe(before);
-  });
-
-  it('rebuilds when the resolved toolchain version changes', async () => {
-    const root = await createFixture();
-    await ensureWasm(root);
-    const firstStamp = await readFile(
-      join(root, 'dist/.wasm-build-fingerprint'),
-      'utf8',
-    );
-
-    await ensureWasm(root, { rustcVersion: 'rustc fixture 2' });
-
-    expect(await buildCount(root)).toBe(2);
-    expect(
-      await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8'),
-    ).not.toBe(firstStamp);
   });
 
   it('fails clearly when a required tool version cannot be discovered', async () => {
