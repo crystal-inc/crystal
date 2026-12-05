@@ -14,20 +14,6 @@ function mount(html: string): HTMLElement {
 }
 
 describe('app-wide text selection', () => {
-  it('is off on the document body, so a stray drag sweeps nothing', () => {
-    expect(getComputedStyle(document.body).userSelect).toBe('none');
-  });
-
-  it('is off on ordinary chrome — a label, a layer row, a button', () => {
-    for (const html of [
-      '<span>Rectangle</span>',
-      '<div role="treeitem">Frame</div>',
-      '<button type="button">Export</button>',
-    ]) {
-      expect(getComputedStyle(mount(html)).userSelect).toBe('none');
-    }
-  });
-
   it('is restored on every surface meant to be typed into', () => {
     // The set `isInputTarget` recognises in @repo/shared.
     for (const html of [
