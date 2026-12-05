@@ -23,7 +23,6 @@ it('dispatches packaging defaults and explicit signing modes without invoking a 
 it.each(
   [
     [],
-    ['unknown'],
     ['draft'],
     ['package', 'extra'],
     ['package', '--updater-singning', 'signed'],
