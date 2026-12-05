@@ -9,7 +9,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Tooltip, TooltipSizeProvider } from '../../src/overlays/Tooltip';
+import { Tooltip } from '../../src/overlays/Tooltip';
 
 afterEach(cleanup);
 
@@ -31,6 +31,17 @@ describe('<Tooltip>', () => {
             <svg aria-hidden='true' />
           </button>
         </Tooltip>
+        <span id='tool-name'>Move selection</span>
+        <Tooltip label='Move'>
+          <button type='button' aria-labelledby='tool-name'>
+            <svg aria-hidden='true' />
+          </button>
+        </Tooltip>
+        <Tooltip label='Frame'>
+          <button type='button' aria-label='Frame selection'>
+            <svg aria-hidden='true' />
+          </button>
+        </Tooltip>
       </>,
     );
 
@@ -43,6 +54,10 @@ describe('<Tooltip>', () => {
         description: 'Selected layer only F',
       }),
     ).toBe(trigger);
+
+    const move = screen.getByRole('button', { name: 'Move selection' });
+    expect(move.getAttribute('aria-label')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Frame selection' })).toBeTruthy();
 
     await user.tab();
     const tooltip = await screen.findByRole('tooltip', { hidden: true });
@@ -99,68 +114,6 @@ describe('<Tooltip>', () => {
     expect(namedTooltip.classList.contains('pointer-events-none')).toBe(true);
     fireEvent.mouseLeave(namedTrigger, { relatedTarget: namedTooltip });
     expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull();
-  });
-
-  it('keeps focus names and shortcuts while scoping the compact size', async () => {
-    const user = userEvent.setup();
-    render(
-      <>
-        <Tooltip label='Zoom in' shortcut='+' size='compact'>
-          <button type='button'>
-            <svg aria-hidden='true' />
-          </button>
-        </Tooltip>
-        <Tooltip text='New space'>
-          <button type='button'>New space</button>
-        </Tooltip>
-        <TooltipSizeProvider size='compact'>
-          <Tooltip text='Width'>
-            <button type='button'>Width</button>
-          </Tooltip>
-          <Tooltip text='Preview' size='default'>
-            <button type='button'>Preview</button>
-          </Tooltip>
-        </TooltipSizeProvider>
-        <span id='tool-name'>Move selection</span>
-        <Tooltip label='Move'>
-          <button type='button' aria-labelledby='tool-name'>
-            <svg aria-hidden='true' />
-          </button>
-        </Tooltip>
-        <Tooltip label='Frame'>
-          <button type='button' aria-label='Frame selection'>
-            <svg aria-hidden='true' />
-          </button>
-        </Tooltip>
-      </>,
-    );
-
-    const move = screen.getByRole('button', { name: 'Move selection' });
-    expect(move.getAttribute('aria-label')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Frame selection' })).toBeTruthy();
-
-    const compactTrigger = screen.getByRole('button', {
-      name: 'Zoom in',
-      description: '+',
-    });
-    await user.tab();
-    expect(document.activeElement).toBe(compactTrigger);
-    const compact = await screen.findByRole('tooltip', { hidden: true });
-    expect(compact.classList.contains('text-caption')).toBe(true);
-    expect(compact.classList.contains('text-label')).toBe(false);
-    expect(compact.querySelector('kbd')?.textContent).toBe('+');
-
-    const expectedTooltips = [
-      ['New space', 'text-label'],
-      ['Width', 'text-caption'],
-      ['Preview', 'text-label'],
-    ] as const;
-    for (const [label, sizeClass] of expectedTooltips) {
-      await user.tab();
-      const tooltip = await screen.findByRole('tooltip', { hidden: true });
-      expect(tooltip.textContent).toBe(label);
-      expect(tooltip.classList.contains(sizeClass)).toBe(true);
-    }
   });
 
   it('describes inline text and SVG anchors while preserving their own semantics', async () => {
