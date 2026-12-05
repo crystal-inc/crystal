@@ -77,6 +77,8 @@ export function createAuthorizedFetch(
           new Request(request.clone(), {
             credentials: authorization.credentials,
             headers,
+            // Keep the transport attached to the caller across body clones.
+            signal: init?.signal ?? request.signal,
           }),
         );
       },
