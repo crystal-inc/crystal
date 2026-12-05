@@ -510,7 +510,7 @@ never be lost. Number keys pick an answer and Enter continues.
 The questions are the shared contract's steps (`getOnboardingSteps`: role, then where the user
 found Crystal); copy and icons live in `onboarding.definition.ts`. Where the host can sign in device
 agents, a **Connect agents** step follows, built on the same preparation and connection hooks as
-Settings → Agents. Answers stay in the local draft until one completion write at the end of the
+Settings → Agents → Integrated agents. Answers stay in the local draft until one completion write at the end of the
 flow. **Skip questions** leaves the questions with what was answered and goes on to the steps after
 them (Connect agents, the device's setup), or finishes when there are none; past the questions the same
 control reads **Set up later** and puts off one step at a time (Connect agents, then Connect MCP),
@@ -543,7 +543,7 @@ for a server URL (`agent-apps/manualInstructions.ts`). No paths, and no scope bu
 any choice ends the setup on the device. Nothing is added to an agent app unasked. The devtools
 Onboarding tab's **Show setup** runs it again on a device that already chose.
 
-Settings has the same choice any time after, under **MCP** below Agents: the agent apps found on
+Settings has the same choice any time after, under Agents → **External MCP agents**, below **Integrated agents** in the same section: the agent apps found on
 this Mac, the popular ones first and the rest behind **Show N more apps**, each already added,
 ticked, or why it can't be. **Add to N apps** adds Crystal to the ticked ones, and **Set up
 manually** shows the same instructions as the setup. The apps' names, marks, the manual

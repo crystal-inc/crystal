@@ -124,7 +124,10 @@ installation's name, a loopback Crystal address or the stdio bridge to this
 installation's connection is ours; every start moves such an entry to how this
 installation is reached now (an older build's bridge by path, a moved port) and
 keeps every other field the user set on it (`enabled = false`, timeouts,
-headers). A configuration kept as a symlink is written where it points, and
+headers). A running desktop does the same when its relay moves (a borrowed stdio
+relay went away) and when it takes discovery back from another process (an older
+stdio bridge that took it for foreign and moved the apps to its own relay). A
+configuration kept as a symlink is written where it points, and
 keeps its permissions. The
 installation key stays in the app's private `mcp/client-token` file and is never
 sent as a bearer. Stdio clients verify a fresh challenge and derive a bearer scoped to

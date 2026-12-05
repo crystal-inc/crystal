@@ -26,11 +26,14 @@ async function lockRelayDirectory(connectionPath: string) {
   return { directory, release };
 }
 
-/** A native host reasserts its selected address without replacing its listener. */
+/**
+ * A native host reasserts its selected address without replacing its listener. Answers whether
+ * discovery named another address, so the caller can bring agent apps back as well.
+ */
 export async function publishLocalRelay(
   connectionPath: string,
   configuration: LocalConfiguration,
-) {
+): Promise<boolean> {
   const { release } = await lockRelayDirectory(connectionPath);
   try {
     const saved = await readLocalConfiguration(connectionPath).catch(
@@ -48,6 +51,7 @@ export async function publishLocalRelay(
     );
     if (!isDeepStrictEqual(saved, configuration))
       await writePrivateJson(connectionPath, configuration);
+    return saved !== undefined && saved.origin !== configuration.origin;
   } finally {
     await release();
   }

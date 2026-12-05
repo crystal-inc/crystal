@@ -23,10 +23,12 @@ import {
   SURFACE_BUTTON_STYLE,
 } from '@/shared/app-shell/controls/surfaceButton';
 import { AppMark } from './components/AppMark';
-import { SettingsGroup, SettingsSection } from './components/SettingsGroup';
+import {
+  SettingsGroup,
+  SettingsSubsection,
+} from './components/SettingsGroup';
 
-const TITLE = 'MCP';
-const DESCRIPTION = 'Let your other apps control Crystal over MCP.';
+const TITLE = 'External MCP agents';
 
 /** How many apps stand in for the popular ones on a Mac that has none of them. */
 const LEADING_ROWS = 5;
@@ -56,7 +58,7 @@ export function McpSettings() {
   const setup = getClientHost().mcp?.clientSetup;
   if (!setup)
     return (
-      <SettingsSection title={TITLE} description={DESCRIPTION}>
+      <SettingsSubsection title={TITLE}>
         <SettingsGroup>
           <div className='flex flex-col gap-0.5 py-4'>
             <h2 className='text-[13px] font-medium leading-5 text-[var(--dashboard-text)]'>
@@ -68,7 +70,7 @@ export function McpSettings() {
             </p>
           </div>
         </SettingsGroup>
-      </SettingsSection>
+      </SettingsSubsection>
     );
   return <McpClientSettings setup={setup} />;
 }
@@ -124,7 +126,7 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
   };
 
   return (
-    <SettingsSection title={TITLE} description={DESCRIPTION}>
+    <SettingsSubsection title={TITLE}>
       {search.isError && !search.data ? (
         <InlineNotice
           appearance='surface'
@@ -223,7 +225,7 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
           </div>
         ) : null}
       </SettingsGroup>
-    </SettingsSection>
+    </SettingsSubsection>
   );
 }
 

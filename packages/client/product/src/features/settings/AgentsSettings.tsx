@@ -13,7 +13,12 @@ import {
 } from '@/shared/app-shell/controls/surfaceButton';
 import { AiProviderLogo } from '@/features/ai-agent/connectors/ui/AiProviderLogo';
 import { AppMark } from './components/AppMark';
-import { SettingsGroup, SettingsSection } from './components/SettingsGroup';
+import {
+  SettingsGroup,
+  SettingsSubsection,
+} from './components/SettingsGroup';
+
+const TITLE = 'Integrated agents';
 
 const READINESS_LABEL: Record<ProviderReadiness, string> = {
   ready: 'Ready',
@@ -36,7 +41,7 @@ export function AgentsSettings() {
   const localAi = getClientHost().localAi;
   if (!localAi?.prepareProvider || !localAi.connectProvider) {
     return (
-      <SettingsSection title='Agents'>
+      <SettingsSubsection title={TITLE}>
         <SettingsGroup>
           <div className='flex flex-col gap-0.5 py-4'>
             <h2 className='text-[13px] font-medium leading-5 text-[var(--dashboard-text)]'>
@@ -48,7 +53,7 @@ export function AgentsSettings() {
             </p>
           </div>
         </SettingsGroup>
-      </SettingsSection>
+      </SettingsSubsection>
     );
   }
   return (
@@ -68,10 +73,7 @@ function ManagedAgentsSettings({
 }) {
   const { unavailable, readinessOf, refetch } = useProviderReadiness();
   return (
-    <SettingsSection
-      title='Agents'
-      description='Agents run on your Mac with your own account. Connect them to use them in Crystal.'
-    >
+    <SettingsSubsection title={TITLE}>
       {unavailable ? (
         <ModelCatalogErrorToast onReload={() => void refetch()} />
       ) : null}
@@ -136,6 +138,6 @@ function ManagedAgentsSettings({
           );
         })}
       </SettingsGroup>
-    </SettingsSection>
+    </SettingsSubsection>
   );
 }

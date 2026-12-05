@@ -209,6 +209,18 @@ async function start() {
             localRelay!.origin,
           );
     const entry = entryFor();
+    // Agent apps connected by address follow the relay this process uses: when it moved, or when
+    // another process (an older stdio bridge) moved discovery and the apps away from it.
+    const followRelay = async () => {
+      const current = entryFor();
+      if (current)
+        await configureLocalClients(
+          current,
+          connectionPath!,
+          'existing',
+          places,
+        ).catch(() => undefined);
+    };
     // A start only keeps the entries already in clients working (a moved port, an older bridge).
     // It never writes a new one: the user's choice is applied once, through the control pipe, so
     // an entry the user removed from an app afterwards stays removed.
@@ -268,11 +280,14 @@ async function start() {
               );
               // Registration and renewals identify the relay actually used by
               // the desktop, even if an empty stdio relay displaced discovery.
-              if (binding.relayOrigin === localRelay!.origin)
-                await publishLocalRelay(connectionPath!, localRelay!.config);
+              const displaced =
+                binding.relayOrigin === localRelay!.origin &&
+                (await publishLocalRelay(connectionPath!, localRelay!.config));
               process.stdout.write(
                 JSON.stringify({ id: request.id, result }) + '\n',
               );
+              // The answer goes first: agent apps follow after, never holding the editor.
+              if (displaced) await followRelay();
             } catch {
               process.stdout.write(
                 JSON.stringify({
@@ -344,14 +359,18 @@ async function start() {
           )
             throw new Error('MCP_PROCESS_INPUT_INVALID');
           if (!localRelay!.owned) {
+            const previous = localRelay!.origin;
             localRelay = await acquireLocalRelay(connectionPath!, saveCatalog, {
               configuration: configuration!,
               useSavedOrigin: true,
             });
+            // A borrowed relay that went away leaves agent apps at its address.
+            if (localRelay.origin !== previous) await followRelay();
           } else {
             // Keep this owned listener and its callers alive, but make it
             // discoverable again when the desktop reconnects its workspace.
-            await publishLocalRelay(connectionPath!, localRelay!.config);
+            if (await publishLocalRelay(connectionPath!, localRelay!.config))
+              await followRelay();
           }
           const result = { origin: localRelay!.origin, clients };
           process.stdout.write(

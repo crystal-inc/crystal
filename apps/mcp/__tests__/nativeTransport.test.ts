@@ -1034,6 +1034,11 @@ syncBuiltinESMExports();
     );
     restartBlocker.listen(Number(new URL(borrowedOrigin).port), '127.0.0.1');
     await once(restartBlocker, 'listening');
+    // An agent app was pointed at the borrowed relay; it has to follow the move.
+    await writeFile(
+      join(home, '.codex/config.toml'),
+      `[mcp_servers.crystal]\nurl = "${borrowedOrigin}/mcp"\n`,
+    );
     // This is the same resolve message the still-running desktop helper receives
     // when its editor loses a borrowed relay. No desktop/helper restart occurs.
     const updates = createInterface({ input: currentChild().stdout });
@@ -1058,6 +1063,10 @@ syncBuiltinESMExports();
       JSON.parse(await readFile(join(home, 'app-data/connection.json'), 'utf8'))
         .origin,
       refreshed.origin,
+    );
+    assert.equal(
+      await readFile(join(home, '.codex/config.toml'), 'utf8'),
+      `[mcp_servers.crystal]\nurl = "${refreshed.origin}/mcp"\n`,
     );
     const freshClientTransport = new StdioClientTransport({
       command: process.execPath,
@@ -1403,3 +1412,67 @@ test('an agent connecting by address starts while no editor is connected', async
     await rm(home, { recursive: true, force: true });
   }
 }, 60_000);
+
+test('a native relay brings agent apps back when another process moved them away', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'crystal-mcp-displaced-'));
+  await mkdir(join(home, '.codex'));
+  const searchPlaces = await installedClis(home, ['codex']);
+  const child = spawn(
+    process.execPath,
+    [fileURLToPath(new URL('../dist/mcp.mjs', import.meta.url)), '--native'],
+    { env: { HOME: home }, stdio: ['pipe', 'pipe', 'pipe'] },
+  );
+  const lines = createInterface({ input: child.stdout });
+  const replies: unknown[] = [];
+  lines.on('line', (line) => replies.push(JSON.parse(line)));
+  async function next(): Promise<any> {
+    const deadline = Date.now() + 10_000;
+    while (!replies.length) {
+      if (child.exitCode !== null) throw new Error('native helper exited');
+      if (Date.now() > deadline)
+        throw new Error('native control reply timeout');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return replies.shift();
+  }
+  const codex = join(home, '.codex/config.toml');
+  const connection = join(home, 'data/connection.json');
+  try {
+    child.stdin.write(
+      JSON.stringify({
+        apiOrigin: 'https://api.example.test',
+        hostOrigin: 'tauri://localhost',
+        dataDirectory: join(home, 'data'),
+        clientName: 'crystal',
+        port: 0,
+        searchPlaces,
+      }) + '\n',
+    );
+    const { origin } = await next();
+    // An older stdio bridge took this relay for foreign, started its own and moved
+    // discovery and the agent apps there.
+    const elsewhere = 'http://127.0.0.1:1';
+    const saved = JSON.parse(await readFile(connection, 'utf8'));
+    await writeFile(connection, JSON.stringify({ ...saved, origin: elsewhere }));
+    await writeFile(codex, `[mcp_servers.crystal]\nurl = "${elsewhere}/mcp"\n`);
+    const resolveId = randomUUID();
+    child.stdin.write(
+      JSON.stringify({ id: resolveId, action: 'resolve' }) + '\n',
+    );
+    assert.equal((await next()).result.origin, origin);
+    assert.equal(JSON.parse(await readFile(connection, 'utf8')).origin, origin);
+    // The apps follow right after the answer.
+    const deadline = Date.now() + 5_000;
+    const expected = `[mcp_servers.crystal]\nurl = "${origin}/mcp"\n`;
+    while (
+      (await readFile(codex, 'utf8')) !== expected &&
+      Date.now() < deadline
+    )
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(await readFile(codex, 'utf8'), expected);
+  } finally {
+    lines.close();
+    child.kill('SIGKILL');
+    await rm(home, { recursive: true, force: true });
+  }
+}, 30_000);
