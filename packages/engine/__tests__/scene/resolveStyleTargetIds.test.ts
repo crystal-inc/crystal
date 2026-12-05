@@ -3,10 +3,6 @@ import { setIdGenerator, uniformValue } from '@repo/shared';
 import { createNode, type NodeType } from '../../src/nodes';
 import { resolveStyleTargetIds } from '../../src/scene/hierarchy';
 
-import {
-  getStyleTargetPolicy,
-  type StyleTargetProperty,
-} from '../../src/scene/styleTargetPolicy';
 import { createStandaloneSceneGraph } from '../../src/testing';
 
 let counter = 0;
@@ -32,23 +28,7 @@ function groupWithChildren(types: readonly NodeType[]) {
 }
 
 describe('style target policy', () => {
-  it.each([
-    ['fill', 'compatible-descendants'],
-    ['stroke', 'compatible-descendants'],
-    ['cornerRadius', 'compatible-descendants'],
-    ['perSideStroke', 'compatible-descendants'],
-    ['effect', 'self'],
-    ['opacity', 'self'],
-    ['blend', 'self'],
-    ['explicit', 'self'],
-  ] satisfies readonly [StyleTargetProperty, string][])(
-    '%s declares the compile-time-total group route %s',
-    (property, groupRoute) => {
-      expect(getStyleTargetPolicy(property).groupRoute).toBe(groupRoute);
-    },
-  );
-
-  it('fill and stroke target only compatible descendants and stop at a frame', () => {
+  it('routes paint through eligible descendants while retaining group and explicit targets', () => {
     const { graph, group, children } = groupWithChildren([
       'rect',
       'ellipse',
@@ -76,67 +56,47 @@ describe('style target policy', () => {
     expect(resolveStyleTargetIds(graph, [group.id], 'fill')).not.toContain(
       nestedRect.id,
     );
-  });
 
-  it('agrees with the component registry about which types carry fills and effects', () => {
-    // These two lists used to be hand-maintained beside the registry and had drifted: `fill` had
-    // lost `image` and `effect` had lost `section`, so the properties panel resolved an empty
-    // target list and editing silently did nothing.
-    const { graph, group, children } = groupWithChildren(['image']);
-    const [image] = children;
-    expect(resolveStyleTargetIds(graph, [group.id], 'fill')).toEqual([
-      image!.id,
-    ]);
-
-    const sectionGraph = createStandaloneSceneGraph();
-    const section = createNode('section', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    sectionGraph.addNode(section);
-    expect(resolveStyleTargetIds(sectionGraph, [section.id], 'effect')).toEqual(
-      [section.id],
+    // Image fills and Section effects drifted when they were kept in hand-written
+    // per-property type lists instead of consulting the component registry.
+    const transform = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
+    const image = createNode('image', { transform });
+    const section = createNode('section', { transform });
+    graph.addNode(image, group.id);
+    graph.addNode(section);
+    const fillTargets = [rect!.id, ellipse!.id, frame!.id, image.id];
+    expect(resolveStyleTargetIds(graph, [group.id], 'fill')).toEqual(
+      fillTargets,
     );
-  });
-
-  it('corner radius skips incompatible descendants while per-side stroke follows the rectangular contour', () => {
-    const { graph, group, children } = groupWithChildren([
-      'rect',
-      'ellipse',
-      'frame',
-      'image',
+    expect(resolveStyleTargetIds(graph, [section.id], 'effect')).toEqual([
+      section.id,
     ]);
-    const [rect, , frame, image] = children;
-
     expect(resolveStyleTargetIds(graph, [group.id], 'cornerRadius')).toEqual([
       rect!.id,
       frame!.id,
-      image!.id,
+      image.id,
     ]);
-    // A per-side stroke needs sides to name, so it follows the rectangular
-    // border contour rather than a node type: a rect and a frame have one, an
-    // ellipse and an image do not. Components and instances are frame-typed,
-    // so this one policy answers for them too.
     expect(resolveStyleTargetIds(graph, [group.id], 'perSideStroke')).toEqual([
       rect!.id,
       frame!.id,
     ]);
-  });
 
-  it.each(['effect', 'opacity', 'blend'] as const)(
-    '%s targets the group compositing property itself',
-    (property) => {
-      const { graph, group } = groupWithChildren(['rect', 'ellipse']);
-      expect(resolveStyleTargetIds(graph, [group.id], property)).toEqual([
-        group.id,
-      ]);
-    },
-  );
-
-  it('explicit properties preserve direct selection semantics', () => {
-    const { graph, group, children } = groupWithChildren(['rect']);
+    // These properties belong to the group as a single compositing surface.
+    for (const property of ['effect', 'opacity', 'blend'] as const) {
+      expect(
+        resolveStyleTargetIds(graph, [group.id], property),
+        property,
+      ).toEqual([group.id]);
+    }
     expect(
-      resolveStyleTargetIds(graph, [group.id, children[0]!.id], 'explicit'),
-    ).toEqual([group.id, children[0]!.id]);
+      resolveStyleTargetIds(graph, [group.id, rect!.id], 'explicit'),
+    ).toEqual([group.id, rect!.id]);
+
+    graph.updateComponent(rect!.id, 'appearance', { locked: true });
+    graph.updateComponent(ellipse!.id, 'appearance', { visible: false });
+    expect(resolveStyleTargetIds(graph, [group.id], 'fill')).toEqual(
+      fillTargets,
+    );
   });
 
   it('recurses through nested groups, deduplicates explicit overlap, and preserves order', () => {
@@ -165,16 +125,6 @@ describe('style target policy', () => {
     expect(
       resolveStyleTargetIds(graph, [lead.id, outer.id, rect.id], 'fill'),
     ).toEqual([lead.id, rect.id, ellipse.id]);
-  });
-
-  it('visibility and locking do not change capability targeting', () => {
-    const { graph, group, children } = groupWithChildren(['rect', 'ellipse']);
-    graph.updateComponent(children[0]!.id, 'appearance', { locked: true });
-    graph.updateComponent(children[1]!.id, 'appearance', { visible: false });
-
-    expect(resolveStyleTargetIds(graph, [group.id], 'fill')).toEqual(
-      children.map((node) => node.id),
-    );
   });
 
   it('skips incompatible direct nodes, missing ids, and empty groups', () => {

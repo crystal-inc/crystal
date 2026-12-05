@@ -72,71 +72,41 @@ const DROP_SHADOW = {
 const transform = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
 
 describe('defaultTargetsForToken', () => {
-  it('sizing fans out to width AND height', () => {
+  it('uses the exact supported scalar and paint defaults on a rectangle', () => {
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
     });
-    const targets = defaultTargetsForToken(rect, 'sizing');
-    expect(targets).toEqual([
+    expect(defaultTargetsForToken(rect, 'sizing')).toEqual([
       { kind: 'transform', field: 'width' },
       { kind: 'transform', field: 'height' },
     ]);
-  });
+    expect(defaultTargetsForToken(rect, 'opacity')).toEqual([
+      { kind: 'appearance', field: 'opacity' },
+    ]);
+    expect(defaultTargetsForToken(rect, 'fontSize')).toEqual([]);
+    expect(defaultTargetsForToken(rect, 'letterSpacing')).toEqual([]);
 
-  it('borderRadius defaults to a single "all" target', () => {
-    const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
-    });
     rect.components.cornerRadius = { cornerRadius: uniformValue(0) };
-    const targets = defaultTargetsForToken(rect, 'borderRadius');
-    expect(targets).toEqual([{ kind: 'cornerRadius', field: 'all' }]);
-  });
+    expect(defaultTargetsForToken(rect, 'borderRadius')).toEqual([
+      { kind: 'cornerRadius', field: 'all' },
+    ]);
 
-  it('strokeWidth fans out to every stroke', () => {
-    const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
-    });
+    rect.components.fills = { fills: [{ ...FILL, referenceId: 'fill-A' }] };
+    rect.components.strokes = {
+      strokes: [{ ...STROKE, referenceId: 'stroke-A' }],
+    };
+    expect(defaultTargetsForToken(rect, 'color')).toEqual([
+      { kind: 'fill', fillKey: 'fill-A', field: 'paint', itemIndex: 0 },
+    ]);
     rect.components.strokes = {
       strokes: [
         { ...STROKE, referenceId: 'stroke-A' },
         { ...STROKE, referenceId: 'stroke-B' },
       ],
     };
-    const targets = defaultTargetsForToken(rect, 'strokeWidth');
-    expect(targets).toEqual([
+    expect(defaultTargetsForToken(rect, 'strokeWidth')).toEqual([
       { kind: 'stroke', strokeKey: 'stroke-A', field: 'width', itemIndex: 0 },
       { kind: 'stroke', strokeKey: 'stroke-B', field: 'width', itemIndex: 1 },
-    ]);
-  });
-
-  it('color defaults to the first fill (TS parity: left-click = fill)', () => {
-    const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
-    });
-    rect.components.fills = { fills: [{ ...FILL, referenceId: 'fill-A' }] };
-    rect.components.strokes = {
-      strokes: [{ ...STROKE, referenceId: 'stroke-A' }],
-    };
-    const targets = defaultTargetsForToken(rect, 'color');
-    expect(targets).toEqual([
-      { kind: 'fill', fillKey: 'fill-A', field: 'paint', itemIndex: 0 },
-    ]);
-  });
-
-  it('returns [] when no target exists (e.g. fontSize on a non-text node)', () => {
-    const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
-    });
-    expect(defaultTargetsForToken(rect, 'fontSize')).toEqual([]);
-    expect(defaultTargetsForToken(rect, 'letterSpacing')).toEqual([]);
-  });
-
-  it('opacity defaults to layer opacity (any node)', () => {
-    const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
-    });
-    expect(defaultTargetsForToken(rect, 'opacity')).toEqual([
-      { kind: 'appearance', field: 'opacity' },
     ]);
   });
 });
@@ -206,36 +176,31 @@ const DEFAULT_ON_A_LAYER_THAT_HAS_EVERYTHING: Readonly<
 };
 
 describe('the default a Token type names', () => {
-  it.each(Object.keys(DEFAULT_ON_A_LAYER_THAT_HAS_EVERYTHING) as TokenType[])(
-    '%s lands where its type says it lands',
-    (type) => {
-      expect(defaultTargetsForToken(nodeWithEveryProperty(), type)).toEqual(
+  it('maps every supported Token type on one authored layer with every Property', () => {
+    const node = nodeWithEveryProperty();
+    for (const type of Object.keys(
+      DEFAULT_ON_A_LAYER_THAT_HAS_EVERYTHING,
+    ) as TokenType[]) {
+      expect(defaultTargetsForToken(node, type), type).toEqual(
         DEFAULT_ON_A_LAYER_THAT_HAS_EVERYTHING[type],
       );
-    },
-  );
+    }
+  });
 });
 
 describe('a default that cannot be honoured writes nothing', () => {
-  it('spacing on a layer with no auto-layout does not become a position', () => {
+  it('maps spacing only to Auto Layout gap, never position or shadow blur', () => {
     // A spacing Token is the distance between things laid out. A plain
     // rectangle has no such distance, and its X is not a lesser version of
     // one — falling through to it would slide the shape sideways on a click
     // the user made to set a gap.
     const rect = createNode('rect', { transform });
     expect(defaultTargetsForToken(rect, 'spacing')).toEqual([]);
-  });
 
-  it('spacing on a shadowed layer does not become the shadow blur', () => {
-    // The same accident wearing different clothes: a shadow's blur and offsets
-    // are lengths, and they come first in collection order, so a list-order
-    // fallback would blur the shadow instead of declining.
-    const rect = createNode('rect', { transform });
+    // A shadow's numeric fields still must not turn a spacing click into blur.
     rect.components.effects = { effects: [{ ...DROP_SHADOW }] };
     expect(defaultTargetsForToken(rect, 'spacing')).toEqual([]);
-  });
 
-  it('spacing on an auto-layout frame still sets the gap', () => {
     const frame = createNode('frame', {
       transform,
       children: { clipContent: true, flexLayout: { ...DEFAULT_FLEX_LAYOUT } },
@@ -252,11 +217,12 @@ describe('a default that cannot be honoured writes nothing', () => {
 });
 
 describe('colour prefers a fill, then a stroke, then a shadow', () => {
-  it('skips a gradient fill and takes the next solid one', () => {
+  it('prefers the next solid fill, then a stroke, then a shadow as paint is removed', () => {
     // A gradient is not a colour slot, so the first fill offers nothing to
     // bind — but the second fill is still a fill, and a fill is still what a
     // colour Token means before a stroke is.
     const rect = createNode('rect', { transform });
+    const originalStrokes = rect.components.strokes;
     rect.components.fills = {
       fills: [
         { ...GRADIENT_FILL, referenceId: 'fill-A' },
@@ -269,23 +235,15 @@ describe('colour prefers a fill, then a stroke, then a shadow', () => {
     expect(defaultTargetsForToken(rect, 'color')).toEqual([
       { kind: 'fill', fillKey: 'fill-B', field: 'paint', itemIndex: 1 },
     ]);
-  });
 
-  it('reaches the stroke once no fill is a solid colour', () => {
-    const rect = createNode('rect', { transform });
     rect.components.fills = {
       fills: [{ ...GRADIENT_FILL, referenceId: 'fill-A' }],
-    };
-    rect.components.strokes = {
-      strokes: [{ ...STROKE, referenceId: 'stroke-A' }],
     };
     expect(defaultTargetsForToken(rect, 'color')).toEqual([
       { kind: 'stroke', strokeKey: 'stroke-A', field: 'paint', itemIndex: 0 },
     ]);
-  });
 
-  it('reaches a shadow colour when the layer has no paint of its own', () => {
-    const rect = createNode('rect', { transform });
+    rect.components.strokes = originalStrokes;
     rect.components.fills = { fills: [] };
     rect.components.effects = { effects: [{ ...DROP_SHADOW }] };
     expect(defaultTargetsForToken(rect, 'color')).toEqual([

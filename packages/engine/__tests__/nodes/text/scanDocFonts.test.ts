@@ -1,3 +1,4 @@
+import { hexToRgba, solidFill } from '@repo/paint';
 import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
@@ -11,44 +12,45 @@ import {
   scanTextNodeFonts,
 } from '../../../src/nodes/text/scanDocFonts';
 import { textFragmentToPmJson } from '../../../src/nodes/text/textDocFragment';
+import { scanTextStyles } from '../../../src/nodes/text/scanTextStyles';
 import {
   nodeImageKeys,
   nodeImageKeysOfText,
 } from '../../../src/nodes/imageKeys';
 
-// Build a Y.XmlFragment carrying one paragraph whose runs are described as
-// `{ text, marks? }` objects — same idea as the layout-fixture helper but
-// the scanner-side tests want a minimal local definition so the test reads
-// without flipping files.
-function makeTextFragment(
-  runs: Array<{ text: string; marks?: Record<string, unknown> }>,
-): Y.XmlFragment {
-  const ydoc = new Y.Doc();
-  const fragment = ydoc.get('t', Y.XmlFragment);
-  const pmRuns = runs.map((r) => {
-    const marks = Object.entries(r.marks ?? {}).map(([name, value]) =>
-      textSchema.marks[name]!.create({ value }),
-    );
-    return textSchema.text(r.text, marks);
-  });
-  const docNode = textSchema.nodes.doc!.create(null, [
-    textSchema.nodes.paragraph!.create(null, pmRuns),
-  ]);
-  prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
-  return fragment;
+interface TextRun {
+  text: string;
+  marks?: Record<string, unknown>;
+}
+
+interface TextParagraph {
+  runs: TextRun[];
+  attrs?: Record<string, unknown>;
 }
 
 function makeTextNode(
-  runs: Array<{ text: string; marks?: Record<string, unknown> }>,
+  runs: TextRun[],
+  following: TextParagraph[] = [],
 ): BaseNode {
   const node = createTestNode('text');
-  // createTestNode wires a fresh Y.XmlFragment under text.doc; swap in ours.
-  if (node.components.text) {
-    node.components.text = {
-      ...node.components.text,
-      doc: makeTextFragment(runs),
-    };
-  }
+  const ydoc = new Y.Doc();
+  const fragment = ydoc.get('t', Y.XmlFragment);
+  const entries: TextParagraph[] = [{ runs }, ...following];
+  const paragraphs = entries.map((paragraph) => {
+    const pmRuns = paragraph.runs.map((run) => {
+      const marks = Object.entries(run.marks ?? {}).map(([name, value]) =>
+        textSchema.marks[name]!.create({ value }),
+      );
+      return textSchema.text(run.text, marks);
+    });
+    return textSchema.nodes.paragraph!.create(paragraph.attrs ?? null, pmRuns);
+  });
+  const doc = textSchema.nodes.doc!.create(null, paragraphs);
+  prosemirrorJSONToYXmlFragment(textSchema, doc.toJSON(), fragment);
+  const text = node.components.text;
+  if (!text)
+    throw new Error('Expected a text component in the scanner fixture');
+  node.components.text = { ...text, doc: fragment };
   return node;
 }
 
@@ -59,31 +61,123 @@ function makeScene(nodes: BaseNode[]): {
   return { getAllNodes: () => map };
 }
 
-describe('scanDocFonts', () => {
-  it('returns empty when no text nodes exist', () => {
-    const rect = createTestNode('rect');
-    const scene = makeScene([rect]);
-    expect(scanDocFonts(scene)).toEqual([]);
+describe('document text scans', () => {
+  it('returns no usage or styles for a non-text scene or a real empty paragraph', () => {
+    const noText = makeScene([createTestNode('rect')]);
+    expect(scanDocFonts(noText)).toEqual([]);
+    expect(scanTextStyles(noText)).toEqual([]);
+
+    const empty = makeScene([makeTextNode([])]);
+    expect(scanDocFonts(empty)).toEqual([]);
   });
 
-  it('extracts (family, weight, italic) tuples from a single run', () => {
-    const node = makeTextNode([
-      { text: 'hello', marks: { fontFamily: 'Roboto', fontWeight: 700 } },
+  it('dedupes fonts while retaining individual styles across the same runs, paragraphs and nodes', () => {
+    const marked = makeTextNode(
+      [
+        {
+          text: 'hello',
+          marks: {
+            fontFamily: 'Roboto',
+            fontWeight: 700,
+            fontSize: 24,
+            fills: [solidFill(hexToRgba('#ff0000'))],
+          },
+        },
+        {
+          text: 'a',
+          marks: {
+            fontFamily: 'Inter',
+            fontWeight: 400,
+            fontStyle: 'normal',
+            fontSize: 12,
+          },
+        },
+        {
+          text: 'b',
+          marks: { fontFamily: 'Inter', fontWeight: 400, fontSize: 20 },
+        },
+      ],
+      [
+        {
+          attrs: { textAlign: 'center' },
+          runs: [
+            { text: 'centered' },
+            { text: 'bold', marks: { fontWeight: 700 } },
+            {
+              text: 'b',
+              marks: {
+                fontFamily: 'Inter',
+                fontWeight: 400,
+                fontStyle: 'italic',
+              },
+            },
+          ],
+        },
+      ],
+    );
+    const unmarked = makeTextNode([{ text: 'abcd' }]);
+    const otherFonts = makeTextNode([
+      { text: 'one', marks: { fontFamily: 'Fira Sans' } },
+      { text: 'two', marks: { fontFamily: 'Roboto', fontWeight: 500 } },
+      {
+        text: 'three',
+        marks: { fontFamily: 'Georgia', fontWeight: 700, fontStyle: 'italic' },
+      },
     ]);
-    const scene = makeScene([node]);
-    const used = scanDocFonts(scene);
-    expect(used).toEqual([{ family: 'Roboto', weight: 700, italic: false }]);
-  });
+    const scene = makeScene([
+      marked,
+      createTestNode('rect'),
+      unmarked,
+      createTestNode('frame'),
+      otherFonts,
+    ]);
+    const fonts = scanDocFonts(scene);
+    expect(fonts).toHaveLength(7);
+    expect(fonts).toEqual(
+      expect.arrayContaining([
+        { family: 'Roboto', weight: 700, italic: false },
+        { family: 'Inter', weight: 400, italic: false },
+        { family: 'Inter', weight: 700, italic: false },
+        { family: 'Inter', weight: 400, italic: true },
+        { family: 'Fira Sans', weight: 400, italic: false },
+        { family: 'Roboto', weight: 500, italic: false },
+        { family: 'Georgia', weight: 700, italic: true },
+      ]),
+    );
+    // The explicit Inter tuple in the shared scene must not mask a dropped default.
+    expect(scanDocFonts(makeScene([unmarked]))).toEqual([
+      { family: 'Inter', weight: 400, italic: false },
+    ]);
 
-  it('dedupes identical (family, weight, italic) across runs and paragraphs', () => {
-    const node = makeTextNode([
-      { text: 'a', marks: { fontFamily: 'Inter', fontWeight: 400 } },
-      { text: 'b', marks: { fontFamily: 'Inter', fontWeight: 400 } },
-      { text: 'c', marks: { fontFamily: 'Inter', fontWeight: 400 } },
+    const samples = scanTextStyles(scene);
+    expect(samples).toHaveLength(10);
+    expect(samples[0]).toMatchObject({
+      family: 'Roboto',
+      weight: 700,
+      size: 24,
+      fills: [solidFill(hexToRgba('#ff0000'))],
+      charCount: 5,
+      textAlign: 'left',
+    });
+    expect(
+      samples
+        .slice(1, 3)
+        .map(({ family, weight, size }) => ({ family, weight, size })),
+    ).toEqual([
+      { family: 'Inter', weight: 400, size: 12 },
+      { family: 'Inter', weight: 400, size: 20 },
     ]);
-    const scene = makeScene([node]);
-    const used = scanDocFonts(scene);
-    expect(used).toEqual([{ family: 'Inter', weight: 400, italic: false }]);
+    expect(samples[3]).toMatchObject({ textAlign: 'center', charCount: 8 });
+    expect(samples[6]).toMatchObject({
+      family: 'Inter',
+      weight: 400,
+      size: 16,
+      fills: unmarked.components.fills?.fills,
+      charCount: 4,
+      lineHeight: null,
+      letterSpacing: null,
+      textCase: null,
+    });
   });
 
   it('collects unique unicode codepoints under the tuple that owns each run', () => {
@@ -109,88 +203,6 @@ describe('scanDocFonts', () => {
         codepoints: [0x1f600],
       },
     ]);
-  });
-
-  it('treats italic vs upright as distinct tuples', () => {
-    const node = makeTextNode([
-      {
-        text: 'a',
-        marks: { fontFamily: 'Inter', fontWeight: 400, fontStyle: 'normal' },
-      },
-      {
-        text: 'b',
-        marks: { fontFamily: 'Inter', fontWeight: 400, fontStyle: 'italic' },
-      },
-    ]);
-    const scene = makeScene([node]);
-    const used = scanDocFonts(scene);
-    expect(used).toHaveLength(2);
-    expect(used).toContainEqual({
-      family: 'Inter',
-      weight: 400,
-      italic: false,
-    });
-    expect(used).toContainEqual({ family: 'Inter', weight: 400, italic: true });
-  });
-
-  it('runs with no marks fall back to schema defaults (Inter / 400 / upright)', () => {
-    const node = makeTextNode([{ text: 'plain' }]);
-    const scene = makeScene([node]);
-    const used = scanDocFonts(scene);
-    expect(used).toEqual([{ family: 'Inter', weight: 400, italic: false }]);
-  });
-
-  it('partial marks fill in: weight mark present, family + style fall back to defaults', () => {
-    const node = makeTextNode([{ text: 'bold', marks: { fontWeight: 700 } }]);
-    const scene = makeScene([node]);
-    const used = scanDocFonts(scene);
-    expect(used).toEqual([{ family: 'Inter', weight: 700, italic: false }]);
-  });
-
-  it('walks multiple text nodes across the scene', () => {
-    const a = makeTextNode([{ text: 'one', marks: { fontFamily: 'Inter' } }]);
-    const b = makeTextNode([
-      { text: 'two', marks: { fontFamily: 'Roboto', fontWeight: 500 } },
-    ]);
-    const c = makeTextNode([
-      {
-        text: 'three',
-        marks: { fontFamily: 'Georgia', fontWeight: 700, fontStyle: 'italic' },
-      },
-    ]);
-    const scene = makeScene([a, b, c]);
-    const used = scanDocFonts(scene);
-    expect(used).toHaveLength(3);
-    expect(used).toContainEqual({
-      family: 'Inter',
-      weight: 400,
-      italic: false,
-    });
-    expect(used).toContainEqual({
-      family: 'Roboto',
-      weight: 500,
-      italic: false,
-    });
-    expect(used).toContainEqual({
-      family: 'Georgia',
-      weight: 700,
-      italic: true,
-    });
-  });
-
-  it('skips non-text nodes mixed in with text nodes', () => {
-    const text = makeTextNode([{ text: 'x', marks: { fontFamily: 'Inter' } }]);
-    const rect = createTestNode('rect');
-    const frame = createTestNode('frame');
-    const scene = makeScene([text, rect, frame]);
-    const used = scanDocFonts(scene);
-    expect(used).toEqual([{ family: 'Inter', weight: 400, italic: false }]);
-  });
-
-  it('empty paragraph (no text runs) contributes nothing', () => {
-    const node = makeTextNode([]);
-    const scene = makeScene([node]);
-    expect(scanDocFonts(scene)).toEqual([]);
   });
 });
 

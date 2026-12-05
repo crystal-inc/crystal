@@ -21,66 +21,101 @@ const BLACK: RGBA = { r: 0, g: 0, b: 0, a: 1 };
  * binding is also the moment an item is given the binding's key as its id.
  */
 function addRect(graph: SceneGraph, extras: { fills?: Fill[] } = {}) {
-  const node = createNode('rect', { transform: { x: 10, y: 20, width: 100, height: 50, rotation: 0 } });
+  const node = createNode('rect', {
+    transform: { x: 10, y: 20, width: 100, height: 50, rotation: 0 },
+  });
   if (extras.fills) node.components.fills = { fills: extras.fills };
   graph.addNode(node);
   if (extras.fills) stripCollectionItemIds(graph, node.id, 'fills');
   return node.id;
 }
 
-describe('writeValueSourceEntries', () => {
-  it('writes a single { source } entry under bindingTargetKey', () => {
+describe('scalar ValueSource lifetimes', () => {
+  it('ignores empty batches, writes an exact entry and drops the component with the last source', () => {
     const graph = createStandaloneSceneGraph();
-    const id = addRect(graph);
+    try {
+      const id = addRect(graph);
+      writeValueSourceEntries(graph, id, []);
+      expect(hasComponent(graph.getNode(id)!, 'valueSources')).toBe(false);
 
-    writeValueSourceEntry(graph, id, {
-      target: { kind: 'transform', field: 'width' },
-      source: '{spacing.base}',
-    });
+      writeValueSourceEntry(graph, id, {
+        target: { kind: 'transform', field: 'width' },
+        source: '{spacing.base}',
+      });
+      expect(hasComponent(graph.getNode(id)!, 'valueSources')).toBe(true);
+      expect(graph.getNode(id)!.components.valueSources?.sources).toEqual({
+        'transform:width': { source: '{spacing.base}' },
+      });
 
-    const node = graph.getNode(id)!;
-    expect(hasComponent(node, 'valueSources')).toBe(true);
-    expect(node.components.valueSources!.sources['transform:width']).toEqual({
-      source: '{spacing.base}',
-    });
+      writeValueSourceEntry(graph, id, {
+        target: { kind: 'transform', field: 'width' },
+        source: '{w}',
+      });
+      clearValueSourceEntries(graph, id, []);
+      expect(graph.getNode(id)!.components.valueSources?.sources).toEqual({
+        'transform:width': { source: '{w}' },
+      });
+
+      clearValueSourceEntry(graph, id, 'transform:width');
+      expect(hasComponent(graph.getNode(id)!, 'valueSources')).toBe(false);
+    } finally {
+      graph.destroy();
+    }
   });
 
-  it('stamps referenceId onto a fill that has none, and stores the source entry', () => {
+  it('writes multiple sources without clobbering and composes isolated and batched clears', () => {
     const graph = createStandaloneSceneGraph();
-    const id = addRect(graph, {
-      fills: [{ paint: { type: 'solid', color: BLACK }, opacity: 1, visible: true }],
-    });
+    try {
+      const id = addRect(graph);
+      writeValueSourceEntries(graph, id, [
+        { target: { kind: 'transform', field: 'width' }, source: '{w}' },
+        { target: { kind: 'transform', field: 'height' }, source: '{h}' },
+      ]);
+      expect(graph.getNode(id)!.components.valueSources?.sources).toEqual({
+        'transform:width': { source: '{w}' },
+        'transform:height': { source: '{h}' },
+      });
 
-    writeValueSourceEntry(graph, id, {
-      target: { kind: 'fill', fillKey: 'f1', field: 'paint' },
-      source: '{brand.primary}',
-    });
+      clearValueSourceEntry(graph, id, 'transform:width');
+      expect(graph.getNode(id)!.components.valueSources?.sources).toEqual({
+        'transform:height': { source: '{h}' },
+      });
 
-    const node = graph.getNode(id)!;
-    expect(node.components.fills?.fills[0]?.referenceId).toBe('f1');
-    expect(node.components.valueSources!.sources['fill:f1:paint']).toEqual({
-      source: '{brand.primary}',
-    });
-  });
-
-  it('batches two writes in one call without clobbering', () => {
-    const graph = createStandaloneSceneGraph();
-    const id = addRect(graph);
-
-    writeValueSourceEntries(graph, id, [
-      { target: { kind: 'transform', field: 'width' }, source: '{w}' },
-      { target: { kind: 'transform', field: 'height' }, source: '{h}' },
-    ]);
-
-    const node = graph.getNode(id)!;
-    expect(node.components.valueSources!.sources['transform:width']).toEqual({ source: '{w}' });
-    expect(node.components.valueSources!.sources['transform:height']).toEqual({ source: '{h}' });
+      const nestedId = addRect(graph);
+      writeValueSourceEntries(graph, nestedId, [
+        { target: { kind: 'transform', field: 'width' }, source: '{w}' },
+        { target: { kind: 'transform', field: 'height' }, source: '{h}' },
+        { target: { kind: 'transform', field: 'x' }, source: '{x}' },
+      ]);
+      expect(graph.getNode(nestedId)!.components.valueSources?.sources).toEqual(
+        {
+          'transform:width': { source: '{w}' },
+          'transform:height': { source: '{h}' },
+          'transform:x': { source: '{x}' },
+        },
+      );
+      graph.batchUpdate(() => {
+        clearValueSourceEntry(graph, nestedId, 'transform:width');
+        clearValueSourceEntry(graph, nestedId, 'transform:height');
+      });
+      expect(graph.getNode(nestedId)!.components.valueSources?.sources).toEqual(
+        {
+          'transform:x': { source: '{x}' },
+        },
+      );
+    } finally {
+      graph.destroy();
+    }
   });
 
   it('round-trips subField and modifier when provided', () => {
     const graph = createStandaloneSceneGraph();
     const id = addRect(graph);
-    const modifier: ColorModifier = { type: 'lighten', value: '0.2', space: 'srgb' };
+    const modifier: ColorModifier = {
+      type: 'lighten',
+      value: '0.2',
+      space: 'srgb',
+    };
 
     writeValueSourceEntry(graph, id, {
       target: { kind: 'fill', fillKey: 'f1', field: 'paint' },
@@ -103,108 +138,64 @@ describe('writeValueSourceEntries', () => {
       subField: 'fontSize',
     });
   });
-
-  it('is a no-op for an empty writes array', () => {
-    const graph = createStandaloneSceneGraph();
-    const id = addRect(graph);
-
-    writeValueSourceEntries(graph, id, []);
-
-    expect(hasComponent(graph.getNode(id)!, 'valueSources')).toBe(false);
-  });
 });
 
-describe('clearValueSourceEntries', () => {
-  it('removes one entry while keeping the rest', () => {
-    const graph = createStandaloneSceneGraph();
-    const id = addRect(graph);
-    writeValueSourceEntries(graph, id, [
-      { target: { kind: 'transform', field: 'width' }, source: '{w}' },
-      { target: { kind: 'transform', field: 'height' }, source: '{h}' },
-    ]);
-
-    clearValueSourceEntry(graph, id, 'transform:width');
-
-    const node = graph.getNode(id)!;
-    expect(node.components.valueSources!.sources['transform:width']).toBeUndefined();
-    expect(node.components.valueSources!.sources['transform:height']).toEqual({ source: '{h}' });
-  });
-
-  it('composes sequential clears inside one outer transaction', () => {
-    const graph = createStandaloneSceneGraph();
-    const id = addRect(graph);
-    writeValueSourceEntries(graph, id, [
-      { target: { kind: 'transform', field: 'width' }, source: '{w}' },
-      { target: { kind: 'transform', field: 'height' }, source: '{h}' },
-      { target: { kind: 'transform', field: 'x' }, source: '{x}' },
-    ]);
-
-    graph.batchUpdate(() => {
-      clearValueSourceEntry(graph, id, 'transform:width');
-      clearValueSourceEntry(graph, id, 'transform:height');
-    });
-
-    expect(graph.getNode(id)!.components.valueSources?.sources).toEqual({
-      'transform:x': { source: '{x}' },
-    });
-  });
-
-  it('drops the valueSources component when the last entry is removed', () => {
-    const graph = createStandaloneSceneGraph();
-    const id = addRect(graph);
-    writeValueSourceEntry(graph, id, {
-      target: { kind: 'transform', field: 'width' },
-      source: '{w}',
-    });
-
-    clearValueSourceEntry(graph, id, 'transform:width');
-
-    expect(hasComponent(graph.getNode(id)!, 'valueSources')).toBe(false);
-  });
-
-  it('keeps a fill referenceId after its last entry is removed — the id is the item identity', () => {
-    const graph = createStandaloneSceneGraph();
-    const id = addRect(graph, {
-      fills: [{ paint: { type: 'solid', color: BLACK }, opacity: 1, visible: true }],
-    });
-    writeValueSourceEntry(graph, id, {
+it('stamps an actual legacy Fill and preserves its identity after the last source or a sibling source is cleared', () => {
+  const graph = createStandaloneSceneGraph();
+  try {
+    const addLegacyFill = () =>
+      addRect(graph, {
+        fills: [
+          { paint: { type: 'solid', color: BLACK }, opacity: 1, visible: true },
+        ],
+      });
+    const direct = addLegacyFill();
+    expect(
+      graph.getNode(direct)!.components.fills?.fills[0]?.referenceId,
+    ).toBeUndefined();
+    writeValueSourceEntry(graph, direct, {
       target: { kind: 'fill', fillKey: 'f1', field: 'paint' },
       source: '{brand.primary}',
     });
-    expect(graph.getNode(id)!.components.fills?.fills[0]?.referenceId).toBe('f1');
-
-    clearValueSourceEntry(graph, id, 'fill:f1:paint');
-
-    expect(graph.getNode(id)!.components.fills?.fills[0]?.referenceId).toBe('f1');
-  });
-
-  it('keeps a fill referenceId still referenced by another remaining entry', () => {
-    const graph = createStandaloneSceneGraph();
-    const id = addRect(graph, {
-      fills: [{ paint: { type: 'solid', color: BLACK }, opacity: 1, visible: true }],
+    expect(graph.getNode(direct)!.components.fills?.fills[0]?.referenceId).toBe(
+      'f1',
+    );
+    expect(graph.getNode(direct)!.components.valueSources?.sources).toEqual({
+      'fill:f1:paint': { source: '{brand.primary}' },
     });
-    writeValueSourceEntries(graph, id, [
-      { target: { kind: 'fill', fillKey: 'f1', field: 'paint' }, source: '{brand.primary}' },
-      { target: { kind: 'fill', fillKey: 'f1', field: 'opacity' }, source: '{brand.alpha}' },
+
+    clearValueSourceEntry(graph, direct, 'fill:f1:paint');
+    expect(graph.getNode(direct)!.components.fills?.fills[0]?.referenceId).toBe(
+      'f1',
+    );
+    expect(hasComponent(graph.getNode(direct)!, 'valueSources')).toBe(false);
+
+    const multi = addLegacyFill();
+    expect(
+      graph.getNode(multi)!.components.fills?.fills[0]?.referenceId,
+    ).toBeUndefined();
+    writeValueSourceEntries(graph, multi, [
+      {
+        target: { kind: 'fill', fillKey: 'f1', field: 'paint' },
+        source: '{brand.primary}',
+      },
+      {
+        target: { kind: 'fill', fillKey: 'f1', field: 'opacity' },
+        source: '{brand.alpha}',
+      },
     ]);
-
-    clearValueSourceEntry(graph, id, 'fill:f1:paint');
-
-    const node = graph.getNode(id)!;
-    expect(node.components.fills?.fills[0]?.referenceId).toBe('f1');
-    expect(node.components.valueSources!.sources['fill:f1:opacity']).toEqual({ source: '{brand.alpha}' });
-  });
-
-  it('is a no-op for an empty keys array', () => {
-    const graph = createStandaloneSceneGraph();
-    const id = addRect(graph);
-    writeValueSourceEntry(graph, id, {
-      target: { kind: 'transform', field: 'width' },
-      source: '{w}',
+    expect(graph.getNode(multi)!.components.valueSources?.sources).toEqual({
+      'fill:f1:paint': { source: '{brand.primary}' },
+      'fill:f1:opacity': { source: '{brand.alpha}' },
     });
-
-    clearValueSourceEntries(graph, id, []);
-
-    expect(graph.getNode(id)!.components.valueSources!.sources['transform:width']).toEqual({ source: '{w}' });
-  });
+    clearValueSourceEntry(graph, multi, 'fill:f1:paint');
+    expect(graph.getNode(multi)!.components.fills?.fills[0]?.referenceId).toBe(
+      'f1',
+    );
+    expect(graph.getNode(multi)!.components.valueSources?.sources).toEqual({
+      'fill:f1:opacity': { source: '{brand.alpha}' },
+    });
+  } finally {
+    graph.destroy();
+  }
 });

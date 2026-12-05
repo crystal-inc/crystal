@@ -22,15 +22,15 @@ describe('insertAtWorldPoint', () => {
     section: 'Section 1',
   } satisfies Record<NodeType, string>;
 
-  it.each(NODE_TYPES)(
-    'numbers a new %s through the same insertion path',
-    (type) => {
-      const graph = createStandaloneSceneGraph();
+  it('keeps the first automatic numbering independent for every node type on one page', () => {
+    const graph = createStandaloneSceneGraph();
+    const inserted = NODE_TYPES.map((type, index) => {
       const node = createNode(type);
-      insertAtWorldPoint(graph, node, 0, 0);
-      expect(graph.getNode(node.id)?.name).toBe(firstNames[type]);
-    },
-  );
+      insertAtWorldPoint(graph, node, index * 1000, 0);
+      return [type, graph.getNode(node.id)?.name];
+    });
+    expect(Object.fromEntries(inserted)).toEqual(firstNames);
+  });
 
   it('uses live renames, removals, and earlier insertions inside one transaction', () => {
     const graph = createStandaloneSceneGraph();
@@ -81,14 +81,21 @@ describe('insertAtWorldPoint', () => {
     expect(addFrame().name).toBe('Frame 4');
   });
 
-  it('inserts at root when no frame exists at the point', () => {
+  it('inserts a plain node at root without consulting a parent predicate', () => {
     const graph = createStandaloneSceneGraph();
     const node = createNode('rect', {
       transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
     });
 
-    const id = insertAtWorldPoint(graph, node, 100, 200);
+    let predicateCalled = false;
+    const id = insertAtWorldPoint(graph, node, 100, 200, {
+      parentPredicate: () => {
+        predicateCalled = true;
+        return true;
+      },
+    });
 
+    expect(predicateCalled).toBe(false);
     expect(id).toBe(node.id);
     expect(graph.getNode(node.id)).toBeDefined();
     expect(graph.getParent(node.id)).toBeNull();
@@ -115,7 +122,7 @@ describe('insertAtWorldPoint', () => {
     expect(node.components.transform.y).toBe(140);
   });
 
-  it('falls back to root when parentPredicate rejects the candidate frame', () => {
+  it('passes the candidate frame to the predicate and falls back to root when rejected', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
@@ -125,68 +132,31 @@ describe('insertAtWorldPoint', () => {
     const node = createNode('rect', {
       transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
     });
-    insertAtWorldPoint(graph, node, 100, 200, {
-      parentPredicate: () => false,
-    });
-
-    expect(graph.getParent(node.id)).toBeNull();
-    expect(node.components.transform.x).toBe(100);
-    expect(node.components.transform.y).toBe(200);
-  });
-
-  it('passes the candidate frame node to parentPredicate for inspection', () => {
-    const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
-    });
-    graph.addNode(frame);
-
     const seen: string[] = [];
-    const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-    });
     insertAtWorldPoint(graph, node, 100, 200, {
-      parentPredicate: (p) => {
-        seen.push(p.id);
-        return true;
+      parentPredicate: (candidate) => {
+        seen.push(candidate.id);
+        return false;
       },
     });
 
     expect(seen).toEqual([frame.id]);
-  });
+    expect(graph.getParent(node.id)).toBeNull();
+    expect(node.components.transform.x).toBe(100);
+    expect(node.components.transform.y).toBe(200);
 
-  it('attaches transient _children to the inserted root with fresh ids', () => {
-    const graph = createStandaloneSceneGraph();
-    const parent = createNode('frame', {
+    const accepted = createNode('rect', {
       transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
     });
-    const child = createNode('rect', {
-      transform: { x: 1, y: 1, width: 5, height: 5, rotation: 0 },
+    const acceptedCandidates: string[] = [];
+    insertAtWorldPoint(graph, accepted, 100, 200, {
+      parentPredicate: (candidate) => {
+        acceptedCandidates.push(candidate.id);
+        return true;
+      },
     });
-    (parent as { _children?: unknown })._children = [child];
-
-    insertAtWorldPoint(graph, parent, 0, 0);
-
-    // A child is attached under parent, but with a fresh id — the input
-    // `child` is a clone-source and stays untouched. Look it up via the
-    // parent's children, not by the source id.
-    const inserted = graph.getChildren(parent.id);
-    expect(inserted).toHaveLength(1);
-    expect(inserted[0]!.id).not.toBe(child.id);
-    expect(inserted[0]!.type).toBe('rect');
-    expect(graph.getNode(parent.id)?.name).toBe('Frame 1');
-    expect(inserted[0]?.name).toBe('Rectangle 1');
-    expect(child.name).toBe('Rectangle');
-    expect(inserted[0]!.components.transform).toMatchObject({
-      x: 1,
-      y: 1,
-      width: 5,
-      height: 5,
-    });
-    // The transient field on the input is cleaned up.
-    expect((parent as { _children?: unknown })._children).toBeUndefined();
-    // The source child wasn't added to the graph under its original id.
-    expect(graph.getNode(child.id)).toBeUndefined();
+    expect(acceptedCandidates).toEqual([frame.id]);
+    expect(graph.getParent(accepted.id)?.id).toBe(frame.id);
   });
 
   it('skipTransientChildren option leaves _children untouched', () => {
@@ -263,6 +233,22 @@ describe('insertAtWorldPoint', () => {
     (firstParent as { _children?: unknown })._children = [sharedChild];
     insertAtWorldPoint(graph, firstParent, 0, 0);
 
+    const inserted = graph.getChildren(firstParent.id);
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]!.id).not.toBe(sharedChild.id);
+    expect(inserted[0]!.type).toBe('rect');
+    expect(graph.getNode(firstParent.id)?.name).toBe('Frame 1');
+    expect(inserted[0]?.name).toBe('Rectangle 1');
+    expect(sharedChild.name).toBe('Rectangle');
+    expect(inserted[0]!.components.transform).toMatchObject({
+      x: 1,
+      y: 1,
+      width: 5,
+      height: 5,
+    });
+    expect((firstParent as { _children?: unknown })._children).toBeUndefined();
+    expect(graph.getNode(sharedChild.id)).toBeUndefined();
+
     const secondParent = createNode('frame', {
       transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
     });
@@ -283,18 +269,6 @@ describe('insertAtWorldPoint', () => {
     expect(b[0]!.id).not.toBe(sharedChild.id);
   });
 
-  it('handles a node with no _children field at all (most common case)', () => {
-    const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-    });
-    // Sanity: no transient field.
-    expect((node as { _children?: unknown })._children).toBeUndefined();
-
-    expect(() => insertAtWorldPoint(graph, node, 5, 5)).not.toThrow();
-    expect(graph.getNode(node.id)).toBeDefined();
-  });
-
   it('handles an empty _children array gracefully', () => {
     const graph = createStandaloneSceneGraph();
     const node = createNode('rect', {
@@ -306,22 +280,6 @@ describe('insertAtWorldPoint', () => {
     expect(graph.getNode(node.id)).toBeDefined();
     // Field should be cleaned up after the (empty) walk.
     expect((node as { _children?: unknown })._children).toBeUndefined();
-  });
-
-  it('parentPredicate is NOT called when no frame is found at the point', () => {
-    const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-    });
-    let predicateCalled = false;
-    insertAtWorldPoint(graph, node, 999, 999, {
-      parentPredicate: () => {
-        predicateCalled = true;
-        return true;
-      },
-    });
-    expect(predicateCalled).toBe(false);
-    expect(graph.getParent(node.id)).toBeNull();
   });
 
   it('section auto-absorbs overlapping siblings after place (default behavior)', () => {
@@ -355,14 +313,5 @@ describe('insertAtWorldPoint', () => {
 
     // Rect stays at root — not absorbed.
     expect(graph.getParent(rect.id)).toBeNull();
-  });
-
-  it('returns the inserted node id, matching node.id', () => {
-    const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-    });
-    const id = insertAtWorldPoint(graph, node, 0, 0);
-    expect(id).toBe(node.id);
   });
 });
