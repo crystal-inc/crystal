@@ -226,8 +226,9 @@ const lmeasure = (text: string, fontSize: number) => ({
 function layoutInputs(
   over: Partial<Parameters<typeof layoutContainerLabels>[0]> = {},
 ) {
+  const { graph = lgraph({}), ...options } = over;
   return {
-    graph: lgraph({}),
+    graph,
     presence: lpresence,
     worldTransformCache: new WorldTransformCache(),
     viewport: { x: 0, y: 0, scale: 1 },
@@ -236,42 +237,89 @@ function layoutInputs(
     colors: COLORS,
     pill: PILL,
     measure: lmeasure,
-    ...over,
+    ...options,
   };
 }
 
 const PILL = { background: 0xffffffff, border: 0x00000026, ink: 0x1f1f1f };
 
 describe('layoutContainerLabels', () => {
-  it('names a section in a pill whose padded tag is its footprint', () => {
+  it('projects an upright name, a quarter-turned name and a section pill in one layout', () => {
     const section = {
-      ...lframe('s', 'Section 5', { x: 10, y: 20, width: 300, height: 200 }),
+      ...lframe('section', 'Section 5', {
+        x: 400,
+        y: 20,
+        width: 300,
+        height: 200,
+      }),
       type: 'section' as BaseNode['type'],
     };
-    const frame = lframe('f', 'Frame', { x: 400, y: 20, width: 300, height: 200 });
-    const out = layoutContainerLabels(
-      layoutInputs({ graph: lgraph({ s: section, f: frame }) }),
+    const upright = lframe('upright', 'Frame A', {
+      x: 10,
+      y: 20,
+      width: 200,
+      height: 80,
+    });
+    const turned = lframe('turned', 'Turned', {
+      x: 900,
+      y: 0,
+      width: 200,
+      height: 80,
+      rotation: 90,
+    });
+    const graph = lgraph({ section, upright, turned });
+    const out = layoutContainerLabels(layoutInputs({ graph }));
+    expect(out.map(({ nodeId }) => nodeId).sort()).toEqual([
+      'section',
+      'turned',
+      'upright',
+    ]);
+    const labels = Object.fromEntries(
+      out.map((label) => [label.nodeId, label]),
     );
-    const name = out.find((label) => label.nodeId === 's')!;
-    expect(name.pill).toEqual({
+    const sectionName = labels.section!;
+    expect(sectionName.pill).toEqual({
       background: PILL.background,
       border: PILL.border,
       padXPx: SECTION_LABEL_PILL_PAD_X_PX,
       padYPx: SECTION_LABEL_PILL_PAD_Y_PX,
       radiusPx: SECTION_LABEL_PILL_RADIUS_PX,
     });
-    // An idle section name reads in the pill's ink, not the frame-label grey.
-    expect(name.color).toBe(PILL.ink);
-    const { aabb } = name.bounds;
+    expect(sectionName.color).toBe(PILL.ink);
+    const { aabb } = sectionName.bounds;
     expect(aabb.width).toBeCloseTo(
       'Section 5'.length * 8 + 2 * SECTION_LABEL_PILL_PAD_X_PX,
     );
     expect(aabb.height).toBeCloseTo(
-      name.fontSize * CONTAINER_LABEL_LINE_BOX_EM + 2 * SECTION_LABEL_PILL_PAD_Y_PX,
+      sectionName.fontSize * CONTAINER_LABEL_LINE_BOX_EM +
+        2 * SECTION_LABEL_PILL_PAD_Y_PX,
     );
-    // The tag's near side sits the usual gap above the section's edge.
-    expect(aabb.y + aabb.height).toBeCloseTo(20 - 6);
-    expect(out.find((label) => label.nodeId === 'f')!.pill).toBeNull();
+    expect(aabb.y + aabb.height).toBeCloseTo(14);
+
+    const uprightName = labels.upright!;
+    expect(uprightName).toMatchObject({
+      text: 'Frame A',
+      pill: null,
+      placement: {
+        edgeIndex: 0,
+        anchor: { x: 10, y: 20 },
+        align: 'start',
+        gapPx: 6,
+      },
+    });
+    expect(uprightName.bounds.aabb.x).toBeCloseTo(10, 9);
+    expect(
+      uprightName.bounds.aabb.y + uprightName.bounds.aabb.height,
+    ).toBeCloseTo(14, 9);
+
+    const turnedName = labels.turned!;
+    expect(turnedName.text).toBe('Turned');
+    expect(turnedName.placement.edgeIndex).toBe(3);
+    expect(turnedName.placement.normal.y).toBeLessThan(0);
+    // The quarter turn makes the 200-unit side vertical about center y=40.
+    expect(
+      turnedName.bounds.aabb.y + turnedName.bounds.aabb.height,
+    ).toBeCloseTo(-66, 6);
   });
 
   it('lays out, and measures, only the labels near the window it is given', () => {
@@ -299,46 +347,6 @@ describe('layoutContainerLabels', () => {
     // The near label is the same either way.
     expect(windowed[0]).toEqual(
       whole.find((label) => label.nodeId === 'near'),
-    );
-  });
-
-  it('lays out one label per eligible frame, anchored on the visual top edge', () => {
-    const graph = lgraph({
-      a: lframe('a', 'Frame A', { x: 10, y: 20, width: 200, height: 80 }),
-    });
-    const out = layoutContainerLabels(layoutInputs({ graph }));
-    expect(out).toHaveLength(1);
-    expect(out[0]).toMatchObject({ nodeId: 'a', text: 'Frame A' });
-    expect(out[0]!.placement.edgeIndex).toBe(0);
-    expect(out[0]!.placement.anchor).toEqual({ x: 10, y: 20 });
-    expect(out[0]!.placement.align).toBe('start');
-    // The gap a container name keeps off its frame, written as the number it
-    // is rather than read back off the constant that sets it — otherwise the
-    // assertion follows any future edit instead of catching it.
-    expect(out[0]!.placement.gapPx).toBe(6);
-    // The familiar unrotated footprint: text sitting on top of the box, its
-    // bottom 6 px above the top edge at y = 20.
-    expect(out[0]!.bounds.aabb.x).toBeCloseTo(10, 9);
-    expect(out[0]!.bounds.aabb.y + out[0]!.bounds.aabb.height).toBeCloseTo(14, 9);
-  });
-
-  it('follows the visual top edge of a quarter-turned frame instead of its local top-left', () => {
-    // 200×80 at the origin, turned a quarter turn: the local LEFT edge is the
-    // one now facing up, and the local top-left corner has swung to the right.
-    const graph = lgraph({
-      a: lframe('a', 'Turned', { x: 0, y: 0, width: 200, height: 80, rotation: 90 }),
-    });
-    const out = layoutContainerLabels(layoutInputs({ graph }));
-
-    expect(out).toHaveLength(1);
-    expect(out[0]!.placement.edgeIndex).toBe(3);
-    expect(out[0]!.placement.normal.y).toBeLessThan(0);
-    // The label paints above the turned box, not beside it. The turn puts the
-    // 200-unit side vertical, so the shape spans 200 about its centre (100, 40).
-    const boxTop = 40 - 200 / 2;
-    expect(out[0]!.bounds.aabb.y + out[0]!.bounds.aabb.height).toBeCloseTo(
-      boxTop - 6,
-      6,
     );
   });
 
@@ -404,48 +412,7 @@ describe('layoutContainerLabels', () => {
     });
   });
 
-  it('paints idle, selected and hovered names in one pass', () => {
-    const graph = lgraph({
-      idle: lframe('idle', 'F'),
-      selected: lframe('selected', 'F', { x: 300 }),
-      hovered: lframe('hovered', 'F', { x: 600 }),
-    });
-    const out = layoutContainerLabels(
-      layoutInputs({
-        graph,
-        selectedIds: new Set(['selected']),
-        hoveredId: 'hovered',
-      }),
-    );
-    const states = out.map(
-      ({ nodeId, color, selected, hovered }) =>
-        [nodeId, { color, selected, hovered }] as const,
-    );
-
-    expect(out).toHaveLength(3);
-    expect(Object.fromEntries(states)).toEqual({
-      idle: { color: 0x555555, selected: false, hovered: false },
-      selected: { color: 0x0d99ff, selected: true, hovered: false },
-      hovered: { color: 0x0d99ff, selected: false, hovered: true },
-    });
-  });
-
-  it('resolves the component selection accent for an active component node', () => {
-    const graph = lgraph({
-      c: lframe(
-        'c',
-        'Comp',
-        {},
-        { componentVariant: { coordinates: {} } as never },
-      ),
-    });
-    const out = layoutContainerLabels(
-      layoutInputs({ graph, selectedIds: new Set(['c']) }),
-    );
-    expect(out[0]!.color).toBe(COMPONENT_SELECTION_COLOR >>> 8);
-  });
-
-  it('resolves the component selection accent for an eligible container nested under a component', () => {
+  it('paints ordinary interaction states and selected component-family names together', () => {
     const component = lframe(
       'component',
       'Component',
@@ -466,37 +433,75 @@ describe('layoutContainerLabels', () => {
       ...lframe('child', 'Child', { x: 10, y: 20 }),
       parentId: section.id,
     };
-    const graph = lgraph({ component, section, child });
-
+    const rootComponent = lframe(
+      'root-component',
+      'Root comp',
+      { x: 900 },
+      { componentVariant: { coordinates: {} } as never },
+    );
+    const graph = lgraph({
+      component,
+      section,
+      child,
+      [rootComponent.id]: rootComponent,
+      idle: lframe('idle', 'Idle', { x: 1200 }),
+      selected: lframe('selected', 'Selected', { x: 1500 }),
+      hovered: lframe('hovered', 'Hovered', { x: 1800 }),
+    });
     const out = layoutContainerLabels(
-      layoutInputs({ graph, selectedIds: new Set([child.id]) }),
+      layoutInputs({
+        graph,
+        selectedIds: new Set(['selected', rootComponent.id, child.id]),
+        hoveredId: 'hovered',
+      }),
     );
-
-    expect(out.find((label) => label.nodeId === child.id)?.color).toBe(
-      COMPONENT_SELECTION_COLOR >>> 8,
+    const states = Object.fromEntries(
+      out.map(({ nodeId, color, selected, hovered }) => [
+        nodeId,
+        { color, selected, hovered },
+      ]),
     );
+    expect(states).toMatchObject({
+      idle: { color: 0x555555, selected: false, hovered: false },
+      selected: { color: 0x0d99ff, selected: true, hovered: false },
+      hovered: { color: 0x0d99ff, selected: false, hovered: true },
+      'root-component': {
+        color: COMPONENT_SELECTION_COLOR >>> 8,
+        selected: true,
+        hovered: false,
+      },
+      child: {
+        color: COMPONENT_SELECTION_COLOR >>> 8,
+        selected: true,
+        hovered: false,
+      },
+    });
   });
 
-  it('keeps the larger node and drops a colliding smaller one (largest-area-first)', () => {
+  it('drops the smaller colliding label while keeping two disjoint labels', () => {
     const graph = lgraph({
-      big: lframe('big', 'Big frame', { x: 0, y: 0, width: 200, height: 200 }),
       small: lframe('small', 'Small', { x: 2, y: 0, width: 50, height: 50 }),
+      first: lframe('first', 'A frame', {
+        x: 0,
+        y: 400,
+        width: 100,
+        height: 100,
+      }),
+      big: lframe('big', 'Big frame', { x: 0, y: 0, width: 200, height: 200 }),
+      second: lframe('second', 'B frame', {
+        x: 400,
+        y: 400,
+        width: 100,
+        height: 100,
+      }),
     });
     const out = layoutContainerLabels(layoutInputs({ graph }));
-    const ids = out.map((l) => l.nodeId);
-    expect(ids).toContain('big');
-    expect(ids).not.toContain('small');
-    // Survivors are ordered largest-area-first.
-    expect(out[0]!.nodeId).toBe('big');
-  });
-
-  it('keeps both labels when they do not collide', () => {
-    const graph = lgraph({
-      a: lframe('a', 'A frame', { x: 0, y: 0, width: 100, height: 100 }),
-      b: lframe('b', 'B frame', { x: 0, y: 400, width: 100, height: 100 }),
-    });
-    const out = layoutContainerLabels(layoutInputs({ graph }));
-    expect(out.map((l) => l.nodeId).sort()).toEqual(['a', 'b']);
+    expect(out[0]?.nodeId).toBe('big');
+    expect(out.map(({ nodeId }) => nodeId).sort()).toEqual([
+      'big',
+      'first',
+      'second',
+    ]);
   });
 
   it('measures only the visible name across a page with ten thousand distant frames', () => {
@@ -555,35 +560,37 @@ describe('layoutContainerLabels', () => {
     expect(visible(windowed)).toEqual(visible(whole));
   });
 
-  it('lets a label that was dropped suppress nothing itself', () => {
-    // The rule is that a name is tested against the labels ACTUALLY PLACED, not
-    // against every candidate — so a label already suppressed cannot go on to
-    // suppress a third. Chained left to right at one height, with `lmeasure`
-    // giving 8 px per character and a frame label 6 px above the box:
-    //
-    //   AA  x 0..16   placed
-    //   BB  x 10..26  overlaps AA        → dropped
-    //   CC  x 20..36  overlaps BB only   → placed, because BB is not there
-    //
-    // Areas descend A > B > C, so they are considered in that order.
+  it('lets dropped labels suppress nothing and keeps both sides of a touching edge', () => {
+    // At y=100, B overlaps A, and C overlaps only B. With descending box
+    // areas only B should lose. At y=600, the two 16px names touch exactly.
     const graph = lgraph({
       a: lframe('a', 'AA', { x: 0, y: 100, width: 300, height: 300 }),
       b: lframe('b', 'BB', { x: 10, y: 100, width: 200, height: 200 }),
       c: lframe('c', 'CC', { x: 20, y: 100, width: 100, height: 100 }),
+      touchingLeft: lframe('touchingLeft', 'DD', {
+        x: 0,
+        y: 600,
+        width: 280,
+        height: 300,
+      }),
+      touchingRight: lframe('touchingRight', 'EE', {
+        x: 16,
+        y: 600,
+        width: 180,
+        height: 200,
+      }),
     });
     const out = layoutContainerLabels(layoutInputs({ graph }));
-    expect(out.map((l) => l.nodeId)).toEqual(['a', 'c']);
-  });
-
-  it('does not treat touching labels as colliding', () => {
-    // `AA` occupies x 0..16 and `BB` starts exactly at 16. The shared edge has
-    // no area, so both survive — the boundary case that separates "overlaps"
-    // from "abuts", and the one an area-free intersection test would fail.
-    const graph = lgraph({
-      a: lframe('a', 'AA', { x: 0, y: 100, width: 300, height: 300 }),
-      b: lframe('b', 'BB', { x: 16, y: 100, width: 200, height: 200 }),
-    });
-    const out = layoutContainerLabels(layoutInputs({ graph }));
-    expect(out.map((l) => l.nodeId)).toEqual(['a', 'b']);
+    expect(out.map(({ nodeId }) => nodeId)).toEqual([
+      'a',
+      'touchingLeft',
+      'touchingRight',
+      'c',
+    ]);
+    const left = out.find(({ nodeId }) => nodeId === 'touchingLeft')!.bounds
+      .aabb;
+    const right = out.find(({ nodeId }) => nodeId === 'touchingRight')!.bounds
+      .aabb;
+    expect(left.x + left.width).toBe(right.x);
   });
 });
