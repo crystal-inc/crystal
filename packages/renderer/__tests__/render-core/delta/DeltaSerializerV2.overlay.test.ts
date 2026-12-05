@@ -448,52 +448,31 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     assertStreamEqualsBulk(buffers, s, graph, overlay);
   }
 
-  it('ghost move (reparent ghost into a real frame)', () => {
-    let frameId = '';
-    let ghostId = '';
-    assertEquivalent(
-      () => {
-        const graph = createStandaloneSceneGraph();
-        const frame = createNode('frame', {
-          transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
-        });
-        frameId = frame.id;
-        graph.addNode(frame, null);
-        const overlay = new LocalScene(graph);
-        const ghost = createNode('rect', {
-          transform: { x: 5, y: 5, width: 10, height: 10, rotation: 0 },
-        });
-        ghostId = ghost.id;
-        overlay.forOwner('test').addGhost(ghost, null, 'mmm');
-        return { graph, overlay };
-      },
-      (overlay) => {
-        overlay.forOwner('test').reparent(ghostId, frameId, 'mmm');
-      },
-    );
+  it('moves a seeded ghost into a real frame and removes it from the live mirror', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
+    graph.addNode(frame, null);
+    const overlay = new LocalScene(graph);
+    const owner = overlay.forOwner('test');
+    const ghost = createNode('rect', {
+      transform: { x: 5, y: 5, width: 10, height: 10, rotation: 0 },
+    });
+    owner.addGhost(ghost, null, 'mmm');
+    const serializer = new DeltaSerializerV2(graph, overlay);
+    const buffers = [serializer.serializeBulk()];
+
+    owner.reparent(ghost.id, frame.id, 'mmm');
+    buffers.push(serializer.serializeIncremental());
+    assertStreamEqualsBulk(buffers, serializer, graph, overlay);
+
+    owner.remove(ghost.id);
+    buffers.push(serializer.serializeIncremental());
+    assertStreamEqualsBulk(buffers, serializer, graph, overlay);
   });
 
-  it('ghost remove', () => {
-    let ghostId = '';
-    assertEquivalent(
-      () => {
-        const graph = createStandaloneSceneGraph();
-        graph.addNode(createTestNode('rect'), null);
-        const overlay = new LocalScene(graph);
-        const ghost = createNode('rect', {
-          transform: { x: 9, y: 9, width: 5, height: 5, rotation: 0 },
-        });
-        ghostId = ghost.id;
-        overlay.forOwner('test').addGhost(ghost, null, 'zzz');
-        return { graph, overlay };
-      },
-      (overlay) => {
-        overlay.forOwner('test').remove(ghostId);
-      },
-    );
-  });
-
-  it('applies and updates overrides without changing committed geometry', () => {
+  it('applies, updates and releases overrides without changing committed geometry', () => {
     const graph = createStandaloneSceneGraph();
     const transform = { x: 0, y: 0, width: 10, height: 10, rotation: 0 };
     const real = createNode('rect', { transform });
@@ -521,27 +500,14 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
       x: 0,
       y: 0,
     });
-  });
 
-  it('override release (returns to committed)', () => {
-    let realId = '';
-    const { graph, overlay } = (() => {
-      const graph = createStandaloneSceneGraph();
-      const r = createNode('rect', {
-        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-      });
-      realId = r.id;
-      graph.addNode(r, null);
-      return { graph, overlay: new LocalScene(graph) };
-    })();
-    const s = new DeltaSerializerV2(graph, overlay);
-    const buffers: ArrayBuffer[] = [s.serializeBulk()];
-    overlay.forOwner('test').overrideNode(realId, { transform: { x: 99 } });
-    buffers.push(s.serializeIncremental());
-    overlay.forOwner('test').releaseOverride(realId);
-    buffers.push(s.serializeIncremental());
+    owner.releaseOverride(real.id);
+    buffers.push(serializer.serializeIncremental());
+    assertStreamEqualsBulk(buffers, serializer, graph, overlay);
 
-    assertStreamEqualsBulk(buffers, s, graph, overlay);
+    owner.releaseOverride(other.id);
+    buffers.push(serializer.serializeIncremental());
+    assertStreamEqualsBulk(buffers, serializer, graph, overlay);
   });
 
   it('releases a creation overlay while a normalized instance is reparented', () => {
@@ -716,27 +682,7 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     );
   });
 
-  it('overlay activate: first active frame emits the overlay contribution as a delta', () => {
-    const graph = createStandaloneSceneGraph();
-    graph.addNode(createTestNode('rect'), null);
-    const overlay = new LocalScene(graph);
-    const s = new DeltaSerializerV2(graph, overlay);
-    const buffers: ArrayBuffer[] = [s.serializeBulk()];
-
-    // Overlay activates after the committed bulk.
-    overlay.forOwner('test').addGhost(
-      createNode('rect', {
-        transform: { x: 9, y: 9, width: 5, height: 5, rotation: 0 },
-      }),
-      null,
-      'zzz',
-    );
-    buffers.push(s.serializeIncremental());
-
-    assertStreamEqualsBulk(buffers, s, graph, overlay);
-  });
-
-  it('overlay clear: returns the mirror to the committed scene', () => {
+  it('activates and clears the overlay and also carries a same-frame committed edit', () => {
     const graph = createStandaloneSceneGraph();
     const real = createNode('rect', {
       transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
@@ -750,6 +696,9 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
       transform: { x: 9, y: 9, width: 5, height: 5, rotation: 0 },
     });
     overlay.forOwner('test').addGhost(ghost, null, 'zzz');
+    buffers.push(s.serializeIncremental());
+    assertStreamEqualsBulk(buffers, s, graph, overlay);
+
     overlay.forOwner('test').overrideNode(real.id, { transform: { x: 88 } });
     buffers.push(s.serializeIncremental());
 
@@ -758,33 +707,18 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
 
     // After clear, the mirror must equal the committed-only scene.
     assertStreamEqualsBulk(buffers, s, graph, overlay);
-  });
 
-  it('committed edit lands mid-overlay (graph dirty-pull still flows)', () => {
-    let realId = '';
-    const { graph, overlay } = (() => {
-      const graph = createStandaloneSceneGraph();
-      const r = createNode('rect', {
-        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-      });
-      realId = r.id;
-      graph.addNode(r, null);
-      return { graph, overlay: new LocalScene(graph) };
-    })();
-    const s = new DeltaSerializerV2(graph, overlay);
-    const buffers: ArrayBuffer[] = [s.serializeBulk()];
-
-    // Overlay active (a ghost), and ALSO a committed edit on a real node.
+    // The dirty-pull from a committed change still flows when a new ghost
+    // activates the overlay in the same frame.
     overlay.forOwner('test').addGhost(
       createNode('rect', {
-        transform: { x: 1, y: 1, width: 2, height: 2, rotation: 0 },
+        transform: { x: 1, y: 1, width: 5, height: 5, rotation: 0 },
       }),
       null,
       'zzz',
     );
-    graph.updateComponent(realId, 'transform', { x: 77 });
+    graph.updateComponent(real.id, 'transform', { x: 77 });
     buffers.push(s.serializeIncremental());
-
     assertStreamEqualsBulk(buffers, s, graph, overlay);
   });
 

@@ -139,7 +139,8 @@ describe('fontPersistence', () => {
     );
   });
 
-  it('reads a cold cache and updates one durable entry without creating a duplicate', async () => {
+  it('keeps exact durable bytes, replacements and touch operations scoped to their store', async () => {
+    await expect(touchFont('Ghost', 400, false, 'google')).resolves.toBeUndefined();
     expect(await loadCachedFonts()).toEqual([]);
     const original = makeEntry({
       family: 'Roboto',
@@ -148,6 +149,7 @@ describe('fontPersistence', () => {
       lastUsed: 1_000,
     });
     await persistFont(original);
+    await touchFont('Roboto', 400, false, 'upload');
     const entries = await loadCachedFonts();
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({
@@ -155,6 +157,7 @@ describe('fontPersistence', () => {
       weight: 400,
       italic: false,
       source: 'google',
+      lastUsed: 1_000,
     });
     expect(entries[0]!.ttf.byteLength).toBe(2048);
     expect(new Uint8Array(entries[0]!.ttf)[0]).toBe(0xab);
@@ -163,6 +166,33 @@ describe('fontPersistence', () => {
     expect(updated).toHaveLength(1);
     expect(updated[0]!.lastUsed).toBe(5_000);
     expect(updated[0]!.ttf.byteLength).toBe(200);
+
+    await persistFont(
+      makeEntry({
+        family: 'Roboto',
+        weight: 400,
+        source: 'google',
+        ttf: makeBuffer(100, 0x11),
+      }),
+    );
+    await persistFont(
+      makeEntry({
+        family: 'Roboto',
+        weight: 400,
+        source: 'upload',
+        ttf: makeBuffer(200, 0x22),
+      }),
+    );
+    const bothStores = await loadCachedFonts();
+    expect(bothStores).toHaveLength(2);
+    expect(bothStores.find((entry) => entry.source === 'google')).toBeDefined();
+    expect(bothStores.find((entry) => entry.source === 'upload')).toBeDefined();
+    const google = await loadCachedFontBinary('Roboto', 400, false, 'google');
+    const upload = await loadCachedFontBinary('Roboto', 400, false, 'upload');
+    expect(google?.byteLength).toBe(100);
+    expect(new Uint8Array(google!)[0]).toBe(0x11);
+    expect(upload?.byteLength).toBe(200);
+    expect(new Uint8Array(upload!)[0]).toBe(0x22);
   });
 
   it('keeps canonical family, weight, italic and subset keys independent', async () => {
@@ -312,60 +342,6 @@ describe('fontPersistence', () => {
     expect(totalBytes).toBeLessThanOrEqual(15 * 1024 * 1024);
     // The oldest entry (Big0, lastUsed=0) should be the first to go.
     expect(entries.find((e) => e.family === 'Big0')).toBeUndefined();
-  });
-
-  it('touches neither a missing tuple nor a tuple from the wrong store', async () => {
-    await expect(
-      touchFont('Ghost', 400, false, 'google'),
-    ).resolves.toBeUndefined();
-    expect(await loadCachedFonts()).toEqual([]);
-    await persistFont(
-      makeEntry({
-        family: 'Roboto',
-        weight: 400,
-        source: 'google',
-        ttf: makeBuffer(512),
-        lastUsed: 1_000,
-      }),
-    );
-    await touchFont('Roboto', 400, false, 'upload');
-    const [entry, ...extra] = await loadCachedFonts();
-    expect(extra).toEqual([]);
-    expect(entry).toMatchObject({
-      family: 'Roboto',
-      source: 'google',
-      lastUsed: 1_000,
-    });
-    expect(entry?.ttf.byteLength).toBe(512);
-  });
-
-  it('selects separate uploaded and cached bytes for the same tuple', async () => {
-    await persistFont(
-      makeEntry({
-        family: 'Roboto',
-        weight: 400,
-        source: 'google',
-        ttf: makeBuffer(100, 0x11),
-      }),
-    );
-    await persistFont(
-      makeEntry({
-        family: 'Roboto',
-        weight: 400,
-        source: 'upload',
-        ttf: makeBuffer(200, 0x22),
-      }),
-    );
-    const entries = await loadCachedFonts();
-    expect(entries).toHaveLength(2);
-    expect(entries.find((entry) => entry.source === 'google')).toBeDefined();
-    expect(entries.find((entry) => entry.source === 'upload')).toBeDefined();
-    const google = await loadCachedFontBinary('Roboto', 400, false, 'google');
-    const upload = await loadCachedFontBinary('Roboto', 400, false, 'upload');
-    expect(google?.byteLength).toBe(100);
-    expect(new Uint8Array(google!)[0]).toBe(0x11);
-    expect(upload?.byteLength).toBe(200);
-    expect(new Uint8Array(upload!)[0]).toBe(0x22);
   });
 
   it('upload entries never trigger LRU eviction even when many uploaded', async () => {
