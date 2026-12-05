@@ -8,7 +8,7 @@ import {
   previewBytesQueryOptions,
   previewDocumentQueryOptions,
   PREVIEW_CACHE_BYTES,
-} from '@/shared/file-preview/filePreviewCache';
+} from '@/shared/file-preview/queries/filePreviewCache';
 import { docxWithEmbeddedFont } from './_docxCacheFixtures';
 
 it('retains and reuses the actual WASM-parsed DOCX graph across fresh reads', async () => {

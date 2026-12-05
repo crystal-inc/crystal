@@ -52,7 +52,7 @@ import {
   AiNotices,
   aiNoticesDescriptionId,
 } from '@/features/editor/ui/ai';
-import type { useWorkspaceProjects } from '@/features/editor/core/code-projects/useWorkspaceProjects';
+import type { useWorkspaceProjects } from '@/features/editor/core/code-projects/mutations/useWorkspaceProjects';
 import { AgentChatAttachmentMenu } from './AgentChatAttachmentMenu';
 import { AgentChatProjects } from './AgentChatProjects';
 import {

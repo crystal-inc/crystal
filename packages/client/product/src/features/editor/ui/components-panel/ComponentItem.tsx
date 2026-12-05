@@ -5,7 +5,7 @@ import { ContextMenu } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useMountEffect } from '@repo/shared/react';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
-import { useComponentThumbnail } from '@/features/editor/core/hooks/useComponentThumbnail';
+import { useComponentThumbnail } from '@/features/editor/core/queries/useComponentThumbnail';
 import type { DocumentComponentEntry } from '@/features/editor/core/components/documentComponents';
 import { useComponentDrag, type ComponentDropTarget } from './useComponentDrag';
 import { RenameField } from './RenameField';

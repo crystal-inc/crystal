@@ -12,7 +12,7 @@ import utilitiesCss from 'tailwindcss/utilities.css?raw';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { documentFixture } from '@test/shared/media/documentFixtures';
 import { AiChatInput } from '@/features/editor/ui/ai/AiChatInput';
-import { previewBytesQueryOptions } from '@/shared/file-preview/filePreviewCache';
+import { previewBytesQueryOptions } from '@/shared/file-preview/queries/filePreviewCache';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
 
