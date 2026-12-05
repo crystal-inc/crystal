@@ -25,28 +25,7 @@ function rect(id: string): BaseNode {
 }
 
 describe('value source binding flow (end-to-end)', () => {
-  it('atomic + updateComponent(valueSources) persists the binding', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
-    const page = doc.getPages()[0]!;
-    const graph = page.sceneGraph;
-    graph.addNode(rect('n1'));
-
-    await doc.atomic('Bind token', () => {
-      graph.updateComponent('n1', 'valueSources', {
-        sources: {
-          'fill:paint': { source: '{color.primary}' },
-        },
-      });
-    });
-
-    const node = graph.getNode('n1');
-    expect(node?.components.valueSources?.sources).toEqual({
-      'fill:paint': { source: '{color.primary}' },
-    });
-    await doc.destroy();
-  });
-
-  it('binding survives a subsequent ephemeralLive transform write (simulates drag after bind)', async () => {
+  it('persists the atomic binding and preserves it through an ephemeralLive transform write', async () => {
     // The drag rewrite runs `commit('Move', applySnapshot(...))` on every
     // pointerup — including pure clicks — and that writes the transform
     // component unconditionally. This test verifies that such writes do NOT
@@ -64,13 +43,29 @@ describe('value source binding flow (end-to-end)', () => {
       });
     });
 
+    expect(graph.getNode('n1')?.components.valueSources?.sources).toEqual({
+      'fill:paint': { source: '{color.primary}' },
+    });
+
     // Simulate drag pointerup: ephemeral revert + tracked reapply, both
     // writing only the transform component.
     doc.ephemeralLive(() => {
-      graph.updateComponent('n1', 'transform', { x: 0, y: 0, width: 100, height: 50, rotation: 0 });
+      graph.updateComponent('n1', 'transform', {
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 50,
+        rotation: 0,
+      });
     });
     await doc.atomic('Move', () => {
-      graph.updateComponent('n1', 'transform', { x: 0, y: 0, width: 100, height: 50, rotation: 0 });
+      graph.updateComponent('n1', 'transform', {
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 50,
+        rotation: 0,
+      });
     });
 
     const node = graph.getNode('n1');

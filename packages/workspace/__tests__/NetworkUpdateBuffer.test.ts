@@ -16,53 +16,38 @@ function makeBroadcaster(): OutboundUpdateBroadcaster & {
 }
 
 describe('NetworkUpdateBuffer', () => {
-  it('accumulates updates between open and commit, sends one merged packet', () => {
-    const ydoc = new Y.Doc();
+  it('ships one complete local packet and suppresses discarded or foreign writes', () => {
+    const doc = new Y.Doc();
+    const peer = new Y.Doc();
     const broadcaster = makeBroadcaster();
-    const buffer = new NetworkUpdateBuffer(ydoc, broadcaster, ydoc);
+    const buffer = new NetworkUpdateBuffer(doc, broadcaster, doc);
+    const map = doc.getMap('m');
 
-    buffer.open();
-    ydoc.transact(() => {
-      ydoc.getMap('m').set('a', 1);
-    }, ydoc);
-    ydoc.transact(() => {
-      ydoc.getMap('m').set('b', 2);
-    }, ydoc);
-    buffer.commit();
+    try {
+      buffer.open();
+      doc.transact(() => map.set('a', 1), doc);
+      doc.transact(() => map.set('b', 2), doc);
+      expect(broadcaster.calls).toHaveLength(0);
+      buffer.commit();
+      expect(broadcaster.calls).toHaveLength(1);
+      Y.applyUpdate(peer, broadcaster.calls[0]!);
+      expect(peer.getMap('m').toJSON()).toEqual({ a: 1, b: 2 });
+      expect(peer.store.pendingStructs).toBeNull();
 
-    expect(broadcaster.calls).toHaveLength(1);
-    expect(broadcaster.calls[0]!.byteLength).toBeGreaterThan(0);
-  });
+      buffer.open();
+      doc.transact(() => map.set('discarded', 3), doc);
+      buffer.discard();
+      expect(broadcaster.calls).toHaveLength(1);
 
-  it('drops updates on discard (no broadcaster call)', () => {
-    const ydoc = new Y.Doc();
-    const broadcaster = makeBroadcaster();
-    const buffer = new NetworkUpdateBuffer(ydoc, broadcaster, ydoc);
-
-    buffer.open();
-    ydoc.transact(() => {
-      ydoc.getMap('m').set('a', 1);
-    }, ydoc);
-    buffer.discard();
-
-    expect(broadcaster.calls).toHaveLength(0);
-  });
-
-  it('ignores updates from foreign origins (forward-compat for remote peers)', () => {
-    const ydoc = new Y.Doc();
-    const broadcaster = makeBroadcaster();
-    const localOrigin = ydoc;
-    const remoteOrigin = { kind: 'remote' };
-    const buffer = new NetworkUpdateBuffer(ydoc, broadcaster, localOrigin);
-
-    buffer.open();
-    // Foreign origin — should not be buffered (we don't re-broadcast peer updates)
-    ydoc.transact(() => {
-      ydoc.getMap('m').set('peer', 1);
-    }, remoteOrigin);
-    buffer.commit();
-
-    expect(broadcaster.calls).toHaveLength(0);
+      buffer.open();
+      doc.transact(() => map.set('foreign', 4), { kind: 'remote' });
+      buffer.commit();
+      expect(broadcaster.calls).toHaveLength(1);
+    } finally {
+      buffer.discard();
+      doc.destroy();
+      peer.destroy();
+    }
   });
 
   it.each(['commit', 'discard'] as const)(

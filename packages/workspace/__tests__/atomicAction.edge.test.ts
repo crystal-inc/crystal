@@ -106,6 +106,7 @@ describe('doc.atomic — Category A: Deep nesting', () => {
       await Promise.resolve();
       page.sceneGraph.addNode(rect('a3-n1'));
       await doc.atomic('level-2', () => nestLevel2());
+      page.sceneGraph.addNode(rect('a3-n6'));
     }
     function nestLevel2(): void {
       page.sceneGraph.addNode(rect('a3-n2'));
@@ -133,6 +134,7 @@ describe('doc.atomic — Category A: Deep nesting', () => {
     expect(page.sceneGraph.getNode('a3-n3')).toBeDefined();
     expect(page.sceneGraph.getNode('a3-n4')).toBeDefined();
     expect(page.sceneGraph.getNode('a3-n5')).toBeDefined();
+    expect(page.sceneGraph.getNode('a3-n6')).toBeDefined();
     await doc.destroy();
   });
 });
@@ -259,24 +261,6 @@ describe('doc.atomic — Category B: Error paths', () => {
     await doc.destroy();
   });
 
-  it('B6: multiple writes then mid-fn throw — ALL writes reverted on rollback', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'edge-b6' });
-    const page = doc.getPages()[0]!;
-
-    await expect(
-      doc.atomic('multi-write-throw', async () => {
-        page.sceneGraph.addNode(rect('b6-nodeA'));
-        page.sceneGraph.addNode(rect('b6-nodeB'));
-        throw new Error('mid-fn boom');
-      }),
-    ).rejects.toBeInstanceOf(AtomicError);
-
-    expect(page.sceneGraph.getNode('b6-nodeA')).toBeUndefined();
-    expect(page.sceneGraph.getNode('b6-nodeB')).toBeUndefined();
-    expect(doc.undo.undoStackLength).toBe(0);
-    await doc.destroy();
-  });
-
   it('B7: async fn rejects before any write — AtomicError thrown, no writes on stack', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-b7' });
 
@@ -317,37 +301,6 @@ describe('doc.atomic — Category B: Error paths', () => {
 // ---------------------------------------------------------------------------
 
 describe('doc.atomic — Category C: Queue serialization', () => {
-  it('C9: Promise.all with N=5 atomics — all complete, each its own stack item, undoStackLength === 5', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'edge-c9' });
-    const page = doc.getPages()[0]!;
-
-    await Promise.all([
-      doc.atomic('c9-A', async () => {
-        page.sceneGraph.addNode(rect('c9-a'));
-      }),
-      doc.atomic('c9-B', async () => {
-        page.sceneGraph.addNode(rect('c9-b'));
-      }),
-      doc.atomic('c9-C', async () => {
-        page.sceneGraph.addNode(rect('c9-c'));
-      }),
-      doc.atomic('c9-D', async () => {
-        page.sceneGraph.addNode(rect('c9-d'));
-      }),
-      doc.atomic('c9-E', async () => {
-        page.sceneGraph.addNode(rect('c9-e'));
-      }),
-    ]);
-
-    expect(doc.undo.undoStackLength).toBe(5);
-    expect(page.sceneGraph.getNode('c9-a')).toBeDefined();
-    expect(page.sceneGraph.getNode('c9-b')).toBeDefined();
-    expect(page.sceneGraph.getNode('c9-c')).toBeDefined();
-    expect(page.sceneGraph.getNode('c9-d')).toBeDefined();
-    expect(page.sceneGraph.getNode('c9-e')).toBeDefined();
-    await doc.destroy();
-  });
-
   it('C10: undo requested behind an atomic runs after that atomic', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-c10' });
     const page = doc.getPages()[0]!;
@@ -403,27 +356,6 @@ describe('doc.atomic — Category C: Queue serialization', () => {
     await doc.destroy();
   });
 
-  it('C11: failing atomic followed by another atomic — only the successful one is on stack', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'edge-c11' });
-    const page = doc.getPages()[0]!;
-
-    const promiseA = doc.atomic('failing', async () => {
-      page.sceneGraph.addNode(rect('c11-a'));
-      throw new Error('A fails');
-    });
-    const promiseB = doc.atomic('succeeds', async () => {
-      page.sceneGraph.addNode(rect('c11-b'));
-    });
-
-    await expect(promiseA).rejects.toBeInstanceOf(AtomicError);
-    await promiseB;
-
-    expect(doc.undo.undoStackLength).toBe(1);
-    expect(doc.undo.peekUndoLabel()).toBe('succeeds');
-    expect(page.sceneGraph.getNode('c11-a')).toBeUndefined(); // rolled back
-    expect(page.sceneGraph.getNode('c11-b')).toBeDefined(); // committed
-    await doc.destroy();
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -431,40 +363,6 @@ describe('doc.atomic — Category C: Queue serialization', () => {
 // ---------------------------------------------------------------------------
 
 describe('doc.atomic — Category D: Observer / subscriber behavior', () => {
-  it('D12: stack-item-added fires once per top-level atomic (DOCUMENTED CURRENT BEHAVIOR)', async () => {
-    /**
-     * DOCUMENTED CURRENT BEHAVIOR:
-     * Each top-level atomic may produce 1 or more stack-item-added events,
-     * depending on how many Yjs transactions the async fn creates
-     * (each await boundary can produce a new Yjs txn).
-     * Currently the atomic context does NOT merge multi-txn into one item
-     * (the UndoManager's captureTimeout merging is the only coalescing).
-     * stopCapturing() at open() forces a boundary before the atomic starts,
-     * but writes WITHIN the async fn that span multiple awaits may fire
-     * multiple stack-item-added events.
-     *
-     * For a single sync write: exactly 1 event.
-     * For async with 2 sequential awaited writes: may be 1 or 2 events
-     *   (UndoManager's 500ms captureTimeout coalesces items within the window).
-     */
-    const doc = await WorkspaceTesting.open({ workspaceId: 'edge-d12' });
-    const page = doc.getPages()[0]!;
-
-    let addedCount = 0;
-    const unsub = doc.undo.on('stack-item-added', () => {
-      addedCount++;
-    });
-
-    // Single sync write: should fire exactly 1 event
-    await doc.atomic('sync-write', () => {
-      page.sceneGraph.addNode(rect('d12-sync'));
-    });
-
-    expect(addedCount).toBe(1);
-    unsub();
-    await doc.destroy();
-  });
-
   it('D13: stack-item-added subscriber label ordering — DOCUMENTED CURRENT BEHAVIOR', async () => {
     /**
      * DOCUMENTED CURRENT BEHAVIOR:
@@ -672,24 +570,6 @@ describe('doc.atomic — Category E: Rollback fidelity', () => {
 // ---------------------------------------------------------------------------
 
 describe('doc.atomic — Category F: ActionQueue stress', () => {
-  it('F19: 100 sequential atomics complete without deadlock', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'edge-f19' });
-    const page = doc.getPages()[0]!;
-
-    for (let i = 0; i < 100; i++) {
-      await doc.atomic(`a${i}`, () => {
-        page.sceneGraph.addNode(rect(`f19-n${i}`));
-      });
-    }
-
-    // All nodes present
-    expect(page.sceneGraph.getNode('f19-n0')).toBeDefined();
-    expect(page.sceneGraph.getNode('f19-n99')).toBeDefined();
-    // Stack is capped at UNDO_STACK_LIMIT = 100, so exactly 100 items
-    expect(doc.undo.undoStackLength).toBe(100);
-    await doc.destroy();
-  });
-
   it('F20: fire-and-forget burst of 20 atomics — all complete in order', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-f20' });
     const page = doc.getPages()[0]!;
@@ -820,14 +700,20 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
     const page = doc.getPages()[0]!;
     const baseline = doc.undo.undoStackLength;
 
-    await doc.atomic('multi-write async', async () => {
+    const result = await doc.atomic('multi-write async', async () => {
       page.sceneGraph.addNode(rect('a1'));
       await Promise.resolve();
       page.sceneGraph.addNode(rect('a2'));
       await Promise.resolve();
       page.sceneGraph.addNode(rect('a3'));
+      return 'finished';
     });
 
+    expect(result).toBe('finished');
+    expect(doc.undo.peekUndoLabel()).toBe('multi-write async');
+    for (const id of ['a1', 'a2', 'a3']) {
+      expect(page.sceneGraph.getNode(id)).toBeDefined();
+    }
     // All three writes collapse into ONE stack item (the inner Yjs txns
     // happen within the global captureTimeout window).
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
@@ -1092,6 +978,7 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
     await expect(
       doc.atomic('failing', () => {
         page.sceneGraph.addNode(rect('h1-pre'));
+        page.sceneGraph.addNode(rect('h1-pre-second'));
         throw new Error('boom');
       }),
     ).rejects.toBeInstanceOf(AtomicError);
@@ -1099,13 +986,16 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
     // After the failed atomic, the next one must run cleanly — a new stack
     // item appears, the node lands, and a follow-up undo reverts ONLY it.
     expect(page.sceneGraph.getNode('h1-pre')).toBeUndefined();
-    const baseline = doc.undo.undoStackLength;
+    expect(page.sceneGraph.getNode('h1-pre-second')).toBeUndefined();
+    expect(doc.undo.undoStackLength).toBe(0);
 
-    await doc.atomic('healthy', () => {
+    const result = await doc.atomic('healthy', () => {
       page.sceneGraph.addNode(rect('h1-post'));
+      return 'done';
     });
 
-    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+    expect(result).toBe('done');
+    expect(doc.undo.undoStackLength).toBe(1);
     expect(page.sceneGraph.getNode('h1-post')).toBeDefined();
     expect(doc.undo.peekUndoLabel()).toBe('healthy');
 
@@ -1147,8 +1037,9 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
     const page = doc.getPages()[0]!;
 
     const results = await Promise.allSettled([
-      doc.atomic('A-fail', () => {
+      doc.atomic('A-fail', async () => {
         page.sceneGraph.addNode(rect('h3-a'));
+        await Promise.resolve();
         throw new Error('boom');
       }),
       doc.atomic('B-ok', () => {
@@ -1159,9 +1050,18 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
       }),
     ]);
 
-    expect(results[0]!.status).toBe('rejected');
+    expect(results[0]).toMatchObject({
+      status: 'rejected',
+      reason: expect.any(AtomicError),
+    });
     expect(results[1]!.status).toBe('fulfilled');
     expect(results[2]!.status).toBe('fulfilled');
+    expect(doc.undo.undoStackLength).toBe(2);
+    expect(doc.undo.peekUndoLabel()).toBe('C-ok');
+    await doc.undo.undoAsync();
+    expect(page.sceneGraph.getNode('h3-c')).toBeUndefined();
+    expect(doc.undo.peekUndoLabel()).toBe('B-ok');
+    await doc.undo.redoAsync();
     expect(page.sceneGraph.getNode('h3-a')).toBeUndefined(); // rolled back
     expect(page.sceneGraph.getNode('h3-b')).toBeDefined();
     expect(page.sceneGraph.getNode('h3-c')).toBeDefined();

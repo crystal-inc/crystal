@@ -172,21 +172,21 @@ describe('LocalWorkspaceCatalog', () => {
     }
   });
 
-  it('opens a fresh catalog on one project named after its user', async () => {
-    const dbName = 'designer-workspace-catalog-v1:test:default-project';
+  it('seeds one named project and its untitled workspace across a cold reopen', async () => {
+    const dbName = 'designer-workspace-catalog-v1:test:seed-reopen';
     const generateId = vi
       .fn<() => string>()
       .mockReturnValueOnce('seed-user')
       .mockReturnValueOnce('seed-team')
       .mockReturnValueOnce('seed-project')
-      .mockReturnValueOnce('seed-workspace');
-    const catalog = await createLocalWorkspaceCatalog({ dbName, generateId });
+      .mockReturnValueOnce('seed-workspace')
+      .mockReturnValue('unexpected');
+    let catalog = await createLocalWorkspaceCatalog({ dbName, generateId });
 
-    try {
+    const verifySeed = async () => {
       const identity = await catalog.getLocalIdentity();
       const team = await catalog.getCurrentTeam();
       if (!team) throw new Error('Fixture requires a bootstrapped team');
-
       await expect(catalog.listProjects(team.id)).resolves.toEqual([
         expect.objectContaining({
           id: 'seed-project',
@@ -196,107 +196,29 @@ describe('LocalWorkspaceCatalog', () => {
           trashedAt: null,
         }),
       ]);
-    } finally {
-      await catalog.destroy();
-      await deleteDatabase(dbName);
-    }
-  });
-
-  it('opens a fresh catalog on one untitled workspace inside its project', async () => {
-    const dbName = 'designer-workspace-catalog-v1:test:default-workspace';
-    const generateId = vi
-      .fn<() => string>()
-      .mockReturnValueOnce('seed-user')
-      .mockReturnValueOnce('seed-team')
-      .mockReturnValueOnce('seed-project')
-      .mockReturnValueOnce('seed-workspace');
-    const catalog = await createLocalWorkspaceCatalog({ dbName, generateId });
-
-    try {
-      const team = await catalog.getCurrentTeam();
-      if (!team) throw new Error('Fixture requires a bootstrapped team');
-
-      const [project] = await catalog.listProjects(team.id);
-
-      await expect(
-        catalog.listWorkspaces({
-          kind: 'project',
-          teamId: team.id,
-          projectId: project!.id,
-        }),
-      ).resolves.toEqual([
+      const location = {
+        kind: 'project',
+        teamId: team.id,
+        projectId: projectId('seed-project'),
+      } as const;
+      await expect(catalog.listWorkspaces(location)).resolves.toEqual([
         expect.objectContaining({
           id: 'seed-workspace',
           name: 'Untitled',
-          location: {
-            kind: 'project',
-            teamId: team.id,
-            projectId: project!.id,
-          },
+          location,
           trashedAt: null,
         }),
       ]);
+    };
+
+    try {
+      await verifySeed();
+      await catalog.destroy();
+      catalog = await createLocalWorkspaceCatalog({ dbName, generateId });
+      await verifySeed();
+      expect(generateId).toHaveBeenCalledTimes(4);
     } finally {
       await catalog.destroy();
-      await deleteDatabase(dbName);
-    }
-  });
-
-  it('seeds the workspace once, however many times the catalog is opened', async () => {
-    const dbName = 'designer-workspace-catalog-v1:test:default-workspace-once';
-    const generated = [
-      'd-user',
-      'd-team',
-      'd-project',
-      'd-workspace',
-      'unexpected',
-    ];
-    const generateId = vi.fn(() => generated.shift()!);
-    const first = await createLocalWorkspaceCatalog({ dbName, generateId });
-    const team = await first.getCurrentTeam();
-    if (!team) throw new Error('Fixture requires a bootstrapped team');
-    const [project] = await first.listProjects(team.id);
-    await first.destroy();
-
-    const reopened = await createLocalWorkspaceCatalog({ dbName, generateId });
-    try {
-      await expect(
-        reopened.listWorkspaces({
-          kind: 'project',
-          teamId: team.id,
-          projectId: project!.id,
-        }),
-      ).resolves.toEqual([expect.objectContaining({ id: 'd-workspace' })]);
-    } finally {
-      await reopened.destroy();
-      await deleteDatabase(dbName);
-    }
-  });
-
-  it('seeds the default project once, however many times the catalog is opened', async () => {
-    const dbName = 'designer-workspace-catalog-v1:test:default-project-once';
-    const generated = [
-      'once-user',
-      'once-team',
-      'once-project',
-      'once-workspace',
-      'unexpected',
-    ];
-    const generateId = vi.fn(() => generated.shift()!);
-    const first = await createLocalWorkspaceCatalog({ dbName, generateId });
-    const team = await first.getCurrentTeam();
-    if (!team) throw new Error('Fixture requires a bootstrapped team');
-    await first.destroy();
-
-    // `applyBootstrap` runs on every open, not just the first, so the seeded
-    // project has to come back by identity rather than be created again.
-    const reopened = await createLocalWorkspaceCatalog({ dbName, generateId });
-    try {
-      await expect(reopened.listProjects(team.id)).resolves.toEqual([
-        expect.objectContaining({ id: 'once-project' }),
-      ]);
-    } finally {
-      await reopened.destroy();
       await deleteDatabase(dbName);
     }
   });

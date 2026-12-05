@@ -111,30 +111,22 @@ export function defineWorkspaceCatalogContract(
   factory: WorkspaceCatalogContractHarnessFactory,
 ): void {
   describe('WorkspaceCatalog adapter contract', () => {
-    it('persists one local identity and the stored Default Team across reopen', async () => {
-      await withHarness(factory, 'identity', async ({ open, close }) => {
-        const first = await open();
-        const identity = await first.getLocalIdentity();
-        const team = await first.getCurrentTeam();
+    it('restores bootstrap identity and later catalog edits across separate cold opens', async () => {
+      await withHarness(factory, 'durability', async ({ open, close }) => {
+        const boot = await open();
+        const identity = await boot.getLocalIdentity();
+        const team = await boot.getCurrentTeam();
         if (!team) throw new Error('Fixture requires a bootstrapped team');
         expect(team.name).toBe('Default');
         expect(team.createdBy).toBe(identity.userId);
-        await close(first);
+        await close(boot);
 
-        const reopened = await open();
-        await expect(reopened.getLocalIdentity()).resolves.toEqual(identity);
-        await expect(reopened.getCurrentTeam()).resolves.toEqual(team);
-      });
-    });
-
-    it('durably restores representative catalog state only after destroy and reopen', async () => {
-      await withHarness(factory, 'durability', async ({ open, close }) => {
-        const first = await open();
-        const identity = await first.getLocalIdentity();
-        const team = await first.getCurrentTeam();
-        if (!team) throw new Error('Fixture requires a bootstrapped team');
+        // Read the boot-only state before making any user writes that could persist it.
+        const working = await open();
+        await expect(working.getLocalIdentity()).resolves.toEqual(identity);
+        await expect(working.getCurrentTeam()).resolves.toEqual(team);
         const editor = userId(`editor:${identity.userId}`);
-        const project = await first.createProject({
+        const project = await working.createProject({
           id: projectId('durable-project'),
           teamId: team.id,
           name: 'Durable project',
@@ -142,12 +134,12 @@ export function defineWorkspaceCatalogContract(
           at: 10,
         });
         const home = await ownProject(
-          first,
+          working,
           team.id,
           identity.userId,
           'durable-home',
         );
-        const moved = await first.createWorkspace({
+        const moved = await working.createWorkspace({
           id: workspaceId('durable-moved'),
           name: 'Before rename',
           location: {
@@ -158,7 +150,7 @@ export function defineWorkspaceCatalogContract(
           actorId: identity.userId,
           at: 11,
         });
-        const recentWorkspace = await first.createWorkspace({
+        const recentWorkspace = await working.createWorkspace({
           id: workspaceId('durable-recent'),
           name: 'Recent workspace',
           location: {
@@ -169,7 +161,7 @@ export function defineWorkspaceCatalogContract(
           actorId: identity.userId,
           at: 12,
         });
-        const trashed = await first.createWorkspace({
+        const trashed = await working.createWorkspace({
           id: workspaceId('durable-trashed'),
           name: 'Trashed',
           location: {
@@ -181,13 +173,13 @@ export function defineWorkspaceCatalogContract(
           at: 13,
         });
 
-        await first.renameWorkspace({
+        await working.renameWorkspace({
           id: moved.id,
           name: 'After rename',
           actorId: editor,
           at: 20,
         });
-        await first.moveWorkspace({
+        await working.moveWorkspace({
           id: moved.id,
           location: {
             kind: 'project',
@@ -197,12 +189,12 @@ export function defineWorkspaceCatalogContract(
           actorId: editor,
           at: 21,
         });
-        await first.recordVisit(moved.id, identity.userId, 40);
-        await first.recordVisit(moved.id, identity.userId, 30);
-        await first.recordVisit(recentWorkspace.id, identity.userId, 35);
-        await first.recordVisit(trashed.id, identity.userId, 50);
-        await first.trashWorkspace(trashed.id, editor, 51);
-        await close(first);
+        await working.recordVisit(moved.id, identity.userId, 40);
+        await working.recordVisit(moved.id, identity.userId, 30);
+        await working.recordVisit(recentWorkspace.id, identity.userId, 35);
+        await working.recordVisit(trashed.id, identity.userId, 50);
+        await working.trashWorkspace(trashed.id, editor, 51);
+        await close(working);
 
         const reopened = await open();
         await expect(reopened.getLocalIdentity()).resolves.toEqual(identity);
@@ -258,12 +250,15 @@ export function defineWorkspaceCatalogContract(
       });
     });
 
-    it('creates canonical Projects and lists only the requested Team', async () => {
+    it('creates a canonical Project, lists it by Team, and notifies only active subscribers', async () => {
       await withHarness(factory, 'projects', async ({ open }) => {
         const catalog = await open();
         const identity = await catalog.getLocalIdentity();
         const team = await catalog.getCurrentTeam();
         if (!team) throw new Error('Fixture requires a bootstrapped team');
+        const listener = vi.fn();
+        const unsubscribe = catalog.subscribe(listener);
+        const callsBeforeMutation = listener.mock.calls.length;
         const created = await catalog.createProject({
           id: projectId('contract-project'),
           teamId: team.id,
@@ -271,6 +266,10 @@ export function defineWorkspaceCatalogContract(
           actorId: identity.userId,
           at: 100,
         });
+
+        expect(listener.mock.calls.length).toBeGreaterThan(callsBeforeMutation);
+        const callsBeforeUnsubscribe = listener.mock.calls.length;
+        unsubscribe();
 
         expect(created).toMatchObject({
           id: projectId('contract-project'),
@@ -288,6 +287,15 @@ export function defineWorkspaceCatalogContract(
         await expect(
           catalog.listProjects(teamId('another-team')),
         ).resolves.toEqual([]);
+
+        await catalog.createProject({
+          id: projectId('silent-project'),
+          teamId: team.id,
+          name: 'Silent',
+          actorId: identity.userId,
+          at: 801,
+        });
+        expect(listener).toHaveBeenCalledTimes(callsBeforeUnsubscribe);
       });
     });
 
@@ -368,13 +376,13 @@ export function defineWorkspaceCatalogContract(
       });
     });
 
-    it('renames a Workspace and updates audit metadata without changing identity', async () => {
+    it('renames and moves one Workspace without changing its identity', async () => {
       await withHarness(factory, 'rename', async ({ open }) => {
         const catalog = await open();
         const identity = await catalog.getLocalIdentity();
         const team = await catalog.getCurrentTeam();
         if (!team) throw new Error('Fixture requires a bootstrapped team');
-        const home = await ownProject(
+        const origin = await ownProject(
           catalog,
           team.id,
           identity.userId,
@@ -383,7 +391,7 @@ export function defineWorkspaceCatalogContract(
         const workspace = await catalog.createWorkspace({
           id: workspaceId('rename-workspace'),
           name: 'Before',
-          location: { kind: 'project', teamId: team.id, projectId: home },
+          location: { kind: 'project', teamId: team.id, projectId: origin },
           actorId: identity.userId,
           at: 400,
         });
@@ -398,7 +406,7 @@ export function defineWorkspaceCatalogContract(
         const [renamed] = await catalog.listWorkspaces({
           kind: 'project',
           teamId: team.id,
-          projectId: home,
+          projectId: origin,
         });
         expect(renamed).toMatchObject({
           id: workspace.id,
@@ -417,37 +425,16 @@ export function defineWorkspaceCatalogContract(
         const [unchanged] = await catalog.listWorkspaces({
           kind: 'project',
           teamId: team.id,
-          projectId: home,
+          projectId: origin,
         });
         expect(unchanged?.name).toBe('After');
-      });
-    });
 
-    it('moves a Workspace between Projects atomically', async () => {
-      await withHarness(factory, 'move', async ({ open }) => {
-        const catalog = await open();
-        const identity = await catalog.getLocalIdentity();
-        const team = await catalog.getCurrentTeam();
-        if (!team) throw new Error('Fixture requires a bootstrapped team');
         const project = await catalog.createProject({
           id: projectId('move-project'),
           teamId: team.id,
           name: 'Destination',
           actorId: identity.userId,
           at: 500,
-        });
-        const origin = await ownProject(
-          catalog,
-          team.id,
-          identity.userId,
-          'move-origin',
-        );
-        const workspace = await catalog.createWorkspace({
-          id: workspaceId('move-workspace'),
-          name: 'Movable',
-          location: { kind: 'project', teamId: team.id, projectId: origin },
-          actorId: identity.userId,
-          at: 501,
         });
         const mover = userId(`mover:${identity.userId}`);
 
@@ -470,6 +457,7 @@ export function defineWorkspaceCatalogContract(
         ).resolves.toContainEqual(
           expect.objectContaining({
             id: workspace.id,
+            name: 'After',
             location: {
               kind: 'project',
               teamId: team.id,
@@ -499,6 +487,8 @@ export function defineWorkspaceCatalogContract(
           projectId: origin,
         });
         expect(movedBack).toMatchObject({
+          id: workspace.id,
+          name: 'After',
           location: { kind: 'project', teamId: team.id, projectId: origin },
           updatedBy: identity.userId,
           updatedAt: 503,
@@ -506,73 +496,7 @@ export function defineWorkspaceCatalogContract(
       });
     });
 
-    it('excludes trashed Workspaces from every normal collection', async () => {
-      await withHarness(factory, 'trash', async ({ open }) => {
-        const catalog = await open();
-        const identity = await catalog.getLocalIdentity();
-        const team = await catalog.getCurrentTeam();
-        if (!team) throw new Error('Fixture requires a bootstrapped team');
-        const trashProject = await ownProject(
-          catalog,
-          team.id,
-          identity.userId,
-          'trash-home',
-        );
-        const workspace = await catalog.createWorkspace({
-          id: workspaceId('trash-workspace'),
-          name: 'Trash me',
-          location: {
-            kind: 'project',
-            teamId: team.id,
-            projectId: trashProject,
-          },
-          actorId: identity.userId,
-          at: 600,
-        });
-        await catalog.recordVisit(workspace.id, identity.userId, 601);
-        await catalog.trashWorkspace(workspace.id, identity.userId, 602);
-
-        await expect(
-          catalog.listWorkspaces({
-            kind: 'project',
-            teamId: team.id,
-            projectId: trashProject,
-          }),
-        ).resolves.toEqual([]);
-        await expect(
-          catalog.listWorkspaces({
-            kind: 'recent',
-            teamId: team.id,
-            userId: identity.userId,
-          }),
-        ).resolves.toEqual([]);
-
-        const project = await catalog.createProject({
-          id: projectId('trash-project'),
-          teamId: team.id,
-          name: 'Trash destination',
-          actorId: identity.userId,
-          at: 603,
-        });
-        const projectWorkspace = await catalog.createWorkspace({
-          id: workspaceId('trash-project-workspace'),
-          name: 'Trash from project',
-          location: { kind: 'project', teamId: team.id, projectId: project.id },
-          actorId: identity.userId,
-          at: 604,
-        });
-        await catalog.trashWorkspace(projectWorkspace.id, identity.userId, 605);
-        await expect(
-          catalog.listWorkspaces({
-            kind: 'project',
-            teamId: team.id,
-            projectId: project.id,
-          }),
-        ).resolves.toEqual([]);
-      });
-    });
-
-    it('returns all-and-only current-user visited live workspaces across Projects in Recent order', async () => {
+    it('filters trash from Project queries and preserves exact Recent order', async () => {
       await withHarness(factory, 'visits', async ({ open }) => {
         const catalog = await open();
         const identity = await catalog.getLocalIdentity();
@@ -586,8 +510,7 @@ export function defineWorkspaceCatalogContract(
           actorId: identity.userId,
           at: 700,
         });
-        // Recent spans projects, so the case needs two: the bootstrap-seeded
-        // one and the project it authored above.
+        // Recent spans these two independently created projects.
         const otherLocation = {
           kind: 'project' as const,
           teamId: team.id,
@@ -603,6 +526,35 @@ export function defineWorkspaceCatalogContract(
           teamId: team.id,
           projectId: project.id,
         };
+        const workspace = await catalog.createWorkspace({
+          id: workspaceId('trash-workspace'),
+          name: 'Trash me',
+          location: {
+            kind: 'project',
+            teamId: team.id,
+            projectId: otherLocation.projectId,
+          },
+          actorId: identity.userId,
+          at: 600,
+        });
+        await catalog.recordVisit(workspace.id, identity.userId, 601);
+        await catalog.trashWorkspace(workspace.id, identity.userId, 602);
+
+        await expect(
+          catalog.listWorkspaces({
+            kind: 'project',
+            teamId: team.id,
+            projectId: otherLocation.projectId,
+          }),
+        ).resolves.toEqual([]);
+        await expect(
+          catalog.listWorkspaces({
+            kind: 'recent',
+            teamId: team.id,
+            userId: identity.userId,
+          }),
+        ).resolves.toEqual([]);
+
         const create = async (
           id: string,
           sortAt: number,
@@ -615,6 +567,30 @@ export function defineWorkspaceCatalogContract(
             actorId: identity.userId,
             at: sortAt,
           });
+        const trashedVisitedProject = await create(
+          'recent-trashed-project',
+          706,
+          projectLocation,
+        );
+
+        await catalog.recordVisit(
+          trashedVisitedProject.id,
+          identity.userId,
+          1_000,
+        );
+        await catalog.trashWorkspace(
+          trashedVisitedProject.id,
+          identity.userId,
+          1_001,
+        );
+        await expect(
+          catalog.listWorkspaces({
+            kind: 'project',
+            teamId: team.id,
+            projectId: project.id,
+          }),
+        ).resolves.toEqual([]);
+
         const newestOther = await create(
           'recent-newest-other',
           701,
@@ -636,12 +612,6 @@ export function defineWorkspaceCatalogContract(
           705,
           otherLocation,
         );
-        const trashedVisitedProject = await create(
-          'recent-trashed-project',
-          706,
-          projectLocation,
-        );
-
         await catalog.recordVisit(newestOther.id, identity.userId, 710);
         await catalog.recordVisit(newestOther.id, identity.userId, 730);
         await catalog.recordVisit(newestOther.id, identity.userId, 715);
@@ -649,16 +619,6 @@ export function defineWorkspaceCatalogContract(
         await catalog.recordVisit(tiedProject.id, identity.userId, 720);
         await catalog.recordVisit(otherUserOnly.id, otherUserId, 999);
         await catalog.recordVisit(newestOther.id, otherUserId, 998);
-        await catalog.recordVisit(
-          trashedVisitedProject.id,
-          identity.userId,
-          1_000,
-        );
-        await catalog.trashWorkspace(
-          trashedVisitedProject.id,
-          identity.userId,
-          1_001,
-        );
 
         const recent = await catalog.listWorkspaces({
           kind: 'recent',
@@ -675,9 +635,7 @@ export function defineWorkspaceCatalogContract(
         expect(recent.map((item) => item.id)).not.toContain(
           unvisitedProject.id,
         );
-        expect(recent.map((item) => item.id)).not.toContain(
-          otherUserOnly.id,
-        );
+        expect(recent.map((item) => item.id)).not.toContain(otherUserOnly.id);
         expect(recent.map((item) => item.id)).not.toContain(
           trashedVisitedProject.id,
         );
@@ -712,38 +670,6 @@ export function defineWorkspaceCatalogContract(
           [tiedExpected[0], 720],
           [tiedExpected[1], 720],
         ]);
-      });
-    });
-
-    it('notifies subscribers after mutations and honors unsubscribe', async () => {
-      await withHarness(factory, 'subscriptions', async ({ open }) => {
-        const catalog = await open();
-        const identity = await catalog.getLocalIdentity();
-        const team = await catalog.getCurrentTeam();
-        if (!team) throw new Error('Fixture requires a bootstrapped team');
-        const listener = vi.fn();
-        const unsubscribe = catalog.subscribe(listener);
-        const callsBeforeMutation = listener.mock.calls.length;
-
-        await catalog.createProject({
-          id: projectId('notify-project'),
-          teamId: team.id,
-          name: 'Notify',
-          actorId: identity.userId,
-          at: 800,
-        });
-        expect(listener.mock.calls.length).toBeGreaterThan(callsBeforeMutation);
-        const callsBeforeUnsubscribe = listener.mock.calls.length;
-
-        unsubscribe();
-        await catalog.createProject({
-          id: projectId('silent-project'),
-          teamId: team.id,
-          name: 'Silent',
-          actorId: identity.userId,
-          at: 801,
-        });
-        expect(listener).toHaveBeenCalledTimes(callsBeforeUnsubscribe);
       });
     });
 

@@ -68,7 +68,7 @@ describe('NodePageIndex', () => {
     expect(lookup('child')).toEqual([]);
   });
 
-  it('follows duplicated and removed pages', async () => {
+  it('indexes duplicated nodes and mounts added graphs until their pages are removed', async () => {
     const doc = await open();
     const a = doc.getPages()[0]!.id;
     await add(doc, a, 'n');
@@ -81,6 +81,19 @@ describe('NodePageIndex', () => {
     doc.removePage(copy);
     expect(lookup(copied[0]!)).toEqual([]);
     expect(lookup('n')).toEqual([a]);
+
+    const mounted = doc.addPage('Mounted');
+    const graph = doc.getPage(mounted)!.sceneGraph;
+    expect(doc.getPageBySceneGraph(graph)?.id).toBe(mounted);
+    const pages = vi.spyOn(doc, 'getPages');
+    try {
+      expect(doc.getPageBySceneGraph(graph)?.id).toBe(mounted);
+      expect(pages).not.toHaveBeenCalled();
+    } finally {
+      pages.mockRestore();
+    }
+    doc.removePage(mounted);
+    expect(doc.getPageBySceneGraph(graph)).toBeUndefined();
   });
 
   it('answers repeated ids in page order', async () => {
@@ -171,17 +184,5 @@ describe('NodePageIndex', () => {
       doc.removePage(a);
       expect(lookup('x'), backend).toEqual([]);
     }
-  });
-
-  it('finds the page of a mounted graph', async () => {
-    const doc = await open();
-    const b = doc.addPage('B');
-    const graph = doc.getPage(b)!.sceneGraph;
-    expect(doc.getPageBySceneGraph(graph)?.id).toBe(b);
-    const pages = vi.spyOn(doc, 'getPages');
-    expect(doc.getPageBySceneGraph(graph)?.id).toBe(b);
-    expect(pages).not.toHaveBeenCalled();
-    doc.removePage(b);
-    expect(doc.getPageBySceneGraph(graph)).toBeUndefined();
   });
 });

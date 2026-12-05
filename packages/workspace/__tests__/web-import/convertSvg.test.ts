@@ -10,14 +10,11 @@ import {
 const MARKUP = '<svg width="24" height="24" viewBox="0 0 24 24"><path d="M0 0 L24 24"/></svg>';
 
 describe('isSvgDataUrl', () => {
-  it('matches svg data URLs (url-encoded and base64, with or without charset)', () => {
+  it('recognizes SVG metadata and rejects raster, remote and malformed URLs', () => {
     expect(isSvgDataUrl('data:image/svg+xml,%3Csvg%3E')).toBe(true);
     expect(isSvgDataUrl('data:image/svg+xml;base64,AAAA')).toBe(true);
     expect(isSvgDataUrl('data:image/svg+xml;charset=utf-8,%3Csvg%3E')).toBe(true);
     expect(isSvgDataUrl('DATA:IMAGE/SVG+XML,%3Csvg%3E')).toBe(true);
-  });
-
-  it('does not match raster image data URLs or other strings', () => {
     expect(isSvgDataUrl('data:image/png;base64,AAAA')).toBe(false);
     expect(isSvgDataUrl('https://example.com/a.svg')).toBe(false);
     expect(isSvgDataUrl('data:image/svg+xmlnope')).toBe(false);
@@ -25,26 +22,16 @@ describe('isSvgDataUrl', () => {
 });
 
 describe('decodeSvgDataUrl', () => {
-  it('decodes a URL-encoded svg data URL back to markup', () => {
-    const url = `data:image/svg+xml,${encodeURIComponent(MARKUP)}`;
-    expect(decodeSvgDataUrl(url)).toBe(MARKUP);
+  it('preserves markup in percent encoding and base64 with or without a charset', () => {
+    const escaped = encodeURIComponent(MARKUP);
+    const base64 = Buffer.from(MARKUP, 'utf8').toString('base64');
+    expect(decodeSvgDataUrl(`data:image/svg+xml,${escaped}`)).toBe(MARKUP);
+    expect(decodeSvgDataUrl(`data:image/svg+xml;base64,${base64}`)).toBe(MARKUP);
+    expect(decodeSvgDataUrl(`data:image/svg+xml;charset=utf-8;base64,${base64}`)).toBe(MARKUP);
   });
 
-  it('decodes a base64 svg data URL back to markup', () => {
-    const url = `data:image/svg+xml;base64,${Buffer.from(MARKUP, 'utf8').toString('base64')}`;
-    expect(decodeSvgDataUrl(url)).toBe(MARKUP);
-  });
-
-  it('decodes a base64 svg data URL that carries a charset', () => {
-    const url = `data:image/svg+xml;charset=utf-8;base64,${Buffer.from(MARKUP, 'utf8').toString('base64')}`;
-    expect(decodeSvgDataUrl(url)).toBe(MARKUP);
-  });
-
-  it('returns null for a non-svg data URL', () => {
+  it('refuses raster data and SVG metadata without a payload', () => {
     expect(decodeSvgDataUrl('data:image/png;base64,AAAA')).toBeNull();
-  });
-
-  it('returns null when there is no payload separator', () => {
     expect(decodeSvgDataUrl('data:image/svg+xml')).toBeNull();
   });
 });
