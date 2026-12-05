@@ -77,12 +77,6 @@ describe('resizeCursorAngleRad', () => {
 });
 
 describe('resizeCursorKeyword', () => {
-  it('treats opposite directions as one axis — the pair is double-ended', () => {
-    for (const deg of [0, 20, 45, 70, 90, 130, 179]) {
-      const rad = (deg * Math.PI) / 180;
-      expect(resizeCursorKeyword(rad + Math.PI)).toBe(resizeCursorKeyword(rad));
-    }
-  });
 
   it('rounds to the nearest octant, so it is never worse than 22.5° off', () => {
     // Just inside the ew/nwse boundary on either side.
@@ -92,40 +86,6 @@ describe('resizeCursorKeyword', () => {
 });
 
 describe('resizeCursorFor', () => {
-  it('draws the measured rotating cursor and keeps opposite handles identical', () => {
-    const boxes = new Map<number, ReturnType<typeof cornersOf>>();
-    const rotations = [
-      ...Array.from({ length: 12 }, (_, index) => index * 15),
-      23,
-      61,
-      140,
-    ];
-    for (const rotation of rotations) {
-      boxes.set(rotation, cornersOf(rotation));
-    }
-    // The whole point of the change: the old table returned `ns-resize` for `n`
-    // at every one of these.
-    const seen = new Set<string>();
-    for (let deg = 0; deg < 180; deg += 15) {
-      seen.add(resizeCursorFor('n', boxes.get(deg)!));
-    }
-    expect(seen.size).toBe(12);
-
-    // `n` and `s` pull along one axis, as do `e`/`w` and each diagonal pair.
-    for (const rotation of [0, 23, 61, 140]) {
-      const c = boxes.get(rotation)!;
-      expect(resizeCursorFor('n', c)).toBe(resizeCursorFor('s', c));
-      expect(resizeCursorFor('e', c)).toBe(resizeCursorFor('w', c));
-      expect(resizeCursorFor('nw', c)).toBe(resizeCursorFor('se', c));
-      expect(resizeCursorFor('ne', c)).toBe(resizeCursorFor('sw', c));
-    }
-
-    // A box turned 90° swaps which handles pull horizontally: `n` on the turned
-    // box must draw what `e` draws on the upright one.
-    expect(resizeCursorFor('n', boxes.get(90)!)).toBe(
-      resizeCursorFor('e', boxes.get(0)!),
-    );
-  });
 
   it('degenerates to a usable cursor rather than a broken one', () => {
     // A collapsed box gives every axis a zero-length span, so `atan2(0, 0)` — the

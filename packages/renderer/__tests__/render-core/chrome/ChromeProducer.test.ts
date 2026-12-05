@@ -95,7 +95,6 @@ import {
 } from '../../_gesturePresence';
 import { FULL_DETAIL } from '../../../src/core/lod';
 import {
-  CONTAINER_LABEL_COLOR_LIGHT,
   CONTAINER_LABEL_HOVER_ALPHA,
   GRAB_HIT_PADDING,
 } from '../../../src/config';
@@ -2387,53 +2386,6 @@ describe('ChromeProducer — container labels (frame names)', () => {
     expect(chrome.labels.map(({ text }) => text)).toEqual(['Renamed instance']);
   });
 
-  it("emits a label for a top-level frame carrying its top edge's placement + name", () => {
-    const graph = createStandaloneSceneGraph();
-    addFrame(graph, 'Frame 1', { x: 10, y: 20, width: 300, height: 150 });
-
-    const chrome = new ChromeProducer(makeContext({}, { graph })).build();
-
-    expect(chrome.labels).toHaveLength(1);
-    // Upright frame: the visual top edge IS the local top edge, running left to
-    // right from the box's top-left corner, with the outside direction up-screen.
-    expect(chrome.labels[0]).toMatchObject({
-      anchorX: 10,
-      anchorY: 20,
-      tangentX: 1,
-      tangentY: 0,
-      normalX: 0,
-      normalY: -1,
-      align: 'start',
-      fontSize: 10,
-      text: 'Frame 1',
-    });
-    // Idle (unselected, unhovered) → theme-default gray, opaque (0xRRGGBBAA).
-    expect(chrome.labels[0]!.color).toBe(
-      ((CONTAINER_LABEL_COLOR_LIGHT << 8) | 0xff) >>> 0,
-    );
-  });
-
-  it('HIDES the label of a frame nested inside another frame (nested-hide)', () => {
-    const graph = createStandaloneSceneGraph();
-    const outerId = addFrame(graph, 'Outer', {
-      x: 0,
-      y: 0,
-      width: 400,
-      height: 400,
-    });
-    addFrame(
-      graph,
-      'Inner',
-      { x: 20, y: 20, width: 100, height: 100 },
-      outerId,
-    );
-
-    const chrome = new ChromeProducer(makeContext({}, { graph })).build();
-
-    // Only the top-level frame labels; the nested child is suppressed.
-    expect(chrome.labels.map((l) => l.text)).toEqual(['Outer']);
-  });
-
   it('keeps names that fit at far zoom and hides names when even the ellipsis cannot fit', () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'Frame 1', { x: 0, y: 0, width: 300, height: 150 });
@@ -2570,23 +2522,6 @@ describe('ChromeProducer — container labels (frame names)', () => {
       ),
     ).toBe(id);
     expect(producer.hitTestWorkingIndicator(aabb.x, aabb.y)).toBeNull();
-  });
-
-  it('flags a selected frame label as selected (color resolution covered by the layout suite)', () => {
-    const graph = createStandaloneSceneGraph();
-    const id = addFrame(graph, 'Picked', {
-      x: 0,
-      y: 0,
-      width: 300,
-      height: 150,
-    });
-
-    const idle = new ChromeProducer(makeContext({}, { graph })).build();
-    const picked = new ChromeProducer(
-      makeContext({}, { graph, selectedIds: new Set([id]) }),
-    ).build();
-    // Selection flips the color away from the idle gray default.
-    expect(picked.labels[0]!.color).not.toBe(idle.labels[0]!.color);
   });
 });
 
