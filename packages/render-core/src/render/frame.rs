@@ -402,42 +402,6 @@ mod tests {
     }
 
     #[test]
-    fn budget_exceeded_returns_partial_and_keeps_remaining() {
-        // node_batch = 1 so the clock is checked after every tile. The clock
-        // advances by 10ms per check; budget is 10ms. Reads:
-        //   start = 0 (clock now 10)
-        //   tile 0 → check at now=10, elapsed 10 >= 10 → STOP after 1 tile.
-        let tiles = vec![(0, 0), (1, 0), (2, 0), (3, 0)];
-        let mut pending = tiles.into_iter();
-        let clock = FakeClock::new(10.0);
-        let mut painted = Vec::new();
-
-        let result = run_frame(
-            &mut pending,
-            10.0,
-            &clock,
-            usize::MAX,
-            u32::MAX,
-            || 0,
-            |t| painted.push(t),
-        );
-
-        assert_eq!(result, FrameType::Partial, "budget hit → Partial");
-        assert_eq!(
-            painted,
-            vec![(0, 0)],
-            "only the first tile painted this frame"
-        );
-        // The remaining tiles are NOT painted but REMAIN in `pending`.
-        let remaining: Vec<Tile> = pending.collect();
-        assert_eq!(
-            remaining,
-            vec![(1, 0), (2, 0), (3, 0)],
-            "unpainted tiles stay in the iterator"
-        );
-    }
-
-    #[test]
     fn next_frame_continues_from_where_it_stopped() {
         // Same iterator across two frames. Frame 1 paints some tiles (set A) and
         // returns Partial; frame 2 paints the rest (set B) and returns Full.
@@ -459,6 +423,11 @@ mod tests {
         );
         assert_eq!(r1, FrameType::Partial);
         assert_eq!(painted_a, vec![(0, 0)], "frame 1 painted set A");
+        assert_eq!(
+            pending.as_slice(),
+            &tiles[1..],
+            "unpainted tiles stay in the iterator"
+        );
 
         // Frame 2: generous budget → drains the rest.
         let clock2 = FakeClock::new(0.1);
@@ -478,6 +447,8 @@ mod tests {
             vec![(1, 0), (2, 0), (3, 0), (4, 0), (5, 0)],
             "frame 2 painted set B — the rest, resuming from the stop point"
         );
+
+        assert_eq!(pending.next(), None, "no entries survive the full frame");
 
         // A ∪ B == all tiles; A ∩ B == ∅.
         let mut union: Vec<Tile> = painted_a.iter().chain(painted_b.iter()).copied().collect();

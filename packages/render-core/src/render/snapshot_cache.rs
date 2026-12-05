@@ -460,90 +460,70 @@ mod tests {
     // ── SnapshotPool: hit / re-bake / invalidate / byte accounting ───────────
 
     #[test]
-    fn first_get_bakes_and_second_is_a_hit() {
-        // An entry is cached on first bake; the second lookup at the SAME step +
-        // content is a cache HIT (no re-bake).
+    fn caches_then_rebakes_on_content_or_step_change_and_releases_the_bytes() {
         let mut pool = SnapshotPool::new();
-        let key = SnapshotKey::ResolvedInstance { variant_id: 42, props_hash: 0 };
-        let mut bakes = 0;
-        let mut bake = || {
-            bakes += 1;
-            Some(solid_snapshot(64, 64, Color::RED))
+        let key = SnapshotKey::ResolvedInstance {
+            variant_id: 42,
+            props_hash: 0,
         };
-        // First call bakes.
-        assert!(pool.get_or_bake(key, 1.0, 0, 1, &mut bake).is_some());
-        // Second call at the same step + content is a HIT — no bake.
-        assert!(pool.is_valid(key, 1.0, 0));
-        assert!(pool.get_or_bake(key, 1.0, 0, 2, &mut bake).is_some());
-        assert_eq!(bakes, 1, "second paint must be a cache hit, no re-bake");
-    }
-
-    #[test]
-    fn content_version_change_rebakes() {
-        // A delta touches the node's geometry/effects → its content_version bumps
-        // → the next get_or_bake re-bakes (invalidate + bake).
-        let mut pool = SnapshotPool::new();
-        let key = SnapshotKey::ResolvedInstance { variant_id: 7, props_hash: 0 };
-        let mut bakes = 0;
-        let mut bake = || {
-            bakes += 1;
-            Some(solid_snapshot(32, 32, Color::BLUE))
+        let other = SnapshotKey::ResolvedInstance {
+            variant_id: 2,
+            props_hash: 0,
         };
-        pool.get_or_bake(key, 1.0, 0, 1, &mut bake);
-        // Same step, NEW content version → re-bake.
-        assert!(!pool.is_valid(key, 1.0, 1));
-        pool.get_or_bake(key, 1.0, 1, 2, &mut bake);
-        assert_eq!(bakes, 2, "content-version change must re-bake");
-    }
 
-    #[test]
-    fn zoom_step_crossing_rebakes() {
-        // The snapshot is baked at a quantized step; a step crossing (zoom from
-        // band 1 to band 2) re-bakes at the new resolution. A pan/zoom WITHIN the
-        // band reuses (covered by the hit test).
-        let mut pool = SnapshotPool::new();
-        let key = SnapshotKey::ResolvedInstance { variant_id: 9, props_hash: 0 };
-        let mut bakes = 0;
-        let mut bake = || {
-            bakes += 1;
-            Some(solid_snapshot(48, 48, Color::GREEN))
-        };
-        pool.get_or_bake(key, 1.0, 0, 1, &mut bake);
-        // Same content, NEW step (zoom-step crossing) → re-bake.
-        assert!(!pool.is_valid(key, 2.0, 0));
-        pool.get_or_bake(key, 2.0, 0, 2, &mut bake);
-        assert_eq!(bakes, 2, "zoom-step crossing must re-bake");
-    }
-
-    #[test]
-    fn invalidate_drops_the_entry_and_its_bytes() {
-        let mut pool = SnapshotPool::new();
-        let key = SnapshotKey::ResolvedInstance { variant_id: 5, props_hash: 0 };
-        pool.get_or_bake(key, 1.0, 0, 1, || Some(solid_snapshot(64, 64, Color::RED)));
+        let original = pool
+            .get_or_bake(key, 1.0, 0, 1, || Some(solid_snapshot(64, 64, Color::RED)))
+            .expect("first bake")
+            .unique_id();
         assert_eq!(pool.len(), 1);
         assert_eq!(pool.byte_usage(), 64 * 64 * 4);
+        assert!(pool.is_valid(key, 1.0, 0));
+        let hit = pool
+            .get_or_bake(key, 1.0, 0, 2, || {
+                panic!("existing content and step must not rebake")
+            })
+            .expect("cache hit");
+        assert_eq!(hit.unique_id(), original);
+        assert_eq!(pool.entries[&key].last_used, 2);
+
+        assert!(pool
+            .get_or_bake(other, 1.0, 0, 2, || Some(solid_snapshot(
+                20,
+                20,
+                Color::BLUE
+            )))
+            .is_some());
+        assert_eq!(pool.byte_usage(), (64 * 64 + 20 * 20) * 4);
+
+        assert!(!pool.is_valid(key, 1.0, 1));
+        let changed = pool
+            .get_or_bake(key, 1.0, 1, 3, || Some(solid_snapshot(32, 32, Color::BLUE)))
+            .expect("content change must rebake");
+        assert_eq!(changed.width(), 32);
+        assert_ne!(changed.unique_id(), original);
+        assert!(pool.is_valid(key, 1.0, 1));
+        assert_eq!(pool.byte_usage(), (32 * 32 + 20 * 20) * 4);
+
+        // A live instance remains at content version 0 while the zoom step changes.
+        assert!(!pool.is_valid(other, 2.0, 0));
+        let zoomed = pool
+            .get_or_bake(other, 2.0, 0, 4, || {
+                Some(solid_snapshot(48, 48, Color::GREEN))
+            })
+            .expect("zoom step change must rebake");
+        assert_eq!(zoomed.width(), 48);
+        assert!(pool.is_valid(other, 2.0, 0));
+        assert!(pool.is_valid(key, 1.0, 1));
+        assert_eq!(pool.byte_usage(), (32 * 32 + 48 * 48) * 4);
+
+        pool.invalidate(other);
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.byte_usage(), 32 * 32 * 4);
+        assert!(!pool.is_valid(other, 2.0, 0));
         pool.invalidate(key);
         assert_eq!(pool.len(), 0);
-        assert_eq!(pool.byte_usage(), 0, "byte accounting drops with the entry");
-        assert!(!pool.is_valid(key, 1.0, 0));
-    }
-
-    #[test]
-    fn byte_usage_sums_entries_and_rebake_replaces_not_adds() {
-        let mut pool = SnapshotPool::new();
-        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0, 1, || {
-            Some(solid_snapshot(10, 10, Color::RED))
-        });
-        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }, 1.0, 0, 1, || {
-            Some(solid_snapshot(20, 20, Color::BLUE))
-        });
-        assert_eq!(pool.byte_usage(), 10 * 10 * 4 + 20 * 20 * 4);
-        // Re-bake leaf 1 at a new content version with a DIFFERENT size — the byte
-        // accounting must REPLACE the old entry's bytes, not stack them.
-        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 1, 2, || {
-            Some(solid_snapshot(30, 30, Color::GREEN))
-        });
-        assert_eq!(pool.byte_usage(), 30 * 30 * 4 + 20 * 20 * 4);
+        assert_eq!(pool.byte_usage(), 0);
+        assert!(!pool.is_valid(key, 1.0, 1));
     }
 
     #[test]
@@ -628,41 +608,40 @@ mod tests {
     }
 
     #[test]
-    fn peek_any_returns_a_stale_step_snapshot_as_a_soft_fallback() {
-        // The band-cross fallback (#1-instance). A variant baked at step 1.0 is NOT
-        // valid once a zoom moves it to step 2.0 (is_valid → false; get_or_bake would
-        // re-bake) — but during the budget-deferred / mid-sweep settle, peek_any still
-        // hands back the step-1.0 image so the instance blits it (soft) instead of
-        // flashing BLANK.
+    fn peek_any_keeps_and_stamps_a_stale_snapshot_as_a_soft_fallback() {
+        // Between zoom steps the current snapshot can be stale. Keep showing
+        // the cached image and mark it in use until the replacement is ready.
         let mut pool = SnapshotPool::new();
-        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0, 1, || {
-            Some(solid_snapshot(20, 20, Color::RED))
-        });
-        assert!(!pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 2.0, 0), "stale at the new step");
-        assert!(
-            pool.peek_any(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 9).is_some(),
-            "peek_any returns the stale-step image as a fallback"
-        );
-        // A never-baked variant has nothing to fall back to → None (genuinely blank).
-        assert!(pool.peek_any(SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }, 9).is_none());
-    }
+        let key = SnapshotKey::ResolvedInstance {
+            variant_id: 1,
+            props_hash: 0,
+        };
+        let missing = SnapshotKey::ResolvedInstance {
+            variant_id: 2,
+            props_hash: 0,
+        };
+        let original = pool
+            .get_or_bake(key, 1.0, 0, 1, || Some(solid_snapshot(20, 20, Color::RED)))
+            .expect("first bake")
+            .unique_id();
 
-    #[test]
-    fn peek_any_keeps_the_stale_entry_and_stamps_lru() {
-        // Unlike get_or_bake (which DROPS a stale entry before re-baking), peek_any
-        // must KEEP the old snapshot so the pending re-bake still has it to blit next
-        // frame — and it stamps last_used so the fallback we're showing isn't evicted.
-        let mut pool = SnapshotPool::new();
-        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0, 1, || {
-            Some(solid_snapshot(20, 20, Color::RED))
-        });
-        let before = pool.len();
-        assert!(pool.peek_any(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 9).is_some());
-        assert_eq!(pool.len(), before, "peek_any never evicts");
-        assert!(
-            pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0),
-            "the entry survives at its own step for the eventual hit"
+        assert!(!pool.is_valid(key, 2.0, 0), "stale at the new step");
+        assert_eq!(
+            pool.peek_any(key, 9)
+                .expect("fallback must be visible")
+                .unique_id(),
+            original
         );
+        assert_eq!(pool.len(), 1, "peek never evicts");
+        assert_eq!(
+            pool.entries[&key].last_used, 9,
+            "fallback is warm this frame"
+        );
+        assert!(
+            pool.is_valid(key, 1.0, 0),
+            "entry remains valid at its old step"
+        );
+        assert!(pool.peek_any(missing, 9).is_none());
     }
 
     #[test]

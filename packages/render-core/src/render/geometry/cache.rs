@@ -377,27 +377,7 @@ mod tests {
     }
 
     #[test]
-    fn radial_hit_at_shared_capacity_does_not_clear_or_rebuild() {
-        let mut cache = SilhouetteCache::new();
-        let radial = RadialShapeData {
-            point_count: 60,
-            inner_ratio: Some(0.382),
-        };
-        cache.radial(&radial, 200.0, 120.0, 8.0, 0.6, 32.0).unwrap();
-        for index in 0..SILHOUETTE_CACHE_CAP - 1 {
-            cache.rounded_rect(index as f32, 10.0, [0.0; 4], 0.0);
-        }
-        assert_eq!(cache.len(), SILHOUETTE_CACHE_CAP);
-        assert_eq!(cache.radial_build_count(), 1);
-
-        cache.radial(&radial, 200.0, 120.0, 8.0, 0.6, 32.0).unwrap();
-
-        assert_eq!(cache.len(), SILHOUETTE_CACHE_CAP);
-        assert_eq!(cache.radial_build_count(), 1);
-    }
-
-    #[test]
-    fn rounded_hit_at_shared_capacity_does_not_clear_or_rebuild() {
+    fn radial_and_rounded_hits_at_shared_capacity_do_not_clear_or_rebuild() {
         let mut cache = SilhouetteCache::new();
         let radial = RadialShapeData {
             point_count: 5,
@@ -405,10 +385,21 @@ mod tests {
         };
         let radial_path = cache.radial(&radial, 200.0, 120.0, 8.0, 0.6, 0.0).unwrap();
         let rounded_path = cache.rounded_rect(200.0, 120.0, [8.0; 4], 0.6);
-        for index in 0..SILHOUETTE_CACHE_CAP - 2 {
+        let star = RadialShapeData {
+            point_count: 60,
+            inner_ratio: Some(0.382),
+        };
+        let star_path = cache.radial(&star, 200.0, 120.0, 8.0, 0.6, 32.0).unwrap();
+        for index in 0..SILHOUETTE_CACHE_CAP - 3 {
             cache.rounded_rect(index as f32, 10.0, [0.0; 4], 0.0);
         }
         assert_eq!(cache.len(), SILHOUETTE_CACHE_CAP);
+        assert_eq!(cache.radial_build_count(), 2);
+
+        let star_hit = cache.radial(&star, 200.0, 120.0, 8.0, 0.6, 32.0).unwrap();
+        assert_eq!(star_hit.generation_id(), star_path.generation_id());
+        assert_eq!(cache.len(), SILHOUETTE_CACHE_CAP);
+        assert_eq!(cache.radial_build_count(), 2);
 
         for _ in 0..3 {
             let hit = cache.rounded_rect(200.0, 120.0, [8.0; 4], 0.6);
@@ -417,7 +408,7 @@ mod tests {
             assert_eq!(hit, rounded_path);
             let radial_hit = cache.radial(&radial, 200.0, 120.0, 8.0, 0.6, 0.0).unwrap();
             assert_eq!(radial_hit.generation_id(), radial_path.generation_id());
-            assert_eq!(cache.radial_build_count(), 1);
+            assert_eq!(cache.radial_build_count(), 2);
         }
     }
 

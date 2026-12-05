@@ -177,41 +177,76 @@ fn scene(state: &mut RenderState, left: Use) {
 }
 
 #[test]
-fn registering_after_usage_repaints_the_node() {
+fn a_used_program_repaints_only_its_users_across_registration_and_refusal() {
     let mut state = make_state();
     scene(&mut state, Use::Fill(PROGRAM));
-    // Unregistered: the program fill paints nothing, the ordinary fill shows.
     assert_eq!(pixel(&mut state, 50, 70), [255, 0, 0, 255]);
     assert_eq!(settle(&mut state), 0, "a settled scene paints nothing");
+
+    // Distinct shader source so this registration does not warm the user's compile cache.
+    let unused_fill = "half4 main(float2 p) { return half4(1, 0, 1, 1); }";
+    assert_eq!(
+        state.register_program(&definition(PROGRAM + 1, 0, unused_fill)),
+        REGISTER_PROGRAM_OK
+    );
+    assert_eq!(
+        settle(&mut state),
+        0,
+        "an unused registration repaints nothing"
+    );
 
     assert_eq!(
         state.register_program(&definition(PROGRAM, 0, GREEN_FILL)),
         REGISTER_PROGRAM_OK
     );
+    assert_eq!(settle(&mut state), 1, "exactly the user's tile repaints");
+    assert_eq!(pixel(&mut state, 50, 70), [0, 255, 0, 255]);
+    assert_eq!(pixel(&mut state, 650, 70), [0, 0, 255, 255]);
+
+    let truncated = definition(PROGRAM, 0, GREEN_FILL);
+    assert_eq!(
+        state.register_program(&truncated[..truncated.len() - 1]),
+        REGISTER_PROGRAM_MALFORMED
+    );
+    assert_eq!(settle(&mut state), 0, "a malformed payload changes nothing");
+    assert_eq!(pixel(&mut state, 50, 70), [0, 255, 0, 255]);
+
+    assert_eq!(
+        state.register_program(&definition(PROGRAM, 0, "half4 main(float2 p) { oops }")),
+        REGISTER_PROGRAM_REFUSED
+    );
+    assert!(state
+        .programs()
+        .diagnostics()
+        .iter()
+        .any(|d| d.wire_id == PROGRAM));
     assert_eq!(
         settle(&mut state),
         1,
-        "exactly the user's tile repaints, the other node's does not"
+        "the refused definition detached its predecessor"
     );
-    // Registered: the program fill, above the ordinary one, now shows.
+    assert_eq!(pixel(&mut state, 50, 70), [255, 0, 0, 255]);
+
+    assert_eq!(
+        state.register_program(&definition(PROGRAM, 0, GREEN_FILL)),
+        REGISTER_PROGRAM_OK
+    );
+    assert!(state
+        .programs()
+        .diagnostics()
+        .iter()
+        .all(|d| d.wire_id != PROGRAM));
+    assert_eq!(settle(&mut state), 1);
     assert_eq!(pixel(&mut state, 50, 70), [0, 255, 0, 255]);
-    assert_eq!(pixel(&mut state, 650, 70), [0, 0, 255, 255]);
-}
-
-#[test]
-fn re_registering_new_source_updates_the_node() {
-    let mut state = make_state();
-    scene(&mut state, Use::Fill(PROGRAM));
-    state.register_program(&definition(PROGRAM, 0, GREEN_FILL));
-    settle(&mut state);
-
     assert_eq!(
         state.register_program(&definition(PROGRAM, 0, YELLOW_FILL)),
         REGISTER_PROGRAM_OK
     );
     assert_eq!(settle(&mut state), 1);
+    assert_eq!(pixel(&mut state, 50, 70), [255, 255, 0, 255]);
     state.unregister_program(PROGRAM);
     assert_eq!(settle(&mut state), 1, "unregistering repaints the user too");
+    assert_eq!(pixel(&mut state, 50, 70), [255, 0, 0, 255]);
 }
 
 #[test]
@@ -223,17 +258,6 @@ fn a_program_used_only_as_an_effect_repaints_its_node() {
         REGISTER_PROGRAM_OK
     );
     assert_eq!(settle(&mut state), 1);
-}
-
-#[test]
-fn a_program_nobody_uses_repaints_nothing() {
-    let mut state = make_state();
-    scene(&mut state, Use::Fill(PROGRAM));
-    assert_eq!(
-        state.register_program(&definition(PROGRAM + 1, 0, GREEN_FILL)),
-        REGISTER_PROGRAM_OK
-    );
-    assert_eq!(settle(&mut state), 0);
 }
 
 #[test]
@@ -267,43 +291,4 @@ fn the_user_index_follows_incremental_and_bulk_deltas() {
         0
     );
     assert_eq!(state.program_users_of(PROGRAM), vec![5]);
-}
-
-#[test]
-fn registration_statuses_and_refusals() {
-    let mut state = make_state();
-    scene(&mut state, Use::Fill(PROGRAM));
-    state.register_program(&definition(PROGRAM, 0, GREEN_FILL));
-    settle(&mut state);
-
-    let truncated = definition(PROGRAM, 0, GREEN_FILL);
-    assert_eq!(
-        state.register_program(&truncated[..truncated.len() - 1]),
-        REGISTER_PROGRAM_MALFORMED
-    );
-    assert_eq!(settle(&mut state), 0, "a malformed payload changes nothing");
-
-    assert_eq!(
-        state.register_program(&definition(PROGRAM, 0, "half4 main(float2 p) { oops }")),
-        REGISTER_PROGRAM_REFUSED
-    );
-    assert!(state
-        .programs()
-        .diagnostics()
-        .iter()
-        .any(|d| d.wire_id == PROGRAM));
-    assert_eq!(
-        settle(&mut state),
-        1,
-        "a refused definition detached the previous one, so its user repaints"
-    );
-    state.register_program(&definition(PROGRAM, 0, GREEN_FILL));
-    assert!(
-        state
-            .programs()
-            .diagnostics()
-            .iter()
-            .all(|d| d.wire_id != PROGRAM),
-        "a successful registration clears the id's stale diagnostics"
-    );
 }

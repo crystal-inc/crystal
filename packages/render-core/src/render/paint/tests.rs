@@ -277,7 +277,7 @@ fn paint_to_surface_with_images(
 }
 
 #[test]
-fn image_fill_draws_registered_pixels_and_respects_fill_order() {
+fn image_fills_respect_layer_order_node_clip_and_opacity() {
     let mut pool = ShapesPool::new();
     let mut shape = rect(1, 0, 10.0, 10.0, 40.0, 40.0, 0);
     shape.fills = vec![
@@ -301,10 +301,26 @@ fn image_fill_draws_registered_pixels_and_respects_fill_order() {
         },
     ];
     pool.upsert(shape);
-    let provider = TestImageProvider(HashMap::from([(
-        7,
-        solid_image(skia_safe::Color::from_rgb(0, 255, 0)),
-    )]));
+
+    let mut shape = rect(2, 0, 80.0, 10.0, 40.0, 40.0, 0);
+    shape.kind = Kind::Ellipse;
+    shape.fills = vec![Fill {
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        opacity: 0.5,
+        paint: PaintData::Image {
+            image: ImageRef {
+                asset_id: 8,
+                fit: ImageFit::Fill,
+                ..Default::default()
+            },
+        },
+    }];
+    pool.upsert(shape);
+    let provider = TestImageProvider(HashMap::from([
+        (7, solid_image(skia_safe::Color::from_rgb(0, 255, 0))),
+        (8, solid_image(skia_safe::Color::from_rgb(0, 0, 255))),
+    ]));
 
     let mut surface = paint_to_surface_with_images(&pool, &test_viewport(), &provider);
 
@@ -314,41 +330,16 @@ fn image_fill_draws_registered_pixels_and_respects_fill_order() {
         2,
         "solid fill paints above image fill",
     );
-}
 
-#[test]
-fn image_fill_is_clipped_to_shape_silhouette_and_opacity() {
-    let mut pool = ShapesPool::new();
-    let mut shape = rect(1, 0, 10.0, 10.0, 40.0, 40.0, 0);
-    shape.kind = Kind::Ellipse;
-    shape.fills = vec![Fill {
-        visible: true,
-        blend_mode: BlendMode::Normal,
-        opacity: 0.5,
-        paint: PaintData::Image {
-            image: ImageRef {
-                asset_id: 7,
-                fit: ImageFit::Fill,
-                ..Default::default()
-            },
-        },
-    }];
-    pool.upsert(shape);
-    let provider = TestImageProvider(HashMap::from([(
-        7,
-        solid_image(skia_safe::Color::from_rgb(0, 0, 255)),
-    )]));
-
-    let mut surface = paint_to_surface_with_images(&pool, &test_viewport(), &provider);
 
     assert_px_close(
-        read_px(&mut surface, 30, 30),
+        read_px(&mut surface, 100, 30),
         [0, 0, 255, 128],
         2,
         "image fill opacity",
     );
     assert_px_close(
-        read_px(&mut surface, 11, 11),
+        read_px(&mut surface, 81, 11),
         [0, 0, 0, 0],
         2,
         "ellipse corner",
@@ -610,103 +601,90 @@ fn subpixel_container_with_large_child_is_not_skipped() {
 }
 
 #[test]
-fn nested_child_paints_at_accumulated_world_position() {
-    // Frame at (100,100) (no clip, no fill), child rect LOCAL (10,10) 50×50
-    // → painted at WORLD (110,110)-(160,160), NOT at its raw local coords.
+fn frame_and_group_children_use_their_parent_translation_and_rotation() {
     let mut pool = ShapesPool::new();
     pool.upsert(frame(1, 0, 100.0, 100.0, 200.0, 200.0, 0));
     pool.upsert(rect(2, 1, 10.0, 10.0, 50.0, 50.0, 0xFF0000FF));
 
+    pool.upsert(group(3, 0, 300.0, 100.0, 200.0, 200.0));
+    pool.upsert(rect(4, 3, 10.0, 10.0, 50.0, 50.0, 0x00FF00FF));
+
+    let mut rotated = frame(5, 0, 0.0, 260.0, 100.0, 100.0, 0);
+    rotated.rotation = 90.0;
+    pool.upsert(rotated);
+    pool.upsert(rect(6, 5, 150.0, 0.0, 80.0, 20.0, 0x0000FFFF));
+
     let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
     assert_eq!(read_px(&mut surface, 130, 130), [255, 0, 0, 255]);
-    // The raw local position must be empty (the pre-fix behavior painted here).
-    assert_eq!(read_px(&mut surface, 30, 30), [0, 0, 0, 0]);
+    assert_eq!(read_px(&mut surface, 330, 130), [0, 255, 0, 255]);
+    assert_eq!(
+        read_px(&mut surface, 30, 30),
+        [0, 0, 0, 0],
+        "raw child position"
+    );
+    assert_eq!(
+        read_px(&mut surface, 450, 250),
+        [0, 0, 0, 0],
+        "body-less group"
+    );
+
+    // The child's local center (190, 10) rotates about (50, 50), then translates.
+    assert_eq!(read_px(&mut surface, 90, 450), [0, 0, 255, 255]);
+    assert_eq!(
+        read_px(&mut surface, 190, 300),
+        [0, 0, 0, 0],
+        "unrotated child position"
+    );
 }
 
 #[test]
-fn group_is_body_less_and_its_children_paint_through() {
-    // A group at (100,100) 200×200 has NO body (no fills/strokes/clip); its
-    // child rect at LOCAL (10,10) 50×50 → painted at WORLD (110,110)-(160,160).
-    // Mirrors `nested_child_paints_at_accumulated_world_position` but with a
-    // group parent — the container is structure-driven, so the child paints
-    // through exactly as under a fill-less frame.
+fn horizontal_flip_and_its_composition_with_rotation_preserve_rounded_geometry() {
+    // The two isolated silhouettes fit in one tile at the original scale.
     let mut pool = ShapesPool::new();
-    pool.upsert(group(1, 0, 100.0, 100.0, 200.0, 200.0));
-    pool.upsert(rect(2, 1, 10.0, 10.0, 50.0, 50.0, 0xFF0000FF));
+    {
+        // Rect at (100,100) 80×80 with ONLY the top-left corner rounded (r=40).
+        // flip_horizontal mirrors about the vertical center line x=140, so the
+        // rounded cut moves to the TOP-RIGHT: the original tl-cut pixel
+        // (102,102) becomes painted, and its mirror (178,102) becomes empty.
+        let mut r = rect(1, 0, 100.0, 100.0, 80.0, 80.0, 0xFF0000FF);
+        r.corner_radius = [40.0, 0.0, 0.0, 0.0];
+        r.flip_horizontal = true;
+        pool.upsert(r);
+    }
+    {
+        // BOTH rotation and flip on one shape: rect at (100,100) 80×80,
+        // rotation 90°, flip_horizontal, ONLY the top-left corner rounded
+        // (r=40). Local matrix (center c = (40,40)):
+        //   T(140,140) · R(90°) · F(-1,1) · T(-40,-40)
+        // A local point (px,py) maps step by step:
+        //   T(-40,-40): (px-40, py-40)
+        //   F(-1,1):    (40-px, py-40)
+        //   R(90°), (u,v)→(-v,u): (40-py, 40-px)
+        //   T(140,140): (180-py, 180-px)
+        // So the rounded LOCAL top-left corner (0,0) lands at WORLD (180,180):
+        // the cut shows at the world BOTTOM-RIGHT. Pixel (178,178) samples
+        // local ≈ (1.5,1.5) — outside the r=40 arc (distance from (40,40) ≈
+        // 54 > 40) → EMPTY. With rotation ONLY (no flip) the same pixel maps
+        // to local ≈ (78.5,1.5) — painted — so this pins the flip×rotation
+        // COMPOSITION, not either transform alone. The world bottom-left
+        // (102,178) maps to local ≈ (1.5,77.5) — an unrounded corner —
+        // painted; the center stays painted.
+        let mut r = rect(2, 0, 100.0, 220.0, 80.0, 80.0, 0xFF0000FF);
+        r.rotation = 90.0;
+        r.flip_horizontal = true;
+        r.corner_radius = [40.0, 0.0, 0.0, 0.0];
+        pool.upsert(r);
+    }
 
     let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
-    // Child paints at accumulated world position.
-    assert_eq!(read_px(&mut surface, 130, 130), [255, 0, 0, 255]);
-    // The group's OWN box (outside the child) is empty — it paints no body.
-    assert_eq!(read_px(&mut surface, 250, 250), [0, 0, 0, 0]);
-}
 
-#[test]
-fn child_under_rotated_parent_composes_hierarchically_d10() {
-    // Parent frame at (0,0) 100×100 rotated 90° (pivot = its center (50,50));
-    // child rect LOCAL (150,0) 80×20, rotation 0. D10 (hierarchical composition): the
-    // child's POSITION rotates with the parent. Local center of child = (190,10) ->
-    // rotate 90° CW around (50,50) -> world (90, 190). The child also
-    // RENDERS rotated 90°. So pixels at world (90,190)±(10,40) are blue.
-    let mut pool = ShapesPool::new();
-    let mut f = frame(1, 0, 0.0, 0.0, 100.0, 100.0, 0);
-    f.rotation = 90.0;
-    pool.upsert(f);
-    pool.upsert(rect(2, 1, 150.0, 0.0, 80.0, 20.0, 0x0000FFFF));
-    let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
-    assert_eq!(read_px(&mut surface, 90, 190), [0, 0, 255, 255]);
-    // The OLD engine-math location (child at unrotated (150..230, 0..20),
-    // rotated only around its own center) must now be EMPTY:
-    assert_eq!(read_px(&mut surface, 190, 40), [0, 0, 0, 0]);
-}
-
-#[test]
-fn flip_horizontal_mirrors_geometry_about_shape_center() {
-    // Rect at (100,100) 80×80 with ONLY the top-left corner rounded (r=40).
-    // flip_horizontal mirrors about the vertical center line x=140, so the
-    // rounded cut moves to the TOP-RIGHT: the original tl-cut pixel
-    // (102,102) becomes painted, and its mirror (178,102) becomes empty.
-    let mut pool = ShapesPool::new();
-    let mut r = rect(1, 0, 100.0, 100.0, 80.0, 80.0, 0xFF0000FF);
-    r.corner_radius = [40.0, 0.0, 0.0, 0.0];
-    r.flip_horizontal = true;
-    pool.upsert(r);
-
-    let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
     assert_eq!(read_px(&mut surface, 102, 102), [255, 0, 0, 255]);
     assert_eq!(read_px(&mut surface, 178, 102), [0, 0, 0, 0]);
-}
 
-#[test]
-fn rotation_and_flip_compose_on_same_shape() {
-    // BOTH rotation and flip on one shape: rect at (100,100) 80×80,
-    // rotation 90°, flip_horizontal, ONLY the top-left corner rounded
-    // (r=40). Local matrix (center c = (40,40)):
-    //   T(140,140) · R(90°) · F(-1,1) · T(-40,-40)
-    // A local point (px,py) maps step by step:
-    //   T(-40,-40): (px-40, py-40)
-    //   F(-1,1):    (40-px, py-40)
-    //   R(90°), (u,v)→(-v,u): (40-py, 40-px)
-    //   T(140,140): (180-py, 180-px)
-    // So the rounded LOCAL top-left corner (0,0) lands at WORLD (180,180):
-    // the cut shows at the world BOTTOM-RIGHT. Pixel (178,178) samples
-    // local ≈ (1.5,1.5) — outside the r=40 arc (distance from (40,40) ≈
-    // 54 > 40) → EMPTY. With rotation ONLY (no flip) the same pixel maps
-    // to local ≈ (78.5,1.5) — painted — so this pins the flip×rotation
-    // COMPOSITION, not either transform alone. The world bottom-left
-    // (102,178) maps to local ≈ (1.5,77.5) — an unrounded corner —
-    // painted; the center stays painted.
-    let mut pool = ShapesPool::new();
-    let mut r = rect(1, 0, 100.0, 100.0, 80.0, 80.0, 0xFF0000FF);
-    r.rotation = 90.0;
-    r.flip_horizontal = true;
-    r.corner_radius = [40.0, 0.0, 0.0, 0.0];
-    pool.upsert(r);
-
-    let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
-    assert_eq!(read_px(&mut surface, 178, 178), [0, 0, 0, 0]);
-    assert_eq!(read_px(&mut surface, 102, 178), [255, 0, 0, 255]);
-    assert_eq!(read_px(&mut surface, 140, 140), [255, 0, 0, 255]);
+    // The local pixel coordinates below are offset by (0, 120).
+    assert_eq!(read_px(&mut surface, 178, 298), [0, 0, 0, 0]);
+    assert_eq!(read_px(&mut surface, 102, 298), [255, 0, 0, 255]);
+    assert_eq!(read_px(&mut surface, 140, 260), [255, 0, 0, 255]);
 }
 
 #[test]
@@ -1370,88 +1348,40 @@ fn clipping_frame_outside_tile_skips_its_subtree() {
 }
 
 #[test]
-fn modifier_translation_shifts_painted_shape() {
-    // Rect at (10,10) 50×50 with an active drag overlay of (+100, 0) must
-    // paint at (110,10)-(160,60) — the presence drag is render-visible.
+fn tile_paints_live_translation_size_corner_and_rotation_modifiers_at_their_own_nodes() {
     let mut pool = ShapesPool::new();
     pool.upsert(rect(1, 0, 10.0, 10.0, 50.0, 50.0, 0xFF0000FF));
+    pool.upsert(frame(2, 0, 0.0, 100.0, 100.0, 100.0, 0));
+    pool.upsert(rect(3, 2, 10.0, 10.0, 30.0, 30.0, 0x00FF00FF));
+    pool.upsert(rect(4, 0, 10.0, 210.0, 50.0, 50.0, 0x0000FFFF));
+    pool.upsert(rect(5, 0, 300.0, 100.0, 80.0, 80.0, 0xFF0000FF));
+    pool.upsert(rect(6, 0, 300.0, 300.0, 100.0, 20.0, 0x00FF00FF));
+
     let mut mods = Modifiers::new();
     mods.set_modifier(1, 100.0, 0.0);
+    mods.set_modifier(2, 200.0, 0.0);
+    mods.set_box(4, 10.0, 210.0, 100.0, 100.0, 0.0, 0.0, false);
+    mods.set_corner(5, [40.0, 0.0, 0.0, 0.0]);
+    mods.set_box(6, 300.0, 300.0, 100.0, 20.0, 90.0, 0.0, false);
 
     let mut surface = paint_to_surface(&pool, &mods, &test_viewport());
+    // Leaf and parent movement both leave their former pixels empty.
     assert_eq!(read_px(&mut surface, 120, 20), [255, 0, 0, 255]);
-    // The committed (pre-drag) position must be empty during the gesture.
     assert_eq!(read_px(&mut surface, 20, 20), [0, 0, 0, 0]);
-}
+    assert_eq!(read_px(&mut surface, 225, 125), [0, 255, 0, 255]);
+    assert_eq!(read_px(&mut surface, 25, 125), [0, 0, 0, 0]);
 
-#[test]
-fn modifier_on_parent_carries_children() {
-    // Dragging a frame visually carries its children: frame at (0,0) with a
-    // (+200, 0) overlay, child rect LOCAL (10,10) 30×30 → painted at (210,10).
-    let mut pool = ShapesPool::new();
-    pool.upsert(frame(1, 0, 0.0, 0.0, 100.0, 100.0, 0));
-    pool.upsert(rect(2, 1, 10.0, 10.0, 30.0, 30.0, 0x00FF00FF));
-    let mut mods = Modifiers::new();
-    mods.set_modifier(1, 200.0, 0.0);
-
-    let mut surface = paint_to_surface(&pool, &mods, &test_viewport());
-    assert_eq!(read_px(&mut surface, 225, 25), [0, 255, 0, 255]);
-    assert_eq!(read_px(&mut surface, 25, 25), [0, 0, 0, 0]);
-}
-
-#[test]
-fn box_modifier_changes_painted_size() {
-    // A 50×50 rect at (10,10) with a 100×100 box override at the same
-    // origin must paint the FULL 100×100 — a live resize gesture is
-    // render-visible. Pixel (95,95) is inside the override but outside
-    // the committed box.
-    let mut pool = ShapesPool::new();
-    pool.upsert(rect(1, 0, 10.0, 10.0, 50.0, 50.0, 0xFF0000FF));
-    let mut mods = Modifiers::new();
-    mods.set_box(1, 10.0, 10.0, 100.0, 100.0, 0.0, 0.0, false);
-
-    let mut surface = paint_to_surface(&pool, &mods, &test_viewport());
-    assert_eq!(read_px(&mut surface, 95, 95), [255, 0, 0, 255]);
-    assert_eq!(read_px(&mut surface, 50, 50), [255, 0, 0, 255]);
-    // Outside the override box → empty.
-    assert_eq!(read_px(&mut surface, 120, 120), [0, 0, 0, 0]);
-}
-
-#[test]
-fn corner_modifier_paints_rounded_corners() {
-    // A square rect with a live corner-radius override paints an rrect:
-    // the corner pixel is cut away, the center stays painted.
-    let mut pool = ShapesPool::new();
-    pool.upsert(rect(1, 0, 100.0, 100.0, 80.0, 80.0, 0xFF0000FF));
-    let mut mods = Modifiers::new();
-    mods.set_corner(1, [40.0, 0.0, 0.0, 0.0]);
-
-    let mut surface = paint_to_surface(&pool, &mods, &test_viewport());
-    // Top-left corner pixel: local ≈ (2,2), distance from arc center
-    // (40,40) ≈ 54 > 40 → cut away by the override.
-    assert_eq!(read_px(&mut surface, 102, 102), [0, 0, 0, 0]);
-    // Unrounded corner + center stay painted.
-    assert_eq!(read_px(&mut surface, 178, 102), [255, 0, 0, 255]);
-    assert_eq!(read_px(&mut surface, 140, 140), [255, 0, 0, 255]);
-}
-
-#[test]
-fn box_modifier_with_rotation_paints_rotated() {
-    // Rotate/scale gesture (matrix §9a): a wide rect with a 90°-rotated
-    // box override paints VERTICAL. Box (100,100) 100×20 rotated 90°
-    // about its center (150,110): the painted body spans
-    // x ∈ [140,160], y ∈ [60,160].
-    let mut pool = ShapesPool::new();
-    pool.upsert(rect(1, 0, 100.0, 100.0, 100.0, 20.0, 0xFF0000FF));
-    let mut mods = Modifiers::new();
-    mods.set_box(1, 100.0, 100.0, 100.0, 20.0, 90.0, 0.0, false);
-
-    let mut surface = paint_to_surface(&pool, &mods, &test_viewport());
-    // Inside the rotated body, outside the unrotated one.
-    assert_eq!(read_px(&mut surface, 150, 70), [255, 0, 0, 255]);
-    assert_eq!(read_px(&mut surface, 150, 150), [255, 0, 0, 255]);
-    // Inside the unrotated body, outside the rotated one → empty.
-    assert_eq!(read_px(&mut surface, 110, 110), [0, 0, 0, 0]);
+    // Resize adds pixels beyond the committed box, rounds only the selected
+    // corner on a different node, and rotates the final box around its center.
+    assert_eq!(read_px(&mut surface, 95, 295), [0, 0, 255, 255]);
+    assert_eq!(read_px(&mut surface, 50, 250), [0, 0, 255, 255]);
+    assert_eq!(read_px(&mut surface, 120, 320), [0, 0, 0, 0]);
+    assert_eq!(read_px(&mut surface, 302, 102), [0, 0, 0, 0]);
+    assert_eq!(read_px(&mut surface, 378, 102), [255, 0, 0, 255]);
+    assert_eq!(read_px(&mut surface, 340, 140), [255, 0, 0, 255]);
+    assert_eq!(read_px(&mut surface, 350, 270), [0, 255, 0, 255]);
+    assert_eq!(read_px(&mut surface, 350, 350), [0, 255, 0, 255]);
+    assert_eq!(read_px(&mut surface, 310, 310), [0, 0, 0, 0]);
 }
 
 // ── B.3 multi-fill pass ──────────────────────────────────────────────
@@ -1638,7 +1568,7 @@ fn gradient_scene() -> ShapesPool {
 }
 
 #[test]
-fn gradient_renders_live_when_shape_is_perceptible() {
+fn gradient_stays_live_until_its_shape_is_a_near_dot() {
     // PER-EFFECT DEVICE-SIZE flatten: a gradient flattens ONLY when the shape it
     // fills is a near-dot on screen. At scale 0.3 the 200×200 shape is 60 device
     // px — far above the ~4 px dot threshold — so the gradient renders LIVE. This
@@ -1657,15 +1587,11 @@ fn gradient_renders_live_when_shape_is_perceptible() {
         4,
         "live, perceptible shape",
     );
-}
 
-#[test]
-fn gradient_flattens_only_when_shape_is_a_near_dot() {
     // At extreme zoom the 200×200 shape shrinks to a few device px (200 × 0.015 =
     // 3 px < the ~4 px threshold): the ramp is imperceptible, so the gradient
     // flattens to its FIRST stop (red). A probe INSIDE the 3 px dot reads solid
     // red — not the live-gradient purple its world position (t = 0.5) would give.
-    let pool = gradient_scene();
     let vp = Viewport {
         scale: 0.015,
         ..test_viewport()
@@ -1927,25 +1853,100 @@ fn line_and_arrow_suppress_fills_and_paint_gradient_strokes() {
 }
 
 #[test]
-fn arrow_paints_arrow_head_at_the_end() {
-    // Horizontal arrow at (50,50), local (0,0)→(100,0): shaft world
-    // y=50, x ∈ [50,150], red center stroke w=4 → band y ∈ [48,52].
-    // End head (ArrowShape.ts constants: length 10, angle π/6, head
-    // stroke width 2): segment angle 0 → wings from tip (150,50) back to
-    // (141.34, 45) and (141.34, 55).
-    let mut s = polyline_shape(
-        Kind::Arrow,
-        50.0,
-        50.0,
-        100.0,
-        0.0,
-        vec![(0.0, 0.0), (100.0, 0.0)],
-        EndpointKind::None,
-        EndpointKind::Arrow,
-    );
-    s.strokes = vec![solid_stroke(0xFF0000FF, 4.0, StrokePosition::Center)];
+fn arrows_paint_only_the_authored_endpoint_shape_with_the_shaft_paint() {
+    // Each endpoint variant has its own row in the same transparent tile.
     let mut pool = ShapesPool::new();
-    pool.upsert(s);
+    {
+        // Horizontal arrow at (50,50), local (0,0)→(100,0): shaft world
+        // y=50, x ∈ [50,150], red center stroke w=4 → band y ∈ [48,52].
+        // End head (ArrowShape.ts constants: length 10, angle π/6, head
+        // stroke width 2): segment angle 0 → wings from tip (150,50) back to
+        // (141.34, 45) and (141.34, 55).
+        let mut s = polyline_shape(
+            Kind::Arrow,
+            50.0,
+            50.0,
+            100.0,
+            0.0,
+            vec![(0.0, 0.0), (100.0, 0.0)],
+            EndpointKind::None,
+            EndpointKind::Arrow,
+        );
+        s.strokes = vec![solid_stroke(0xFF0000FF, 4.0, StrokePosition::Center)];
+        pool.upsert(s);
+    }
+    {
+        // ArrowShape.ts start head: drawArrowhead(first, second) → segment
+        // angle atan2(first − second) = π for a +x shaft, so the wings run
+        // FORWARD from the start tip (50,50) to (58.66, 45) and (58.66, 55)
+        // — the head points outward (−x).
+        let mut s = polyline_shape(
+            Kind::Arrow,
+            50.0,
+            50.0,
+            100.0,
+            0.0,
+            vec![(0.0, 0.0), (100.0, 0.0)],
+            EndpointKind::Arrow,
+            EndpointKind::None,
+        );
+        s.strokes = vec![solid_stroke(0xFF0000FF, 4.0, StrokePosition::Center)];
+        s.id = 2;
+        s.y += 100.0;
+        pool.upsert(s);
+    }
+    {
+        // Re-baseline (matrix §11 known-gap): TS never painted the `circle`
+        // arrowhead. v2 paints it as a FILLED circle of radius
+        // ARROWHEAD_LENGTH / 2 = 5 centered on the endpoint — the natural
+        // reading ("round" arrowheads are filled dots).
+        let mut s = polyline_shape(
+            Kind::Arrow,
+            50.0,
+            50.0,
+            100.0,
+            0.0,
+            vec![(0.0, 0.0), (100.0, 0.0)],
+            EndpointKind::None,
+            EndpointKind::Circle,
+        );
+        s.strokes = vec![solid_stroke(0xFF0000FF, 4.0, StrokePosition::Center)];
+        s.id = 3;
+        s.y += 200.0;
+        pool.upsert(s);
+    }
+    {
+        // Matrix §11 bonus: the TS solid-only arrow restriction is gone — an
+        // arrow paints with ANY paint, and the heads use the SAME paint as
+        // the stroke (the gradient resolves in the shape's local space, so a
+        // wing pixel reads the gradient at ITS local x).
+        let mut s = polyline_shape(
+            Kind::Arrow,
+            50.0,
+            50.0,
+            100.0,
+            0.0,
+            vec![(0.0, 0.0), (100.0, 0.0)],
+            EndpointKind::None,
+            EndpointKind::Arrow,
+        );
+        s.strokes = vec![Stroke {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            position: StrokePosition::Center,
+            cap: crate::scene::paint_data::StrokeCap::Butt,
+            opacity: 1.0,
+            width: 4.0,
+            dash: Vec::new(),
+            dash_phase: 0.0,
+            paint: red_blue_gradient(),
+            border_contour: None,
+        }];
+        s.id = 4;
+        s.y += 300.0;
+        pool.upsert(s);
+    }
+
     let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
 
     // Shaft mid-span.
@@ -1968,47 +1969,57 @@ fn arrow_paints_arrow_head_at_the_end() {
     // start_endpoint = None: the would-be start-wing pixel (54,53)
     // (perp ≈ 0.78 to the hypothetical wing) must stay empty.
     assert_eq!(read_px(&mut surface, 54, 53), [0, 0, 0, 0], "no start head");
-}
 
-#[test]
-fn arrow_start_head_points_outward_along_reversed_first_segment() {
-    // ArrowShape.ts start head: drawArrowhead(first, second) → segment
-    // angle atan2(first − second) = π for a +x shaft, so the wings run
-    // FORWARD from the start tip (50,50) to (58.66, 45) and (58.66, 55)
-    // — the head points outward (−x).
-    let mut s = polyline_shape(
-        Kind::Arrow,
-        50.0,
-        50.0,
-        100.0,
-        0.0,
-        vec![(0.0, 0.0), (100.0, 0.0)],
-        EndpointKind::Arrow,
-        EndpointKind::None,
-    );
-    s.strokes = vec![solid_stroke(0xFF0000FF, 4.0, StrokePosition::Center)];
-    let mut pool = ShapesPool::new();
-    pool.upsert(s);
-    let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
-
+    // The local pixel coordinates below are offset by (0, 100).
     // Lower wing (54,52): center (54.5,52.5), perp ≈ 0.085 to the wing
     // line tip (50,50) → (58.66,55); y outside the shaft band [48,52].
     assert_px_close(
-        read_px(&mut surface, 54, 52),
+        read_px(&mut surface, 54, 152),
         [255, 0, 0, 255],
         3,
         "lower wing",
     );
     // Upper wing mirror (54,47): center (54.5,47.5), y < 48 (off shaft).
     assert_px_close(
-        read_px(&mut surface, 54, 47),
+        read_px(&mut surface, 54, 147),
         [255, 0, 0, 255],
         3,
         "upper wing",
     );
     // end_endpoint = None: the end-wing pixel from the test above stays
     // empty.
-    assert_eq!(read_px(&mut surface, 145, 52), [0, 0, 0, 0], "no end head");
+    assert_eq!(read_px(&mut surface, 145, 152), [0, 0, 0, 0], "no end head");
+
+    // The local pixel coordinates below are offset by (0, 200).
+    // FILLED-vs-STROKED discriminator (150,53): center (150.5,53.5) →
+    // dist ≈ 3.54 from the tip (150,50): inside the r=5 disc, but inside
+    // the HOLE of a hypothetical w=2 stroked ring (band [4,6]); y = 53.5
+    // is off the shaft band → only a filled dot paints here.
+    assert_px_close(
+        read_px(&mut surface, 150, 253),
+        [255, 0, 0, 255],
+        3,
+        "filled dot",
+    );
+    // (157,50): dist ≈ 7.5 > 5 → beyond the dot → empty.
+    assert_eq!(read_px(&mut surface, 157, 250), [0, 0, 0, 0], "beyond dot");
+
+    // The local pixel coordinates below are offset by (0, 300).
+    // Shaft near the start: local x = 2.5 → t = 0.025 → near-red.
+    assert_px_close(
+        read_px(&mut surface, 52, 350),
+        [249, 0, 6, 255],
+        3,
+        "shaft red end",
+    );
+    // Wing pixel (145,52): local (95.5, 2.5) → t = 0.955 → near-blue —
+    // the head reads the gradient, not a flattened solid.
+    assert_px_close(
+        read_px(&mut surface, 145, 352),
+        [11, 0, 244, 255],
+        3,
+        "gradient wing",
+    );
 }
 
 #[test]
@@ -2066,90 +2077,6 @@ fn round_endpoints_skip_duplicate_vertices_and_collapsed_segments_form_a_disc() 
             assert_px_close(read_px(&mut surface, 55, 49), [255, 0, 0, 255], 3, "collapsed round is a whole disc");
         }
     }
-}
-
-#[test]
-fn circle_arrowhead_paints_a_filled_dot() {
-    // Re-baseline (matrix §11 known-gap): TS never painted the `circle`
-    // arrowhead. v2 paints it as a FILLED circle of radius
-    // ARROWHEAD_LENGTH / 2 = 5 centered on the endpoint — the natural
-    // reading ("round" arrowheads are filled dots).
-    let mut s = polyline_shape(
-        Kind::Arrow,
-        50.0,
-        50.0,
-        100.0,
-        0.0,
-        vec![(0.0, 0.0), (100.0, 0.0)],
-        EndpointKind::None,
-        EndpointKind::Circle,
-    );
-    s.strokes = vec![solid_stroke(0xFF0000FF, 4.0, StrokePosition::Center)];
-    let mut pool = ShapesPool::new();
-    pool.upsert(s);
-    let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
-
-    // FILLED-vs-STROKED discriminator (150,53): center (150.5,53.5) →
-    // dist ≈ 3.54 from the tip (150,50): inside the r=5 disc, but inside
-    // the HOLE of a hypothetical w=2 stroked ring (band [4,6]); y = 53.5
-    // is off the shaft band → only a filled dot paints here.
-    assert_px_close(
-        read_px(&mut surface, 150, 53),
-        [255, 0, 0, 255],
-        3,
-        "filled dot",
-    );
-    // (157,50): dist ≈ 7.5 > 5 → beyond the dot → empty.
-    assert_eq!(read_px(&mut surface, 157, 50), [0, 0, 0, 0], "beyond dot");
-}
-
-#[test]
-fn arrow_gradient_paint_covers_shaft_and_heads() {
-    // Matrix §11 bonus: the TS solid-only arrow restriction is gone — an
-    // arrow paints with ANY paint, and the heads use the SAME paint as
-    // the stroke (the gradient resolves in the shape's local space, so a
-    // wing pixel reads the gradient at ITS local x).
-    let mut s = polyline_shape(
-        Kind::Arrow,
-        50.0,
-        50.0,
-        100.0,
-        0.0,
-        vec![(0.0, 0.0), (100.0, 0.0)],
-        EndpointKind::None,
-        EndpointKind::Arrow,
-    );
-    s.strokes = vec![Stroke {
-        visible: true,
-        blend_mode: BlendMode::Normal,
-        position: StrokePosition::Center,
-        cap: crate::scene::paint_data::StrokeCap::Butt,
-        opacity: 1.0,
-        width: 4.0,
-        dash: Vec::new(),
-        dash_phase: 0.0,
-        paint: red_blue_gradient(),
-        border_contour: None,
-    }];
-    let mut pool = ShapesPool::new();
-    pool.upsert(s);
-    let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
-
-    // Shaft near the start: local x = 2.5 → t = 0.025 → near-red.
-    assert_px_close(
-        read_px(&mut surface, 52, 50),
-        [249, 0, 6, 255],
-        3,
-        "shaft red end",
-    );
-    // Wing pixel (145,52): local (95.5, 2.5) → t = 0.955 → near-blue —
-    // the head reads the gradient, not a flattened solid.
-    assert_px_close(
-        read_px(&mut surface, 145, 52),
-        [11, 0, 244, 255],
-        3,
-        "gradient wing",
-    );
 }
 
 #[test]
@@ -2259,14 +2186,26 @@ fn ring_path_shape(rule: FillRule) -> Shape {
 }
 
 #[test]
-fn path_evenodd_hole_paints_ring_with_empty_center() {
-    // End-to-end PATH golden through the FULL tile walk (geometry.rs has
-    // unit tests for the path build; this pins the painted pixels).
-    // RE-BASELINE (golden class 2): the even-odd HOLE replaces today's TS
-    // polyclip fallback — the hole comes from Skia's fill rule, no boolean
-    // op preprocessing.
+fn path_fill_rules_disagree_on_the_center_of_the_same_contour() {
+    // The two fill rules use displaced copies of the exact same contour.
     let mut pool = ShapesPool::new();
-    pool.upsert(ring_path_shape(FillRule::EvenOdd));
+    {
+        // End-to-end PATH golden through the FULL tile walk (geometry.rs has
+        // unit tests for the path build; this pins the painted pixels).
+        // RE-BASELINE (golden class 2): the even-odd HOLE replaces today's TS
+        // polyclip fallback — the hole comes from Skia's fill rule, no boolean
+        // op preprocessing.
+        pool.upsert(ring_path_shape(FillRule::EvenOdd));
+    }
+    {
+        // Fill-rule contrast through the full walk: SAME two sub-paths, both
+        // wound the same way, nonzero rule → the inner region stays FILLED.
+        let mut nonzero = ring_path_shape(FillRule::NonZero);
+        nonzero.id = 2;
+        nonzero.x += 200.0;
+        pool.upsert(nonzero);
+    }
+
     let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
 
     // Ring pixel (60,60): center (60.5,60.5) → local (10.5,10.5) — inside
@@ -2291,22 +2230,15 @@ fn path_evenodd_hole_paints_ring_with_empty_center() {
     );
     // Above the apex (100,30): local (50.5,−20.5) > bulge reach → empty.
     assert_eq!(read_px(&mut surface, 100, 30), [0, 0, 0, 0], "above bulge");
-}
 
-#[test]
-fn path_nonzero_same_geometry_fills_the_center() {
-    // Fill-rule contrast through the full walk: SAME two sub-paths, both
-    // wound the same way, nonzero rule → the inner region stays FILLED.
-    let mut pool = ShapesPool::new();
-    pool.upsert(ring_path_shape(FillRule::NonZero));
-    let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+    // The local pixel coordinates below are offset by (200, 0).
     assert_eq!(
-        read_px(&mut surface, 100, 100),
+        read_px(&mut surface, 300, 100),
         [255, 0, 0, 255],
         "nonzero center"
     );
     assert_eq!(
-        read_px(&mut surface, 60, 60),
+        read_px(&mut surface, 260, 60),
         [255, 0, 0, 255],
         "ring still red"
     );
@@ -2515,30 +2447,74 @@ fn invisible_shape_paints_nothing() {
 // clip its children by the ROUNDED / SQUIRCLE silhouette, not a sharp box.
 
 #[test]
-fn rounded_frame_clips_child_by_the_arc() {
-    // CONFIRMING golden (re-baseline): the rounded-corner clip is the case
-    // today's TS sharp-rect mask gets WRONG (traits/ClipRegion.ts:25 masks
-    // with `rect(...)`, ignoring radii). render-core must clip by the ARC.
-    // Frame (40,40) 200×200, cornerRadius 24, clipContent. A child rect
-    // covers the whole frame body, so the frame's TOP-LEFT corner region
-    // is filled by the child only where the rounded clip admits it.
-    //
-    // Probe two pixels INSIDE the frame's top-left corner square (the
-    // 24×24 box from the frame origin (40,40) to (64,64)):
-    //   • OUTSIDE the r=24 arc — local (2,2) from the corner, distance
-    //     from arc center (24,24) ≈ 31 > 24 → CLIPPED (empty). A sharp-rect
-    //     clip (today's TS bug) would paint this pixel.
-    //   • INSIDE the arc — near the corner-square's inner diagonal, e.g.
-    //     local (30,30), distance ≈ 8.5 < 24 → child VISIBLE.
+fn child_clips_respect_rounding_smoothing_and_the_frame_transform() {
+    // These disjoint clip scopes share a tile without sharing any child geometry.
     let mut pool = ShapesPool::new();
-    let mut f = frame(1, 0, 40.0, 40.0, 200.0, 200.0, 0);
-    f.clip_content = true;
-    f.corner_radius = [24.0; 4];
-    pool.upsert(f);
-    // Child fully covers the frame body (LOCAL (0,0) → WORLD (40,40)).
-    pool.upsert(rect(2, 1, 0.0, 0.0, 200.0, 200.0, 0xFF0000FF));
+    {
+        // CONFIRMING golden (re-baseline): the rounded-corner clip is the case
+        // today's TS sharp-rect mask gets WRONG (traits/ClipRegion.ts:25 masks
+        // with `rect(...)`, ignoring radii). render-core must clip by the ARC.
+        // Frame (40,40) 200×200, cornerRadius 24, clipContent. A child rect
+        // covers the whole frame body, so the frame's TOP-LEFT corner region
+        // is filled by the child only where the rounded clip admits it.
+        //
+        // Probe two pixels INSIDE the frame's top-left corner square (the
+        // 24×24 box from the frame origin (40,40) to (64,64)):
+        //   • OUTSIDE the r=24 arc — local (2,2) from the corner, distance
+        //     from arc center (24,24) ≈ 31 > 24 → CLIPPED (empty). A sharp-rect
+        //     clip (today's TS bug) would paint this pixel.
+        //   • INSIDE the arc — near the corner-square's inner diagonal, e.g.
+        //     local (30,30), distance ≈ 8.5 < 24 → child VISIBLE.
+        let mut f = frame(1, 0, 40.0, 40.0, 200.0, 200.0, 0);
+        f.clip_content = true;
+        f.corner_radius = [24.0; 4];
+        pool.upsert(f);
+        // Child fully covers the frame body (LOCAL (0,0) → WORLD (40,40)).
+        pool.upsert(rect(2, 1, 0.0, 0.0, 200.0, 200.0, 0xFF0000FF));
+    }
+    {
+        // The RED→GREEN test: today's clip (clip_rrect) IGNORES corner_smoothing
+        // entirely, so a squircle frame clips with a plain circular-arc rrect.
+        // After the cutover the clip routes through `silhouette`, which honors
+        // cornerSmoothing — the child is clipped by the SQUIRCLE, whose
+        // edge-approach onset cuts inward MORE than the rrect arc (geometry.rs:
+        // `squircle_transition_cuts_inside_the_plain_rrect`).
+        //
+        // Frame (0,0) 200×200, r=60, cs=1.0 (max smoothing), clipContent; child
+        // covers the whole body. World == local (frame at origin). Pixel
+        // (48,198) on the bottom edge near the BL corner is one of exactly two
+        // pixels that solidly distinguish the two clips: the rrect's bottom edge
+        // there is still STRAIGHT (fully painted, α≈253), while the squircle's
+        // onset has already pulled the contour inward (α=0). A circular-arc clip
+        // (today's bug) paints it; the squircle clips it.
+        let mut f = frame(3, 0, 280.0, 0.0, 200.0, 200.0, 0);
+        f.clip_content = true;
+        f.corner_radius = [60.0; 4];
+        f.corner_smoothing = 1.0;
+        pool.upsert(f);
+        pool.upsert(rect(4, 3, 0.0, 0.0, 200.0, 200.0, 0x33CC66FF));
+    }
+    {
+        // A.4 confirmation: the clip is pushed inside the node matrix scope, so
+        // a rotated clipping frame clips its child by the ROTATED rounded
+        // boundary. Frame (60,60) 120×120, r=40, clipContent, rotation 45°
+        // about its center (120,120); child covers the body.
+        //
+        // The frame's TOP-LEFT corner (local (0,0)) rotates to the LEFT vertex
+        // of the diamond at world (120 − 60√2, 120) ≈ (35.1, 120). The rounded
+        // clip cuts that vertex. Probe a pixel just inside that rotated vertex
+        // tip — empty (rounded cut on the rotated boundary) — and the rotated
+        // center — visible.
+        let mut f = frame(5, 0, 60.0, 320.0, 120.0, 120.0, 0);
+        f.clip_content = true;
+        f.corner_radius = [40.0; 4];
+        f.rotation = 45.0;
+        pool.upsert(f);
+        pool.upsert(rect(6, 5, 0.0, 0.0, 120.0, 120.0, 0x0D99FFFF));
+    }
 
     let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+
     // World (42,42) = local-from-corner (2,2): outside the arc → clipped.
     assert_eq!(
         read_px(&mut surface, 42, 42),
@@ -2551,79 +2527,33 @@ fn rounded_frame_clips_child_by_the_arc() {
         [255, 0, 0, 255],
         "inside-arc pixel must show the child"
     );
-}
 
-#[test]
-fn squircle_frame_clips_child_by_the_squircle() {
-    // The RED→GREEN test: today's clip (clip_rrect) IGNORES corner_smoothing
-    // entirely, so a squircle frame clips with a plain circular-arc rrect.
-    // After the cutover the clip routes through `silhouette`, which honors
-    // cornerSmoothing — the child is clipped by the SQUIRCLE, whose
-    // edge-approach onset cuts inward MORE than the rrect arc (geometry.rs:
-    // `squircle_transition_cuts_inside_the_plain_rrect`).
-    //
-    // Frame (0,0) 200×200, r=60, cs=1.0 (max smoothing), clipContent; child
-    // covers the whole body. World == local (frame at origin). Pixel
-    // (48,198) on the bottom edge near the BL corner is one of exactly two
-    // pixels that solidly distinguish the two clips: the rrect's bottom edge
-    // there is still STRAIGHT (fully painted, α≈253), while the squircle's
-    // onset has already pulled the contour inward (α=0). A circular-arc clip
-    // (today's bug) paints it; the squircle clips it.
-    let mut pool = ShapesPool::new();
-    let mut f = frame(1, 0, 0.0, 0.0, 200.0, 200.0, 0);
-    f.clip_content = true;
-    f.corner_radius = [60.0; 4];
-    f.corner_smoothing = 1.0;
-    pool.upsert(f);
-    pool.upsert(rect(2, 1, 0.0, 0.0, 200.0, 200.0, 0x33CC66FF));
-
-    let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+    // The local pixel coordinates below are offset by (280, 0).
     // Squircle cuts further inward than the rrect along the edge approach.
     assert_eq!(
-        read_px(&mut surface, 48, 198),
+        read_px(&mut surface, 328, 198),
         [0, 0, 0, 0],
         "squircle clip cuts where a circular-arc clip would still paint"
     );
     // Deep interior: visible under any reasonable corner shape.
     assert_eq!(
-        read_px(&mut surface, 100, 100),
+        read_px(&mut surface, 380, 100),
         [51, 204, 102, 255],
         "interior child pixel stays visible"
     );
-}
 
-#[test]
-fn rounded_clip_rotates_with_the_frame() {
-    // A.4 confirmation: the clip is pushed inside the node matrix scope, so
-    // a rotated clipping frame clips its child by the ROTATED rounded
-    // boundary. Frame (60,60) 120×120, r=40, clipContent, rotation 45°
-    // about its center (120,120); child covers the body.
-    //
-    // The frame's TOP-LEFT corner (local (0,0)) rotates to the LEFT vertex
-    // of the diamond at world (120 − 60√2, 120) ≈ (35.1, 120). The rounded
-    // clip cuts that vertex. Probe a pixel just inside that rotated vertex
-    // tip — empty (rounded cut on the rotated boundary) — and the rotated
-    // center — visible.
-    let mut pool = ShapesPool::new();
-    let mut f = frame(1, 0, 60.0, 60.0, 120.0, 120.0, 0);
-    f.clip_content = true;
-    f.corner_radius = [40.0; 4];
-    f.rotation = 45.0;
-    pool.upsert(f);
-    pool.upsert(rect(2, 1, 0.0, 0.0, 120.0, 120.0, 0x0D99FFFF));
-
-    let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+    // The local pixel coordinates below are offset by (0, 260).
     // Left diamond vertex tip (world ≈ (37,120)): the r=40 rounded corner
     // cuts the tip on the rotated boundary → clipped. A sharp-rect clip
     // would still paint up to the very tip.
     assert_eq!(
-        read_px(&mut surface, 37, 120),
+        read_px(&mut surface, 37, 380),
         [0, 0, 0, 0],
         "rotated rounded clip cuts the diamond's corner tip"
     );
     // Rotated center stays inside the clip → child visible.
     assert_eq!(
-        read_px(&mut surface, 120, 120),
+        read_px(&mut surface, 120, 380),
         [13, 153, 255, 255],
         "rotated frame center shows the child"
     );
@@ -3069,15 +2999,12 @@ fn composite_paint_order_matches_golden() {
 // so the bake stays full-fidelity in BOTH modes.) These pin that a fast-mode bake
 // paints the same drop shadow / layer blur as a rest bake.
 
-/// A red rect with a black drop shadow that bleeds LEFT of the body. The shadow
-/// band must paint in BOTH rest and fast-mode bakes (cache stays full-fidelity).
 #[test]
-fn fast_mode_bake_keeps_drop_shadow() {
+fn rest_and_fast_bakes_keep_drop_shadows_and_layer_blur() {
     let mut pool = ShapesPool::new();
-    let mut r = rect(1, ROOT_PARENT, 100.0, 100.0, 100.0, 100.0, 0xFF0000FF);
-    // Shadow offset (-20, 0), radius 0 (crisp): the shadow is a black band at
-    // x ∈ [80, 100], outside the body's left edge (x = 100).
-    r.effects = vec![Effect { program: None,
+    let mut shadow = rect(1, ROOT_PARENT, 100.0, 100.0, 100.0, 100.0, 0xFF0000FF);
+    shadow.effects = vec![Effect {
+        program: None,
         kind: EffectKind::DropShadow,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -3086,50 +3013,35 @@ fn fast_mode_bake_keeps_drop_shadow() {
         radius: 0.0,
         spread: 0.0,
     }];
-    pool.upsert(r);
-    let vp = test_viewport();
-    let modifiers = Modifiers::new();
-
-    // The shadow band is opaque black at rest AND in fast-mode — the bake never
-    // drops it, so a tile cached mid-gesture is not shadow-less (no flicker).
-    for fast in [false, true] {
-        let mut surf = paint_to_surface_fast(&pool, &modifiers, &vp, fast);
-        let px = read_px(&mut surf, 90, 150);
-        assert!(
-            px[3] > 200,
-            "the drop shadow must paint in the bake (fast={fast}, got {px:?})"
-        );
-    }
-}
-
-/// A red rect with a layer blur. The blur bleeds past the body edge in BOTH rest
-/// and fast-mode bakes — the cache is full-fidelity, so the soft edge never
-/// snaps to sharp mid-gesture (the flicker).
-#[test]
-fn fast_mode_bake_keeps_layer_blur() {
-    let mut pool = ShapesPool::new();
-    let mut r = rect(1, ROOT_PARENT, 100.0, 100.0, 100.0, 100.0, 0xFF0000FF);
-    r.effects = vec![Effect { program: None,
+    pool.upsert(shadow);
+    let mut blur = rect(2, ROOT_PARENT, 300.0, 100.0, 100.0, 100.0, 0xFF0000FF);
+    blur.effects = vec![Effect {
+        program: None,
         kind: EffectKind::Blur,
         blend_mode: BlendMode::Normal,
         visible: true,
         rgba: 0,
         offset: (0.0, 0.0),
-        radius: 16.0, // σ = 8 — a wide, clearly-visible blur
+        radius: 16.0,
         spread: 0.0,
     }];
-    pool.upsert(r);
+    pool.upsert(blur);
     let vp = test_viewport();
     let modifiers = Modifiers::new();
 
-    // The σ=8 blur bleeds the body well past its edge (x=200) in BOTH modes — the
-    // outside probe carries non-zero alpha whether or not a gesture is in flight.
+    // The crisp band and Gaussian tail are outside both disjoint bodies.
+    // Neither effect can make the other probe pass if fast mode drops it.
     for fast in [false, true] {
-        let mut surf = paint_to_surface_fast(&pool, &modifiers, &vp, fast);
-        let outside = read_px(&mut surf, 215, 150);
+        let mut surface = paint_to_surface_fast(&pool, &modifiers, &vp, fast);
+        let shadow_pixel = read_px(&mut surface, 90, 150);
         assert!(
-            outside[3] > 0,
-            "the layer blur must bleed past the edge in the bake (fast={fast}, got {outside:?})"
+            shadow_pixel[3] > 200,
+            "missing shadow (fast={fast}, got {shadow_pixel:?})"
+        );
+        let blur_pixel = read_px(&mut surface, 415, 150);
+        assert!(
+            blur_pixel[3] > 0,
+            "missing blur tail (fast={fast}, got {blur_pixel:?})"
         );
     }
 }

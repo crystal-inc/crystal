@@ -110,78 +110,6 @@ fn image_fill_bucket_tracks_visible_image_paints() {
     assert!(pool.authored_image_users.is_empty());
 }
 
-#[test]
-fn per_kind_counts_track_insert_and_remove() {
-    let mut pool = ShapesPool::new();
-    assert_eq!(pool.text_count(), 0);
-    assert_eq!(pool.image_count(), 0);
-    assert_eq!(pool.instance_count(), 0);
-    assert_eq!(pool.effect_node_count(), 0);
-
-    pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
-    pool.upsert(kind_shape(2, ROOT_PARENT, Kind::Image));
-    pool.upsert(kind_shape(3, ROOT_PARENT, Kind::Instance));
-    pool.upsert(kind_shape(4, ROOT_PARENT, Kind::Rect)); // a kind we don't count
-    assert_eq!(pool.text_count(), 1);
-    assert_eq!(pool.image_count(), 1);
-    assert_eq!(pool.instance_count(), 1);
-
-    pool.remove(2); // drop the image
-    assert_eq!(pool.image_count(), 0);
-    assert_eq!(pool.text_count(), 1);
-    assert_eq!(pool.instance_count(), 1);
-
-    pool.remove(1);
-    pool.remove(3);
-    assert_eq!(pool.text_count(), 0);
-    assert_eq!(pool.instance_count(), 0);
-}
-
-#[test]
-fn in_place_kind_flip_adjusts_counts() {
-    let mut pool = ShapesPool::new();
-    pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
-    assert_eq!(pool.text_count(), 1);
-    assert_eq!(pool.image_count(), 0);
-    // Re-upsert the SAME id as an image — the old text contribution must be
-    // dropped and the new image contribution added (no double-count, no leak).
-    pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Image));
-    assert_eq!(pool.text_count(), 0);
-    assert_eq!(pool.image_count(), 1);
-}
-
-#[test]
-fn effect_node_count_tracks_visible_effects() {
-    let mut pool = ShapesPool::new();
-    pool.upsert(effect_shape(1, ROOT_PARENT, true));
-    pool.upsert(effect_shape(2, ROOT_PARENT, false)); // invisible effect — not counted
-    assert_eq!(pool.effect_node_count(), 1);
-
-    // Flip node 1's effect to invisible in place → count drops.
-    pool.upsert(effect_shape(1, ROOT_PARENT, false));
-    assert_eq!(pool.effect_node_count(), 0);
-
-    // Flip node 2's effect to visible in place → count rises.
-    pool.upsert(effect_shape(2, ROOT_PARENT, true));
-    assert_eq!(pool.effect_node_count(), 1);
-
-    pool.remove(2);
-    assert_eq!(pool.effect_node_count(), 0);
-}
-
-#[test]
-fn clear_resets_all_counts() {
-    let mut pool = ShapesPool::new();
-    pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
-    pool.upsert(kind_shape(2, ROOT_PARENT, Kind::Image));
-    pool.upsert(effect_shape(3, ROOT_PARENT, true));
-    pool.clear();
-    assert_eq!(pool.text_count(), 0);
-    assert_eq!(pool.image_count(), 0);
-    assert_eq!(pool.instance_count(), 0);
-    assert_eq!(pool.effect_node_count(), 0);
-}
-
 /// Collect a bucket into a sorted Vec so tests can assert exact membership.
 fn sorted(ids: impl Iterator<Item = u32>) -> Vec<u32> {
     let mut v: Vec<u32> = ids.collect();
@@ -190,63 +118,89 @@ fn sorted(ids: impl Iterator<Item = u32>) -> Vec<u32> {
 }
 
 #[test]
-fn per_kind_buckets_track_insert_and_remove() {
+fn per_kind_counts_and_buckets_track_insert_and_remove() {
     let mut pool = ShapesPool::new();
+    assert_eq!(pool.text_count(), 0);
+    assert_eq!(pool.image_count(), 0);
+    assert_eq!(pool.instance_count(), 0);
+    assert_eq!(pool.effect_node_count(), 0);
     assert_eq!(sorted(pool.text_ids()), Vec::<u32>::new());
 
     pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
     pool.upsert(kind_shape(2, ROOT_PARENT, Kind::Image));
     pool.upsert(kind_shape(3, ROOT_PARENT, Kind::Instance));
-    pool.upsert(kind_shape(4, ROOT_PARENT, Kind::Rect)); // not bucketed
+    pool.upsert(kind_shape(4, ROOT_PARENT, Kind::Rect)); // not counted or bucketed
+    assert_eq!(pool.text_count(), 1);
+    assert_eq!(pool.image_count(), 1);
+    assert_eq!(pool.instance_count(), 1);
     assert_eq!(sorted(pool.text_ids()), vec![1]);
     assert_eq!(sorted(pool.image_ids()), vec![2]);
     assert_eq!(sorted(pool.instance_ids()), vec![3]);
 
     pool.remove(2);
+    assert_eq!(pool.image_count(), 0);
+    assert_eq!(pool.text_count(), 1);
+    assert_eq!(pool.instance_count(), 1);
     assert_eq!(sorted(pool.image_ids()), Vec::<u32>::new());
     assert_eq!(sorted(pool.text_ids()), vec![1]);
     assert_eq!(sorted(pool.instance_ids()), vec![3]);
+
+    pool.remove(1);
+    pool.remove(3);
+    assert_eq!(pool.text_count(), 0);
+    assert_eq!(pool.instance_count(), 0);
 }
 
 #[test]
-fn in_place_kind_flip_moves_id_between_buckets() {
+fn in_place_kind_flip_updates_counts_and_moves_the_id_between_buckets() {
     let mut pool = ShapesPool::new();
     pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
+    assert_eq!(pool.text_count(), 1);
+    assert_eq!(pool.image_count(), 0);
     assert_eq!(sorted(pool.text_ids()), vec![1]);
     assert_eq!(sorted(pool.image_ids()), Vec::<u32>::new());
-    // Flip the SAME id from text → image: it must LEAVE text and ENTER image,
-    // never appear in both (the bucket-exactness invariant).
+
+    // The same id must leave text and enter image without a double count.
     pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Image));
+    assert_eq!(pool.text_count(), 0);
+    assert_eq!(pool.image_count(), 1);
     assert_eq!(sorted(pool.text_ids()), Vec::<u32>::new());
     assert_eq!(sorted(pool.image_ids()), vec![1]);
 }
 
 #[test]
-fn effect_node_bucket_tracks_visible_effects() {
+fn visible_effects_determine_the_count_and_bucket_membership() {
     let mut pool = ShapesPool::new();
     pool.upsert(effect_shape(1, ROOT_PARENT, true));
-    pool.upsert(effect_shape(2, ROOT_PARENT, false)); // invisible — not bucketed
+    pool.upsert(effect_shape(2, ROOT_PARENT, false));
+    assert_eq!(pool.effect_node_count(), 1);
     assert_eq!(sorted(pool.effect_node_ids()), vec![1]);
 
-    // Flip node 1's effect to invisible in place → leaves the bucket.
     pool.upsert(effect_shape(1, ROOT_PARENT, false));
+    assert_eq!(pool.effect_node_count(), 0);
     assert_eq!(sorted(pool.effect_node_ids()), Vec::<u32>::new());
 
-    // Flip node 2's effect to visible in place → enters the bucket.
     pool.upsert(effect_shape(2, ROOT_PARENT, true));
+    assert_eq!(pool.effect_node_count(), 1);
     assert_eq!(sorted(pool.effect_node_ids()), vec![2]);
 
     pool.remove(2);
+    assert_eq!(pool.effect_node_count(), 0);
     assert_eq!(sorted(pool.effect_node_ids()), Vec::<u32>::new());
 }
 
 #[test]
-fn buckets_clear_resets_membership() {
+fn clear_resets_counts_and_membership() {
     let mut pool = ShapesPool::new();
     pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
     pool.upsert(kind_shape(2, ROOT_PARENT, Kind::Image));
     pool.upsert(effect_shape(3, ROOT_PARENT, true));
     pool.clear();
+
+    assert_eq!(pool.text_count(), 0);
+    assert_eq!(pool.image_count(), 0);
+    assert_eq!(pool.instance_count(), 0);
+    assert_eq!(pool.effect_node_count(), 0);
     assert_eq!(sorted(pool.text_ids()), Vec::<u32>::new());
     assert_eq!(sorted(pool.image_ids()), Vec::<u32>::new());
     assert_eq!(sorted(pool.instance_ids()), Vec::<u32>::new());
@@ -254,15 +208,19 @@ fn buckets_clear_resets_membership() {
 }
 
 #[test]
-fn recursive_remove_drops_descendants_from_buckets() {
+fn recursive_remove_drops_descendants_from_counts_and_buckets() {
     let mut pool = ShapesPool::new();
     pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Frame));
     pool.upsert(kind_shape(2, 1, Kind::Text));
     pool.upsert(kind_shape(3, 2, Kind::Image));
+    assert_eq!(pool.text_count(), 1);
+    assert_eq!(pool.image_count(), 1);
     assert_eq!(sorted(pool.text_ids()), vec![2]);
     assert_eq!(sorted(pool.image_ids()), vec![3]);
-    // Removing the frame cascades — descendants must leave their buckets too.
+
     pool.remove(1);
+    assert_eq!(pool.text_count(), 0);
+    assert_eq!(pool.image_count(), 0);
     assert_eq!(sorted(pool.text_ids()), Vec::<u32>::new());
     assert_eq!(sorted(pool.image_ids()), Vec::<u32>::new());
 }
@@ -296,20 +254,6 @@ fn bucket_count_parity_holds_across_mixed_mutations() {
     check(&pool);
     pool.upsert(effect_shape(4, ROOT_PARENT, false)); // effect off
     check(&pool);
-}
-
-#[test]
-fn recursive_remove_decrements_descendant_counts() {
-    let mut pool = ShapesPool::new();
-    pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Frame));
-    pool.upsert(kind_shape(2, 1, Kind::Text));
-    pool.upsert(kind_shape(3, 2, Kind::Image));
-    assert_eq!(pool.text_count(), 1);
-    assert_eq!(pool.image_count(), 1);
-    // Removing the frame cascades to its text + image descendants.
-    pool.remove(1);
-    assert_eq!(pool.text_count(), 0);
-    assert_eq!(pool.image_count(), 0);
 }
 
 #[test]
