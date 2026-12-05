@@ -24,7 +24,7 @@ const ttf = fontFixture(VARIABLE_TTF_URL);
 const BUDGET = 5_000_000;
 
 describe('font normalizer (node)', () => {
-  it('decodes WOFF2 to a valid TTF and keeps the family', async () => {
+  it('decodes WOFF2 to a valid TTF with the same family, metrics and glyph mapping', async () => {
     const out = await normalize(woff2, {
       family: 'Inter',
       variations: {},
@@ -33,14 +33,6 @@ describe('font normalizer (node)', () => {
     expect(out?.format).toBe('ttf');
     expect(out?.family).toBe('Inter');
     expect(Array.from(out!.bytes.slice(0, 4))).toEqual([0, 1, 0, 0]);
-  });
-
-  it('decodes WOFF2 without changing glyph metrics or character mapping', async () => {
-    const out = await normalize(woff2, {
-      family: 'Inter',
-      variations: {},
-      maxBytes: BUDGET,
-    });
     expect(table(out!.bytes, 'hmtx')).toEqual(table(ttf, 'hmtx'));
     expect(table(out!.bytes, 'cmap')).toEqual(table(ttf, 'cmap'));
     expect(table(out!.bytes, 'head').slice(18, 20)).toEqual(
@@ -57,7 +49,7 @@ describe('font normalizer (node)', () => {
     expect(out?.bytes).toEqual(ttf);
   });
 
-  it('rejects corrupt bytes with null instead of throwing', async () => {
+  it('returns null for corrupt bytes and unsupported WOFF1 containers', async () => {
     await expect(
       normalize(new Uint8Array([1, 2, 3, 4, 5]), {
         family: 'X',
@@ -65,9 +57,7 @@ describe('font normalizer (node)', () => {
         maxBytes: BUDGET,
       }),
     ).resolves.toBeNull();
-  });
 
-  it('rejects unsupported containers with null', async () => {
     const woff1 = new Uint8Array(64);
     new DataView(woff1.buffer).setUint32(0, 0x774f4646); // 'wOFF'
     await expect(

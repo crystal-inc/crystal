@@ -117,15 +117,24 @@ afterAll(async () => {
   await browser?.close();
 });
 
-async function openCard(html: string): Promise<Page> {
-  const page = await context.newPage();
+async function loadCard(page: Page, html: string) {
   await page.setContent(html);
   await page.evaluate(() => {
     (globalThis as unknown as Record<string, unknown>).__s = [
       document.getElementById('card'),
     ];
   });
+}
+
+async function openCard(html: string): Promise<Page> {
+  const page = await context.newPage();
+  await loadCard(page, html);
   return page;
+}
+
+async function reloadCard(page: Page, html: string) {
+  await page.goto('about:blank');
+  await loadCard(page, html);
 }
 
 /** Everything a region grab must leave as it found it. */
@@ -186,7 +195,7 @@ describe('webview visual region sessions', () => {
     }
   });
 
-  it('keeps repeated tiled grabs isolated, preserves pixels, and restores styles on dispose', async () => {
+  it('preserves the positioned region pixels and isolates repeated tiled grabs', async () => {
     const page = await openCard(POSITIONED);
     const before = await pageState(page);
     const invoke = captureSessionInvoke(page);
@@ -203,6 +212,22 @@ describe('webview visual region sessions', () => {
       timeoutMs: DEFAULT_CAPTURE_LIMITS.maxEvaluateMs,
     };
     const standalone = await host.captureVisualRegion(request);
+    expect(standalone).toBeTruthy();
+    const { width, height, at } = await pngPixels(scratch, standalone!);
+    expect({ width, height }).toEqual({ width: 200, height: 900 });
+    // The overlay's border runs round the whole card, across both tiles…
+    expect(at(100, 5)).toEqual(GREEN);
+    expect(at(5, 450)).toEqual(GREEN);
+    expect(at(195, 700)).toEqual(GREEN);
+    expect(at(100, 895)).toEqual(GREEN);
+    // …the card shows through it, and the badge sits on the card's own bottom edge.
+    expect(at(100, 300)).toEqual(BLUE);
+    expect(at(100, 750)).toEqual(BLUE);
+    expect(at(25, 875)).toEqual(RED);
+    expect(at(25, 855)).toEqual(BLUE);
+    // The page never scrolled, and every style is back — with no transition started by it.
+    expect(await pageState(page)).toEqual(before);
+    expect(before).toMatchObject({ scrollY: 0, scrolls: null, animations: 0 });
     const session = host.createVisualRegionSession!();
     try {
       for (let index = 0; index < 8; index++) {
@@ -224,69 +249,50 @@ describe('webview visual region sessions', () => {
     await page.close();
   });
 
-  it.each(['snapshot failed', 'capture cancelled'])(
-    'restores a failed session: %s',
-    async (message) => {
-      const page = await openCard(POSITIONED);
-      const before = await pageState(page);
-      const invokePage = captureSessionInvoke(page);
-      const host = createWebViewCaptureHost(
-        async (command, args) => {
-          if (command === 'capture_session_snapshot') throw new Error(message);
-          return invokePage(command, args);
-        },
-        'regions',
-        async () => null,
-        { raster: scratchPageRaster(scratch) },
-      );
-      const session = host.createVisualRegionSession!();
-      try {
-        await expect(
-          session.capture({
-            stateKey: '__s',
-            index: 0,
-            layer: {
-              rect: { x: 0, y: 2000, width: 200, height: 900 },
-            } as DomLayer,
-            documentRect: { x: 0, y: 2000, width: 200, height: 900 },
-            backgroundOnly: false,
-            extent: VIEWPORT,
-            timeoutMs: DEFAULT_CAPTURE_LIMITS.maxEvaluateMs,
-          }),
-        ).rejects.toThrow(message);
-      } finally {
-        await session.dispose();
+  it('restores a failed or cancelled session after each snapshot rejection', async () => {
+    const page = await openCard(POSITIONED);
+    try {
+      const failures = ['snapshot failed', 'capture cancelled'];
+      for (const [index, message] of failures.entries()) {
+        if (index > 0) await reloadCard(page, POSITIONED);
+        const before = await pageState(page);
+        const invokePage = captureSessionInvoke(page);
+        const host = createWebViewCaptureHost(
+          async (command, args) => {
+            if (command === 'capture_session_snapshot') throw new Error(message);
+            return invokePage(command, args);
+          },
+          'regions',
+          async () => null,
+          { raster: scratchPageRaster(scratch) },
+        );
+        const session = host.createVisualRegionSession!();
+        try {
+          await expect(
+            session.capture({
+              stateKey: '__s',
+              index: 0,
+              layer: {
+                rect: { x: 0, y: 2000, width: 200, height: 900 },
+              } as DomLayer,
+              documentRect: { x: 0, y: 2000, width: 200, height: 900 },
+              backgroundOnly: false,
+              extent: VIEWPORT,
+              timeoutMs: DEFAULT_CAPTURE_LIMITS.maxEvaluateMs,
+            }),
+          ).rejects.toThrow(message);
+        } finally {
+          await session.dispose();
+        }
+        expect(await pageState(page)).toEqual(before);
       }
-      expect(await pageState(page)).toEqual(before);
+    } finally {
       await page.close();
-    },
-  );
+    }
+  });
 });
 
 describe('webview region grabs below the fold', () => {
-  it('photographs a positioned region as it is laid out, without scrolling the page', async () => {
-    const page = await openCard(POSITIONED);
-    const before = await pageState(page);
-    const dataUrl = await grab(page);
-    expect(dataUrl).toBeTruthy();
-    const { width, height, at } = await pngPixels(scratch, dataUrl!);
-    expect({ width, height }).toEqual({ width: 200, height: 900 });
-    // The overlay's border runs round the whole card, across both tiles…
-    expect(at(100, 5)).toEqual(GREEN);
-    expect(at(5, 450)).toEqual(GREEN);
-    expect(at(195, 700)).toEqual(GREEN);
-    expect(at(100, 895)).toEqual(GREEN);
-    // …the card shows through it, and the badge sits on the card's own bottom edge.
-    expect(at(100, 300)).toEqual(BLUE);
-    expect(at(100, 750)).toEqual(BLUE);
-    expect(at(25, 875)).toEqual(RED);
-    expect(at(25, 855)).toEqual(BLUE);
-    // The page never scrolled, and every style is back — with no transition started by it.
-    expect(await pageState(page)).toEqual(before);
-    expect(before).toMatchObject({ scrollY: 0, scrolls: null, animations: 0 });
-    await page.close();
-  });
-
   it('keeps out what is laid out against the page, not against the region', async () => {
     const page = await openCard(STATIC);
     const before = await pageState(page);
@@ -333,40 +339,44 @@ describe('webview region grabs below the fold', () => {
       await page.close();
     }
   });
-  it('scrolls to a region whose ::before is laid out against the page, and leaves the bar out', async () => {
+  it('keeps the pseudo-element bar only when it belongs to the captured region', async () => {
     const page = await openCard(STATIC_PSEUDO_BAR);
-    const before = await pageState(page);
-    const dataUrl = await grab(page);
-    expect(dataUrl).toBeTruthy();
-    const { at } = await pngPixels(scratch, dataUrl!);
-    // The bar belongs to the top of the page; the card's own top edge is blue, in both tiles.
-    for (const [x, y] of [
-      [100, 5],
-      [5, 30],
-      [195, 30],
-      [100, 610],
-      [100, 640],
-    ] as const)
-      expect(at(x, y), `(${x}, ${y})`).toEqual(BLUE);
-    const after = await pageState(page);
-    // The shift was refused: the region was scrolled to, and the scroll put back.
-    expect(after.scrolls).not.toBeNull();
-    expect({ ...after, scrolls: null }).toEqual(before);
-    await page.close();
-  });
+    try {
+      {
+        const before = await pageState(page);
+        const dataUrl = await grab(page);
+        expect(dataUrl).toBeTruthy();
+        const { at } = await pngPixels(scratch, dataUrl!);
+        // The bar belongs to the top of the page; the card's own top edge is blue, in both tiles.
+        for (const [x, y] of [
+          [100, 5],
+          [5, 30],
+          [195, 30],
+          [100, 610],
+          [100, 640],
+        ] as const)
+          expect(at(x, y), `(${x}, ${y})`).toEqual(BLUE);
+        const after = await pageState(page);
+        // The shift was refused: the region was scrolled to, and the scroll put back.
+        expect(after.scrolls).not.toBeNull();
+        expect({ ...after, scrolls: null }).toEqual(before);
+      }
 
-  it('shifts a positioned region whose ::before is laid out against the region itself', async () => {
-    const page = await openCard(POSITIONED_PSEUDO_BAR);
-    const before = await pageState(page);
-    const dataUrl = await grab(page);
-    expect(dataUrl).toBeTruthy();
-    const { at } = await pngPixels(scratch, dataUrl!);
-    expect(at(100, 5)).toEqual(RED);
-    expect(at(100, 45)).toEqual(BLUE);
-    expect(at(100, 610)).toEqual(BLUE);
-    expect(await pageState(page)).toEqual(before);
-    expect(before.scrolls).toBeNull();
-    await page.close();
+      await reloadCard(page, POSITIONED_PSEUDO_BAR);
+      {
+        const before = await pageState(page);
+        const dataUrl = await grab(page);
+        expect(dataUrl).toBeTruthy();
+        const { at } = await pngPixels(scratch, dataUrl!);
+        expect(at(100, 5)).toEqual(RED);
+        expect(at(100, 45)).toEqual(BLUE);
+        expect(at(100, 610)).toEqual(BLUE);
+        expect(await pageState(page)).toEqual(before);
+        expect(before.scrolls).toBeNull();
+      }
+    } finally {
+      await page.close();
+    }
   });
 
   it('scrolls to a region with a negative z-index glow, which stays beneath its background', async () => {

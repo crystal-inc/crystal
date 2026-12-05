@@ -3,9 +3,17 @@ import {
   WebImportLayerTreeSchema,
   type WebImportLayerNode,
 } from '@repo/api-contracts';
-import { capturePage, CaptureLimitError } from '../src';
-import { collapseScrollTracksInPage } from '../src/pipeline/collapse-scroll-tracks';
-import { closeBrowser, openPage } from './_chromium';
+import { capturePage, CaptureLimitError, DEFAULT_CAPTURE_LIMITS } from '../src';
+import {
+  collapseScrollTracks,
+  collapseScrollTracksInPage,
+  restoreScrollTracksInPage,
+} from '../src/pipeline/collapse-scroll-tracks';
+import {
+  discoverCaptureScrollRegions,
+  restoreCaptureScrollRegions,
+} from '../src/pipeline/scroll-regions';
+import { closeBrowser, newPage, openPage } from './_chromium';
 import { playwrightTestHost } from './_playwrightHost';
 import type { Page } from 'playwright';
 
@@ -43,8 +51,22 @@ it('keeps one canonical page and nonzero local carousel state without copying ne
   document.querySelector('[aria-label="Previous slide"]').onclick=()=>select(current-1);
   cards.scrollLeft=400;</script>`);
   pages.push(page);
-  const result = await capturePage(playwrightTestHost(page), { viewport });
+  const host = playwrightTestHost(page);
+  const evaluate = host.evaluate;
+  let restores = 0;
+  host.evaluate = async <A, R>(
+    fn: (arg: A) => R,
+    arg: A,
+  ): Promise<Awaited<R>> => {
+    if (fn.toString().includes('function restoreScrollTracksInPage')) {
+      restores += 1;
+      throw new Error('The page stopped answering');
+    }
+    return evaluate(fn, arg);
+  };
+  const result = await capturePage(host, { viewport });
   expect(result.layerTree.root.rect.height).toBe(1600);
+  expect(restores).toBe(0);
   for (const text of [
     'Global navigation',
     'Cookie notice',
@@ -106,7 +128,18 @@ it('stores mounted sticky scenes inside one owner while preserving the source do
   addEventListener('scroll',()=>{const index=scrollY===0?0:scrollY>=1800?4:Math.min(3,Math.floor(scrollY/600)+1);const text=['Collapsed hero','Scene alpha','Scene beta','Scene gamma','Outgoing card'][index];if(stage.textContent!==text)stage.innerHTML='<h1>'+text+'</h1>';});
   </script>`);
   pages.push(page);
-  const result = await capturePage(playwrightTestHost(page), { viewport });
+  const host = playwrightTestHost(page);
+  const evaluate = host.evaluate;
+  let extracted = false,
+    observedAfter = 0;
+  host.evaluate = <A, R>(fn: (arg: A) => R, arg: A): Promise<Awaited<R>> => {
+    const source = fn.toString();
+    if (source.includes('function captureDomSnapshot')) extracted = true;
+    else if (extracted && source.includes('function observeScene'))
+      observedAfter += 1;
+    return evaluate(fn, arg);
+  };
+  const result = await capturePage(host, { viewport });
   // The story's scroll distance is not part of the page.
   expect(result.layerTree.root.rect.height).toBe(1200);
   expect(occurrences(result.layerTree.root, 'Global navigation')).toBe(1);
@@ -124,6 +157,10 @@ it('stores mounted sticky scenes inside one owner while preserving the source do
   });
   expect(owner?.interaction?.scrollScene?.states.length).toBeGreaterThanOrEqual(
     4,
+  );
+  // Only the observation scoped to the state's nested scrollers is new.
+  expect(observedAfter).toBe(
+    owner!.interaction!.scrollScene!.states.length - 1,
   );
   for (const text of [
     'Collapsed hero',
@@ -376,29 +413,6 @@ it('gives a collapsed story its distance back when its states cannot be kept', a
   ).toEqual({ y: 0, style: '' });
 });
 
-it('observes each story state once more for extraction, reusing what planning saw', async () => {
-  const page = await openPage(storyAfter(0));
-  pages.push(page);
-  const host = playwrightTestHost(page);
-  const evaluate = host.evaluate;
-  let extracted = false,
-    observedAfter = 0;
-  host.evaluate = <A, R>(fn: (arg: A) => R, arg: A): Promise<Awaited<R>> => {
-    const source = fn.toString();
-    if (source.includes('function captureDomSnapshot')) extracted = true;
-    else if (extracted && source.includes('function observeScene'))
-      observedAfter += 1;
-    return evaluate(fn, arg);
-  };
-  const result = await capturePage(host, { viewport });
-  const scene = nodes(result.layerTree.root).find(
-    (node) => node.interaction?.scrollScene,
-  )?.interaction?.scrollScene;
-  expect(scene?.states.length).toBeGreaterThanOrEqual(2);
-  // Only the observation scoped to the state's nested scrollers is new.
-  expect(observedAfter).toBe(scene!.states.length - 1);
-});
-
 it('retains a negative sticky inset as valid local scene metadata', async () => {
   const page = await openPage(
     `<!doctype html><style>body{margin:0}h1{margin:0}.story{height:1800px}.stage{position:sticky;top:-10px;height:600px;width:800px}footer{height:600px}</style><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
@@ -439,20 +453,111 @@ it('keeps overlapping sticky stories valid when the following section starts bef
   ).toBe(false);
 });
 
-it.each([
-  [
-    'an empty pseudo-element',
-    `.story::after{content:'';display:block;height:1200px}`,
-  ],
-  [
-    'a padded content-box height',
-    `.story{box-sizing:content-box;height:1700px;padding:50px 0}`,
-  ],
-  ['a plain-coloured track', `.story{height:1800px;background:#111}`],
-  ['a slightly zoomed track', `.story{height:1800px;zoom:1.001}`],
-])('takes a story distance made of %s out of the page', async (_name, css) => {
+function storyLayout(page: Page) {
+  return page.evaluate(() => {
+    const track = document.querySelector('.story')!;
+    const stage = document.querySelector('.stage')!.getBoundingClientRect();
+    return {
+      trackHeight: track.getBoundingClientRect().height,
+      footerTop: document.querySelector('footer')!.getBoundingClientRect().top,
+      stageSize: [stage.width, stage.height],
+      inlineStyle: track.getAttribute('style') ?? '',
+      scrollY,
+    };
+  });
+}
+
+async function expectStoryCollapse(
+  page: Page,
+  name: string,
+  start: number,
+  collapses: boolean,
+) {
+  const host = playwrightTestHost(page);
+  const stateKey = host.newStateKey();
+  const original = await storyLayout(page);
+  expect(original, name).toEqual({
+    trackHeight: 1800,
+    footerTop: 1800,
+    stageSize: [800, 600],
+    inlineStyle: '',
+    scrollY: 0,
+  });
+  const travel = 1200 - start;
+  try {
+    const regions = await discoverCaptureScrollRegions(
+      host,
+      stateKey,
+      DEFAULT_CAPTURE_LIMITS.maxLayerNodes,
+    );
+    const ranges =
+      regions.find((region) => region.document)?.pinnedRanges ?? [];
+    expect(ranges, name).toHaveLength(1);
+    const range = ranges[0]!;
+    expect(range, name).toMatchObject({
+      start,
+      activeEnd: 1200,
+      end: 1800,
+      rootKey: expect.any(String),
+      ownerSourceKey: expect.any(Number),
+    });
+    expect(
+      await page.evaluate(
+        (key) =>
+          (globalThis as unknown as Record<string, unknown>)[key] ===
+          document.querySelector('.stage'),
+        range.rootKey!,
+      ),
+      name,
+    ).toBe(true);
+
+    const started = vi.fn();
+    const result = await collapseScrollTracks(host, stateKey, ranges, started);
+    expect(started, name).toHaveBeenCalledOnce();
+    const after = await storyLayout(page);
+
+    if (collapses) {
+      expect(result, name).toEqual({
+        removed: new Map([[range.ownerSourceKey!, travel]]),
+        total: travel,
+        height: 2400 - travel,
+      });
+      expect(after, name).toMatchObject({
+        trackHeight: 1800 - travel,
+        footerTop: 1800 - travel,
+        stageSize: original.stageSize,
+        scrollY: 0,
+      });
+    } else {
+      expect(result, name).toEqual({ removed: new Map(), total: 0, height: 0 });
+      expect(after, name).toEqual(original);
+    }
+  } finally {
+    try {
+      await host.evaluate(restoreScrollTracksInPage, stateKey);
+    } finally {
+      await restoreCaptureScrollRegions(host, stateKey);
+    }
+  }
+  expect(await storyLayout(page), name).toEqual(original);
+  expect(
+    await page.evaluate(
+      (key) =>
+        Object.keys(globalThis).filter(
+          (entry) => entry === key || entry.startsWith(key + '_'),
+        ),
+      stateKey,
+    ),
+    name,
+  ).toEqual([]);
+}
+
+const collapsibleTrackHtml = (css: string) =>
+  `<!doctype html><style>body{margin:0}h1{margin:0}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}${css}</style><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`;
+
+it('takes a slightly zoomed story track out of the captured page', async () => {
   const page = await openPage(
-    `<!doctype html><style>body{margin:0}h1{margin:0}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}${css}</style><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
+    collapsibleTrackHtml('.story{height:1800px;zoom:1.001}'),
   );
   pages.push(page);
   const result = await capturePage(playwrightTestHost(page), { viewport });
@@ -474,6 +579,33 @@ it.each([
   ).toBe('');
 });
 
+it('collapses empty, padded and solid-color bands in the browser', async () => {
+  const page = await newPage();
+  pages.push(page);
+  const rows = [
+    {
+      name: 'empty pseudo-element',
+      css: ".story::after{content:'';display:block;height:1200px}",
+      start: 0,
+    },
+    {
+      name: 'padded content-box height',
+      css: '.story{box-sizing:content-box;height:1700px;padding:50px 0}',
+      start: 50,
+    },
+    {
+      name: 'plain-coloured track',
+      css: '.story{height:1800px;background:#111}',
+      start: 0,
+    },
+  ];
+  for (const [index, { name, css, start }] of rows.entries()) {
+    if (index > 0) await page.goto('about:blank');
+    await page.setContent(collapsibleTrackHtml(css));
+    await expectStoryCollapse(page, name, start, true);
+  }
+});
+
 it('keeps the distance where content scrolls past the story', async () => {
   const page = await openPage(
     `<!doctype html><style>body{margin:0}h1,p{margin:0}.story{height:1800px;position:relative}.stage{position:sticky;top:0;height:600px;width:800px}.over{position:absolute;top:1000px}footer{height:600px}</style><main class="story"><div class="stage"><h1>Initial view</h1></div><p class="over">Scrolls over the story</p></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
@@ -488,46 +620,15 @@ it('keeps the distance where content scrolls past the story', async () => {
   expect(scene && scene.activeEnd - scene.start).toBe(1200);
 });
 
-it.each([
-  [
-    'generated text',
-    `.over::before{content:'Scrolls past'}`,
-    `<p class="over"></p>`,
-  ],
-  [
-    'a box shadow',
-    `.over{width:100px;height:10px;box-shadow:0 0 0 4px red}`,
-    `<div class="over"></div>`,
-  ],
-  [
-    'an outline',
-    `.over{width:100px;height:10px;outline:4px solid red}`,
-    `<div class="over"></div>`,
-  ],
-  [
-    'an iframe',
-    `.over{border:0}`,
-    `<iframe class="over" srcdoc="<p>Frame</p>"></iframe>`,
-  ],
-  [
-    'a transparent form control',
-    `.over{border:0;background:transparent}`,
-    `<input class="over" value="Typed">`,
-  ],
-  [
-    'the track’s own background image',
-    `.story{background-image:linear-gradient(red,blue)}`,
-    '',
-  ],
-  ['the track’s own text', '', 'Loose words below the stage'],
-  [
-    'the track’s own generated box',
-    `.story::after{content:'';position:absolute;top:1000px;width:100px;height:10px;background:red}`,
-    '',
-  ],
-])('keeps the distance where %s paints in it', async (_name, css, html) => {
+const paintedTrackHtml = (css: string, html: string) =>
+  `<!doctype html><style>body{margin:0}h1,p{margin:0}.story{height:1800px;position:relative}.stage{position:sticky;top:0;height:600px;width:800px}.over{position:absolute;top:1000px}footer{height:600px}${css}</style><main class="story"><div class="stage"><h1>Initial view</h1></div>${html}</main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`;
+
+it('keeps the captured story distance where an iframe paints in it', async () => {
   const page = await openPage(
-    `<!doctype html><style>body{margin:0}h1,p{margin:0}.story{height:1800px;position:relative}.stage{position:sticky;top:0;height:600px;width:800px}.over{position:absolute;top:1000px}footer{height:600px}${css}</style><main class="story"><div class="stage"><h1>Initial view</h1></div>${html}</main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
+    paintedTrackHtml(
+      '.over{border:0}',
+      '<iframe class="over" srcdoc="<p>Frame</p>"></iframe>',
+    ),
   );
   pages.push(page);
   const result = await capturePage(playwrightTestHost(page), { viewport });
@@ -536,6 +637,49 @@ it.each([
     (node) => node.interaction?.scrollScene,
   )?.interaction?.scrollScene;
   expect(scene && scene.activeEnd - scene.start).toBe(1200);
+});
+
+it('preserves painted story bands in the browser', async () => {
+  const page = await newPage();
+  pages.push(page);
+  const rows = [
+    [
+      'generated text',
+      `.over::before{content:'Scrolls past'}`,
+      `<p class="over"></p>`,
+    ],
+    [
+      'a box shadow',
+      `.over{width:100px;height:10px;box-shadow:0 0 0 4px red}`,
+      `<div class="over"></div>`,
+    ],
+    [
+      'an outline',
+      `.over{width:100px;height:10px;outline:4px solid red}`,
+      `<div class="over"></div>`,
+    ],
+    [
+      'a transparent form control',
+      `.over{border:0;background:transparent}`,
+      `<input class="over" value="Typed">`,
+    ],
+    [
+      'the track’s own background image',
+      `.story{background-image:linear-gradient(red,blue)}`,
+      '',
+    ],
+    ['the track’s own text', '', 'Loose words below the stage'],
+    [
+      'the track’s own generated box',
+      `.story::after{content:'';position:absolute;top:1000px;width:100px;height:10px;background:red}`,
+      '',
+    ],
+  ] as const;
+  for (const [index, [name, css, html]] of rows.entries()) {
+    if (index > 0) await page.goto('about:blank');
+    await page.setContent(paintedTrackHtml(css, html));
+    await expectStoryCollapse(page, name, 0, false);
+  }
 });
 
 it('keeps the distance of a story left without states by the state bound', async () => {
@@ -631,32 +775,6 @@ it('gives a story its track back when collapsing it outlives its step', async ()
       () => document.querySelector('.story')!.getAttribute('style') ?? '',
     ),
   ).toBe('');
-});
-
-it('asks the page to restore no tracks when nothing was collapsed', async () => {
-  const page =
-    await openPage(`<!doctype html><style>body{margin:0;height:1400px}
-  .cards{display:flex;width:400px;height:120px;overflow-x:auto}
-  article{flex:none;width:400px;height:120px}</style>
-  <div class="cards" aria-label="Slides"><article>First card</article><article>Second card</article></div>
-  <script>document.querySelector('.cards').scrollLeft=400;</script>`);
-  pages.push(page);
-  const host = playwrightTestHost(page);
-  const evaluate = host.evaluate;
-  let restores = 0;
-  host.evaluate = async <A, R>(
-    fn: (arg: A) => R,
-    arg: A,
-  ): Promise<Awaited<R>> => {
-    if (fn.toString().includes('function restoreScrollTracksInPage')) {
-      restores += 1;
-      throw new Error('The page stopped answering');
-    }
-    return evaluate(fn, arg);
-  };
-  const result = await capturePage(host, { viewport });
-  expect(result.layerTree.root.rect.height).toBe(1400);
-  expect(restores).toBe(0);
 });
 
 function storyAfter(intro: number): string {

@@ -149,7 +149,7 @@ describe('loadRenderCore build identity and geometry ABI', () => {
     },
   );
 
-  it('copies a valid build identity before later heap mutation', async () => {
+  it('copies build identity and signed export bounds from WASM and refuses invalid geometry', async () => {
     const fake = fakeModule();
     const gl = context();
     const { canvas } = canvasWith(gl);
@@ -158,15 +158,6 @@ describe('loadRenderCore build identity and geometry ABI', () => {
     fake.module.HEAPU8.fill(0, BUILD_ID_PTR, BUILD_ID_PTR + 64);
 
     expect(loaded.rendererBuildId).toBe(VALID_BUILD_ID);
-    expect(typeof loaded.rendererBuildId).toBe('string');
-    loaded.teardown();
-  });
-
-  it('forwards geometry arguments and copies signed device bounds', async () => {
-    const fake = fakeModule();
-    const gl = context();
-    const { canvas } = canvasWith(gl);
-    const loaded = await load(fake, canvas);
 
     const geometry = loaded.nodeExportGeometry(41, 1.5, false);
     new Int32Array(fake.module.HEAPU8.buffer, GEOMETRY_PTR, 4).fill(99);
@@ -179,14 +170,6 @@ describe('loadRenderCore build identity and geometry ABI', () => {
       deviceHeight: 23,
     });
     expect(Object.isFrozen(geometry)).toBe(true);
-    loaded.teardown();
-  });
-
-  it('refuses a zero pointer or non-positive device size', async () => {
-    const fake = fakeModule();
-    const gl = context();
-    const { canvas } = canvasWith(gl);
-    const loaded = await load(fake, canvas);
 
     fake.geometry.mockReturnValueOnce(0);
     expect(loaded.nodeExportGeometry(1, 1, true)).toBeNull();
@@ -727,13 +710,15 @@ describe('loadRenderCore program-definition channel', () => {
     loaded.teardown();
   });
 
-  it('offers no program channel on a module built before programs', async () => {
+  it('offers no program or pointer channel on a module built before programs', async () => {
     const fake = fakeModule();
     const { canvas } = canvasWith(context());
     const loaded = await load(fake, canvas);
 
     expect(loaded.registerProgram).toBeUndefined();
     expect(loaded.unregisterProgram).toBeUndefined();
+    expect(loaded.setProgramPointer).toBeUndefined();
+    expect(loaded.programPointerLive).toBeUndefined();
     loaded.teardown();
   });
 });
@@ -759,13 +744,4 @@ describe('loadRenderCore program-pointer channel', () => {
     loaded.teardown();
   });
 
-  it('offers no program-pointer channel on a module built before it', async () => {
-    const fake = fakeModule();
-    const { canvas } = canvasWith(context());
-    const loaded = await load(fake, canvas);
-
-    expect(loaded.setProgramPointer).toBeUndefined();
-    expect(loaded.programPointerLive).toBeUndefined();
-    loaded.teardown();
-  });
 });
