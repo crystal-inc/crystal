@@ -455,8 +455,7 @@ function renderStreamBoundary(auth: ReturnType<typeof createSession>) {
                       baseUrl: 'https://api.test',
                       session: auth.session,
                       signal,
-                      fetch: async (request) => {
-                        const req = new Request(request);
+                      fetch: async (req) => {
                         const current = auth.session.getSnapshot();
                         if (
                           new URL(req.url).pathname ===
@@ -609,6 +608,11 @@ it.each(['revoked', 'failed', 'unmounted'] as const)(
     await act(async () => proof.resolve());
     expect(screen.queryByText('private account-a:session-a')).toBeNull();
     expect(f.streams[0]!.signal.aborted).toBe(true);
+    if (ending === 'revoked') {
+      expect(auth.session.getSnapshot()).toEqual({ status: 'unauthenticated' });
+      expect(screen.getByRole('heading', { name: 'Log in to Crystal' })).toBeTruthy();
+      expect(f.streams).toHaveLength(1);
+    }
     if (ending === 'failed')
       expect(screen.getByRole('alert').textContent).toContain(
         'could not restore your session',
