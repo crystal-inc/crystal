@@ -7,12 +7,11 @@ describe('parseDeclarations', () => {
     expect(parseDeclarations('')).toEqual({});
   });
 
-  it('parses simple `prop:val;` pairs', () => {
-    expect(parseDeclarations('fill:red;stroke:blue')).toEqual({ fill: 'red', stroke: 'blue' });
-  });
-
-  it('trims whitespace around keys and values', () => {
-    expect(parseDeclarations('  fill : red ;  stroke : blue ; ')).toEqual({ fill: 'red', stroke: 'blue' });
+  it('parses ordinary pairs, trims whitespace and ignores malformed declarations', () => {
+    const expected = { fill: 'red', stroke: 'blue' };
+    expect(parseDeclarations('fill:red;stroke:blue')).toEqual(expected);
+    expect(parseDeclarations('  fill : red ;  stroke : blue ; ')).toEqual(expected);
+    expect(parseDeclarations('fill:red; broken; stroke:blue')).toEqual(expected);
   });
 
   it('keeps url(#id) values intact even though they contain colons in spec edge cases', () => {
@@ -26,10 +25,6 @@ describe('parseDeclarations', () => {
     expect(
       parseDeclarations('background:url(data:image/png;base64,AAA);fill:red'),
     ).toEqual({ background: 'url(data:image/png;base64,AAA)', fill: 'red' });
-  });
-
-  it('ignores declarations without a colon', () => {
-    expect(parseDeclarations('fill:red; broken; stroke:blue')).toEqual({ fill: 'red', stroke: 'blue' });
   });
 
   it('parses a function value with internal colons/commas as one value', () => {
