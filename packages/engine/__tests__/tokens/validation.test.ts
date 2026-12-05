@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { validateName, validateTokenPath } from '../../src/tokens/validation';
+import {
+  validateName,
+  validateTokenPath,
+  validateTokenValue,
+} from '../../src/tokens/validation';
 
 describe('validateName', () => {
   it('admits simple and dotted names with hyphens, underscores and digits', () => {
@@ -54,4 +58,16 @@ describe('validateName', () => {
       expect(validateTokenPath(name)).toEqual({ ok: true });
     },
   );
+});
+
+describe('validateTokenValue', () => {
+  it('requires an authored string in the sizing token envelope', () => {
+    expect(
+      validateTokenValue('sizing', { type: 'sizing', source: '1.5rem' }),
+    ).toEqual({ ok: true });
+    expect(validateTokenValue('sizing', { type: 'sizing', source: 24 })).toEqual({
+      ok: false,
+      reason: 'Primitive token must have a source string',
+    });
+  });
 });

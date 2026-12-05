@@ -36,29 +36,23 @@ const triangle = () => cmdBlob([1, 0, 0], [2, 10, 0], [2, 0, 10], [0]); // bbox 
 const square = () => cmdBlob([1, 0, 0], [2, 4, 0], [2, 4, 8], [2, 0, 8], [0]); // bbox 0,0,4,8 / 4 verts
 
 describe('explicit component role routing', () => {
-  it('marks a COMPONENT_SET as a set and not as one of its variants', () => {
+  it('keeps an explicit set as the parent of both component variants', () => {
     const set = treeNode('COMPONENT_SET', 'Button', {}, [
       treeNode('COMPONENT', 'Primary'),
       treeNode('COMPONENT', 'Secondary'),
     ]);
-    const { nodes } = convertFigmaTree([set], [], new Map());
-    const setNode = nodes.find((n) => n.name === 'Button');
-    expect(setNode, 'set must be present').toBeDefined();
-    expect(hasComponent(setNode!, 'componentSet')).toBe(true);
-    expect(hasComponent(setNode!, 'componentVariant')).toBe(false);
-  });
-
-  it('marks COMPONENT children of a COMPONENT_SET with the component flag', () => {
-    const set = treeNode('COMPONENT_SET', 'Button', {}, [
-      treeNode('COMPONENT', 'Primary'),
-      treeNode('COMPONENT', 'Secondary'),
-    ]);
-    const { nodes } = convertFigmaTree([set], [], new Map());
-    const primary = nodes.find((n) => n.name === 'Primary');
-    const secondary = nodes.find((n) => n.name === 'Secondary');
-    expect(hasComponent(primary!, 'componentVariant')).toBe(true);
-    expect(hasComponent(secondary!, 'componentVariant')).toBe(true);
-    expect(hasComponent(primary!, 'componentSet')).toBe(false);
+    const { nodes, rootIds } = convertFigmaTree([set], [], new Map());
+    const button = nodes.find((node) => node.name === 'Button')!;
+    expect(rootIds).toEqual([button.id]);
+    expect(hasComponent(button, 'componentSet')).toBe(true);
+    expect(hasComponent(button, 'componentVariant')).toBe(false);
+    for (const name of ['Primary', 'Secondary']) {
+      const variant = nodes.find((node) => node.name === name)!;
+      expect(variant.parentId, name).toBe(button.id);
+      expect(hasComponent(variant, 'componentVariant'), name).toBe(true);
+      expect(hasComponent(variant, 'componentSet'), name).toBe(false);
+    }
+    expect(nodes.some((node) => node.name === 'variant-set')).toBe(false);
   });
 
   it('marks SYMBOL the same way as COMPONENT (Sketch-era naming)', () => {
@@ -144,31 +138,7 @@ describe('synthetic ComponentSet wrap (task 2)', () => {
     });
 
     expect(root.components.componentSet!.defaultVariantId).toBe(variant.id);
-  });
-
-  it('gives the synthetic Set no fill (it is an organizational container, not a white background)', () => {
-    const standalone = treeNode('COMPONENT', 'MyIcon', {
-      size: { x: 24, y: 24 },
-    });
-    const { nodes } = convertFigmaTree([standalone], [], new Map());
-    const root = nodes.find((n) => n.name === 'variant-set')!;
-    // createNode('frame') seeds a default white fill; the wrapper must drop it
-    // so component instances don't render an opaque white square behind the icon.
     expect(root.components.fills?.fills ?? []).toHaveLength(0);
-  });
-
-  it('does NOT wrap a COMPONENT that already lives inside a COMPONENT_SET', () => {
-    const set = treeNode('COMPONENT_SET', 'Button', {}, [
-      treeNode('COMPONENT', 'Primary'),
-    ]);
-    const { nodes, rootIds } = convertFigmaTree([set], [], new Map());
-
-    const root = nodes.find((n) => n.id === rootIds[0])!;
-    expect(root.name).toBe('Button');
-    const primary = nodes.find((n) => n.name === 'Primary')!;
-    expect(primary.parentId).toBe(root.id);
-
-    expect(nodes.find((n) => n.name === 'variant-set')).toBeUndefined();
   });
 
   it('wraps a COMPONENT inside a non-Set FRAME parent (the FRAME is not a COMPONENT_SET)', () => {

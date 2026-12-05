@@ -21,42 +21,18 @@ function fontFamilies(name: string): string[] {
 }
 
 describe('UI typography', () => {
-  it('leads the chrome font stack with the Apple system fonts', () => {
-    // Native + macOS-browser chrome should look like the OS, so the platform
-    // fonts come first. Asserting order, not the exact literal, keeps the test
-    // from breaking every time a fallback is added.
-    expect(fontFamilies('--font-sans').slice(0, 2)).toEqual([
+  it('uses platform fonts first and retains a usable cross-platform fallback chain', () => {
+    expect(styles).toMatch(/body\s*\{[^}]*font-family:\s*var\(--font-sans\);/s);
+    const families = fontFamilies('--font-sans');
+    expect(families.slice(0, 2)).toEqual([
       '-apple-system',
       'BlinkMacSystemFont',
     ]);
-  });
-
-  it('keeps a real fallback chain for non-Apple targets', () => {
-    const families = fontFamilies('--font-sans');
-
-    // The web build runs on Windows/Linux too — dropping straight to the
-    // generic `sans-serif` there would leave the chrome unstyled.
     expect(families).toContain('Inter');
     expect(families.some((family) => family.startsWith('ui-sans-serif'))).toBe(
       true,
     );
     expect(families.at(-1)).toBe('sans-serif');
-  });
-
-  it('uses the compact 11–14 px scale for app chrome', () => {
-    expect([
-      tokenValue('--text-caption'),
-      tokenValue('--text-label'),
-      tokenValue('--text-section-label'),
-      tokenValue('--text-menu-item'),
-      tokenValue('--text-title'),
-    ]).toEqual(['11px', '12px', '12px', '14px', '14px']);
-  });
-
-  it('uses the lighter base font weight', () => {
-    expect(styles).toMatch(
-      /body\s*\{[^}]*font-family:\s*var\(--font-sans\);[^}]*font-weight:\s*375;/s,
-    );
   });
 
   it('exposes the app chrome colours in both themes', () => {

@@ -78,38 +78,31 @@ describe('applyToken — sizing/color parity', () => {
     });
   });
 
-  it('sizing binding writes width=120 to transform', () => {
+  it('binds both default dimensions and follows a token value change', async () => {
     const page = doc.getPages()[0]!;
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
     });
     page.sceneGraph.addNode(rect);
 
-    const ok = applyToken(
-      rect.id,
-      { name: 'size.lg', type: 'sizing' },
-      { tokenStore: doc.tokenStore },
-    );
-    expect(ok).toBe(true);
-
-    const stored = page.sceneGraph.getNode(rect.id);
-    expect(stored?.components.transform.width).toBe(120);
-  });
-
-  it('sizing binding propagates value changes to bound width', async () => {
-    const page = doc.getPages()[0]!;
-    const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+    expect(
+      applyToken(
+        rect.id,
+        { name: 'size.lg', type: 'sizing' },
+        { tokenStore: doc.tokenStore },
+      ),
+    ).toBe(true);
+    const stored = page.sceneGraph.getNode(rect.id)!;
+    expect(stored.components.transform).toMatchObject({
+      width: 120,
+      height: 120,
     });
-    page.sceneGraph.addNode(rect);
-
-    applyToken(
-      rect.id,
-      { name: 'size.lg', type: 'sizing' },
-      { tokenStore: doc.tokenStore },
+    const sources = stored.components.valueSources?.sources ?? {};
+    expect(asPureReference(sources['transform:width']?.source ?? '')).toBe(
+      'size.lg',
     );
-    expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(
-      120,
+    expect(asPureReference(sources['transform:height']?.source ?? '')).toBe(
+      'size.lg',
     );
 
     // Now mutate the token's source: 120 → 240, expect bound nodes to follow.
@@ -129,111 +122,66 @@ describe('applyToken — sizing/color parity', () => {
     );
   });
 
-  it('sizing binding records the binding entry', () => {
-    const page = doc.getPages()[0]!;
-    const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
-    });
-    page.sceneGraph.addNode(rect);
-
-    applyToken(
-      rect.id,
-      { name: 'size.lg', type: 'sizing' },
-      { tokenStore: doc.tokenStore },
-    );
-
-    const stored = page.sceneGraph.getNode(rect.id);
-    const sources = stored?.components.valueSources?.sources;
-    expect(
-      Object.values(sources ?? {}).some(
-        (s) => asPureReference(s.source) === 'size.lg',
-      ),
-    ).toBe(true);
-  });
-
-  // Probe: which token types can the width-picker show?
-  // Mirrors the picker's filter (canBindToken) for transform.width.
-  it.each([
-    ['sizing', true],
-    ['dimension', true], // registry explicitly advertises Dimension for Width
-    ['spacing', false], // distinct subtype — picker filters out
-    ['number', true], // general umbrella — binds to any numeric slot (type hierarchy)
-    ['borderRadius', false],
-    ['fontSize', false],
-  ])('canBindToken(type=%j → transform.width) = %j', (type, expected) => {
-    const token = {
-      name: 'v',
-      type,
-      value: { type, source: '10' },
-    } as Parameters<typeof canBindToken>[0];
-    const allowed = canBindToken(token, {
-      kind: 'transform',
-      field: 'width',
-    });
-    expect(allowed).toBe(expected);
-  });
-
   // Coverage matrix: every dimension source × bind to width → transform.width
   // ends up in px via the same code path the picker uses. SceneGraph pixel-snaps
   // transform writes (roundTransform), so the stored width is Math.round(expectedPx)
   // — sub-pixel resolutions like "50%" → 0.5 land as 1.
-  describe.each(DIMENSION_CASES)(
-    'binding sizing source "$source" → transform.width',
-    ({ source, expectedPx }) => {
-      const expectedWidth = Math.round(expectedPx);
-      it(`writes ${expectedWidth} to width`, () => {
-        const page = doc.getPages()[0]!;
-        setTestToken(doc.tokenStore, 's', 'width.token', {
-          name: 'width.token',
-          type: 'sizing',
-          value: { type: 'sizing', source },
-        });
-
-        const rect = createNode('rect', {
-          transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
-        });
-        page.sceneGraph.addNode(rect);
-
+  it('writes every sizing source to a separate initially unbound width', () => {
+    const graph = doc.getPages()[0]!.sceneGraph;
+    for (const [index, { source, expectedPx }] of DIMENSION_CASES.entries()) {
+      const name = `width.case${index}`;
+      setTestToken(doc.tokenStore, 's', name, {
+        name,
+        type: 'sizing',
+        value: { type: 'sizing', source },
+      });
+      const rect = createNode('rect', {
+        transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+      });
+      graph.addNode(rect);
+      expect(
         applyToken(
           rect.id,
-          { name: 'width.token', type: 'sizing' },
+          { name, type: 'sizing' },
           { tokenStore: doc.tokenStore },
-          {
-            target: { kind: 'transform', field: 'width' },
-          },
-        );
-
-        expect(
-          page.sceneGraph.getNode(rect.id)?.components.transform.width,
-        ).toBe(expectedWidth);
-      });
-    },
-  );
-
-  // Tokens-Studio parity: left-click apply (no explicit target) for `sizing`
-  // fans out to BOTH transform.width AND transform.height.
-  it('sizing default apply binds both width AND height', () => {
-    const page = doc.getPages()[0]!;
-    const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
-    });
-    page.sceneGraph.addNode(rect);
-
-    applyToken(
-      rect.id,
-      { name: 'size.lg', type: 'sizing' },
-      { tokenStore: doc.tokenStore },
-    );
-
-    const stored = page.sceneGraph.getNode(rect.id);
-    expect(stored?.components.transform.width).toBe(120);
-    expect(stored?.components.transform.height).toBe(120);
-    const sources = stored?.components.valueSources?.sources ?? {};
-    expect(asPureReference(sources['transform:width']?.source ?? '')).toBe(
-      'size.lg',
-    );
-    expect(asPureReference(sources['transform:height']?.source ?? '')).toBe(
-      'size.lg',
-    );
+          { target: { kind: 'transform', field: 'width' } },
+        ),
+        source,
+      ).toBe(true);
+      const stored = graph.getNode(rect.id)!;
+      expect(stored.components.transform.width, source).toBe(
+        Math.round(expectedPx),
+      );
+      expect(stored.components.transform.height, source).toBe(50);
+      expect(
+        asPureReference(
+          stored.components.valueSources?.sources['transform:width']?.source ??
+            '',
+        ),
+        source,
+      ).toBe(name);
+    }
   });
+});
+
+// Probe: which token types can the width-picker show?
+// Mirrors the picker's filter (canBindToken) for transform.width.
+it.each([
+  ['sizing', true],
+  ['dimension', true], // registry explicitly advertises Dimension for Width
+  ['spacing', false], // distinct subtype — picker filters out
+  ['number', true], // general umbrella — binds to any numeric slot (type hierarchy)
+  ['borderRadius', false],
+  ['fontSize', false],
+])('canBindToken(type=%j → transform.width) = %j', (type, expected) => {
+  const token = {
+    name: 'v',
+    type,
+    value: { type, source: '10' },
+  } as Parameters<typeof canBindToken>[0];
+  const allowed = canBindToken(token, {
+    kind: 'transform',
+    field: 'width',
+  });
+  expect(allowed).toBe(expected);
 });

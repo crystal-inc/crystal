@@ -78,8 +78,8 @@ describe('editHistoryBuffer', () => {
     expect(buffer.recent()[0]?.unidiff).toContain('Krok 2');
   });
 
-  it('records a committed attribute change as a unidiff and marks the attribute authored', async () => {
-    const { doc, page, buffer } = await setup();
+  it('records one committed unidiff and retains authorship after it expires', async () => {
+    const { doc, page, buffer, tick } = await setup();
     await runWorkspaceAction(doc, 'Set radius', (m) => {
       m.scene(page.id).updateComponent('a', 'cornerRadius', {
         cornerRadius: uniformValue(12),
@@ -93,15 +93,7 @@ describe('editHistoryBuffer', () => {
     expect(recent[0]!.unidiff).toContain('+    <Rect id="a"');
     expect(recent[0]!.unidiff).toContain('radius={12}');
     expect(buffer.authoredKeys(page.id).has('a:radius')).toBe(true);
-  });
 
-  it('forgets records older than the window but keeps authored keys; ignores the autocomplete label', async () => {
-    const { doc, page, buffer, tick } = await setup();
-    await runWorkspaceAction(doc, 'Set radius', (m) => {
-      m.scene(page.id).updateComponent('a', 'cornerRadius', {
-        cornerRadius: uniformValue(12),
-      });
-    });
     tick(RECENT_EDIT_WINDOW_MS + 1);
     expect(buffer.recent()).toHaveLength(0);
     expect(buffer.authoredKeys(page.id).has('a:radius')).toBe(true);

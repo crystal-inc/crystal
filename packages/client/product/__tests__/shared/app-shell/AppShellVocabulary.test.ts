@@ -219,12 +219,12 @@ describe('product-global AppShell vocabulary', () => {
     ]);
   });
 
-  function toasterUsage(symbol: string): {
-    readonly importers: readonly string[];
-    readonly owners: readonly string[];
-  } {
-    const importers: string[] = [];
-    const owners: string[] = [];
+  function toasterUsage() {
+    const importers = {
+      Toaster: [] as string[],
+      CanvasToaster: [] as string[],
+    };
+    const owners = { Toaster: [] as string[], CanvasToaster: [] as string[] };
 
     for (const file of [
       ...typeScriptFilesUnder(SOURCE_ROOT),
@@ -240,74 +240,74 @@ describe('product-global AppShell vocabulary', () => {
       );
       if (toasterImports.length === 0) continue;
 
-      // A named binding says which export a file takes; a namespace or
-      // default binding does not, so it counts as taking every export.
-      const localNames: string[] = [];
-      const namespaceNames: string[] = [];
-      let takesEveryExport = false;
-      for (const declaration of toasterImports) {
-        const clause = declaration.importClause;
-        if (!clause) continue;
-        if (clause.name) takesEveryExport = true;
-        const bindings = clause.namedBindings;
-        if (bindings && ts.isNamespaceImport(bindings)) {
-          takesEveryExport = true;
-          namespaceNames.push(bindings.name.text);
-        } else if (bindings) {
-          for (const element of bindings.elements) {
-            if ((element.propertyName ?? element.name).text === symbol) {
-              localNames.push(element.name.text);
+      for (const symbol of ['Toaster', 'CanvasToaster'] as const) {
+        // A named binding says which export a file takes; a namespace or
+        // default binding does not, so it counts as taking every export.
+        const localNames: string[] = [];
+        const namespaceNames: string[] = [];
+        let takesEveryExport = false;
+        for (const declaration of toasterImports) {
+          const clause = declaration.importClause;
+          if (!clause) continue;
+          if (clause.name) takesEveryExport = true;
+          const bindings = clause.namedBindings;
+          if (bindings && ts.isNamespaceImport(bindings)) {
+            takesEveryExport = true;
+            namespaceNames.push(bindings.name.text);
+          } else if (bindings) {
+            for (const element of bindings.elements) {
+              if ((element.propertyName ?? element.name).text === symbol) {
+                localNames.push(element.name.text);
+              }
             }
           }
         }
-      }
-      if (localNames.length === 0 && !takesEveryExport) continue;
-      importers.push(relative(PRODUCT_ROOT, file));
+        if (localNames.length === 0 && !takesEveryExport) continue;
+        importers[symbol].push(relative(PRODUCT_ROOT, file));
 
-      let renderCount = 0;
-      function visit(node: ts.Node): void {
-        if (
-          (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) &&
-          ((ts.isIdentifier(node.tagName) &&
-            localNames.includes(node.tagName.text)) ||
-            (ts.isPropertyAccessExpression(node.tagName) &&
-              ts.isIdentifier(node.tagName.expression) &&
-              namespaceNames.includes(node.tagName.expression.text) &&
-              node.tagName.name.text === symbol))
-        ) {
-          renderCount += 1;
+        let renderCount = 0;
+        function visit(node: ts.Node): void {
+          if (
+            (ts.isJsxSelfClosingElement(node) ||
+              ts.isJsxOpeningElement(node)) &&
+            ((ts.isIdentifier(node.tagName) &&
+              localNames.includes(node.tagName.text)) ||
+              (ts.isPropertyAccessExpression(node.tagName) &&
+                ts.isIdentifier(node.tagName.expression) &&
+                namespaceNames.includes(node.tagName.expression.text) &&
+                node.tagName.name.text === symbol))
+          ) {
+            renderCount += 1;
+          }
+          ts.forEachChild(node, visit);
         }
-        ts.forEachChild(node, visit);
-      }
-      visit(sourceFile);
+        visit(sourceFile);
 
-      owners.push(
-        ...Array.from({ length: renderCount }, () =>
-          relative(PRODUCT_ROOT, file),
-        ),
-      );
+        owners[symbol].push(
+          ...Array.from({ length: renderCount }, () =>
+            relative(PRODUCT_ROOT, file),
+          ),
+        );
+      }
     }
 
     return { importers, owners };
   }
 
-  it('owns one production Toaster per host and none inside product', () => {
-    const { importers, owners } = toasterUsage('Toaster');
+  it('keeps app toasts at the host and canvas toasts in the main canvas pane', () => {
+    const { importers, owners } = toasterUsage();
     const hosts = [
       '../../../apps/native/src/main.tsx',
       '../../../apps/web/src/main.tsx',
     ];
-    expect(importers).toEqual(hosts);
-    expect(owners).toEqual(hosts);
-  });
+    expect(importers.Toaster).toEqual(hosts);
+    expect(owners.Toaster).toEqual(hosts);
 
-  it('mounts the canvas toast region once, in the main canvas pane', () => {
-    const { importers, owners } = toasterUsage('CanvasToaster');
     const canvasPane = [
       'src/features/editor/ui/editor/components/EditorCanvases.tsx',
     ];
-    expect(importers).toEqual(canvasPane);
-    expect(owners).toEqual(canvasPane);
+    expect(importers.CanvasToaster).toEqual(canvasPane);
+    expect(owners.CanvasToaster).toEqual(canvasPane);
   });
 
   it('derives every bar-height consumer from the shared metric', () => {

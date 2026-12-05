@@ -56,18 +56,39 @@ function platform(initiallyHidden = false) {
 }
 
 describe('ExportStepScheduler', () => {
-  it('uses a frame while visible and coalesces duplicate scheduling', () => {
+  it('coalesces visible frames, moves pending work to a hidden task and disposes a queued frame', () => {
     const host = platform(false);
     const scheduler = new ExportStepScheduler(host.api);
-    const step = vi.fn();
+    const visible = vi.fn();
+    const moved = vi.fn();
+    const disposed = vi.fn();
 
-    scheduler.schedule(step);
-    scheduler.schedule(step);
-
+    scheduler.schedule(visible);
+    scheduler.schedule(visible);
     expect(host.frames.size).toBe(1);
     expect(host.tasks.size).toBe(0);
     host.runFrame();
-    expect(step).toHaveBeenCalledOnce();
+    expect(visible).toHaveBeenCalledOnce();
+
+    scheduler.schedule(moved);
+    expect(host.frames.size).toBe(1);
+    host.setHidden(true);
+    expect(host.frames.size).toBe(0);
+    expect(host.tasks.size).toBe(1);
+    host.runTask();
+    expect(moved).toHaveBeenCalledOnce();
+    expect(visible).toHaveBeenCalledOnce();
+
+    host.setHidden(false);
+    scheduler.schedule(disposed);
+    expect(host.frames.size).toBe(1);
+    const pending = [...host.frames.values()][0]!;
+    scheduler.dispose();
+    scheduler.schedule(disposed);
+    pending();
+    expect(host.frames.size).toBe(0);
+    expect(host.tasks.size).toBe(0);
+    expect(disposed).not.toHaveBeenCalled();
   });
 
   it('uses a macrotask while hidden', () => {
@@ -77,36 +98,9 @@ describe('ExportStepScheduler', () => {
 
     scheduler.schedule(step);
 
-    expect(host.tasks.size).toBe(1);
-    host.runTask();
-    expect(step).toHaveBeenCalledOnce();
-  });
-
-  it('replaces the pending mechanism on visibility transition without duplicating work', () => {
-    const host = platform(false);
-    const scheduler = new ExportStepScheduler(host.api);
-    const step = vi.fn();
-
-    scheduler.schedule(step);
-    host.setHidden(true);
-
     expect(host.frames.size).toBe(0);
     expect(host.tasks.size).toBe(1);
     host.runTask();
     expect(step).toHaveBeenCalledOnce();
-  });
-
-  it('cancels pending work on disposal and ignores later schedules', () => {
-    const host = platform(false);
-    const scheduler = new ExportStepScheduler(host.api);
-    const step = vi.fn();
-
-    scheduler.schedule(step);
-    scheduler.dispose();
-    scheduler.schedule(step);
-
-    expect(host.frames.size).toBe(0);
-    expect(host.tasks.size).toBe(0);
-    expect(step).not.toHaveBeenCalled();
   });
 });

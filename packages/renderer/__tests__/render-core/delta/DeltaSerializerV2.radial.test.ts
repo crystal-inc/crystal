@@ -75,7 +75,7 @@ function staleBakedPath() {
 }
 
 describe('DeltaSerializerV2 — radial parameter transport', () => {
-  it('serializes a polygon as RADIAL parameters without a PATH payload', () => {
+  it('encodes polygon, star and authored path into their exact distinct wire sections', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(
       createNode('polygon', {
@@ -85,15 +85,6 @@ describe('DeltaSerializerV2 — radial parameter transport', () => {
       null,
     );
 
-    const shape = roundTrip(graph).get(1);
-    expect(shape).toBeDefined();
-    expect(shape!.kind).toBe('polygon');
-    expect(shape!.radial).toEqual({ pointCount: 5, innerRatio: null });
-    expect(shape!.path).toBeNull();
-  });
-
-  it('serializes a star as RADIAL parameters without a PATH payload', () => {
-    const graph = createStandaloneSceneGraph();
     graph.addNode(
       createNode('star', {
         transform: { x: 0, y: 0, width: 120, height: 80, rotation: 0 },
@@ -102,18 +93,6 @@ describe('DeltaSerializerV2 — radial parameter transport', () => {
       null,
     );
 
-    const shape = roundTrip(graph).get(1);
-    expect(shape).toBeDefined();
-    expect(shape!.kind).toBe('star');
-    expect(shape!.radial).toEqual({
-      pointCount: 6,
-      innerRatio: Math.fround(0.382),
-    });
-    expect(shape!.path).toBeNull();
-  });
-
-  it('keeps an authored path in PATH and does not fabricate RADIAL parameters', () => {
-    const graph = createStandaloneSceneGraph();
     graph.addNode(
       createNode('path', {
         transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -152,11 +131,29 @@ describe('DeltaSerializerV2 — radial parameter transport', () => {
       null,
     );
 
-    const shape = roundTrip(graph).get(1);
-    expect(shape).toBeDefined();
-    expect(shape!.kind).toBe('path');
-    expect(shape!.path).not.toBeNull();
-    expect(shape!.radial).toBeNull();
+    const pool = roundTrip(graph);
+    expect(pool.sortedIds()).toHaveLength(3);
+
+    const polygon = pool.get(1);
+    expect(polygon).toBeDefined();
+    expect(polygon!.kind).toBe('polygon');
+    expect(polygon!.radial).toEqual({ pointCount: 5, innerRatio: null });
+    expect(polygon!.path).toBeNull();
+
+    const star = pool.get(2);
+    expect(star).toBeDefined();
+    expect(star!.kind).toBe('star');
+    expect(star!.radial).toEqual({
+      pointCount: 6,
+      innerRatio: Math.fround(0.382),
+    });
+    expect(star!.path).toBeNull();
+
+    const path = pool.get(3);
+    expect(path).toBeDefined();
+    expect(path!.kind).toBe('path');
+    expect(path!.path).not.toBeNull();
+    expect(path!.radial).toBeNull();
   });
 
   it('routes stale geometry components by the canonical node primitive', () => {

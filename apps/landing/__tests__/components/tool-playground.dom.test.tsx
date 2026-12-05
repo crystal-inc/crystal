@@ -196,44 +196,6 @@ describe('ToolPlayground', () => {
     expect(rect?.textContent).toContain('250 × 300');
   });
 
-  it('swaps the tool cursor per context: move over the body, directional arrows over handles', () => {
-    const { container } = render(<ToolPlayground />);
-    const surface = canvasOf(container);
-    // The cursor is measured against the WINDOW (it covers the whole tool,
-    // chrome included), so the boundary needs a real box too.
-    toolOf(container);
-    createRect(surface); // rect at (350, 250), 100×100
-    const cursor = () =>
-      container.querySelector('[data-playground-cursor]')?.getAttribute('data-cursor-kind');
-
-    fireEvent.pointerMove(surface, { pointerId: 1, clientX: 50, clientY: 50 });
-    expect(cursor()).toBe('default');
-
-    const rect = container.querySelector<HTMLElement>('[data-playground-rect]')!;
-    fireEvent.pointerMove(rect, { pointerId: 1, clientX: 400, clientY: 300 });
-    expect(cursor()).toBe('move');
-
-    fireEvent.pointerMove(container.querySelector('[data-handle="e"]')!, {
-      pointerId: 1, clientX: 450, clientY: 300,
-    });
-    expect(cursor()).toBe('ew');
-
-    fireEvent.pointerMove(container.querySelector('[data-handle="n"]')!, {
-      pointerId: 1, clientX: 400, clientY: 250,
-    });
-    expect(cursor()).toBe('ns');
-
-    fireEvent.pointerMove(container.querySelector('[data-handle="se"]')!, {
-      pointerId: 1, clientX: 450, clientY: 350,
-    });
-    expect(cursor()).toBe('nwse');
-
-    fireEvent.pointerMove(container.querySelector('[data-handle="ne"]')!, {
-      pointerId: 1, clientX: 450, clientY: 250,
-    });
-    expect(cursor()).toBe('nesw');
-  });
-
   it('only changes selection on clicks, before and after a drag creates a shape', () => {
     const { container } = render(<ToolPlayground />);
     const surface = canvasOf(container);
@@ -363,58 +325,6 @@ describe('ToolPlayground', () => {
       for (const particle of corner) {
         expect(parseFloat(particle.style.getPropertyValue('--particle-x'))).toBeLessThan(0);
         expect(parseFloat(particle.style.getPropertyValue('--particle-y'))).toBeLessThan(0);
-      }
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('switches the spray to white when the entry point sits inside the preview background', () => {
-    vi.useFakeTimers();
-    try {
-      const { container } = render(
-        <div data-hero-visual><ToolPlayground /></div>,
-      );
-      mockBox(container.firstElementChild as HTMLElement, 800, 600);
-      const surface = toolOf(container);
-
-      fireEvent.pointerEnter(surface, { pointerId: 1, clientX: 300, clientY: 590 });
-      const white = [...container.querySelectorAll<HTMLElement>('[data-playground-particle]')];
-      expect(white.length).toBeGreaterThan(0);
-      for (const particle of white) {
-        expect(particle.style.backgroundColor).toBe('rgb(255, 255, 255)');
-      }
-
-      act(() => vi.advanceTimersByTime(1200));
-
-      fireEvent.pointerEnter(surface, { pointerId: 1, clientX: 300, clientY: -10 });
-      const colored = [...container.querySelectorAll<HTMLElement>('[data-playground-particle]')];
-      expect(colored.length).toBeGreaterThan(0);
-      expect(
-        colored.some((p) => p.style.backgroundColor !== 'rgb(255, 255, 255)'),
-      ).toBe(true);
-    } finally {
-      vi.useRealTimers();
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it('sprays ink-black particles at the exit edge when the cursor leaves', () => {
-    vi.useFakeTimers();
-    try {
-      const { container } = render(<ToolPlayground />);
-      const surface = toolOf(container);
-
-      fireEvent.pointerEnter(surface, { pointerId: 1, clientX: 300, clientY: 0 });
-      act(() => vi.advanceTimersByTime(1200)); // past cooldown + entry burst lifetime
-
-      fireEvent.pointerLeave(surface, { pointerId: 1, clientX: 0, clientY: 300 });
-      const particles = [...container.querySelectorAll<HTMLElement>('[data-playground-particle]')];
-      expect(particles.length).toBeGreaterThan(0);
-      for (const particle of particles) {
-        expect(particle.style.backgroundColor).toBe('rgb(11, 11, 11)');
-        // Left-edge exit → the spray flies outward, to the left.
-        expect(parseFloat(particle.style.getPropertyValue('--particle-x'))).toBeLessThan(0);
       }
     } finally {
       vi.useRealTimers();

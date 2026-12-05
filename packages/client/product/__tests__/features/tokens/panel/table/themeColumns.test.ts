@@ -77,47 +77,61 @@ describe('themeColumnsFor', () => {
 });
 
 describe('deriveThemeColumnRows', () => {
-  it('names the Set that wins the cascade under each Theme', () => {
+  it('orders rows and identifies the enabled or reference-only supplier for each Theme', () => {
     const tokens = store();
-    put(tokens, 'core', 'space.md', 'spacing');
-    put(tokens, 'light', 'bg');
-    put(tokens, 'dark', 'bg');
-    theme(tokens, 'light', { core: 'enabled', light: 'enabled', dark: 'disabled' });
-    theme(tokens, 'dark', { core: 'enabled', light: 'disabled', dark: 'enabled' });
-    const rows = rowsFor(tokens, ['light', 'dark']);
-    const bg = rows.find((row) => row.path === 'bg')!;
-    expect(bg.suppliers.map((supplier) => supplier?.setId)).toEqual(['light', 'dark']);
-    expect(bg.suppliers[1]?.setName).toBe('dark-set');
-    const space = rows.find((row) => row.path === 'space.md')!;
-    expect(space.suppliers.map((supplier) => supplier?.setId)).toEqual(['core', 'core']);
-  });
+    const coreSpace = put(tokens, 'core', 'space.md', 'spacing');
+    const lightBg = put(tokens, 'light', 'bg');
+    const darkBg = put(tokens, 'dark', 'bg');
+    const lightAccent = put(tokens, 'light', 'a.accent');
+    theme(tokens, 'light', {
+      core: 'enabled',
+      light: 'enabled',
+      dark: 'disabled',
+    });
+    theme(tokens, 'dark', {
+      core: 'enabled',
+      light: 'disabled',
+      dark: 'enabled',
+    });
+    theme(tokens, 'reference', { light: 'reference-only' });
+    theme(tokens, 'empty', { light: 'disabled' });
 
-  it('supplies from reference-only Sets', () => {
-    const tokens = store();
-    const id = put(tokens, 'light', 'bg');
-    theme(tokens, 't', { light: 'reference-only' });
-    const [row] = rowsFor(tokens, ['t']);
-    expect(row!.suppliers[0]).toEqual({ setId: 'light', setName: 'light-set', tokenId: id });
-  });
-
-  it('never supplies from a disabled Set', () => {
-    const tokens = store();
-    put(tokens, 'light', 'bg');
-    put(tokens, 'dark', 'bg');
-    theme(tokens, 't', { light: 'enabled', dark: 'disabled' });
-    const [row] = rowsFor(tokens, ['t']);
-    expect(row!.suppliers[0]?.setId).toBe('light');
-  });
-
-  it('has no supplier where a Theme does not define the path', () => {
-    const tokens = store();
-    put(tokens, 'light', 'bg');
-    theme(tokens, 'a', { light: 'enabled' });
-    theme(tokens, 'b', { light: 'disabled' });
-    const rows = rowsFor(tokens, ['a', 'b']);
-    expect(rows[0]!.suppliers).toEqual([
-      expect.objectContaining({ setId: 'light' }),
-      null,
+    const lightSupplier = {
+      setId: 'light',
+      setName: 'light-set',
+      tokenId: lightBg,
+    };
+    const coreSupplier = {
+      setId: 'core',
+      setName: 'core-set',
+      tokenId: coreSpace,
+    };
+    const accentSupplier = {
+      setId: 'light',
+      setName: 'light-set',
+      tokenId: lightAccent,
+    };
+    expect(rowsFor(tokens, ['reference', 'light', 'dark', 'empty'])).toEqual([
+      {
+        path: 'bg',
+        type: 'color',
+        suppliers: [
+          lightSupplier,
+          lightSupplier,
+          { setId: 'dark', setName: 'dark-set', tokenId: darkBg },
+          null,
+        ],
+      },
+      {
+        path: 'a.accent',
+        type: 'color',
+        suppliers: [accentSupplier, accentSupplier, null, null],
+      },
+      {
+        path: 'space.md',
+        type: 'spacing',
+        suppliers: [null, coreSupplier, coreSupplier, null],
+      },
     ]);
   });
 
@@ -156,29 +170,16 @@ describe('deriveThemeColumnRows', () => {
       { setId: 'light', setName: 'light-set', tokenId: id },
     ]);
   });
-
-  it('orders rows by registry type, then root-first path order', () => {
-    const tokens = store();
-    put(tokens, 'core', 'space.md', 'spacing');
-    put(tokens, 'light', 'bg');
-    theme(tokens, 'a', { core: 'enabled', light: 'enabled' });
-    expect(rowsFor(tokens, ['a']).map((row) => `${row.type}:${row.path}`)).toEqual([
-      'color:bg',
-      'spacing:space.md',
-    ]);
-  });
 });
 
 describe('sameAsFirst', () => {
-  it('marks equal cells against the first Theme only', () => {
+  it('marks matching resolved cells against the first Theme only', () => {
     expect(sameAsFirst(['#fff', '#fff', '#000', '#fff'])).toEqual([
       false,
       true,
       false,
       true,
     ]);
-  });
-  it('never marks unresolved or missing cells equal', () => {
     expect(sameAsFirst([null, null])).toEqual([false, false]);
     expect(sameAsFirst(['16', null])).toEqual([false, false]);
   });

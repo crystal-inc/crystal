@@ -186,20 +186,23 @@ describe('onboarding draft store', () => {
     ],
   ];
 
-  it.each(invalidDrafts)(
-    'discards %s while preserving other account data',
-    (_name, serialized) => {
+  it('discards each invalid draft while preserving other account data', () => {
+    for (const [name, serialized] of invalidDrafts) {
       const storage = createStorage();
       storage.setItem(accountKey, serialized);
       storage.setItem(otherAccountKey, 'other-account-draft');
       storage.setItem('unrelated-preference', 'keep');
 
-      expect(createStore(storage).load(initialState)).toBe(initialState);
-      expect(storage.getItem(accountKey)).toBeNull();
-      expect(storage.getItem(otherAccountKey)).toBe('other-account-draft');
-      expect(storage.getItem('unrelated-preference')).toBe('keep');
-    },
-  );
+      expect
+        .soft(createStore(storage).load(initialState), name)
+        .toBe(initialState);
+      expect.soft(storage.getItem(accountKey), name).toBeNull();
+      expect
+        .soft(storage.getItem(otherAccountKey), name)
+        .toBe('other-account-draft');
+      expect.soft(storage.getItem('unrelated-preference'), name).toBe('keep');
+    }
+  });
 
   it('restores a draft immediately before its seven-day expiration', () => {
     const storage = createStorage();

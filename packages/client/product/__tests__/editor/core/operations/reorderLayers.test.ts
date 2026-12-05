@@ -29,39 +29,58 @@ function add(ids: readonly string[], parentId: string | null = null) {
 }
 
 describe('reorderLayers', () => {
-  it.each([
-    ['front', ['a', 'c', 'e', 'f', 'b', 'd']],
-    ['back', ['b', 'd', 'a', 'c', 'e', 'f']],
-    ['forward', ['a', 'c', 'b', 'e', 'd', 'f']],
-    ['backward', ['b', 'a', 'd', 'c', 'e', 'f']],
-  ] satisfies [LayerOrderDirection, string[]][])(
-    'moves a disjoint selection %s without changing its relative order',
-    async (direction, expected) => {
-      add(['a', 'b', 'c', 'd', 'e', 'f']);
+  it('moves a disjoint selection in every direction without changing its relative order', async () => {
+    const { doc, graph } = fixture;
+    const initial = ['a', 'b', 'c', 'd', 'e', 'f'];
+    add(initial);
+    const baseline = doc.undo.undoStackLength;
+    const cases = [
+      ['front', ['a', 'c', 'e', 'f', 'b', 'd']],
+      ['back', ['b', 'd', 'a', 'c', 'e', 'f']],
+      ['forward', ['a', 'c', 'b', 'e', 'd', 'f']],
+      ['backward', ['b', 'a', 'd', 'c', 'e', 'f']],
+    ] satisfies [LayerOrderDirection, string[]][];
+    for (const [direction, expected] of cases) {
+      expect(graph.getRootIds(), direction).toEqual(initial);
+      doc.undo.stopCapturing();
       const result = await reorderLayers({ nodeIds: ['d', 'b'], direction });
-      expect(result.ok).toBe(true);
-      expect(fixture.graph.getRootIds()).toEqual(expected);
-      for (const id of ['b', 'd'])
-        expect(fixture.graph.getNode(id)!.components.transform).toMatchObject({
+      expect(result.ok, direction).toBe(true);
+      expect(graph.getRootIds(), direction).toEqual(expected);
+      for (const id of ['b', 'd']) {
+        expect(graph.getNode(id)!.components.transform).toMatchObject({
           x: 10,
           y: 20,
           width: 40,
           height: 30,
         });
-    },
-  );
+      }
+      expect(doc.undo.undoStackLength, direction).toBe(baseline + 1);
+      await doc.undo.undoAsync();
+      expect(graph.getRootIds(), direction).toEqual(initial);
+      expect(doc.undo.undoStackLength, direction).toBe(baseline);
+    }
+  });
 
-  it.each([
-    ['forward', ['a', 'd', 'b', 'c', 'e']],
-    ['backward', ['b', 'c', 'a', 'd', 'e']],
-  ] satisfies [LayerOrderDirection, string[]][])(
-    'moves adjacent selected siblings one step %s as a stable block',
-    async (direction, expected) => {
-      add(['a', 'b', 'c', 'd', 'e']);
-      await reorderLayers({ nodeIds: ['c', 'b'], direction });
-      expect(fixture.graph.getRootIds()).toEqual(expected);
-    },
-  );
+  it('moves adjacent selected siblings one step in each direction as a stable block', async () => {
+    const { doc, graph } = fixture;
+    const initial = ['a', 'b', 'c', 'd', 'e'];
+    add(initial);
+    const baseline = doc.undo.undoStackLength;
+    const cases = [
+      ['forward', ['a', 'd', 'b', 'c', 'e']],
+      ['backward', ['b', 'c', 'a', 'd', 'e']],
+    ] satisfies [LayerOrderDirection, string[]][];
+    for (const [direction, expected] of cases) {
+      doc.undo.stopCapturing();
+      const result = await reorderLayers({ nodeIds: ['c', 'b'], direction });
+      expect(result.ok, direction).toBe(true);
+      expect(graph.getRootIds(), direction).toEqual(expected);
+      expect(doc.undo.undoStackLength, direction).toBe(baseline + 1);
+      await doc.undo.undoAsync();
+      expect(graph.getRootIds(), direction).toEqual(initial);
+      expect(doc.undo.undoStackLength, direction).toBe(baseline);
+    }
+  });
 
   it('reorders each parent independently in one undo step and restores it on undo/redo', async () => {
     const { graph, doc } = fixture;
@@ -77,24 +96,23 @@ describe('reorderLayers', () => {
     expect(graph.getNode('a')!.parentId).toBe('p');
     expect(graph.getNode('d')!.parentId).toBe('q');
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
-    doc.undo.undo();
+    await doc.undo.undoAsync();
     expect(graph.getChildIds('p')).toEqual(['a', 'b', 'c']);
     expect(graph.getChildIds('q')).toEqual(['d', 'e', 'f']);
-    doc.undo.redo();
+    await doc.undo.redoAsync();
     expect(graph.getChildIds('p')).toEqual(['b', 'c', 'a']);
     expect(graph.getChildIds('q')).toEqual(['e', 'f', 'd']);
   });
 
-  it.each(['front', 'back', 'forward', 'backward'] as const)(
-    'does not add history when every sibling is selected (%s)',
-    async (direction) => {
-      add(['a', 'b', 'c']);
-      const baseline = fixture.doc.undo.undoStackLength;
+  it('does not change order or history in any direction when every sibling is selected', async () => {
+    add(['a', 'b', 'c']);
+    const baseline = fixture.doc.undo.undoStackLength;
+    for (const direction of ['front', 'back', 'forward', 'backward'] as const) {
       await reorderLayers({ nodeIds: ['c', 'a', 'b'], direction });
-      expect(fixture.graph.getRootIds()).toEqual(['a', 'b', 'c']);
-      expect(fixture.doc.undo.undoStackLength).toBe(baseline);
-    },
-  );
+      expect(fixture.graph.getRootIds(), direction).toEqual(['a', 'b', 'c']);
+      expect(fixture.doc.undo.undoStackLength, direction).toBe(baseline);
+    }
+  });
 
   it('does not change the internal order of a selected ancestor', async () => {
     fixture.graph.addNode({ ...createTestNode('frame'), id: 'p' });

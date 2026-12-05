@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as dashboard from '@/features/workspace-dashboard';
 import type { WorkspaceActionSurface } from '@/features/workspace-dashboard';
 
@@ -87,7 +87,7 @@ type DashboardSlice = keyof typeof ALLOWED_DEPENDENCIES;
 
 interface DashboardSource {
   readonly sourceFile: string;
-  readonly source: string;
+  readonly specifiers: readonly string[];
 }
 
 interface InternalDependencyEdge {
@@ -216,7 +216,7 @@ function dashboardDependencyGraph(
   const publicIndex = join(DASHBOARD_SRC, 'index.ts');
   const aliasRoot = '@/features/workspace-dashboard';
 
-  for (const { sourceFile, source } of sources) {
+  for (const { sourceFile, specifiers } of sources) {
     if (resolve(sourceFile) === resolve(publicIndex)) continue;
 
     const sourcePath = pathWithinDashboard(sourceFile);
@@ -236,7 +236,7 @@ function dashboardDependencyGraph(
       );
     }
 
-    for (const specifier of importSpecifiers(source, sourceFile)) {
+    for (const specifier of specifiers) {
       let target: string;
 
       if (specifier === aliasRoot) {
@@ -350,13 +350,8 @@ function assertNoInternalRootBarrelImports(
   );
 }
 
-function productionDashboardGraph(): DashboardDependencyGraph {
-  return dashboardDependencyGraph(
-    typeScriptSources(DASHBOARD_SRC).map((sourceFile) => ({
-      sourceFile,
-      source: readFileSync(sourceFile, 'utf8'),
-    })),
-  );
+function dashboardSource(sourceFile: string, source: string): DashboardSource {
+  return { sourceFile, specifiers: importSpecifiers(source, sourceFile) };
 }
 
 function isDashboardWebImportDeepPath(
@@ -371,385 +366,196 @@ function isDashboardWebImportDeepPath(
   return fromWebImportRoot !== '' && !fromWebImportRoot.startsWith('..');
 }
 
-describe('import specifier extraction', () => {
-  it.each([
-    {
-      name: 'static import',
-      sourceFileName: 'static-import.ts',
-      source: "import { Button } from '@/features/web-import/ui/Button';",
-      expected: ['@/features/web-import/ui/Button'],
-    },
-    {
-      name: 'export-from',
-      sourceFileName: 'export-from.mts',
-      source: "export { Button } from '../../web-import/ui/Button';",
-      expected: ['../../web-import/ui/Button'],
-    },
-    {
-      name: 'side-effect import',
-      sourceFileName: 'side-effect.cts',
-      source: "import '@/features/web-import/setup';",
-      expected: ['@/features/web-import/setup'],
-    },
-    {
-      name: 'import type declaration',
-      sourceFileName: 'import-type.ts',
-      source:
-        "import type { ButtonProps } from '@/features/web-import/ui/Button';",
-      expected: ['@/features/web-import/ui/Button'],
-    },
-    {
-      name: 'import type node',
-      sourceFileName: 'import-type-node.ts',
-      source: "type Button = import('@/features/web-import/ui/Button').Button;",
-      expected: ['@/features/web-import/ui/Button'],
-    },
-    {
-      name: 'statically known dynamic single-quote import',
-      sourceFileName: 'dynamic-import.ts',
-      source: "const button = import('@/features/web-import/ui/Button');",
-      expected: ['@/features/web-import/ui/Button'],
-    },
-    {
-      name: 'commented dynamic import',
-      sourceFileName: 'commented-dynamic-import.ts',
-      source:
-        "const button = import(/* webpackChunkName: 'button' */ '@/features/web-import/ui/Button');",
-      expected: ['@/features/web-import/ui/Button'],
-    },
-    {
-      name: 'no-substitution template literal dynamic import',
-      sourceFileName: 'template-dynamic-import.ts',
-      source: 'const button = import(`@/features/web-import/ui/Button`);',
-      expected: ['@/features/web-import/ui/Button'],
-    },
-    {
-      name: 'import-like text in comments and ordinary strings',
-      sourceFileName: 'import-like-text.tsx',
-      source: [
-        "// import('@/features/web-import/ui/Comment')",
-        'const text = "import(\'@/features/web-import/ui/String\')";',
-        "/* export { Button } from '@/features/web-import/ui/BlockComment'; */",
-      ].join('\n'),
-      expected: [],
-    },
-    {
-      name: 'import after valid TypeScript-only syntax',
-      sourceFileName: 'type-assertion.ts',
-      source: [
+describe('dashboard dependency graph verifier', () => {
+  it('finds static, re-exported, type and dynamic imports in TypeScript', () => {
+    const specifiers = importSpecifiers(
+      [
+        "import { Button } from './static';",
+        "export { Button } from './re-export';",
+        "import './side-effect';",
+        "import type { T } from './type';",
+        "type U = import('./import-type-node').U;",
+        "const dynamic = import('./dynamic');",
+        "const commented = import(/* chunk */ './commented');",
+        'const template = import(`./template`);',
+        "// import('./not-a-dependency')",
+        'const text = "import(\'./string\')";',
+        "/* export { Button } from './block-comment'; */",
         'const value = <string>input;',
-        "const button = import('@/features/web-import/ui/Button');",
+        "const afterAssertion = import('./after-type-assertion');",
       ].join('\n'),
-      expected: ['@/features/web-import/ui/Button'],
-    },
-  ])(
-    'extracts $name without syntax false positives',
-    ({ source, sourceFileName, expected }) => {
-      expect(importSpecifiers(source, sourceFileName)).toEqual(expected);
-    },
-  );
-});
+      'imports.ts',
+    );
+    expect(specifiers).toEqual([
+      './static',
+      './re-export',
+      './side-effect',
+      './type',
+      './import-type-node',
+      './dynamic',
+      './commented',
+      './template',
+      './after-type-assertion',
+    ]);
+  });
 
-describe('dashboard web-import path classification', () => {
-  const sourceFile = join(DASHBOARD_SRC, 'dashboard', 'ArchitectureFixture.ts');
-
-  it.each([
-    {
-      name: 'alias public entrypoint',
-      specifier: '@/features/web-import',
-      expected: false,
-    },
-    {
-      name: 'alias deep path',
-      specifier: '@/features/web-import/ui/ImportFromWebButton',
-      expected: true,
-    },
-    {
-      name: 'relative public entrypoint',
-      specifier: relative(dirname(sourceFile), WEB_IMPORT_SRC),
-      expected: false,
-    },
-    {
-      name: 'relative deep path',
-      specifier: relative(
-        dirname(sourceFile),
-        join(WEB_IMPORT_SRC, 'ui', 'ImportFromWebButton'),
+  it('normalizes relative, alias and traversal edges without accepting internal bypasses', () => {
+    const cases = [
+      [
+        'workspace-actions/Relative.ts',
+        '../workspace-collection/collection-page',
+        'workspace-actions -> workspace-collection',
+      ],
+      [
+        'workspace-actions/Alias.ts',
+        '@/features/workspace-dashboard/workspace-collection/collection-page',
+        'workspace-actions -> workspace-collection',
+      ],
+      [
+        'projects/RepeatedSeparator.ts',
+        '@/features/workspace-dashboard//dashboard/DashboardPage',
+        'projects -> dashboard',
+      ],
+      [
+        'projects/Traversal.ts',
+        '@/features/workspace-dashboard/projects/../dashboard/DashboardPage',
+        'projects -> dashboard',
+      ],
+    ] as const;
+    const rootImports = [
+      ['dashboard/Root.ts', '@/features/workspace-dashboard'],
+      [
+        'dashboard/RepeatedSeparatorRoot.ts',
+        '@/features/workspace-dashboard//index',
+      ],
+      [
+        'dashboard/TraversalRoot.ts',
+        '@/features/workspace-dashboard/dashboard/../index',
+      ],
+    ] as const;
+    const source = (path: string, specifier: string) =>
+      dashboardSource(join(DASHBOARD_SRC, path), `import '${specifier}';`);
+    const graph = dashboardDependencyGraph([
+      ...cases.map(([path, specifier]) => source(path, specifier)),
+      ...rootImports.map(([path, specifier]) => source(path, specifier)),
+      source(
+        'dashboard/External.ts',
+        '@/features/workspace-dashboard/unknown/../../workspace-catalog',
       ),
-      expected: true,
-    },
-    {
-      name: 'unrelated relative path',
-      specifier: relative(
-        dirname(sourceFile),
-        join(DASHBOARD_SRC, 'workspace-collection', 'collection-page'),
-      ),
-      expected: false,
-    },
-  ])('classifies $name', ({ specifier, expected }) => {
-    expect(isDashboardWebImportDeepPath(sourceFile, specifier)).toBe(expected);
-  });
-});
-
-describe('dashboard dependency graph helpers', () => {
-  it('rejects a workspace-actions to workspace-collection reverse edge with provenance', () => {
-    const sourceFile = join(
-      DASHBOARD_SRC,
-      'workspace-actions',
-      'ReverseFixture.ts',
-    );
-    const graph = dashboardDependencyGraph([
-      {
-        sourceFile,
-        source: "import '../workspace-collection/collection-page';",
-      },
     ]);
-
-    expect(() => assertAllowedDependencies(graph.edges)).toThrowError(
-      /workspace-actions\/ReverseFixture\.ts.*workspace-actions -> workspace-collection/,
+    expect(graph.edges).toHaveLength(cases.length);
+    for (const [path, , edge] of cases) {
+      const sourceFile = join(DASHBOARD_SRC, path);
+      expect(() =>
+        assertAllowedDependencies(
+          graph.edges.filter(
+            (candidate) => candidate.sourceFile === sourceFile,
+          ),
+        ),
+      ).toThrow(`Forbidden dashboard dependency in ${path}: ${edge}`);
+    }
+    expect(graph.internalRootBarrelImports).toEqual(
+      rootImports.map(([path, specifier]) => ({
+        sourceFile: join(DASHBOARD_SRC, path),
+        specifier,
+      })),
     );
-  });
-
-  it('rejects an aliased reverse edge with source-file provenance', () => {
-    const sourceFile = join(
-      DASHBOARD_SRC,
-      'workspace-actions',
-      'AliasReverseFixture.ts',
-    );
-    const graph = dashboardDependencyGraph([
-      {
-        sourceFile,
-        source:
-          "import '@/features/workspace-dashboard/workspace-collection/collection-page';",
-      },
-    ]);
-
-    expect(() => assertAllowedDependencies(graph.edges)).toThrowError(
-      /workspace-actions\/AliasReverseFixture\.ts.*workspace-actions -> workspace-collection/,
-    );
-  });
-
-  it('normalizes repeated alias separators to a forbidden edge with provenance', () => {
-    const sourceFile = join(
-      DASHBOARD_SRC,
-      'projects',
-      'RepeatedSeparatorFixture.ts',
-    );
-    const graph = dashboardDependencyGraph([
-      {
-        sourceFile,
-        source:
-          "import '@/features/workspace-dashboard//dashboard/DashboardPage';",
-      },
-    ]);
-
-    expect(() => assertAllowedDependencies(graph.edges)).toThrowError(
-      /projects\/RepeatedSeparatorFixture\.ts.*projects -> dashboard/,
-    );
-  });
-
-  it('normalizes repeated alias separators to the dashboard root barrel', () => {
-    const sourceFile = join(
-      DASHBOARD_SRC,
-      'dashboard',
-      'RepeatedSeparatorRootFixture.ts',
-    );
-    const graph = dashboardDependencyGraph([
-      {
-        sourceFile,
-        source:
-          "import type { WorkspaceActionSurface } from '@/features/workspace-dashboard//index';",
-      },
-    ]);
-
     expect(() =>
       assertNoInternalRootBarrelImports(graph.internalRootBarrelImports),
-    ).toThrowError(
-      /dashboard\/RepeatedSeparatorRootFixture\.ts.*workspace-dashboard\/\/index/,
+    ).toThrow(
+      'Internal dashboard root-barrel import in dashboard/Root.ts: @/features/workspace-dashboard',
     );
-  });
-
-  it('normalizes traversal in aliased cross-route dependencies with provenance', () => {
-    const sourceFile = join(DASHBOARD_SRC, 'projects', 'TraversalFixture.ts');
-    const graph = dashboardDependencyGraph([
-      {
-        sourceFile,
-        source:
-          "import '@/features/workspace-dashboard/projects/../dashboard/DashboardPage';",
-      },
-    ]);
-
-    expect(() => assertAllowedDependencies(graph.edges)).toThrowError(
-      /projects\/TraversalFixture\.ts.*projects -> dashboard/,
-    );
-  });
-
-  it('normalizes traversal aliases to the dashboard root barrel', () => {
-    const sourceFile = join(
-      DASHBOARD_SRC,
-      'dashboard',
-      'TraversalRootFixture.ts',
-    );
-    const graph = dashboardDependencyGraph([
-      {
-        sourceFile,
-        source:
-          "import type { WorkspaceActionSurface } from '@/features/workspace-dashboard/dashboard/../index';",
-      },
-    ]);
-
-    expect(() =>
-      assertNoInternalRootBarrelImports(graph.internalRootBarrelImports),
-    ).toThrowError(
-      /dashboard\/TraversalRootFixture\.ts.*workspace-dashboard\/dashboard\/\.\.\/index/,
-    );
-  });
-
-  it('treats normalized aliases that escape the dashboard as external', () => {
-    const sourceFile = join(
-      DASHBOARD_SRC,
-      'dashboard',
-      'ExternalTraversalFixture.ts',
-    );
-    const graph = dashboardDependencyGraph([
-      {
-        sourceFile,
-        source:
-          "import '@/features/workspace-dashboard/unknown/../../workspace-catalog';",
-      },
-    ]);
-
-    expect(graph).toEqual({ edges: [], internalRootBarrelImports: [] });
-  });
-
-  it('rejects normalized aliases that remain in an unknown internal segment', () => {
-    const sourceFile = join(
-      DASHBOARD_SRC,
-      'dashboard',
-      'UnknownTraversalFixture.ts',
-    );
-
     expect(() =>
       dashboardDependencyGraph([
-        {
-          sourceFile,
-          source:
-            "import '@/features/workspace-dashboard/dashboard/../unknown/Page';",
-        },
+        source(
+          'dashboard/Unknown.ts',
+          '@/features/workspace-dashboard/dashboard/../unknown/Page',
+        ),
       ]),
-    ).toThrowError(
-      /Unknown dashboard dependency "unknown" in dashboard\/UnknownTraversalFixture\.ts/,
-    );
+    ).toThrow('Unknown dashboard dependency "unknown" in dashboard/Unknown.ts');
   });
 
-  it('rejects a shell and dashboard cycle with the cycle path', () => {
+  it('reports the dependency cycle path', () => {
     const graph = dashboardDependencyGraph([
-      {
-        sourceFile: join(DASHBOARD_SRC, 'shell', 'ShellFixture.ts'),
-        source: "import '../dashboard/DashboardPage';",
-      },
-      {
-        sourceFile: join(DASHBOARD_SRC, 'dashboard', 'DashboardFixture.ts'),
-        source: "import '../shell/WorkspaceAppShell';",
-      },
+      dashboardSource(
+        join(DASHBOARD_SRC, 'shell', 'Shell.ts'),
+        "import '../dashboard/DashboardPage';",
+      ),
+      dashboardSource(
+        join(DASHBOARD_SRC, 'dashboard', 'Dashboard.ts'),
+        "import '../shell/WorkspaceAppShell';",
+      ),
     ]);
-
-    expect(() => assertAcyclicDependencies(graph.edges)).toThrowError(
+    expect(() => assertAcyclicDependencies(graph.edges)).toThrow(
       /shell -> dashboard -> shell|dashboard -> shell -> dashboard/,
     );
   });
 
-  it('rejects route-slice to route-slice dependencies', () => {
-    const sourceFile = join(DASHBOARD_SRC, 'projects', 'ProjectsFixture.ts');
-    const graph = dashboardDependencyGraph([
-      {
-        sourceFile,
-        source: "import '../dashboard/DashboardPage';",
-      },
-    ]);
-
-    expect(() => assertAllowedDependencies(graph.edges)).toThrowError(
-      /projects\/ProjectsFixture\.ts.*projects -> dashboard/,
-    );
-  });
-
-  it('rejects production-internal imports from the dashboard root barrel', () => {
-    const sourceFile = join(DASHBOARD_SRC, 'dashboard', 'RootBarrelFixture.ts');
-    const graph = dashboardDependencyGraph([
-      {
-        sourceFile,
-        source:
-          "import type { WorkspaceActionSurface } from '@/features/workspace-dashboard';",
-      },
-    ]);
-
-    expect(() =>
-      assertNoInternalRootBarrelImports(graph.internalRootBarrelImports),
-    ).toThrowError(
-      /dashboard\/RootBarrelFixture\.ts.*@\/features\/workspace-dashboard/,
-    );
-  });
-
-  it('rejects an unexpected generic directory through the exact-directory helper', () => {
-    assertAllowedDirectories(
-      EXPECTED_SOURCE_DIRECTORIES,
-      EXPECTED_SOURCE_DIRECTORIES,
-    );
-
-    expect(() =>
-      assertAllowedDirectories(
-        [...EXPECTED_SOURCE_DIRECTORIES, 'pages'],
-        EXPECTED_SOURCE_DIRECTORIES,
+  it('allows the web-import entrypoint while identifying alias and relative deep imports', () => {
+    const sourceFile = join(DASHBOARD_SRC, 'dashboard', 'DashboardPage.ts');
+    const relativeRoot = relative(dirname(sourceFile), WEB_IMPORT_SRC);
+    const deepImports = [
+      '@/features/web-import/ui/ImportFromWebButton',
+      `${relativeRoot}/ui/ImportFromWebButton`,
+    ];
+    expect(
+      [
+        '@/features/web-import',
+        relativeRoot,
+        '../workspace-collection/collection-page',
+        ...deepImports,
+      ].filter((specifier) =>
+        isDashboardWebImportDeepPath(sourceFile, specifier),
       ),
-    ).toThrowError();
+    ).toEqual(deepImports);
   });
 });
 
 describe('workspace dashboard feature-slice architecture', () => {
   it('contains exactly the approved source and test feature directories', () => {
-    assertAllowedDirectories(
-      directDirectories(DASHBOARD_SRC),
-      EXPECTED_SOURCE_DIRECTORIES,
-    );
+    const sourceDirectories = directDirectories(DASHBOARD_SRC);
+    assertAllowedDirectories(sourceDirectories, EXPECTED_SOURCE_DIRECTORIES);
     assertAllowedDirectories(
       directDirectories(DASHBOARD_TESTS_PATH),
       EXPECTED_TEST_DIRECTORIES,
     );
+    expect(() =>
+      assertAllowedDirectories(
+        [...sourceDirectories, 'pages'],
+        EXPECTED_SOURCE_DIRECTORIES,
+      ),
+    ).toThrowError();
   });
 
-  it('keeps the production dependency graph one-way and cycle-free', () => {
-    const graph = productionDashboardGraph();
+  it('checks one production graph for dependency direction, cycles and public entrypoints', () => {
+    const sources = typeScriptSources(DASHBOARD_SRC).map((sourceFile) =>
+      dashboardSource(sourceFile, readFileSync(sourceFile, 'utf8')),
+    );
+    const graph = dashboardDependencyGraph(sources);
 
     assertAllowedDependencies(graph.edges);
     assertAcyclicDependencies(graph.edges);
-  });
-
-  it('has no production-internal dashboard root-barrel imports', () => {
-    const { internalRootBarrelImports } = productionDashboardGraph();
-
-    assertNoInternalRootBarrelImports(internalRootBarrelImports);
-    expect(internalRootBarrelImports).toEqual([]);
+    assertNoInternalRootBarrelImports(graph.internalRootBarrelImports);
+    expect(
+      sources.flatMap(({ sourceFile, specifiers }) =>
+        specifiers
+          .filter((specifier) =>
+            isDashboardWebImportDeepPath(sourceFile, specifier),
+          )
+          .map(
+            (specifier) =>
+              `${relative(DASHBOARD_SRC, sourceFile)} -> ${specifier}`,
+          ),
+      ),
+    ).toEqual([]);
   });
 
   it('exports the complete dashboard public API', () => {
+    expectTypeOf<
+      Extract<WorkspaceActionSurface, { kind: 'recent' }>
+    >().toEqualTypeOf<{ kind: 'recent' }>();
     expect(Object.keys(dashboard).sort()).toEqual(
       [...EXPECTED_PUBLIC_EXPORTS].sort(),
     );
-
-    const surface: WorkspaceActionSurface = { kind: 'recent' };
-    expect(surface.kind).toBe('recent');
-  });
-
-  it('consumes web-import through its public feature entrypoint', () => {
-    const deepImports = typeScriptSources(DASHBOARD_SRC).flatMap((path) => {
-      const forbiddenSpecifiers = importSpecifiers(
-        readFileSync(path, 'utf8'),
-        path,
-      ).filter((specifier) => isDashboardWebImportDeepPath(path, specifier));
-      return forbiddenSpecifiers.map(
-        (specifier) => `${relative(DASHBOARD_SRC, path)} -> ${specifier}`,
-      );
-    });
-
-    expect(deepImports).toEqual([]);
   });
 });

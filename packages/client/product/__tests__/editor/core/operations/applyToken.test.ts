@@ -1,4 +1,4 @@
-import type { BuiltinEffect } from '@repo/paint';
+import { createDefaultStroke, type BuiltinEffect } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
@@ -19,7 +19,7 @@ import {
   asPureReference,
   compositePropertySourceTargetForToken,
 } from '@repo/engine/tokens';
-import { textSchema } from '@repo/engine/nodes';
+import { createNode, textSchema } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { addTestSet, setTestToken } from '../../../_tokenTestUtils';
@@ -132,7 +132,7 @@ async function applyComposite(
 }
 
 describe('applyToken — atomic color → fill paint', () => {
-  it('binds the fill paint and writes the resolved RGBA', async () => {
+  it('binds resolved RGBA and clears the fill binding through its toggle lifecycle', async () => {
     const { doc, graph } = await setup();
     const node = createTestNode('rect', {
       fills: {
@@ -154,6 +154,9 @@ describe('applyToken — atomic color → fill paint', () => {
       value: { type: 'color', source: '#ff0000ff' } as Token['value'],
     });
 
+    const ref = { name: 'brand.primary', type: 'color' } as const;
+    expect(canApplyToken(node.id, ref)).toBe(true);
+    expect(isTokenApplied(node.id, ref)).toBe(false);
     await doc.atomic('apply', () =>
       expect(
         applyToken(
@@ -175,42 +178,9 @@ describe('applyToken — atomic color → fill paint', () => {
     // Resolved RGBA written to the fill's paint.
     const paint = updated.components.fills!.fills[0]!.paint;
     expect(paint).toEqual({ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } });
-  });
-
-  it('isTokenApplied / canApplyToken behave correctly across the apply → remove cycle', async () => {
-    const { doc, graph } = await setup();
-    const node = createTestNode('rect', {
-      fills: {
-        fills: [
-          {
-            referenceId: 'fill-A',
-            paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
-            opacity: 1,
-            visible: true,
-            blendMode: 'normal',
-          },
-        ],
-      },
-    });
-    await doc.atomic('add node', () => graph.addNode(node));
-    await addToken(doc, 'colors', {
-      name: 'c.x',
-      type: 'color',
-      value: { type: 'color', source: '#000000ff' } as Token['value'],
-    });
-    const ref = { name: 'c.x', type: 'color' } as const;
-
-    expect(canApplyToken(node.id, ref)).toBe(true);
-    expect(isTokenApplied(node.id, ref)).toBe(false);
-
-    await doc.atomic('apply', () =>
-      applyToken(node.id, ref, { tokenStore: doc.tokenStore }),
-    );
     expect(isTokenApplied(node.id, ref)).toBe(true);
-
     await doc.atomic('remove', () => removeToken(node.id, ref));
     expect(isTokenApplied(node.id, ref)).toBe(false);
-    // Binding component is dropped entirely once the last entry goes.
     expect(graph.getNode(node.id)!.components.valueSources).toBeUndefined();
   });
 });
@@ -311,13 +281,14 @@ describe('applyToken — typography (composite fanout)', () => {
     expect(marksByType.get('textDecoration')?.value).toBe('none');
   });
 
-  it('canApplyToken returns false on non-text nodes', async () => {
+  it('rejects typography and border tokens on a rect without text or strokes', async () => {
     const { doc, graph } = await setup();
     const rect = createTestNode('rect');
     await doc.atomic('add node', () => graph.addNode(rect));
     expect(canApplyToken(rect.id, { name: 'typo.x', type: 'typography' })).toBe(
       false,
     );
+    expect(canApplyToken(rect.id, { name: 'b', type: 'stroke' })).toBe(false);
   });
 
   it('removeToken unbinds every sub-field', async () => {
@@ -402,13 +373,6 @@ describe('applyToken — border (composite fanout to first stroke)', () => {
     expect(
       asPureReference(sources['stroke:stroke-A:width']?.source ?? ''),
     ).toBe('border.thick');
-  });
-
-  it('canApplyToken returns false on a node with no strokes', async () => {
-    const { doc, graph } = await setup();
-    const node = createTestNode('rect');
-    await doc.atomic('add node', () => graph.addNode(node));
-    expect(canApplyToken(node.id, { name: 'b', type: 'stroke' })).toBe(false);
   });
 });
 
@@ -505,6 +469,68 @@ describe('clearBindingAt — atomic single-target detach', () => {
         field: 'paint',
       }),
     );
+    expect(graph.getNode(node.id)!.components.valueSources).toBeUndefined();
+  });
+});
+
+// The Product apply path must write each resolved value and clear the whole fan-out.
+describe('applyToken — stroke width fan-out', () => {
+  it('writes and removes a distinct binding for each of two unstamped strokes', async () => {
+    const { doc, graph } = await setup();
+    // Two strokes with NO referenceId (fresh strokes, widths 1 and 3).
+    const node = createNode('rect', {
+      transform: { width: 100, x: 0, y: 0, height: 100, rotation: 0 },
+      strokes: {
+        strokes: [
+          createDefaultStroke(),
+          { ...createDefaultStroke(), weight: uniformValue(3) },
+        ],
+      },
+    });
+    await doc.atomic('add node', () => graph.addNode(node));
+
+    await doc.atomic('seed var', () => {
+      doc.tokenStore.addSet({ id: 'b', name: 'b', tokens: {} });
+      setTestToken(doc.tokenStore, 'b', 'border.w', {
+        name: 'border.w',
+        type: 'strokeWidth',
+        value: { type: 'strokeWidth', source: '5' } as Token['value'],
+      });
+    });
+
+    const ref = { name: 'border.w', type: 'strokeWidth' } as const;
+    await doc.atomic('bind', () =>
+      expect(applyToken(node.id, ref, { tokenStore: doc.tokenStore })).toBe(
+        true,
+      ),
+    );
+
+    const strokes = graph.getNode(node.id)!.components.strokes!.strokes;
+    // BOTH strokes resolved to width 5 — the second loop did not clobber item 0.
+    expect(strokes[0]!.weight).toEqual(uniformValue(5));
+    expect(strokes[1]!.weight).toEqual(uniformValue(5));
+
+    // BOTH strokes stamped with DISTINCT referenceIds.
+    const ref0 = strokes[0]!.referenceId;
+    const ref1 = strokes[1]!.referenceId;
+    expect(ref0).toBeDefined();
+    expect(ref1).toBeDefined();
+    expect(ref0).not.toBe(ref1);
+
+    // Two distinct binding entries, each pointing at its own stroke's width.
+    const sources = graph.getNode(node.id)!.components.valueSources!.sources;
+    expect(asPureReference(sources[`stroke:${ref0}:width`]?.source ?? '')).toBe(
+      'border.w',
+    );
+    expect(asPureReference(sources[`stroke:${ref1}:width`]?.source ?? '')).toBe(
+      'border.w',
+    );
+
+    // Toggle predicate sees BOTH slots bound → "applied".
+    expect(isTokenApplied(node.id, ref)).toBe(true);
+
+    await doc.atomic('unbind', () => removeToken(node.id, ref));
+    expect(isTokenApplied(node.id, ref)).toBe(false);
     expect(graph.getNode(node.id)!.components.valueSources).toBeUndefined();
   });
 });
