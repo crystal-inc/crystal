@@ -75,6 +75,12 @@ function fixture() {
   };
 }
 
+function* insertionSweep(): Generator<Point> {
+  for (let y = -30; y <= 190; y += 11) {
+    for (let x = -30; x <= 900; x += 13) yield { x, y };
+  }
+}
+
 function expectParity(
   setup: ReturnType<typeof fixture>,
   options: {
@@ -83,21 +89,13 @@ function expectParity(
   } = {},
 ) {
   const projected = effectiveSceneGraph(setup.graph, setup.localScene);
-  for (let y = -30; y <= 190; y += 11) {
-    for (let x = -30; x <= 900; x += 13) {
-      const point: Point = { x, y };
-      expect(
-        findCanvasInsertionTarget(setup.context, projected, point, options),
-        `indexed insertion differs from full traversal at ${x},${y}`,
-      ).toBe(
-        findCanvasInsertionTarget(
-          setup.linearContext,
-          projected,
-          point,
-          options,
-        ),
-      );
-    }
+  for (const point of insertionSweep()) {
+    expect(
+      findCanvasInsertionTarget(setup.context, projected, point, options),
+      `indexed insertion differs from full traversal at ${point.x},${point.y}`,
+    ).toBe(
+      findCanvasInsertionTarget(setup.linearContext, projected, point, options),
+    );
   }
 }
 
@@ -353,6 +351,21 @@ describe('indexed canvas insertion', () => {
 
   it('searches derived background geometry through the index, not per move', () => {
     const setup = fixture();
+    const geometry = setup.localScene.forOwner('geometry', {
+      role: 'derived-background',
+    });
+    geometry.replaceOverride(setup.layout.id, { transform: { x: 1_000 } });
+    // The added roots start at x=2,000, beyond every point in this sweep.
+    // Compute the nearby answers before the distant roots join the index.
+    const nearby = effectiveSceneGraph(setup.graph, setup.localScene);
+    const linear = {
+      ...setup.linearContext,
+      worldTransformCache: new WorldTransformCache(),
+    };
+    const expected = Array.from(insertionSweep(), (point) => ({
+      point,
+      target: findCanvasInsertionTarget(linear, nearby, point),
+    }));
     const frames = Array.from({ length: 100 }, (_, i) => {
       const frame = createTestNode('frame', {
         transform: { x: 2_000 + i * 30, y: 0, width: 20, height: 20 },
@@ -362,12 +375,8 @@ describe('indexed canvas insertion', () => {
     });
     // Derived geometry settles every one of them somewhere new, as a large
     // imported file does on open; the pointer is far away from all of them.
-    const geometry = setup.localScene.forOwner('geometry', {
-      role: 'derived-background',
-    });
     for (const frame of frames)
       geometry.replaceOverride(frame.id, { transform: { y: 400 } });
-    geometry.replaceOverride(setup.layout.id, { transform: { x: 1_000 } });
     const settled = settledSceneGraph(setup.graph, setup.localScene);
     reconcileInsertionIndex(
       settled,
@@ -375,8 +384,30 @@ describe('indexed canvas insertion', () => {
       new Set(['__all__']),
     );
     setup.context.insertionIndexVersion = setup.graph.getVersion();
-    expectParity(setup);
     const projected = effectiveSceneGraph(setup.graph, setup.localScene);
+    for (const { point, target } of expected) {
+      expect(
+        findCanvasInsertionTarget(setup.context, projected, point),
+        `distant derived roots changed insertion at ${point.x},${point.y}`,
+      ).toBe(target);
+    }
+    // Keep full-scene traversal coverage at the unchanged nearby target,
+    // the moved layout, and the moved distant root's old and new boxes.
+    expect(findCanvasInsertionTarget(linear, projected, { x: 100, y: 60 })).toBe(
+      setup.nested.id,
+    );
+    expect(findCanvasInsertionTarget(linear, projected, { x: 1_010, y: 30 })).toBe(
+      setup.layout.id,
+    );
+    expect(
+      findCanvasInsertionTarget(linear, projected, { x: 2_010, y: 410 }),
+    ).toBe(frames[0]!.id);
+    expect(
+      findCanvasInsertionTarget(linear, projected, { x: 2_010, y: 10 }),
+    ).toBeNull();
+    expect(
+      findCanvasInsertionTarget(setup.context, projected, { x: 2_010, y: 10 }),
+    ).toBeNull();
     // A container moved only by derived geometry is found where it settled.
     expect(
       findCanvasInsertionTarget(setup.context, projected, { x: 1_010, y: 30 }),
