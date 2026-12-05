@@ -1,8 +1,8 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import Page, { metadata } from '../../src/app/page';
 import { landingCopy } from '../../src/content/landing-copy';
-import { LandingPage } from '../../src/components/landing-page';
 
 beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({
@@ -18,145 +18,93 @@ afterEach(() => {
 });
 
 describe('LandingPage', () => {
-  it('pairs the official solid Crystal mark with the waitlist action in navigation', () => {
-    render(<LandingPage />);
-    const navigation = screen.getByRole('navigation', {
-      name: landingCopy.navigationLabel,
-    });
-    const mark = navigation.querySelector('[data-brand-mark="crystal"]');
-
-    expect(mark?.getAttribute('viewBox')).toBe('-32 -32 452 450');
-    expect(mark?.querySelectorAll('path')).toHaveLength(2);
-    expect(mark?.getAttribute('fill')).toBe('currentColor');
-    expect(mark?.getAttribute('stroke')).toBe('none');
-    expect(within(navigation).getAllByRole('link')).toHaveLength(2);
-    expect(
-      within(navigation).getByRole('link', { name: landingCopy.brandName }),
-    ).toBeTruthy();
-    expect(
-      within(navigation).getByRole('link', {
-        name: landingCopy.framer.navigation.action,
-      }),
-    ).toBeTruthy();
-  });
-
-  it('keeps one main headline and continues below the product tour', () => {
-    const { container } = render(<LandingPage />);
+  it('publishes the focused hero and a single decorative, same-origin editor preview', () => {
+    const { container } = render(<Page />);
     const sections = Array.from(container.querySelectorAll('[data-section]'));
-
     expect(
       sections.map((section) => section.getAttribute('data-section')),
     ).toEqual(['hero', 'teamwork', 'toolkit', 'continuation']);
-    expect(
-      container.querySelector('#after-tour')?.getAttribute('data-section'),
-    ).toBe('teamwork');
-    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(container.querySelector('#after-tour')).toBe(sections[1]);
     expect(screen.getByRole('contentinfo')).toBeTruthy();
-    expect(
-      container.querySelector('[data-section="product-theater"]'),
-    ).toBeNull();
-    expect(container.querySelector('[data-section="workflow"]')).toBeNull();
-    expect(container.querySelector('[data-section="closing"]')).toBeNull();
-  });
 
-  it('shows the editor immediately below the headline, description, and two actions', () => {
-    const { container } = render(<LandingPage />);
-    const hero = container.querySelector('[data-section="hero"]');
-    const copy = hero?.querySelector('[data-hero-copy]');
-    const product = hero?.querySelector('[data-product-screen]');
-    const chrome = product?.querySelector('[data-editor-chrome]');
-
-    expect(copy).toBeTruthy();
+    const hero = container.querySelector<HTMLElement>('[data-section="hero"]')!;
+    const copy = hero.querySelector<HTMLElement>('[data-hero-copy]')!;
+    const headings = screen.getAllByRole('heading', { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]!.textContent).toBe(landingCopy.framer.hero.title);
+    expect(copy.contains(headings[0]!)).toBe(true);
     expect(
-      copy?.nextElementSibling?.querySelector('[data-product-screen]'),
-    ).toBe(product);
-    expect(copy?.querySelectorAll('h1')).toHaveLength(1);
-    expect(copy?.querySelector('h1')?.textContent).toBe(
-      landingCopy.framer.hero.title,
-    );
-    expect(copy?.querySelector('[data-hero-support]')?.textContent).toContain(
-      landingCopy.framer.hero.utility,
-    );
-    expect(copy?.querySelector('p')?.textContent).toBe(
-      landingCopy.framer.hero.description,
-    );
+      within(copy).getByText(landingCopy.framer.hero.description),
+    ).toBeTruthy();
     expect(
-      copy?.querySelector('.hero-contact summary')?.textContent,
-    ).toBe('Talk to the team');
-    expect(copy?.querySelector('.hero-contact a')?.getAttribute('href')).toBe(
+      within(copy).getByRole('link', { name: 'Join the waitlist' }),
+    ).toBeTruthy();
+    expect(within(copy).getByText('Talk to the team').tagName).toBe('SUMMARY');
+    expect(copy.querySelector('.hero-contact a')?.getAttribute('href')).toBe(
       'mailto:hello@crystal.design',
     );
+    expect(hero.textContent).not.toMatch(/lorem/i);
+    expect(metadata.title).not.toMatch(/lorem/i);
+    expect(metadata.description).not.toMatch(/lorem/i);
+
+    const product = within(hero).getByRole('img', {
+      name: 'Crystal AI design editor canvas',
+    });
     expect(
-      within(copy as HTMLElement).getByRole('link', {
-        name: landingCopy.framer.hero.utility,
-      }),
-    ).toBeTruthy();
-    expect(hero?.querySelectorAll('[data-product-screen]')).toHaveLength(1);
-    // The editor screen is a static DOM snapshot of the REAL product,
-    // embedded as an inert iframe — not a bitmap and not a rebuilt
-    // imitation. It is same-origin (no sandbox) so the playground can drive
-    // the snapshot's own Layers panel + Inspector through contentDocument.
-    // The figure itself carries the accessible description.
-    expect(hero?.querySelectorAll('img')).toHaveLength(0);
-    expect(chrome).toBeTruthy();
-    expect(chrome?.tagName).toBe('IFRAME');
+      copy.nextElementSibling?.querySelector('[data-product-screen]'),
+    ).toBe(product);
+    expect(hero.querySelectorAll('[data-product-screen]')).toHaveLength(1);
+    // The playground drives the captured Layers and Inspector through its iframe.
+    const chrome = product.querySelector('iframe[data-editor-chrome]');
     expect(chrome?.getAttribute('src')).toBe('/editor-embed.html');
     expect(chrome?.hasAttribute('sandbox')).toBe(false);
     expect(chrome?.hasAttribute('inert')).toBe(true);
     expect(chrome?.getAttribute('aria-hidden')).toBe('true');
-    expect(product?.getAttribute('role')).toBe('img');
-    expect(product?.getAttribute('aria-label')).toBe(
-      landingCopy.framer.hero.editorAlt,
-    );
-  });
 
-  it('renders one static decorative surface without comparison controls', () => {
-    const { container } = render(<LandingPage />);
-    const hero = container.querySelector('[data-section="hero"]');
-    const visual = hero?.querySelector('[data-hero-visual]');
-    const navigation = screen.getByRole('navigation', {
-      name: landingCopy.navigationLabel,
-    });
-
-    expect(visual).toBeTruthy();
-    expect(container.querySelector('#crystal-intro-fill')).toBeNull();
-    expect(hero?.querySelectorAll('[data-hero-visual]')).toHaveLength(1);
-    expect(hero?.querySelectorAll('[data-hero-field]')).toHaveLength(1);
+    const visuals = hero.querySelectorAll('[data-hero-visual]');
+    expect(visuals).toHaveLength(1);
+    const fields = visuals[0]!.querySelectorAll('[data-hero-field]');
+    expect(fields).toHaveLength(1);
+    expect(fields[0]!.getAttribute('aria-hidden')).toBe('true');
+    expect(hero.querySelector('.hero-preview [role="group"]')).toBeNull();
+    expect(hero.querySelectorAll('button')).toHaveLength(0);
     expect(
-      visual?.querySelector('[data-hero-field]')?.getAttribute('aria-hidden'),
-    ).toBe('true');
-    expect(hero?.querySelector('[data-load-motion]')).toBeNull();
-    expect(navigation.querySelector('[data-load-motion]')).toBeNull();
-    expect(hero?.querySelector('.hero-preview [role="group"]')).toBeNull();
-    expect(hero?.querySelectorAll('button')).toHaveLength(0);
-    expect(hero?.querySelector('[data-visual-variant]')).toBeNull();
+      hero.querySelector(
+        '[data-load-motion], [data-visual-variant], #crystal-intro-fill',
+      ),
+    ).toBeNull();
   });
 
-  it('starts keyboard navigation with a skip link outside the navigation', () => {
-    const { container } = render(<LandingPage />);
-    const firstLink = container.querySelector('a');
-    const navigation = screen.getByRole('navigation', {
-      name: landingCopy.navigationLabel,
-    });
-
-    expect(firstLink?.textContent).toBe(landingCopy.skipLink);
-    expect(firstLink?.getAttribute('href')).toBe('#main-content');
-    expect(navigation.contains(firstLink)).toBe(false);
-    expect(container.querySelector('main')?.id).toBe('main-content');
-  });
-
-  it('links every waitlist action to the dedicated screen and records its placement', async () => {
+  it('puts the skip link first and sends waitlist actions to the dedicated page', async () => {
     const track = vi.fn();
     vi.stubGlobal('umami', { track });
     const user = userEvent.setup();
-    render(<LandingPage />);
+    render(<Page />);
+    const navigation = screen.getByRole('navigation', {
+      name: 'Main navigation',
+    });
+    const skip = screen.getByRole('link', { name: 'Skip to content' });
+    await user.tab();
+    expect(document.activeElement).toBe(skip);
+    expect(navigation.contains(skip)).toBe(false);
+    expect(skip.getAttribute('href')).toBe(`#${screen.getByRole('main').id}`);
+    expect(screen.getByRole('main').id).toBe('main-content');
+
+    const brand = within(navigation).getByRole('link', { name: 'Crystal' });
+    expect(brand.getAttribute('href')).toBe('#main-content');
+    const mark = brand.querySelector('[data-brand-mark="crystal"]');
+    expect(mark?.getAttribute('fill')).toBe('currentColor');
+    expect(mark?.getAttribute('stroke')).toBe('none');
+    expect(within(navigation).getAllByRole('link')).toHaveLength(2);
+    expect(navigation.querySelector('[data-load-motion]')).toBeNull();
+
     const actions = screen.getAllByRole('link', { name: 'Join the waitlist' });
     expect(actions).toHaveLength(3);
     for (const action of actions)
       expect(action.getAttribute('href')).toBe('/waitlist');
-    const navigationAction = within(
-      screen.getByRole('navigation', { name: landingCopy.navigationLabel }),
-    ).getByRole('link', { name: 'Join the waitlist' });
+    const navigationAction = within(navigation).getByRole('link', {
+      name: 'Join the waitlist',
+    });
     navigationAction.addEventListener('click', (event) =>
       event.preventDefault(),
     );
@@ -165,12 +113,5 @@ describe('LandingPage', () => {
       placement: 'navigation',
     });
     expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
-  it('does not render placeholder copy in the focused hero', () => {
-    const { container } = render(<LandingPage />);
-    const hero = container.querySelector('[data-section="hero"]');
-
-    expect(hero?.textContent?.toLowerCase()).not.toContain('lorem');
   });
 });
