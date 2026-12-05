@@ -1,4 +1,5 @@
 import '../../../../packages/client/product/__tests__/features/onboarding/_existingAccountRpc';
+import { useEditorTabsOwner } from '@/features/editor/core/hooks/useEditorTabs';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import type { NativeRenderCoreHost } from '@/platform';
 import { isApplePlatform } from '@/shared/utils/keyboard';
@@ -38,6 +39,16 @@ import {
 import { FRAME_RECORD } from '../../src/host/render-core/nativeFrameCodec';
 import { createTauriRenderCoreHost } from '../../src/host/tauriRenderCoreHost';
 import { inertTextMeasurement } from './_inertTextMeasurement';
+
+// Exercise the opt-in split transport paths while the shipped UI stays gated.
+vi.mock(
+  import('@/features/editor/core/editor-tabs/spacesEnabled'),
+  async (importOriginal) => ({
+    ...(await importOriginal()),
+    SPACES_ENABLED: true,
+  }),
+);
+
 const createHost: ProductCanvasHostFactory = ({
   work,
   scene,
@@ -170,6 +181,33 @@ const createHost: ProductCanvasHostFactory = ({
   } satisfies NativeRenderCoreHost;
 };
 setupProductCanvasHarness(createHost);
+
+/** A legacy split keeps Main's full-window backing surface and the Side output. */
+function OpenLegacyCanvasSplit({
+  workspaceId,
+  pageId,
+  title,
+}: {
+  workspaceId: string;
+  pageId: string;
+  title: string;
+}) {
+  const { createCanvas } = useEditorTabsOwner();
+  const editor = useEditorSpace();
+  return createElement(
+    'button',
+    {
+      type: 'button',
+      onClick: () => {
+        const canvas = createCanvas(workspaceId, pageId, title);
+        if (!editor || !canvas) throw new Error('Missing canvas split owner');
+        editor.open(canvas);
+      },
+    },
+    'Open legacy canvas split',
+  );
+}
+
 it('closes a hidden split output and restores its partition, cameras and first edit on a new output', async () => {
   fixture.useProductionResourceBudget = true;
   const reconcile = measuredSplitGeometry();
@@ -181,16 +219,22 @@ it('closes a hidden split output and restores its partition, cameras and first e
   shape.name = 'Reference shape';
   side.sceneGraph.addNode(shape);
   const user = userEvent.setup();
-  render(createElement(DocumentEditor, { doc }));
+  render(
+    createElement(
+      DocumentEditor,
+      { doc },
+      createElement(OpenLegacyCanvasSplit, {
+        workspaceId: doc.id,
+        pageId: side.id,
+        title: side.name,
+      }),
+    ),
+  );
   await screen.findByText('Ready maximize-split');
   expect(nativeWork).toHaveLength(1);
   expect(nativeWork[0]!.budgets).toEqual([]);
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: screen.getByRole('tab', { name: 'Reference' }),
-  });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open in split' }),
+    screen.getByRole('button', { name: 'Open legacy canvas split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -210,6 +254,12 @@ it('closes a hidden split output and restores its partition, cameras and first e
       { name: 'Reference shape' },
     ),
   );
+  // Give the focused Side canvas a 100% camera through its real shortcut.
+  // Its cold zoom is 10%, where the first + step would otherwise be 13%.
+  await user.keyboard(
+    isApplePlatform ? '{Meta>}0{/Meta}' : '{Control>}0{/Control}',
+  );
+  await waitFor(() => expect(nativeViewportCalls[1]!.at(-1)![2]).toBe(1));
   await user.keyboard('+');
   await waitFor(() =>
     expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
@@ -292,16 +342,23 @@ it('retires an output before a preceding quota reply and preserves admission, ge
     spaces.splice(0, 1, space);
     return null;
   }
-  render(createElement(DocumentEditor, { doc }, createElement(ObserveSpace)));
+  render(
+    createElement(
+      DocumentEditor,
+      { doc },
+      createElement(ObserveSpace),
+      createElement(OpenLegacyCanvasSplit, {
+        workspaceId: doc.id,
+        pageId: side.id,
+        title: side.name,
+      }),
+    ),
+  );
   await screen.findByText('Ready quota-reply-split');
   expect(nativeWork).toHaveLength(1);
   expect(nativeWork[0]!.budgets).toEqual([]);
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: screen.getByRole('tab', { name: 'Reference' }),
-  });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open in split' }),
+    screen.getByRole('button', { name: 'Open legacy canvas split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -321,6 +378,12 @@ it('retires an output before a preceding quota reply and preserves admission, ge
       { name: 'Reference shape' },
     ),
   );
+  // Give the focused Side canvas a 100% camera through its real shortcut.
+  // Its cold zoom is 10%, where the first + step would otherwise be 13%.
+  await user.keyboard(
+    isApplePlatform ? '{Meta>}0{/Meta}' : '{Control>}0{/Control}',
+  );
+  await waitFor(() => expect(nativeViewportCalls[1]!.at(-1)![2]).toBe(1));
   await user.keyboard('+');
   await waitFor(() =>
     expect(nativeViewportCalls[1]!.at(-1)![2]).toBeGreaterThan(1.25),
@@ -499,14 +562,20 @@ it('reconciles rapid split resize through the real native transport while a came
         }),
       );
   const user = userEvent.setup();
-  render(createElement(DocumentEditor, { doc, geometry: true }));
+  render(
+    createElement(
+      DocumentEditor,
+      { doc, geometry: true },
+      createElement(OpenLegacyCanvasSplit, {
+        workspaceId: doc.id,
+        pageId: side.id,
+        title: side.name,
+      }),
+    ),
+  );
   await screen.findByText('Ready actual-native-split-queue');
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: screen.getByRole('tab', { name: 'Reference' }),
-  });
   await user.click(
-    await screen.findByRole('menuitem', { name: 'Open in split' }),
+    screen.getByRole('button', { name: 'Open legacy canvas split' }),
   );
   await waitFor(() => expect(nativeScenes[1]?.sortedIds().length).toBe(100));
   await waitFor(() =>
@@ -646,17 +715,20 @@ it('keeps copied canonical content through hidden-source output closure, then re
   // canonical document and normal UI remain the only mutation/transfer paths.
   const user = userEvent.setup();
   window.history.replaceState(null, '', `/editor/${a.id}`);
-  render(persistedProduct([a, b]));
+  render(
+    persistedProduct([a, b], {
+      children: createElement(OpenLegacyCanvasSplit, {
+        workspaceId: b.id,
+        pageId: source.id,
+        title: 'Side document',
+      }),
+    }),
+  );
   await screen.findByText(`Ready ${a.id}`);
   expect(nativeWork).toHaveLength(1);
   expect(nativeWork[0]!.budgets).toEqual([]);
   await user.click(
-    await screen.findByRole('button', { name: 'Main project / Main document' }),
-  );
-  await user.click(
-    await screen.findByRole('menuitem', {
-      name: 'Open Side document beside main',
-    }),
+    screen.getByRole('button', { name: 'Open legacy canvas split' }),
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
@@ -669,9 +741,8 @@ it('keeps copied canonical content through hidden-source output closure, then re
   window.getSelection()!.selectAllChildren(screen.getByText(`Ready ${a.id}`));
   const copied = await user.copy();
   if (!copied) throw new Error('No public clipboard');
-  const splitName = screen
-    .getByRole('tab', { selected: true })
-    .getAttribute('aria-label')!;
+  const splitId = screen.getByRole('tab', { selected: true }).dataset.pageTabId;
+  expect(splitId).toBeTruthy();
   const sourceSnapshot = JSON.stringify([
     ...source.sceneGraph.getAllNodes().values(),
   ]);
@@ -698,7 +769,13 @@ it('keeps copied canonical content through hidden-source output closure, then re
     isApplePlatform ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}',
   );
   await waitFor(() => expect(target.sceneGraph.getRootIds()).toHaveLength(0));
-  await user.click(screen.getByRole('tab', { name: splitName }));
+  // The ready Side session replaces its provisional file title with its Page name.
+  const retainedSplit = await screen.findByRole('tab', {
+    name: `${target.name} · ${source.name}`,
+    selected: false,
+  });
+  expect(retainedSplit.dataset.pageTabId).toBe(splitId);
+  await user.click(retainedSplit);
   reconcile();
   await showSideLayers(user);
   await user.click(

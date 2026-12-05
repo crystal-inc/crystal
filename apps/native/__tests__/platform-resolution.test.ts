@@ -7,11 +7,7 @@ import { nativeDevServer, nativePlatformTarget } from '../vite.config';
 declare const __NATIVE_PLATFORM_PROBE__: 'tauri';
 
 describe('native platform resolution', () => {
-  it('uses one Tauri target for every native operating system', () => {
-    expect(nativePlatformTarget).toEqual({ host: 'tauri' });
-  });
-
-  it('keeps the fixed Vite port synchronized with the Tauri dev URL', () => {
+  it('aligns the native dev URL and enables the asset protocol in both Tauri config and Cargo', () => {
     const tauriConfig = JSON.parse(
       readFileSync(join(process.cwd(), 'src-tauri/tauri.conf.json'), 'utf8'),
     ) as {
@@ -33,9 +29,7 @@ describe('native platform resolution', () => {
       enable: true,
       scope: [],
     });
-  });
 
-  it('builds Tauri with the asset protocol enabled', () => {
     const nativeManifest = readFileSync(
       join(process.cwd(), 'src-tauri/Cargo.toml'),
       'utf8',
@@ -47,7 +41,7 @@ describe('native platform resolution', () => {
     expect(tauriDependency).toContain('"protocol-asset"');
   });
 
-  it('allows native window dragging in normal and E2E builds', () => {
+  it('retains native dragging, lazy file access and local-library permissions', () => {
     const capability = JSON.parse(
       readFileSync(
         join(process.cwd(), 'src-tauri/capabilities/default.json'),
@@ -70,20 +64,12 @@ describe('native platform resolution', () => {
         'core:window:allow-start-dragging',
       );
     }
-  });
-
-  it('allows files selected by the native dialog to be read lazily', () => {
-    const capability = JSON.parse(
-      readFileSync(
-        join(process.cwd(), 'src-tauri/capabilities/default.json'),
-        'utf8',
-      ),
-    ) as { permissions: string[] };
-
+    expect(e2e.app.security.capabilities).toContain('local-library');
     expect(capability.permissions).toContain('fs:allow-read-file');
   });
 
   it('selects the target-specific probe from an extensionless platform import', () => {
+    expect(nativePlatformTarget).toEqual({ host: 'tauri' });
     expect(resolvedPlatformProbe).toBe(__NATIVE_PLATFORM_PROBE__);
   });
 });
