@@ -307,7 +307,7 @@ describe('pure value-source preview plans', () => {
       const page = doc.getPages()[0]!;
       await doc.atomic('Seed bounded geometry', () =>
         page.sceneGraph.batchUpdate(() => {
-          for (let i = 0; i < 5000; i++) {
+          for (let i = 0; i < 4098; i++) {
             const node = createTestNode(
               'rect',
               i === 0
