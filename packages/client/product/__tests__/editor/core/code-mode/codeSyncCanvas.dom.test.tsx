@@ -45,6 +45,7 @@ import {
 import { CodeCanvasOverlay } from '@/features/editor/ui/editor/components/CodeCanvasOverlay';
 import { CodeCanvasReadyView } from '@/features/editor/ui/editor/components/CodeCanvasReadyView';
 import { WorkspaceCatalogContext } from '@/features/workspace-catalog/context/WorkspaceCatalogContext';
+import { RouterProvider } from '@/navigation/RouterProvider';
 import * as platform from '@/platform';
 import type { LocalAiHost } from '@/platform/ClientHost';
 import { signedInProductAuth } from '@test/features/auth/_testProductRuntime';
@@ -326,56 +327,58 @@ async function mount({
   const onOpenChat = vi.fn();
   const focus = vi.fn();
   render(
-    <QueryClientProvider client={client}>
-      <AuthServicesProvider {...auth}>
-        <WorkspaceCatalogContext
-          value={{
-            status: 'ready',
-            value: {
-              catalog,
-              identity,
-              origin,
-              queryOptions: {
-                networkMode: 'always',
-                staleTime: Infinity,
-                retry: false,
-                refetchOnWindowFocus: false,
+    <RouterProvider>
+      <QueryClientProvider client={client}>
+        <AuthServicesProvider {...auth}>
+          <WorkspaceCatalogContext
+            value={{
+              status: 'ready',
+              value: {
+                catalog,
+                identity,
+                origin,
+                queryOptions: {
+                  networkMode: 'always',
+                  staleTime: Infinity,
+                  retry: false,
+                  refetchOnWindowFocus: false,
+                },
+                mutationOptions: { networkMode: 'always', retry: false },
               },
-              mutationOptions: { networkMode: 'always', retry: false },
-            },
-          }}
-        >
-          <WorkspaceDocumentBindingProvider
-            value={{ ref: { workspaceId: workspace.id, origin } }}
+            }}
           >
-            <AgentSessionProvider service={fake.service}>
-              <CanvasSessionProvider value={canvas.session}>
-                <OverlayProvider>
-                  <CodeSyncProvider document={workspace} active>
-                    {withReadyCanvas ? (
-                      <ReadyCanvas onOpenChat={onOpenChat} />
-                    ) : (
-                      <ReadyOverlay onOpenChat={onOpenChat} />
-                    )}
-                    {withLayers ? (
-                      <WorkspaceDocProvider value={workspace}>
-                        <SidebarHomeView mode='code' />
-                      </WorkspaceDocProvider>
-                    ) : null}
-                    {withToolbar ? (
-                      <>
-                        <CodeCanvasToolbar onFocusChat={focus} />
-                        <ChatSelectionProbe />
-                      </>
-                    ) : null}
-                  </CodeSyncProvider>
-                </OverlayProvider>
-              </CanvasSessionProvider>
-            </AgentSessionProvider>
-          </WorkspaceDocumentBindingProvider>
-        </WorkspaceCatalogContext>
-      </AuthServicesProvider>
-    </QueryClientProvider>,
+            <WorkspaceDocumentBindingProvider
+              value={{ ref: { workspaceId: workspace.id, origin } }}
+            >
+              <AgentSessionProvider service={fake.service}>
+                <CanvasSessionProvider value={canvas.session}>
+                  <OverlayProvider>
+                    <CodeSyncProvider document={workspace} active>
+                      {withReadyCanvas ? (
+                        <ReadyCanvas onOpenChat={onOpenChat} />
+                      ) : (
+                        <ReadyOverlay onOpenChat={onOpenChat} />
+                      )}
+                      {withLayers ? (
+                        <WorkspaceDocProvider value={workspace}>
+                          <SidebarHomeView mode='code' />
+                        </WorkspaceDocProvider>
+                      ) : null}
+                      {withToolbar ? (
+                        <>
+                          <CodeCanvasToolbar onFocusChat={focus} />
+                          <ChatSelectionProbe />
+                        </>
+                      ) : null}
+                    </CodeSyncProvider>
+                  </OverlayProvider>
+                </CanvasSessionProvider>
+              </AgentSessionProvider>
+            </WorkspaceDocumentBindingProvider>
+          </WorkspaceCatalogContext>
+        </AuthServicesProvider>
+      </QueryClientProvider>
+    </RouterProvider>,
   );
 
   return {

@@ -1,3 +1,4 @@
+import { SPACES_ENABLED } from '@/features/editor/core/editor-tabs/spacesEnabled';
 import * as platform from '@/platform';
 import { RouterProvider } from '@/navigation/RouterProvider';
 import {
@@ -319,7 +320,8 @@ it('keeps one canvas through mode changes and exposes read-only PiP after openin
   }
 });
 
-it.each([
+// Borrowing needs a browser beside Main, which only Spaces can open.
+it.skipIf(!SPACES_ENABLED).each([
   { overMain: false, late: false },
   { overMain: true, late: false },
   { overMain: false, late: true },
