@@ -120,6 +120,8 @@ export function createCanvasSession(options: CanvasSessionOptions) {
     if (!isCurrent() || !isWorkspaceEditable(options.document)) return;
     const target = engine;
     try {
+      // The image read occupies the workspace queue until it can settle.
+      target?.cancelPendingImagePastes?.();
       await awaitWorkspaceActionsIdle(options.document);
       if (options.signal.aborted) return;
       await target?.beginReset();

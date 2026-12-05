@@ -5,6 +5,10 @@ import '../../../features/onboarding/_existingAccountRpc';
 import * as resourceOrigins from '@/features/editor/core/workspace/createEditorResourceOrigin';
 import { createTestProductServices } from '../../../features/product-access/_testProductComposition';
 import { useZoomKeyboard } from '@/features/editor/core/hooks/useZoomKeyboard';
+import { useEditorTabsOwner } from '@/features/editor/core/hooks/useEditorTabs';
+import { usePages } from '@/features/editor/core/hooks/usePage';
+import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
+import { SECOND_PANEL_SPACE_PANE } from '@/features/editor/core/editor-space/panelSpacePanes';
 import {
   EDITOR_STORAGE_KEYS,
   editorStorage,
@@ -399,6 +403,7 @@ export function DocumentEditor(props: {
   children?: ReactNode;
   layers?: ReactNode;
   geometry?: boolean;
+  legacySidePages?: boolean;
 }) {
   const existing = useWorkspaceRealtimeConfiguration();
   // Isolated Main publication tests keep the provided document in their caller lifetime.
@@ -427,11 +432,13 @@ function ReadyDocumentEditor({
   children,
   layers = <SharedLayers />,
   geometry = false,
+  legacySidePages = false,
 }: {
   doc: WorkspaceDoc;
   children?: ReactNode;
   layers?: ReactNode;
   geometry?: boolean;
+  legacySidePages?: boolean;
 }) {
   useZoomKeyboard();
   const boot = useBootstrapWorkspace(doc.id, doc);
@@ -441,6 +448,7 @@ function ReadyDocumentEditor({
       <WorkspaceSurfaceProvider value={boot.surface}>
         <Editor.Provider>
           <p>Ready {doc.id}</p>
+          {legacySidePages ? <LegacySidePages /> : null}
           {children}
           {geometry ? <MeasuredCanvasWorkArea /> : null}
           <PageTabWorkSurfaceBridge canvasColor='#242424'>
@@ -454,6 +462,100 @@ function ReadyDocumentEditor({
         </Editor.Provider>
       </WorkspaceSurfaceProvider>
     </WorkspaceDocProvider>
+  );
+}
+
+interface LegacySideTarget {
+  readonly workspaceId: string;
+  readonly pageId?: string;
+  readonly title: string;
+}
+
+/** Mount a legacy canvas through its real factory and Side owner. */
+function LegacySideOpeners({
+  kind,
+  targets,
+}: {
+  kind: 'page' | 'workspace';
+  targets: readonly LegacySideTarget[];
+}) {
+  const { createCanvas } = useEditorTabsOwner();
+  const editor = useEditorSpace();
+  return (
+    <div className='sr-only'>
+      {targets.map(({ workspaceId, pageId, title }) => (
+        <button
+          key={pageId ?? workspaceId}
+          type='button'
+          onClick={() => {
+            const canvas = createCanvas(
+              workspaceId,
+              pageId,
+              title,
+              undefined,
+              'side',
+            );
+            if (!editor || !canvas) throw new Error('Missing legacy Side owner');
+            editor.open(canvas);
+          }}
+        >
+          Open legacy Side {kind} {title}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function LegacySidePages() {
+  const doc = useWorkspaceDoc();
+  const { pages } = usePages();
+  return (
+    <LegacySideOpeners
+      kind='page'
+      targets={pages.map(({ id, name }) => ({
+        workspaceId: doc.id,
+        pageId: id,
+        title: name,
+      }))}
+    />
+  );
+}
+
+export function LegacySideWorkspaces({
+  main,
+  side,
+}: {
+  main: WorkspaceDoc;
+  side: WorkspaceDoc;
+}) {
+  return (
+    <LegacySideOpeners
+      kind='workspace'
+      targets={[
+        { workspaceId: main.id, title: 'Main document' },
+        { workspaceId: side.id, title: 'Side document' },
+      ]}
+    />
+  );
+}
+
+export async function openLegacySidePage(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+) {
+  await user.click(
+    await screen.findByRole('button', { name: `Open legacy Side page ${name}` }),
+  );
+}
+
+export async function openLegacySideWorkspace(
+  user: ReturnType<typeof userEvent.setup>,
+  name = 'Side document',
+) {
+  await user.click(
+    await screen.findByRole('button', {
+      name: `Open legacy Side workspace ${name}`,
+    }),
   );
 }
 
@@ -782,6 +884,7 @@ export function renderWorkspacePair(
             <input aria-label='Clipboard source' defaultValue='image' />
             <DocumentEditor doc={main}>
               <TopBarWorkspace panelCloseVisible={false} />
+              <LegacySideWorkspaces main={main} side={side} />
               {options.children}
             </DocumentEditor>
           </WorkspaceRealtimeProvider>
@@ -808,8 +911,13 @@ export function persistedProduct(
   docs: readonly WorkspaceDoc[],
   {
     primaryLayout = false,
+    legacySideFixture = false,
     children,
-  }: { primaryLayout?: boolean; children?: ReactNode } = {},
+  }: {
+    primaryLayout?: boolean;
+    legacySideFixture?: boolean;
+    children?: ReactNode;
+  } = {},
 ) {
   const { catalog } = createFakeWorkspaceCatalog();
   const summaries: WorkspaceSummary[] = docs.map((doc, index) => ({
@@ -857,8 +965,11 @@ export function persistedProduct(
   function RoutedEditor() {
     const doc = useWorkspaceDoc();
     return (
-      <DocumentEditor doc={doc}>
+      <DocumentEditor doc={doc} legacySidePages={legacySideFixture}>
         <TopBarWorkspace panelCloseVisible={false} />
+        {legacySideFixture && docs[0] && docs[1] ? (
+          <LegacySideWorkspaces main={docs[0]} side={docs[1]} />
+        ) : null}
         {children}
       </DocumentEditor>
     );
@@ -899,6 +1010,51 @@ export async function openRestartPage(
   );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
+  );
+}
+
+/** Start two view requests through the actual pane owner. */
+export function RetainedSideBorrowerOpeners({
+  workspaceId,
+}: {
+  workspaceId: string;
+}) {
+  const tabsOwner = useEditorTabsOwner();
+  const editor = useEditorSpace();
+  return (
+    <div className='sr-only'>
+      <button
+        type='button'
+        tabIndex={-1}
+        onClick={() => {
+          if (!editor?.openCanvasBeside({ workspaceId }, 'Side document'))
+            throw new Error('Expected to open the first Side borrower');
+        }}
+      >
+        Open first Side borrower
+      </button>
+      <button
+        type='button'
+        tabIndex={-1}
+        onClick={() => {
+          if (
+            !editor?.panelSpace?.some((pane) => pane.id === SECOND_PANEL_SPACE_PANE)
+          )
+            throw new Error('Expected the current Side panel');
+          const content = tabsOwner.createCanvas(
+            workspaceId,
+            undefined,
+            'Side document',
+            undefined,
+            SECOND_PANEL_SPACE_PANE,
+          );
+          if (!content || !editor.open(content))
+            throw new Error('Expected to open a retained Side sibling');
+        }}
+      >
+        Open second Side borrower
+      </button>
+    </div>
   );
 }
 
