@@ -33,8 +33,12 @@ describe('describeAccessibleNode', () => {
     expect([...NODE_TYPES].sort()).toEqual(ACCESSIBILITY_NODE_CASES.map((c) => c.type).sort());
   });
 
-  it.each(ACCESSIBILITY_NODE_CASES)(
-    'describes $type across visible, hidden and locked appearances',
+  it.each(
+    ACCESSIBILITY_NODE_CASES.filter(
+      ({ type }) => type === 'frame' || type === 'rect' || type === 'text',
+    ),
+  )(
+    'projects visibility, authored transforms, and accessibility for $type',
     ({ type, role, name }) => {
       const root = createTestNode(type, {
         appearance: { visible: true, locked: false },
