@@ -19,7 +19,7 @@ import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
  * `Reference` contributes, what switching a Theme changes.
  *
  * WHAT IT COVERS, deliberately and exhaustively:
- *  - all eighteen types — the fifteen atomic ones and the three composites;
+ *  - all nineteen types — the sixteen atomic ones and the three composites;
  *  - every value form — literal, reference, arithmetic, and a colour modifier;
  *  - every unit the resolver narrows — `px`, `rem`, `%`, and unitless;
  *  - a composite written as PARTS and one written as a whole-token REFERENCE;
@@ -233,6 +233,7 @@ const COMPONENTS: readonly LibraryToken[] = [
   atomic('card.radius', 'borderRadius', '{radius.surface}'),
   atomic('card.background', 'color', '{surface.raised}'),
   atomic('input.height', 'sizing', '{control.height.default}'),
+  atomic('typography.lineHeight.relaxed', 'lineHeight', '165%'),
 
   // A composite written as PARTS, every part a reference — the ordinary case.
   {
