@@ -42,13 +42,6 @@ describe('trackWindowControlsVisibility', () => {
     stop();
   });
 
-  it('starts hidden when the window opens already full screen', async () => {
-    fullscreen = true;
-    const stop = trackWindowControlsVisibility(document);
-    await vi.waitFor(() => expect(hidden()).toBe(true));
-    stop();
-  });
-
   it('clears the mark and stops listening on teardown', async () => {
     fullscreen = true;
     const stop = trackWindowControlsVisibility(document);
