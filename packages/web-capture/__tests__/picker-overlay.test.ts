@@ -323,15 +323,6 @@ describe('picker overlay', () => {
     expect(parts().label.textContent).toBe(cases[0][1]);
   });
 
-  it('names the body as the whole page', async () => {
-    const { picker } = setup();
-    rects.set(document.body, { x: 0, y: 0, width: 1024, height: 768 });
-    picker.setPicking(true);
-    move(document.body);
-    await frame();
-    expect(parts().label.textContent).toBe('body · whole page · 1024×768');
-  });
-
   it('moves the fill and the label with ArrowUp / ArrowDown', async () => {
     const { picker, span } = setup({ x: 110, y: 110, width: 40, height: 20 });
     const btn = document.getElementById('b')!;

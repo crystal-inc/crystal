@@ -97,7 +97,7 @@ describe.each(ENGINES)('captureDomSnapshot (%s)', (_engine, open) => {
       expect(layer.radius.every((value) => Number.isFinite(value))).toBe(true);
   });
 
-  it('skips the content of a closed details element and keeps its summary', async () => {
+  it('keeps visible content and skips closed disclosure and hidden panel contents', async () => {
     const page = await open(`<body style="margin:0">
       <details id="contact" style="position:relative">
         <summary>Contact us</summary>
@@ -106,37 +106,9 @@ describe.each(ENGINES)('captureDomSnapshot (%s)', (_engine, open) => {
         </div>
       </details>
       <details id="faq" open><summary>Open question</summary><p>Visible answer</p></details>
-    </body>`);
-    const snap = await evaluateClosure(page, captureDomSnapshot, base);
-    const texts = snap.layers.flatMap((layer) => layer.text?.characters ?? []);
-    expect(texts).toContain('Contact us');
-    expect(texts.some((text) => text.includes('hello@crystal.design'))).toBe(false);
-    expect(layerNamed(snap.layers, 'card')).toBeUndefined();
-    // An open disclosure keeps its content.
-    expect(texts).toContain('Visible answer');
-  });
-
-  it('skips content under an author content-visibility: hidden box', async () => {
-    const page = await open(`<body style="margin:0">
       <div id="panel" style="content-visibility:hidden;width:300px;height:80px;background:#eee">
         <div id="hiddenCard" style="width:200px;height:40px;background:#f00"><p>Skipped copy</p></div>
       </div>
-      <div id="shown" style="width:200px;height:40px;background:#00f"><p>Shown copy</p></div>
-    </body>`);
-    const snap = await evaluateClosure(page, captureDomSnapshot, base);
-    const texts = snap.layers.flatMap((layer) => layer.text?.characters ?? []);
-    expect(texts).toContain('Shown copy');
-    expect(texts).not.toContain('Skipped copy');
-    expect(layerNamed(snap.layers, 'hiddenCard')).toBeUndefined();
-    // The box carrying content-visibility still paints its own background.
-    expect(layerNamed(snap.layers, 'panel')).toBeDefined();
-  });
-
-  // MEASURED (Playwright Chromium + WebKit, 2026-10-16): both engines support
-  // `until-found` — the element computes `display: block; content-visibility: hidden`, so
-  // `display` alone would let its content through and only `checkVisibility` drops it.
-  it('skips the content of a hidden="until-found" element', async () => {
-    const page = await open(`<body style="margin:0">
       <div id="found" hidden="until-found">
         <div id="foundCard" style="width:200px;height:40px;background:#f00"><p>Until found copy</p></div>
       </div>
@@ -144,7 +116,19 @@ describe.each(ENGINES)('captureDomSnapshot (%s)', (_engine, open) => {
     </body>`);
     const snap = await evaluateClosure(page, captureDomSnapshot, base);
     const texts = snap.layers.flatMap((layer) => layer.text?.characters ?? []);
+
+    expect(texts).toContain('Contact us');
+    expect(texts.some((text) => text.includes('hello@crystal.design'))).toBe(false);
+    expect(layerNamed(snap.layers, 'card')).toBeUndefined();
+    expect(texts).toContain('Visible answer');
+
     expect(texts).toContain('Shown copy');
+    expect(texts).not.toContain('Skipped copy');
+    expect(layerNamed(snap.layers, 'hiddenCard')).toBeUndefined();
+    // The box carrying content-visibility still paints its own background.
+    expect(layerNamed(snap.layers, 'panel')).toBeDefined();
+
+    // Both engines resolve hidden="until-found" to a box whose contents are hidden.
     expect(texts).not.toContain('Until found copy');
     expect(layerNamed(snap.layers, 'foundCard')).toBeUndefined();
   });
