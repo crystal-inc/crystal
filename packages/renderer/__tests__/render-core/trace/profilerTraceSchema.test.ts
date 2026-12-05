@@ -406,7 +406,7 @@ describe('profiler trace v2 schema', () => {
     });
   });
 
-  it('rejects duplicate IDs and blank source symbols', () => {
+  it('rejects duplicate IDs, missing symbols, renumbered vocabulary and invalid source paths', () => {
     withGeneratorFixture((fixture) => {
       expectSchemaFailure(
         fixture,
@@ -423,6 +423,36 @@ describe('profiler trace v2 schema', () => {
         },
         'missing a symbol',
       );
+
+      for (const [idMapName, vocabularyName, key] of [
+        ['probeIds', 'probes', 'ts-routing'],
+        ['clockIds', 'clocks', 'performance-now'],
+        ['lossSourceIds', 'lossSources', 'native-runtime'],
+      ] as const) {
+        expectSchemaFailure(
+          fixture,
+          (schema) => {
+            (schema[idMapName] as Record<string, number>)[key] = 99;
+          },
+          `durable compatibility entry ${vocabularyName}.${key} was removed or renumbered`,
+        );
+      }
+
+      for (const [path, reason] of [
+        ['../secret.ts', 'without traversal'],
+        ['..\\secret.ts', 'use forward slashes'],
+        ['C:\\Users\\me\\file.ts', 'not drive-prefixed'],
+        ['C:relative.ts', 'not drive-prefixed'],
+        ['\\\\server\\share\\file.ts', 'not UNC'],
+      ] as const) {
+        expectSchemaFailure(
+          fixture,
+          (schema) => {
+            (schema.sites as Array<Record<string, unknown>>)[0]!.path = path;
+          },
+          reason,
+        );
+      }
     });
   });
 
@@ -455,41 +485,4 @@ describe('profiler trace v2 schema', () => {
     });
   });
 
-  it('rejects independent renumbering of probes, clocks, and loss sources', () => {
-    withGeneratorFixture((fixture) => {
-      for (const [idMapName, vocabularyName, key] of [
-        ['probeIds', 'probes', 'ts-routing'],
-        ['clockIds', 'clocks', 'performance-now'],
-        ['lossSourceIds', 'lossSources', 'native-runtime'],
-      ] as const) {
-        expectSchemaFailure(
-          fixture,
-          (schema) => {
-            (schema[idMapName] as Record<string, number>)[key] = 99;
-          },
-          `durable compatibility entry ${vocabularyName}.${key} was removed or renumbered`,
-        );
-      }
-    });
-  });
-
-  it('rejects independent non-repository source-site paths', () => {
-    withGeneratorFixture((fixture) => {
-      for (const [path, reason] of [
-        ['../secret.ts', 'without traversal'],
-        ['..\\secret.ts', 'use forward slashes'],
-        ['C:\\Users\\me\\file.ts', 'not drive-prefixed'],
-        ['C:relative.ts', 'not drive-prefixed'],
-        ['\\\\server\\share\\file.ts', 'not UNC'],
-      ] as const) {
-        expectSchemaFailure(
-          fixture,
-          (schema) => {
-            (schema.sites as Array<Record<string, unknown>>)[0]!.path = path;
-          },
-          reason,
-        );
-      }
-    });
-  });
 });
