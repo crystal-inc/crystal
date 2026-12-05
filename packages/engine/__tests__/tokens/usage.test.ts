@@ -16,14 +16,11 @@ function canonicalTokens(
 }
 
 describe('collectReferencedPaths', () => {
-  it('reference token (pure reference source)', () => {
+  it('collects scalar source references and ignores a literal', () => {
     expect(collectReferencedPaths({ type: 'color', source: '{a.b}' })).toEqual(['a.b']);
-  });
-  it('expression token — curly refs', () => {
     expect(collectReferencedPaths({ type: 'number', source: '{x} + {y.z} * 2' })).toEqual(['x', 'y.z']);
-  });
-  it('expression token — dollar refs', () => {
     expect(collectReferencedPaths({ type: 'number', source: '$foo + $bar.baz' })).toEqual(['foo', 'bar.baz']);
+    expect(collectReferencedPaths({ type: 'number', source: '42' })).toEqual([]);
   });
   it('modifier token walks source + modifier.value + modifier.color', () => {
     const token: TokenValue = {
@@ -42,9 +39,6 @@ describe('collectReferencedPaths', () => {
       },
     };
     expect(collectReferencedPaths(token)).toEqual(['font.sans']);
-  });
-  it('literal source returns empty', () => {
-    expect(collectReferencedPaths({ type: 'number', source: '42' })).toEqual([]);
   });
 });
 
