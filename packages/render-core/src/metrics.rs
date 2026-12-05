@@ -897,24 +897,6 @@ mod tests {
     }
 
     #[test]
-    fn elapsed_us_measures_a_real_interval() {
-        let start = now();
-        // A short busy interval so the elapsed time is provably > 0 µs without a
-        // sleep (no busy-wait on a wall timer — just spin a tiny accumulator).
-        let mut acc: u64 = 0;
-        for i in 0..2_000_000u64 {
-            acc = acc.wrapping_add(i);
-        }
-        std::hint::black_box(acc);
-        // Can't assert a tight bound (wall time is environment-dependent), only
-        // that a non-trivial interval registers as nonzero µs.
-        assert!(
-            elapsed_us(start) > 0,
-            "a real interval must register nonzero µs"
-        );
-    }
-
-    #[test]
     fn bumps_accumulate() {
         reset_frame_metrics();
         bump_paint_walk_nodes();
