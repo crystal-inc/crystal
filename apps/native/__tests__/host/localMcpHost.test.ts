@@ -73,3 +73,59 @@ it('keeps the relay reachable when the first native start fails', async () => {
     hostOrigin: 'tauri://localhost',
   });
 });
+
+it('reads the device choice without the relay and starts the relay to look at agent apps', async () => {
+  const calls: string[] = [];
+  const replies: Record<string, unknown> = {
+    local_mcp_setup_state: { offered: true, choice: null },
+    local_mcp_inspect_clients: {
+      entry: {
+        name: 'crystal',
+        url: 'http://127.0.0.1:23589/mcp',
+        command: '/node',
+        args: ['/mcp.mjs', '--stdio', '--connection', '/c.json'],
+      },
+      clients: [
+        { client: 'codex', installed: true, status: 'absent', via: [] },
+      ],
+    },
+    local_mcp_apply_setup: {
+      clients: [{ client: 'codex', status: 'configured' }],
+    },
+  };
+  const invoke = vi.fn(async (command: string) => {
+    calls.push(command);
+    return replies[command];
+  });
+  const resolve = vi.fn(async () => {
+    calls.push('start');
+    return 'http://127.0.0.1:23589';
+  });
+  const setup = createNativeLocalMcpHost(
+    invoke,
+    'http://127.0.0.1:23589',
+    resolve,
+  ).clientSetup!;
+  expect(await setup.state()).toEqual({ offered: true, choice: null });
+  expect(calls).toEqual(['local_mcp_setup_state']);
+  expect((await setup.inspect()).clients).toHaveLength(1);
+  expect(calls.slice(1)).toEqual(['start', 'local_mcp_inspect_clients']);
+  calls.length = 0;
+  expect(
+    await setup.apply({ mode: 'automatic', clients: ['codex'] }),
+  ).toEqual([{ client: 'codex', status: 'configured' }]);
+  expect(calls).toEqual(['start', 'local_mcp_apply_setup']);
+  expect(invoke).toHaveBeenLastCalledWith('local_mcp_apply_setup', {
+    choice: { mode: 'automatic', clients: ['codex'] },
+  });
+  calls.length = 0;
+  replies.local_mcp_apply_setup = { clients: [] };
+  await setup.apply({ mode: 'later' });
+  // Recording "later" needs no relay.
+  expect(calls).toEqual(['local_mcp_apply_setup']);
+  replies.local_mcp_setup_state = {
+    offered: true,
+    choice: { mode: 'automatic', clients: ['unknown'] },
+  };
+  await expect(setup.state()).rejects.toThrow();
+});

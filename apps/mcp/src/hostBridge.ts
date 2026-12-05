@@ -100,6 +100,8 @@ export function createHostBridge(options: {
   origin(): string;
   localCredential?: string;
   trace?(event: string, hostCount: number, detail?: string): void;
+  /** An editor connected: what MCP sessions can call may have changed. */
+  onHostRegistered?(): void;
   allowedOrigins?(): readonly string[];
   verify(
     token: string,
@@ -198,9 +200,15 @@ export function createHostBridge(options: {
     caller.served.add(host);
     return true;
   }
+  /** Agents connected by address: they follow whichever file the editor has open. */
+  const following = new Set<string>();
   async function releaseConnection(connectionId: string): Promise<void> {
+    following.delete(connectionId);
     const caller = callers.get(connectionId);
-    if (!caller) return;
+    if (caller) await releaseCaller(connectionId, caller);
+  }
+  async function releaseCaller(connectionId: string, caller: Caller): Promise<void> {
+    if (callers.get(connectionId) !== caller) return;
     callers.delete(connectionId);
     for (const host of hosts.values())
       for (const pending of [...host.pending.values()])
@@ -296,10 +304,21 @@ export function createHostBridge(options: {
         throw new McpToolError('The MCP client connection ended.');
       options.trace?.('call', hosts.size, name);
       context.signal.throwIfAborted();
-      if (caller.principal && !samePrincipal(caller.principal, host.principal))
-        throw new McpToolError(
-          'Crystal account or host session changed. Start a new MCP session.',
-        );
+      if (caller.principal && !samePrincipal(caller.principal, host.principal)) {
+        if (!following.has(context.connectionId))
+          throw new McpToolError(
+            'Crystal account or host session changed. Start a new MCP session.',
+          );
+        // The user opened another file or signed in again: an agent connected by address goes
+        // on with it, as it would with any local app. The previous host forgets this connection.
+        await releaseCaller(context.connectionId, caller);
+        const current = callers.get(context.connectionId);
+        caller =
+          current?.principal && samePrincipal(current.principal, host.principal)
+            ? current
+            : { served: new Set(), principal: host.principal };
+        callers.set(context.connectionId, caller);
+      }
       caller.principal ??= host.principal;
       if (host.pending.size >= 32)
         throw new McpToolError(
@@ -365,6 +384,10 @@ export function createHostBridge(options: {
   return {
     relayId,
     execution,
+    /** This MCP connection was opened by address and follows the editor's open file. */
+    followCurrentHost(connectionId: string) {
+      following.add(connectionId);
+    },
     releaseConnection,
     async handle(
       path: string,
@@ -460,6 +483,7 @@ export function createHostBridge(options: {
           };
           hosts.set(key, host);
           options.trace?.('registered', hosts.size);
+          options.onHostRegistered?.();
           json(response, 200, { hostToken, expiresAt: principal.expiresAt });
           return;
         }

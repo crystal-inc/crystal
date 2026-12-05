@@ -15,6 +15,8 @@ import { DashboardBackButton } from '@/shared/app-shell/controls/DashboardBackBu
 import { AppearanceSettings } from './AppearanceSettings';
 import { AccountDangerZone, AccountSettings } from './AccountSettings';
 import { AgentsSettings } from './AgentsSettings';
+import { McpSettings } from './McpSettings';
+import { SettingsSection as SettingsBlock } from './components/SettingsGroup';
 
 /** The tray's bar in Settings: the way back, and the page's name. */
 export function SettingsBar({ returnTo }: { returnTo?: SettingsReturnRoute }) {
@@ -46,11 +48,15 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
         {cloud ? <ProfileScreen /> : null}
         {cloud ? <AccountSettings /> : <LocalAccountSettings />}
       </div>
-      {agents ? (
-        <div data-settings-section='agents'>
-          <AgentsSettings />
-        </div>
-      ) : null}
+      <div data-settings-section='agents'>
+        {/* One section for both ways an agent meets Crystal: inside it, and from its own app. */}
+        <SettingsBlock title='Agents'>
+          <div className='flex flex-col gap-8'>
+            {agents ? <AgentsSettings /> : null}
+            <McpSettings />
+          </div>
+        </SettingsBlock>
+      </div>
       <div data-settings-section='appearance'>
         <AppearanceSettings />
       </div>

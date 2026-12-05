@@ -51,7 +51,9 @@ export async function createMcpServer(
     {
       instructions: initial.instructions,
       capabilities: {
-        tools: {},
+        // The tools can change under an open session: an agent that started before the editor
+        // first described them is told once they are there.
+        tools: { listChanged: true },
         ...(runtime.readResource ? { resources: {} } : {}),
       },
     },

@@ -2,6 +2,12 @@ import { z } from 'zod';
 import type { ClientHost } from '@repo/product/platform';
 import { localMcpHostAuthorizationSchema } from '@repo/api-contracts/mcp-host/authority';
 import { MCP_LOCAL_ORIGIN } from '@repo/api-contracts/mcp-host/relay';
+import {
+  mcpClientConfigurationSchema,
+  mcpClientInspectionSchema,
+  mcpSetupStateSchema,
+} from '@repo/api-contracts/mcp-host/client-setup';
+import type { McpClientSetupHost } from '@repo/product/platform';
 
 /** Only the native control pipe can mint local admission. No installation key crosses IPC. */
 export function createNativeLocalMcpHost(
@@ -12,6 +18,7 @@ export function createNativeLocalMcpHost(
   return {
     relayOrigin,
     resolveRelayOrigin,
+    clientSetup: createNativeMcpClientSetup(invoke, resolveRelayOrigin),
     async authorizeLocalHost(binding, scope, expiresAt) {
       const result = localMcpHostAuthorizationSchema.parse(
         await invoke('local_mcp_authorize_host', { binding, scope, expiresAt }),
@@ -29,6 +36,35 @@ export function createNativeLocalMcpHost(
       )
         throw new Error('MCP_LOCAL_AUTHORIZATION_MISMATCH');
       return result;
+    },
+  };
+}
+
+/**
+ * The device's choice is a file the shell reads without the relay; looking at the agent apps and
+ * writing their configurations goes through the relay, which is (re)started first — at launch it
+ * may still be waiting for the Node runtime.
+ */
+export function createNativeMcpClientSetup(
+  invoke: (command: string, args: Record<string, unknown>) => Promise<unknown>,
+  resolveRelayOrigin: () => Promise<string>,
+): McpClientSetupHost {
+  return {
+    async state() {
+      return mcpSetupStateSchema.parse(await invoke('local_mcp_setup_state', {}));
+    },
+    async inspect() {
+      await resolveRelayOrigin();
+      return mcpClientInspectionSchema.parse(
+        await invoke('local_mcp_inspect_clients', {}),
+      );
+    },
+    async apply(choice) {
+      if (choice.mode === 'automatic') await resolveRelayOrigin();
+      return z
+        .object({ clients: z.array(mcpClientConfigurationSchema) })
+        .strict()
+        .parse(await invoke('local_mcp_apply_setup', { choice })).clients;
     },
   };
 }

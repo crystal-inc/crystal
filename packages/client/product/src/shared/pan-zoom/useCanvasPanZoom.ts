@@ -8,6 +8,7 @@ import {
 import { useWindowEvent } from '@repo/shared/react';
 import { nextZoomLevel } from '@repo/engine/geometry';
 import { bindPreviewViewportInput } from '@/shared/file-preview/previewViewportInput';
+import { nestedScrollContainer } from '@/shared/dom/nestedScroll';
 import {
   INITIAL_PAN_ZOOM,
   panBy,
@@ -41,19 +42,27 @@ export type Marquee = Readonly<{
   height: number;
 }>;
 
-/** A left press here belongs to the control under it rather than starting a marquee. */
-function pressBelongsTo(target: EventTarget | null): boolean {
+/**
+ * A left press here belongs to what is under it rather than starting a marquee: a control, text
+ * meant to be selected, or content that scrolls itself (whose scroll bar may be what was pressed).
+ */
+function pressBelongsTo(
+  target: EventTarget | null,
+  surface: HTMLElement,
+): boolean {
   return (
     target instanceof HTMLElement &&
-    target.closest(
-      'a, button, input, textarea, select, summary, [role="button"], [role="radio"], [role="checkbox"]',
-    ) !== null
+    (target.closest(
+      'a, button, input, textarea, select, summary, [role="button"], [role="radio"], [role="checkbox"], .select-text',
+    ) !== null ||
+      nestedScrollContainer(target, surface) !== null)
   );
 }
 
 /**
  * A surface the reader can pan and zoom like a canvas — scroll or trackpad to pan; pinch,
- * Cmd/Ctrl+wheel or Cmd/Ctrl +, −, 0 to zoom; drag with Space held or with the middle button to
+ * Cmd/Ctrl+wheel or Cmd/Ctrl +, −, 0 to zoom (a plain wheel over content that scrolls itself
+ * scrolls it instead); drag with Space held or with the middle button to
  * move — kept inside `limits` so the content never leaves reach. A plain left drag away from a
  * control draws a marquee, as on the canvas. Returns the surface's props, the transform for content
  * centred in it, the view and the marquee.
@@ -103,7 +112,7 @@ export function useCanvasPanZoom(
           zoomBy: (factor, anchor) =>
             setView((current) => zoomBy(current, factor, anchor, bounds())),
         },
-        { metaZooms: true },
+        { metaZooms: true, yieldsToNestedScroll: true },
       );
       return () => {
         unbind();
@@ -158,7 +167,8 @@ export function useCanvasPanZoom(
   const onPointerDownCapture = (event: PointerEvent<HTMLElement>) => {
     const pans = event.button === 1 || (event.button === 0 && spaceHeld);
     if (!pans) {
-      if (event.button !== 0 || pressBelongsTo(event.target)) return;
+      if (event.button !== 0 || pressBelongsTo(event.target, event.currentTarget))
+        return;
       // Kept from selecting text under the drag, as the canvas is.
       event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);

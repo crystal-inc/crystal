@@ -10,20 +10,36 @@ paths:
 # Local MCP
 
 The macOS app includes `dist/mcp.mjs` beside its local AI executor and uses the
-same Node runtime, which the app installs on first launch. Clients launch
-`mcp.mjs --stdio --connection <connection.json>` as a local subprocess. Only MCP
-messages are written to stdout. No separate Node installation is required.
+same Node runtime, which the app installs on first launch. Agents reach Crystal
+the way they reach any local design tool: by its address,
+`http://127.0.0.1:23589/mcp` (Streamable HTTP), while Crystal is open. Clients
+that take only a local command (Claude's desktop app) launch
+`mcp.mjs --stdio --connection <connection.json>` as a subprocess instead; only
+MCP messages are written to its stdout. No separate Node installation is required.
 
-The desktop or a stdio helper owns a loopback relay, starting at
-`http://127.0.0.1:23589/mcp`. An occupied port is reused only after authenticating
+An address needs no credentials. The relay admits a request without a bearer
+only when it names the relay's own loopback host (`127.0.0.1:<port>` or
+`localhost:<port>`, so a DNS-rebinding page is answered 421) and carries no
+`Origin` header (so no web page can drive it, 403). That is the same exposure
+as other local design tools: any program running as this user on this Mac can
+reach it. A request that presents a bearer — the stdio bridge's — must present
+the right one.
+
+Each installation starts its relay at its own port, so its address stays put:
+production `23589`, dev slot `n` `23590 + n` (`defaultPort`, chosen by the
+native shell). The desktop or a stdio helper owns that loopback relay. An occupied port is reused only after authenticating
 this installation and checking its backend, allowed editor origins and relay
 protocol version (`RELAY_PROTOCOL_VERSION` in `src/relayProtocol.ts`, signed
 into the health proof). A relay of another or no version — an older helper kept
 alive by a long-lived client — counts as a foreign listener. Bump the version
 whenever the health, host-bridge or MCP authorization protocol changes. Otherwise
-the helper tries successive ports. The selected address is saved in
-`connection.json` for stdio clients and returned to the desktop. Both start from
-the saved address on restart, even if the initial port is now free. Stdio clients
+the helper tries successive ports, skipping the other installations' own
+addresses (`23589` to `23653`). The selected address is saved in
+`connection.json` for stdio clients and returned to the desktop. A desktop start
+keeps a moved address only while this installation's relay still serves there,
+and otherwise goes back to its own; a stdio client that has to move the relay
+while Crystal is closed moves the agent apps' entries with it. The desktop's
+start is answered before any client file is touched. Stdio clients
 refresh discovery and authenticate the relay before reconnecting.
 Selection and publication share a lock for the installation, including when
 separate clients start simultaneously. A running desktop helper can resolve its
@@ -31,39 +47,123 @@ connection again if a borrowed relay exits; the editor retries at the new addres
 A process closes only the relay it started. The main canvas must be open for
 reads/writes.
 
-On startup, production Crystal configures `crystal`; each development app uses
-the port shown in its app name, such as `crystal-dev-3011` or `crystal-dev-4211`, regardless of
-whether its backend is local or hosted. Registrations never replace another
-installation's connection. Installed local clients are:
+Crystal adds itself to an agent app only when the user chooses to, once per
+device, in the device setup (the last step of onboarding, or on its own after
+sign-in; see the `@repo/product` README). The choice is the app's file
+`mcp/client-setup.json`, so every account on this Mac shares it and each dev
+slot has its own. An automatic choice adds Crystal to the clients it names, once, when it is
+applied; `manual` and `later` add nothing. A start only keeps entries already
+there working and adds none, so an entry the user removes from an app stays
+removed. Production uses the
+name `crystal`; each development app uses the port shown in its app name, such
+as `crystal-dev-3011` or `crystal-dev-4211`, regardless of whether its backend
+is local or hosted. Registrations never replace another installation's
+connection. An app counts as installed by its bundle in `/Applications` or
+`~/Applications`, or by its command found on `PATH` or in the usual install
+places (Homebrew, `~/.local/bin`, npm/pnpm/bun globals, nvm, fnm, volta, asdf,
+mise), never by a configuration folder alone; a command name other programs
+share (`goose`, `kilo`, `pi`) counts only beside the agent's own folder. The
+clients and the entry
+each gets:
 
-- Codex: `$CODEX_HOME/config.toml` or `~/.codex/config.toml`.
-- Claude Code: `~/.claude.json`, respecting `CLAUDE_CONFIG_DIR`.
-- Cursor: `~/.cursor/mcp.json`.
+- Claude Code: `~/.claude.json` (respecting `CLAUDE_CONFIG_DIR`), `{ "type": "http", "url" }`.
+- Codex: `$CODEX_HOME/config.toml` or `~/.codex/config.toml`, `url`.
+- Grok Build, formerly Cursor (its desktop app): `~/.cursor/mcp.json`, `{ "url" }`.
+- Claude (desktop): `~/Library/Application Support/Claude/claude_desktop_config.json`,
+  the stdio bridge through the app bundle's `local-ai/bin/node`, a launcher for the
+  Node runtime that build installs, so it survives Node updates.
+- VS Code: `~/Library/Application Support/Code/User/mcp.json`, `servers` / `{ "type": "http", "url" }`.
+- Gemini CLI: `~/.gemini/settings.json`, `{ "httpUrl" }`.
+- Windsurf: `~/.codeium/windsurf/mcp_config.json`, `{ "serverUrl" }`.
+- Antigravity (found by `~/.gemini/antigravity`): `~/.gemini/config/mcp_config.json`, the one file
+  its IDE and CLI read (their older per-product files are no longer read), `{ "serverUrl" }`.
+- Kiro: `~/.kiro/settings/mcp.json`, `{ "url" }`.
+- Copilot CLI: `$COPILOT_HOME/mcp-config.json` or `~/.copilot/mcp-config.json`,
+  `{ "type": "http", "url", "tools": ["*"] }` (what `copilot mcp add --transport http` writes).
+- Cline: `~/.cline/data/settings/cline_mcp_settings.json` (Cline 4's extension and CLI), or the
+  older extension's file in VS Code's `globalStorage/saoudrizwan.claude-dev/settings/` when only
+  that one is there, `{ "type": "streamableHttp", "url" }`.
+- opencode: `~/.config/opencode/opencode.jsonc` (an older `opencode.json` where only that one
+  exists), under `mcp` (or `mcp.servers` where the file already nests them there),
+  `{ "type": "remote", "url" }` (what `opencode mcp add --url` writes).
+- Mistral Vibe: `$VIBE_HOME/config.toml` or `~/.vibe/config.toml`, one `[[mcp_servers]]` element
+  `name`, `url`, `transport = "streamable-http"`. `vibe mcp add` also adds an OAuth table and
+  starts a sign-in; the relay takes no credentials, so Crystal's element has none.
+- Muse Code: `~/.config/muse/settings.json`, `mcp_servers` (or `mcpServers` where the file uses
+  only that) / `{ "transport": "streamable_http", "url" }`, with the `"schema_version": 1` Muse
+  needs to start written where missing.
+- Grok Build CLI: `$GROK_HOME/config.toml` or `~/.grok/config.toml`, `[mcp_servers.crystal]` / `url`. Grok also reads Claude
+  Code's and Cursor's servers, so either one alone reaches it as well.
+- Qwen Code: `$QWEN_HOME/settings.json` or `~/.qwen/settings.json`, `{ "httpUrl" }` (what
+  `qwen mcp add --transport http` writes).
+- Zed: `~/.config/zed/settings.json`, `context_servers` / `{ "url" }`.
 
-Each entry contains the app's Node runtime command and the stdio arguments. An
-entry is recognized by its arguments, so starting the server rewrites the
-command when the runtime moved (an app that still shipped Node pointed it into
-its bundle). That bundle path, `local-ai/bin/node`, now launches the installed
-runtime, so such an entry keeps working until it is rewritten. The
+Beyond these, `src/clientCatalog.ts` names some thirty more agents in the same terms (Amp, Factory
+Droid, Kimi Code, Kilo Code, Goose, Hermes, Continue, Devin, …): each one's user-level file and
+the entry its documentation and CLI use, as kept in rulesync's per-tool MCP targets. Clients that
+take only legacy SSE (Warp), or whose remote entry rulesync does not state (Augment, Qoder,
+JetBrains), are left out. The catalogue is the one list: the shell checks only a choice's shape,
+and a client a newer build knows is ignored by an older relay.
+
+JSON files may hold comments and trailing commas (JSONC), YAML (Goose, Hermes) its comments; an
+edit keeps them and every other setting, and is checked to change nothing but this
+installation's entry before it is written. TOML clients keep each server as its own table
+(Codex, Grok Build, Maki) or as a self-naming array element (Mistral Vibe, Reasonix).
+
+Apps that run on another client's configuration get Crystal through it, and the
+inspection names them when their bundle is in `/Applications` or
+`~/Applications`: Conductor and T3 Code on Claude Code's and Codex's, the Codex
+app on Codex's.
+
+The native control pipe answers `inspect-clients` (each client: installed, the
+apps that run on it, and `configured` / `outdated` / `absent` / `conflict` /
+`failed` for this installation's entry) and `configure-clients` (write the entry
+into the listed clients). An isolated start (`configureClients: false`, E2E)
+answers neither.
+
+The setup's manual way shows the same address: `claude mcp add --scope user --transport http
+crystal <url>`, `codex mcp add crystal --url <url>`, `cursor --add-mcp`,
+`code --add-mcp`, `gemini mcp add --transport http crystal <url>`, `copilot mcp
+add --transport http crystal <url>`, `opencode mcp add crystal --url <url>`, `grok mcp add --transport http crystal
+<url>`, `qwen mcp add --transport http crystal <url>`, the
+settings entry of Windsurf, Antigravity, Kiro, Cline, Mistral Vibe and Zed, or for
+any other app the common `mcpServers` entry
+(`{ "type": "http", "url" }`) and the address alone. Under this
+installation's name, a loopback Crystal address or the stdio bridge to this
+installation's connection is ours; every start moves such an entry to how this
+installation is reached now (an older build's bridge by path, a moved port) and
+keeps every other field the user set on it (`enabled = false`, timeouts,
+headers). A running desktop does the same when its relay moves (a borrowed stdio
+relay went away) and when it takes discovery back from another process (an older
+stdio bridge that took it for foreign and moved the apps to its own relay). A
+configuration kept as a symlink is written where it points, and
+keeps its permissions. The
 installation key stays in the app's private `mcp/client-token` file and is never
-sent as a bearer. Clients verify a fresh challenge and derive a bearer scoped to
+sent as a bearer. Stdio clients verify a fresh challenge and derive a bearer scoped to
 one relay lifetime. The guarded transport covers normal requests, background
 SSE reconnects and session termination, and refuses redirects.
 `connection.json` records the backend, relay, allowed editor origins and exact
 installed application path. Other servers and settings are retained. A conflicting `crystal` entry
-or an invalid configuration is left unchanged and reported in the app console.
+or a configuration Crystal cannot parse is left unchanged and reported to the setup.
 Existing client sessions may need to reload their MCP configuration.
 A `crystal` / `crystal-*` entry in Crystal's own shape whose Node command,
 launcher or connection file is definitely gone (a deleted app or dev slot) is
 removed; an unreadable path counts as present, and every other entry is kept.
+
+An agent connected by address follows the editor: when the user opens another
+file or signs in again it goes on with that one, and when an editor connects
+after the agent listed tools the relay tells it the tool list changed. A
+session through the stdio bridge stays bound to the account and file of its
+first call, and asks for a new session when they change.
 
 While the editor is connected, the helper fetches current tools/instructions
 from the shared implementation. A private `catalog.json` snapshot permits
 discovery while the editor is closed. Without a snapshot, first setup needs an
 editor connection to obtain the catalog. No separate client prompts are authored.
 
-An actual tool call waits for an existing web tab to reconnect. If no editor
-connects, it opens the recorded Crystal installation and waits for a workspace.
+An actual tool call waits for an existing web tab to reconnect. Through the
+stdio bridge, if no editor connects, it opens the recorded Crystal installation
+and waits for a workspace; an agent connected by address needs Crystal open.
 Writes are sent once; transport failures never cause a replay. Closing stdin or
 terminating the client closes its stdio session and any relay it owns.
 

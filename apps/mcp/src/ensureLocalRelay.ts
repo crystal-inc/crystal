@@ -1,7 +1,17 @@
-import { isJsonObject } from '@repo/api-contracts/mcp-host/relay';
+import {
+  isJsonObject,
+  MCP_LOCAL_PORT,
+} from '@repo/api-contracts/mcp-host/relay';
 import { startLocalServer } from './localServer.js';
 import type { LocalConfiguration, ToolCatalog } from './localConfiguration.js';
 import { authenticateRelay } from './relayAuthentication.js';
+
+/**
+ * The installations' own addresses: production at `MCP_LOCAL_PORT`, each dev slot just above it.
+ * A relay that has to move skips them, so it never takes another installation's address.
+ */
+const RESERVED_FIRST = MCP_LOCAL_PORT;
+const RESERVED_LAST = MCP_LOCAL_PORT + 64;
 
 export async function ensureLocalRelay(
   config: LocalConfiguration,
@@ -18,6 +28,8 @@ export async function ensureLocalRelay(
   // stopped. Probing it and then binding the default could create two relays.
   const firstPort = Number(new URL(config.origin).port);
   for (let port = firstPort; port <= 65535; port++) {
+    if (port !== firstPort && port >= RESERVED_FIRST && port <= RESERVED_LAST)
+      continue;
     try {
       const server = await startLocalServer({
         port,
@@ -25,6 +37,8 @@ export async function ensureLocalRelay(
         apiOrigin: config.apiOrigin,
         hostOrigins: config.hostOrigins,
         credential,
+        // An installation's relay is reached by its address, as agent apps are configured.
+        allowAnonymous: true,
         onDescription,
       });
       return { ...server, owned: true };
