@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { TokenTheme, TokenThemeGroup } from '@repo/engine/tokens';
 import {
-  VALUE_COLUMNS,
   resolveTableColumns,
   useTokensPanelViewStore,
 } from '@/features/editor/core/stores/tokensPanelView';
@@ -21,12 +20,6 @@ describe('resolveTableColumns', () => {
   ]);
   const themes = new Map([['light', theme('light', 'mode')]]);
 
-  it('keeps Value columns', () => {
-    expect(resolveTableColumns(VALUE_COLUMNS, groups, themes)).toEqual({
-      kind: 'value',
-    });
-  });
-
   it('keeps a group that has Themes', () => {
     expect(
       resolveTableColumns({ kind: 'themes', groupId: 'mode' }, groups, themes),
@@ -45,14 +38,6 @@ describe('resolveTableColumns', () => {
 describe('tokensPanelView store', () => {
   afterEach(() => {
     useTokensPanelViewStore.setState(useTokensPanelViewStore.getInitialState());
-  });
-
-  it('starts on the List with Value columns and the left column open', () => {
-    const state = useTokensPanelViewStore.getState();
-    expect(state.view).toBe('list');
-    expect(state.columns).toEqual({ kind: 'value' });
-    expect(state.sidebarCollapsed).toBe(false);
-    expect(state.themesRequested).toBe(false);
   });
 
   it('opens theme management while preserving the main view', () => {

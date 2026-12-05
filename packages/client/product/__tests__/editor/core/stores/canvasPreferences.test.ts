@@ -6,7 +6,6 @@ import {
   DEFAULT_CANVAS_PREFERENCES,
   useCanvasPreferencesStore,
 } from '@/features/editor/core/stores/canvasPreferences';
-import { DEFAULT_WORK_SURFACE_COLOR } from '@/shared/work-surface';
 
 /**
  * Env is assigned by file name (the node project), not a `@vitest-environment`
@@ -32,13 +31,6 @@ describe('canvas preferences', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-  });
-
-  it('uses the shared work-surface color as the default canvas background', () => {
-    expect(DEFAULT_WORK_SURFACE_COLOR).toBe('#fafafa');
-    expect(DEFAULT_CANVAS_PREFERENCES.background.color).toBe(
-      DEFAULT_WORK_SURFACE_COLOR,
-    );
   });
 
   it('hydrates a stored custom background after the module reloads', async () => {

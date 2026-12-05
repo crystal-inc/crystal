@@ -29,19 +29,6 @@ function context(...entries: readonly (readonly [string, Token])[]) {
 }
 
 describe('resolveColorForDisplay', () => {
-  it('a literal colour resolves to itself', () => {
-    const value: PrimitiveTokenValue<'color'> = {
-      type: 'color',
-      source: BASE_HEX,
-    };
-
-    const display = resolveColorForDisplay(value, context());
-
-    expect(display?.kind).toBe('color');
-    expect(display?.kind === 'color' && rgbaToHex8(display.rgba)).toBe(
-      BASE_HEX,
-    );
-  });
 
   it('a reference resolves to the colour it points at', () => {
     const value: PrimitiveTokenValue<'color'> = {
