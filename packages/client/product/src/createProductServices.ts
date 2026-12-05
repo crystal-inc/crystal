@@ -1,4 +1,4 @@
-import type { QueryClient } from '@tanstack/react-query';
+import type { ProductQueryClient } from './shared/api/queryClient';
 import { AGENT_ANALYTICS_HEADER, agentTurnIdFromModelInputId } from '@repo/api-contracts';
 import { captureAgentAnalyticsOrigin } from './features/product-analytics/core/productAnalytics';
 import { syncLocalAgentAnalytics } from './features/agent/local/syncLocalAgentAnalytics';
@@ -98,7 +98,7 @@ export const productAuth: ProductAuthService = {
   api: passwordAuthApi,
 };
 export function createProductServices(options: {
-  queryClient?: QueryClient;
+  queryClient?: ProductQueryClient;
   context: ProductRuntimeContext;
   session?: BrowserAuthSession;
   localLibraryHost?: LocalLibraryHost;

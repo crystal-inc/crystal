@@ -4,7 +4,7 @@ import { serializeNodeToSvgWithImages } from '@repo/engine/svg-export';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
 import { createTextGeometryProvider } from '../operations/textGeometryProvider';
-import { thumbnailComponentSources } from '../components/thumbnailComponentSources';
+import { thumbnailComponentSources } from './thumbnailComponentSources';
 import type { DocumentComponentEntry } from '../components/documentComponents';
 
 /**

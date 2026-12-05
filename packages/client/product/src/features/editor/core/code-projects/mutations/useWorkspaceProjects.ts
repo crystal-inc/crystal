@@ -6,8 +6,8 @@ import {
 } from '@tanstack/react-query';
 import type { CodeProject } from '@repo/api-contracts';
 import { getClientHost } from '@/platform';
-import { useCodeProjectOptions } from '../queries/useCodeProjectOptions';
-import { useCodeProjectOwnerId } from './useCodeProjectOwnerId';
+import { useCodeProjectOptions } from '../../queries/useCodeProjectOptions';
+import { useCodeProjectOwnerId } from '../useCodeProjectOwnerId';
 import { invalidateQueriesIncludingInFlight } from '@/shared/api/invalidateQueries';
 
 export type WorkspaceProject = Readonly<

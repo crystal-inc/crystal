@@ -13,7 +13,7 @@ import {
   useOptionalEditorTabsOwner,
 } from '@/features/editor/core/hooks/useEditorTabs';
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
-import { useWorkspaceProjects } from '@/features/editor/core/code-projects/useWorkspaceProjects';
+import { useWorkspaceProjects } from '@/features/editor/core/code-projects/mutations/useWorkspaceProjects';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useWorkspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import { useOptionalAuthServices } from '@/features/auth/core/authServices';

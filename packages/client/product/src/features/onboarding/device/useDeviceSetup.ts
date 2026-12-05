@@ -1,9 +1,10 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
-import type { McpSetupState } from '@repo/api-contracts/mcp-host/client-setup';
 import { getClientHost } from '@/platform/clientHostRegistry';
 import type { McpClientSetupHost } from '@/platform';
-import { agentAppsQuery } from '@/features/agent-apps/agentApps';
+import {
+  useAgentApps,
+  useDeviceAgentSetup,
+} from '@/features/agent-apps/queries/useDeviceAgentSetup';
 import type { DeviceSetupStatus } from '../core/onboardingFlow';
 import { useOnboardingReplay } from '../dev/onboardingReplay';
 
@@ -20,7 +21,7 @@ export interface DeviceSetup {
   readonly settled: () => void;
 }
 
-export const DEVICE_SETUP_QUERY_KEY = ['device-agent-setup'] as const;
+export { DEVICE_SETUP_QUERY_KEY } from '@/features/agent-apps/queries/useDeviceAgentSetup';
 
 /**
  * Whether this device still has to choose how Crystal joins its agent apps. The shell keeps that
@@ -29,40 +30,21 @@ export const DEVICE_SETUP_QUERY_KEY = ['device-agent-setup'] as const;
  * waits on it.
  */
 export function useDeviceSetup(): DeviceSetup {
-  const queryClient = useQueryClient();
   const setup = getClientHost().mcp?.clientSetup ?? null;
   // A replayed onboarding is a first user's whole flow, so it brings the device's setup along.
   const deviceReplay = useDeviceSetupReplay();
   const onboardingReplay = useOnboardingReplay();
   const replay = deviceReplay || onboardingReplay.active;
-  const state = useQuery({
-    queryKey: DEVICE_SETUP_QUERY_KEY,
-    queryFn: () => setup!.state(),
-    enabled: setup !== null,
-    staleTime: Infinity,
-    gcTime: Infinity,
-    retry: false,
-  });
+  const { data, markSettled } = useDeviceAgentSetup(setup);
   const settled = () => {
     endDeviceSetupReplay();
-    queryClient.setQueryData<McpSetupState>(DEVICE_SETUP_QUERY_KEY, (current) =>
-      current ? { ...current, choice: current.choice ?? { mode: 'later' } } : current,
-    );
-    // Exactly the device's record: the agent apps found on it are not read again.
-    queryClient.invalidateQueries({
-      queryKey: DEVICE_SETUP_QUERY_KEY,
-      exact: true,
-    });
+    markSettled();
   };
-  const data = state.data;
   const pending =
     setup !== null && (replay || (data?.offered === true && data.choice === null));
   // Looked for as soon as the setup is ahead, while the account's questions are answered, so the
   // step opens on the apps already found (it looks again, quietly, when it opens).
-  useQuery({
-    ...agentAppsQuery(setup),
-    enabled: pending,
-  });
+  useAgentApps(setup, { enabled: pending });
   if (!setup) return { status: 'unavailable', setup: null, replay: false, settled };
   if (replay) return { status: 'pending', setup, replay: true, settled };
   if (!data || !data.offered)

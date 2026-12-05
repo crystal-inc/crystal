@@ -35,7 +35,7 @@ vi.mock('@/platform', () => ({
       : {},
   }),
 }));
-vi.mock('@/features/editor/core/code-projects/useWorkspaceProjects', () => ({
+vi.mock('@/features/editor/core/code-projects/mutations/useWorkspaceProjects', () => ({
   useWorkspaceProjects: () => ({
     projects: [],
     available: false,

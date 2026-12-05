@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query';
 import {
   DocxEditorViewer,
   parseDocxForViewer,
@@ -12,8 +11,8 @@ import {
   FailedPreview,
   type DocumentRendererProps,
 } from '../DocumentSurface';
-import { usePreviewBytes } from '../usePreviewBytes';
-import { previewDocumentQueryOptions } from '../filePreviewCache';
+import { usePreviewBytes } from '../queries/usePreviewBytes';
+import { usePreviewDocument } from '../queries/filePreviewCache';
 import { docxImportOptions } from './docx/docxImportOptions';
 
 setWasmSource(wasmUrl);
@@ -53,15 +52,13 @@ function ReadyDocx({
 
 export default function DocxDocument(props: DocumentRendererProps) {
   const bytes = usePreviewBytes(props.src);
-  const parsed = useQuery(
-    previewDocumentQueryOptions(props.src, bytes.snapshot, (buffer, signal) =>
-      parseDocxForViewer(buffer, {
-        ...docxImportOptions,
-        signal,
-        // The mounted editor owns font resources and releases them on close.
-        loadEmbeddedFonts: false,
-      }),
-    ),
+  const parsed = usePreviewDocument(props.src, bytes.snapshot, (buffer, signal) =>
+    parseDocxForViewer(buffer, {
+      ...docxImportOptions,
+      signal,
+      // The mounted editor owns font resources and releases them on close.
+      loadEmbeddedFonts: false,
+    }),
   );
   if (bytes.isError || parsed.isError)
     return <FailedPreview {...props} error={bytes.error ?? parsed.error} />;

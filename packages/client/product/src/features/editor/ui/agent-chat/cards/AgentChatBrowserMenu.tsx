@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useInstalledBrowserOptions } from '@/features/editor/core/queries/useInstalledBrowserOptions';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { ChevronDown, Copy, Globe } from '@repo/ui-kit/icons';
 import type { ExternalBrowserHost } from '@/platform';
@@ -83,16 +83,7 @@ function InstalledBrowserMenu({
   ...props
 }: MenuProps & Readonly<{ browsers: ExternalBrowserHost }>) {
   const protocol = new URL(props.url).protocol;
-  // Query when the card renders. Keep one list per web scheme in the app cache.
-  // The probe URL is only used for OS registration lookup; opening uses the real URL.
-  const query = useQuery({
-    queryKey: ['external-browsers', protocol],
-    queryFn: () => browsers.list(`${protocol}//example.invalid/`),
-    staleTime: 60_000,
-    gcTime: 5 * 60_000,
-    refetchOnWindowFocus: true,
-    retry: false,
-  });
+  const query = useInstalledBrowserOptions(browsers, protocol);
 
   return (
     <BrowserMenu {...props}>
