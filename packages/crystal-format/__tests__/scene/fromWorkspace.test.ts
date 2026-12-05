@@ -72,18 +72,15 @@ describe('fromWorkspace', () => {
     expect(preservesPrintedNode(node, page.id, 'geometry')).toBe(true);
   });
 
-  it('reuses the Token projection until the store changes', async () => {
-    doc = await WorkspaceTesting.open({ workspaceId: 'scoped-tokens' });
-    const first = fromWorkspaceRenderScope(doc, { rootIds: [] });
-    expect(fromWorkspaceRenderScope(doc, { rootIds: [] }).tokenSets).toBe(first.tokenSets);
+  it('reuses the Token projection and preserves the ordered selection after an edit', async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: 'scoped-projection' });
+    const firstProjection = fromWorkspaceRenderScope(doc, { rootIds: [] });
+    expect(fromWorkspaceRenderScope(doc, { rootIds: [] }).tokenSets).toBe(firstProjection.tokenSets);
     doc.tokenStore.addSet({ id: 'set', name: 'Set', tokens: {} });
     const changed = fromWorkspaceRenderScope(doc, { rootIds: [] });
-    expect(changed.tokenSets).not.toBe(first.tokenSets);
+    expect(changed.tokenSets).not.toBe(firstProjection.tokenSets);
     expect(changed.tokenSets).toEqual(fromWorkspace(doc).tokenSets);
-  });
 
-  it('projects the same ordered selection for nested, page-wide and colliding IDs', async () => {
-    doc = await WorkspaceTesting.open({ workspaceId: 'scoped-projection' });
     const first = doc.getPages()[0]!;
     const second = doc.getPage(doc.addPage('Second'))!;
     await doc.atomic('seed', () => {

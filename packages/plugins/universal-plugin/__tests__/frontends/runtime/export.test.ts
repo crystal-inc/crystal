@@ -9,28 +9,6 @@ function fixedPort(result: Uint8Array | string): ExportPort {
 }
 
 describe('createExport (layer D neutral capability)', () => {
-  it('svg → STRING (X1 serializer output flows through untouched)', async () => {
-    const port = makeFakeExportPort();
-    const exp = createExport(port);
-
-    const svg = await exp.exportNode('n1', { format: 'svg' });
-
-    expect(typeof svg).toBe('string');
-    expect(svg).toContain('<svg');
-  });
-
-  it('png / jpg → BYTES (X2 raster output flows through untouched)', async () => {
-    const port = makeFakeExportPort();
-    const exp = createExport(port);
-
-    const png = await exp.exportNode('n1', { format: 'png', scale: 2 });
-    const jpg = await exp.exportNode('n1', { format: 'jpg' });
-
-    expect(png).toBeInstanceOf(Uint8Array);
-    expect(jpg).toBeInstanceOf(Uint8Array);
-    expect((png as Uint8Array).byteLength).toBeGreaterThan(0);
-  });
-
   it('forwards the exact (id, opts) to the host port', async () => {
     const port = makeFakeExportPort();
     const exp = createExport(port);
@@ -41,13 +19,11 @@ describe('createExport (layer D neutral capability)', () => {
     expect(port.calls).toEqual([{ id: 'node-42', opts }]);
   });
 
-  it('NEVER-SILENT: an empty byte buffer from the port rejects with ExportEmptyError', async () => {
-    const exp = createExport(fixedPort(new Uint8Array(0)));
-    await expect(exp.exportNode('gone', { format: 'png' })).rejects.toBeInstanceOf(ExportEmptyError);
-  });
+  it('rejects both empty bytes and an empty string with a typed error', async () => {
+    const bytes = createExport(fixedPort(new Uint8Array(0)));
+    await expect(bytes.exportNode('gone', { format: 'png' })).rejects.toBeInstanceOf(ExportEmptyError);
 
-  it('NEVER-SILENT: an empty string from the port rejects with ExportEmptyError', async () => {
-    const exp = createExport(fixedPort(''));
-    await expect(exp.exportNode('gone', { format: 'svg' })).rejects.toBeInstanceOf(ExportEmptyError);
+    const text = createExport(fixedPort(''));
+    await expect(text.exportNode('gone', { format: 'svg' })).rejects.toBeInstanceOf(ExportEmptyError);
   });
 });

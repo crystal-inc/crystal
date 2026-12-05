@@ -11,6 +11,7 @@ import {
   cssToRgb24,
   cssToRgba32,
 } from '../src/conversions';
+import { oklchToRgba, rgbaToOklch } from '../src/conversions/oklch';
 import type { RGBA } from '../src/types/rgba';
 
 const close = (a: number, b: number, eps = 1e-4) => Math.abs(a - b) < eps;
@@ -63,6 +64,19 @@ describe('hsl conversions', () => {
     for (const c of colors) {
       const back = hslaToRgba(rgbaToHsla(c));
       expect(rgbaClose(back, c)).toBe(true);
+    }
+  });
+});
+
+describe('oklch conversions', () => {
+  it('round-trips RGBA -> OKLCH -> RGBA', () => {
+    const colors: RGBA[] = [
+      { r: 1, g: 0, b: 0, a: 1 },
+      { r: 0.4, g: 0.7, b: 0.2, a: 0.8 },
+      { r: 0, g: 0, b: 0, a: 1 },
+    ];
+    for (const color of colors) {
+      expect(rgbaClose(oklchToRgba(rgbaToOklch(color)), color, 1e-3)).toBe(true);
     }
   });
 });

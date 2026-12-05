@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { validateProgramDefinition, type ProgramDefinition } from '@repo/paint';
-import { documentEquals, documentPrograms, emptyDocument } from '../../src/model/document';
+import { documentPrograms, nodeProgramIds } from '../../src';
+import { documentEquals, emptyDocument, withNode } from '../../src/model/document';
 import { canonicalProgramDefinition, programsById } from '../../src/model/programs';
 import type { CrystalDocument } from '../../src/model/types';
 import { parse } from '../../src/text/parse';
@@ -36,7 +37,14 @@ function docWith(...programs: ProgramDefinition[]): CrystalDocument {
 
 describe('<Programs>', () => {
   it('prints after <Themes> and before the pages, and parse(print(doc)) is doc', () => {
-    const doc = docWith(lineField, glow);
+    const doc = withNode(docWith(lineField, glow), {
+      id: 'shape', type: 'rect', pageId: 'p', parentId: null, text: null,
+      attrs: {
+        name: 'Shape', x: 0, y: 0, w: 10, h: 10,
+        fill: [{ paint: { type: 'program', programId: 'line-field', inputs: {} }, opacity: 1, visible: true }],
+        effects: [{ type: 'program', programId: 'glow', inputs: {}, visible: true }],
+      },
+    });
     const text = print(doc);
     expect(text.indexOf('<Programs>')).toBeGreaterThan(0);
     expect(text.indexOf('<Programs>')).toBeLessThan(text.indexOf('<Page'));
@@ -47,10 +55,13 @@ describe('<Programs>', () => {
     expect(documentEquals(parsed.doc, doc)).toBe(true);
     expect(print(parsed.doc)).toBe(text);
     expect([...documentPrograms(parsed.doc).keys()]).toEqual(['glow', 'line-field']);
+    expect([...nodeProgramIds(parsed.doc.nodes.get('shape')!)].sort()).toEqual(['glow', 'line-field']);
   });
 
-  it('prints nothing for a document without programs', () => {
-    expect(print(docWith())).not.toContain('Programs');
+  it('reads a legacy document without programs as an empty map and prints no section', () => {
+    const { programs: _programs, ...legacy } = docWith();
+    expect(documentPrograms(legacy).size).toBe(0);
+    expect(print(legacy)).not.toContain('Programs');
   });
 
   it('prints only the requested programs with `programIds`', () => {

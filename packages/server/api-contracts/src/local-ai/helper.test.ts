@@ -130,17 +130,19 @@ it('measures decoded base64 sizes against the local agent limits', () => {
   for (const size of [0, 1, 2, 3, 4, 5, 1000])
     expect(base64DecodedBytes(b64(size))).toBe(size);
   expect(exceedsLocalAgentLimit({ kind: 'document-update', documentId: 'd', update: b64(LOCAL_AGENT_LIMITS.updateBytes) })).toBe(false);
-  expect(exceedsLocalAgentLimit({ kind: 'document-update', documentId: 'd', update: b64(LOCAL_AGENT_LIMITS.updateBytes + 1) })).toBe(true);
-  expect(exceedsLocalAgentLimit({ kind: 'document-open', documentId: 'd', snapshot: b64(LOCAL_AGENT_LIMITS.updateBytes + 1) })).toBe(false);
+  const beyondUpdateLimit = b64(LOCAL_AGENT_LIMITS.updateBytes + 1);
+  expect(exceedsLocalAgentLimit({ kind: 'document-update', documentId: 'd', update: beyondUpdateLimit })).toBe(true);
+  expect(exceedsLocalAgentLimit({ kind: 'document-open', documentId: 'd', snapshot: beyondUpdateLimit })).toBe(false);
   expect(exceedsLocalAgentLimit({ kind: 'agent-rpc', method: 'POST', path: '/a', headers: {}, body: b64(16) })).toBe(false);
 });
 
 it('admits document frames beyond the execution envelope so the helper can answer TOO_LARGE', () => {
   const header = { version: 1, requestId: 'open', sequence: 0 };
-  // 40 MiB decoded encodes past the 48 MiB execution envelope.
-  const snapshot = { ...header, payload: { kind: 'document-open', documentId: 'd', snapshot: b64(40 * 1024 * 1024) } };
+  // The same 40 MiB payload encodes past the 48 MiB execution envelope.
+  const bytes = b64(40 * 1024 * 1024);
+  const snapshot = { ...header, payload: { kind: 'document-open', documentId: 'd', snapshot: bytes } };
   expect(LocalAiHelperEnvelopeSchema.safeParse(snapshot).success).toBe(true);
-  const update = { ...header, payload: { kind: 'document-update', documentId: 'd', update: b64(40 * 1024 * 1024) } };
+  const update = { ...header, payload: { kind: 'document-update', documentId: 'd', update: bytes } };
   expect(LocalAiHelperEnvelopeSchema.safeParse(update).success).toBe(true);
   expect(exceedsLocalAgentLimit(update.payload as never)).toBe(true);
   // Every other kind keeps the execution envelope.
@@ -150,10 +152,10 @@ it('admits document frames beyond the execution envelope so the helper can answe
 
 it('splits an update into parts no larger than the part size, and reassembles them in order', () => {
   const update = new Uint8Array(10).map((_, index) => index);
-  expect(localAgentUpdateParts(update, 4).map((part) => [...part])).toEqual([[0, 1, 2, 3], [4, 5, 6, 7], [8, 9]]);
+  const parts = localAgentUpdateParts(update, 4);
+  expect(parts.map((part) => [...part])).toEqual([[0, 1, 2, 3], [4, 5, 6, 7], [8, 9]]);
   expect(localAgentUpdateParts(update, 10)).toEqual([update]);
   const assembler = createLocalAgentUpdateAssembler();
-  const parts = localAgentUpdateParts(update, 4);
   expect(assembler.accept('d', { id: 'x', index: 0, count: 3 }, parts[0]!)).toBeNull();
   expect(assembler.accept('d', { id: 'x', index: 1, count: 3 }, parts[1]!)).toBeNull();
   expect([...assembler.accept('d', { id: 'x', index: 2, count: 3 }, parts[2]!)!]).toEqual([...update]);
@@ -292,7 +294,7 @@ it('bounds an editor response by editorResponseBytes and a request by documentBy
   expect(response(big(25 * 1024 * 1024)).success).toBe(false);
 });
 
-it('bounds native capture references, images, warnings and decoded total size', async () => {
+it('carries a bounded native capture result through the helper response', async () => {
   const { LocalAgentCaptureResultSchema, LOCAL_AGENT_CAPTURE_LIMITS } =
     await import('./helper');
   const result = {
@@ -301,7 +303,18 @@ it('bounds native capture references, images, warnings and decoded total size', 
     screenshot: { mediaType: 'image/png', base64: 'aGVsbG8=' },
     warnings: [],
   };
-  expect(LocalAgentCaptureResultSchema.safeParse(result).success).toBe(true);
+  const frame = {
+    version: 1,
+    requestId: 'sub',
+    sequence: 0,
+    payload: {
+      kind: 'editor-response',
+      requestToken: 'capture-token',
+      result,
+      error: null,
+    },
+  };
+  expect(LocalAiHelperEnvelopeSchema.parse(frame)).toEqual(frame);
   expect(
     LocalAgentCaptureResultSchema.safeParse({
       ...result,
@@ -353,10 +366,6 @@ it('keeps cancellation frames strict and confined to helper transport', () => {
     }).success,
   ).toBe(false);
   expect(LocalAiEnvelopeSchema.safeParse(frame).success).toBe(false);
-});
-
-it('carries a capture result through the editor-response envelope', () => {
-  expect(LocalAiHelperEnvelopeSchema.safeParse({ version: 1, requestId: 'sub', sequence: 0, payload: { kind: 'editor-response', requestToken: 'capture-token', result: { op: 'capture-page', crystal: '<Crystal />', screenshot: { mediaType: 'image/png', base64: 'aGVsbG8=' }, warnings: [] }, error: null } }).success).toBe(true);
 });
 
 it('validates local browser and project preview editor requests and results strictly', () => {
