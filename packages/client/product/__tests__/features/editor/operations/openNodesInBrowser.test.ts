@@ -43,7 +43,7 @@ afterEach(async () => {
 });
 
 describe('Open in browser', () => {
-  it('opens standalone HTML through the shared host without saving or mutating the document', async () => {
+  it('opens standalone HTML without mutation and includes its presentation player in the output budget', async () => {
     const { graph, node } = await setup();
     const version = graph.getVersion();
     const result = await openNodesInBrowser({
@@ -67,6 +67,19 @@ describe('Open in browser', () => {
     });
     expect(save).not.toHaveBeenCalled();
     expect(graph.getVersion()).toBe(version);
+
+    if (!result.data) throw new Error('export failed');
+    openPreview.mockClear();
+    const bounded = await openNodesInBrowser({
+      openPreview,
+      nodeIds: [node.id],
+      maxBytes: new TextEncoder().encode(result.data.html).byteLength + 10,
+    });
+    expect(bounded).toMatchObject({
+      ok: false,
+      error: { code: 'preview-resource-limit' },
+    });
+    expect(openPreview).not.toHaveBeenCalled();
   });
   it('opens a presentation player with the authored width and a scrollable viewport for long pages', async () => {
     const { graph, node } = await setup();
@@ -97,22 +110,7 @@ describe('Open in browser', () => {
     expect(graph.getVersion()).toBe(version);
     dom.window.close();
   });
-  it('includes the presentation player in the output byte budget', async () => {
-    const { node } = await setup();
-    const first = await openNodesInBrowser({ openPreview, nodeIds: [node.id] });
-    if (!first.ok || !first.data) throw new Error('export failed');
-    openPreview.mockClear();
-    const result = await openNodesInBrowser({
-      openPreview,
-      nodeIds: [node.id],
-      maxBytes: new TextEncoder().encode(first.data.html).byteLength + 10,
-    });
-    expect(result).toMatchObject({
-      ok: false,
-      error: { code: 'preview-resource-limit' },
-    });
-    expect(openPreview).not.toHaveBeenCalled();
-  });
+
   it('uses the normalized page width when a selected descendant lies outside its parent', async () => {
     const { graph, node } = await setup();
     graph.updateComponent(node.id, 'transform', { width: 1200, height: 600 });
@@ -155,7 +153,7 @@ describe('Open in browser', () => {
       dom.window.document.querySelector<HTMLInputElement>('#preview-width')
         ?.value,
     ).toBe('1900');
-    expect(openedHtml()).toContain('width:1900px;height:1200px');
+    expect(dom.window.document.querySelector('iframe')?.srcdoc).toContain('width:1900px;height:1200px');
     dom.window.close();
   });
   it('exports document image paints and exact stored source fonts', async () => {

@@ -103,7 +103,7 @@ describe('resolveTokenValue — color with modifier', () => {
     expect(resolved).toEqual({ r: 1, g: 0, b: 0, a: 0.4 });
   });
 
-  it('resolves a token whose modifier value is a token reference', () => {
+  it('resolves a dollar reference as the modifier amount', () => {
     const ctx = new Map<string, Token>();
     ctx.set('alpha.hover', {
       name: 'hover',
@@ -114,14 +114,14 @@ describe('resolveTokenValue — color with modifier', () => {
     const token: TokenValue = {
       type: 'color',
       source: '#ff0000',
-      modifier: { type: 'alpha', value: '{alpha.hover}', space: 'srgb' },
+      modifier: { type: 'alpha', value: '$alpha.hover', space: 'srgb' },
     };
 
     const resolved = resolveTokenValue(token, 'color', ctx);
     expect(resolved).toEqual({ r: 1, g: 0, b: 0, a: 0.7 });
   });
 
-  it('resolves a mix modifier with reference color', () => {
+  it('mixes the actual color in either reference spelling', () => {
     const ctx = new Map<string, Token>();
     ctx.set('palette.white', {
       name: 'white',
@@ -129,17 +129,15 @@ describe('resolveTokenValue — color with modifier', () => {
       value: { type: 'color', source: '#ffffff' },
     });
 
-    const token: TokenValue = {
-      type: 'color',
-      source: '#ff0000',
-      modifier: { type: 'mix', value: '0.5', space: 'srgb', color: '{palette.white}' },
-    };
+    for (const color of ['{palette.white}', '$palette.white']) {
+      const token: TokenValue = {
+        type: 'color',
+        source: '#ff0000',
+        modifier: { type: 'mix', value: '0.5', space: 'srgb', color },
+      };
 
-    const resolved = resolveTokenValue(token, 'color', ctx) as RGBA;
-    // Mixing red with white at 0.5 — red stays at 1, green/blue rise.
-    expect(resolved.r).toBeCloseTo(1, 3);
-    expect(resolved.g).toBeGreaterThan(0);
-    expect(resolved.b).toBeGreaterThan(0);
+      expect(resolveTokenValue(token, 'color', ctx)).toEqual({ r: 1, g: 0.5, b: 0.5, a: 1 });
+    }
   });
 
   it('returns undefined when source fails to resolve', () => {

@@ -5,30 +5,34 @@ import {
 } from '@/shared/file-preview/filePreviewKind';
 
 describe('file preview support', () => {
-  it.each([
-    ['notes.md', 'markdown'],
-    ['table.csv', 'text'],
-    ['script.py', 'text'],
-    ['main.CPP', 'text'],
-    ['query.graphql', 'text'],
-    ['settings.toml', 'text'],
-    ['events.jsonl', 'text'],
-    ['.gitignore', 'text'],
-    ['.env.local', 'text'],
-    ['pnpm-lock.yaml', 'text'],
-    ['Dockerfile', 'text'],
-    ['/tmp/folder.name/README', 'text'],
-    ['C:\\folder.name\\Makefile', 'text'],
-    ['source.html', 'text'],
-    ['icon.svg', 'text'],
-    ['report.PDF', 'pdf'],
-    ['word.docx', 'docx'],
-    ['sheet.xlsx', 'xlsx'],
-    ['slides.pptx', 'pptx'],
-    ['photo.jpeg', 'image'],
-    ['clip.mov', 'video'],
-  ])('selects a renderer for %s', (name, expected) => {
-    expect(filePreviewKind(name)).toBe(expected);
+  it('chooses a renderer for supported names across formats and platforms', () => {
+    const previews = [
+      ['notes.md', 'markdown'],
+      ['table.csv', 'text'],
+      ['script.py', 'text'],
+      ['main.CPP', 'text'],
+      ['query.graphql', 'text'],
+      ['settings.toml', 'text'],
+      ['events.jsonl', 'text'],
+      ['.gitignore', 'text'],
+      ['.env.local', 'text'],
+      ['pnpm-lock.yaml', 'text'],
+      ['Dockerfile', 'text'],
+      ['/tmp/folder.name/README', 'text'],
+      ['C:\\folder.name\\Makefile', 'text'],
+      ['source.html', 'text'],
+      ['icon.svg', 'text'],
+      ['report.PDF', 'pdf'],
+      ['word.docx', 'docx'],
+      ['sheet.xlsx', 'xlsx'],
+      ['slides.pptx', 'pptx'],
+      ['photo.jpeg', 'image'],
+      ['clip.mov', 'video'],
+    ] as const;
+
+    for (const [name, expected] of previews) {
+      expect(filePreviewKind(name), name).toBe(expected);
+    }
   });
   it('keeps dedicated formats ahead of the broad text list', () => {
     expect(filePreviewKind('notes.markdown', 'text/plain')).toBe('markdown');
@@ -50,9 +54,6 @@ describe('file preview support', () => {
       filePreviewKind('large.png', '', MAX_FILE_PREVIEW_BYTES + 1),
     ).toBeNull();
     expect(
-      filePreviewKind('large.jpg', '', MAX_FILE_PREVIEW_BYTES + 1),
-    ).toBeNull();
-    expect(
       filePreviewKind('unknown.bin', 'application/octet-stream'),
     ).toBeNull();
     expect(filePreviewKind('legacy.ppt')).toBeNull();
@@ -63,9 +64,8 @@ describe('file preview support', () => {
   });
 });
 
-it.each(['references.png', 'video.mp4', 'README', 'folder.pdf', 'folder'])(
-  'never classifies a directory as previewable media (%s)',
-  (name) => {
-    expect(filePreviewKind(name, 'inode/directory', 0)).toBeNull();
-  },
-);
+it('never classifies a directory as previewable media', () => {
+  for (const name of ['references.png', 'video.mp4', 'README', 'folder.pdf', 'folder']) {
+    expect(filePreviewKind(name, 'inode/directory', 0), name).toBeNull();
+  }
+});

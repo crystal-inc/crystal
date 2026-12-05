@@ -8,13 +8,6 @@ const ok = (value: ResolvedValue): ResolutionResult<ResolvedValue> => ({
 });
 
 describe('pillPreview', () => {
-  it('draws a colour as a swatch', () => {
-    expect(pillPreview('color', ok({ r: 1, g: 0, b: 0, a: 1 }))).toEqual({
-      kind: 'swatch',
-      color: 'rgba(255, 0, 0, 1)',
-    });
-  });
-
   it('prints number-like values', () => {
     expect(pillPreview('spacing', ok(16))).toEqual({
       kind: 'value',
@@ -59,9 +52,13 @@ describe('pillPreview', () => {
     ).toEqual({ kind: 'typography', fontWeight: 600, text: '32 / 600' });
   });
 
-  it.each(['dropShadow', 'innerShadow', 'blur', 'backgroundBlur'] as const)(
-    'identifies %s with its radius',
-    (type) => {
+  it('identifies all effect kinds with their radius', () => {
+    for (const type of [
+      'dropShadow',
+      'innerShadow',
+      'blur',
+      'backgroundBlur',
+    ] as const) {
       const value =
         type === 'blur' || type === 'backgroundBlur'
           ? { type, radius: 12 }
@@ -73,13 +70,13 @@ describe('pillPreview', () => {
               spread: 0,
               color: { r: 0, g: 0, b: 0, a: 0.2 },
             };
-      expect(pillPreview('effect', ok(value))).toEqual({
+      expect(pillPreview('effect', ok(value)), type).toEqual({
         kind: 'effect',
         effectType: type,
         text: '12',
       });
-    },
-  );
+    }
+  });
 
   it('shortens long text values', () => {
     expect(pillPreview('fontFamily', ok('Inter Display Condensed'))).toEqual({
@@ -92,7 +89,11 @@ describe('pillPreview', () => {
     });
   });
 
-  it('marks anything unresolved', () => {
+  it('previews resolved and missing swatches and scalar values', () => {
+    expect(pillPreview('color', ok({ r: 1, g: 0, b: 0, a: 1 }))).toEqual({
+      kind: 'swatch',
+      color: 'rgba(255, 0, 0, 1)',
+    });
     expect(pillPreview('color', { kind: 'Missing', path: 'x' })).toEqual({
       kind: 'unresolved',
       swatch: true,

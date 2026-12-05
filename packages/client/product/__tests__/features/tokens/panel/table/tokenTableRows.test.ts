@@ -11,7 +11,6 @@ import {
   compareTokenPaths,
   tokenRowKeys,
 } from '@/features/tokens/panel/table/domain/tokenTableRows';
-import { TOKEN_TYPE_CATALOG } from '@/features/tokens/shared/domain/tokenTypeGroups';
 
 function entry(
   path: string,
@@ -119,13 +118,16 @@ describe('buildTokenTableSections', () => {
     ]);
   });
 
-  it('lists root tokens first, then each parent path under one heading', () => {
+  it('builds ordered sections, heading rows, and keyboard keys from the same table', () => {
     const sections = buildTokenTableSections(
       [
+        entry('space.10', 'spacing', '40'),
+        entry('base', 'spacing', '16'),
         entry('brand.primary'),
         entry('ink'),
         entry('brand.tone.500'),
         entry('brand'),
+        entry('space.2', 'spacing', '8'),
       ],
       '',
     );
@@ -141,46 +143,21 @@ describe('buildTokenTableSections', () => {
           'brand.tone.500',
         ],
       },
+      { type: 'spacing', rows: ['base', '# space', 'space.2', 'space.10'] },
     ]);
-  });
-
-  it('keeps a token whose path equals a group prefix a root row', () => {
-    const rows = buildTokenTableSections(
-      [entry('brand.primary'), entry('brand')],
-      '',
-    )[0]!.rows;
-    expect(rows[0]).toMatchObject({ kind: 'token', key: 'id:brand' });
-    expect(rows[1]).toMatchObject({ kind: 'heading', prefix: 'brand' });
-  });
-
-  it('orders numerically inside a parent path', () => {
-    const rows = buildTokenTableSections(
-      [entry('space.10', 'spacing', '40'), entry('space.2', 'spacing', '8')],
-      '',
-    )[0]!.rows;
-    expect(
-      rows.map((row) =>
-        row.kind === 'token' ? row.entry.token.path : row.prefix,
-      ),
-    ).toEqual(['space', 'space.2', 'space.10']);
-  });
-
-  it('splits by registry type in registry order and counts tokens', () => {
-    const sections = buildTokenTableSections(
-      [entry('space.md', 'spacing', '16'), entry('ink')],
-      '',
-    );
-    const order = TOKEN_TYPE_CATALOG.map((catalog) => catalog.type);
-    expect(sections.map((section) => section.type)).toEqual(
-      ['color', 'spacing'].sort(
-        (a, b) => order.indexOf(a as TokenType) - order.indexOf(b as TokenType),
-      ),
-    );
-    expect(sections.map((section) => section.count)).toEqual(
-      sections.map(
-        (section) => section.rows.filter((row) => row.kind === 'token').length,
-      ),
-    );
+    expect(sections.map((section) => section.count)).toEqual([4, 3]);
+    const [color] = sections;
+    expect(color!.rows[0]).toMatchObject({ kind: 'token', key: 'id:brand' });
+    expect(color!.rows[2]).toMatchObject({ kind: 'heading', prefix: 'brand' });
+    expect(tokenRowKeys(sections)).toEqual([
+      'id:brand',
+      'id:ink',
+      'id:brand.primary',
+      'id:brand.tone.500',
+      'id:base',
+      'id:space.2',
+      'id:space.10',
+    ]);
   });
 
   it('filters by the search query before grouping', () => {
@@ -206,11 +183,6 @@ describe('buildTokenTableSections', () => {
     ]);
     const keys = sections[0]!.rows.map((row) => row.key);
     expect(new Set(keys).size).toBe(keys.length);
-  });
-
-  it('exposes token rows in display order for keyboard navigation', () => {
-    const sections = buildTokenTableSections([entry('b.x'), entry('a')], '');
-    expect(tokenRowKeys(sections)).toEqual(['id:a', 'id:b.x']);
   });
 });
 
