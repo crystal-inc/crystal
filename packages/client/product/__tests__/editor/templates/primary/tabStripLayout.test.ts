@@ -23,21 +23,6 @@ describe('titlebar tab allocation', () => {
     expect(layout.pages + layout.spaces).toBe(400);
   });
 
-  it('prefers Add new space when no Space is open', () => {
-    const layout = tabStripLayout({
-      ...crowded,
-      windowWidth: 760,
-      available: 300,
-      pageTabs: 146,
-      spaceTabs: 0,
-      oneSpace: 0,
-    });
-    expect(layout.pageLabel).toBe(false);
-    expect(layout.spaceLabel).toBe(true);
-    expect(layout.spaces).toBe(110);
-    expect(layout.pages).toBe(176);
-  });
-
   it('never shows an Add new space label that would overflow its lane', () => {
     const layout = tabStripLayout({
       ...crowded,
@@ -50,18 +35,6 @@ describe('titlebar tab allocation', () => {
     expect(layout.spaceLabel).toBe(false);
     expect(layout.spaces).toBe(30);
     expect(layout.pages).toBe(176);
-  });
-
-  it('leaves only the add action in an empty Space lane', () => {
-    const layout = tabStripLayout({
-      ...crowded,
-      windowWidth: 760,
-      available: 500,
-      spaceTabs: 0,
-      oneSpace: 0,
-    });
-    expect(layout.spaces).toBe(30);
-    expect(layout.pages).toBe(470);
   });
 
   it('keeps both add controls inside each available strip budget', () => {

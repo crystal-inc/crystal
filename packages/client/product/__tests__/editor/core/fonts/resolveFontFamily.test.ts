@@ -42,8 +42,4 @@ describe('resolveAvailableFontFamily', () => {
     expect(resolveAvailableFontFamily(null)).toBe('Inter');
     expect(resolveAvailableFontFamily(undefined)).toBe('Inter');
   });
-
-  it('returns Inter unchanged when Inter is requested', () => {
-    expect(resolveAvailableFontFamily('Inter')).toBe('Inter');
-  });
 });

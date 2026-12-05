@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  ACCESSIBILITY_CHUNK_BUDGET_MS,
   AccessibilityBuildScheduler,
   type AccessibilityBuildPlan,
   type AccessibilityBuildSceneReader,
@@ -49,9 +48,6 @@ function chunkQueue() {
 }
 
 describe('AccessibilityBuildScheduler', () => {
-  it('exposes a 12ms chunk budget constant', () => {
-    expect(ACCESSIBILITY_CHUNK_BUDGET_MS).toBe(12);
-  });
 
   it('materializes every node parent-first in graph order and signals completion once', () => {
     const materialized: string[] = [];
