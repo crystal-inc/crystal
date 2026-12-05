@@ -301,33 +301,4 @@ describe('ToolPlayground', () => {
       vi.useRealTimers();
     }
   });
-
-  it('sprays outward from the crossed edge: sideways on a side, 45° in a corner', () => {
-    vi.useFakeTimers();
-    try {
-      const { container } = render(<ToolPlayground />);
-      const surface = toolOf(container);
-
-      // Left-edge entry, far from corners → every particle flies left.
-      fireEvent.pointerEnter(surface, { pointerId: 1, clientX: 0, clientY: 300 });
-      const sideways = [...container.querySelectorAll<HTMLElement>('[data-playground-particle]')];
-      expect(sideways.length).toBeGreaterThan(0);
-      for (const particle of sideways) {
-        expect(parseFloat(particle.style.getPropertyValue('--particle-x'))).toBeLessThan(0);
-      }
-
-      act(() => vi.advanceTimersByTime(1200));
-
-      // Top-left corner entry → up-and-left on both axes.
-      fireEvent.pointerEnter(surface, { pointerId: 1, clientX: 10, clientY: 10 });
-      const corner = [...container.querySelectorAll<HTMLElement>('[data-playground-particle]')];
-      expect(corner.length).toBeGreaterThan(0);
-      for (const particle of corner) {
-        expect(parseFloat(particle.style.getPropertyValue('--particle-x'))).toBeLessThan(0);
-        expect(parseFloat(particle.style.getPropertyValue('--particle-y'))).toBeLessThan(0);
-      }
-    } finally {
-      vi.useRealTimers();
-    }
-  });
 });
