@@ -2497,8 +2497,15 @@ describe('AgentChat compounds', () => {
   it('keeps image inspection separate and only mounts its images after the user expands it', async () => {
     const user = userEvent.setup();
     const chat = value();
+    let firstImageReady = false;
     const renderLookImage = vi.fn((assetRef: string) => (
-      <AgentChat.LookThumbnail src={`https://example.test/${assetRef}.png`} />
+      <AgentChat.LookThumbnail
+        src={
+          assetRef === 'first' && !firstImageReady
+            ? null
+            : `https://example.test/${assetRef}.png`
+        }
+      />
     ));
     const tool: Extract<AgentChatItemView, { kind: 'tool' }> = {
       kind: 'tool',
@@ -2533,13 +2540,14 @@ describe('AgentChat compounds', () => {
         { ...tool, key: 'guide', name: 'guide', label: 'Guidance' },
       ],
     };
-    render(
+    const inspection = () => (
       <AgentChat.Provider
         value={{ ...chat, meta: { ...chat.meta, renderLookImage } }}
       >
         <AgentChat.Turn turn={turn} />
       </AgentChat.Provider>,
     );
+    const view = render(inspection());
     const preview = screen.getByRole('group', { name: 'Viewed an image' });
     expect(preview.closest('[aria-label="Work between messages"]')).toBeNull();
     expect(screen.getByRole('group', { name: 'Reading page' }).querySelector('summary')).toBeNull();
@@ -2549,6 +2557,10 @@ describe('AgentChat compounds', () => {
     await user.click(
       within(preview).getByText('Viewed an image', { exact: true }),
     );
+    const previews = screen.getAllByRole('img', { name: 'Design preview' });
+    expect(previews[0]!.getAttribute('aria-busy')).toBe('true');
+    firstImageReady = true;
+    view.rerender(inspection());
     expect(
       screen
         .getAllByRole('img', { name: 'Design preview' })
@@ -2920,23 +2932,6 @@ describe('AgentChat compounds', () => {
       </AgentChat.Provider>,
     );
     expect(screen.queryByRole('button', { name: 'Undo turn' })).toBeNull();
-  });
-
-  it('shows a loading thumbnail and later its image', () => {
-    const view = render(<AgentChat.LookThumbnail src={null} />);
-    expect(
-      screen
-        .getByRole('img', { name: 'Design preview' })
-        .getAttribute('aria-busy'),
-    ).toBe('true');
-    view.rerender(
-      <AgentChat.LookThumbnail src='data:image/png;base64,iVBORw0KGgo=' />,
-    );
-    expect(
-      (
-        screen.getByRole('img', { name: 'Design preview' }) as HTMLImageElement
-      ).getAttribute('src'),
-    ).toBe('data:image/png;base64,iVBORw0KGgo=');
   });
 
   it('announces failed outcomes and offers retry only on the matching turn', async () => {
