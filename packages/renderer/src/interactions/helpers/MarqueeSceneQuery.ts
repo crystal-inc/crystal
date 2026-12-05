@@ -87,6 +87,8 @@ export class MarqueeSceneQuery {
   }
 
   query(bounds: Bounds): {
+    source: SceneGraphLike;
+    sourceVersion: number;
     graph: SceneGraphLike;
     projectLayoutNode: RendererSceneRead['projectLayoutNode'];
     candidateIds: string[];
@@ -114,6 +116,8 @@ export class MarqueeSceneQuery {
         ? undefined
         : this.scene.current.index.search(bounds);
     return {
+      source,
+      sourceVersion: version,
       graph: this.scene.current.graph,
       projectLayoutNode: this.scene.current.projectLayoutNode,
       candidateIds: extra?.length ? [...indexed, ...extra] : indexed,
