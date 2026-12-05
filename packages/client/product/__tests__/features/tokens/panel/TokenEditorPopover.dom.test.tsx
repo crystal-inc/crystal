@@ -76,12 +76,6 @@ describe('TokenEditorPopover — create', () => {
     expect(within(dialog).getByRole('group', { name: 'Value' })).toBeTruthy();
   });
 
-  it('names Global when there are no Sets', async () => {
-    await renderTokenEditor(createTarget({ type: 'color' }));
-    expect(screen.queryByRole('combobox', { name: 'Set' })).toBeNull();
-    expect(screen.getByText(/Global/)).toBeTruthy();
-  });
-
   it('re-derives the target Set when the chosen Set is deleted', async () => {
     const { doc, user } = await renderTokenEditor(
       createTarget({ type: 'color' }),

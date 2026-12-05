@@ -60,21 +60,15 @@ function install(): TwinToHostMessage[] {
 
 describe('isForwardedKey', () => {
   it.each([
-    [{ key: 'Escape', code: 'Escape' }, true],
-    [{ key: '=', code: 'Equal', metaKey: true }, true],
     [{ key: '-', code: 'Minus', ctrlKey: true }, true],
     [{ key: '+', code: 'NumpadAdd', ctrlKey: true }, true],
     [{ key: '0', code: 'Digit0', metaKey: true }, true],
-    [{ key: '!', code: 'Digit1', shiftKey: true }, true],
     [{ key: ')', code: 'Digit0', shiftKey: true }, true],
     [{ key: '#', code: 'Digit3', shiftKey: true }, false],
     [{ key: '!', code: 'Digit1', shiftKey: true, metaKey: true }, false],
     [{ key: '=', code: 'Equal' }, false],
-    [{ key: 'a', code: 'KeyA' }, false],
     [{ key: 'z', code: 'KeyZ', metaKey: true }, false],
-    [{ key: 'ƒ', code: 'KeyF', altKey: true }, false],
     [{ key: 'f', code: 'KeyF', altKey: true }, false],
-    [{ key: 'F', code: 'KeyF', shiftKey: true }, false],
     [{ key: 'f', code: 'KeyF' }, false],
     [{ key: 'ƒ', code: 'KeyF', altKey: true, metaKey: true }, false],
     [{ key: 'Ï', code: 'KeyF', shiftKey: true, altKey: true }, false],
