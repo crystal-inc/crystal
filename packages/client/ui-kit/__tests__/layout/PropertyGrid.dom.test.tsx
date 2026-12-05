@@ -5,30 +5,21 @@ import { PropertyGrid, PropertyStack } from '../../src/layout/PropertyGrid';
 afterEach(() => cleanup());
 
 describe('property layouts', () => {
-  it('uses a 6px default gap for related property rows', () => {
+  it('separates related rows more than cells within a row', () => {
     const { container } = render(
       <PropertyStack>
-        <div>First</div>
-        <div>Second</div>
+        <PropertyGrid>
+          <div>X</div>
+          <div>Y</div>
+        </PropertyGrid>
+        <div>Second row</div>
       </PropertyStack>,
     );
 
-    const stack = container.firstElementChild;
-    expect(stack).not.toBeNull();
-    expect(stack!.classList.contains('gap-1.5')).toBe(true);
-    expect(stack!.classList.contains('gap-0.5')).toBe(false);
-  });
-
-  it('keeps the 2px grid gap', () => {
-    const { container } = render(
-      <PropertyGrid>
-        <div>X</div>
-        <div>Y</div>
-      </PropertyGrid>,
-    );
-
-    expect(container.firstElementChild!.classList.contains('gap-0.5')).toBe(
-      true,
-    );
+    const stack = container.firstElementChild!;
+    const grid = stack.firstElementChild!;
+    expect(stack.classList.contains('gap-1.5')).toBe(true);
+    expect(stack.classList.contains('gap-0.5')).toBe(false);
+    expect(grid.classList.contains('gap-0.5')).toBe(true);
   });
 });

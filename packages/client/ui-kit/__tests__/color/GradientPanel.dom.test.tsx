@@ -109,95 +109,50 @@ describe('<GradientPanel> rotation control → 2×3 transform', () => {
   });
 });
 
-describe('<GradientPanel> single rotation control per kind', () => {
+it('shows only the native angle or sole rotation control for each gradient kind', () => {
   const noop = () => {};
+  const panel = (paint: GradientPaint) => (
+    <GradientPanel
+      paint={paint}
+      selectedStopId='red'
+      onSelectedStopChange={noop}
+      capabilities={GRADIENT_CAPABILITIES}
+      onTypeChange={noopTypeChange}
+      onChange={noop}
+    />
+  );
+  const center = { x: 0.5, y: 0.5 };
+  const radius = { x: 0.5, y: 0.5 };
+  const { rerender } = render(
+    panel({ type: 'linear-gradient', stops: STOPS, angle: 0 }),
+  );
+  expect(screen.getByLabelText('Angle')).toBeTruthy();
+  expect(screen.queryByLabelText('Rotate')).toBeNull();
 
-  it('linear renders ONLY its native Angle — no redundant Rotate', () => {
-    const linear: GradientPaint = {
-      type: 'linear-gradient',
-      stops: STOPS,
-      angle: 0,
-    };
-    render(
-      <GradientPanel
-        paint={linear}
-        selectedStopId='red'
-        onSelectedStopChange={noop}
-        capabilities={GRADIENT_CAPABILITIES}
-        onTypeChange={noopTypeChange}
-        onChange={noop}
-      />,
-    );
-
-    expect(screen.getByLabelText('Angle')).toBeTruthy();
-    expect(screen.queryByLabelText('Rotate')).toBeNull();
-  });
-
-  it('angular renders ONLY its native Angle — no redundant Rotate', () => {
-    const angular: GradientPaint = {
-      type: 'angular-gradient',
-      stops: STOPS,
-      center: { x: 0.5, y: 0.5 },
-      angle: 0,
-    };
-    render(
-      <GradientPanel
-        paint={angular}
-        selectedStopId='red'
-        onSelectedStopChange={noop}
-        capabilities={GRADIENT_CAPABILITIES}
-        onTypeChange={noopTypeChange}
-        onChange={noop}
-      />,
-    );
-
-    expect(screen.getByLabelText('Angle')).toBeTruthy();
-    expect(screen.queryByLabelText('Rotate')).toBeNull();
-  });
-
-  it('radial renders Rotate (its sole rotation control) and no Angle', () => {
-    const radial: GradientPaint = {
-      type: 'radial-gradient',
-      stops: STOPS,
-      center: { x: 0.5, y: 0.5 },
-      radius: { x: 0.5, y: 0.5 },
-    };
-    render(
-      <GradientPanel
-        paint={radial}
-        selectedStopId='red'
-        onSelectedStopChange={noop}
-        capabilities={GRADIENT_CAPABILITIES}
-        onTypeChange={noopTypeChange}
-        onChange={noop}
-      />,
-    );
-
-    expect(screen.getByLabelText('Rotate')).toBeTruthy();
-    expect(screen.queryByLabelText('Angle')).toBeNull();
-  });
-
-  it('diamond renders Rotate (its sole rotation control) and no Angle', () => {
-    const diamond: GradientPaint = {
-      type: 'diamond-gradient',
-      stops: STOPS,
-      center: { x: 0.5, y: 0.5 },
-      radius: { x: 0.5, y: 0.5 },
-    };
-    render(
-      <GradientPanel
-        paint={diamond}
-        selectedStopId='red'
-        onSelectedStopChange={noop}
-        capabilities={GRADIENT_CAPABILITIES}
-        onTypeChange={noopTypeChange}
-        onChange={noop}
-      />,
-    );
-
-    expect(screen.getByLabelText('Rotate')).toBeTruthy();
-    expect(screen.queryByLabelText('Angle')).toBeNull();
-  });
+  // Alternating native-angle and radial inputs mounts each control cold while
+  // retaining the surrounding panel (stop bar, swatches and paint type select).
+  const variants = [
+    [
+      { type: 'radial-gradient', stops: STOPS, center, radius },
+      'Rotate',
+      'Angle',
+    ],
+    [
+      { type: 'angular-gradient', stops: STOPS, center, angle: 0 },
+      'Angle',
+      'Rotate',
+    ],
+    [
+      { type: 'diamond-gradient', stops: STOPS, center, radius },
+      'Rotate',
+      'Angle',
+    ],
+  ] as const satisfies readonly (readonly [GradientPaint, string, string])[];
+  for (const [paint, present, absent] of variants) {
+    rerender(panel(paint));
+    expect(screen.getByLabelText(present), paint.type).toBeTruthy();
+    expect(screen.queryByLabelText(absent), paint.type).toBeNull();
+  }
 });
 
 describe('<GradientPanel> stable stop identity', () => {

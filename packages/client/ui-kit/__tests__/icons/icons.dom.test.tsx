@@ -38,9 +38,11 @@ describe('@repo/ui-kit/icons vendor adapter', () => {
     expect(svg.getAttribute('stroke-width')).toBe('1.5');
   });
 
-  it('lets explicit dimensions override size independently', () => {
+  it('forwards the SVG ref while applying explicit dimensions and properties', () => {
+    const ref = createRef<SVGSVGElement>();
     const { container } = render(
       <icons.Search
+        ref={ref}
         size={18}
         width={24}
         height={12}
@@ -51,19 +53,12 @@ describe('@repo/ui-kit/icons vendor adapter', () => {
     );
     const svg = container.querySelector('svg')!;
 
+    expect(ref.current).toBe(svg);
     expect(svg.getAttribute('width')).toBe('24');
     expect(svg.getAttribute('height')).toBe('12');
     expect(svg.getAttribute('stroke-width')).toBe('2');
     expect(svg.getAttribute('class')).toBe('search-icon');
     expect(svg.getAttribute('aria-label')).toBe('Search documents');
-  });
-
-  it('forwards an SVG ref', () => {
-    const ref = createRef<SVGSVGElement>();
-
-    render(<icons.Search ref={ref} />);
-
-    expect(ref.current?.tagName.toLowerCase()).toBe('svg');
   });
 
   it('keeps mapping transforms while merging caller styles', () => {
@@ -91,20 +86,23 @@ describe('@repo/ui-kit/icons vendor adapter', () => {
     expect(shield?.querySelector('path')?.getAttribute('d')).toMatch(/z$/i);
   });
 
-  it.each(REQUESTED_ICON_MAPPINGS)(
-    '%s uses the requested Iconoir glyph',
-    (_name, AppIcon, IconoirIcon) => {
-      const { container } = render(
-        <>
-          <AppIcon />
-          <IconoirIcon />
-        </>,
-      );
-      const renderedSvgs = container.querySelectorAll('svg');
-      const appSvg = renderedSvgs[0]!;
-      const iconoirSvg = renderedSvgs[1]!;
+  it('renders the mapped icons with the requested Iconoir glyphs', () => {
+    const { container } = render(
+      <>
+        {REQUESTED_ICON_MAPPINGS.map(([name, AppIcon, IconoirIcon]) => (
+          <span key={name}>
+            <AppIcon />
+            <IconoirIcon />
+          </span>
+        ))}
+      </>,
+    );
+    expect(container.children).toHaveLength(REQUESTED_ICON_MAPPINGS.length);
 
-      expect(appSvg.innerHTML).toBe(iconoirSvg.innerHTML);
-    },
-  );
+    REQUESTED_ICON_MAPPINGS.forEach(([name], index) => {
+      const pair = container.children[index]!.querySelectorAll('svg');
+      expect(pair, name).toHaveLength(2);
+      expect(pair[0]!.innerHTML, name).toBe(pair[1]!.innerHTML);
+    });
+  });
 });
