@@ -63,24 +63,38 @@ describe('radialShape — CRDT round-trip', () => {
     }
   });
 
-  it('updateComponent changes pointCount and toggles polygon↔star via innerRatio', () => {
-    const { graph } = freshGraph();
-    const node = createNode('polygon', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 3 } });
-    graph.addNode(node);
+  it('restores a radial edit through Undo and applies a complete polygon-to-star round trip', () => {
+    const { ydoc, yNodes, graph } = freshGraph();
+    const undo = new Y.UndoManager(yNodes, { trackedOrigins: new Set([ORIGIN]) });
+    try {
+      const node = createNode('polygon', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        radialShape: { pointCount: 3 },
+      });
+      graph.addNode(node);
+      undo.stopCapturing();
 
-    graph.updateComponent(node.id, 'radialShape', { pointCount: 8 });
-    let read = graph.getNode(node.id)!;
-    if (hasComponent(read, 'radialShape')) expect(read.components.radialShape.pointCount).toBe(8);
+      graph.updateComponent(node.id, 'radialShape', { pointCount: 9 });
+      expect(graph.getNode(node.id)?.components.radialShape).toEqual({ pointCount: 9 });
+      undo.undo();
+      expect(graph.getNode(node.id)?.components.radialShape).toEqual({ pointCount: 3 });
 
-    // polygon → star
-    graph.updateComponent(node.id, 'radialShape', { innerRatio: 0.5 });
-    read = graph.getNode(node.id)!;
-    if (hasComponent(read, 'radialShape')) expect(read.components.radialShape.innerRatio).toBe(0.5);
-
-    // star → polygon (clear the inner ratio)
-    graph.updateComponent(node.id, 'radialShape', { innerRatio: undefined });
-    read = graph.getNode(node.id)!;
-    if (hasComponent(read, 'radialShape')) expect(read.components.radialShape.innerRatio).toBeUndefined();
+      graph.updateComponent(node.id, 'radialShape', { pointCount: 8 });
+      expect(graph.getNode(node.id)?.components.radialShape).toEqual({ pointCount: 8 });
+      graph.updateComponent(node.id, 'radialShape', { innerRatio: 0.5 });
+      expect(graph.getNode(node.id)?.components.radialShape).toEqual({
+        pointCount: 8,
+        innerRatio: 0.5,
+      });
+      graph.updateComponent(node.id, 'radialShape', { innerRatio: undefined });
+      const restored = graph.getNode(node.id)?.components.radialShape;
+      expect(restored?.pointCount).toBe(8);
+      expect(restored?.innerRatio).toBeUndefined();
+    } finally {
+      undo.destroy();
+      graph.destroy();
+      ydoc.destroy();
+    }
   });
 });
 
@@ -150,24 +164,6 @@ describe('radialShape — typed corrupt-decode failure (never clamps)', () => {
     );
     const read = graph.getNode(node.id)!;
     if (hasComponent(read, 'radialShape')) expect(read.components.radialShape.pointCount).toBe(5);
-  });
-});
-
-describe('radialShape — undo', () => {
-  it('undo restores the previous pointCount', () => {
-    const { yNodes, graph } = freshGraph();
-    const undo = new Y.UndoManager(yNodes, { trackedOrigins: new Set([ORIGIN]) });
-    const node = createNode('polygon', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 3 } });
-    graph.addNode(node);
-    undo.stopCapturing();
-
-    graph.updateComponent(node.id, 'radialShape', { pointCount: 9 });
-    let read = graph.getNode(node.id)!;
-    if (hasComponent(read, 'radialShape')) expect(read.components.radialShape.pointCount).toBe(9);
-
-    undo.undo();
-    read = graph.getNode(node.id)!;
-    if (hasComponent(read, 'radialShape')) expect(read.components.radialShape.pointCount).toBe(3);
   });
 });
 
