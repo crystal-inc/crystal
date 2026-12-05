@@ -1,41 +1,54 @@
 import { describe, expect, it } from 'vitest';
 import { subsumesTokenType } from '../../src/tokens/typeCompatibility';
-import { DIMENSION_SUBTYPES } from '../../src/tokens/helpers';
+import type { TokenType } from '../../src/tokens/types';
 
-/**
- * The whole reason this relation exists is the `number` umbrella: a slot that
- * expects `number` accepts a reference to any Token that resolves to a bare
- * number. The removed create-funnel used the same table for a second purpose;
- * this is the half that decides whether a reference is valid.
- */
+// The accepted reference types are a product contract. A runtime list shared
+// with the implementation would silently drop a test when it loses a subtype.
+const NUMBER_COMPATIBILITY = {
+  color: false,
+  number: false,
+  dimension: true,
+  opacity: true,
+  sizing: true,
+  spacing: true,
+  borderRadius: true,
+  strokeWidth: true,
+  fontSize: true,
+  lineHeight: true,
+  letterSpacing: true,
+  fontFamily: false,
+  fontWeight: false,
+  textCase: false,
+  textDecoration: false,
+  boolean: false,
+  typography: false,
+  stroke: false,
+  effect: false,
+  string: false,
+} satisfies Record<TokenType | 'string', boolean>;
+
 describe('subsumesTokenType', () => {
-  it.each([...DIMENSION_SUBTYPES, 'opacity'])(
-    'number subsumes %s',
-    (specific) => {
-      expect(subsumesTokenType('number', specific)).toBe(true);
-    },
-  );
+  it('accepts precisely the bare-number subtypes for a number reference', () => {
+    const actual = Object.fromEntries(
+      Object.keys(NUMBER_COMPATIBILITY).map((specific) => [
+        specific,
+        subsumesTokenType('number', specific),
+      ]),
+    );
+    expect(actual).toEqual(NUMBER_COMPATIBILITY);
+  });
 
-  it.each(['color', 'boolean', 'string', 'typography', 'effect', 'stroke'])(
-    'number does not subsume %s',
-    (specific) => {
-      expect(subsumesTokenType('number', specific)).toBe(false);
-    },
-  );
-
-  it('is not reflexive — callers check exact equality first', () => {
-    expect(subsumesTokenType('number', 'number')).toBe(false);
+  it('leaves exact type equality to the caller', () => {
     expect(subsumesTokenType('sizing', 'sizing')).toBe(false);
   });
 
-  it('does not run the other way, and has no second umbrella', () => {
+  it('does not run backwards or treat dimension as another umbrella', () => {
     expect(subsumesTokenType('sizing', 'number')).toBe(false);
     expect(subsumesTokenType('sizing', 'spacing')).toBe(false);
-    // `dimension` is a concrete type here, not an umbrella over its siblings.
     expect(subsumesTokenType('dimension', 'fontSize')).toBe(false);
   });
 
-  it('answers false for a type it has never heard of', () => {
+  it('rejects unknown types on either side', () => {
     expect(subsumesTokenType('not-a-type', 'sizing')).toBe(false);
     expect(subsumesTokenType('number', 'not-a-type')).toBe(false);
   });

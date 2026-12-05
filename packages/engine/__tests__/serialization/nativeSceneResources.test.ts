@@ -113,20 +113,23 @@ describe('NativeSceneResourceBundleV2', () => {
     ).toThrow(/fallback.*logical family/i);
   });
 
-  it('reuses its own deeply immutable validated resource owner across replay', () => {
+  it('reuses deeply immutable resource bytes while enforcing caller limits on every replay', () => {
     const value = bundle();
     expect(decodeNativeSceneResourceBundle(value)).toBe(value);
     expect(Object.isFrozen(value.fonts[0]!.bytes)).toBe(true);
+    expect(value.fonts[0]!.bytes).toEqual([0, 1, 255]);
+    expect(value.images[0]!.bytes).toEqual([137, 80, 78, 71]);
+    expect(value.fonts[0]!.contentHash).toMatch(/^sha256:[a-f0-9]{64}$/);
+    expect(value.images[0]!.contentHash).toMatch(/^sha256:[a-f0-9]{64}$/);
+    expect(value.tokenSets[0]!.contentHash).toMatch(/^sha256:[a-f0-9]{64}$/);
     expect(Object.isFrozen(value.tokenSets[0]!.tokens)).toBe(true);
-    expect(hashNativeSceneResourceBundle(value)).toBe(
-      hashCanonicalJsonValue(value),
+    expect(hashNativeSceneResourceBundle(value)).toMatch(
+      /^sha256:[a-f0-9]{64}$/,
     );
-    expect(hashNativeSceneResourceBundle(value)).toBe(
-      hashCanonicalJsonValue(value),
-    );
-  });
-  it('reuses a certified immutable owner after enforcing caller limits', () => {
-    const value = bundle();
+    const canonicalHash = hashCanonicalJsonValue(value);
+    expect(hashNativeSceneResourceBundle(value)).toBe(canonicalHash);
+    expect(hashNativeSceneResourceBundle(value)).toBe(canonicalHash);
+
     expect(
       decodeNativeSceneResourceBundle(value, {
         maxBinaryResourceCount: 2,
@@ -153,9 +156,6 @@ describe('NativeSceneResourceBundleV2', () => {
       actual: 3,
       maximum: 2,
     });
-  });
-  it('still enforces stricter resource limits on previously verified owners', () => {
-    const value = bundle();
     expect(() =>
       decodeNativeSceneResourceBundle(value, { maxBinaryResourceCount: 0 }),
     ).toThrow();
@@ -590,20 +590,6 @@ describe('NativeSceneResourceBundleV2', () => {
     );
   });
 
-  it('owns exact bytes, frozen token state, hashes every entry, and sorts canonically', () => {
-    const value = bundle();
-
-    expect(value.fonts[0]!.bytes).toEqual([0, 1, 255]);
-    expect(value.images[0]!.bytes).toEqual([137, 80, 78, 71]);
-    expect(value.fonts[0]!.contentHash).toMatch(/^sha256:[a-f0-9]{64}$/);
-    expect(value.images[0]!.contentHash).toMatch(/^sha256:[a-f0-9]{64}$/);
-    expect(value.tokenSets[0]!.contentHash).toMatch(/^sha256:[a-f0-9]{64}$/);
-    expect(Object.isFrozen(value.tokenSets[0]!.tokens)).toBe(true);
-    expect(hashNativeSceneResourceBundle(value)).toMatch(
-      /^sha256:[a-f0-9]{64}$/,
-    );
-  });
-
   it('canonical hashes cover exact bytes and metadata', () => {
     const original = bundle();
     const changedBytes = createNativeSceneResourceBundle({
@@ -1029,7 +1015,6 @@ describe('NativeSceneResourceBundleV2', () => {
   });
 });
 
-
 it('retains exact canonical resource hashes with codec-owned binary leaves', () => {
   const raw = bundle();
   const typed = new Uint8Array(raw.fonts[0]!.bytes);
@@ -1049,7 +1034,14 @@ describe('program resources', () => {
     role: 'fill' as const,
     source: 'half4 main(float2 p) { return half4(1); }',
     inputs: [
-      { name: 'speed', label: 'Speed', type: 'number' as const, min: 0, max: 4, default: 1 },
+      {
+        name: 'speed',
+        label: 'Speed',
+        type: 'number' as const,
+        min: 0,
+        max: 4,
+        default: 1,
+      },
     ],
   };
   const base = {
@@ -1062,13 +1054,33 @@ describe('program resources', () => {
     activeThemes: [],
   };
 
-  it('program resource round-trips', () => {
-    const made = createNativeSceneResourceBundle({ ...base, programs: [definition] });
+  it('round-trips an exact program resource and rejects independent tampering and duplicates', () => {
+    const made = createNativeSceneResourceBundle({
+      ...base,
+      programs: [definition],
+    });
     expect(made.programs).toHaveLength(1);
     expect(made.programs![0]).toMatchObject(definition);
-    const again = decodeNativeSceneResourceBundle(JSON.parse(JSON.stringify(made)));
+    const again = decodeNativeSceneResourceBundle(
+      JSON.parse(JSON.stringify(made)),
+    );
     expect(again).toEqual(made);
-    expect(hashNativeSceneResourceBundle(again)).toBe(hashNativeSceneResourceBundle(made));
+    expect(hashNativeSceneResourceBundle(again)).toBe(
+      hashNativeSceneResourceBundle(made),
+    );
+
+    const tampered = JSON.parse(JSON.stringify(made));
+    tampered.programs[0].name = 'Other';
+    expect(() => decodeNativeSceneResourceBundle(tampered)).toThrow(/hash/i);
+    expect(() =>
+      createNativeSceneResourceBundle({
+        ...base,
+        programs: [definition, definition],
+      }),
+    ).toThrow(/Duplicate/);
+    expect(hashNativeSceneResourceEntry('program', definition)).toMatch(
+      /^sha256:/,
+    );
   });
 
   it('keeps bundles without programs byte-identical to before', () => {
@@ -1084,19 +1096,5 @@ describe('program resources', () => {
     expect(() =>
       createNativeSceneResourceBundle({ ...base, programs: [{ ...definition, source: '' }] }),
     ).toThrow(/not a valid program/);
-  });
-
-  it('refuses a tampered program hash and duplicate ids', () => {
-    const made = createNativeSceneResourceBundle({ ...base, programs: [definition] });
-    const tampered = JSON.parse(JSON.stringify(made));
-    tampered.programs[0].name = 'Other';
-    expect(() => decodeNativeSceneResourceBundle(tampered)).toThrow(/hash/i);
-    expect(() =>
-      createNativeSceneResourceBundle({ ...base, programs: [definition, definition] }),
-    ).toThrow(/Duplicate/);
-  });
-
-  it('hashes a program entry through the public entry hash', () => {
-    expect(hashNativeSceneResourceEntry('program', definition)).toMatch(/^sha256:/);
   });
 });

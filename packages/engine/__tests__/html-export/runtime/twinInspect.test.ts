@@ -131,13 +131,6 @@ describe('installTwinInspect', () => {
     expect(geometry(posted).at(-1)).toMatchObject({ selection: [] });
   });
 
-  it('measures nothing while inspect is off', () => {
-    const { posted, frames, move, leaf } = setup();
-    move(leaf);
-    expect(frames).toHaveLength(0);
-    expect(geometry(posted)).toEqual([]);
-  });
-
   it('on: posts the nearest occurrence under the pointer, once per frame and only on change', () => {
     const { posted, flush, host, move, leaf } = setup();
     host({ type: 'crystal:inspect', on: true, keys: [] });
@@ -180,8 +173,20 @@ describe('installTwinInspect', () => {
     ]);
   });
 
-  it('shows the arrow cursor while on, and stops measuring when off', () => {
+  it('measures nothing before admission or after disable, and only shows the cursor while on', () => {
     const { posted, frames, flush, host, move, leaf } = setup();
+    move(leaf);
+    expect(frames).toHaveLength(0);
+    expect(geometry(posted)).toEqual([]);
+
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { type: 'crystal:inspect', on: true, keys: [] },
+      }),
+    );
+    expect(frames).toHaveLength(0);
+    expect(document.querySelector('style[data-crystal-inspect]')).toBeNull();
+
     host({ type: 'crystal:inspect', on: true, keys: [] });
     expect(
       document.querySelector('style[data-crystal-inspect]')?.textContent,
@@ -192,16 +197,6 @@ describe('installTwinInspect', () => {
     move(leaf);
     flush();
     expect(geometry(posted)).toEqual([]);
-  });
-
-  it('ignores inspect requests from anywhere but the parent window', () => {
-    const { frames } = setup();
-    window.dispatchEvent(
-      new MessageEvent('message', {
-        data: { type: 'crystal:inspect', on: true, keys: [] },
-      }),
-    );
-    expect(frames).toHaveLength(0);
   });
 });
 

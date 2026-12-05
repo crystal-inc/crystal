@@ -19,56 +19,32 @@ function makeGraph(): SceneGraph {
 }
 
 describe('getSnapTargets', () => {
-  it('returns siblings + parent for a node inside a frame', () => {
-    const g = makeGraph();
+  it('queries one or several selected siblings and treats frame lookup separately from exclusion', () => {
+    const graph = makeGraph();
     const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
     });
-    g.addNode(frame);
-    const a = createNode('rect', {
-      transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
-    });
-    const b = createNode('rect', {
-      transform: { x: 100, y: 10, width: 50, height: 50, rotation: 0 },
-    });
-    g.addNode(a, frame.id);
-    g.addNode(b, frame.id);
+    graph.addNode(frame);
+    const child = (x: number) => {
+      const node = createNode('rect', {
+        transform: { x, y: 10, width: 50, height: 50, rotation: 0 },
+      });
+      graph.addNode(node, frame.id);
+      return node.id;
+    };
+    const a = child(10);
+    const b = child(100);
+    try {
+      const ids = (anchors: string[], exclude?: string[]) =>
+        getSnapTargets(graph, anchors, exclude).map(({ id }) => id);
+      expect(ids([a]).sort()).toEqual([b, frame.id].sort());
+      expect(ids([a], []).sort()).toEqual([a, b, frame.id].sort());
 
-    const targets = getSnapTargets(g, [a.id]);
-    const ids = targets.map((t) => t.id);
-    expect(ids).toContain(b.id);
-    expect(ids).toContain(frame.id);
-    expect(ids).not.toContain(a.id);
-  });
-
-  it('handles multiple selected nodes with deduplication', () => {
-    const g = makeGraph();
-    const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
-    });
-    g.addNode(frame);
-    const a = createNode('rect', {
-      transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
-    });
-    const b = createNode('rect', {
-      transform: { x: 100, y: 10, width: 50, height: 50, rotation: 0 },
-    });
-    const c = createNode('rect', {
-      transform: { x: 200, y: 10, width: 50, height: 50, rotation: 0 },
-    });
-    g.addNode(a, frame.id);
-    g.addNode(b, frame.id);
-    g.addNode(c, frame.id);
-
-    // Select a and b — c and frame should appear, no duplicates
-    const targets = getSnapTargets(g, [a.id, b.id]);
-    const ids = targets.map((t) => t.id);
-    expect(ids).toContain(c.id);
-    expect(ids).toContain(frame.id);
-    expect(ids).not.toContain(a.id);
-    expect(ids).not.toContain(b.id);
-    // No duplicates
-    expect(new Set(ids).size).toBe(ids.length);
+      const c = child(200);
+      expect(ids([a, b]).sort()).toEqual([c, frame.id].sort());
+    } finally {
+      graph.destroy();
+    }
   });
 
   it('scans one shared sibling collection only once', () => {
@@ -101,112 +77,46 @@ describe('getSnapTargets', () => {
     expect(targets).toEqual([]);
   });
 
-  describe('the anchor set and the exclude set are independent', () => {
-    it('returns an anchor as a target when the exclude set is empty', () => {
-      // An anchor says where to look, not what is disqualified — so an
-      // Option-drag copy can snap to its own source.
-      const g = makeGraph();
-      const a = createNode('rect', {
-        transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
-      });
-      const b = createNode('rect', {
-        transform: { x: 100, y: 0, width: 50, height: 50, rotation: 0 },
-      });
-      g.addNode(a);
-      g.addNode(b);
-
-      const targets = getSnapTargets(g, [a.id], []);
-      const ids = targets.map((t) => t.id);
-      expect(ids).toContain(a.id);
-      expect(ids).toContain(b.id);
-    });
-
-    it('excludes ids that are not anchors', () => {
-      // Excluding a node does not make it a place to look from.
-      const g = makeGraph();
-      const a = createNode('rect', {
-        transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
-      });
-      const b = createNode('rect', {
-        transform: { x: 100, y: 0, width: 50, height: 50, rotation: 0 },
-      });
-      const c = createNode('rect', {
-        transform: { x: 200, y: 0, width: 50, height: 50, rotation: 0 },
-      });
-      g.addNode(a);
-      g.addNode(b);
-      g.addNode(c);
-
-      const targets = getSnapTargets(g, [a.id], [b.id]);
-      const ids = targets.map((t) => t.id);
-      expect(ids).toContain(a.id);
-      expect(ids).toContain(c.id);
-      expect(ids).not.toContain(b.id);
-
-      const siblings = getSnapTargets(g, [a.id]).map((t) => t.id);
-      expect(siblings).toContain(b.id);
-      expect(siblings).toContain(c.id);
-      expect(siblings).not.toContain(a.id);
-    });
-
-    it('keeps the parent frame when the anchor is the only exclusion left out', () => {
-      // Inside a frame, an unexcluded anchor is a target alongside its siblings
-      // and the frame itself.
-      const g = makeGraph();
-      const frame = createNode('frame', {
-        transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
-      });
-      g.addNode(frame);
-      const a = createNode('rect', {
-        transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
-      });
-      const b = createNode('rect', {
-        transform: { x: 100, y: 10, width: 50, height: 50, rotation: 0 },
-      });
-      g.addNode(a, frame.id);
-      g.addNode(b, frame.id);
-
-      const ids = getSnapTargets(g, [a.id], []).map((t) => t.id);
-      expect(ids).toContain(a.id);
-      expect(ids).toContain(b.id);
-      expect(ids).toContain(frame.id);
-    });
-
-    it('defaults the exclude set to the anchor set', () => {
-      // Default (the Move contract): the anchors are also excluded.
-      const g = makeGraph();
-      const a = createNode('rect', {
-        transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
-      });
-      const b = createNode('rect', {
-        transform: { x: 100, y: 0, width: 50, height: 50, rotation: 0 },
-      });
-      g.addNode(a);
-      g.addNode(b);
-
-      expect(getSnapTargets(g, [a.id])).toEqual(
-        getSnapTargets(g, [a.id], [a.id]),
-      );
-      expect(getSnapTargets(g, [a.id]).map((t) => t.id)).toEqual([b.id]);
-    });
-  });
-});
-
-describe('frame corner target eligibility', () => {
-  it('classifies ordinary axis-aligned frames but not rotated frames', () => {
+  it('keeps root anchors, default exclusions and explicit exclusions independent', () => {
     const graph = makeGraph();
-    const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 400, height: 300, rotation: 0 },
-    });
-    graph.addNode(frame);
-    expect(getSnapTargetsForParent(graph, frame.id)[0]?.kind).toBe('frame');
-    graph.updateComponent(frame.id, 'transform', { rotation: 30 });
-    expect(getSnapTargetsForParent(graph, frame.id)[0]?.kind).toBe('object');
+    const root = (x: number) => {
+      const node = createNode('rect', {
+        transform: { x, y: 0, width: 50, height: 50, rotation: 0 },
+      });
+      graph.addNode(node);
+      return node.id;
+    };
+    const a = root(0);
+    const b = root(100);
+    try {
+      expect(
+        getSnapTargets(graph, [a], [])
+          .map(({ id }) => id)
+          .sort(),
+      ).toEqual([a, b].sort());
+      const defaults = getSnapTargets(graph, [a]);
+      expect(defaults).toEqual(getSnapTargets(graph, [a], [a]));
+      expect(defaults.map(({ id }) => id)).toEqual([b]);
+
+      const c = root(200);
+      expect(
+        getSnapTargets(graph, [a], [b])
+          .map(({ id }) => id)
+          .sort(),
+      ).toEqual([a, c].sort());
+      expect(
+        getSnapTargets(graph, [a])
+          .map(({ id }) => id)
+          .sort(),
+      ).toEqual([b, c].sort());
+    } finally {
+      graph.destroy();
+    }
   });
 });
 
 describe('getSnapTargetsForParent', () => {
-  it('offers an empty parent as an alignment target before a node is inserted', () => {
+  it('offers an empty parent for corner alignment until its rotation makes it an object target', () => {
     const graph = makeGraph();
     const parent = createNode('frame', {
       transform: { x: 100, y: 100, width: 400, height: 300, rotation: 0 },
@@ -219,5 +129,10 @@ describe('getSnapTargetsForParent', () => {
         bounds: { x: 100, y: 100, width: 400, height: 300 },
       },
     ]);
+    graph.updateComponent(parent.id, 'transform', { rotation: 30 });
+    expect(getSnapTargetsForParent(graph, parent.id)).toEqual([
+      expect.objectContaining({ kind: 'object', id: parent.id }),
+    ]);
+    graph.destroy();
   });
 });

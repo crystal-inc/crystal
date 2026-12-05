@@ -85,12 +85,6 @@ function fixture(js?: string) {
 }
 
 describe('installTwinRuntime (booted from a serialized twin)', () => {
-  it('is installed for a twin document only', () => {
-    const { graph, root } = fixture();
-    boot(graph, root);
-    expect(runtime!.twin).not.toBeNull();
-  });
-
   it('applies a crystal:patch from the parent and ignores other sources', () => {
     win.__log = [];
     const { graph, root } = fixture();
@@ -158,38 +152,31 @@ describe('installTwinRuntime (booted from a serialized twin)', () => {
     expect(host.diagnostics).toEqual([]);
   });
 
-  it('keeps an unchanged entry running across an edit', () => {
+  it('swaps only the changed look, preserves the running entry, and replaces the changed layout model', () => {
     win.__log = [];
     const { graph, root, a } = fixture('window.__log.push("run")');
     boot(graph, root);
+    const twinRuntime = runtime!.twin!;
     const element = keyed(a.id);
-    graph.updateComponent(a.id, 'appearance', { opacity: 0.5 });
-    runtime!.twin!.applyPatch(patchOf(graph, root));
+    twinRuntime.applyPatch(patchOf(graph, root));
+    expect(twinRuntime.stats.lookSwaps).toBe(0);
+    expect(twinRuntime.stats.modelReplacements).toBe(0);
     expect(win.__log).toEqual(['run']);
-    expect(keyed(a.id)).toBe(element);
-  });
 
-  it('swaps the look sheet text only when it changed', () => {
-    const { graph, root, a } = fixture();
-    boot(graph, root);
-    runtime!.twin!.applyPatch(patchOf(graph, root));
-    expect(runtime!.twin!.stats.lookSwaps).toBe(0);
-    expect(runtime!.twin!.stats.modelReplacements).toBe(0);
     graph.updateComponent(a.id, 'appearance', { opacity: 0.5 });
     const patch = patchOf(graph, root);
-    runtime!.twin!.applyPatch(patch);
-    expect(runtime!.twin!.stats.lookSwaps).toBe(1);
+    twinRuntime.applyPatch(patch);
+    expect(twinRuntime.stats.lookSwaps).toBe(1);
+    expect(twinRuntime.stats.modelReplacements).toBe(0);
     expect(
       document.querySelector('style[data-crystal-look]')!.textContent,
     ).toBe(patch.lookCss);
-  });
+    expect(win.__log).toEqual(['run']);
+    expect(keyed(a.id)).toBe(element);
 
-  it('replaces the layout model when geometry changed', () => {
-    const { graph, root, a } = fixture();
-    boot(graph, root);
     graph.updateComponent(a.id, 'transform', { width: 180 });
-    runtime!.twin!.applyPatch(patchOf(graph, root));
-    expect(runtime!.twin!.stats.modelReplacements).toBe(1);
+    twinRuntime.applyPatch(patchOf(graph, root));
+    expect(twinRuntime.stats.modelReplacements).toBe(1);
     expect(keyed(a.id).style.width).toBe('180px');
   });
 

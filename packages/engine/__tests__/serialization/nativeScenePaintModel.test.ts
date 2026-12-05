@@ -51,77 +51,66 @@ function gradientFills(stops: readonly unknown[]): unknown {
 }
 
 describe('native scene snapshot — current paint model', () => {
-  it.each(['line', 'arrow'] as const)(
-    'round %s endpoints survive the document snapshot',
-    (type) => {
-      const graph = createStandaloneSceneGraph();
-      const line = createNode(type, {
+  it('carries round endpoints on each line and arrow', () => {
+    const graph = createStandaloneSceneGraph();
+    const nodes = (['line', 'arrow'] as const).map((type) => {
+      const node = createNode(type, {
         endpoints: { start: 'round', end: 'none' },
       });
-      graph.addNode(line);
-      const snapshot = encodeNativeSceneSnapshot(graph, [line.id]);
-      expect(
-        parseNativeSceneSnapshot(snapshot).nodes[0]!.components.endpoints,
-      ).toEqual({
-        start: 'round',
-        end: 'none',
-      });
-    },
-  );
-
-  it('carries a uniform stroke weight', () => {
-    const { graph, id } = rectWith({
-      strokes: strokeComponent({ kind: 'uniform', value: 2 }),
+      graph.addNode(node);
+      return node;
     });
-    const snapshot = encodeNativeSceneSnapshot(graph, [id]);
-    const node = snapshot.nodes.find((candidate) => candidate.id === id);
-    expect(node?.components.strokes?.strokes[0]!.weight).toEqual({
-      kind: 'uniform',
-      value: 2,
-    });
+    const snapshot = encodeNativeSceneSnapshot(
+      graph,
+      nodes.map(({ id }) => id),
+    );
+    const parsed = parseNativeSceneSnapshot(snapshot);
+    expect(
+      parsed.nodes.map(({ type, components }) => ({
+        type,
+        endpoints: components.endpoints,
+      })),
+    ).toEqual([
+      { type: 'line', endpoints: { start: 'round', end: 'none' } },
+      { type: 'arrow', endpoints: { start: 'round', end: 'none' } },
+    ]);
   });
 
-  it('carries a per-side stroke weight', () => {
-    const weight = {
+  it('carries each stroke-weight representation and rejects its independent malformed version', () => {
+    const graph = createStandaloneSceneGraph();
+    const uniform = { kind: 'uniform', value: 2 } as const;
+    const perSide = {
       kind: 'per-side',
       values: { top: 1, right: 2, bottom: 3, left: 4 },
     } as const;
-    const { graph, id } = rectWith({
-      strokes: strokeComponent(weight, 'inside'),
-    });
-    const snapshot = encodeNativeSceneSnapshot(graph, [id]);
+    const first = createNode('rect', {
+      strokes: strokeComponent(uniform),
+    } as never);
+    const second = createNode('rect', {
+      strokes: strokeComponent(perSide, 'inside'),
+    } as never);
+    graph.addNode(first);
+    graph.addNode(second);
+    const snapshot = encodeNativeSceneSnapshot(graph, [first.id, second.id]);
     expect(
-      snapshot.nodes.find((candidate) => candidate.id === id)?.components
-        .strokes?.strokes[0]!.weight,
-    ).toEqual(weight);
-  });
+      snapshot.nodes.map((node) => node.components.strokes?.strokes[0]?.weight),
+    ).toEqual([uniform, perSide]);
 
-  it('rejects an unknown stroke-weight kind', () => {
-    const { graph, id } = rectWith({
-      strokes: strokeComponent({ kind: 'uniform', value: 1 }),
-    });
-    const tampered = JSON.parse(
-      JSON.stringify(encodeNativeSceneSnapshot(graph, [id])),
+    const original = JSON.stringify(snapshot);
+    const unknownKind = JSON.parse(original);
+    unknownKind.nodes[0].components.strokes.strokes[0].weight = {
+      kind: 'diagonal',
+      value: 1,
+    };
+    expect(() => parseNativeSceneSnapshot(unknownKind)).toThrow(
+      /kind is invalid/,
     );
-    tampered.nodes.find(
-      (node: { id: string }) => node.id === id,
-    ).components.strokes.strokes[0].weight = { kind: 'diagonal', value: 1 };
-    expect(() => parseNativeSceneSnapshot(tampered)).toThrow(/kind is invalid/);
-  });
 
-  it('rejects a per-side stroke weight that is missing an edge', () => {
-    const { graph, id } = rectWith({
-      strokes: strokeComponent({
-        kind: 'per-side',
-        values: { top: 1, right: 2, bottom: 3, left: 4 },
-      }),
-    });
-    const tampered = JSON.parse(
-      JSON.stringify(encodeNativeSceneSnapshot(graph, [id])),
-    );
-    delete tampered.nodes.find((node: { id: string }) => node.id === id)
-      .components.strokes.strokes[0].weight.values.left;
-    expect(() => parseNativeSceneSnapshot(tampered)).toThrow(
+    const missingEdge = JSON.parse(original);
+    const stroke = missingEdge.nodes[1].components.strokes.strokes[0];
+    stroke.position = 'center';
+    delete stroke.weight.values.left;
+    expect(() => parseNativeSceneSnapshot(missingEdge)).toThrow(
       /values\.left is required/,
     );
   });
@@ -194,16 +183,21 @@ describe('native scene snapshot — current paint model', () => {
   });
 
   it('admits every blend mode the paint model declares', () => {
-    for (const blendMode of BLEND_MODES) {
-      const { graph, id } = rectWith({
+    const graph = createStandaloneSceneGraph();
+    const roots = BLEND_MODES.map((blendMode) => {
+      const node = createNode('rect', {
         appearance: { opacity: 1, visible: true, locked: false, blendMode },
       });
-      expect(() =>
-        parseNativeSceneSnapshot(
-          JSON.parse(JSON.stringify(encodeNativeSceneSnapshot(graph, [id]))),
-        ),
-      ).not.toThrow();
-    }
+      graph.addNode(node);
+      return node.id;
+    });
+    const snapshot = encodeNativeSceneSnapshot(graph, roots);
+    const parsed = parseNativeSceneSnapshot(
+      JSON.parse(JSON.stringify(snapshot)),
+    );
+    expect(
+      parsed.nodes.map((node) => node.components.appearance?.blendMode),
+    ).toEqual(BLEND_MODES);
   });
 
   it('carries gradient stop ids through the snapshot', () => {
@@ -367,59 +361,59 @@ describe('native scene snapshot — programs', () => {
     referenceId: 'program-fill',
   };
 
-  it('validates a program fill', () => {
+  it('validates program fill data and rejects extra fields and noncanonical knobs independently', () => {
     const { graph, id } = rectWith({ fills: { fills: [programFill] } });
-    const snapshot = encodeNativeSceneSnapshot(graph, [id]);
-    const parsed = parseNativeSceneSnapshot(JSON.parse(JSON.stringify(snapshot)));
+    const original = JSON.stringify(encodeNativeSceneSnapshot(graph, [id]));
+    const parsed = parseNativeSceneSnapshot(JSON.parse(original));
     expect(parsed.nodes[0]!.components.fills?.fills[0]!.paint).toEqual(
       programFill.paint,
     );
-  });
 
-  it('rejects a program fill with extra keys', () => {
-    const { graph, id } = rectWith({ fills: { fills: [programFill] } });
-    const tampered = JSON.parse(JSON.stringify(encodeNativeSceneSnapshot(graph, [id])));
-    tampered.nodes[0].components.fills.fills[0].paint.extra = 1;
-    expect(() => parseNativeSceneSnapshot(tampered)).toThrow(/unknown|extra/i);
-  });
-
-  it('rejects program inputs that are not JSON knob values', () => {
-    const { graph, id } = rectWith({ fills: { fills: [programFill] } });
-    const tampered = JSON.parse(JSON.stringify(encodeNativeSceneSnapshot(graph, [id])));
-    tampered.nodes[0].components.fills.fills[0].paint.inputs = { a: 'x' };
-    expect(() => parseNativeSceneSnapshot(tampered)).toThrow(/inputs/);
-  });
-
-  it('refuses what the shared usage validator refuses', () => {
-    const { graph, id } = rectWith({ fills: { fills: [programFill] } });
-    const base = JSON.stringify(encodeNativeSceneSnapshot(graph, [id]));
-    const spaced = JSON.parse(base);
+    const extra = JSON.parse(original);
+    extra.nodes[0].components.fills.fills[0].paint.extra = 1;
+    expect(() => parseNativeSceneSnapshot(extra)).toThrow(/unknown|extra/i);
+    const nonKnob = JSON.parse(original);
+    nonKnob.nodes[0].components.fills.fills[0].paint.inputs = { a: 'x' };
+    expect(() => parseNativeSceneSnapshot(nonKnob)).toThrow(/inputs/);
+    const spaced = JSON.parse(original);
     spaced.nodes[0].components.fills.fills[0].paint.inputs = { 'my speed': 1 };
     expect(() => parseNativeSceneSnapshot(spaced)).toThrow(/my speed/);
-    const longId = JSON.parse(base);
+    const longId = JSON.parse(original);
     longId.nodes[0].components.fills.fills[0].paint.programId = 'x'.repeat(257);
     expect(() => parseNativeSceneSnapshot(longId)).toThrow(/programId/);
-
-    const effect = { type: 'program', programId: 'prog-2', inputs: {}, visible: true };
-    const fx = rectWith({ effects: { effects: [effect] } });
-    const tampered = JSON.parse(JSON.stringify(encodeNativeSceneSnapshot(fx.graph, [fx.id])));
-    tampered.nodes[0].components.effects.effects[0].inputs = { 'my speed': 1 };
-    expect(() => parseNativeSceneSnapshot(tampered)).toThrow(/my speed/);
   });
 
-  it('validates a program effect without radius', () => {
-    const effect = { type: 'program', programId: 'prog-2', inputs: { amount: 3 }, visible: true, referenceId: 'program-effect' };
+  it('validates a radius-free program effect and applies its own knob and field checks', () => {
+    const effect = {
+      type: 'program',
+      programId: 'prog-2',
+      inputs: { amount: 3 },
+      visible: true,
+      referenceId: 'program-effect',
+    };
     const { graph, id } = rectWith({ effects: { effects: [effect] } });
+    const sparse = createNode('rect', {
+      effects: {
+        effects: [
+          { type: 'program', programId: 'prog-2', inputs: {}, visible: true },
+        ],
+      },
+    });
+    graph.addNode(sparse);
     const snapshot = encodeNativeSceneSnapshot(graph, [id]);
-    const parsed = parseNativeSceneSnapshot(JSON.parse(JSON.stringify(snapshot)));
+    const parsed = parseNativeSceneSnapshot(
+      JSON.parse(JSON.stringify(snapshot)),
+    );
     expect(parsed.nodes[0]!.components.effects?.effects[0]).toEqual(effect);
-  });
 
-  it('rejects a program effect carrying shadow fields', () => {
-    const effect = { type: 'program', programId: 'prog-2', inputs: {}, visible: true };
-    const { graph, id } = rectWith({ effects: { effects: [effect] } });
-    const tampered = JSON.parse(JSON.stringify(encodeNativeSceneSnapshot(graph, [id])));
-    tampered.nodes[0].components.effects.effects[0].radius = 4;
-    expect(() => parseNativeSceneSnapshot(tampered)).toThrow(/unknown|radius/i);
+    const original = JSON.stringify(
+      encodeNativeSceneSnapshot(graph, [sparse.id]),
+    );
+    const badKnob = JSON.parse(original);
+    badKnob.nodes[0].components.effects.effects[0].inputs = { 'my speed': 1 };
+    expect(() => parseNativeSceneSnapshot(badKnob)).toThrow(/my speed/);
+    const extra = JSON.parse(original);
+    extra.nodes[0].components.effects.effects[0].radius = 4;
+    expect(() => parseNativeSceneSnapshot(extra)).toThrow(/unknown|radius/i);
   });
 });

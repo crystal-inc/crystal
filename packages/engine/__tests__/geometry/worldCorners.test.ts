@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { getNodeWorldCorners } from '../../src/geometry';
+import {
+  computeCombinedBounds,
+  getNodeRotatedVisualBounds,
+  getNodeWorldCorners,
+} from '../../src/geometry';
 import type { Affine2D } from '../../src/geometry/affine';
 import { createNode } from '../../src/nodes/factory';
 import type { BaseNode, TransformComponent } from '../../src/nodes/types';
@@ -119,7 +123,7 @@ function expectCornersClose(
 }
 
 describe('getNodeWorldCorners', () => {
-  it('maps all four local corners through the full nested-skew ancestor matrix', () => {
+  it('projects all four corners and both bounds through the full nested-skew ancestor matrix', () => {
     const { graph, leafId } = nestedSkewFixture();
 
     const corners = getNodeWorldCorners(graph, leafId);
@@ -133,6 +137,22 @@ describe('getNodeWorldCorners', () => {
         LEAF_TRANSFORM,
       ),
     );
+
+    expect(corners).toHaveLength(4);
+    // Independent ancestor matrix calculation; both original readers retain the literal envelope.
+    const expected = {
+      x: 116.34164132083765,
+      y: -8.13223365752276,
+      width: 64.8188156681949,
+      height: 72.38816087157534,
+    };
+    const combined = computeCombinedBounds(graph, new Set([leafId]));
+    const visual = getNodeRotatedVisualBounds(graph, leafId);
+    for (const key of ['x', 'y', 'width', 'height'] as const) {
+      expect(combined[key], `combined ${key}`).toBeCloseTo(expected[key], 6);
+      expect(visual[key], `visual ${key}`).toBeCloseTo(expected[key], 9);
+    }
+    graph.destroy();
   });
 
   it('preserves local corner order through an ancestor mirror', () => {

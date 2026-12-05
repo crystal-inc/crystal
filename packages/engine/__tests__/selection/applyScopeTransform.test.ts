@@ -48,9 +48,14 @@ function scopeWith(members: readonly MemberSpec[], carried: readonly CarriedSpec
 }
 
 describe('applyScopeTransform', () => {
-  it('leaves every member untouched under the identity matrix', () => {
-    const scope = scopeWith([{ id: 'a', x: 10, y: 20, width: 100, height: 50, rotation: 0 }]);
-    const patch = applyScopeTransform(scope, IDENTITY_AFFINE).get('a')!;
+  it('preserves the positioned member under identity and emits every selected key in order', () => {
+    const scope = scopeWith([
+      { id: 'a', x: 10, y: 20, width: 100, height: 50, rotation: 0 },
+      { id: 'b', x: 50, y: 0, width: 10, height: 10, rotation: 0 },
+    ]);
+    const patches = applyScopeTransform(scope, IDENTITY_AFFINE);
+    expect([...patches.keys()]).toEqual(['a', 'b']);
+    const patch = patches.get('a')!;
     expect(patch.x).toBeCloseTo(10, 9);
     expect(patch.y).toBeCloseTo(20, 9);
     expect(patch.width).toBeCloseTo(100, 9);
@@ -58,42 +63,36 @@ describe('applyScopeTransform', () => {
     expect(patch.rotation).toBeCloseTo(0, 9);
   });
 
-  it('folds scale into width and height, never emitting a scale field', () => {
-    const scope = scopeWith([{ id: 'a', x: 0, y: 0, width: 100, height: 50, rotation: 0 }]);
-    const scaleX2 = { a: 2, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
-    const patch = applyScopeTransform(scope, scaleX2).get('a')!;
-    expect(patch.width).toBeCloseTo(200, 9);
-    expect(patch.height).toBeCloseTo(50, 9);
-    expect(patch).not.toHaveProperty('scaleX');
-    expect(patch).not.toHaveProperty('scaleY');
-  });
-
-  it('turns a negative scale into a flip, never a negative size', () => {
-    const scope = scopeWith([{ id: 'a', x: 0, y: 0, width: 100, height: 50, rotation: 0 }]);
-    const mirrorX = { a: -1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
-    const patch = applyScopeTransform(scope, mirrorX).get('a')!;
-    expect(patch.width).toBeGreaterThan(0);
-    expect(patch.height).toBeGreaterThan(0);
-    expect(patch.flipHorizontal).toBe(true);
-  });
-
-  it('leaves a ROTATED member untouched under the identity matrix', () => {
-    // This case exists to catch deriving the position from a CORNER rather than
-    // from the CENTRE. At rotation 0 both routes agree, so a test on an
-    // unrotated member cannot tell a correct implementation from a broken one.
-    const scope = scopeWith([{ id: 'a', x: 10, y: 20, width: 100, height: 50, rotation: 37 }]);
-    const patch = applyScopeTransform(scope, IDENTITY_AFFINE).get('a')!;
-    expect(patch.x).toBeCloseTo(10, 9);
-    expect(patch.y).toBeCloseTo(20, 9);
-    expect(patch.rotation).toBeCloseTo(37, 9);
-  });
-
-  it('produces one entry per member', () => {
+  it('represents scaling, reflection and shear with editable box fields', () => {
     const scope = scopeWith([
-      { id: 'a', x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-      { id: 'b', x: 50, y: 0, width: 10, height: 10, rotation: 0 },
+      { id: 'a', x: 0, y: 0, width: 100, height: 50, rotation: 0 },
     ]);
-    expect([...applyScopeTransform(scope, IDENTITY_AFFINE).keys()]).toEqual(['a', 'b']);
+    const identity = applyScopeTransform(scope, IDENTITY_AFFINE).get('a')!;
+    expect(identity.flipHorizontal).toBe(false);
+
+    const scaleX2 = { a: 2, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
+    const scaled = applyScopeTransform(scope, scaleX2).get('a')!;
+    expect(scaled.width).toBeCloseTo(200, 9);
+    expect(scaled.height).toBeCloseTo(50, 9);
+    expect(scaled).not.toHaveProperty('scaleX');
+    expect(scaled).not.toHaveProperty('scaleY');
+
+    const mirrorX = { a: -1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
+    const mirrored = applyScopeTransform(scope, mirrorX).get('a')!;
+    expect(mirrored.width).toBeGreaterThan(0);
+    expect(mirrored.height).toBeGreaterThan(0);
+    expect(mirrored.flipHorizontal).toBe(true);
+
+    // The X side remains 100 and the Y side is lengthened by √2.
+    // The centre (50, 25) moves to (75, 25).
+    const shear: Affine2D = { a: 1, b: 0, c: 1, d: 1, tx: 0, ty: 0 };
+    const sheared = applyScopeTransform(scope, shear).get('a')!;
+    expect(sheared.skew).toBeCloseTo(45, 9);
+    expect(sheared.rotation).toBeCloseTo(0, 9);
+    expect(sheared.width).toBeCloseTo(100, 9);
+    expect(sheared.height).toBeCloseTo(50 * Math.SQRT2, 9);
+    expect(sheared.x).toBeCloseTo(25, 9);
+    expect(sheared.y).toBeCloseTo(25 - 25 * Math.SQRT2, 9);
   });
 });
 
@@ -137,14 +136,14 @@ function mappedCorners(matrix: Affine2D, t: TransformComponent): Point[] {
 
 /** Two point SETS match — order-independent, so a permuted corner list passes
  *  and a moved corner does not. */
-function expectSamePoints(actual: readonly Point[], expected: readonly Point[]): void {
-  expect(actual).toHaveLength(expected.length);
+function expectSamePoints(actual: readonly Point[], expected: readonly Point[], label = 'affine transform'): void {
+  expect(actual, label).toHaveLength(expected.length);
   const unmatched = [...actual];
   for (const want of expected) {
     const at = unmatched.findIndex((p) => Math.hypot(p.x - want.x, p.y - want.y) < 1e-9);
     expect(
       at,
-      `no corner near (${want.x}, ${want.y}) among ${JSON.stringify(unmatched)}`,
+      `${label}: no corner near (${want.x}, ${want.y}) among ${JSON.stringify(unmatched)}`,
     ).toBeGreaterThanOrEqual(0);
     unmatched.splice(at, 1);
   }
@@ -226,6 +225,14 @@ describe('applyScopeTransform covers the transformed parallelogram', () => {
     expect(box.width).toBeGreaterThanOrEqual(0);
     expect(box.height).toBeGreaterThanOrEqual(0);
     expectSamePoints(boxCorners(box), mappedCorners(matrix, member));
+
+    // At rotation zero a corner-based origin can agree with the centre-based
+    // calculation. The positioned 37° identity input exposes the difference.
+    if (matrix === IDENTITY_AFFINE) {
+      expect(box.x).toBeCloseTo(10, 9);
+      expect(box.y).toBeCloseTo(20, 9);
+      expect(box.rotation).toBeCloseTo(37, 9);
+    }
   });
 });
 
@@ -253,52 +260,20 @@ describe('applyScopeTransform composition order', () => {
 describe('applyScopeTransform mirroring', () => {
   const mirrorX: Affine2D = { a: -1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
 
-  it('keeps an already-mirrored member mirrored under the identity matrix', () => {
-    // The composed matrix ALREADY carries the member's own reflection, so the
-    // answer is read off it directly. Toggling the member's stored flag by the
-    // composed determinant would double-count and un-mirror this member.
+  it('keeps an existing mirror under identity and cancels it under a second mirror', () => {
+    // The composed matrix already carries the member's reflection. Toggling
+    // the stored flag by the determinant would count it a second time.
     const scope = scopeWith([
       { id: 'a', x: 0, y: 0, width: 100, height: 50, rotation: 0, flipHorizontal: true },
     ]);
-    const patch = applyScopeTransform(scope, IDENTITY_AFFINE).get('a')!;
-    expect(patch.flipHorizontal).toBe(true);
-    expect(patch.rotation).toBeCloseTo(0, 9);
-    expect(patch.x).toBeCloseTo(0, 9);
-    expect(patch.y).toBeCloseTo(0, 9);
-  });
+    const preserved = applyScopeTransform(scope, IDENTITY_AFFINE).get('a')!;
+    expect(preserved.flipHorizontal).toBe(true);
+    expect(preserved.rotation).toBeCloseTo(0, 9);
+    expect(preserved.x).toBeCloseTo(0, 9);
+    expect(preserved.y).toBeCloseTo(0, 9);
 
-  it('cancels a mirror against an already-mirrored member', () => {
-    const scope = scopeWith([
-      { id: 'a', x: 0, y: 0, width: 100, height: 50, rotation: 0, flipHorizontal: true },
-    ]);
-    const patch = applyScopeTransform(scope, mirrorX).get('a')!;
-    expect(patch.flipHorizontal).toBe(false);
-  });
-
-  it('reports no mirror when there is none', () => {
-    const scope = scopeWith([{ id: 'a', x: 0, y: 0, width: 100, height: 50, rotation: 0 }]);
-    const patch = applyScopeTransform(scope, IDENTITY_AFFINE).get('a')!;
-    expect(patch.flipHorizontal).toBe(false);
-  });
-});
-
-describe('applyScopeTransform shear', () => {
-  /**
-   * Hand-computed. The matrix `(1 0 / 1 1)` leaves the X axis alone and sends
-   * the Y axis to `(1, 1)`: 45° off the X axis, so the shear is 45° and the Y
-   * side grows by `√2`. The member's centre (50, 25) moves to (75, 25), and the
-   * origin follows by subtracting half of each NEW side.
-   */
-  it('lands a shearing matrix as skew, with the side length it lengthens', () => {
-    const scope = scopeWith([{ id: 'a', x: 0, y: 0, width: 100, height: 50, rotation: 0 }]);
-    const shear: Affine2D = { a: 1, b: 0, c: 1, d: 1, tx: 0, ty: 0 };
-    const patch = applyScopeTransform(scope, shear).get('a')!;
-    expect(patch.skew).toBeCloseTo(45, 9);
-    expect(patch.rotation).toBeCloseTo(0, 9);
-    expect(patch.width).toBeCloseTo(100, 9);
-    expect(patch.height).toBeCloseTo(50 * Math.SQRT2, 9);
-    expect(patch.x).toBeCloseTo(25, 9);
-    expect(patch.y).toBeCloseTo(25 - 25 * Math.SQRT2, 9);
+    const cancelled = applyScopeTransform(scope, mirrorX).get('a')!;
+    expect(cancelled.flipHorizontal).toBe(false);
   });
 });
 
@@ -340,25 +315,20 @@ function cornersInScope(
  */
 const CARRY_CASES: ReadonlyArray<{
   readonly name: string;
-  readonly matrix: Affine2D;
+  readonly matrices: readonly { label: string; matrix: Affine2D }[];
   readonly container: TransformComponent;
   readonly carried: readonly TransformComponent[];
 }> = [
   {
-    name: 'a scale about the container own origin',
-    matrix: scaleAbout({ x: 100, y: 50 }, 2.3, 2.3),
-    container: { x: 100, y: 50, width: 137, height: 61, rotation: 0 },
-    carried: [{ x: 11, y: 7, width: 40, height: 25, rotation: 0 }],
-  },
-  {
-    name: 'a scale about the container CENTRE — the Alt anchor',
-    matrix: scaleAbout({ x: 100 + 137 / 2, y: 50 + 61 / 2 }, 2.3, 2.3),
-    container: { x: 100, y: 50, width: 137, height: 61, rotation: 0 },
-    carried: [{ x: 11, y: 7, width: 40, height: 25, rotation: 0 }],
-  },
-  {
-    name: 'a scale about a point outside the container entirely',
-    matrix: scaleAbout({ x: -420, y: 310 }, 0.4, 1.7),
+    name: 'one box and child under origin, centre and outside scale anchors',
+    matrices: [
+      { label: 'own origin', matrix: scaleAbout({ x: 100, y: 50 }, 2.3, 2.3) },
+      {
+        label: 'Alt centre',
+        matrix: scaleAbout({ x: 100 + 137 / 2, y: 50 + 61 / 2 }, 2.3, 2.3),
+      },
+      { label: 'outside', matrix: scaleAbout({ x: -420, y: 310 }, 0.4, 1.7) },
+    ],
     container: { x: 100, y: 50, width: 137, height: 61, rotation: 0 },
     carried: [{ x: 11, y: 7, width: 40, height: 25, rotation: 0 }],
   },
@@ -366,7 +336,10 @@ const CARRY_CASES: ReadonlyArray<{
     name: 'a turned container, whose frame is not the parent frame',
     // 27°, not 45: at 45 the two axes are interchangeable and a sign error
     // lands on the correct answer.
-    matrix: scaleAbout({ x: 12, y: -34 }, 1.6, 1.6),
+    matrices: [
+      { label: 'identity', matrix: IDENTITY_AFFINE },
+      { label: 'scale', matrix: scaleAbout({ x: 12, y: -34 }, 1.6, 1.6) },
+    ],
     container: { x: 100, y: 50, width: 137, height: 61, rotation: 27 },
     carried: [{ x: 11, y: 7, width: 40, height: 25, rotation: 13 }],
   },
@@ -375,7 +348,7 @@ const CARRY_CASES: ReadonlyArray<{
     // With `skew === 0` and `flipHorizontal` unset a conjugation and a plain
     // pre-multiplication produce the same numbers on too many matrices to tell
     // them apart. Both are set here, on both levels.
-    matrix: scaleAbout({ x: 12, y: -34 }, 1.6, 1.6),
+    matrices: [{ label: 'scale', matrix: scaleAbout({ x: 12, y: -34 }, 1.6, 1.6) }],
     container: {
       x: 100, y: 50, width: 137, height: 61, rotation: 27, skew: 19, flipHorizontal: true,
     },
@@ -385,7 +358,7 @@ const CARRY_CASES: ReadonlyArray<{
   },
   {
     name: 'a grandchild, whose frame is two boxes deep',
-    matrix: scaleAbout({ x: 100 + 137 / 2, y: 50 + 61 / 2 }, 1.9, 1.9),
+    matrices: [{ label: 'scale', matrix: scaleAbout({ x: 100 + 137 / 2, y: 50 + 61 / 2 }, 1.9, 1.9) }],
     container: { x: 100, y: 50, width: 137, height: 61, rotation: 27 },
     carried: [
       { x: 11, y: 7, width: 40, height: 25, rotation: 13 },
@@ -407,7 +380,7 @@ function scaleAbout(fixed: Point, sx: number, sy: number): Affine2D {
 }
 
 describe('applyScopeTransform carries a subtree', () => {
-  it.each(CARRY_CASES)('$name', ({ matrix, container, carried }) => {
+  it.each(CARRY_CASES)('$name', ({ matrices, container, carried }) => {
     // Each carried entry sits inside the previous one, so the last case is a
     // grandchild and the frame it is measured against is two boxes deep.
     const chainOf = (index: number): TransformComponent[] =>
@@ -422,19 +395,32 @@ describe('applyScopeTransform carries a subtree', () => {
       })),
     );
 
-    const patches = applyScopeTransform(scope, matrix);
-    const containerBox = boxOf(patches.get('container')!);
-    const carriedBoxes = carried.map((_, index) => boxOf(patches.get(`carried${index}`)!));
-    const patchedChain = (index: number): TransformComponent[] =>
-      index === 0 ? [containerBox] : [containerBox, ...carriedBoxes.slice(0, index)];
+    for (const { label, matrix } of matrices) {
+      const patches = applyScopeTransform(scope, matrix);
+      const containerBox = boxOf(patches.get('container')!);
+      const carriedBoxes = carried.map((_, index) => boxOf(patches.get(`carried${index}`)!));
+      const patchedChain = (index: number): TransformComponent[] =>
+        index === 0 ? [containerBox] : [containerBox, ...carriedBoxes.slice(0, index)];
 
-    for (const [index, member] of carried.entries()) {
-      expectSamePoints(
-        cornersInScope(patchedChain(index), carriedBoxes[index]!),
-        cornersInScope(chainOf(index), member).map((corner) =>
-          mapAffinePoint(matrix, corner),
-        ),
-      );
+      if (matrix === IDENTITY_AFFINE) {
+        const child = carriedBoxes[0]!;
+        expect(child.x).toBeCloseTo(11, 9);
+        expect(child.y).toBeCloseTo(7, 9);
+        expect(child.width).toBeCloseTo(40, 9);
+        expect(child.height).toBeCloseTo(25, 9);
+        expect(child.rotation).toBeCloseTo(13, 9);
+        continue;
+      }
+
+      for (const [index, member] of carried.entries()) {
+        expectSamePoints(
+          cornersInScope(patchedChain(index), carriedBoxes[index]!),
+          cornersInScope(chainOf(index), member).map((corner) =>
+            mapAffinePoint(matrix, corner),
+          ),
+          label,
+        );
+      }
     }
   });
 
@@ -444,19 +430,6 @@ describe('applyScopeTransform carries a subtree', () => {
       [{ id: 'k', containerId: 'a', x: 1, y: 2, width: 3, height: 4, rotation: 0 }],
     );
     expect([...applyScopeTransform(scope, IDENTITY_AFFINE).keys()]).toEqual(['a', 'k']);
-  });
-
-  it('leaves a carried member where it was under the identity matrix', () => {
-    const scope = scopeWith(
-      [{ id: 'a', x: 100, y: 50, width: 137, height: 61, rotation: 27 }],
-      [{ id: 'k', containerId: 'a', x: 11, y: 7, width: 40, height: 25, rotation: 13 }],
-    );
-    const patch = applyScopeTransform(scope, IDENTITY_AFFINE).get('k')!;
-    expect(patch.x).toBeCloseTo(11, 9);
-    expect(patch.y).toBeCloseTo(7, 9);
-    expect(patch.width).toBeCloseTo(40, 9);
-    expect(patch.height).toBeCloseTo(25, 9);
-    expect(patch.rotation).toBeCloseTo(13, 9);
   });
 });
 

@@ -65,18 +65,40 @@ describe('affineBox', () => {
     })).toBe(true);
   });
 
-  it('maps the local half-size point to the affine box centre', () => {
+  it('places the centre and ordered corners of a rotated, sheared box', () => {
     const box: AffineBox = {
-      x: 41,
-      y: -17,
-      width: 123,
-      height: 57,
-      rotation: 31,
-      skew: -19,
+      x: 10,
+      y: -20,
+      width: 120,
+      height: 80,
+      rotation: 90,
+      skew: 30,
     };
-
-    expect(affineBoxCenter(box)).toEqual(
-      mapAffinePoint(affineBoxTransform(box), { x: box.width / 2, y: box.height / 2 }),
+    const matrix = affineBoxTransform(box);
+    // Rotate about (70,20). The sheared local Y direction is (-cos 30°, 1/2).
+    const corners = [
+      { x: 104.6410161514, y: -60 },
+      { x: 104.6410161514, y: 60 },
+      { x: 35.3589838486, y: 100 },
+      { x: 35.3589838486, y: -20 },
+    ];
+    expectPointsClose([affineBoxCenter(box)], [{ x: 70, y: 20 }], 9);
+    expectPointsClose(
+      localCorners(box).map((point) => mapAffinePoint(matrix, point)),
+      corners,
+      9,
+    );
+    expectPointsClose(
+      getRotatedCornersWorld(
+        box.x,
+        box.y,
+        box.width,
+        box.height,
+        box.rotation,
+        box.skew,
+      ),
+      corners,
+      9,
     );
   });
 

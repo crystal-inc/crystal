@@ -8,25 +8,11 @@ import {
 import { setPlainTextOnYFragment } from '../../src/nodes/text/plainText';
 
 describe('shouldCleanupNode', () => {
-  it('true when width <= 0', () => {
-    const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 0, height: 50, rotation: 0 },
-    });
-    expect(shouldCleanupNode(node)).toBe(true);
-  });
-
   it('true when height <= 0', () => {
     const node = createNode('rect', {
       transform: { x: 0, y: 0, width: 50, height: 0, rotation: 0 },
     });
     expect(shouldCleanupNode(node)).toBe(true);
-  });
-
-  it('false when dimensions are positive and no per-type cleanup rule', () => {
-    const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
-    });
-    expect(shouldCleanupNode(node)).toBe(false);
   });
 
   it('false for a path with geometry even when height is 0 (thin stroke / 1px rule)', () => {
@@ -86,46 +72,34 @@ describe('shouldCleanupNode', () => {
     const node = createNode('text', {
       transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
     });
+    expect(shouldCleanupNode(node)).toBe(true);
     setPlainTextOnYFragment(node.components.text!.doc, 'hello rc');
     expect(shouldCleanupNode(node)).toBe(false);
-  });
-
-  it('true for a ZERO-size text node with an empty doc', () => {
-    const node = createNode('text', {
-      transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
-    });
-    expect(shouldCleanupNode(node)).toBe(true);
   });
 });
 
 describe('maybeCleanupNode', () => {
-  it('removes node and returns true when shouldCleanupNode is true', () => {
+  it('keeps a live positive-size rect and removes it when width collapses', () => {
     const graph = createStandaloneSceneGraph();
     const node = createNode('rect', {
       transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
     });
-    graph.addNode(node);
-    // Drive width to zero post-add so addNode validation (if any) doesn't
-    // interfere with the setup.
-    graph.updateComponent(node.id, 'transform', { width: 0 });
-
-    expect(maybeCleanupNode(graph, node.id)).toBe(true);
-    expect(graph.getNode(node.id)).toBeUndefined();
-  });
-
-  it('returns false when node is not present', () => {
-    const graph = createStandaloneSceneGraph();
     expect(maybeCleanupNode(graph, 'missing')).toBe(false);
-  });
-
-  it('returns false and keeps node when shouldCleanupNode is false', () => {
-    const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+    expect(shouldCleanupNode(node)).toBe(false);
+    const zeroWidth = createNode('rect', {
+      transform: { x: 0, y: 0, width: 0, height: 50, rotation: 0 },
     });
+    expect(shouldCleanupNode(zeroWidth)).toBe(true);
     graph.addNode(node);
     expect(maybeCleanupNode(graph, node.id)).toBe(false);
     expect(graph.getNode(node.id)).toBeDefined();
+    // Drive width to zero post-add so addNode validation (if any) doesn't
+    // interfere with the setup.
+    graph.updateComponent(node.id, 'transform', { width: 0 });
+    expect(shouldCleanupNode(graph.getNode(node.id)!)).toBe(true);
+
+    expect(maybeCleanupNode(graph, node.id)).toBe(true);
+    expect(graph.getNode(node.id)).toBeUndefined();
   });
 
   it('keeps a zero-size container that has children, and its subtree survives', () => {
