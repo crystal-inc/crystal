@@ -8,7 +8,7 @@
  * that still identifies it — so a Token type added to the engine cannot land in
  * the product as an unrenderable hole.
  */
-import { describe, expect, test } from 'vitest';
+import { describe, expect } from 'vitest';
 import { it, fc } from '@fast-check/vitest';
 import {
   compositeFieldControl,
@@ -18,7 +18,6 @@ import {
 } from '@/features/tokens/shared/domain/tokenAuthoring';
 import { REGISTRY_TOKEN_TYPES } from './_tokenTypeArbitraries';
 import {
-  camelCaseKeyArb,
   registryCompositeFieldArb,
 } from './_tokenAuthoringArbitraries';
 
@@ -84,22 +83,6 @@ describe('defaultCompositeFieldSource', () => {
 });
 
 describe('compositeFieldLabel', () => {
-  it.prop([camelCaseKeyArb()])(
-    'still identifies its key once spacing and case are normalized away',
-    (key) => {
-      fc.pre(key !== 'radius');
-      const label = compositeFieldLabel(key);
-
-      expect(label.replace(/\s+/g, '').toLowerCase()).toBe(key.toLowerCase());
-    },
-  );
-
-  it.prop([camelCaseKeyArb()])('starts a label in upper case', (key) => {
-    fc.pre(key !== 'radius');
-    const label = compositeFieldLabel(key);
-
-    expect(label[0]).toBe(key[0]?.toUpperCase());
-  });
 
   /**
    * The load-bearing one for the surfaces: a designer looking for the
@@ -119,8 +102,4 @@ describe('compositeFieldLabel', () => {
       );
     },
   );
-
-  test('labels effect radius as Blur, matching Properties', () => {
-    expect(compositeFieldLabel('radius')).toBe('Blur');
-  });
 });

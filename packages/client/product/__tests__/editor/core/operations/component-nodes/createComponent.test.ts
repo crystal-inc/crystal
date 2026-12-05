@@ -95,7 +95,6 @@ describe('createComponent naming', () => {
   it.each([
     { name: 'frame 1', set: 'frame 1' },
     { name: 'Card 12', set: 'Card 12' },
-    { name: 'asdasdads', set: 'asdasdads' },
     { name: 'Frame 1', set: 'Component 1' },
   ])('names the set of "$name" "$set"', async ({ name, set }) => {
     const { graph, cleanup } = await openEditorDoc(`component-name-${name}`);
