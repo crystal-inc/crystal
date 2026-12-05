@@ -57,26 +57,21 @@ describe('canonical helper', () => {
     expect(canonicalString({ b: 1, a: 2 })).toBe('{"a":2,"b":1}');
   });
 
-  it('accepts strings far past the 16 384 default cap', () => {
-    expect(() => canonicalString({ src: DATA_URL, text: LONG_RUN })).not.toThrow();
-  });
-
-  it('fromWorkspace → print → parse round-trips a data-URL image and a 20 000-char text run', async () => {
+  it('round-trips an oversized image and text and detects a one-character edit', async () => {
+    expect(canonicalString({ src: DATA_URL, text: LONG_RUN })).toBe(JSON.stringify({ src: DATA_URL, text: LONG_RUN }));
     doc = await seed('canonical-roundtrip', LONG_RUN);
-    const model = fromWorkspace(doc);
-    expect(model.nodes.get('img')?.attrs.src).toBe(DATA_URL);
-    const printed = print(model);
+    const a = fromWorkspace(doc);
+    expect(a.nodes.get('img')?.attrs.src).toBe(DATA_URL);
+    const printed = print(a);
     const reparsed = parse(printed, { mode: 'strict' });
     expect(reparsed.diagnostics).toEqual([]);
-    expect(documentEquals(reparsed.doc, model)).toBe(true);
-  });
+    expect(documentEquals(reparsed.doc, a)).toBe(true);
 
-  it('documentEquals and diff compare two such documents', async () => {
-    doc = await seed('canonical-diff', LONG_RUN);
-    const a = fromWorkspace(doc);
     const again = fromWorkspace(doc);
     const long = a.nodes.get('long')!;
-    const edited = parse(print(a).replace(LONG_RUN, `${LONG_RUN.slice(0, -1)}!`), { mode: 'strict' }).doc;
+    const changed = parse(printed.replace(LONG_RUN, `${LONG_RUN.slice(0, -1)}!`), { mode: 'strict' });
+    expect(changed.diagnostics).toEqual([]);
+    const edited = changed.doc;
     expect(documentEquals(a, again)).toBe(true);
     expect(documentEquals(a, edited)).toBe(false);
     expect(diff(a, again)).toEqual([]);

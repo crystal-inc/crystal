@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { agentContract } from './agent/contract';
 import { apiContract, AgentModelDiscoverySchema } from './index';
 
 describe('public API contract', () => {
@@ -20,6 +21,7 @@ describe('public API contract', () => {
       'sharing',
       'teams',
     ]);
+    expect(apiContract.agent).toBe(agentContract);
     expect(Object.keys(apiContract.localAi).sort()).toEqual([
       'assignmentStatus',
       'claim',

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { apiContract } from '../index'
 import {
   AGENT_ATTACHMENT_MAX_BYTES,
   AttachAgentUrlInputSchema,
@@ -11,10 +10,6 @@ import {
 const sha256 = 'a'.repeat(64)
 
 describe('agent attachment contract', () => {
-  it('is mounted in the agent namespace', () => {
-    expect(Object.keys(apiContract.agent)).toEqual(expect.arrayContaining(['prepareAttachmentUpload', 'completeAttachmentUpload', 'attachUrl', 'sendMessage']))
-  })
-
   it('prepares an upload only for an allowed type within the size limit', () => {
     const input = { sessionId: 's-1', name: 'hero.png', mediaType: 'image/png', byteLength: 1024, sha256 }
     expect(PrepareAgentAttachmentUploadInputSchema.parse(input)).toEqual(input)

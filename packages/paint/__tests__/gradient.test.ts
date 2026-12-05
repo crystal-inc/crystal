@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { interpolateColor, sampleGradient, type RGBA, type ColorStop } from '../src';
+import {
+  createColorStop,
+  interpolateColor,
+  sampleGradient,
+  type RGBA,
+  type ColorStop,
+} from '../src';
 
 const RED: RGBA = { r: 1, g: 0, b: 0, a: 1 };
 const BLUE: RGBA = { r: 0, g: 0, b: 1, a: 1 };
@@ -7,21 +13,6 @@ const BLACK: RGBA = { r: 0, g: 0, b: 0, a: 1 };
 const WHITE: RGBA = { r: 1, g: 1, b: 1, a: 1 };
 
 describe('interpolateColor', () => {
-  it('produces a color strictly between endpoints at t=0.5', () => {
-    const r = interpolateColor(BLACK, WHITE, 0.5);
-    // Midpoint must lie strictly between black and white on every channel.
-    // OKLCH interpolation produces a perceptually-correct gray (not necessarily 0.5).
-    expect(r.r).toBeGreaterThan(0);
-    expect(r.r).toBeLessThan(1);
-    expect(r.g).toBeGreaterThan(0);
-    expect(r.g).toBeLessThan(1);
-    expect(r.b).toBeGreaterThan(0);
-    expect(r.b).toBeLessThan(1);
-    // It should still be an achromatic gray (R=G=B) because both endpoints are achromatic.
-    expect(r.r).toBeCloseTo(r.g, 3);
-    expect(r.g).toBeCloseTo(r.b, 3);
-  });
-
   // The doc contract: "Endpoints are returned exactly to avoid floating-point
   // drift." Returning the SAME object reference is the strongest form of that —
   // guards the `if (t <= 0) return a` / `if (t >= 1) return b` fast paths.
@@ -37,25 +28,43 @@ describe('interpolateColor', () => {
   // non-decreasing in t. (Chromatic pairs rotate hue and are NOT channel-
   // monotonic, which is why this law is stated on the achromatic pair.)
   it('BLACK→WHITE is channel-monotonic non-decreasing across t', () => {
-    let prev = interpolateColor(BLACK, WHITE, 0);
-    for (let i = 1; i <= 20; i++) {
-      const cur = interpolateColor(BLACK, WHITE, i / 20);
-      expect(cur.r).toBeGreaterThanOrEqual(prev.r - 1e-9);
-      expect(cur.g).toBeGreaterThanOrEqual(prev.g - 1e-9);
-      expect(cur.b).toBeGreaterThanOrEqual(prev.b - 1e-9);
-      prev = cur;
+    let previous = BLACK;
+    for (let step = 1; step <= 20; step++) {
+      const current = interpolateColor(BLACK, WHITE, step / 20);
+      expect(current.r).toBeGreaterThanOrEqual(previous.r - 1e-9);
+      expect(current.g).toBeGreaterThanOrEqual(previous.g - 1e-9);
+      expect(current.b).toBeGreaterThanOrEqual(previous.b - 1e-9);
+      if (step === 10) {
+        for (const component of [current.r, current.g, current.b]) {
+          expect(component).toBeGreaterThan(0);
+          expect(component).toBeLessThan(1);
+        }
+        expect(current.r).toBeCloseTo(current.g, 3);
+        expect(current.g).toBeCloseTo(current.b, 3);
+      }
+      previous = current;
     }
   });
 });
 
 describe('sampleGradient', () => {
-  it('handles 3 stops', () => {
-    const threeStops: ColorStop[] = [
-      { id: 'red', position: 0, color: RED },
-      { id: 'white', position: 0.5, color: WHITE },
-      { id: 'blue', position: 1, color: BLUE },
-    ];
-    const mid = sampleGradient(threeStops, 0.5);
+  it('samples the middle stop while preserving generated and imported identities', () => {
+    let nextId = 0;
+    const generateId = () => `stop-${++nextId}`;
+    const midpoint = { position: 0.5, color: WHITE };
+    const white = createColorStop(midpoint, generateId);
+    expect(white.id).toBe('stop-1');
+    expect(createColorStop(midpoint, generateId).id).toBe('stop-2');
+    const blue = createColorStop(
+      { id: 'imported-stop', position: 1, color: BLUE },
+      generateId,
+    );
+    expect(blue.id).toBe('imported-stop');
+
+    const mid = sampleGradient(
+      [{ id: 'red', position: 0, color: RED }, white, blue],
+      0.5,
+    );
     expect(mid.r).toBeCloseTo(1);
     expect(mid.g).toBeCloseTo(1);
     expect(mid.b).toBeCloseTo(1);

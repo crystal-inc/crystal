@@ -1,3 +1,4 @@
+import type { FontFamilyStyles } from '../../../src/frontends/runtime/fonts';
 import { createNotify } from '../../../src/frontends/runtime/notify';
 import { createViewport } from '../../../src/frontends/runtime/viewport';
 import { createImage } from '../../../src/frontends/runtime/image';
@@ -24,13 +25,13 @@ import type { PluginRuntime, PluginUI } from '../../../src/frontends/session/typ
  * port, the test asserts against the port. `ui` / `events` / `closeSession` are
  * inert (these tests never touch the UI bridge or the events hub).
  */
-export function makeSideChannelRuntime() {
+export function makeSideChannelRuntime(fontFamilies?: FontFamilyStyles[]) {
   const ports = {
     notify: makeFakeNotifyPort(),
     viewport: makeFakeViewportPort({ x: 10, y: 20, zoom: 1 }),
     image: makeFakeImageRegistryPort(),
     kv: makeFakeKVPort(),
-    fonts: makeFakeFontPort([{ family: 'Inter', styles: ['Regular', 'Bold'] }]),
+    fonts: makeFakeFontPort(fontFamilies),
     export: makeFakeExportPort(),
   };
   const events: EventsHub = { on() {}, off() {}, dispose() {} };
