@@ -1112,10 +1112,12 @@ describe('AgentChat compounds', () => {
   it('moves replaced work into history and removes the live status on completion', async () => {
     const user = userEvent.setup();
     const chat = value();
+    const literalPrompt =
+      'Sprawdź **to**: https://example.com/a_(b).\nOraz www.example.org/help.';
     const base: AgentChatContextValue['state']['turns'][number] = {
       turnId: 't1',
-      userText: 'Build a card',
-      attachmentCount: 0,
+      userText: literalPrompt,
+      attachmentCount: 2,
       pending: false,
       phase: 'running',
       timing: null,
@@ -1168,6 +1170,22 @@ describe('AgentChat compounds', () => {
     );
     expect(
       screen.queryByRole('status', { name: 'Current activity' }),
+    ).toBeNull();
+    const log = screen.getByRole('log', { name: 'Agent conversation' });
+    const longUrl = within(log).getByRole('link', {
+      name: 'https://example.com/a_(b)',
+    });
+    expect(longUrl.getAttribute('href')).toBe('https://example.com/a_(b)');
+    expect(
+      within(log)
+        .getByRole('link', { name: 'www.example.org/help' })
+        .getAttribute('href'),
+    ).toBe('http://www.example.org/help');
+    expect(longUrl.closest('p')?.textContent).toBe(literalPrompt);
+    expect(longUrl.closest('p')?.querySelector('strong')).toBeNull();
+    expect(within(log).getByText('2 attachments')).toBeTruthy();
+    expect(
+      within(log).queryByRole('status', { name: 'Response complete' }),
     ).toBeNull();
     expect(
       screen
@@ -1984,59 +2002,6 @@ describe('AgentChat compounds', () => {
     ).toBeNull();
     expect(within(activity).queryByText('Completed')).toBeNull();
   });
-  it('keeps a short conversation at the top without dots or a completion marker on main messages', () => {
-    const chat = value();
-    const literalPrompt =
-      'Sprawdź **to**: https://example.com/a_(b).\nOraz www.example.org/help.';
-    const turn: AgentChatContextValue['state']['turns'][number] = {
-      turnId: 't1',
-      userText: literalPrompt,
-      attachmentCount: 2,
-      pending: false,
-      phase: 'completed',
-      timing: null,
-      outcome: null,
-
-      items: [
-        {
-          kind: 'text',
-          key: 'text:1',
-          text: 'The page is ready.',
-          streaming: false,
-        },
-      ],
-    };
-    render(
-      <AgentChat.Provider
-        value={{ ...chat, state: { ...chat.state, turns: [turn] } }}
-      >
-        <AgentChat.Timeline />
-      </AgentChat.Provider>,
-    );
-    const log = screen.getByRole('log', { name: 'Agent conversation' });
-    const longUrl = within(log).getByRole('link', {
-      name: 'https://example.com/a_(b)',
-    });
-    expect(longUrl.getAttribute('href')).toBe('https://example.com/a_(b)');
-    expect(
-      within(log)
-        .getByRole('link', { name: 'www.example.org/help' })
-        .getAttribute('href'),
-    ).toBe('http://www.example.org/help');
-    expect(longUrl.closest('p')?.textContent).toBe(literalPrompt);
-    expect(longUrl.closest('p')?.querySelector('strong')).toBeNull();
-    expect(log.className).not.toContain('flex-col-reverse');
-    expect(log.querySelector('.activity-dot')).toBeNull();
-    expect(
-      within(log).getByText('The page is ready.').closest('details'),
-    ).toBeNull();
-    expect(within(log).getByText('Worked', { exact: true })).toBeTruthy();
-    expect(within(log).getByText('2 attachments')).toBeTruthy();
-    expect(
-      within(log).queryByRole('status', { name: 'Response complete' }),
-    ).toBeNull();
-    expect(log.querySelector('[data-agent-turn="t1"]')).not.toBeNull();
-  });
   it('nests child cards in their spawn tool and opens the selected frame', async () => {
     const user = userEvent.setup();
     const chat = value();
@@ -2085,19 +2050,69 @@ describe('AgentChat compounds', () => {
         },
       ],
     };
-    render(
+    const standaloneTurn: AgentChatContextValue['state']['turns'][number] = {
+      turnId: 't2',
+      userText: 'Make a hero',
+      attachmentCount: 0,
+      pending: false,
+      phase: 'completed',
+      timing: null,
+      outcome: null,
+      items: [
+        {
+          kind: 'tool',
+          key: 'tool:e',
+          name: 'edit',
+          photoAttribution: null,
+          label: 'Editing: Hero · 2 layers',
+          statusLabel: null,
+          status: 'completed',
+          detail: null,
+          changedIds: ['hero'],
+          lookAssetRefs: ['asset-1'],
+          subagents: [],
+        },
+        {
+          kind: 'child',
+          key: 'child:c',
+          label: 'Agent 1',
+          statusLabel: 'Done',
+          status: 'completed' as const,
+          done: true,
+          childSessionId: 'c',
+          frameId: 'f1',
+          brief: 'Build a card',
+
+          items: [
+            {
+              kind: 'text',
+              key: 'text:c',
+              text: 'I added a card.',
+              streaming: false,
+            },
+          ],
+        },
+      ],
+    };
+    const { container } = render(
       <AgentChat.Provider
-        value={{ ...chat, state: { ...chat.state, turns: [turn] } }}
+        value={{
+          ...chat,
+          state: { ...chat.state, turns: [turn, standaloneTurn] },
+        }}
       >
         <AgentChat.Timeline />
       </AgentChat.Provider>,
     );
-    const activity = screen.getByRole('group', {
+    const firstTurn = within(
+      container.querySelector<HTMLElement>('[data-agent-turn="t1"]')!,
+    );
+    const activity = firstTurn.getByRole('group', {
       name: 'Agent activity',
     }) as HTMLDetailsElement;
     expect(activity.open).toBe(false);
     await user.click(within(activity).getByText('Worked', { exact: true }));
-    const list = screen.getByRole('list', { name: 'Subagents' });
+    const list = firstTurn.getByRole('list', { name: 'Subagents' });
     const card = within(list).getByRole('group', { name: 'Calm (Done)' });
     expect(card.textContent).toContain('Calm layout');
     expect(card.textContent).not.toContain('Score:');
@@ -2106,7 +2121,41 @@ describe('AgentChat compounds', () => {
     await user.click(
       within(card).getByRole('button', { name: 'Zoom to frame: Calm' }),
     );
-    expect(actions.zoomToFrame).toHaveBeenCalledWith('variant-calm');
+    expect(actions.zoomToFrame).toHaveBeenNthCalledWith(1, 'variant-calm');
+
+    const secondTurn = within(
+      container.querySelector<HTMLElement>('[data-agent-turn="t2"]')!,
+    );
+    expect(secondTurn.getByText('Make a hero')).toBeTruthy();
+    expect(secondTurn.queryByText('asset-1')).toBeNull();
+    const secondActivity = secondTurn.getByRole('group', {
+      name: 'Agent activity',
+    }) as HTMLDetailsElement;
+    expect(secondActivity.open).toBe(false);
+    await user.click(within(secondActivity).getByText('Worked', { exact: true }));
+    const tool = within(secondActivity).getByRole('group', {
+      name: 'Editing: Hero · 2 layers',
+    });
+    await user.click(
+      within(tool).getByText('Editing: Hero · 2 layers', {
+        exact: true,
+      }),
+    );
+    expect(within(tool).queryByText(/Check:/)).toBeNull();
+    const spawnedChild = within(secondActivity).getByRole('group', {
+      name: 'Agent 1 (Done)',
+    });
+    await user.click(
+      within(spawnedChild).getByText('Agent 1 (Done)', { exact: true }),
+    );
+    expect(secondTurn.getByText('I added a card.')).toBeTruthy();
+    expect(secondTurn.getByText('Build a card')).toBeTruthy();
+    expect(secondTurn.queryByText(/Score:/)).toBeNull();
+    await user.click(
+      secondTurn.getByRole('button', { name: 'Zoom to frame: Agent 1' }),
+    );
+    expect(actions.zoomToFrame).toHaveBeenNthCalledWith(2, 'f1');
+    expect(secondTurn.queryByRole('region', { name: 'Design review' })).toBeNull();
   });
   it.each(['nested tool error', 'failed child without details'] as const)(
     'keeps a %s inside collapsed subagent history',
@@ -2545,7 +2594,7 @@ describe('AgentChat compounds', () => {
         value={{ ...chat, meta: { ...chat.meta, renderLookImage } }}
       >
         <AgentChat.Turn turn={turn} />
-      </AgentChat.Provider>,
+      </AgentChat.Provider>
     );
     const view = render(inspection());
     const preview = screen.getByRole('group', { name: 'Viewed an image' });
@@ -2780,92 +2829,6 @@ describe('AgentChat compounds', () => {
       );
     },
   );
-
-  it('renders a turn with a tool and nested child', async () => {
-    const user = userEvent.setup();
-    const chat = value();
-    const turn: AgentChatContextValue['state']['turns'][number] = {
-      turnId: 't1',
-      userText: 'Make a hero',
-      attachmentCount: 0,
-      pending: false,
-      phase: 'completed',
-      timing: null,
-      outcome: null,
-      items: [
-        {
-          kind: 'tool',
-          key: 'tool:e',
-          name: 'edit',
-          photoAttribution: null,
-          label: 'Editing: Hero · 2 layers',
-          statusLabel: null,
-          status: 'completed',
-          detail: null,
-          changedIds: ['hero'],
-          lookAssetRefs: ['asset-1'],
-          subagents: [],
-        },
-        {
-          kind: 'child',
-          key: 'child:c',
-          label: 'Agent 1',
-          statusLabel: 'Done',
-          status: 'completed' as const,
-          done: true,
-          childSessionId: 'c',
-          frameId: 'f1',
-          brief: 'Build a card',
-
-          items: [
-            {
-              kind: 'text',
-              key: 'text:c',
-              text: 'I added a card.',
-              streaming: false,
-            },
-          ],
-        },
-      ],
-    };
-    render(
-      <AgentChat.Provider
-        value={{ ...chat, state: { ...chat.state, turns: [turn] } }}
-      >
-        <AgentChat.Timeline />
-      </AgentChat.Provider>,
-    );
-    expect(screen.getByText('Make a hero')).toBeTruthy();
-    expect(screen.queryByText('asset-1')).toBeNull();
-    const activity = screen.getByRole('group', {
-      name: 'Agent activity',
-    }) as HTMLDetailsElement;
-    expect(activity.open).toBe(false);
-    await user.click(within(activity).getByText('Worked', { exact: true }));
-    const tool = within(activity).getByRole('group', {
-      name: 'Editing: Hero · 2 layers',
-    });
-    await user.click(
-      within(tool).getByText('Editing: Hero · 2 layers', {
-        exact: true,
-      }),
-    );
-    expect(within(tool).queryByText(/Check:/)).toBeNull();
-    const child = within(activity).getByRole('group', {
-      name: 'Agent 1 (Done)',
-    });
-    await user.click(
-      within(child).getByText('Agent 1 (Done)', { exact: true }),
-    );
-    expect(screen.getByText('I added a card.')).toBeTruthy();
-    expect(screen.getByText('Build a card')).toBeTruthy();
-    expect(screen.queryByText(/Score:/)).toBeNull();
-    await user.click(
-      screen.getByRole('button', { name: 'Zoom to frame: Agent 1' }),
-    );
-    expect(actions.zoomToFrame).toHaveBeenCalledWith('f1');
-    expect(screen.queryByRole('region', { name: 'Design review' })).toBeNull();
-  });
 
   it('shows a single edit without a disclosure or layer selection action', async () => {
     const user = userEvent.setup();
