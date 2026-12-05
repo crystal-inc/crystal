@@ -4,7 +4,7 @@ import { childrenOf, documentPrograms, parentKey } from '../model/document';
 import { elideDocumentInlineData } from '../model/inlineData';
 import { nodeProgramIds } from '../model/programs';
 import type { CrystalDocument, CrystalNode, CrystalPage } from '../model/types';
-import { print, printSubtree } from '../text/print';
+import { print, printedSubtreeLength, printSubtree } from '../text/print';
 import { printProgram } from '../text/programsSection';
 import { printAttrValue } from '../text/values';
 
@@ -194,28 +194,36 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
   const collapse = (node: CrystalNode): boolean => !expanded.has(node.id);
 
   /**
-   * The exact printed-length change of expanding `added` on top of `expanded`. Because both
+   * The printed-length change of expanding `added`, exact while it fits. Because both
    * sets are ancestor-closed, the change is confined to the subtrees of the TOPS of `added`
    * (members whose parent is not also being added): each top goes from its current printed
    * form to its expanded one. A top on a page not printed yet had no printed form at all;
    * that page costs its `<Page>` wrapper — the page's other, still-collapsed roots are the
    * one thing not charged (see the README).
    */
-  const marginalCost = (added: ReadonlySet<string>): number => {
+  const marginalCost = (added: ReadonlySet<string>, remaining: number): number => {
     const after = (node: CrystalNode): boolean => !expanded.has(node.id) && !added.has(node.id);
     let cost = 0;
+    const tops: { id: string; indent: string }[] = [];
     const newPages = new Set<string>();
     for (const id of added) {
       const node = doc.nodes.get(id);
       if (!node || (node.parentId !== null && added.has(node.parentId))) continue;
       const indent = indentFor(doc, node);
-      const before = pageSeen.has(node.pageId) ? printSubtree(doc, id, indent, { collapse, inlineReferences: true, agentReferences: references }).length : 0;
-      cost += printSubtree(doc, id, indent, { collapse: after, inlineReferences: true, agentReferences: references }).length - before;
+      tops.push({ id, indent });
+      if (pageSeen.has(node.pageId))
+        cost -= printSubtree(doc, id, indent, { collapse, inlineReferences: true, agentReferences: references }).length;
       if (!pageSeen.has(node.pageId) && !newPages.has(node.pageId)) {
         newPages.add(node.pageId);
         const page = doc.pages.find((p) => p.id === node.pageId);
         if (page) cost += pageWrapperAllowance(page);
       }
+    }
+    // Credit every line being replaced first. Only non-negative lengths remain,
+    // so an expansion that already exceeds the budget needs no further printing.
+    for (const { id, indent } of tops) {
+      if (cost > remaining) break;
+      cost += printedSubtreeLength(doc, id, indent, { collapse: after, inlineReferences: true, agentReferences: references }, remaining - cost);
     }
     return cost;
   };
@@ -244,7 +252,10 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
   // The mandatory render is the only render before the loop, and it seeds `used` — every
   // later admission decision is pure arithmetic against locally computed marginal costs,
   // never another full-document render.
-  let used = print(doc, { inlineReferences: true, agentReferences: references, pageIds: pages, collapse, omitTokens: options.omitTokens, programIds: [...printedPrograms] }).length;
+  const render = (programIds: readonly string[]) =>
+    print(doc, { inlineReferences: true, agentReferences: references, pageIds: pages, collapse, omitTokens: options.omitTokens, programIds });
+  let text: string | undefined = render([...printedPrograms]);
+  let used = text.length;
 
   // 4. grow by candidates, nearest first. A candidate that doesn't fit is skipped — not a
   // stop condition — so a farther, cheaper candidate still gets its chance. A candidate is
@@ -252,19 +263,24 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
   for (const candidate of candidates) {
     if (!doc.nodes.has(candidate.id) || expanded.has(candidate.id)) continue;
     const added = new Set<string>();
-    for (const memberId of subtreeIds(doc, candidate.id)) if (!expanded.has(memberId)) added.add(memberId);
-    for (const memberId of subtreeIds(doc, candidate.id)) {
+    const members = subtreeIds(doc, candidate.id);
+    for (const memberId of members) if (!expanded.has(memberId)) added.add(memberId);
+    for (const memberId of members) {
       const setId = ofSetOf(doc, memberId);
       if (setId !== null && doc.nodes.has(setId) && !expanded.has(setId) && !added.has(setId)) setExpansion(setId, added);
     }
+    const remaining = options.maxChars - used;
+    const nodeCost = marginalCost(added, remaining);
+    if (nodeCost > remaining) continue;
     // Every line the admission newly prints: the added nodes, and each one's children —
     // the collapsed siblings an expanded set ancestor shows included.
     const newlyPrinted = new Set(added);
     for (const id of added) for (const child of childrenOf(doc, `node:${id}`)) newlyPrinted.add(child);
     const newPrograms = usedPrograms(newlyPrinted);
-    const marginal = marginalCost(added) + programCost(newPrograms);
+    const marginal = nodeCost + programCost(newPrograms);
     if (used + marginal > options.maxChars) continue;
     commit(added);
+    text = undefined;
     for (const id of newPrograms) printedPrograms.add(id);
     used += marginal;
   }
@@ -272,7 +288,7 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
   // Every printed line's programs: the charged ones, plus any on a newly pulled page's
   // collapsed roots (uncharged, like those roots themselves — see the README).
   const printed = printedNodeIds(doc, pages, expanded);
-  const text = print(doc, { inlineReferences: true, agentReferences: references, pageIds: pages, collapse, omitTokens: options.omitTokens, programIds: [...printedPrograms, ...usedPrograms(printed)] });
+  text ??= render([...printedPrograms, ...usedPrograms(printed)]);
   const collapsedIds = new Set([...printed].filter(id => !expanded.has(id)));
   return { text, includedIds: expanded, collapsedIds };
 }

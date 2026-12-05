@@ -69,11 +69,17 @@ export function printSubtree(doc: CrystalDocument, id: string, indent: string, o
   return withAgentReferences(doc, options, prepared => printSubtreeWithReferences(doc, id, indent, prepared));
 }
 
-function printSubtreeWithReferences(doc: CrystalDocument, id: string, indent: string, options: PrintOptions): string {
+/** Exact while the subtree fits. A value above the budget suffices to reject it. */
+export function printedSubtreeLength(doc: CrystalDocument, id: string, indent: string, options: PrintOptions, budget: number): number {
+  return withAgentReferences(doc, options, prepared => printSubtreeWithReferences(doc, id, indent, prepared, budget).length);
+}
+
+function printSubtreeWithReferences(doc: CrystalDocument, id: string, indent: string, options: PrintOptions, budget = Infinity): string {
   type Entry = { id: string; indent: string } | { closing: string };
   const stack: Entry[] = [{ id, indent }];
   let out = '';
   while (stack.length) {
+    if (out.length > budget) break;
     const entry = stack.pop()!;
     if ('closing' in entry) {
       out += entry.closing;
