@@ -56,7 +56,10 @@ function sampleIR(): SourceImportIR {
     ],
     assets: new Map([['a', asset]]),
     fonts: [{ id: 'f', family: 'F', weight: 400, italic: false, bytes: font }],
-    warnings: [{ nodeId: 't1', feature: 'x', reason: 'y' }],
+    warnings: [
+      { feature: 'Layer type', reason: 'Unsupported mask dropped' },
+      { nodeId: 't1', feature: 'x', reason: 'y' },
+    ],
   };
 }
 
@@ -79,7 +82,7 @@ describe('source IR transfer', () => {
     expect(textJson(revived)).toEqual(expected);
     expect([...revived.assets.get('a')!]).toEqual([1, 2, 3, 4]);
     expect([...revived.fonts![0]!.bytes]).toEqual([9, 9, 9]);
-    expect(revived.warnings).toEqual(ir.warnings);
+    expect(revived.warnings).toStrictEqual(ir.warnings);
     expect(revived.pages[0]!.rootIds).toEqual(['root']);
     expect(validateSourceIR(revived)).toEqual(validation);
   });
