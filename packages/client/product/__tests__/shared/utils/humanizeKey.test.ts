@@ -8,16 +8,20 @@ import { humanizeKey } from '@/shared/utils/humanizeKey';
  * stopped being true.
  */
 describe('humanizeKey', () => {
-  it.each([
-    ['fontFamily', 'Font family'],
-    ['blendMode', 'Blend mode'],
-    ['x', 'X'],
-    ['paragraphIndent', 'Paragraph indent'],
-    ['corner-radius', 'Corner radius'],
-    ['corner_radius', 'Corner radius'],
-    ['color', 'Color'],
-  ])('%s → %s', (key, label) => {
-    expect(humanizeKey(key)).toBe(label);
+  it('derives labels for plain, camel-case, and separated keys', () => {
+    const labels = [
+      ['fontFamily', 'Font family'],
+      ['blendMode', 'Blend mode'],
+      ['x', 'X'],
+      ['paragraphIndent', 'Paragraph indent'],
+      ['corner-radius', 'Corner radius'],
+      ['corner_radius', 'Corner radius'],
+      ['color', 'Color'],
+    ] as const;
+
+    for (const [key, label] of labels) {
+      expect.soft(humanizeKey(key), key).toBe(label);
+    }
   });
 
   it('splits a digit from the word that follows it', () => {
