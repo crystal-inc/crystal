@@ -965,6 +965,100 @@
     0 0 1px rgb(255 255 255 / 0.1), 0 1px 3px rgb(0 0 0 / 0.4);
 }
 
+/* Adding Crystal to agent apps by hand (`features/agent-apps`) reads its own tokens; each
+   surface that shows it maps them onto its colours. */
+.onboarding-surface {
+  --agent-setup-surface: var(--onboarding-surface);
+  --agent-setup-chip: var(--onboarding-chip);
+  --agent-setup-text: var(--onboarding-text);
+  --agent-setup-text-secondary: var(--onboarding-text-secondary);
+  --agent-setup-text-tertiary: var(--onboarding-text-tertiary);
+  --agent-setup-inverse: var(--onboarding-inverse);
+  --agent-setup-on-inverse: var(--onboarding-on-inverse);
+  --agent-setup-focus: var(--onboarding-focus);
+  --agent-setup-shadow: var(--onboarding-shadow);
+  /* A card of its own on the onboarding canvas; flush with the card it sits on in settings. */
+  --agent-setup-panel-inset: 12px;
+}
+.agent-setup-dashboard {
+  --agent-setup-surface: var(--dashboard-surface);
+  --agent-setup-chip: var(--dashboard-well);
+  --agent-setup-text: var(--dashboard-text);
+  --agent-setup-text-secondary: var(--dashboard-text-secondary);
+  --agent-setup-text-tertiary: var(--dashboard-text-tertiary);
+  --agent-setup-inverse: var(--dashboard-inverse);
+  --agent-setup-on-inverse: var(--dashboard-on-inverse);
+  --agent-setup-focus: var(--color-primary);
+  --agent-setup-shadow: none;
+  --agent-setup-panel-inset: 0;
+}
+
+/* Crystal in your agents: while the Mac is searched a highlight sweeps down the app rows in a
+   wave; found apps then rise in one after another and their ticks pop in; adding turns each tick
+   into a spinner and the answer pops back in, in the same order. `--onboarding-mcp-index` is the
+   row's place in its list. */
+.onboarding-mcp-scanning::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    var(--onboarding-hover) 45%,
+    color-mix(in srgb, var(--selection) 12%, transparent) 50%,
+    var(--onboarding-hover) 55%,
+    transparent 80%
+  );
+  transform: translateX(-100%);
+  animation: onboarding-mcp-scan 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation-delay: calc(var(--onboarding-mcp-index, 0) * 90ms);
+}
+.onboarding-mcp-row {
+  animation: onboarding-mcp-rise 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--onboarding-mcp-index, 0) * 70ms);
+}
+.onboarding-mcp-tick,
+.onboarding-mcp-check {
+  animation: onboarding-mcp-pop 280ms cubic-bezier(0.3, 1.6, 0.5, 1) both;
+  animation-delay: calc(120ms + var(--onboarding-mcp-index, 0) * 90ms);
+}
+.onboarding-mcp-spinner {
+  animation: onboarding-mcp-spin 700ms linear infinite;
+}
+@keyframes onboarding-mcp-scan {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes onboarding-mcp-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+@keyframes onboarding-mcp-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+@keyframes onboarding-mcp-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .onboarding-mcp-scanning::after,
+  .onboarding-mcp-row,
+  .onboarding-mcp-tick,
+  .onboarding-mcp-check {
+    animation: none;
+  }
+  .onboarding-mcp-spinner {
+    animation-duration: 2s;
+  }
+}
+
 /* The app-corner toast, drawn as the dashboard's floating cards are (Crystal UI `bg.raised`,
    `shadow.raised`, `text.primary`); it renders in a portal, outside any surface's scope. */
 :root {

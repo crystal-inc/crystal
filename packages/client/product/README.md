@@ -509,10 +509,45 @@ never be lost. Number keys pick an answer and Enter continues.
 
 The questions are the shared contract's steps (`getOnboardingSteps`: role, then where the user
 found Crystal); copy and icons live in `onboarding.definition.ts`. Where the host can sign in device
-agents, a **Connect AI** step follows, built on the same preparation and connection hooks as
-Settings → Agents. Answers stay in the local draft until one completion write at the end (or **Skip
-questions** / **Set up later**). The devtools Onboarding tab replays it on an account that already
+agents, a **Connect agents** step follows, built on the same preparation and connection hooks as
+Settings → Agents. Answers stay in the local draft until one completion write at the end of the
+flow. **Skip questions** leaves the questions with what was answered and goes on to the steps after
+them (Connect agents, the device's setup), or finishes when there are none; past the questions the same
+control reads **Set up later** and puts off one step at a time (Connect agents, then Connect MCP),
+finishing on the last. The devtools Onboarding tab replays it on an account that already
 finished it.
+
+**The device setup** comes after the questions, once per device rather than per account
+(`features/onboarding/device`): **Connect agents**, then **Connect MCP**. It needs the host's
+`ClientHost.mcp.clientSetup` (the macOS app); its choice is the device's, so a second account on
+the same Mac never sees it, and a device that has not chosen yet (an existing user's, a new Mac)
+gets the same two steps on their own after sign-in, on the same surface (**Set up later** in the
+tools row). The step looks for the agent apps on the Mac (Claude Code, Codex, Grok Build (formerly Cursor), Claude, VS
+Code, Gemini CLI, Windsurf, Antigravity, Kiro, Copilot CLI, Cline, opencode, Mistral Vibe, Muse Code, Grok Build CLI, Qwen Code, Zed)
+while a highlight sweeps their rows, ticks every app Crystal can add
+itself to and adds itself on one click (**Add to N apps**); apps that run on another's settings
+(Conductor, T3 Code) are named on its row, and an app holding someone else's `crystal` server,
+or a configuration Crystal cannot read, is shown but never ticked. The list scrolls past a
+bounded height. The apps are looked for as soon as the setup is ahead (while the account's questions
+are answered), so the step opens on them and looks again quietly. With no agent app on the Mac the
+step says so, offers **Look again**, and its
+main action is **Set up manually**. **Set up manually** is the quiet way, as simple as other local design tools make
+it, and it names only the most used apps: one line with Crystal's address for Claude Code
+(`claude mcp add --scope user --transport http crystal <url>`), Codex (`codex mcp add crystal --url <url>`),
+Grok Build (`cursor --add-mcp …`), VS Code (`code --add-mcp …`), Gemini CLI (`gemini mcp add …`)
+and Copilot CLI (`copilot mcp add …`), Antigravity's settings entry, and **Other**: the common
+`mcpServers` entry (`type: "http"`, `url`)
+with a note that an app may want another format, plus the address alone for apps that ask only
+for a server URL (`agent-apps/manualInstructions.ts`). No paths, and no scope but Claude Code's
+`--scope user`, without which it adds Crystal to one folder only. Leaving without a choice records **later**;
+any choice ends the setup on the device. Nothing is added to an agent app unasked. The devtools
+Onboarding tab's **Show setup** runs it again on a device that already chose.
+
+Settings has the same choice any time after, under **MCP** below Agents: the agent apps found on
+this Mac, the popular ones first and the rest behind **Show N more apps**, each already added,
+ticked, or why it can't be. **Add to N apps** adds Crystal to the ticked ones, and **Set up
+manually** shows the same instructions as the setup. The apps' names, marks, the manual
+instructions and the query for the apps found are shared by both (`features/agent-apps`).
 
 ## The Performance project (local development)
 

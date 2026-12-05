@@ -8,7 +8,7 @@ import { PingRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { createMcpServer, type DesignMcpRuntime } from './registerServer.js';
 import { acquireLocalRelay } from './localRelayConnection.js';
 import {
-  readCatalog,
+  catalogWithoutEditor,
   readLocalConfiguration,
   writeCatalog,
 } from './localConfiguration.js';
@@ -241,12 +241,6 @@ export async function startStdio(
       'Crystal is not ready. Open a workspace in the configured application, then retry.',
     );
   }
-  /** What discovery answers before an editor has ever described its tools. */
-  const EDITOR_CLOSED_CATALOG = {
-    tools: [],
-    instructions:
-      'Crystal is not open. Open Crystal and a workspace, then reload this MCP server to see its tools.',
-  };
   const runtime: DesignMcpRuntime = {
     async readResource(uri, context) {
       const signal = AbortSignal.any([lifetime.signal, context.signal]);
@@ -276,7 +270,7 @@ export async function startStdio(
         // tools as it starts, so launching here reopened Crystal once per
         // session, whether or not anyone meant to use it. Only a tool call
         // — someone asking Crystal to do something — opens it (`ready`).
-        return (await readCatalog(directory)) ?? EDITOR_CLOSED_CATALOG;
+        return catalogWithoutEditor(directory);
       }
     },
     async call(name, input, context) {
@@ -297,7 +291,7 @@ export async function startStdio(
   };
   const connectionId = randomUUID();
   const initial = options?.standby
-    ? ((await readCatalog(directory)) ?? EDITOR_CLOSED_CATALOG)
+    ? await catalogWithoutEditor(directory)
     : await runtime.describe({ connectionId, signal: lifetime.signal });
   const server = await createMcpServer(
     runtime,

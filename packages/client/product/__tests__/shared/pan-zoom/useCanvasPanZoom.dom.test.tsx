@@ -1,13 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { useCanvasPanZoom } from '@/shared/pan-zoom/useCanvasPanZoom';
 
 const LIMITS = { minScale: 0.5, maxScale: 8, travel: 10 };
 
 function Surface({
   onMarquee,
+  children,
 }: {
   onMarquee?: (rect: DOMRectReadOnly, surface: HTMLElement) => void;
+  children?: ReactNode;
 }) {
   const { surfaceProps, view, marquee } = useCanvasPanZoom(LIMITS, {
     onMarquee,
@@ -21,6 +24,7 @@ function Surface({
           ? `${marquee.left},${marquee.top},${marquee.width},${marquee.height}`
           : 'none'}
       </output>
+      {children}
     </div>
   );
 }
@@ -124,5 +128,78 @@ describe('useCanvasPanZoom', () => {
     const [rect, target] = onMarquee.mock.lastCall!;
     expect([rect.x, rect.y, rect.width, rect.height]).toEqual([5, 5, 20, 10]);
     expect(target).toBe(surface);
+  });
+
+  describe('content that scrolls itself', () => {
+    function overflowing(element: HTMLElement) {
+      element.style.overflowY = 'auto';
+      element.style.overflowX = 'auto';
+      Object.defineProperty(element, 'clientHeight', { value: 100 });
+      Object.defineProperty(element, 'scrollHeight', { value: 400 });
+      Object.defineProperty(element, 'clientWidth', { value: 100 });
+      Object.defineProperty(element, 'scrollWidth', { value: 100 });
+    }
+    function setup() {
+      render(
+        <Surface>
+          <div role='list' aria-label='Apps'>
+            <div role='listitem'>Claude Code</div>
+          </div>
+          <p>Plain text</p>
+        </Surface>,
+      );
+      const surface = screen.getByRole('application', { name: 'Surface' });
+      surface.setPointerCapture = () => {};
+      Object.defineProperty(surface, 'clientWidth', { value: 400 });
+      Object.defineProperty(surface, 'clientHeight', { value: 400 });
+      const list = screen.getByRole('list', { name: 'Apps' });
+      overflowing(list);
+      return { surface, list };
+    }
+
+    it('keeps a plain wheel over it for that content, and pans elsewhere', () => {
+      setup();
+      const item = screen.getByRole('listitem');
+      const kept = fireEvent.wheel(item, { deltaY: 40 });
+      expect(kept).toBe(true);
+      expect(screen.getByRole('status', { name: 'Offset' }).textContent).toBe(
+        '0,0',
+      );
+
+      const taken = fireEvent.wheel(screen.getByText('Plain text'), {
+        deltaY: 40,
+      });
+      expect(taken).toBe(false);
+      expect(screen.getByRole('status', { name: 'Offset' }).textContent).toBe(
+        '0,-40',
+      );
+    });
+
+    it('pans on a wheel along an axis the content does not scroll', () => {
+      setup();
+      fireEvent.wheel(screen.getByRole('listitem'), { deltaX: 40 });
+      expect(screen.getByRole('status', { name: 'Offset' }).textContent).toBe(
+        '-40,0',
+      );
+    });
+
+    it('still zooms on Cmd+wheel over it', () => {
+      setup();
+      fireEvent.wheel(screen.getByRole('listitem'), {
+        deltaY: -100,
+        metaKey: true,
+      });
+      expect(
+        Number(screen.getByRole('status', { name: 'Scale' }).textContent),
+      ).toBeGreaterThan(1);
+    });
+
+    it('starts no marquee on a press inside it, so its scroll bar can be dragged', () => {
+      const { list } = setup();
+      drag(list, 0);
+      expect(screen.getByRole('status', { name: 'Marquee' }).textContent).toBe(
+        'none',
+      );
+    });
   });
 });

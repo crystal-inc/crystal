@@ -15,6 +15,7 @@ import { DashboardBackButton } from '@/shared/app-shell/controls/DashboardBackBu
 import { AppearanceSettings } from './AppearanceSettings';
 import { AccountDangerZone, AccountSettings } from './AccountSettings';
 import { AgentsSettings } from './AgentsSettings';
+import { McpSettings } from './McpSettings';
 
 /** The tray's bar in Settings: the way back, and the page's name. */
 export function SettingsBar({ returnTo }: { returnTo?: SettingsReturnRoute }) {
@@ -51,6 +52,9 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
           <AgentsSettings />
         </div>
       ) : null}
+      <div>
+        <McpSettings />
+      </div>
       <div data-settings-section='appearance'>
         <AppearanceSettings />
       </div>

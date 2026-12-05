@@ -1,9 +1,14 @@
 import { mkdir, realpath } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { lock } from 'proper-lockfile';
-import { localClientCredential } from './clientConfiguration.js';
+import {
+  configureLocalClients,
+  localClientCredential,
+  localServerEntry,
+} from './clientConfiguration.js';
 import { ensureLocalRelay } from './ensureLocalRelay.js';
+import { authenticateRelay } from './relayAuthentication.js';
 import {
   readLocalConfiguration,
   writePrivateJson,
@@ -56,19 +61,30 @@ export async function acquireLocalRelay(
 ) {
   const { directory, release } = await lockRelayDirectory(connectionPath);
   let relay: Awaited<ReturnType<typeof ensureLocalRelay>> | undefined;
+  let moved = false;
   try {
     const saved = options
       ? await readLocalConfiguration(connectionPath).catch(() => undefined)
       : await readLocalConfiguration(connectionPath);
     const requested = options?.configuration ?? saved;
     if (!requested) throw new Error('MCP_CONNECTION_MISSING');
+    const credential = await localClientCredential(directory);
+    // A relay that once had to move keeps its saved address only while it still serves there
+    // (a stdio client may have started it); otherwise the installation goes back to its own
+    // default. Both are decided under the lock, so no other starter binds meanwhile.
+    const savedAndServing =
+      options?.useSavedOrigin &&
+      saved?.origin !== undefined &&
+      saved.origin !== requested.origin &&
+      (await authenticateRelay(
+        { ...requested, origin: saved.origin },
+        credential,
+        saved.origin,
+      ));
     const config = {
       ...requested,
-      origin: options?.useSavedOrigin
-        ? (saved?.origin ?? requested.origin)
-        : requested.origin,
+      origin: savedAndServing ? saved!.origin : requested.origin,
     };
-    const credential = await localClientCredential(directory);
     relay = await ensureLocalRelay(
       config,
       credential,
@@ -78,11 +94,36 @@ export async function acquireLocalRelay(
     const selected = { ...config, origin: relay.origin };
     if (!isDeepStrictEqual(saved, selected))
       await writePrivateJson(connectionPath, selected);
+    moved =
+      !options &&
+      relay.owned &&
+      saved !== undefined &&
+      saved.origin !== selected.origin &&
+      selected.clientName !== undefined;
     return { ...relay, config: selected, credential };
   } catch (error) {
     await relay?.close();
     throw error;
   } finally {
     await release();
+    // A stdio client (Claude) started the relay while Crystal was closed and had to move it:
+    // agent apps connected by address follow now, not only at Crystal's next start.
+    if (moved && relay)
+      await followMovedRelay(connectionPath, relay.origin).catch(() => undefined);
   }
+}
+
+async function followMovedRelay(connectionPath: string, origin: string) {
+  const configuration = await readLocalConfiguration(connectionPath);
+  if (!configuration.clientName || configuration.origin !== origin) return;
+  await configureLocalClients(
+    localServerEntry(
+      resolve(process.argv[1]!),
+      connectionPath,
+      configuration.clientName,
+      origin,
+    ),
+    connectionPath,
+    'existing',
+  );
 }
