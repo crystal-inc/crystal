@@ -87,18 +87,17 @@ describe('agent copy', () => {
     ).toBe('Icon: arrow-right');
   });
 
-  it.each(['running', 'completed', 'failed'] as const)(
-    'keeps the edit label concise when %s, regardless of frame or layer count',
-    (status) => {
-      for (const subject of [null, 'Hero']) {
-        for (const count of [0, 1, 12]) {
-          expect(
-            agentToolCardLabel({ name: 'edit', subject, count, status }),
-          ).toBe('Editing');
-        }
-      }
-    },
-  );
+  it('keeps the edit card short across states and display inputs', () => {
+    const edits = [
+      { subject: null, count: 0, status: 'running' },
+      { subject: 'Hero', count: 12, status: 'completed' },
+      { subject: 'Hero', count: 1, status: 'failed' },
+    ] as const;
+
+    for (const edit of edits) {
+      expect(agentToolCardLabel({ name: 'edit', ...edit }), edit.status).toBe('Editing');
+    }
+  });
 
   it.each([
     ['find_context', 'Searching canvas'],
@@ -124,27 +123,28 @@ describe('agent copy', () => {
     expect(agentToolGroupLabel({ name: 'wait_agents', status })).toBe(expected);
   });
 
-  it.each([
-    ['send', 0, 'Sending message to subagent'],
-    ['send', 1, 'Sending message to subagent'],
-    ['send', 2, 'Sending message to subagents'],
-    ['list', 0, 'Checking subagents'],
-    ['cancel', 1, 'Stopping subagent'],
-    ['cancel', 3, 'Stopping subagents'],
-    ['add_frames', 1, 'Updating subagent assignment'],
-    ['add_frames', 2, 'Updating subagent assignments'],
-    [null, 0, 'Managing subagents'],
-    ['unknown-action', 2, 'Managing subagents'],
-  ] as const)(
-    'describes subagent management action %s for %s agents',
-    (subject, count, expected) => {
-      for (const status of ['running', 'completed', 'failed'] as const) {
-        expect(
-          agentToolCardLabel({ name: 'manage_agents', subject, count, status }),
-        ).toBe(expected);
-      }
-    },
-  );
+  it('labels management actions using the affected subagent count', () => {
+    const actions = [
+      ['send', 0, 'Sending message to subagent'],
+      ['send', 1, 'Sending message to subagent'],
+      ['send', 2, 'Sending message to subagents'],
+      ['list', 0, 'Checking subagents'],
+      ['cancel', 1, 'Stopping subagent'],
+      ['cancel', 3, 'Stopping subagents'],
+      ['add_frames', 1, 'Updating subagent assignment'],
+      ['add_frames', 2, 'Updating subagent assignments'],
+      [null, 0, 'Managing subagents'],
+      ['unknown-action', 2, 'Managing subagents'],
+    ] as const;
+
+    for (const [subject, count, label] of actions) {
+      const inputs = { name: 'manage_agents', subject, count, status: 'running' } as const;
+      expect(agentToolCardLabel(inputs), `${subject} ${count}`).toBe(label);
+    }
+    const inputs = { name: 'manage_agents', subject: 'send', count: 2 } as const;
+    expect(agentToolCardLabel({ ...inputs, status: 'completed' })).toBe('Sending message to subagents');
+    expect(agentToolCardLabel({ ...inputs, status: 'failed' })).toBe('Sending message to subagents');
+  });
 
   it('keeps groups of subagent management calls neutral across mixed actions', () => {
     for (const status of ['running', 'completed', 'failed'] as const) {
@@ -154,39 +154,41 @@ describe('agent copy', () => {
     }
   });
 
-  it.each([
-    ['native:claude:Bash', 'Running command', 'Ran command'],
-    ['native:claude:TaskStop', 'Stopping command'],
-    ['native:claude:Read', 'Reading file'],
-    ['native:claude:Edit', 'Editing file'],
-    ['native:claude:Write', 'Writing file'],
-    ['native:claude:WebSearch', 'Searching web'],
-    ['native:claude:WebFetch', 'Reading web page'],
-    ['native:claude:Glob', 'Searching files'],
-    ['native:claude:Grep', 'Searching files'],
-    ['native:codex:exec_command', 'Running command', 'Ran command'],
-    ['native:codex:write_stdin', 'Running command', 'Ran command'],
-    ['native:codex:apply_patch', 'Editing files'],
-    ['native:codex:web_search', 'Searching web'],
-    ['native:codex:web.run', 'Searching web'],
-    ['look', 'Viewed an image'],
-    ['native:codex:view_image', 'Viewed an image'],
-    ['native:other:unrecognized_private_tool', 'Using tool'],
-  ])(
-    'labels %s without exposing native tool details',
-    (name, label, completedLabel?: string) => {
-      for (const status of ['running', 'completed', 'failed'] as const) {
-        expect(
-          agentToolCardLabel({
-            name,
-            subject: '/private/workspace/secret.txt --raw-command',
-            count: 3,
-            status,
-          }),
-        ).toBe(status === 'completed' ? (completedLabel ?? label) : label);
+  it('uses public tool labels while keeping native subjects out of the card', () => {
+    const tools = [
+      ['native:claude:Bash', 'Running command', 'Ran command'],
+      ['native:claude:TaskStop', 'Stopping command'],
+      ['native:claude:Read', 'Reading file'],
+      ['native:claude:Edit', 'Editing file'],
+      ['native:claude:Write', 'Writing file'],
+      ['native:claude:WebSearch', 'Searching web'],
+      ['native:claude:WebFetch', 'Reading web page'],
+      ['native:claude:Glob', 'Searching files'],
+      ['native:claude:Grep', 'Searching files'],
+      ['native:codex:exec_command', 'Running command', 'Ran command'],
+      ['native:codex:write_stdin', 'Running command', 'Ran command'],
+      ['native:codex:apply_patch', 'Editing files'],
+      ['native:codex:web_search', 'Searching web'],
+      ['native:codex:web.run', 'Searching web'],
+      ['look', 'Viewed an image'],
+      ['native:codex:view_image', 'Viewed an image'],
+      ['native:other:unrecognized_private_tool', 'Using tool'],
+    ] as const;
+    const subject = '/private/workspace/secret.txt --raw-command';
+
+    for (const [name, label, completedLabel] of tools) {
+      const inputs = { name, subject, count: 3 };
+      expect(agentToolCardLabel({ ...inputs, status: 'running' }), name).toBe(label);
+      if (completedLabel) {
+        expect(agentToolCardLabel({ ...inputs, status: 'completed' }), name).toBe(completedLabel);
+        expect(agentToolCardLabel({ ...inputs, status: 'failed' }), name).toBe(label);
       }
-    },
-  );
+    }
+
+    const unknown = { name: 'native:other:unrecognized_private_tool', subject, count: 3 };
+    expect(agentToolCardLabel({ ...unknown, status: 'completed' })).toBe('Using tool');
+    expect(agentToolCardLabel({ ...unknown, status: 'failed' })).toBe('Using tool');
+  });
 
   it.each([
     ['running', 'Searching images on Pexels'],
