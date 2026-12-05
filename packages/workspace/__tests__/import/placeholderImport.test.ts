@@ -186,52 +186,60 @@ describe('placeholder import', () => {
     await doc.destroy();
   });
 
-  it('holds peers back only from the first content write to the reveal', async () => {
-    const { doc, page } = await open();
-    // The Yjs sender's hold; a compact document batches on its own.
-    if (doc.backend !== 'yjs') return doc.destroy();
-    const job = await begin(doc, page.id);
-    // While the page is captured, edits go out as usual.
-    expect(doc.outboundHeld).toBe(false);
-    await job.place(ir(), slices());
-    expect(doc.outboundHeld).toBe(false);
-    await job.write(slices());
-    expect(doc.outboundHeld).toBe(true);
-    job.reveal();
-    expect(doc.outboundHeld).toBe(false);
-    await doc.destroy();
-  });
-
   it.each([true, false])(
-    'shows a peer none of the content before the reveal (hidden: %s)',
+    'shows the peer a frame immediately and holds hidden or visible content until reveal (hidden: %s)',
     async (hidden) => {
-      const { doc, page } = await open();
-      // The Yjs sender's hold; a compact document batches on its own.
-      if (doc.backend !== 'yjs') return doc.destroy();
-      const peer = await WorkspaceTesting.open({
-        workspaceId: crypto.randomUUID(),
-      });
-      Y.applyUpdate(peer.ydoc, Y.encodeStateAsUpdate(doc.ydoc));
-      // Sent as the realtime client sends: held updates leave on release.
-      let held: Uint8Array[] = [];
-      doc.ydoc.on('update', (update: Uint8Array) => {
-        if (doc.outboundHeld) held.push(update);
-        else Y.applyUpdate(peer.ydoc, update);
-      });
-      doc.onOutboundRelease(() => {
-        for (const update of held) Y.applyUpdate(peer.ydoc, update);
-        held = [];
-      });
-      const peerGraph = () => peer.getPage(page.id)!.sceneGraph;
-      const job = await begin(doc, page.id);
-      await job.place(ir(), slices());
-      await job.write(slices(), { hidden });
-      expect(peerGraph().getNode('page')).toBeUndefined();
-      expect(peerGraph().getNode('rect-0-0')).toBeUndefined();
-      job.reveal();
-      expect(peerGraph().getNode('rect-0-0')).toBeDefined();
-      await peer.destroy();
-      await doc.destroy();
+      const { doc, page, graph } = await open();
+      try {
+        // The Yjs sender's hold; a compact document batches on its own.
+        if (doc.backend !== 'yjs') return;
+        const workspaceId = crypto.randomUUID();
+        const initial = Y.encodeStateAsUpdate(doc.ydoc);
+        const peer = hidden
+          ? await WorkspaceTesting.openFromUpdate({ workspaceId }, initial)
+          : await WorkspaceTesting.open({ workspaceId });
+        const held: Uint8Array[] = [];
+        const send = (update: Uint8Array, origin: unknown) => {
+          if (origin === 'remote') return;
+          if (doc.outboundHeld) held.push(update);
+          else Y.applyUpdate(peer.ydoc, update, 'remote');
+        };
+        doc.ydoc.on('update', send);
+        const stopRelease = doc.onOutboundRelease(() => {
+          for (const update of held.splice(0)) {
+            Y.applyUpdate(peer.ydoc, update, 'remote');
+          }
+        });
+        try {
+          if (!hidden) Y.applyUpdate(peer.ydoc, initial);
+          const peerGraph = () => peer.getPage(page.id)!.sceneGraph;
+          const job = await begin(doc, page.id);
+          const [frame] = job.placeholderIds();
+          expect(doc.outboundHeld).toBe(false);
+          expect(peerGraph().getNode(frame!)).toBeDefined();
+          await job.place(ir(), slices());
+          expect(doc.outboundHeld).toBe(false);
+          await job.write(slices(), { hidden });
+          expect(doc.outboundHeld).toBe(true);
+          expect(peerGraph().getNode('page')).toBeUndefined();
+          expect(peerGraph().getNode('rect-0-0')).toBeUndefined();
+
+          job.reveal();
+          expect(doc.outboundHeld).toBe(false);
+          expect(peerGraph().getNode(frame!)).toBeUndefined();
+          expect(
+            peerGraph().getNode('page')!.components.appearance.visible,
+          ).toBe(true);
+          expect(peerGraph().getNode('rect-0-0')).toBeDefined();
+          expect(graph.getNode('page')).toBeDefined();
+        } finally {
+          stopRelease();
+          doc.ydoc.off('update', send);
+          await peer.destroy();
+        }
+      } finally {
+        await doc.destroy();
+      }
     },
   );
 
@@ -371,32 +379,6 @@ describe('placeholder import', () => {
     await doc.undo.redoAsync();
     expect(graph.getNode('page')!.components.appearance.visible).toBe(true);
     expect(graph.getNode(frame!)).toBeUndefined();
-    await doc.destroy();
-  });
-
-  it('shows a peer the frame at once, then the content in its place', async () => {
-    const { doc, page, graph } = await open();
-    // Peers follow Yjs updates; a compact document syncs through its server.
-    if (doc.backend !== 'yjs') return doc.destroy();
-    const peer = await WorkspaceTesting.openFromUpdate(
-      { workspaceId: crypto.randomUUID() },
-      Y.encodeStateAsUpdate(doc.ydoc),
-    );
-    doc.ydoc.on('update', (update: Uint8Array, origin: unknown) => {
-      if (origin !== 'remote') Y.applyUpdate(peer.ydoc, update, 'remote');
-    });
-    const peerGraph = () => peer.getPage(page.id)!.sceneGraph;
-    const job = await begin(doc, page.id);
-    const [frame] = job.placeholderIds();
-    expect(peerGraph().getNode(frame!)).toBeDefined();
-    await place(job, slices());
-    job.reveal();
-    expect(peerGraph().getNode(frame!)).toBeUndefined();
-    expect(peerGraph().getNode('page')!.components.appearance.visible).toBe(
-      true,
-    );
-    expect(graph.getNode('page')).toBeDefined();
-    await peer.destroy();
     await doc.destroy();
   });
 

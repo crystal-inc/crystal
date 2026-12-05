@@ -20,30 +20,17 @@ const hosted: WorkspaceRef = {
 };
 
 describe('workspace references', () => {
-  it('separates the same document ID across local and hosted storage', () => {
-    expect(workspaceRefKey(local)).not.toBe(workspaceRefKey(hosted));
-  });
-  it('separates libraries and account ownership', () => {
-    const keys = [
+  it('separates the same workspace across local libraries, accounts and hosted acquisition modes', () => {
+    const refs = [
       local,
-      {
-        ...local,
-        origin: {
-          kind: 'local',
-          libraryId: 'library-b',
-          accountId: 'account-a',
-        },
-      },
-      {
-        ...local,
-        origin: {
-          kind: 'local',
-          libraryId: 'library-a',
-          accountId: 'account-b',
-        },
-      },
-    ].map((ref) => workspaceRefKey(parseWorkspaceRef(ref)));
-    expect(new Set(keys).size).toBe(3);
+      { ...local, origin: { ...local.origin, libraryId: 'library-b' } },
+      { ...local, origin: { ...local.origin, accountId: 'account-b' } },
+      hosted,
+      { ...hosted, origin: { ...hosted.origin, sessionId: 'session-b' } },
+      { ...hosted, origin: { ...hosted.origin, linkId: 'link-a' } },
+    ];
+    expect(new Set(refs.map((ref) => workspaceRefKey(parseWorkspaceRef(ref)))).size)
+      .toBe(refs.length);
   });
   it('does not let delimiter characters alias two identities', () => {
     const first: WorkspaceRef = {
@@ -64,17 +51,10 @@ describe('workspace references', () => {
     expect(ref).toEqual(hosted);
     expect(workspaceRefKey(ref)).toBe(workspaceRefKey(hosted));
   });
-  it('separates hosted session and link acquisitions', () => {
-    const refs = [
-      hosted,
-      { ...hosted, origin: { ...hosted.origin, sessionId: 'session-b' } },
-      { ...hosted, origin: { ...hosted.origin, linkId: 'link-a' } },
-    ];
-    expect(
-      new Set(refs.map((ref) => workspaceRefKey(parseWorkspaceRef(ref)))).size,
-    ).toBe(3);
-  });
-  it.each([
+
+
+  it('rejects each malformed or credential-bearing reference', () => {
+    const invalid = [
     null,
     { ...local, workspaceId: '' },
     { ...local, origin: { kind: 'local', libraryId: '', accountId: 'a' } },
@@ -95,7 +75,9 @@ describe('workspace references', () => {
       },
     },
     { ...hosted, origin: { ...hosted.origin, sessionId: '' } },
-  ])('rejects malformed or credential-bearing references %#', (value) => {
-    expect(() => parseWorkspaceRef(value)).toThrow();
+    ];
+    for (const [index, value] of invalid.entries()) {
+      expect(() => parseWorkspaceRef(value), 'invalid reference ' + index).toThrow();
+    }
   });
 });

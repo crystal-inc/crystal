@@ -43,8 +43,7 @@ function transport() {
   };
 }
 describe('HostedWorkspacePreviewRepository', () => {
-  it('adapts authorized positional manifests and JPEG bytes through the strict preview transport', async () => {
-    expect(catalog.HostedWorkspacePreviewRepository).toBeTypeOf('function');
+  it('adapts batched manifests and JPEG bytes and maps missing asset responses', async () => {
     const rpc = transport();
     const previews = new catalog.HostedWorkspacePreviewRepository({
       client: rpc,
@@ -52,10 +51,23 @@ describe('HostedWorkspacePreviewRepository', () => {
     expect(
       await previews.getManifests([id, 'missing' as WorkspaceId, id], 20),
     ).toEqual([manifest, null, manifest]);
+    rpc.getManifests.mockClear();
+    const ids = Array.from({ length: 205 }, (_, index) =>
+      index % 2 ? ('missing' as WorkspaceId) : id,
+    );
+    expect(await previews.getManifests(ids, 0)).toEqual(
+      ids.map((value) => (value === id ? manifest : null)),
+    );
+    expect(
+      rpc.getManifests.mock.calls.map(([input]) => input.workspaceIds.length),
+    ).toEqual([100, 100, 5]);
+
     expect(await previews.readAsset('opaque-reference')).toEqual({
       bytes: new Uint8Array([255, 216, 255, 217]),
       mimeType: 'image/jpeg',
     });
+    rpc.readAsset.mockRejectedValueOnce({ status: 404, code: 'NOT_FOUND' });
+    expect(await previews.readAsset('unknown')).toBeNull();
     expect(
       await previews.commitGeneration({
         lease,
@@ -71,27 +83,6 @@ describe('HostedWorkspacePreviewRepository', () => {
       asset: { bytesBase64: '/9j/2Q==', mimeType: 'image/jpeg' },
       at: 30,
     });
-  });
-  it('maps an authorized transport not-found result to an absent image', async () => {
-    const rpc = transport();
-    rpc.readAsset.mockRejectedValue({ status: 404, code: 'NOT_FOUND' });
-    const previews = new catalog.HostedWorkspacePreviewRepository({
-      client: rpc,
-    });
-    expect(await previews.readAsset('unknown')).toBeNull();
-  });
-  it('splits large reads into strict batches while preserving order and absent positions', async () => {
-    const rpc = transport(),
-      previews = new catalog.HostedWorkspacePreviewRepository({ client: rpc });
-    const ids = Array.from({ length: 205 }, (_, index) =>
-      index % 2 ? ('missing' as WorkspaceId) : id,
-    );
-    expect(await previews.getManifests(ids, 0)).toEqual(
-      ids.map((value) => (value === id ? manifest : null)),
-    );
-    expect(
-      rpc.getManifests.mock.calls.map(([input]) => input.workspaceIds.length),
-    ).toEqual([100, 100, 5]);
   });
   it('rejects an in-flight result after its account scope becomes inactive', async () => {
     const rpc = transport();

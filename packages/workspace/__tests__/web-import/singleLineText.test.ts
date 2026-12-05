@@ -158,39 +158,29 @@ function textOf(nodes: readonly BaseNode[], parentName: string): BaseNode {
   return nodes.find((node) => node.parentId === parent.id && node.components.text)!;
 }
 
-it('imports a content-sized one-line paragraph as content-sized text', () => {
-  const [text] = coalesceCapturedText(overview());
-  expect(text!.flow?.sizing.horizontal).toBe('hug');
-});
-
-it('imports a centred one-line label in a shrink-to-fit column as content-sized text', () => {
-  // The column is as wide as its line, so centring inside it places nothing;
-  // filling it froze the browser's width and wrapped the label ("Canva / s")
-  // whenever Crystal's face came out wider.
-  const [text] = coalesceCapturedText(centered());
-  expect(text!.flow?.sizing.horizontal).toBe('hug');
-});
-
-it('keeps a centred one-line paragraph placed by a column something else sizes', () => {
-  // Crystal's line can come out narrower than the browser's (WebKit's
-  // synthesized bold): a content-sized box would then sit off centre.
-  const source = centered();
-  const [text] = coalesceCapturedText({
-    ...source,
-    flow: { ...source.flow!, sizing: { horizontal: 'fill', vertical: 'hug' } },
-  });
-  expect(text!.flow?.sizing.horizontal).toBe('fill');
-});
-
-it('keeps fill width for a one-line paragraph that does not reach its column', () => {
-  const [text] = coalesceCapturedText(constrained());
-  expect(text!.flow?.sizing.horizontal).toBe('fill');
-});
-
-it('keeps fill width for every multi-line paragraph, including a fragment spanning two lines', () => {
-  for (const source of [wrapped(), spanningFragment()]) {
+it('chooses a content or fill width from the measured single-line and wrapped layouts', () => {
+  const shrinking = centered();
+  const cases = [
+    ['content-sized paragraph', overview(), 'hug'],
+    ['shrink-to-fit centered column', shrinking, 'hug'],
+    [
+      'centered paragraph inside a wider sized column',
+      {
+        ...shrinking,
+        flow: {
+          ...shrinking.flow!,
+          sizing: { horizontal: 'fill', vertical: 'hug' },
+        },
+      },
+      'fill',
+    ],
+    ['one-line paragraph that does not reach its column', constrained(), 'fill'],
+    ['wrapped paragraph', wrapped(), 'fill'],
+    ['fragment spanning two lines', spanningFragment(), 'fill'],
+  ] as const;
+  for (const [label, source, expected] of cases) {
     const [text] = coalesceCapturedText(source);
-    expect(text!.flow?.sizing.horizontal).toBe('fill');
+    expect(text!.flow?.sizing.horizontal, label).toBe(expected);
   }
 });
 

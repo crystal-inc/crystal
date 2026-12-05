@@ -37,19 +37,14 @@ function readDoc(node: WebTextNode) {
 }
 
 describe('convertText', () => {
-  it('preserves translucent text colors', () => {
-    expect(
-      readDoc(
-        textNode({ characters: 'alpha', color: { r: 1, g: 0, b: 0, a: 0.25 } }),
-      ).marks.fills,
-    ).toEqual([{ paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 0.25 } }, opacity: 1, visible: true }]);
-  });
-
-  it('emits lineHeight / letterSpacing / textDecoration / textCase marks + paragraph align', () => {
+  it('keeps the captured text color, font styling, spacing, decoration and alignment', () => {
     const { textAlign, marks } = readDoc(
       textNode({
         characters: 'Hi',
+        color: { r: 1, g: 0, b: 0, a: 0.25 },
         fontSize: 40,
+        fontWeight: 700,
+        fontStyle: 'italic',
         lineHeight: { unit: 'px', value: 60 },
         letterSpacing: { unit: 'px', value: 2 },
         textAlign: 'center',
@@ -58,11 +53,24 @@ describe('convertText', () => {
       }),
     );
     expect(textAlign).toBe('center');
+    expect(marks.fills).toEqual([
+      {
+        paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 0.25 } },
+        opacity: 1,
+        visible: true,
+      },
+    ]);
     expect(marks.fontSize).toBe(40);
+    expect(marks.fontWeight).toBe(700);
+    expect(marks.fontStyle).toBe('italic');
     expect(marks.lineHeight).toEqual({ unit: 'px', value: 60 });
     expect(marks.letterSpacing).toEqual({ unit: 'px', value: 2 });
     expect(marks.textDecoration).toBe('underline');
     expect(marks.textCase).toBe('upper');
+    expect(
+      readDoc(textNode({ characters: 'Light', fontWeight: 300 })).marks
+        .fontWeight,
+    ).toBe(300);
   });
 
   it('passes through a percent line-height', () => {
@@ -82,22 +90,6 @@ describe('convertText', () => {
     expect(marks.letterSpacing).toBeUndefined();
     expect(marks.textDecoration).toBeUndefined();
     expect(marks.textCase).toBeUndefined();
-  });
-
-  it('emits the captured fontWeight + italic faithfully', () => {
-    expect(
-      readDoc(textNode({ characters: 'Light', fontWeight: 300 })).marks
-        .fontWeight,
-    ).toBe(300);
-    const { marks } = readDoc(
-      textNode({ characters: 'Bold', fontWeight: 700, fontStyle: 'italic' }),
-    );
-    expect(marks.fontWeight).toBe(700);
-    expect(marks.fontStyle).toBe('italic');
-  });
-
-  it('omits fontWeight / fontStyle marks for regular upright text', () => {
-    const { marks } = readDoc(textNode({ characters: 'plain' }));
     expect(marks.fontWeight).toBeUndefined();
     expect(marks.fontStyle).toBeUndefined();
   });

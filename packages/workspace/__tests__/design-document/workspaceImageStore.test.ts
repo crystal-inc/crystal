@@ -142,30 +142,38 @@ describe('workspace image store', () => {
     }
   });
 
-  it('keeps SHA-256-keyed images out of the document', async () => {
-    const { store, held } = memoryStore();
+  it('routes SHA-256 and legacy images to the right store for direct and atomic writes', async () => {
+    const { store, held, puts } = memoryStore();
     installWorkspaceImageStoreProvider(() => store);
-    const doc = await WorkspaceDoc.createEphemeral({ workspaceId: 'w-store-1' });
-    doc.addImage(key, bytes);
-    expect(held.get(key)).toEqual(bytes);
-    expect(doc.getImage(key)).toEqual(bytes);
-    const state = Y.encodeStateAsUpdate(doc.ydoc);
-    
+    const doc = await WorkspaceDoc.createEphemeral({ workspaceId: 'w-store-routing' });
     const reopened = new Y.Doc();
-    Y.applyUpdate(reopened, state);
-    expect(reopened.getMap('images').size).toBe(0);
-    await doc.destroy();
-  });
+    try {
+      doc.addImage(key, bytes);
+      expect(held.get(key)).toEqual(bytes);
+      expect(doc.getImage(key)).toEqual(bytes);
+      expect(puts).toEqual([key]);
+      Y.applyUpdate(reopened, Y.encodeStateAsUpdate(doc.ydoc));
+      expect(reopened.getMap('images').size).toBe(0);
 
-  it('keeps legacy keys in the document and reads them from there', async () => {
-    const { store, puts } = memoryStore();
-    installWorkspaceImageStoreProvider(() => store);
-    const doc = await WorkspaceDoc.createEphemeral({ workspaceId: 'w-store-2' });
-    doc.addImage(legacy, bytes);
-    expect(puts).toEqual([]);
-    expect(doc.ydoc.getMap('images').get(legacy)).toEqual(bytes);
-    expect(await doc.loadImage(legacy)).toEqual(bytes);
-    await doc.destroy();
+      doc.addImage(legacy, bytes);
+      expect(puts).toEqual([key]);
+      expect(doc.ydoc.getMap('images').get(legacy)).toEqual(bytes);
+      expect(await doc.loadImage(legacy)).toEqual(bytes);
+
+      const pasted = new Uint8Array([137, 80, 78, 71, 4, 5, 6]);
+      const pastedKey = computeImageHash(pasted);
+      const pastedLegacy = 'b'.repeat(40);
+      await atomicWithBinaryResources(doc, 'Paste', {
+        fonts: [],
+        images: [{ id: pastedKey, bytes: pasted }, { id: pastedLegacy, bytes: pasted }],
+      }, () => undefined);
+      expect(puts).toEqual([key, pastedKey]);
+      expect([...doc.ydoc.getMap('images').keys()]).toEqual([legacy, pastedLegacy]);
+      expect(doc.ydoc.getMap('images').get(pastedLegacy)).toEqual(pasted);
+    } finally {
+      reopened.destroy();
+      await doc.destroy();
+    }
   });
 
   it('loads an image another client stored', async () => {
@@ -176,16 +184,6 @@ describe('workspace image store', () => {
     expect(doc.getImage(key)).toBeNull();
     expect(await doc.loadImage(key)).toEqual(bytes);
     expect(doc.getImage(key)).toEqual(bytes);
-    await doc.destroy();
-  });
-
-  it('routes images staged by an atomic action to the store', async () => {
-    const { store, puts } = memoryStore();
-    installWorkspaceImageStoreProvider(() => store);
-    const doc = await WorkspaceDoc.createEphemeral({ workspaceId: 'w-store-4' });
-    await atomicWithBinaryResources(doc, 'Paste', { fonts: [], images: [{ id: key, bytes }, { id: legacy, bytes }] }, () => undefined);
-    expect(puts).toEqual([key]);
-    expect([...doc.ydoc.getMap('images').keys()]).toEqual([legacy]);
     await doc.destroy();
   });
 
