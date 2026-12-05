@@ -25,7 +25,7 @@ function build(): CrystalDocument {
 }
 
 describe('readWindow', () => {
-  it('expands focus, ancestors and nearest siblings within budget; collapses the rest; pulls component pages', () => {
+  it('prints the focus page first, expanding dependencies that fit its budget', () => {
     // Measured: with only focus + its ancestor 'f1' + the referenced set expanded (everything
     // else on both pages collapsed to one line), `window`'s own baseline render — the `used`
     // total the growth loop starts from — is 967 chars. 'near', 'mid' and 'far' are plain rects
@@ -36,7 +36,13 @@ describe('readWindow', () => {
     // marginal cost of 63 and needs 1030 to be admitted. 1000 sits in between: it clears the
     // baseline so 'near'/'mid'/'far' are admitted, but stays below 1030 so 'f2' — and therefore
     // 'f2child' — never appears.
-    const { text, includedIds, collapsedIds } = readWindow(build(), { pageId: 'p1', focusIds: ['focus'], maxChars: 1000 });
+    const doc = { ...build(), pages: [{ id: 'lib', name: 'Library' }, { id: 'p1', name: 'Home' }] };
+    const { text, includedIds, collapsedIds } = readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 1000 });
+    const p1Index = text.indexOf('<Page id="p1"');
+    const libIndex = text.indexOf('<Page id="lib"');
+    expect(p1Index).toBeGreaterThanOrEqual(0);
+    expect(libIndex).toBeGreaterThanOrEqual(0);
+    expect(p1Index).toBeLessThan(libIndex);
     expect(text).toContain('<Tokens id="core"');
     expect(includedIds.has('focus')).toBe(true);
     expect(includedIds.has('inst')).toBe(true);
@@ -55,14 +61,15 @@ describe('readWindow', () => {
     // Measured: with a 100_000 char budget every candidate fits, including 'f2' (a root-level
     // sibling of the focus's ancestor 'f1', at distance ~7057) along with its child 'f2child',
     // so the fully-expanded text.length is 1030.
-    const wide = readWindow(build(), { pageId: 'p1', focusIds: ['focus'], maxChars: 100_000 });
+    const doc = build();
+    const wide = readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 100_000 });
     expect(wide.includedIds.has('far')).toBe(true);
     // Measured: at a 700 char budget the mandatory part alone (focus + ancestors + the
     // referenced set) already renders to 967 chars — the baseline `used` total — so no
     // candidate is ever evaluated as affordable: not 'far', and not even a zero-cost leaf
     // like 'near' or 'mid' (their marginal cost is 0, but `used(967) + 0 <= 700` is still
     // false). Only the mandatory nodes are included.
-    const tight = readWindow(build(), { pageId: 'p1', focusIds: ['focus'], maxChars: 700 });
+    const tight = readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 700 });
     expect(tight.includedIds.has('focus')).toBe(true);
     expect(tight.includedIds.has('far')).toBe(false);
     expect(tight.text.length).toBeLessThanOrEqual(wide.text.length);
@@ -72,20 +79,6 @@ describe('readWindow', () => {
     const { includedIds, collapsedIds } = readWindow(build(), { pageId: 'p1', focusIds: [], maxChars: 10_000 });
     expect(includedIds.size).toBe(0);
     expect(collapsedIds).toEqual(new Set(['f1', 'f2']));
-  });
-
-  it('prints the focus page first even when the document lists it after the referenced page', () => {
-    // `pages` is pure metadata order — it must not leak into which page readWindow() treats as
-    // "the" focus page or the order it prints them in. `print` (fixed alongside this test)
-    // now prints `pageIds` in the order given rather than in `doc.pages` order; this checks
-    // that readWindow() actually supplies that order (focus page first, referenced pages after).
-    const reordered: CrystalDocument = { ...build(), pages: [{ id: 'lib', name: 'Library' }, { id: 'p1', name: 'Home' }] };
-    const { text } = readWindow(reordered, { pageId: 'p1', focusIds: ['focus'], maxChars: 1000 });
-    const p1Index = text.indexOf('<Page id="p1"');
-    const libIndex = text.indexOf('<Page id="lib"');
-    expect(p1Index).toBeGreaterThanOrEqual(0);
-    expect(libIndex).toBeGreaterThanOrEqual(0);
-    expect(p1Index).toBeLessThan(libIndex);
   });
 
   it('rejects a candidate wholesale when the component set it references is too costly, orphaning nothing', () => {
@@ -309,13 +302,10 @@ describe('readWindow', () => {
       return doc;
     };
 
-    it("'keep' (the default) prints a data URL verbatim", () => {
-      const result = readWindow(withPhoto(), { pageId: 'p1', focusIds: ['focus'], maxChars: 100_000 });
-      expect(result.text).toContain(PHOTO);
-    });
-
-    it("'elide' prints a multi-MB image as a short handle and budgets on that text", () => {
+    it('keeps the original data URL by default and budgets on the short handle when elided', () => {
       const doc = withPhoto();
+      const full = readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 100_000 });
+      expect(full.text).toContain(PHOTO);
       const result = readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 100_000, inlineData: 'elide' });
       expect(result.text).not.toContain('data:');
       expect(result.text).toMatch(/src="asset:image\/png;sha256=[0-9a-f]{24};bytes=2250000"/);

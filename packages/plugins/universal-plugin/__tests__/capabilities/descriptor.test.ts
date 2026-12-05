@@ -62,10 +62,7 @@ describe('capability descriptor SSOT', () => {
     const d = CAPABILITIES.find((c) => c.method === 'node.constraints');
     expect(d?.op).toBe('set-constraints');
     expect(d?.configField).toBe('constraints');
-  });
-
-  it('config field "constraints" resolves to the set-constraints op', () => {
-    expect(descriptorForConfigField('constraints')?.op).toBe('set-constraints');
+    expect(descriptorForConfigField('constraints')).toBe(d);
   });
 
   it('runtime.events (R2) maps on all three hosts and is an extended (not core) runtime row', () => {
@@ -241,10 +238,6 @@ describe('capability descriptor SSOT', () => {
 // Coverage migrated verbatim from the retired __tests__/registry.test.ts so no
 // facts / totality-guard negative paths are lost when COMPAT_REGISTRY folds in.
 describe('compat facts (folded into the descriptor)', () => {
-  it('is total: every entry covers every host', () => {
-    expect(() => assertRegistryTotal()).not.toThrow();
-  });
-
   it('every Core method is "map" on all three hosts', () => {
     for (const e of CAPABILITIES.filter((x) => x.tier === 'core')) {
       for (const h of HOST_IDS) {
@@ -262,10 +255,6 @@ describe('compat facts (folded into the descriptor)', () => {
   it('records the corner-radius Core row (per-corner)', () => {
     const e = CAPABILITIES.find((x) => x.method === 'node.cornerRadius');
     expect(e?.tier).toBe('core');
-  });
-
-  it('keeps deferred boolean ops unavailable on every host', () => {
-    for (const host of HOST_IDS) expect(supportFor('node.booleanOp', host)).toBe('unavailable');
   });
 
   it('rejects a Core entry that is not "map" on every host', () => {

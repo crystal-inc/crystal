@@ -5,7 +5,7 @@ import { authorizeRpcRequest } from '@crystal/plugin-runtime';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PluginManifest } from '@crystal/plugin-runtime';
-import { buildUniversalPlugin } from '../../src/tooling/buildUniversalPlugin';
+import { buildUniversalPlugin } from '@crystal/universal-plugin/tooling';
 
 const temporaryRoots: string[] = [];
 

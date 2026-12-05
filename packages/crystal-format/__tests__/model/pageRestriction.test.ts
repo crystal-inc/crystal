@@ -19,13 +19,10 @@ const source = `<Crystal version="1" baseFontSize={16}>
 describe('page restriction', () => {
   const doc = parse(source, { mode: 'lenient' }).doc;
 
-  it('includes the pages holding the components a page renders', () => {
-    expect(pagesRendering(doc, ['a'])).toEqual(['a', 'c']);
-    expect(pagesRendering(doc, ['b'])).toEqual(['b']);
-  });
-
-  it('a page-scoped print parses to the same document as restricting the whole one', () => {
+  it('prints the selected page and component pages that it renders', () => {
     const pages = pagesRendering(doc, ['a']);
+    expect(pages).toEqual(['a', 'c']);
+    expect(pagesRendering(doc, ['b'])).toEqual(['b']);
     const printed = parse(print(doc, { pageIds: pages }), { mode: 'lenient' }).doc;
     expect(documentEquals(printed, restrictToPages(doc, pages))).toBe(true);
     expect(documentEquals(printed, doc)).toBe(false);

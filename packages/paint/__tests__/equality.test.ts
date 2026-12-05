@@ -1,4 +1,5 @@
 import { uniformValue } from '@repo/shared';
+import { solidFill } from '../src/styles/defaults';
 import { describe, it, expect } from 'vitest';
 import {
   equalEffect,
@@ -160,6 +161,28 @@ describe('equalPaint', () => {
 
 describe('equalFill', () => {
   const baseFill: Fill = { paint: solidRed, opacity: 1, visible: true };
+
+  it('builds a fill from a copied color with inherited or explicit blending', () => {
+    const plain = solidFill(RED);
+    expect(plain).toStrictEqual(baseFill);
+    if (plain.paint.type !== 'solid') throw new Error('expected a solid paint');
+    expect(plain.paint.color).not.toBe(RED);
+    expect(solidFill(RED, { blendMode: 'multiply' })).toStrictEqual({
+      ...baseFill,
+      blendMode: 'multiply',
+    });
+
+    const additive: Fill = { ...plain, blendMode: 'linear-dodge' };
+    const subtractive: Fill = { ...plain, blendMode: 'linear-burn' };
+    const normal: Fill = { ...plain, blendMode: 'normal' };
+    expect(equalFill(additive, { ...additive })).toBe(true);
+    expect(equalFill(subtractive, { ...subtractive })).toBe(true);
+    expect(equalFill(additive, normal)).toBe(false);
+    expect(equalFill(additive, plain)).toBe(false);
+    expect(equalFill(subtractive, normal)).toBe(false);
+    expect(equalFill(subtractive, additive)).toBe(false);
+    expect(equalFill(subtractive, plain)).toBe(false);
+  });
 
   it('compares opacity and ignores reference IDs', () => {
     const a = { ...baseFill, referenceId: 'a' };

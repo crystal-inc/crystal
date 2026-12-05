@@ -27,17 +27,21 @@ fontFamily forge.font { body: "Archivo"; }`)).toEqual({
     });
   });
 
-  it('reads old declarations beside blocks and preserves rich values and descriptions', () => {
+  it('round-trips old declarations, rich values and escaped delimiters beside blocks', () => {
     const tokens: readonly CrystalToken[] = [
       { path: 'ink', type: 'color', value: { type: 'color', source: '#111' } },
       { path: 'brand.color.soft', type: 'color', value: { type: 'color', source: '{ink}', modifier: { type: 'alpha', value: '0.5', space: 'srgb' } }, description: 'Half; ink' },
       { path: 'brand.type.heading', type: 'typography', value: { type: 'typography', parts: { fontFamily: 'Inter', fontSize: '56' } } },
       { path: 'brand.effect.blur', type: 'effect', value: { type: 'effect', parts: { type: 'backgroundBlur', radius: '12' } } },
       { path: 'weird:path', type: 'number', value: { type: 'number', source: '2' } },
+      { path: 'a.source', type: 'number', value: { type: 'number', source: '24' }, description: 'Use "large"; not </Tokens>' },
+      { path: 'a.expression', type: 'spacing', value: { type: 'spacing', source: '1rem * 2' } },
+      { path: 'a.json', type: 'fontFamily', value: { type: 'fontFamily', source: '{"source":"literal"}' } },
     ];
     const printed = bodyOf(tokens);
     expect(printed).toContain('color brand.color {');
     expect(printed).toContain('ink: color = "#111"');
+    expect(printed).toContain('expression: 1rem * 2;');
     expect(parseTokenBody(printed)).toEqual({ tokens, errors: [] });
   });
 
@@ -58,16 +62,6 @@ fontFamily forge.font { body: "Archivo"; }`)).toEqual({
     const tokens: CrystalToken[] = TOKEN_DOMAIN.types.map(({ type }) => ({ path: `brand.${type}.primary`, type, value: { type, source: '{base.value}' } } as CrystalToken));
     const printed = printTokenSets([{ id: 'brand', name: 'Brand', status: 'reference-only', tokens }], '');
     expect(printed).toContain('status="reference-only"');
-    expect(parseTokenBody(bodyOf(tokens))).toEqual({ tokens, errors: [] });
-  });
-
-  it('keeps delimiters inside values and optional descriptions inert', () => {
-    const tokens: CrystalToken[] = [
-      { path: 'a.source', type: 'number', value: { type: 'number', source: '24' }, description: 'Use "large"; not </Tokens>' },
-      { path: 'a.expression', type: 'spacing', value: { type: 'spacing', source: '1rem * 2' } },
-      { path: 'a.json', type: 'fontFamily', value: { type: 'fontFamily', source: '{"source":"literal"}' } },
-    ];
-    expect(bodyOf(tokens)).toContain('expression: 1rem * 2;');
     expect(parseTokenBody(bodyOf(tokens))).toEqual({ tokens, errors: [] });
   });
 

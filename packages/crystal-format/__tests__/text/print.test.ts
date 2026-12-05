@@ -66,12 +66,9 @@ const EXPECTED = `<Crystal version="1" baseFontSize={16}>
 `;
 
 describe('print', () => {
-  it('prints the canonical text with attributes in table order', () => {
-    expect(print(sample())).toBe(EXPECTED);
-  });
-
-  it('is a fixed point through parse', () => {
+  it('prints exact canonical markup that stays fixed through parse', () => {
     const printed = print(sample());
+    expect(printed).toBe(EXPECTED);
     const { doc, diagnostics } = parse(printed, { mode: 'strict' });
     expect(diagnostics).toEqual([]);
     expect(print(doc)).toBe(printed);
