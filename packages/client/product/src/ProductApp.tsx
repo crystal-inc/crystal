@@ -489,6 +489,7 @@ function ProductEditorLifetime({
   children: ReactNode;
   documents: WorkspaceDocumentService;
 }) {
+  const { route } = useNavigation();
   const cloud = useProductCapability('cloud-projects');
   const [documentFetch] = useState(() => createAuthorizedFetch(auth.session));
   const session = useSession();
@@ -541,6 +542,7 @@ function ProductEditorLifetime({
       }
     >
       <EditorSpaceProvider
+        canvasPresentationEnabled={route.screen === 'editor'}
         persistence={{
           ownerId,
           content: {

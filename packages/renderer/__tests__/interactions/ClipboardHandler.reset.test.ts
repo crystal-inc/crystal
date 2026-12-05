@@ -454,6 +454,78 @@ describe('ClipboardHandler reset boundary', () => {
     expect(commit).not.toHaveBeenCalled();
   });
 
+  it('cancels a pending image insertion and still places a later image', async () => {
+    const graph = createStandaloneSceneGraph();
+    const interactionTasks = new InteractionTaskScope();
+    const canvas = document.createElement('canvas');
+    canvas.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 800, height: 600 }) as DOMRect;
+    mockedGetImageDimensions
+      .mockResolvedValueOnce({ width: 40, height: 20 })
+      .mockResolvedValueOnce({ width: 40, height: 20 });
+    let enteredRead!: () => void;
+    const reading = new Promise<void>((resolve) => {
+      enteredRead = resolve;
+    });
+    let releaseRead!: () => void;
+    const stageImage = vi
+      .fn(async (file: File) => file.name)
+      .mockImplementationOnce(
+        (file) =>
+          new Promise<string>((resolve) => {
+            releaseRead = () => resolve(file.name);
+            enteredRead();
+          }),
+      );
+    const commit = vi.fn(async (_label: string, write: () => void) => write());
+    const handler = new ClipboardHandler({ stageImage });
+    handlers.push(handler);
+    handler.init({
+      canvas,
+      interactionTasks,
+      state: {
+        getSelection: () => nodeSelection(),
+        getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+        getGraph: () => graph,
+        select: () => {},
+        commit,
+      },
+    } as unknown as SharedEngineContext);
+
+    const pasteImage = (name: string) => {
+      const file = new File(['image'], name, { type: 'image/png' });
+      const event = new Event('paste', { cancelable: true });
+      Object.defineProperty(event, 'clipboardData', {
+        value: {
+          items: [{ kind: 'file', type: file.type, getAsFile: () => file }],
+        },
+      });
+      window.dispatchEvent(event);
+    };
+    pasteImage('cancelled.png');
+    await reading;
+    try {
+      handler.cancelPendingImagePastes();
+      pasteImage('next.png');
+      expect(graph.getRootIds()).toEqual([]);
+    } finally {
+      releaseRead();
+    }
+    await interactionTasks.awaitCurrentTasks();
+
+    expect(stageImage.mock.calls.map(([file]) => file.name)).toEqual([
+      'cancelled.png',
+      'next.png',
+    ]);
+    expect(commit).toHaveBeenCalledExactlyOnceWith(
+      'Add image',
+      expect.any(Function),
+    );
+    const roots = graph.getRootIds();
+    expect(roots).toHaveLength(1);
+    expect(graph.getNode(roots[0]!)?.components.image?.src).toBe('next.png');
+  });
+
   it('settles a current-only Hug parent inside an external paste receipt', async () => {
     const graph = createStandaloneSceneGraph();
     const parent = createNode('frame', {
