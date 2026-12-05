@@ -52,12 +52,12 @@ describe('bindingTargetKey / parseBindingTargetKey', () => {
     [{ kind: 'text', field: 'paragraphSpacing' }, 'text:paragraphSpacing'],
   ];
 
-  for (const [target, key] of cases) {
-    it(`round-trips: ${key}`, () => {
-      expect(bindingTargetKey(target)).toBe(key);
-      expect(parseBindingTargetKey(key)).toEqual(target);
-    });
-  }
+  it('encodes and decodes canonical binding address keys', () => {
+    for (const [target, key] of cases) {
+      expect.soft(bindingTargetKey(target), `encode ${key}`).toBe(key);
+      expect.soft(parseBindingTargetKey(key), `decode ${key}`).toEqual(target);
+    }
+  });
 
   it('throws on unknown kind', () => {
     expect(() => parseBindingTargetKey('unknown:foo')).toThrow();
