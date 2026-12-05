@@ -55,11 +55,6 @@ export const exactPixelBoundaryArb = fc.constantFrom(
   { scale: 8, width: 1_000, height: 1_000 },
 );
 
-export const hostileResourceBoundaryArb = fc.record({
-  boundary: fc.constantFrom('count', 'entry-bytes', 'aggregate-bytes'),
-  delta: fc.constantFrom(0, 1),
-});
-
 export const lifecycleViewportArb = fc
   .record({
     scale: fc.integer({ min: 1, max: 4 }),

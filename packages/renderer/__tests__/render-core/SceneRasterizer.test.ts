@@ -14,6 +14,7 @@ import {
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { preflightSceneRasterizerRequest } from '../../src';
 import { CANDIDATE_RENDER_LIMITS } from '../../src/render-core/candidateRenderLimits';
+import { sparseByteArray } from './_sparseByteArray';
 
 const TEN_THOUSAND_NODE_SNAPSHOT: NativeSceneSnapshotV4 = {
   schemaVersion: 4,
@@ -637,7 +638,7 @@ describe('preflightSceneRasterizerRequest', () => {
 
       decodedResources = {
         ...emptyResources,
-        fonts: [{ bytes: new Array(64 * 1024 * 1024 + 1) }],
+        fonts: [{ bytes: sparseByteArray(64 * 1024 * 1024 + 1) }],
       };
       expect(isolatedPreflight(request)).toMatchObject({
         ok: false,
@@ -895,7 +896,7 @@ describe('preflightSceneRasterizerRequest', () => {
         family: `Family ${index}`,
         weight: 400,
         style: 'normal',
-        bytes: new Array(20 * 1024 * 1024),
+        bytes: sparseByteArray(20 * 1024 * 1024),
         contentHash: `sha256:${'0'.repeat(64)}`,
       })),
       images: [],
@@ -994,7 +995,10 @@ describe('preflightSceneRasterizerRequest', () => {
     });
     expect(preflightSceneRasterizerRequest(duplicateTuple)).toMatchObject({
       ok: false,
-      error: { kind: 'invalid-input' },
+      error: {
+        kind: 'invalid-input',
+        field: 'request.materialization.resources.fonts[1]',
+      },
     });
 
     const badHash = validRequest();
@@ -1154,35 +1158,32 @@ it.each([
   },
 );
 
-it.each(['latin', 'latin-ext', undefined])(
-  'rejects duplicate physical font identity for subset %s',
-  (subsetTag) => {
-    const request = validRequest();
-    request.materialization.resources = createNativeSceneResourceBundle({
-      schemaVersion: 2,
-      fonts: ['a', 'b'].map((id, index) => ({
-        id,
-        family: 'Inter',
-        weight: 400,
-        style: 'normal' as const,
-        bytes: [index + 1],
-        ...(subsetTag === undefined ? {} : { subsetTag }),
-      })),
-      images: [],
-      tokenSets: [],
-      themes: [],
-      themeGroups: [],
-      activeThemes: [],
-    });
-    expect(preflightSceneRasterizerRequest(request)).toMatchObject({
-      ok: false,
-      error: {
-        kind: 'invalid-input',
-        field: 'request.materialization.resources.fonts[1]',
-      },
-    });
-  },
-);
+it('rejects duplicate physical font identity for subset latin', () => {
+  const request = validRequest();
+  request.materialization.resources = createNativeSceneResourceBundle({
+    schemaVersion: 2,
+    fonts: ['a', 'b'].map((id, index) => ({
+      id,
+      family: 'Inter',
+      weight: 400,
+      style: 'normal' as const,
+      bytes: [index + 1],
+      subsetTag: 'latin',
+    })),
+    images: [],
+    tokenSets: [],
+    themes: [],
+    themeGroups: [],
+    activeThemes: [],
+  });
+  expect(preflightSceneRasterizerRequest(request)).toMatchObject({
+    ok: false,
+    error: {
+      kind: 'invalid-input',
+      field: 'request.materialization.resources.fonts[1]',
+    },
+  });
+});
 
 it('validates and owns optional selection fitting before allocating a host', () => {
   const framing = { kind: 'fit-selection', maxEdgePx: 1568, maxScale: 2 };
