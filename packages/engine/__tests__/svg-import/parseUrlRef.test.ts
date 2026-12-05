@@ -2,21 +2,16 @@ import { describe, it, expect } from 'vitest';
 import { parseUrlRef } from '../../src/svg-import/parseUrlRef';
 
 describe('parseUrlRef', () => {
-  it('extracts id from `url(#foo)`', () => {
-    expect(parseUrlRef('url(#foo)')).toBe('foo');
-  });
-
-  it('handles missing leading `#`', () => {
-    expect(parseUrlRef('url(foo)')).toBe('foo');
-  });
-
-  it('strips quotes around the id', () => {
-    expect(parseUrlRef('url("#foo")')).toBe('foo');
-    expect(parseUrlRef("url('#foo')")).toBe('foo');
-  });
-
-  it('trims outer whitespace', () => {
-    expect(parseUrlRef('  url(#foo)  ')).toBe('foo');
+  it('extracts an id with optional hash, quotes and outer whitespace', () => {
+    for (const value of [
+      'url(#foo)',
+      'url(foo)',
+      'url("#foo")',
+      "url('#foo')",
+      '  url(#foo)  ',
+    ]) {
+      expect.soft(parseUrlRef(value), value).toBe('foo');
+    }
   });
 
   it('returns null for non-url values', () => {

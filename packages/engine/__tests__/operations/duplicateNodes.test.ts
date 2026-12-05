@@ -539,38 +539,6 @@ describe('prepareDuplicateForest + materialize — clone content and geometry', 
     expect(duplicate.components.points).toEqual({ points: geometry.points });
   });
 
-  it('variant of ComponentSet duplicates as an instance (frame with instance component)', () => {
-    const graph = createStandaloneSceneGraph();
-
-    // ComponentSet at non-zero position to catch transform-space bugs
-    const set = createNode('frame', {
-      transform: { x: 100, y: 50, width: 200, height: 100, rotation: 0 },
-    });
-    graph.addNode(set);
-    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
-    graph.updateComponent(set.id, 'children', {});
-
-    const variant = createNode('frame', {
-      transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 },
-    });
-    graph.addNode(variant, set.id);
-    graph.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
-    graph.updateComponent(set.id, 'componentSet', {
-      defaultVariantId: variant.id,
-    });
-
-    const [newId] = materializeOrThrow(graph, [variant.id]);
-    expect(newId).toBeDefined();
-
-    const newNode = graph.getNode(newId!)!;
-    expect(newNode.components.instance).toBeDefined();
-    expect(newNode.components.instance?.componentSetId).toBe(set.id);
-    expect(newNode.components.instance?.variantId).toBe(variant.id);
-    expect(newNode.components.fills).toBeUndefined();
-    expect(newNode.components.strokes).toBeUndefined();
-    expect(newNode.components.effects).toBeUndefined();
-  });
-
   it.each([
     ['rotation', 31, { rotation: 31, skew: -13 }],
     ['skew', -21, { rotation: 17, skew: -21 }],
@@ -766,7 +734,7 @@ describe('prepareDuplicateForest + materialize — clone content and geometry', 
     expect(graph.getNode(newId!)!.components.transform.rotation).toBe(-30);
   });
 
-  it('variant instance preserves the source variant world position', () => {
+  it('creates an instance with the variant world position and without authored paint', () => {
     // Regression for transform-space bug: copying variant.local verbatim to the
     // instance dropped the ComponentSet's transform contribution, placing the
     // instance at a different world position than the source.
@@ -794,6 +762,14 @@ describe('prepareDuplicateForest + materialize — clone content and geometry', 
     expect(variantWorld).toMatchObject({ x: 110, y: 70 });
 
     const [newId] = materializeOrThrow(graph, [variant.id]);
+    const newNode = graph.getNode(newId!)!;
+    expect(newNode.components.instance).toMatchObject({
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    expect(newNode.components.fills).toBeUndefined();
+    expect(newNode.components.strokes).toBeUndefined();
+    expect(newNode.components.effects).toBeUndefined();
     const newWorld = getWorldTransform(graph, newId!);
 
     // Instance must land at the SAME world position as the source variant
@@ -801,7 +777,7 @@ describe('prepareDuplicateForest + materialize — clone content and geometry', 
     expect(newWorld.y).toBe(variantWorld.y);
   });
 
-  it('variant instance preserves world position through nested ancestors', () => {
+  it('preserves a nested variant world position and inserts its copy next to the set', () => {
     // Same invariant under a deeper ancestor chain: outerFrame > set > variant.
     const graph = createStandaloneSceneGraph();
 
@@ -839,42 +815,7 @@ describe('prepareDuplicateForest + materialize — clone content and geometry', 
     expect(newNode.parentId).toBe(outerFrame.id);
     expect(newWorld.x).toBe(variantWorld.x);
     expect(newWorld.y).toBe(variantWorld.y);
-  });
-
-  it('variant instance lands as sibling of the ComponentSet, not inside it', () => {
-    const graph = createStandaloneSceneGraph();
-
-    const outerFrame = createNode('frame', {
-      transform: { x: 80, y: 120, width: 800, height: 600, rotation: 0 },
-    });
-    graph.addNode(outerFrame);
-
-    const set = createNode('frame', {
-      transform: { x: 40, y: 20, width: 200, height: 100, rotation: 0 },
-    });
-    graph.addNode(set, outerFrame.id);
-    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
-    graph.updateComponent(set.id, 'children', {});
-
-    const variant = createNode('frame', {
-      transform: { x: 5, y: 15, width: 100, height: 100, rotation: 0 },
-    });
-    graph.addNode(variant, set.id);
-    graph.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
-    graph.updateComponent(set.id, 'componentSet', {
-      defaultVariantId: variant.id,
-    });
-
-    const [newId] = materializeOrThrow(graph, [variant.id]);
-    expect(newId).toBeDefined();
-
-    const newNode = graph.getNode(newId!)!;
-    // Must be inside outerFrame (sibling of set), NOT inside the set
-    expect(newNode.parentId).toBe(outerFrame.id);
-
-    // The set's children should still be just the one variant
-    expect(graph.getChildIds(set.id)).toHaveLength(1);
-    expect(graph.getChildIds(set.id)[0]).toBe(variant.id);
+    expect(graph.getChildIds(set.id)).toEqual([variant.id]);
   });
 
   it('deep-clone preserves child→parent relationships under new ids', () => {

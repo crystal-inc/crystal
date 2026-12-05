@@ -8,28 +8,36 @@ const always = (path: string): number | undefined => {
   return undefined;
 };
 
-describe('evaluateExpression — operators', () => {
-  it('evaluates decimal', () => expect(evaluateExpression('1.5', always)).toBe(1.5));
-  it('decimal division', () => expect(evaluateExpression('10 / 4', always)).toBe(2.5));
-  it('modulo', () => expect(evaluateExpression('10 % 3', always)).toBe(1));
-  it('exponent', () => expect(evaluateExpression('2 ^ 3', always)).toBe(8));
-  it('unary minus', () => expect(evaluateExpression('-5 + 10', always)).toBe(5));
-  it('operator precedence', () => expect(evaluateExpression('2 + 3 * 4', always)).toBe(14));
-  it('nested parens', () => expect(evaluateExpression('((2 + 3) * (4 - 1))', always)).toBe(15));
+it('evaluates decimal arithmetic, operator precedence and grouping', () => {
+  for (const [expression, expected] of [
+    ['1.5', 1.5],
+    ['10 / 4', 2.5],
+    ['10 % 3', 1],
+    ['2 ^ 3', 8],
+    ['-5 + 10', 5],
+    ['2 + 3 * 4', 14],
+    ['((2 + 3) * (4 - 1))', 15],
+  ] as const) {
+    expect.soft(evaluateExpression(expression, always), expression).toBe(expected);
+  }
 });
 
-describe('evaluateExpression — whitelisted functions', () => {
-  it('roundTo(value, decimals)', () => expect(evaluateExpression('roundTo(3.14159, 2)', always)).toBe(3.14));
-  it('round', () => expect(evaluateExpression('round(3.6)', always)).toBe(4));
-  it('floor', () => expect(evaluateExpression('floor(3.9)', always)).toBe(3));
-  it('ceil', () => expect(evaluateExpression('ceil(3.1)', always)).toBe(4));
-  it('abs', () => expect(evaluateExpression('abs(-5)', always)).toBe(5));
-  it('min', () => expect(evaluateExpression('min(5, 2, 8)', always)).toBe(2));
-  it('max', () => expect(evaluateExpression('max(5, 2, 8)', always)).toBe(8));
-  it('pow', () => expect(evaluateExpression('pow(2, 5)', always)).toBe(32));
-  it('clamped', () => expect(evaluateExpression('clamped(15, 0, 10)', always)).toBe(10));
-  it('lerp', () => expect(evaluateExpression('lerp(0.5, 0, 100)', always)).toBe(50));
-  it('norm', () => expect(evaluateExpression('norm(5, 0, 10)', always)).toBe(0.5));
+it('evaluates every supported math function', () => {
+  for (const [expression, expected] of [
+    ['roundTo(3.14159, 2)', 3.14],
+    ['round(3.6)', 4],
+    ['floor(3.9)', 3],
+    ['ceil(3.1)', 4],
+    ['abs(-5)', 5],
+    ['min(5, 2, 8)', 2],
+    ['max(5, 2, 8)', 8],
+    ['pow(2, 5)', 32],
+    ['clamped(15, 0, 10)', 10],
+    ['lerp(0.5, 0, 100)', 50],
+    ['norm(5, 0, 10)', 0.5],
+  ] as const) {
+    expect.soft(evaluateExpression(expression, always), expression).toBe(expected);
+  }
 });
 
 describe('evaluateExpression — references', () => {
@@ -42,10 +50,14 @@ describe('evaluateExpression — references', () => {
   });
 });
 
-describe('evaluateExpression — error paths', () => {
-  it('returns undefined for syntax error', () => expect(evaluateExpression('2 +', always)).toBeUndefined());
-  it('returns undefined for unknown function', () => expect(evaluateExpression('sqrt(4)', always)).toBeUndefined());
-  it('returns undefined for empty input', () => expect(evaluateExpression('', always)).toBeUndefined());
-  it('returns undefined for division by zero', () => expect(evaluateExpression('1 / 0', always)).toBeUndefined());
-  it('returns undefined for unclosed brace', () => expect(evaluateExpression('{spacing.base', always)).toBeUndefined());
+it('returns undefined for syntax, lookup and arithmetic errors', () => {
+  for (const expression of [
+    '2 +',
+    'sqrt(4)',
+    '',
+    '1 / 0',
+    '{spacing.base',
+  ]) {
+    expect.soft(evaluateExpression(expression, always), JSON.stringify(expression)).toBeUndefined();
+  }
 });

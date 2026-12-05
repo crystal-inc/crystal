@@ -5,7 +5,7 @@ import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { contourCornerRadii } from '../../src/geometry/cornerKernel';
 
-import { serializeNodeToSvg } from '../../src/svg-export/serialize';
+import { serializeNodeToSvg } from '../../src/svg-export';
 import type { Fill } from '@repo/paint';
 import {
   evaluateSvgTransform,

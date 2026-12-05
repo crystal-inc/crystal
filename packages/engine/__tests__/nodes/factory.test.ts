@@ -208,7 +208,7 @@ describe('createNode', () => {
     expect(text.components.transform).toMatchObject({ width: 0, height: 0 });
   });
 
-  it('preserves an explicit transform while applying fresh defaults', () => {
+  it('preserves placement and paint overrides while supplying other rect defaults', () => {
     const transform = {
       x: 12,
       y: 34,
@@ -220,7 +220,19 @@ describe('createNode', () => {
     const node = createNode('rect', {
       transform,
       appearance: { opacity: 0.5 },
+      fills: {
+        fills: [
+          {
+            paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      },
     });
+
+    expect(node.id).toBe('test_1');
+    expect(node.type).toBe('rect');
 
     expect(node.components.transform).toEqual(transform);
     expect(node.components.appearance).toEqual({
@@ -229,7 +241,11 @@ describe('createNode', () => {
       locked: false,
       blendMode: 'normal',
     });
-    expect(hasComponent(node, 'fills')).toBe(true);
+    expect(node.components.fills?.fills[0]?.paint).toEqual({
+      type: 'solid',
+      color: { r: 1, g: 0, b: 0, a: 1 },
+    });
+    expect(hasComponent(node, 'children')).toBe(false);
     expect(hasComponent(node, 'cornerRadius')).toBe(true);
   });
 
@@ -292,23 +308,6 @@ describe('createNode', () => {
     });
   });
 
-  it('creates a rect with default components', () => {
-    const node = createNode('rect', {
-      transform: { x: 10, y: 20, width: 50, height: 50, rotation: 0 },
-    });
-    expect(node.id).toBe('test_1');
-    expect(node.type).toBe('rect');
-    expect(node.components.transform).toEqual({
-      x: 10,
-      y: 20,
-      width: 50,
-      height: 50,
-      rotation: 0,
-    });
-    expect(hasComponent(node, 'fills')).toBe(true);
-    expect(hasComponent(node, 'cornerRadius')).toBe(true);
-    expect(hasComponent(node, 'children')).toBe(false);
-  });
 
   it('creates a frame with children component', () => {
     const node = createNode('frame', {
@@ -399,18 +398,14 @@ describe('createNode', () => {
     );
   });
 
-  it('keeps creation definitions purely declarative', () => {
+  it('declares drag creation and lets only frames and sections capture siblings', () => {
     for (const type of ALL_NODE_TYPES) {
-      expect(Object.keys(getCreationDefinitionByType(type)).sort()).toEqual([
+      const definition = getCreationDefinitionByType(type);
+      expect(Object.keys(definition).sort(), type).toEqual([
         'interaction',
         'propertyMemory',
       ]);
-    }
-  });
-
-  it('opts frames and sections into capturing contained siblings during drag creation', () => {
-    for (const type of ALL_NODE_TYPES) {
-      const interaction = getCreationDefinitionByType(type).interaction;
+      const { interaction } = definition;
       expect(
         Boolean(
           interaction &&
@@ -445,15 +440,6 @@ describe('createNode', () => {
     });
   });
 
-  it('creates a line with points and strokes', () => {
-    const node = createNode('line', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    expect(hasComponent(node, 'points')).toBe(true);
-    expect(hasComponent(node, 'strokes')).toBe(true);
-    expect(hasComponent(node, 'fills')).toBe(false);
-  });
-
   it('creates an arrow with endpoints', () => {
     const node = createNode('arrow', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -479,36 +465,9 @@ describe('createNode', () => {
       expect(node.components.path.fillRule).toBe('nonzero');
     }
   });
-
-  it('applies component overrides', () => {
-    const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      fills: {
-        fills: [
-          {
-            paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
-            opacity: 1,
-            visible: true,
-          },
-        ],
-      },
-    });
-    if (hasComponent(node, 'fills')) {
-      expect(node.components.fills.fills[0]?.paint).toMatchObject({
-        type: 'solid',
-        color: { r: 1, g: 0, b: 0, a: 1 },
-      });
-    }
-  });
 });
 
 describe('createTestNode', () => {
-  it('supplies a complete test-only transform', () => {
-    const node = createTestNode('rect');
-
-    expect(node.components.transform).toEqual(EXPLICIT_TRANSFORM);
-  });
-
   it('merges transform overrides against the complete test-only transform', () => {
     const node = createTestNode('rect', {
       transform: { x: 25, height: 40, rotation: 15 },
@@ -579,17 +538,17 @@ describe('node defaults definitions', () => {
     expect(first.fills?.fills).not.toBe(second.fills?.fills);
   });
 
-  it('derives linear points from the supplied transform', () => {
-    const components = getNodeDefaultsDefinition('line').createComponents({
+  it('derives line points from the supplied transform and applies stroke defaults', () => {
+    const node = createNode('line', {
       transform: { ...transform, width: 240, height: 80 },
-      creationProperties: null,
-      content: undefined,
     });
 
-    expect(components.points?.points).toEqual([
+    expect(node.components.points?.points).toEqual([
       [0, 40],
       [240, 40],
     ]);
+    expect(hasComponent(node, 'strokes')).toBe(true);
+    expect(hasComponent(node, 'fills')).toBe(false);
   });
 
   it('lets explicit points override transform-derived linear defaults', () => {
