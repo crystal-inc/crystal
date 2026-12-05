@@ -162,8 +162,7 @@ describe('radialShape — typed corrupt-decode failure (never clamps)', () => {
     expect(() => graph.updateComponent(node.id, 'radialShape', { pointCount: 1 })).toThrow(
       SceneSchemaError,
     );
-    const read = graph.getNode(node.id)!;
-    if (hasComponent(read, 'radialShape')) expect(read.components.radialShape.pointCount).toBe(5);
+    expect(graph.getNode(node.id)?.components.radialShape?.pointCount).toBe(5);
   });
 });
 
