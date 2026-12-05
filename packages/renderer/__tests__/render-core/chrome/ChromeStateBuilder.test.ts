@@ -91,7 +91,7 @@ describe('buildChromeState', () => {
     });
   });
 
-  it('forwards precomputed corner-radius handles onto the state', () => {
+  it('keeps projected overlays and collaborator chrome in their own fields', () => {
     const cornerHandles = [
       {
         x: 10,
@@ -103,20 +103,6 @@ describe('buildChromeState', () => {
         radii: [4, 8, 12, 16] as [number, number, number, number],
       },
     ];
-    const state = buildChromeState({
-      selection: null,
-      hover: null,
-      marquee: null,
-      snapLines: [],
-      cornerHandles,
-      theme: 'light',
-      selectionColor: 0,
-      componentSelectionColor: 0,
-    });
-    expect(state.cornerHandles).toEqual(cornerHandles);
-  });
-
-  it('forwards pen-creation guides (rubber band + hint/connect) onto the wire', () => {
     const penGuides = [
       {
         x1: 10,
@@ -137,17 +123,65 @@ describe('buildChromeState', () => {
         isConnect: true,
       },
     ];
+    const hover = {
+      contour: [
+        {
+          ax: 5,
+          ay: 7,
+          inX: 0,
+          inY: 0,
+          outX: 0,
+          outY: 0,
+          hasIn: false,
+          hasOut: false,
+          startsSubPath: true,
+        },
+        {
+          ax: 85,
+          ay: 47,
+          inX: 0,
+          inY: 0,
+          outX: 0,
+          outY: 0,
+          hasIn: false,
+          hasOut: false,
+          startsSubPath: false,
+        },
+      ],
+      usesComponentAccent: false,
+    };
+    // The interpolator hands the builder already-eased world positions; the
+    // builder is a pure transform (no easing of its own).
+    const remoteCursors = [
+      { x: 60.5, y: 90.25, color: 0xff6b00ff, name: 'Ann' },
+      { x: 120, y: 40, color: 0x0d99ffff, name: 'Bob' },
+    ];
+    const remoteSelections = [
+      { x: 10, y: 20, w: 64, h: 40, rotation: 0, color: 0xff6b00ff },
+      { x: 90, y: 100, w: 50, h: 30, rotation: 0.52, color: 0x0d99ffff },
+    ];
+    const outlines = [{ x: 10, y: 20, w: 300, h: 180 }];
     const state = buildChromeState({
       selection: null,
-      hover: null,
       marquee: null,
       snapLines: [],
+      theme: 'dark',
+      selectionColor: 0x0d99ffff,
+      componentSelectionColor: 0x7b61ffff,
+      cornerHandles,
       penGuides,
-      theme: 'light',
-      selectionColor: 0,
-      componentSelectionColor: 0,
+      hover,
+      remoteCursors,
+      remoteSelections,
+      componentSetOutlines: outlines,
     });
+    expect(state.selection).toEqual([]);
+    expect(state.cornerHandles).toEqual(cornerHandles);
     expect(state.penGuides).toEqual(penGuides);
+    expect(state.hover).toEqual(hover);
+    expect(state.cursors).toEqual(remoteCursors);
+    expect(state.remoteSelections).toEqual(remoteSelections);
+    expect(state.componentSetOutlines).toEqual(outlines);
   });
 
   it('forwards measurement segments and appends the red number labels', () => {
@@ -247,46 +281,6 @@ describe('buildChromeState', () => {
     expect(state.labels).toEqual([]);
   });
 
-  it('forwards a precomputed hover contour onto the state', () => {
-    const hover = {
-      contour: [
-        {
-          ax: 5,
-          ay: 7,
-          inX: 0,
-          inY: 0,
-          outX: 0,
-          outY: 0,
-          hasIn: false,
-          hasOut: false,
-          startsSubPath: true,
-        },
-        {
-          ax: 85,
-          ay: 47,
-          inX: 0,
-          inY: 0,
-          outX: 0,
-          outY: 0,
-          hasIn: false,
-          hasOut: false,
-          startsSubPath: false,
-        },
-      ],
-      usesComponentAccent: false,
-    };
-    const state = buildChromeState({
-      selection: null,
-      hover,
-      marquee: null,
-      snapLines: [],
-      theme: 'light',
-      selectionColor: 0x0d99ffff,
-      componentSelectionColor: 0x7b61ffff,
-    });
-    expect(state.hover).toEqual(hover);
-  });
-
   it('forwards a curved hover contour without resolving it to points', () => {
     const hover = {
       contour: [
@@ -316,60 +310,6 @@ describe('buildChromeState', () => {
     expect(state.hover).toEqual(hover);
   });
 
-  it('forwards eased remote cursors onto the cursors wire array', () => {
-    // The interpolator hands the builder already-eased world positions; the
-    // builder is a pure transform (no easing of its own).
-    const remoteCursors = [
-      { x: 60.5, y: 90.25, color: 0xff6b00ff, name: 'Ann' },
-      { x: 120, y: 40, color: 0x0d99ffff, name: 'Bob' },
-    ];
-    const state = buildChromeState({
-      selection: null,
-      hover: null,
-      marquee: null,
-      snapLines: [],
-      remoteCursors,
-      theme: 'dark',
-      selectionColor: 0,
-      componentSelectionColor: 0,
-    });
-    expect(state.cursors).toEqual(remoteCursors);
-  });
-
-  it('forwards remote selection boxes (each in their own color) onto the wire', () => {
-    const remoteSelections = [
-      { x: 10, y: 20, w: 64, h: 40, rotation: 0, color: 0xff6b00ff },
-      { x: 90, y: 100, w: 50, h: 30, rotation: 0.52, color: 0x0d99ffff },
-    ];
-    const state = buildChromeState({
-      selection: null,
-      hover: null,
-      marquee: null,
-      snapLines: [],
-      remoteSelections,
-      theme: 'dark',
-      selectionColor: 0,
-      componentSelectionColor: 0,
-    });
-    expect(state.remoteSelections).toEqual(remoteSelections);
-  });
-
-  it('forwards persistent Component Set outlines independently of selection', () => {
-    const outlines = [{ x: 10, y: 20, w: 300, h: 180 }];
-    const state = buildChromeState({
-      selection: null,
-      hover: null,
-      autoLayoutMarks: [],
-      componentSetOutlines: outlines,
-      marquee: null,
-      snapLines: [],
-      theme: 'light',
-      selectionColor: 0,
-      componentSelectionColor: 0,
-    });
-
-    expect(state.componentSetOutlines).toEqual(outlines);
-  });
 });
 
 it('keeps signed spacing and Auto text in the shared label channel alongside marks', () => {

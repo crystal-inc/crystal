@@ -71,7 +71,7 @@ function expectPointClose(actual: Point, expected: Point, precision = 6): void {
 const HALF_PI = Math.PI / 2;
 
 describe('resolveBoxLabelPlacement — the unrotated familiar placement', () => {
-  it('anchors a top/start label on the local top edge at its top-left corner', () => {
+  it('anchors start, center and end along the readable top edge', () => {
     const placement = resolveBoxLabelPlacement(SQUARE, TOP_START);
 
     expect(placement).not.toBeNull();
@@ -83,6 +83,16 @@ describe('resolveBoxLabelPlacement — the unrotated familiar placement', () => 
     expect(placement!.edgeLength).toBeCloseTo(100, 12);
     expect(placement!.gapPx).toBe(6);
     expect(placement!.align).toBe('start');
+    const center = resolveBoxLabelPlacement(SQUARE, {
+      ...TOP_START,
+      align: 'center',
+    })!;
+    const end = resolveBoxLabelPlacement(SQUARE, {
+      ...TOP_START,
+      align: 'end',
+    })!;
+    expectPointClose(center.anchor, { x: 50, y: 0 });
+    expectPointClose(end.anchor, { x: 100, y: 0 });
   });
 
   it('anchors a bottom/center label at the bottom-edge midpoint, reading left to right', () => {
@@ -100,16 +110,6 @@ describe('resolveBoxLabelPlacement — the unrotated familiar placement', () => 
     expectPointClose(placement!.tangent, { x: 1, y: 0 });
     expectPointClose(placement!.normal, { x: 0, y: 1 });
     expect(placement!.angleRad).toBeCloseTo(0, 12);
-  });
-
-  it('resolves start / center / end as distinct anchors along the readable tangent', () => {
-    const start = resolveBoxLabelPlacement(SQUARE, TOP_START)!;
-    const center = resolveBoxLabelPlacement(SQUARE, { ...TOP_START, align: 'center' })!;
-    const end = resolveBoxLabelPlacement(SQUARE, { ...TOP_START, align: 'end' })!;
-
-    expectPointClose(start.anchor, { x: 0, y: 0 });
-    expectPointClose(center.anchor, { x: 50, y: 0 });
-    expectPointClose(end.anchor, { x: 100, y: 0 });
   });
 
   it('serves any requested visual side through the same contract', () => {
@@ -170,25 +170,19 @@ describe('resolveBoxLabelPlacement — the rotation matrix', () => {
       expect(badge.align).toBe('center');
       expect(badge.angleRad).toBeGreaterThan(-HALF_PI);
       expect(badge.angleRad).toBeLessThanOrEqual(HALF_PI);
+
+      if (rotation === 45) {
+        const independent = resolveBoxLabelPlacement(box, {
+          side: 'bottom',
+          align: 'center',
+          gapPx: 8,
+        })!;
+        // Both contests break ties in local edge order, so resolving bottom
+        // independently would choose a different edge from the paired badge.
+        expect(independent.edgeIndex).not.toBe(badge.edgeIndex);
+      }
     });
   }
-
-  it('pairs the name and badge on opposite edges at an exact diagonal tie, which a second bottom contest would not', () => {
-    const box = turned(45);
-    const name = resolveBoxLabelPlacement(box, TOP_START)!;
-    const paired = resolveOppositeBoxLabelPlacement(box, TOP_CENTER)!;
-    const independent = resolveBoxLabelPlacement(box, {
-      side: 'bottom',
-      align: 'center',
-      gapPx: 8,
-    })!;
-
-    expect(paired.edgeIndex).toBe((name.edgeIndex + 2) % 4);
-    // The tie-break runs in logical edge order for BOTH contests, so an
-    // independently resolved bottom edge is NOT the opposite of the top one —
-    // which is exactly why the pair is derived from one contest.
-    expect(independent.edgeIndex).not.toBe(paired.edgeIndex);
-  });
 });
 
 describe('resolveBoxLabelPlacement — edge-selection and readability boundaries', () => {
@@ -253,23 +247,23 @@ describe('resolveBoxLabelPlacement — edge-selection and readability boundaries
     { boundary: -135, edges: [2, 1, 1] },
   ] as const;
 
-  for (const { boundary, edges } of boundaryEdges) {
-    it(`keeps paint, collision and hit testing together across the ${boundary}° tie`, () => {
-      const graph = createStandaloneSceneGraph();
-      try {
-        const node = createTestNode('frame', {
-          transform: {
-            x: 40,
-            y: 25,
-            width: 300,
-            height: 150,
-            rotation: 0,
-            skew: 0,
-          },
-        });
-        node.name = 'Boundary frame';
-        graph.addNode(node);
-        const { id: nodeId } = node;
+  it('keeps paint, collision and hit testing together around all four diagonal ties', () => {
+    const graph = createStandaloneSceneGraph();
+    try {
+      const node = createTestNode('frame', {
+        transform: {
+          x: 40,
+          y: 25,
+          width: 300,
+          height: 150,
+          rotation: 0,
+          skew: 0,
+        },
+      });
+      node.name = 'Boundary frame';
+      graph.addNode(node);
+      const { id: nodeId } = node;
+      for (const { boundary, edges } of boundaryEdges) {
         for (const [index, offset] of [
           -EPSILON_DEG,
           0,
@@ -380,11 +374,11 @@ describe('resolveBoxLabelPlacement — edge-selection and readability boundaries
             ).toBe(expected);
           }
         }
-      } finally {
-        graph.destroy();
       }
-    });
-  }
+    } finally {
+      graph.destroy();
+    }
+  });
 
   it('keeps a vertical edge reading downward at exactly +90°, and flips it at -90°', () => {
     // A box whose local top edge runs straight DOWN the screen reads +90°.

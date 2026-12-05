@@ -419,7 +419,7 @@ describe('InteractionLayer', () => {
     expect(low.ups).toEqual([9]);
   });
 
-  it('distinguishes pointer cancellation, pressed capture loss and released capture loss', () => {
+  it('distinguishes cancellation, capture loss and a page switch across separate pointer streams', () => {
     const ctx = context();
     const layer = createLayer();
     const handler = new MockHandler(10, true);
@@ -447,19 +447,18 @@ describe('InteractionLayer', () => {
     expect(handler.ups).toEqual([5]);
     expect(handler.cancellations).toEqual(['pointer-cancel', 'lost-capture']);
     expect(handler.isInteractionActive()).toBe(false);
-  });
 
-  it('cancels an interaction immediately when the active page changes', () => {
-    const ctx = context();
-    const layer = createLayer();
-    const handler = new MockHandler(10, true);
-    layer.register(handler);
-    layer.initAll(ctx as any);
-
-    layer.route(pointer('pointerdown', 2), ctx.canvas);
+    layer.route(pointer('pointerdown', 6, 1), ctx.canvas);
+    expect(handler.isInteractionActive()).toBe(true);
     ctx.swapPage();
-
-    expect(handler.cancellations).toEqual(['context-changed']);
+    expect(handler.cancellations).toEqual([
+      'pointer-cancel',
+      'lost-capture',
+      'context-changed',
+    ]);
+    expect(handler.isInteractionActive()).toBe(false);
+    layer.route(pointer('pointerup', 6), ctx.canvas);
+    expect(handler.ups).toEqual([5]);
   });
 
   it('normalizes context teardown to pointercancel for handlers using the base contract', () => {
@@ -980,72 +979,43 @@ describe('InteractionLayer', () => {
     uninstall();
   });
 
-  it('cancels an in-flight gesture with the reset reason', async () => {
-    const layer = createLayer();
-    const handler = new MockHandler(10, true);
-    layer.register(handler);
-    const ctx = context();
-    layer.initAll(ctx as any);
-
-    layer.route(pointer('pointerdown', 15, 1), ctx.canvas);
-    await layer.beginReset();
-
-    expect(handler.cancellations).toEqual(['reset']);
-  });
-
-  it('tracks and drains asynchronous cancellation settlement during reset', async () => {
+  it('freezes new input before reset cancellation and waits for its async settlement', async () => {
     const terminal = deferred<void>();
+    const layer = createLayer();
+    const ctx = context();
+    const pointerDowns: number[] = [];
     class AsyncCancelHandler extends MockHandler {
+      override onPointerDown(event: PointerEvent): void {
+        super.onPointerDown(event);
+        pointerDowns.push(event.pointerId);
+      }
       override onCancel(reason: string): Promise<void> {
         super.onCancel(reason);
+        layer.route(pointer('pointerdown', 19, 1), ctx.canvas);
         return terminal.promise;
       }
     }
-    const layer = createLayer();
     const handler = new AsyncCancelHandler(10, true);
-    const ctx = context();
     layer.register(handler);
-    layer.initAll(ctx as any);
+    layer.initAll(ctx as never);
     layer.route(pointer('pointerdown', 18, 1), ctx.canvas);
 
     let resetSettled = false;
     const reset = layer.beginReset().then(() => {
       resetSettled = true;
     });
-    for (let index = 0; index < 5; index += 1) {
-      await Promise.resolve();
+    try {
+      for (let index = 0; index < 5; index += 1) {
+        await Promise.resolve();
+      }
+      expect(handler.cancellations).toEqual(['reset']);
+      expect(pointerDowns).toEqual([18]);
+      expect(resetSettled).toBe(false);
+    } finally {
+      terminal.resolve();
+      await reset;
     }
-
-    expect(handler.cancellations).toEqual(['reset']);
-    expect(resetSettled).toBe(false);
-    terminal.resolve();
-    await reset;
     expect(resetSettled).toBe(true);
-  });
-
-  it('freezes input before invoking cancellation callbacks', async () => {
-    const layer = createLayer();
-    const ctx = context();
-    let pointerDowns = 0;
-    class ReentrantCancelHandler extends MockHandler {
-      override onPointerDown(): void {
-        super.onPointerDown();
-        pointerDowns += 1;
-      }
-      override onCancel(reason: string): void {
-        super.onCancel(reason);
-        layer.route(pointer('pointerdown', 17, 1), ctx.canvas);
-      }
-    }
-    const handler = new ReentrantCancelHandler(10, true);
-    layer.register(handler);
-    layer.initAll(ctx as any);
-
-    layer.route(pointer('pointerdown', 16, 1), ctx.canvas);
-    await layer.beginReset();
-
-    expect(pointerDowns).toBe(1);
-    expect(handler.cancellations).toEqual(['reset']);
   });
 
   it('clears a selected logical instance layer on Escape', () => {
@@ -1104,13 +1074,36 @@ describe('InteractionLayer', () => {
     expect(ctx.clearSelectionCalls()).toBe(1);
   });
 
-  it('lets Escape clear Pen selection after Enter committed the path and returned to Move', async () => {
+  it('discards or commits staged Pen points on Escape and clears selection after Enter returns to Move', async () => {
     const pen = realPenCoordinator();
+    const penTool = { activeTool: 'pen', activeSubTool: 'pen' };
     pen.routeClick(10, 10);
-    pen.routeClick(80, 30);
+    pen.pressKey('Escape');
+    await vi.waitFor(() => expect(pen.graph.getAllNodes().size).toBe(0));
+    expect(pen.selectedIds.size).toBe(0);
+    expect(pen.activeTool()).toEqual(penTool);
 
-    pen.pressKey('Enter');
+    pen.routeClick(40, 20);
+    pen.routeClick(90, 50);
+    pen.pressKey('Escape');
     await vi.waitFor(() => expect(pen.graph.getAllNodes().size).toBe(1));
+    await vi.waitFor(() => expect(pen.selectedIds.size).toBe(1));
+    const escapedPathId = [...pen.selectedIds][0]!;
+    expect(
+      pen.graph.getNode(escapedPathId)?.components.path?.subPaths[0],
+    ).toMatchObject({
+      closed: false,
+      vertices: [
+        { x: 0, y: 0 },
+        { x: 50, y: 30 },
+      ],
+    });
+    expect(pen.activeTool()).toEqual(penTool);
+
+    pen.routeClick(200, 80);
+    pen.routeClick(270, 120);
+    pen.pressKey('Enter');
+    await vi.waitFor(() => expect(pen.graph.getAllNodes().size).toBe(2));
     await vi.waitFor(() =>
       expect(pen.activeTool()).toEqual({
         activeTool: 'move',
@@ -1118,10 +1111,10 @@ describe('InteractionLayer', () => {
       }),
     );
     expect(pen.selectedIds.size).toBe(1);
-
+    expect(pen.selectedIds.has(escapedPathId)).toBe(false);
     pen.pressKey('Escape');
-
     expect(pen.selectedIds).toEqual(new Set());
+    expect(pen.graph.getAllNodes().size).toBe(2);
   });
 
   it('lets Escape reset Pen after Backspace removes the final staged point', () => {
@@ -1143,51 +1136,19 @@ describe('InteractionLayer', () => {
     });
   });
 
-  it.each([
-    ['drops one staged point', [[10, 10]], 0, 0],
-    [
-      'commits a two-point open path',
-      [
-        [10, 10],
-        [80, 30],
-      ],
-      1,
-      1,
-    ],
-  ] as const)(
-    'active Pen Escape %s and leaves Pen selected',
-    async (_label, points, expectedNodes, expectedSelection) => {
-      const pen = realPenCoordinator();
-      for (const [x, y] of points) pen.routeClick(x, y);
-
-      pen.pressKey('Escape');
-
-      await vi.waitFor(() =>
-        expect(pen.graph.getAllNodes().size).toBe(expectedNodes),
-      );
-      await vi.waitFor(() =>
-        expect(pen.selectedIds.size).toBe(expectedSelection),
-      );
-      expect(pen.activeTool()).toEqual({
-        activeTool: 'pen',
-        activeSubTool: 'pen',
-      });
-    },
-  );
-
-  it('ignores repeated Escape keydown events', () => {
-    const ctx = context({
-      activeTool: { activeTool: 'move', activeSubTool: 'hand' },
-    });
+  it('ignores repeated Escape keydown and lets editable DOM targets handle it', () => {
+    const hand = { activeTool: 'move', activeSubTool: 'hand' };
+    const rect = { activeTool: 'shapes', activeSubTool: 'rect' };
+    const ctx = context({ activeTool: hand });
     const layer = createLayer();
     layer.initAll(ctx as never);
 
     ctx.pressEscape({ repeat: true });
+    expect(ctx.activeTool()).toEqual(hand);
 
-    expect(ctx.activeTool()).toEqual({
-      activeTool: 'move',
-      activeSubTool: 'hand',
-    });
+    ctx.state.setActiveSubTool(rect.activeTool, rect.activeSubTool);
+    ctx.pressEscape({ target: document.createElement('input') });
+    expect(ctx.activeTool()).toEqual(rect);
   });
 
   it('handles Escape on successive pointer streams with each held modifier', () => {
@@ -1218,66 +1179,28 @@ describe('InteractionLayer', () => {
     }
   });
 
-  it('leaves editable DOM targets to their local UI', () => {
-    const ctx = context({
-      activeTool: { activeTool: 'shapes', activeSubTool: 'rect' },
-    });
-    const layer = createLayer();
-    layer.initAll(ctx as never);
-
-    ctx.pressEscape({ target: document.createElement('input') });
-
-    expect(ctx.activeTool()).toEqual({
-      activeTool: 'shapes',
-      activeSubTool: 'rect',
-    });
-  });
-
-  it('exits text editing before resetting the active tool', () => {
-    const ctx = context({
-      activeTool: { activeTool: 'shapes', activeSubTool: 'rect' },
-      editingNodeId: 'text-1',
-    });
+  it('exits text and path editing before resetting the tool and leaves idle Move alone', () => {
+    const rect = { activeTool: 'shapes', activeSubTool: 'rect' };
+    const moveTool = { activeTool: 'move', activeSubTool: 'move' };
+    const ctx = context({ activeTool: rect, editingNodeId: 'text-1' });
     const layer = createLayer();
     layer.initAll(ctx as never);
 
     ctx.pressEscape();
-
     expect(ctx.exitEditingCalls()).toBe(1);
-    expect(ctx.activeTool()).toEqual({
-      activeTool: 'shapes',
-      activeSubTool: 'rect',
-    });
-  });
+    expect(ctx.activeTool()).toEqual(rect);
 
-  it('exits idle path editing before resetting the active tool', () => {
-    const ctx = context({
-      activeTool: { activeTool: 'shapes', activeSubTool: 'rect' },
-      editingPathId: 'path-1',
-    });
-    const layer = createLayer();
-    layer.initAll(ctx as never);
-
+    ctx.state.setEditingPathId('path-1');
+    expect(ctx.editingPathId()).toBe('path-1');
     ctx.pressEscape();
-
     expect(ctx.editingPathId()).toBeNull();
-    expect(ctx.activeTool()).toEqual({
-      activeTool: 'shapes',
-      activeSubTool: 'rect',
-    });
-  });
-
-  it('does nothing when idle move is already active without a selection', () => {
-    const ctx = context();
-    const layer = createLayer();
-    layer.initAll(ctx as never);
+    expect(ctx.exitEditingCalls()).toBe(1);
+    expect(ctx.activeTool()).toEqual(rect);
 
     ctx.pressEscape();
-
-    expect(ctx.activeTool()).toEqual({
-      activeTool: 'move',
-      activeSubTool: 'move',
-    });
+    expect(ctx.activeTool()).toEqual(moveTool);
+    ctx.pressEscape();
+    expect(ctx.activeTool()).toEqual(moveTool);
     expect(ctx.clearSelectionCalls()).toBe(0);
   });
 
@@ -1539,7 +1462,7 @@ function dismissalPress(pointerId = 41) {
   return event;
 }
 
-it('ignores only a creation click on an input-dismissal press and accepts the next ordinary click', () => {
+it('ignores a dismissal click, accepts an ordinary click, and starts creation at the original press only after a real drag', () => {
   const layer = createLayer();
   const handler = new ClickActionHandler('create-element');
   const ctx = context();
@@ -1561,6 +1484,32 @@ it('ignores only a creation click on an input-dismissal press and accepts the ne
   layer.route(pointer('pointerup', 42), ctx.canvas);
   expect(handler.downs).toHaveLength(1);
   expect(handler.ups).toEqual([42]);
+
+  const drag = dismissalPress(43);
+  layer.route(drag, ctx.canvas);
+  layer.route(
+    new PointerEvent('pointermove', {
+      pointerId: drag.pointerId,
+      clientX: 22,
+      clientY: 30,
+      buttons: 1,
+    }),
+    ctx.canvas,
+  );
+  expect(handler.downs.map((event) => event.pointerId)).toEqual([42]);
+  layer.route(
+    new PointerEvent('pointermove', {
+      pointerId: drag.pointerId,
+      clientX: 40,
+      clientY: 50,
+      buttons: 1,
+    }),
+    ctx.canvas,
+  );
+  expect(handler.downs.slice(1)).toEqual([drag]);
+  expect(handler.moves).toEqual([43]);
+  layer.route(pointer('pointerup', 43), ctx.canvas);
+  expect(handler.ups).toEqual([42, 43]);
 });
 
 it.each(['select-element', 'edit-element'] as const)(
@@ -1579,70 +1528,56 @@ it.each(['select-element', 'edit-element'] as const)(
   },
 );
 
-it('starts creation from the original press on the first real drag movement', () => {
+it('independently retires deferred dismissal presses on every terminal and accepts ordinary clicks afterward', () => {
   const layer = createLayer();
   const handler = new ClickActionHandler('create-element');
   const ctx = context();
   layer.register(handler);
-  layer.initAll(ctx as any);
-  const down = dismissalPress();
-  layer.route(down, ctx.canvas);
-  layer.route(
-    new PointerEvent('pointermove', {
-      pointerId: down.pointerId,
-      clientX: 22,
-      clientY: 30,
-      buttons: 1,
-    }),
-    ctx.canvas,
-  );
-  expect(handler.downs).toEqual([]);
-  layer.route(
-    new PointerEvent('pointermove', {
-      pointerId: down.pointerId,
-      clientX: 40,
-      clientY: 50,
-      buttons: 1,
-    }),
-    ctx.canvas,
-  );
-  expect(handler.downs).toEqual([down]);
-  expect(handler.moves).toEqual([down.pointerId]);
-  layer.route(pointer('pointerup', down.pointerId), ctx.canvas);
-  expect(handler.ups).toEqual([down.pointerId]);
-});
+  layer.initAll(ctx as never);
+  const terminals = [
+    [
+      'pointercancel',
+      (id: number) => layer.route(pointer('pointercancel', id, 1), ctx.canvas),
+    ],
+    [
+      'lostpointercapture',
+      (id: number) =>
+        layer.route(pointer('lostpointercapture', id, 1), ctx.canvas),
+    ],
+    ['window-blur', () => window.dispatchEvent(new Event('blur'))],
+    ['context-changed', () => ctx.swapPage()],
+  ] as const;
+  const accepted: number[] = [];
+  for (const [index, [label, terminate]] of terminals.entries()) {
+    const id = 51 + index * 2;
+    layer.route(dismissalPress(id), ctx.canvas);
+    terminate(id);
+    layer.route(
+      new PointerEvent('pointermove', {
+        pointerId: id,
+        clientX: 80,
+        clientY: 90,
+        buttons: 1,
+      }),
+      ctx.canvas,
+    );
+    layer.route(pointer('pointerup', id), ctx.canvas);
+    expect(
+      handler.downs.map((event) => event.pointerId),
+      label,
+    ).toEqual(accepted);
+    expect(handler.ups, label).toEqual(accepted);
 
-it.each([
-  'pointercancel',
-  'lostpointercapture',
-  'window-blur',
-  'context-changed',
-] as const)(
-  'retires a deferred dismissal press on %s without a later accidental creation',
-  (reason) => {
-    const layer = createLayer();
-    const handler = new ClickActionHandler('create-element');
-    const ctx = context();
-    layer.register(handler);
-    layer.initAll(ctx as any);
-    const press = dismissalPress();
-    layer.route(press, ctx.canvas);
-    if (reason === 'window-blur') window.dispatchEvent(new Event('blur'));
-    else if (reason === 'context-changed') ctx.swapPage();
-    else
-      layer.route(
-        new PointerEvent(reason, { pointerId: press.pointerId, buttons: 1 }),
-        ctx.canvas,
-      );
-    layer.route(pointer('pointerup', press.pointerId), ctx.canvas);
-    expect(handler.downs).toEqual([]);
-    expect(handler.ups).toEqual([]);
-    layer.route(pointer('pointerdown', 51, 1), ctx.canvas);
-    layer.route(pointer('pointerup', 51), ctx.canvas);
-    expect(handler.downs).toHaveLength(1);
-    expect(handler.ups).toEqual([51]);
-  },
-);
+    layer.route(pointer('pointerdown', id + 1, 1), ctx.canvas);
+    layer.route(pointer('pointerup', id + 1), ctx.canvas);
+    accepted.push(id + 1);
+    expect(
+      handler.downs.map((event) => event.pointerId),
+      label,
+    ).toEqual(accepted);
+    expect(handler.ups, label).toEqual(accepted);
+  }
+});
 
 it.each(['tool', 'viewport'] as const)(
   'retires an unstarted dismissal press when the %s changes',

@@ -133,7 +133,7 @@ function uniformSteps(sourceText: string, perUnit: number): RunSpec['steps'] {
 }
 
 describe('decodeLayoutSnapshot', () => {
-  it('decodes a two-line snapshot with multiple runs', () => {
+  it('decodes line and run geometry and uses the exact caret advances', () => {
     const buf = buildSnapshot([
       {
         blockStart: 0,
@@ -244,6 +244,34 @@ describe('decodeLayoutSnapshot', () => {
     expect(result.inlineSize).toBe(75);
     // blockSize = max(blockStart + blockSize) = max(0+20, 20+24) = 44.
     expect(result.blockSize).toBe(44);
+
+    // pm 3 = before the 3rd char ('l') → run-local offset 2 → advances[1] = 16.
+    const midWord = mapPMPosToLayout({
+      pmPos: 3,
+      layout: result,
+      containerInlineSize: 200,
+      storedMarks: null,
+    });
+    expect(midWord.line).toBe(0);
+    expect(midWord.inlineStart).toBeCloseTo(16, 3);
+
+    // Runs: 'Hello' pm 1..6, 'World' pm 6..11. pm 6 = start of the bold 'World'
+    // run → priorRuns inlineSize (40) + 0.
+    const caret = mapPMPosToLayout({
+      pmPos: 6,
+      layout: result,
+      containerInlineSize: 200,
+      storedMarks: null,
+    });
+    expect(caret.inlineStart).toBeCloseTo(40, 3);
+    // pm 8 = 3rd char of 'World' ('r') → 40 + advances[1] = 40 + 14 = 54.
+    const caret2 = mapPMPosToLayout({
+      pmPos: 8,
+      layout: result,
+      containerInlineSize: 200,
+      storedMarks: null,
+    });
+    expect(caret2.inlineStart).toBeCloseTo(54, 3);
   });
 
   it('keeps authored PM source while exposing the exact textCase-painted run', () => {
@@ -278,19 +306,13 @@ describe('decodeLayoutSnapshot', () => {
     });
   });
 
-  it('decodes an empty (no-line) snapshot to a zero result', () => {
-    const buf = buildSnapshot([]);
-    const result = decodeLayoutSnapshot(buf);
-    expect(result.lines).toHaveLength(0);
-    expect(result.inlineSize).toBe(0);
-    expect(result.blockSize).toBe(0);
-  });
-
-  it('decodes a too-short buffer (no header) to a zero result', () => {
-    const result = decodeLayoutSnapshot(new ArrayBuffer(0));
-    expect(result.lines).toHaveLength(0);
-    expect(result.inlineSize).toBe(0);
-    expect(result.blockSize).toBe(0);
+  it('returns zero extents for an empty layout and a missing header', () => {
+    for (const buffer of [buildSnapshot([]), new ArrayBuffer(0)]) {
+      const result = decodeLayoutSnapshot(buffer);
+      expect(result.lines).toHaveLength(0);
+      expect(result.inlineSize).toBe(0);
+      expect(result.blockSize).toBe(0);
+    }
   });
 
   it('fails closed on a wrong version byte', () => {
@@ -349,71 +371,6 @@ describe('revision-gated layout readback', () => {
 });
 
 describe('decoded snapshot drives the caret helpers (glyph-complete)', () => {
-  // 'Hello' run with per-char advances [8,16,24,32,40] — uniform suffices to
-  // prove the mappers index BETWEEN glyphs (not just at run boundaries).
-  const layout = decodeLayoutSnapshot(
-    buildSnapshot([
-      {
-        blockStart: 0,
-        baseline: 16,
-        height: 20,
-        xOrigin: 0,
-        pmStart: 1,
-        pmEnd: 11,
-        runs: [
-          {
-            pmStart: 1,
-            pmEnd: 6,
-            xOffset: 0,
-            width: 40,
-            sourceText: 'Hello',
-            steps: uniformSteps('Hello', 8),
-          },
-          {
-            pmStart: 6,
-            pmEnd: 11,
-            xOffset: 40,
-            width: 35,
-            sourceText: 'World',
-            steps: uniformSteps('World', 7),
-          },
-        ],
-      },
-    ]),
-  );
-
-  it('positions the caret mid-word from the snapshot advances', () => {
-    // pm 3 = before the 3rd char ('l') → run-local offset 2 → advances[1] = 16.
-    const caret = mapPMPosToLayout({
-      pmPos: 3,
-      layout,
-      containerInlineSize: 200,
-      storedMarks: null,
-    });
-    expect(caret.line).toBe(0);
-    expect(caret.inlineStart).toBeCloseTo(16, 3);
-  });
-
-  it('positions the caret across a run boundary', () => {
-    // Runs: 'Hello' pm 1..6, 'World' pm 6..11. pm 6 = start of the bold 'World'
-    // run → priorRuns inlineSize (40) + 0.
-    const caret = mapPMPosToLayout({
-      pmPos: 6,
-      layout,
-      containerInlineSize: 200,
-      storedMarks: null,
-    });
-    expect(caret.inlineStart).toBeCloseTo(40, 3);
-    // pm 8 = 3rd char of 'World' ('r') → 40 + advances[1] = 40 + 14 = 54.
-    const caret2 = mapPMPosToLayout({
-      pmPos: 8,
-      layout,
-      containerInlineSize: 200,
-      storedMarks: null,
-    });
-    expect(caret2.inlineStart).toBeCloseTo(54, 3);
-  });
-
   it('preserves an explicit painted gap between mixed runs', () => {
     const gapped = decodeLayoutSnapshot(
       buildSnapshot([
@@ -520,10 +477,12 @@ describe('samplePixel over a mock render-core module', () => {
     mod: RenderCoreReadbackExports;
     calls: { x: number; y: number; w: number; h: number }[];
     pixelBuffer: Uint8Array;
+    setReportedLength: (length: number) => void;
   } {
     const PTR = 64;
     const heap = new Uint8Array(256);
     heap.set(pixel, PTR);
+    let reportedLength = pixel.length;
     const calls: { x: number; y: number; w: number; h: number }[] = [];
     const mod: RenderCoreReadbackExports = {
       _text_layout_snapshot: () => 0,
@@ -533,16 +492,26 @@ describe('samplePixel over a mock render-core module', () => {
         calls.push({ x, y, w, h });
         return PTR;
       },
-      _sample_pixels_len: () => pixel.length,
+      _sample_pixels_len: () => reportedLength,
       _malloc: () => 0,
       _free: () => {},
       HEAPU8: heap,
     };
-    return { mod, calls, pixelBuffer: heap.subarray(PTR, PTR + pixel.length) };
+    return {
+      mod,
+      calls,
+      pixelBuffer: heap.subarray(PTR, PTR + pixel.length),
+      setReportedLength: (length) => {
+        reportedLength = length;
+      },
+    };
   }
 
-  it('reads a 1×1 device-pixel rect at the rounded coord and decodes it', () => {
-    const { mod, calls, pixelBuffer } = mockModule([128, 64, 32, 0]);
+  it('reads rounded pixels and owned regions, and rejects incomplete and empty reads', () => {
+    const { mod, calls, pixelBuffer, setReportedLength } = mockModule([
+      128, 64, 32, 0, 0, 0, 0, 0,
+    ]);
+    setReportedLength(4);
     const channel = createRenderCoreReadbackChannel(mod, () => undefined);
     const rgba = channel.samplePixel(12.4, 34.7);
     expect(rgba).not.toBeNull();
@@ -561,24 +530,21 @@ describe('samplePixel over a mock render-core module', () => {
       { x: 12, y: 35, w: 1, h: 1 },
       { x: 12, y: 35, w: 1, h: 1 },
     ]);
-  });
 
-  it('copies a tightly packed pixel region and rejects incomplete reads', () => {
-    const { mod, calls } = mockModule([255, 0, 0, 255, 0, 255, 0, 255]);
-    const channel = createRenderCoreReadbackChannel(mod, () => undefined);
+    calls.length = 0;
+    pixelBuffer.set([255, 0, 0, 255, 0, 255, 0, 255]);
+    setReportedLength(8);
     const pixels = channel.sampleRegion!(12, 34, 2, 1);
     expect(pixels).toEqual(new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255]));
     mod.HEAPU8.fill(0);
     expect(pixels?.[0]).toBe(255);
     expect(calls).toEqual([{ x: 12, y: 34, w: 2, h: 1 }]);
     expect(channel.sampleRegion!(12, 34, 3, 1)).toBeNull();
-  });
 
-  it('returns null when the wasm read reports zero length (out of bounds)', () => {
-    const { mod } = mockModule([]);
-    const channel = createRenderCoreReadbackChannel(mod, () => undefined);
+    setReportedLength(0);
     expect(channel.samplePixel(0, 0)).toBeNull();
   });
+
 });
 
 it('a channel without render-core has no layout or pixels and rejects label measurement', async () => {

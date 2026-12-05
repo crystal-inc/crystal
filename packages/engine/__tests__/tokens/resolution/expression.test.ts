@@ -9,17 +9,11 @@ const always = (path: string): number | undefined => {
 };
 
 describe('evaluateExpression — operators', () => {
-  it('evaluates simple number', () => expect(evaluateExpression('42', always)).toBe(42));
   it('evaluates decimal', () => expect(evaluateExpression('1.5', always)).toBe(1.5));
-  it('adds', () => expect(evaluateExpression('2 + 3', always)).toBe(5));
-  it('subtracts', () => expect(evaluateExpression('10 - 4', always)).toBe(6));
-  it('multiplies', () => expect(evaluateExpression('4 * 5', always)).toBe(20));
-  it('divides', () => expect(evaluateExpression('12 / 4', always)).toBe(3));
   it('decimal division', () => expect(evaluateExpression('10 / 4', always)).toBe(2.5));
   it('modulo', () => expect(evaluateExpression('10 % 3', always)).toBe(1));
   it('exponent', () => expect(evaluateExpression('2 ^ 3', always)).toBe(8));
   it('unary minus', () => expect(evaluateExpression('-5 + 10', always)).toBe(5));
-  it('parens', () => expect(evaluateExpression('(2 + 3) * 4', always)).toBe(20));
   it('operator precedence', () => expect(evaluateExpression('2 + 3 * 4', always)).toBe(14));
   it('nested parens', () => expect(evaluateExpression('((2 + 3) * (4 - 1))', always)).toBe(15));
 });
@@ -39,14 +33,13 @@ describe('evaluateExpression — whitelisted functions', () => {
 });
 
 describe('evaluateExpression — references', () => {
-  it('resolves {path} syntax', () => expect(evaluateExpression('{a} + {b}', always)).toBe(13));
-  it('resolves $path syntax', () => expect(evaluateExpression('$a + $b', always)).toBe(13));
-  it('resolves dotted {path}', () => expect(evaluateExpression('{colors.factor} * 5', always)).toBe(10));
-  it('resolves dotted $path', () => expect(evaluateExpression('$colors.factor * 5', always)).toBe(10));
+  it('resolves dotted and plain paths in both reference spellings', () => {
+    expect(evaluateExpression('$a + { b } * ($colors.factor + {colors.factor})', always)).toBe(22);
+  });
   it('returns undefined for unknown reference', () => expect(evaluateExpression('{missing} + 1', always)).toBeUndefined());
-  it('reference inside function', () => expect(evaluateExpression('floor({a} / {b})', always)).toBe(3));
-  it('complex expression with refs and functions', () =>
-    expect(evaluateExpression('round(({a} + 2) * 1.5)', always)).toBe(18));
+  it('evaluates a reference inside a nested function argument', () => {
+    expect(evaluateExpression('floor(({a} + 1) / {b})', always)).toBe(3);
+  });
 });
 
 describe('evaluateExpression — error paths', () => {

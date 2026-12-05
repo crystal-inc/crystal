@@ -25,8 +25,10 @@ describe('parseUnitValue — string grammar boundaries', () => {
     expect(parseUnitValue('-.25rem')).toEqual({ value: -0.25, unit: 'rem' });
   });
 
-  it('trims surrounding whitespace before matching', () => {
+  it('preserves raw units and trims the source', () => {
     expect(parseUnitValue('  16px  ')).toEqual({ value: 16, unit: 'px' });
+    expect(parseUnitValue('50%')).toEqual({ value: 50, unit: '%' });
+    expect(parseUnitValue('42')).toEqual({ value: 42, unit: null });
   });
 
   it('rejects a trailing bare dot (no fractional digits)', () => {
@@ -43,7 +45,8 @@ describe('parseUnitValue — string grammar boundaries', () => {
     expect(parseUnitValue('16 px')).toBeUndefined(); // internal space
   });
 
-  it('rejects a bare sign or unit with no number', () => {
+  it('rejects missing numbers, bare signs and bare units', () => {
+    expect(parseUnitValue('')).toBeUndefined();
     expect(parseUnitValue('-')).toBeUndefined();
     expect(parseUnitValue('px')).toBeUndefined();
     expect(parseUnitValue('%')).toBeUndefined();

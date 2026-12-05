@@ -39,27 +39,30 @@ function axisGapDeg(a: number, b: number): number {
 }
 
 describe('resizeCursorAngleRad', () => {
-  it('gives the familiar axes on an unrotated box', () => {
-    const c = cornersOf(0);
+  it('uses the exact upright and rotated axes while pairing opposite handles', () => {
+    const upright = cornersOf(0);
     // `n`/`s` pull vertically, `e`/`w` horizontally, corners on the diagonals.
-    expect(axisDeg(resizeCursorAngleRad('n', c))).toBeCloseTo(90, 6);
-    expect(axisDeg(resizeCursorAngleRad('s', c))).toBeCloseTo(90, 6);
-    expect(axisDeg(resizeCursorAngleRad('e', c))).toBeCloseTo(0, 6);
-    expect(axisDeg(resizeCursorAngleRad('w', c))).toBeCloseTo(0, 6);
-    expect(axisDeg(resizeCursorAngleRad('se', c))).toBeCloseTo(45, 6);
-    expect(axisDeg(resizeCursorAngleRad('ne', c))).toBeCloseTo(135, 6);
-  });
+    expect(axisDeg(resizeCursorAngleRad('n', upright))).toBeCloseTo(90, 6);
+    expect(axisDeg(resizeCursorAngleRad('s', upright))).toBeCloseTo(90, 6);
+    expect(axisDeg(resizeCursorAngleRad('e', upright))).toBeCloseTo(0, 6);
+    expect(axisDeg(resizeCursorAngleRad('w', upright))).toBeCloseTo(0, 6);
+    expect(axisDeg(resizeCursorAngleRad('se', upright))).toBeCloseTo(45, 6);
+    expect(axisDeg(resizeCursorAngleRad('ne', upright))).toBeCloseTo(135, 6);
 
-  it('turns every axis with the box', () => {
     for (const rotation of [17, 30, 45, 63, 90, 128, 174, -22, -75]) {
       const c = cornersOf(rotation);
-      const upright = cornersOf(0);
       for (const handle of ['n', 'e', 's', 'w', 'nw', 'ne', 'se', 'sw'] as const) {
         const expected =
           resizeCursorAngleRad(handle, upright) + (rotation * Math.PI) / 180;
         expect(axisGapDeg(resizeCursorAngleRad(handle, c), expected)).toBeCloseTo(0, 4);
       }
     }
+
+    const c = cornersOf(37);
+    expect(resizeCursorAngleRad('n', c)).toBeCloseTo(resizeCursorAngleRad('s', c), 12);
+    expect(resizeCursorAngleRad('e', c)).toBeCloseTo(resizeCursorAngleRad('w', c), 12);
+    expect(resizeCursorAngleRad('nw', c)).toBeCloseTo(resizeCursorAngleRad('se', c), 12);
+    expect(resizeCursorAngleRad('ne', c)).toBeCloseTo(resizeCursorAngleRad('sw', c), 12);
   });
 
   it('puts the corners at 45°, not on the box’s own diagonal', () => {
@@ -71,13 +74,6 @@ describe('resizeCursorAngleRad', () => {
     expect(axisDeg(resizeCursorAngleRad('ne', wide))).toBeCloseTo(135, 6);
   });
 
-  it('derives every axis from one measured direction, so opposites cannot disagree', () => {
-    const c = cornersOf(37);
-    expect(resizeCursorAngleRad('n', c)).toBeCloseTo(resizeCursorAngleRad('s', c), 12);
-    expect(resizeCursorAngleRad('e', c)).toBeCloseTo(resizeCursorAngleRad('w', c), 12);
-    expect(resizeCursorAngleRad('nw', c)).toBeCloseTo(resizeCursorAngleRad('se', c), 12);
-    expect(resizeCursorAngleRad('ne', c)).toBeCloseTo(resizeCursorAngleRad('sw', c), 12);
-  });
 });
 
 describe('resizeCursorKeyword', () => {
@@ -96,29 +92,39 @@ describe('resizeCursorKeyword', () => {
 });
 
 describe('resizeCursorFor', () => {
-  it('draws a different cursor for a handle once its box is turned', () => {
+  it('draws the measured rotating cursor and keeps opposite handles identical', () => {
+    const boxes = new Map<number, ReturnType<typeof cornersOf>>();
+    const rotations = [
+      ...Array.from({ length: 12 }, (_, index) => index * 15),
+      23,
+      61,
+      140,
+    ];
+    for (const rotation of rotations) {
+      boxes.set(rotation, cornersOf(rotation));
+    }
     // The whole point of the change: the old table returned `ns-resize` for `n`
     // at every one of these.
     const seen = new Set<string>();
-    for (let deg = 0; deg < 180; deg += 15) seen.add(resizeCursorFor('n', cornersOf(deg)));
+    for (let deg = 0; deg < 180; deg += 15) {
+      seen.add(resizeCursorFor('n', boxes.get(deg)!));
+    }
     expect(seen.size).toBe(12);
-  });
 
-  it('gives opposite handles of one box the same cursor', () => {
     // `n` and `s` pull along one axis, as do `e`/`w` and each diagonal pair.
     for (const rotation of [0, 23, 61, 140]) {
-      const c = cornersOf(rotation);
+      const c = boxes.get(rotation)!;
       expect(resizeCursorFor('n', c)).toBe(resizeCursorFor('s', c));
       expect(resizeCursorFor('e', c)).toBe(resizeCursorFor('w', c));
       expect(resizeCursorFor('nw', c)).toBe(resizeCursorFor('se', c));
       expect(resizeCursorFor('ne', c)).toBe(resizeCursorFor('sw', c));
     }
-  });
 
-  it('carries the measured axis into the cursor it returns', () => {
     // A box turned 90° swaps which handles pull horizontally: `n` on the turned
     // box must draw what `e` draws on the upright one.
-    expect(resizeCursorFor('n', cornersOf(90))).toBe(resizeCursorFor('e', cornersOf(0)));
+    expect(resizeCursorFor('n', boxes.get(90)!)).toBe(
+      resizeCursorFor('e', boxes.get(0)!),
+    );
   });
 
   it('degenerates to a usable cursor rather than a broken one', () => {
