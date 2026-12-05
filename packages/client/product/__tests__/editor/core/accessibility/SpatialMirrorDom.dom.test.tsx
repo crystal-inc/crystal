@@ -124,6 +124,7 @@ describe('SpatialMirrorDom', () => {
     expect(node.getAttribute('aria-label')).toBe('Movable rectangle');
     expect(node.hasAttribute('aria-disabled')).toBe(false);
     expect(node.getAttribute('aria-selected')).toBe('false');
+    expect(node.hasAttribute('aria-description')).toBe(false);
     expect(node.style.position).toBe('absolute');
     expect(node.style.left).toBe('0px');
     expect(node.style.top).toBe('0px');
@@ -400,35 +401,17 @@ describe('SpatialMirrorDom', () => {
     expect(node.getAttribute('aria-label')).toBe('Movable rectangle');
   });
 
-  it('reflects an editing node to aria-description', () => {
-    const host = document.createElement('div');
-    const mirror = new SpatialMirrorDom(host);
-
-    mirror.upsert({ ...rectangle, editing: true });
-
-    const node = element(host, '[data-node-id="rect-1"]');
-    expect(node.getAttribute('aria-description')).toBe('Editing');
-  });
-
   it('keeps selection and editing on their distinct standard ARIA states', () => {
     const host = document.createElement('div');
     const mirror = new SpatialMirrorDom(host);
 
-    mirror.upsert({ ...rectangle, selected: true, editing: true });
-
+    mirror.upsert({ ...rectangle, editing: true });
     const node = element(host, '[data-node-id="rect-1"]');
+    expect(node.getAttribute('aria-description')).toBe('Editing');
+
+    mirror.upsert({ ...rectangle, selected: true, editing: true });
     expect(node.getAttribute('aria-selected')).toBe('true');
     expect(node.getAttribute('aria-description')).toBe('Editing');
-  });
-
-  it('omits aria-description when a node is neither selected nor editing', () => {
-    const host = document.createElement('div');
-    const mirror = new SpatialMirrorDom(host);
-
-    mirror.upsert(rectangle);
-
-    const node = element(host, '[data-node-id="rect-1"]');
-    expect(node.hasAttribute('aria-description')).toBe(false);
   });
 
   it('updates aria-selected when selection toggles back off', () => {
