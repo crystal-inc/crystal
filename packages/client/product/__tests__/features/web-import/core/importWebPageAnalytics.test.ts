@@ -62,33 +62,44 @@ const failures = () =>
     (data) => (data as { type?: string }).type === 'import.failed',
   );
 
-/** Exactly one closed-code report, with nothing from the page or the error in it. */
-function expectOneReport(expected: object) {
-  expect(failures()).toEqual([
-    { type: 'import.failed', source: 'web', ...expected },
-  ]);
-  const [report] = failures();
-  expect(AnalyticsDataSchema.parse(report)).toEqual(report);
-  const sent = JSON.stringify(report);
-  for (const secret of ['secret-client', 'token', 'example', 'responding'])
-    expect(sent).not.toContain(secret);
+/** Exact ordered closed-code reports, with no page or error data. */
+function expectFailureReports(...expected: object[]) {
+  const reports = failures();
+  expect(reports).toEqual(
+    expected.map((data) => ({ type: 'import.failed', source: 'web', ...data })),
+  );
+  for (const report of reports) {
+    expect(AnalyticsDataSchema.parse(report)).toEqual(report);
+    const sent = JSON.stringify(report);
+    for (const secret of ['secret-client', 'token', 'example', 'responding'])
+      expect(sent).not.toContain(secret);
+  }
 }
 
 describe('a failed web import', () => {
-  it('reports a capture the service refused by its stable code', async () => {
-    serverCapture.render.mockRejectedValue(
-      new ORPCError('CAPTURE_TIMEOUT', {
-        message: 'secret-client.example.com stopped responding',
-      }),
-    );
-    await failedImport();
-    expectOneReport({ code: 'timeout', engine: 'crystal' });
-  });
+  it('reports the service timeout and retry network failure in attempt order', async () => {
+    serverCapture.render
+      .mockRejectedValueOnce(
+        new ORPCError('CAPTURE_TIMEOUT', {
+          message: 'secret-client.example.com stopped responding',
+        }),
+      )
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const timeout = { code: 'timeout', engine: 'crystal' };
+    const workspaceId = await failedImport();
+    expectFailureReports(timeout);
+    expect(serverCapture.render).toHaveBeenCalledTimes(1);
 
-  it('reports a request that never reached the service as a network failure', async () => {
-    serverCapture.render.mockRejectedValue(new TypeError('Failed to fetch'));
-    await failedImport();
-    expectOneReport({ code: 'network', engine: 'crystal' });
+    const failed = importJob(workspaceId);
+    if (failed?.status !== 'failed')
+      throw new Error('Expected a retryable import');
+    failed.retry();
+    expect(importJob(workspaceId)?.status).toBe('importing');
+    await vi.waitFor(() =>
+      expect(importJob(workspaceId)?.status).toBe('failed'),
+    );
+    expect(serverCapture.render).toHaveBeenCalledTimes(2);
+    expectFailureReports(timeout, { code: 'network', engine: 'crystal' });
   });
 
   it('reports a device capture by the host error, not its message', async () => {
@@ -98,7 +109,7 @@ describe('a failed web import', () => {
           new NativeCaptureError('busy', 'secret-client.example.com is busy'),
         ),
     });
-    expectOneReport({ code: 'busy', engine: 'device' });
+    expectFailureReports({ code: 'busy', engine: 'device' });
   });
 
   it('reports a captured page that is not a layer tree', async () => {
@@ -109,7 +120,7 @@ describe('a failed web import', () => {
         warnings: [],
       }),
     });
-    expectOneReport({ code: 'invalid-page', engine: 'device' });
+    expectFailureReports({ code: 'invalid-page', engine: 'device' });
   });
 
   it('reports a file it could not open', async () => {
@@ -123,7 +134,7 @@ describe('a failed web import', () => {
         open: () => Promise.reject(new Error('secret-client storage')),
       } as WorkspaceDocumentService,
     });
-    expectOneReport({ code: 'open-failed', engine: 'device' });
+    expectFailureReports({ code: 'open-failed', engine: 'device' });
   });
 
   it('reports each failed attempt once, and nothing for the retry that lands', async () => {
@@ -135,7 +146,7 @@ describe('a failed web import', () => {
         capture: { layerTree: sampleTree, warnings: [] },
       });
     const workspaceId = await failedImport({ render });
-    expectOneReport({ code: 'capture-failed', engine: 'device' });
+    expectFailureReports({ code: 'capture-failed', engine: 'device' });
 
     const failed = importJob(workspaceId);
     if (failed?.status === 'failed') failed.retry();

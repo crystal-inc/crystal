@@ -5,7 +5,7 @@ import { buildInsertRequest } from '@/features/canvas-autocomplete/window/buildI
 import { composeInsertText } from '@/features/canvas-autocomplete/window/composeCandidateText';
 
 describe('buildInsertRequest', () => {
-  it('cuts the window after the selected child and preserves later siblings in the suffix', () => {
+  it('preserves the suffix and inserts the new sibling under the selected child’s parent', () => {
     const request = buildInsertRequest(rowDocument(), {
       pageId: 'p1',
       focusIds: ['b'],
@@ -27,9 +27,16 @@ describe('buildInsertRequest', () => {
         ),
     ).toBe(true);
     expect(request.prompt + request.suffix).toBe(request.window.text);
+
+    const text = composeInsertText(
+      request,
+      '    <Rect id="d" name="d" x={360} y={0} w={100} h={80} radius={8} />\n',
+    );
+    const parsed = parse(text, { mode: 'lenient' });
+    expect(parsed.doc.nodes.get('d')?.parentId).toBe('f1');
   });
 
-  it('gives first and last selections different edit sites, and abstains across parents', () => {
+  it('finds first, last and root edit sites and abstains from invalid focus', () => {
     const doc = rowDocument();
     const first = buildInsertRequest(doc, {
       pageId: 'p1',
@@ -48,6 +55,23 @@ describe('buildInsertRequest', () => {
       buildInsertRequest(doc, {
         pageId: 'p1',
         focusIds: ['a', 'loose'],
+        maxChars: 100_000,
+      }),
+    ).toBeNull();
+
+    expect(last.prompt.trimEnd().endsWith('radius={8} />')).toBe(true);
+    const root = buildInsertRequest(doc, {
+      pageId: 'p1',
+      focusIds: ['loose'],
+      maxChars: 100_000,
+    })!;
+    expect(root.parentId).toBeNull();
+    expect(root.suffix.trimStart().startsWith('</Page>')).toBe(true);
+
+    expect(
+      buildInsertRequest(doc, {
+        pageId: 'p1',
+        focusIds: ['nope'],
         maxChars: 100_000,
       }),
     ).toBeNull();
@@ -75,43 +99,5 @@ describe('buildInsertRequest', () => {
     expect(request.window.includedIds.has('library-card')).toBe(true);
   });
 
-  it('cuts after the focus itself when it is the last child, and after the last root for a root focus', () => {
-    const last = buildInsertRequest(rowDocument(), {
-      pageId: 'p1',
-      focusIds: ['c'],
-      maxChars: 100_000,
-    })!;
-    expect(last.prompt.trimEnd().endsWith('radius={8} />')).toBe(true);
-    const root = buildInsertRequest(rowDocument(), {
-      pageId: 'p1',
-      focusIds: ['loose'],
-      maxChars: 100_000,
-    })!;
-    expect(root.parentId).toBeNull();
-    expect(root.suffix.trimStart().startsWith('</Page>')).toBe(true);
-  });
 
-  it('composes prompt + completion + suffix into a parsable document with the new sibling under the parent', () => {
-    const request = buildInsertRequest(rowDocument(), {
-      pageId: 'p1',
-      focusIds: ['b'],
-      maxChars: 100_000,
-    })!;
-    const text = composeInsertText(
-      request,
-      '    <Rect id="d" name="d" x={360} y={0} w={100} h={80} radius={8} />\n',
-    );
-    const parsed = parse(text, { mode: 'lenient' });
-    expect(parsed.doc.nodes.get('d')?.parentId).toBe('f1');
-  });
-
-  it('returns null when no focus node is on the page', () => {
-    expect(
-      buildInsertRequest(rowDocument(), {
-        pageId: 'p1',
-        focusIds: ['nope'],
-        maxChars: 100_000,
-      }),
-    ).toBeNull();
-  });
 });

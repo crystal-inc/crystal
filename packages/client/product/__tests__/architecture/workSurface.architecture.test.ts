@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import {
   generate,
   parse,
+  walk,
   type Block,
   type Declaration,
   type StyleSheet,
@@ -22,6 +23,9 @@ const WORK_SURFACE_SOURCE = join(
 );
 const APP_SHELL_INDEX_SOURCE = join(SOURCE_ROOT, 'shared/app-shell/index.ts');
 const PRODUCT_STYLES_SOURCE = join(SOURCE_ROOT, 'styles/index.css');
+const CANVAS_BACKGROUND_SOURCE = fileURLToPath(
+  new URL('../../../../workspace/src/design-document/pageCanvasBackground.ts', import.meta.url),
+);
 
 function productionFiles(directory: string): readonly string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -31,8 +35,11 @@ function productionFiles(directory: string): readonly string[] {
   });
 }
 
-function productionLiteralOccurrences(literal: string): readonly string[] {
-  return productionFiles(SOURCE_ROOT).flatMap((sourceFile) => {
+function productionLiteralOccurrences(
+  literal: string,
+  files = productionFiles(SOURCE_ROOT),
+): readonly string[] {
+  return files.flatMap((sourceFile) => {
     const occurrences =
       readFileSync(sourceFile, 'utf8').split(literal).length - 1;
     return Array.from({ length: occurrences }, () =>
@@ -80,19 +87,42 @@ function directDeclarationValues(
     .map((declaration) => generate(declaration.value).trim());
 }
 
-it('owns the approved work-surface color in one neutral module', () => {
-  // `styles/index.css` declares `--app-prompt-tray-bg`, a chrome token for the
-  // AI composer's tray that happens to share the light hex; it is themed on
-  // its own (dark `#111111`, not the work surface's `#242424`), so it is not a
-  // second owner of the work-surface colour.
-  expect(productionLiteralOccurrences('#fafafa')).toEqual([
-    'shared/work-surface.ts',
-    'styles/index.css',
+it('owns the approved work-surface color at the shared canvas default', () => {
+  const neutralOwner = readFileSync(join(SOURCE_ROOT, 'shared/work-surface.ts'), 'utf8');
+  expect(neutralOwner).toContain(
+    "import { DEFAULT_PAGE_CANVAS_COLOR } from '@repo/workspace'",
+  );
+  expect(neutralOwner).toContain(
+    'export const DEFAULT_WORK_SURFACE_COLOR = DEFAULT_PAGE_CANVAS_COLOR',
+  );
+  expect(readFileSync(CANVAS_BACKGROUND_SOURCE, 'utf8')).toContain(
+    "export const DEFAULT_PAGE_CANVAS_COLOR = '#fafafa'",
+  );
+  expect(productionLiteralOccurrences(
+    '#fafafa',
+    productionFiles(SOURCE_ROOT).filter((file) => file !== PRODUCT_STYLES_SOURCE),
+  )).toEqual([]);
+
+  const stylesheet = parseStyleSheet(readFileSync(PRODUCT_STYLES_SOURCE, 'utf8'));
+  const otherLightSurfaces: string[] = [];
+  walk(stylesheet, {
+    visit: 'Declaration',
+    enter(node) {
+      if (generate(node.value).includes('#fafafa')) {
+        otherLightSurfaces.push(node.property);
+      }
+    },
+  });
+  // These independently themed surfaces use the same light gray.
+  expect(otherLightSurfaces.sort()).toEqual([
+    '--app-prompt-tray-bg',
+    '--app-subtle-bg',
+    '--auth-bg',
+    '--dashboard-bg-subtle',
   ]);
-  const promptTray = directScopeBlocks(
-    parseStyleSheet(readFileSync(PRODUCT_STYLES_SOURCE, 'utf8')),
-    ':root',
-  ).flatMap((block) => directDeclarationValues(block, '--app-prompt-tray-bg'));
+  const promptTray = directScopeBlocks(stylesheet, ':root').flatMap(
+    (block) => directDeclarationValues(block, '--app-prompt-tray-bg'),
+  );
   expect(promptTray).toEqual(['#fafafa']);
 });
 
@@ -117,28 +147,12 @@ it('preserves the renderer-owned canvas dot declarations', () => {
   const stylesheet = parseStyleSheet(
     readFileSync(PRODUCT_STYLES_SOURCE, 'utf8'),
   );
-  const themeBlocks = directScopeBlocks(stylesheet, '@theme');
-  const lightThemeBlocks = directScopeBlocks(stylesheet, ':root');
-  const darkThemeBlocks = directScopeBlocks(stylesheet, '.dark');
+  const values = (scope: '@theme' | ':root' | '.dark', property: string) =>
+    directScopeBlocks(stylesheet, scope).flatMap(
+      (block) => directDeclarationValues(block, property),
+    );
 
-  expect(themeBlocks).toHaveLength(1);
-  expect(lightThemeBlocks).toHaveLength(1);
-  expect(darkThemeBlocks).toHaveLength(1);
-
-  const [themeBlock] = themeBlocks;
-  const [lightThemeBlock] = lightThemeBlocks;
-  const [darkThemeBlock] = darkThemeBlocks;
-  if (!themeBlock || !lightThemeBlock || !darkThemeBlock) {
-    throw new Error('Expected all work-surface CSS scopes');
-  }
-
-  expect(directDeclarationValues(themeBlock, '--color-canvas-dot')).toEqual([
-    'var(--canvas-dot)',
-  ]);
-  expect(directDeclarationValues(lightThemeBlock, '--canvas-dot')).toEqual([
-    '#d3d3d3',
-  ]);
-  expect(directDeclarationValues(darkThemeBlock, '--canvas-dot')).toEqual([
-    'rgba(255, 255, 255, 0.22)',
-  ]);
+  expect(values('@theme', '--color-canvas-dot')).toEqual(['var(--canvas-dot)']);
+  expect(values(':root', '--canvas-dot')).toEqual(['#d3d3d3']);
+  expect(values('.dark', '--canvas-dot')).toEqual(['rgba(255, 255, 255, 0.22)']);
 });

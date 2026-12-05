@@ -63,12 +63,13 @@ function rectAt(id: string, x: number, y: number, w = 10, h = 10): BaseNode {
 }
 
 describe('updateComponent (plugin surface)', () => {
-  it('cannot bypass the canonical locked-node editing policy', async () => {
+  it('keeps the canonical node lock on component and legacy node writes', async () => {
     const { doc, graph } = await setup();
     await doc.atomic('seed', () => {
       graph.addNode({
         ...createTestNode('rect', { appearance: { locked: true } }),
         id: 'locked',
+        name: 'Original',
       });
     });
     const baseline = doc.undo.undoStackLength;
@@ -82,26 +83,14 @@ describe('updateComponent (plugin surface)', () => {
     expect(result.ok).toBe(false);
     expect(graph.getNode('locked')!.components.transform.x).toBe(0);
     expect(doc.undo.undoStackLength).toBe(baseline);
-  });
 
-  it('cannot rename through the old node patch path when the node is locked', async () => {
-    const { doc, graph } = await setup();
-    await doc.atomic('seed', () => {
-      graph.addNode({
-        ...createTestNode('rect', { appearance: { locked: true } }),
-        id: 'locked',
-        name: 'Original',
-      });
-    });
-    const baseline = doc.undo.undoStackLength;
-
-    const result = await updateNode({
+    const rename = await updateNode({
       nodeId: 'locked',
       patch: { name: 'Bypassed' },
     });
-
-    expect(result.ok).toBe(false);
+    expect(rename.ok).toBe(false);
     expect(graph.getNode('locked')!.name).toBe('Original');
+    expect(graph.getNode('locked')!.components.transform.x).toBe(0);
     expect(doc.undo.undoStackLength).toBe(baseline);
   });
 });
@@ -182,8 +171,15 @@ describe('alignSelection (surface)', () => {
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
   });
 
-  it('single-node align is a positional no-op, still ok:true (never-silent-fail)', async () => {
+  it('accepts empty and single-node align without moving anything', async () => {
     const { doc, graph } = await setup();
+    const empty = await alignSelection({
+      nodeIds: [],
+      axis: 'vertical',
+      anchor: 'end',
+    });
+    expect(empty.ok).toBe(true);
+    expect(graph.getRootIds()).toEqual([]);
     await doc.atomic('seed', () => graph.addNode(rectAt('solo', 25, 25)));
 
     const res = await alignSelection({
@@ -196,30 +192,30 @@ describe('alignSelection (surface)', () => {
     // Centering one node against its own bbox leaves it exactly where it was.
     expect(graph.getNode('solo')!.components.transform.x).toBe(25);
   });
-
-  it('empty selection → ok:true, no throw', async () => {
-    await setup();
-    const res = await alignSelection({
-      nodeIds: [],
-      axis: 'vertical',
-      anchor: 'end',
-    });
-    expect(res.ok).toBe(true);
-  });
 });
 
 // ─── distributeSelection — degenerate (<3) vs real (≥3) ───────────────────────
 
 describe('distributeSelection (surface)', () => {
-  it('three nodes → the interior node gets an equal gap; ONE undo entry', async () => {
+  it('leaves two nodes untouched, then gives the interior of three one equal-gap receipt', async () => {
     const { doc, graph } = await setup();
     // A@0 (w10), B@30 (w10), C@100 (w10). span = 110, sizes = 30, gap = 40.
     // Interior cursor = 0 + 10 + 40 = 50 → B moves 30 → 50. A/C stay put.
     await doc.atomic('seed', () => {
       graph.addNode(rectAt('a', 0, 0));
       graph.addNode(rectAt('b', 30, 0));
-      graph.addNode(rectAt('c', 100, 0));
     });
+    const beforeTwo = doc.undo.undoStackLength;
+    const two = await distributeSelection({
+      nodeIds: ['a', 'b'],
+      axis: 'horizontal',
+    });
+    expect(two.ok).toBe(true);
+    expect(graph.getNode('a')!.components.transform.x).toBe(0);
+    expect(graph.getNode('b')!.components.transform.x).toBe(30);
+    expect(doc.undo.undoStackLength).toBe(beforeTwo);
+
+    await doc.atomic('add third node', () => graph.addNode(rectAt('c', 100, 0)));
     const baseline = doc.undo.undoStackLength;
 
     const res = await distributeSelection({
@@ -232,26 +228,6 @@ describe('distributeSelection (surface)', () => {
     expect(graph.getNode('b')!.components.transform.x).toBe(50);
     expect(graph.getNode('c')!.components.transform.x).toBe(100);
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
-  });
-
-  it('two nodes → no distribution (needs 3+), ok:true, positions untouched, no undo entry', async () => {
-    const { doc, graph } = await setup();
-    await doc.atomic('seed', () => {
-      graph.addNode(rectAt('a', 0, 0));
-      graph.addNode(rectAt('b', 30, 0));
-    });
-    const baseline = doc.undo.undoStackLength;
-
-    const res = await distributeSelection({
-      nodeIds: ['a', 'b'],
-      axis: 'horizontal',
-    });
-
-    expect(res.ok).toBe(true);
-    expect(graph.getNode('a')!.components.transform.x).toBe(0);
-    expect(graph.getNode('b')!.components.transform.x).toBe(30);
-    // No writes happened (deltas empty) → no undo step for a degenerate no-op.
-    expect(doc.undo.undoStackLength).toBe(baseline);
   });
 });
 

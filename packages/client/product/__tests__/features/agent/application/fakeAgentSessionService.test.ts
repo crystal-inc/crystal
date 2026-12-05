@@ -12,22 +12,24 @@ const seed = (sessionId: string): AgentSessionSummary => ({
 });
 
 describe('fake agent session service', () => {
-  it('keeps a newly created session distinct from a seeded session', async () => {
-    const { service } = createFakeAgentSessionService({ sessions: [seed('s1')] });
-    const created = await service.createSession({ documentId: 'd1', model: SCRIPTED_MODEL });
-    expect(created.sessionId).not.toBe('s1');
-    expect((await service.listSessions('d1')).map((session) => session.sessionId)).toEqual([created.sessionId, 's1']);
-    service.dispose();
-  });
+  it('keeps generated session IDs distinct from initial and later seeds', async () => {
+    const fake = createFakeAgentSessionService({ sessions: [seed('s1')] });
+    const create = () =>
+      fake.service.createSession({ documentId: 'd1', model: SCRIPTED_MODEL });
+    const listIds = async () =>
+      (await fake.service.listSessions('d1')).map(({ sessionId }) => sessionId);
+    try {
+      const first = await create();
+      expect(first.sessionId).not.toBe('s1');
+      expect(await listIds()).toEqual([first.sessionId, 's1']);
 
-  it('avoids IDs introduced later through setSessions', async () => {
-    const fake = createFakeAgentSessionService();
-    const first = await fake.service.createSession({ documentId: 'd1', model: SCRIPTED_MODEL });
-    fake.setSessions([seed('s2'), seed('s3'), first]);
-    const created = await fake.service.createSession({ documentId: 'd1', model: SCRIPTED_MODEL });
-    expect(created.sessionId).not.toBe('s2');
-    expect(created.sessionId).not.toBe('s3');
-    expect(new Set((await fake.service.listSessions('d1')).map((session) => session.sessionId)).size).toBe(4);
-    fake.service.dispose();
+      fake.setSessions([seed('s3'), seed('s4'), first]);
+      const next = await create();
+      expect(next.sessionId).not.toBe('s3');
+      expect(next.sessionId).not.toBe('s4');
+      expect(new Set(await listIds()).size).toBe(4);
+    } finally {
+      fake.service.dispose();
+    }
   });
 });

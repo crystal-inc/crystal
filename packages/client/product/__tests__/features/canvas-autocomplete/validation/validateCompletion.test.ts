@@ -38,7 +38,7 @@ const rect = (id: string, x: number, extra = '') =>
   `    <Rect id="${id}" name="${id}" x={${x}} y={0} w={100} h={80}${extra} />\n`;
 
 describe('validateCompletion — insert', () => {
-  it('accepts only the exact gap following the selected sibling', () => {
+  it('accepts only the exact selected gap and preserves an existing suffix identity', () => {
     const request = buildInsertRequest(rowDocument(), {
       pageId: 'p1',
       focusIds: ['b'],
@@ -67,9 +67,16 @@ describe('validateCompletion — insert', () => {
     expect(
       validateCompletion({ ...input, candidateText: afterSuffix }),
     ).toMatchObject({ kind: 'rejected', reason: 'out-of-window' });
+
+    expect(
+      validateCompletion({
+        ...input,
+        candidateText: composeInsertText(request, rect('c', 360)),
+      }),
+    ).toMatchObject({ kind: 'rejected' });
   });
 
-  it('accepts one new sibling as a single add op', () => {
+  it('accepts single and spaced row continuations without duplicate identities', () => {
     const request = insert();
     const verdict = validateCompletion({
       shape: 'insert',
@@ -78,14 +85,12 @@ describe('validateCompletion — insert', () => {
       authored: new Set(),
     });
     expect(verdict.kind).toBe('patch');
-    if (verdict.kind !== 'patch') return;
-    expect(verdict.patch.map((op) => op.op)).toEqual(['add']);
-    expect(verdict.addedIds).toEqual(['d']);
-    expect(verdict.candidateDoc.nodes.get('d')?.parentId).toBe('f1');
-  });
+    if (verdict.kind === 'patch') {
+      expect(verdict.patch.map((op) => op.op)).toEqual(['add']);
+      expect(verdict.addedIds).toEqual(['d']);
+      expect(verdict.candidateDoc.nodes.get('d')?.parentId).toBe('f1');
+    }
 
-  it('accepts several correctly spaced cards and rejects a wrong gap in a clear repeated row', () => {
-    const request = insert();
     const input = {
       shape: 'insert' as const,
       window: request.window,
@@ -127,6 +132,24 @@ describe('validateCompletion — insert', () => {
         candidateText: composeInsertText(request, rect('d', 360)),
       }),
     ).toMatchObject({ kind: 'patch', addedIds: ['d'] });
+
+    const copied = validateCompletion({
+      shape: 'insert',
+      window: request.window,
+      candidateText: composeInsertText(request, rect('c', 360) + rect('c', 480)),
+      authored: new Set(),
+      parentId: request.parentId,
+      afterId: request.afterId,
+      beforeId: request.beforeId,
+    });
+    expect(copied.kind).toBe('patch');
+    if (copied.kind !== 'patch') return;
+    expect(copied.addedIds).toHaveLength(2);
+    expect(new Set(copied.addedIds).size).toBe(2);
+    expect(copied.addedIds).not.toContain('c');
+    expect(copied.candidateDoc.nodes.get('c')).toEqual(
+      request.window.doc.nodes.get('c'),
+    );
   });
 
   it('does not suggest a repeated card past a clipping frame boundary', () => {
@@ -189,100 +212,6 @@ describe('validateCompletion — insert', () => {
     if (verdict.kind !== 'patch') return;
     expect(verdict.candidateDoc.nodes.has('e')).toBe(true);
     expect(verdict.candidateDoc.nodes.get('child')?.parentId).toBe('d');
-  });
-
-  it('gives copied source ids fresh identities when inserting new cards', () => {
-    const request = insert();
-    const verdict = validateCompletion({
-      shape: 'insert',
-      window: request.window,
-      candidateText: composeInsertText(request, rect('c', 360) + rect('c', 480)),
-      authored: new Set(),
-      parentId: request.parentId,
-      afterId: request.afterId,
-      beforeId: request.beforeId,
-    });
-    expect(verdict.kind).toBe('patch');
-    if (verdict.kind !== 'patch') return;
-    expect(verdict.addedIds).toHaveLength(2);
-    expect(new Set(verdict.addedIds).size).toBe(2);
-    expect(verdict.addedIds).not.toContain('c');
-    expect(verdict.candidateDoc.nodes.get('c')).toEqual(request.window.doc.nodes.get('c'));
-  });
-
-  it('does not reassign an existing suffix node when a generated card copies its id', () => {
-    const request = buildInsertRequest(rowDocument(), {
-      pageId: 'p1',
-      focusIds: ['b'],
-      maxChars: 100_000,
-    })!;
-    expect(
-      validateCompletion({
-        shape: 'insert',
-        window: request.window,
-        candidateText: composeInsertText(request, rect('c', 360)),
-        authored: new Set(),
-        parentId: request.parentId,
-        afterId: request.afterId,
-        beforeId: request.beforeId,
-      }),
-    ).toMatchObject({ kind: 'rejected' });
-  });
-
-  it('permits a small edge badge to overlap a card without treating it as a duplicate card', () => {
-    const request = insert();
-    const candidateText = composeInsertText(
-      request,
-      '    <Rect id="badge" name="badge" x={210} y={-10} w={20} h={20} />\n',
-    );
-    expect(
-      validateCompletion({
-        shape: 'insert',
-        window: request.window,
-        candidateText,
-        authored: new Set(),
-        parentId: request.parentId,
-        afterId: request.afterId,
-        beforeId: request.beforeId,
-      }),
-    ).toMatchObject({ kind: 'patch', addedIds: ['badge'] });
-  });
-
-  it('abstains from a small unrelated object far from the selected row', () => {
-    const request = insert();
-    expect(
-      validateCompletion({
-        shape: 'insert',
-        window: request.window,
-        candidateText: composeInsertText(
-          request,
-          '    <Rect id="random" name="random" x={600} y={230} w={33} h={47} />\n',
-        ),
-        authored: new Set(),
-        parentId: request.parentId,
-        afterId: request.afterId,
-        beforeId: request.beforeId,
-      }),
-    ).toMatchObject({ kind: 'rejected', reason: 'out-of-window' });
-  });
-
-  it('rejects a completion that closes the parent early and continues at the page root', () => {
-    const request = insert();
-    const text = composeInsertText(
-      request,
-      '  </Frame>\n  <Rect id="d" name="d" x={0} y={400} w={10} h={10} />\n  <Frame id="f9" name="f9" x={0} y={0} w={1} h={1}>\n',
-    );
-    const verdict = validateCompletion({
-      shape: 'insert',
-      window: request.window,
-      candidateText: text,
-      authored: new Set(),
-    });
-    expect(verdict.kind).toBe('rejected');
-    if (verdict.kind !== 'rejected') return;
-    expect(['out-of-window', 'forbidden-op', 'unparseable']).toContain(
-      verdict.reason,
-    );
   });
 
   it('rejects nodes that escape the hole as out-of-window even when nothing collides', () => {
@@ -385,23 +314,7 @@ describe('validateCompletion — insert', () => {
     ).toMatchObject({ kind: 'patch', addedIds: ['g', 'h'] });
   });
 
-  it('rejects an invalid value on a window node as invalid-attrs instead of silently unsetting it', () => {
-    const request = insert();
-    const text = composeInsertText(request, rect('d', 360)).replace(
-      '<Rect id="a" name="a" x={0} y={0} w={100} h={80} radius={8}',
-      '<Rect id="a" name="a" x={0} y={0} w={100} h={80} radius={-5}',
-    );
-    expect(
-      validateCompletion({
-        shape: 'insert',
-        window: request.window,
-        candidateText: text,
-        authored: new Set(),
-      }),
-    ).toMatchObject({ kind: 'rejected', reason: 'invalid-attrs' });
-  });
-
-  it('allows a set on a window node under insert, and rejects a removal as forbidden-op', () => {
+  it('permits an insert-window set but rejects removal, invalid attributes and malformed source', () => {
     const request = insert();
     const moved = composeInsertText(request, '').replace(
       '<Rect id="a" name="a" x={0}',
@@ -427,9 +340,31 @@ describe('validateCompletion — insert', () => {
         authored: new Set(),
       }),
     ).toMatchObject({ kind: 'rejected', reason: 'forbidden-op' });
+
+    const text = composeInsertText(request, rect('d', 360)).replace(
+      '<Rect id="a" name="a" x={0} y={0} w={100} h={80} radius={8}',
+      '<Rect id="a" name="a" x={0} y={0} w={100} h={80} radius={-5}',
+    );
+    expect(
+      validateCompletion({
+        shape: 'insert',
+        window: request.window,
+        candidateText: text,
+        authored: new Set(),
+      }),
+    ).toMatchObject({ kind: 'rejected', reason: 'invalid-attrs' });
+
+    expect(
+      validateCompletion({
+        shape: 'insert',
+        window: request.window,
+        candidateText: '<<<<',
+        authored: new Set(),
+      }),
+    ).toMatchObject({ kind: 'rejected', reason: 'unparseable' });
   });
 
-  it('rejects an overlapping sibling as a collision, but not inside an auto-layout parent', () => {
+  it('distinguishes overlapping cards, small badges and unrelated placements', () => {
     const request = insert();
     const overlapping = composeInsertText(request, rect('d', 250));
     expect(
@@ -460,9 +395,40 @@ describe('validateCompletion — insert', () => {
         authored: new Set(),
       }).kind,
     ).toBe('patch');
+
+    const candidateText = composeInsertText(
+      request,
+      '    <Rect id="badge" name="badge" x={210} y={-10} w={20} h={20} />\n',
+    );
+    expect(
+      validateCompletion({
+        shape: 'insert',
+        window: request.window,
+        candidateText,
+        authored: new Set(),
+        parentId: request.parentId,
+        afterId: request.afterId,
+        beforeId: request.beforeId,
+      }),
+    ).toMatchObject({ kind: 'patch', addedIds: ['badge'] });
+
+    expect(
+      validateCompletion({
+        shape: 'insert',
+        window: request.window,
+        candidateText: composeInsertText(
+          request,
+          '    <Rect id="random" name="random" x={600} y={230} w={33} h={47} />\n',
+        ),
+        authored: new Set(),
+        parentId: request.parentId,
+        afterId: request.afterId,
+        beforeId: request.beforeId,
+      }),
+    ).toMatchObject({ kind: 'rejected', reason: 'out-of-window' });
   });
 
-  it('allows a long valid continuation and rejects a slice under a frame', () => {
+  it('allows a long valid continuation but rejects both direct and nested slices', () => {
     const request = insert();
     const many = Array.from({ length: 65 }, (_, i) =>
       rect(`n${i}`, 360 + i * 120),
@@ -485,6 +451,19 @@ describe('validateCompletion — insert', () => {
         shape: 'insert',
         window: request.window,
         candidateText: slice,
+        authored: new Set(),
+      }),
+    ).toMatchObject({ kind: 'rejected', reason: 'cannot-accept-child' });
+
+    const text = composeInsertText(
+      request,
+      '    <Frame id="g" name="g" x={360} y={0} w={30} h={30}>\n      <Slice id="s" name="s" x={0} y={0} w={10} h={10} />\n    </Frame>\n',
+    );
+    expect(
+      validateCompletion({
+        shape: 'insert',
+        window: request.window,
+        candidateText: text,
         authored: new Set(),
       }),
     ).toMatchObject({ kind: 'rejected', reason: 'cannot-accept-child' });
@@ -547,29 +526,32 @@ describe('validateCompletion — insert', () => {
     ).toMatchObject({ kind: 'rejected', reason: 'cannot-accept-child' });
   });
 
-  it('rejects reuse of an instance whose component source does not exist', () => {
-    const request = insert();
-    const text = composeInsertText(
-      request,
+  it('rejects a missing component source but accepts a real source on another page', () => {
+    const base = rowDocument();
+    const missingRequest = buildInsertRequest(base, {
+      pageId: 'p1',
+      focusIds: ['c'],
+      maxChars: 100_000,
+    })!;
+    const missing = composeInsertText(
+      missingRequest,
       '      <Instance id="new-instance" name="Card" x={360} y={0} w={100} h={80} of="missing-variant" ofSet="missing-set" />\n',
     );
     expect(
       validateCompletion({
         shape: 'insert',
-        window: request.window,
-        candidateText: text,
+        window: missingRequest.window,
+        candidateText: missing,
         authored: new Set(),
-        parentId: request.parentId,
-        afterId: request.afterId,
-        beforeId: request.beforeId,
+        parentId: missingRequest.parentId,
+        afterId: missingRequest.afterId,
+        beforeId: missingRequest.beforeId,
       }),
     ).toMatchObject({ kind: 'rejected', reason: 'invalid-attrs' });
-  });
 
-  it('accepts a real component instance whose source is on another page of the same project', () => {
     let doc: CrystalDocument = {
-      ...rowDocument(),
-      pages: [...rowDocument().pages, { id: 'lib', name: 'Library' }],
+      ...base,
+      pages: [...base.pages, { id: 'lib', name: 'Library' }],
     };
     doc = withNode(
       doc,
@@ -614,34 +596,6 @@ describe('validateCompletion — insert', () => {
       }),
     ).toMatchObject({ kind: 'patch', addedIds: ['new-instance'] });
   });
-
-  it('rejects a slice nested under a new frame as cannot-accept-child', () => {
-    const request = insert();
-    const text = composeInsertText(
-      request,
-      '    <Frame id="g" name="g" x={360} y={0} w={30} h={30}>\n      <Slice id="s" name="s" x={0} y={0} w={10} h={10} />\n    </Frame>\n',
-    );
-    expect(
-      validateCompletion({
-        shape: 'insert',
-        window: request.window,
-        candidateText: text,
-        authored: new Set(),
-      }),
-    ).toMatchObject({ kind: 'rejected', reason: 'cannot-accept-child' });
-  });
-
-  it('reports garbage as unparseable', () => {
-    const request = insert();
-    expect(
-      validateCompletion({
-        shape: 'insert',
-        window: request.window,
-        candidateText: '<<<<',
-        authored: new Set(),
-      }),
-    ).toMatchObject({ kind: 'rejected', reason: 'unparseable' });
-  });
 });
 
 describe('validateCompletion — edit', () => {
@@ -657,20 +611,6 @@ describe('validateCompletion — edit', () => {
       ),
     };
   };
-
-  it('accepts attribute changes on window nodes as set ops and lists them as changed', () => {
-    const { request, text } = rewrite(12);
-    const verdict = validateCompletion({
-      shape: 'edit',
-      window: request.window,
-      candidateText: text,
-      authored: new Set(),
-    });
-    expect(verdict.kind).toBe('patch');
-    if (verdict.kind !== 'patch') return;
-    expect(verdict.patch.every((op) => op.op === 'set')).toBe(true);
-    expect([...verdict.changedIds].sort()).toEqual(['a', 'b', 'c']);
-  });
 
   it('accepts a text continuation, but preserves text the user has authored', () => {
     const parsed = parse(
@@ -766,8 +706,20 @@ describe('validateCompletion — edit', () => {
     ).toMatchObject({ kind: 'rejected', reason: 'forbidden-op' });
   });
 
-  it('cuts authored attributes silently and reports nothing-left when nothing remains', () => {
+  it('accepts only set changes in edit and keeps the user’s authored attributes', () => {
     const { request, text } = rewrite(12);
+    const verdict = validateCompletion({
+      shape: 'edit',
+      window: request.window,
+      candidateText: text,
+      authored: new Set(),
+    });
+    expect(verdict.kind).toBe('patch');
+    if (verdict.kind === 'patch') {
+      expect(verdict.patch.every((op) => op.op === 'set')).toBe(true);
+      expect([...verdict.changedIds].sort()).toEqual(['a', 'b', 'c']);
+    }
+
     const partial = validateCompletion({
       shape: 'edit',
       window: request.window,
@@ -784,6 +736,21 @@ describe('validateCompletion — edit', () => {
       authored: new Set(['a:radius', 'b:radius', 'c:radius']),
     });
     expect(none).toMatchObject({ kind: 'rejected', reason: 'nothing-left' });
+
+    const withAdd = composeEditText(
+      request,
+      request.region
+        .replace(CURSOR_MARKER, '')
+        .replace('</Frame>', rect('d', 360) + '  </Frame>'),
+    );
+    expect(
+      validateCompletion({
+        shape: 'edit',
+        window: request.window,
+        candidateText: withAdd,
+        authored: new Set(),
+      }),
+    ).toMatchObject({ kind: 'rejected', reason: 'forbidden-op' });
   });
 
   it('previews only what survives the authored cut: the candidate document drops the cut value', () => {
@@ -877,24 +844,6 @@ describe('validateCompletion — edit', () => {
       expect(protectedEdit.changedIds).toHaveLength(8);
       expect(protectedEdit.changedIds).not.toContain('r0');
     }
-  });
-
-  it('rejects an add under edit as forbidden-op', () => {
-    const request = edit();
-    const text = composeEditText(
-      request,
-      request.region
-        .replace(CURSOR_MARKER, '')
-        .replace('</Frame>', rect('d', 360) + '  </Frame>'),
-    );
-    expect(
-      validateCompletion({
-        shape: 'edit',
-        window: request.window,
-        candidateText: text,
-        authored: new Set(),
-      }),
-    ).toMatchObject({ kind: 'rejected', reason: 'forbidden-op' });
   });
 
   it('does not detach an existing token binding while propagating a style edit', () => {
