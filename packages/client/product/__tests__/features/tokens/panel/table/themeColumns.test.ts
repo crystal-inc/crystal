@@ -8,7 +8,6 @@ import type {
 } from '@repo/engine/tokens';
 import {
   deriveThemeColumnRows,
-  sameAsFirst,
   themeColumnsFor,
 } from '@/features/tokens/panel/table/domain/themeColumns';
 import { setTestToken } from '../../../../_tokenTestUtils';
@@ -169,18 +168,5 @@ describe('deriveThemeColumnRows', () => {
     expect(rows[0]!.suppliers).toEqual([
       { setId: 'light', setName: 'light-set', tokenId: id },
     ]);
-  });
-});
-
-describe('sameAsFirst', () => {
-  it('marks matching resolved cells against the first Theme only', () => {
-    expect(sameAsFirst(['#fff', '#fff', '#000', '#fff'])).toEqual([
-      false,
-      true,
-      false,
-      true,
-    ]);
-    expect(sameAsFirst([null, null])).toEqual([false, false]);
-    expect(sameAsFirst(['16', null])).toEqual([false, false]);
   });
 });

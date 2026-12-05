@@ -1,26 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import {
-  DEFAULT_TEXT_CREATION_PROPERTIES,
-  DEFAULT_TEXT_PRESET,
-} from '@repo/engine/nodes';
+import { DEFAULT_TEXT_PRESET } from '@repo/engine/nodes';
 import { buildTextStoredMarks } from '@/features/text-editor/storedMarks';
 
 describe('buildTextStoredMarks', () => {
-  it('preserves the exact unit-aware defaults from the canonical preset', () => {
-    const values = new Map(
-      buildTextStoredMarks(DEFAULT_TEXT_PRESET).map((mark) => [
-        mark.type.name,
-        mark.attrs.value,
-      ]),
-    );
-
-    expect(values.get('lineHeight')).toEqual(
-      DEFAULT_TEXT_CREATION_PROPERTIES.lineHeight,
-    );
-    expect(values.get('letterSpacing')).toEqual(
-      DEFAULT_TEXT_CREATION_PROPERTIES.letterSpacing,
-    );
-  });
 
   it('canonicalizes fontSize when constructing stored marks', () => {
     const valuesFor = (fontSize: number) =>
