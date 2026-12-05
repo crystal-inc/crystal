@@ -3,7 +3,8 @@
   "bundle": {
     "resources": {
       "icons/Assets.car": "Assets.car",
-      "resources/local-ai": "local-ai"
+      "resources/local-ai": "local-ai",
+      "resources/THIRD_PARTY_LICENSES": "THIRD_PARTY_LICENSES"
     }
   }
 }

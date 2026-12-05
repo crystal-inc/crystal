@@ -4,6 +4,7 @@ export type ReleasePhase =
   | 'mcp'
   | 'local-ai-server'
   | 'local-ai-resources'
+  | 'third-party-licenses'
   | 'frontend'
   | 'native-app'
   | 'copy-app'
