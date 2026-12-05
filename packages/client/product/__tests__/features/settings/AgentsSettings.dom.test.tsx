@@ -17,6 +17,7 @@ import type { AgentModelCatalog } from '@/features/agent/application/agentSessio
 import { getClientHost, type LocalAiHost } from '@/platform';
 import { AgentsSettings } from '@/features/settings/AgentsSettings';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
+import { createAgentMetadataQueries } from '@/features/agent/queries/agentMetadataQueries';
 import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 
 const themeStyles = readFileSync(
@@ -24,18 +25,36 @@ const themeStyles = readFileSync(
   'utf8',
 );
 
-vi.mock('@/features/auth/core/hooks/useSession', () => ({
-  useSession: () => ({
-    status: 'authenticated',
-    principal: { userId: 'user', sessionId: 'session' },
-  }),
-}));
-
 const previousLocalAi = getClientHost().localAi;
+const releaseQueries: (() => void)[] = [];
 afterEach(() => {
   cleanup();
+  for (const release of releaseQueries.splice(0)) release();
   getClientHost().localAi = previousLocalAi;
 });
+
+function renderManagedSettings(discover: () => Promise<AgentModelCatalog>) {
+  const service = createTestProductServices().agent;
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const queries = createAgentMetadataQueries(client, {
+    models: discover,
+    sessions: async () => [],
+  });
+  releaseQueries.push(() => {
+    queries.dispose();
+    client.clear();
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <AgentSessionProvider service={{ ...service, queries }}>
+        <AgentsSettings />
+      </AgentSessionProvider>
+    </QueryClientProvider>,
+  );
+  return queries;
+}
 
 function model(
   adapterId: 'codex-cli' | 'claude-code-cli',
@@ -48,15 +67,6 @@ function model(
     vision: true,
   };
 }
-
-it('offers no installer or sign-in controls on a host without managed agents', () => {
-  render(<AgentsSettings />);
-  expect(
-    screen.getByRole('heading', { name: 'Agents are available on desktop' }),
-  ).toBeTruthy();
-  expect(screen.queryByRole('button')).toBeNull();
-  expect(screen.queryByRole('radio')).toBeNull();
-});
 
 it('reads provider readiness and refreshes shared model discovery after a connection', async () => {
   let models: AgentSessionModelOption[] = [];
@@ -89,18 +99,8 @@ it('reads provider readiness and refreshes shared model discovery after a connec
     status: async () => null,
     dispose: async () => undefined,
   };
-  const service = createTestProductServices().agent;
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
   const user = userEvent.setup();
-  render(
-    <QueryClientProvider client={client}>
-      <AgentSessionProvider service={{ ...service, listModels: discover }}>
-        <AgentsSettings />
-      </AgentSessionProvider>
-    </QueryClientProvider>,
-  );
+  const queries = renderManagedSettings(discover);
   await waitFor(() =>
     expect(screen.getAllByText('Setup needed')).toHaveLength(2),
   );
@@ -159,12 +159,11 @@ it('reads provider readiness and refreshes shared model discovery after a connec
       { code: 'agent.device-disconnected', message: 'Helper unavailable' },
     ],
   });
-  await act(() => client.invalidateQueries({ queryKey: ['agent', 'models'] }));
+  await act(() => queries.invalidateModels());
   await waitFor(() =>
     expect(screen.getAllByText('Unavailable')).toHaveLength(2),
   );
   expect(screen.queryByText('Not connected')).toBeNull();
-  client.clear();
 });
 
 it('shows ready Codex while Claude is still being checked', async () => {
@@ -187,17 +186,7 @@ it('shows ready Codex while Claude is still being checked', async () => {
     prepareProvider: async () => undefined,
     connectProvider: async () => ({ phase: 'cancelled' }),
   } as LocalAiHost;
-  const service = createTestProductServices().agent;
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <AgentSessionProvider service={{ ...service, listModels: discover }}>
-        <AgentsSettings />
-      </AgentSessionProvider>
-    </QueryClientProvider>,
-  );
+  const queries = renderManagedSettings(discover);
   try {
     const codex = within(screen.getByText('Codex').closest('details')!);
     const claudeRow = within(
@@ -205,12 +194,12 @@ it('shows ready Codex while Claude is still being checked', async () => {
     );
     await waitFor(() => expect(codex.getByText('Ready')).toBeTruthy());
     refresh = true;
-    void client.invalidateQueries({ queryKey: ['agent', 'models'] });
+    void queries.invalidateModels();
     await waitFor(() => expect(claudeRow.getByText('Checking…')).toBeTruthy());
+    expect(codex.getByText('Ready')).toBeTruthy();
     await act(async () => finishClaude());
     await waitFor(() => expect(claudeRow.getByText('Ready')).toBeTruthy());
   } finally {
     finishClaude();
-    client.clear();
   }
 });

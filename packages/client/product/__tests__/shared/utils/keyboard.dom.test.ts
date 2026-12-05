@@ -34,6 +34,8 @@ describe('formatShortcutKeys', () => {
     expect(formatShortcutKeys(['ctrl', 'alt', 'B'])).toBe('⌘⌥B');
     expect(formatShortcutKeys(['ctrl', 'shift', 'G'])).toBe('⌘⇧G');
     expect(formatShortcutKeys(['ctrl', 'Backspace'])).toBe('⌘⌫');
+    expect(formatShortcutKeys(['r'])).toBe('R');
+    expect(formatShortcutKeys(['ctrl'])).toBe('⌘');
   });
 
   it('separates the spelled-out modifier names elsewhere', async () => {
@@ -42,17 +44,7 @@ describe('formatShortcutKeys', () => {
     expect(formatShortcutKeys(['ctrl', 'alt', 'B'])).toBe('Ctrl+Alt+B');
     expect(formatShortcutKeys(['ctrl', 'shift', 'G'])).toBe('Ctrl+⇧+G');
     expect(formatShortcutKeys(['ctrl', 'Backspace'])).toBe('Ctrl+Backspace');
-  });
-
-  it('leaves a lone key alone on either platform — the toolbar badge case', async () => {
-    // `MenuShortcutBadge` formats ONE key per `<kbd>`, so the separator must
-    // never appear in its output.
-    const apple = await loadKeyboardFor(APPLE_UA);
-    expect(apple.formatShortcutKeys(['r'])).toBe('R');
-    expect(apple.formatShortcutKeys(['ctrl'])).toBe('⌘');
-
-    const windows = await loadKeyboardFor(WINDOWS_UA);
-    expect(windows.formatShortcutKeys(['r'])).toBe('R');
-    expect(windows.formatShortcutKeys(['ctrl'])).toBe('Ctrl');
+    expect(formatShortcutKeys(['r'])).toBe('R');
+    expect(formatShortcutKeys(['ctrl'])).toBe('Ctrl');
   });
 });

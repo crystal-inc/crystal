@@ -13,9 +13,11 @@ import {
   setupNotice,
 } from '@/features/ai-agent/setup/LocalAiSetupNotices';
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
   clearAllToasts();
+  // Let Sonner publish the retired toast's dismissal before another Toaster mounts.
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   vi.restoreAllMocks();
 });
 
@@ -65,8 +67,8 @@ function installSetupHost() {
   };
 }
 
-it('shows ONE lasting toast for everything short of space, and drops it once solved', async () => {
-  const { subscribed, emit, unlisten } = installSetupHost();
+it('shows one toast for a space shortfall and resumes setup only while mounted', async () => {
+  const { subscribed, emit, resumeSetup, unlisten } = installSetupHost();
   const view = render(<LocalAiSetupNotices />);
   await waitFor(() => expect(subscribed()).toBe(true));
   emit({
@@ -91,31 +93,63 @@ it('shows ONE lasting toast for everything short of space, and drops it once sol
     ]),
   );
   expect(getToastsSnapshot()[0]!.severity).toBe('warning');
+  window.dispatchEvent(new Event('focus'));
+  window.dispatchEvent(new Event('online'));
+  expect(resumeSetup.mock.calls).toEqual([['focus'], ['online']]);
 
   emit({ issues: [], spaceShortfallBytes: 0, installingPercent: null });
   await waitFor(() => expect(messages()).toEqual([]));
   view.unmount();
   expect(unlisten).toHaveBeenCalledTimes(1);
+  window.dispatchEvent(new Event('focus'));
+  window.dispatchEvent(new Event('online'));
+  expect(resumeSetup).toHaveBeenCalledTimes(2);
 });
 
-it('turns the toast into the retry’s progress, then drops it once the retry succeeds', async () => {
+it('restores a repeated failure and clears the progress toast after a successful retry', async () => {
+  const user = userEvent.setup();
   const { subscribed, emit, retrySetup } = installSetupHost();
-  let answer!: (state: LocalAiSetupState) => void;
-  retrySetup.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
-  render(<LocalAiSetupNotices />);
+  let fail!: (state: LocalAiSetupState) => void;
+  let succeed!: (state: LocalAiSetupState) => void;
+  retrySetup
+    .mockReturnValueOnce(new Promise((resolve) => (fail = resolve)))
+    .mockReturnValueOnce(new Promise((resolve) => (succeed = resolve)));
+  render(
+    <>
+      <Toaster />
+      <LocalAiSetupNotices />
+    </>,
+  );
   await waitFor(() => expect(subscribed()).toBe(true));
   emit(OFFLINE);
   await waitFor(() => expect(messages()).toEqual([OFFLINE_MESSAGE]));
+  await screen.findByText(OFFLINE_MESSAGE);
 
   expect(getToastsSnapshot()[0]!.button!.action()).toBe(false);
-  expect(retrySetup).toHaveBeenCalledTimes(1);
-  emit(installing(42));
+  expect(retrySetup).toHaveBeenCalledOnce();
+  emit(installing(10));
   await waitFor(() =>
-    expect(messages()).toEqual(['Installing your AI agents… 42%']),
+    expect(messages()).toEqual(['Installing your AI agents… 10%']),
   );
+  await screen.findByText('Installing your AI agents… 10%');
+  expect(getToastsSnapshot()[0]).toMatchObject({ busy: true });
+  // The host sends no new issue event for the same failure.
+  fail(OFFLINE);
+  await waitFor(() => expect(messages()).toEqual([OFFLINE_MESSAGE]));
+  await screen.findByText(OFFLINE_MESSAGE);
+  expect(getToastsSnapshot()[0]).toMatchObject({
+    severity: 'warning',
+    button: { text: 'Try again' },
+  });
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(retrySetup).toHaveBeenCalledTimes(2);
+  emit(installing(42));
+  await screen.findByText('Installing your AI agents… 42%');
   const progress = getToastsSnapshot()[0]!;
   expect(progress).toMatchObject({ busy: true, dismissible: true });
   expect(progress.button).toBeUndefined();
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(messages()).toEqual(['Installing your AI agents… 42%']);
 
   const solved = {
     issues: [],
@@ -123,27 +157,8 @@ it('turns the toast into the retry’s progress, then drops it once the retry su
     installingPercent: null,
   };
   emit(solved);
-  answer(solved);
+  succeed(solved);
   await waitFor(() => expect(messages()).toEqual([]));
-});
-
-it('shows the problem again when trying again fails the same way', async () => {
-  const { subscribed, emit, retrySetup } = installSetupHost();
-  let answer!: (state: LocalAiSetupState) => void;
-  retrySetup.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
-  render(<LocalAiSetupNotices />);
-  await waitFor(() => expect(subscribed()).toBe(true));
-  emit(OFFLINE);
-  await waitFor(() => expect(messages()).toEqual([OFFLINE_MESSAGE]));
-  getToastsSnapshot()[0]!.button!.action();
-  emit(installing(10));
-  await waitFor(() =>
-    expect(messages()).toEqual(['Installing your AI agents… 10%']),
-  );
-  // The attempt changed no issue, so nothing announces its end: its own answer does.
-  answer(OFFLINE);
-  await waitFor(() => expect(messages()).toEqual([OFFLINE_MESSAGE]));
-  expect(getToastsSnapshot()[0]!.button?.text).toBe('Try again');
 });
 
 it('keeps the retry’s progress hidden once closed, but still shows its outcome', async () => {
@@ -157,28 +172,16 @@ it('keeps the retry’s progress hidden once closed, but still shows its outcome
   );
   await waitFor(() => expect(subscribed()).toBe(true));
   emit(installing(10));
-  await screen.findByText('Installing your AI agents… 10%');
+  const progress = await screen.findByText('Installing your AI agents… 10%');
   await user.click(
     screen.getByRole('button', { name: 'Dismiss notification' }),
   );
-  await waitFor(() => expect(messages()).toEqual([]));
+  await waitFor(() => expect(progress.isConnected).toBe(false));
+  expect(messages()).toEqual([]);
   emit(installing(60));
-  await new Promise((resolve) => setTimeout(resolve, 20));
   expect(messages()).toEqual([]);
   emit(OFFLINE);
   await waitFor(() => expect(messages()).toEqual([OFFLINE_MESSAGE]));
-});
-
-it('asks the platform to resume setup when the window gains focus or the network returns', async () => {
-  const { subscribed, resumeSetup } = installSetupHost();
-  const view = render(<LocalAiSetupNotices />);
-  await waitFor(() => expect(subscribed()).toBe(true));
-  window.dispatchEvent(new Event('focus'));
-  window.dispatchEvent(new Event('online'));
-  expect(resumeSetup.mock.calls).toEqual([['focus'], ['online']]);
-  view.unmount();
-  window.dispatchEvent(new Event('focus'));
-  expect(resumeSetup).toHaveBeenCalledTimes(2);
 });
 
 it('puts progress first, then space, then the network; names no parts and ignores unknown kinds', () => {

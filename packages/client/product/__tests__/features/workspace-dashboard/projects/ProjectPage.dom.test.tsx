@@ -137,10 +137,12 @@ function createdWorkspace(id: string, location: WorkspaceLocation): Workspace {
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((nextResolve) => {
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((nextResolve, nextReject) => {
     resolve = nextResolve;
+    reject = nextReject;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 function goOffline() {
@@ -188,6 +190,16 @@ function queryImporter(name: string) {
   return screen.queryByRole('button', { name });
 }
 
+function expectPendingImportMenu(importer: 'Import .fig' | 'Import .crystal') {
+  const menu = screen.getByRole('dialog', { name: 'Import a file' });
+  expect(
+    within(menu)
+      .getAllByRole('button')
+      .map((button) => button.textContent),
+  ).toEqual(['Import .fig', 'Import .crystal', 'Import from web']);
+  expect(getImporter(importer).hasAttribute('disabled')).toBe(false);
+}
+
 async function uploadFig(name = 'Launch.fig') {
   const file = new File([], name);
   hostPickFiles.mockResolvedValueOnce({
@@ -218,10 +230,12 @@ afterEach(() => {
 
 describe('Project page', () => {
   it('validates the project in the current Team and renders its exact file collection', async () => {
+    const projectName =
+      'A very long launch project name that must stay within the fixed dashboard header';
     const fake = createFakeWorkspaceCatalog();
     fake.catalog.listProjects = vi.fn(async (teamId) => {
       expect(teamId).toBe(fakeTeamId);
-      return [project()];
+      return [project({ name: projectName })];
     });
     fake.catalog.listWorkspaces = vi.fn(async (query) => {
       if (query.kind === 'favorites') {
@@ -241,10 +255,13 @@ describe('Project page', () => {
     renderProject(fake.catalog);
 
     const collection = await screen.findByRole('region', {
-      name: 'Launch file collection',
+      name: `${projectName} file collection`,
     });
+    expect(collection.getAttribute('aria-label')).toBe(
+      `${projectName} file collection`,
+    );
     const grid = await within(collection).findByRole('list', {
-      name: 'Launch files',
+      name: `${projectName} files`,
     });
     expect(within(grid).getAllByRole('listitem')).toHaveLength(2);
     expect(
@@ -252,7 +269,6 @@ describe('Project page', () => {
         name: 'Open Brief, Project file',
       }),
     ).toBeTruthy();
-    expect(fake.catalog.listProjects).toHaveBeenCalledOnce();
     // The sidebar's Drafts count reads Drafts on its own; this page reads the rest.
     expect(
       vi
@@ -269,16 +285,19 @@ describe('Project page', () => {
         .mocked(fake.catalog.listWorkspaces)
         .mock.calls.filter(([query]) => query.kind === 'favorites'),
     ).toHaveLength(1);
-
-    expect(fake.catalog.listProjects).toHaveBeenCalledOnce();
+    expect(fake.catalog.listProjects).toHaveBeenCalledExactlyOnceWith(
+      fakeTeamId,
+    );
   });
 
-  it('exposes loading while the project lookup is pending', async () => {
+  it('shows loading during the project lookup and alerts when it fails', async () => {
     const fake = createFakeWorkspaceCatalog();
-    fake.catalog.listProjects = vi.fn(
-      () => new Promise<readonly Project[]>(() => undefined),
-    );
+    const lookup = deferred<readonly Project[]>();
+    fake.catalog.listProjects = vi.fn(() => lookup.promise);
     renderProject(fake.catalog);
+    await waitFor(() =>
+      expect(fake.catalog.listProjects).toHaveBeenCalledOnce(),
+    );
 
     const loading = await screen.findByRole('status', {
       name: 'Loading Project files',
@@ -286,42 +305,13 @@ describe('Project page', () => {
     const collection = screen.getByRole('region', {
       name: 'Project file collection',
     });
-
     expect(within(collection).getByRole('status')).toBe(loading);
-  });
 
-  it('exposes an alert when the project lookup fails', async () => {
-    const fake = createFakeWorkspaceCatalog();
-    fake.catalog.listProjects = vi.fn(async () => {
-      throw new Error('catalog unavailable');
-    });
-    renderProject(fake.catalog);
-
-    await screen.findByRole('region', {
-      name: 'Project file collection',
-    });
-    const errorMessage = await screen.findByText("Couldn't load Project.");
-    const alert = errorMessage.closest('[role="alert"]');
-
-    expect(alert).not.toBeNull();
-  });
-
-  it('keeps a long project name available through the collection landmark', async () => {
-    const longName =
-      'A very long launch project name that must stay within the fixed dashboard header';
-    const fake = createFakeWorkspaceCatalog();
-    fake.catalog.listProjects = vi.fn(async () => [
-      project({ name: longName }),
-    ]);
-    fake.catalog.listWorkspaces = vi.fn(async () => []);
-    renderProject(fake.catalog);
-
-    const collection = await screen.findByRole('region', {
-      name: `${longName} file collection`,
-    });
-    expect(collection.getAttribute('aria-label')).toBe(
-      `${longName} file collection`,
+    await act(async () => lookup.reject(new Error('catalog unavailable')));
+    const errorMessage = await within(collection).findByText(
+      "Couldn't load Project.",
     );
+    expect(errorMessage.closest('[role="alert"]')).not.toBeNull();
   });
 
   it('uses the injected always mutation offline, creates Untitled at the exact Project placement, and navigates after canonical success', async () => {
@@ -378,11 +368,13 @@ describe('Project page', () => {
     fake.catalog.listProjects = vi.fn(async () => [project()]);
     const figDispose = vi.fn();
     const webDispose = vi.fn();
-    mocks.importFigFile.mockResolvedValue({
+    const figResult = {
       workspaceId: 'fig-workspace',
       warnings: [],
       dispose: figDispose,
-    });
+    };
+    const pendingFig = deferred<typeof figResult>();
+    mocks.importFigFile.mockReturnValue(pendingFig.promise);
     mocks.importWebPage.mockResolvedValue({
       workspaceId: 'web-workspace',
       warnings: [],
@@ -406,6 +398,10 @@ describe('Project page', () => {
         }),
       ),
     );
+    expect(mocks.importFigFile).toHaveBeenCalledOnce();
+    expect(mocks.importCrystalFile).not.toHaveBeenCalled();
+    expectPendingImportMenu('Import .fig');
+    pendingFig.resolve(figResult);
     // No warnings step: the file opens while its content is written in.
     await waitFor(() =>
       expect(window.location.pathname).toBe('/editor/fig-workspace'),
@@ -444,11 +440,15 @@ describe('Project page', () => {
     const fake = createFakeWorkspaceCatalog();
     fake.catalog.listProjects = vi.fn(async () => [project()]);
     const dispose = vi.fn();
-    mocks.importCrystalFile.mockResolvedValue({
+    const crystalResult = {
       workspaceId: 'crystal-workspace',
       warnings: [],
       dispose,
-    });
+    };
+    const pendingCrystal = deferred<typeof crystalResult>();
+    mocks.importCrystalFile
+      .mockReturnValueOnce(pendingCrystal.promise)
+      .mockResolvedValue(crystalResult);
     renderProject(fake.catalog);
 
     const file = new File([new Uint8Array([80, 75])], 'Launch.crystal', {
@@ -481,6 +481,10 @@ describe('Project page', () => {
         }),
       ),
     );
+    expect(mocks.importCrystalFile).toHaveBeenCalledOnce();
+    expect(mocks.importFigFile).not.toHaveBeenCalled();
+    expectPendingImportMenu('Import .crystal');
+    pendingCrystal.resolve(crystalResult);
     await waitFor(() =>
       expect(window.location.pathname).toBe('/editor/crystal-workspace'),
     );
@@ -516,40 +520,6 @@ describe('Project page', () => {
       expect(window.location.pathname).toBe('/editor/crystal-workspace'),
     );
   });
-
-  it.each([
-    ['Import .fig', 'Launch.fig'],
-    ['Import .crystal', 'Launch.crystal'],
-  ] as const)(
-    'after %s picks a file the import menu shows nothing more',
-    async (importer, name) => {
-      const user = userEvent.setup();
-      const fake = createFakeWorkspaceCatalog();
-      fake.catalog.listProjects = vi.fn(async () => [project()]);
-      mocks.importFigFile.mockReturnValue(new Promise(() => {}));
-      mocks.importCrystalFile.mockReturnValue(new Promise(() => {}));
-      renderProject(fake.catalog);
-      const file = new File([], name);
-      hostPickFiles.mockResolvedValueOnce({
-        status: 'selected',
-        files: [{ name, size: 0, mediaType: '', toFile: async () => file }],
-      });
-      await user.click(await findImporter(importer));
-      await waitFor(() =>
-        expect(
-          mocks.importFigFile.mock.calls.length +
-            mocks.importCrystalFile.mock.calls.length,
-        ).toBe(1),
-      );
-      const menu = screen.getByRole('dialog', { name: 'Import a file' });
-      expect(
-        within(menu)
-          .getAllByRole('button')
-          .map((button) => button.textContent),
-      ).toEqual(['Import .fig', 'Import .crystal', 'Import from web']);
-      expect(getImporter(importer).hasAttribute('disabled')).toBe(false);
-    },
-  );
 
   it.each(['Import .fig', 'Import .crystal'] as const)(
     'a %s that fails after its file exists shows only the failure toast',
@@ -640,79 +610,45 @@ describe('Project page', () => {
     expect(projectReads).toBe(2);
   });
 
-  it.each([
-    ['unknown', [project({ id: 'different-project' as ProjectId })]],
-    ['trashed', [project({ trashedAt: 99 })]],
-    [
-      'other-team-result',
-      [{ ...project(), teamId: 'another-team' } as Project],
-    ],
-  ])(
-    'renders an accessible not-found state with a working dashboard back button for %s projects',
-    async (_case, projects) => {
-      const fake = createFakeWorkspaceCatalog();
-      fake.catalog.listProjects = vi.fn(async () => projects);
-      renderProject(fake.catalog);
+  it('refuses missing, trashed and foreign projects before reading their files', async () => {
+    const user = userEvent.setup();
+    const trashed = 'trashed-project' as ProjectId;
+    const foreign = 'foreign-project' as ProjectId;
+    const fake = createFakeWorkspaceCatalog();
+    fake.catalog.listProjects = vi.fn(async () => [
+      project({ id: trashed, trashedAt: 99 }),
+      { ...project({ id: foreign }), teamId: 'another-team' } as Project,
+    ]);
+    renderProject(fake.catalog);
 
+    for (const id of [projectId, trashed, foreign]) {
+      if (id !== projectId) {
+        act(() => {
+          window.history.pushState(null, '', `/projects/${id}`);
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        });
+      }
       const alert = await screen.findByRole('alert');
-      screen.getByRole('region', {
-        name: 'Project file collection',
-      });
+      expect(window.location.pathname).toBe(`/projects/${id}`);
+      expect(
+        screen.getByRole('region', { name: 'Project file collection' }),
+      ).toBeTruthy();
       expect(
         within(alert).getByRole('heading', {
-          // Level 1: the titlebar carries no route title, so the not-found
-          // state is the page's own title.
           level: 1,
           name: 'Project not found',
         }),
       ).toBeTruthy();
-      expect(
-        vi
-          .mocked(fake.catalog.listWorkspaces)
-          .mock.calls.filter(([query]) => query.kind === 'project'),
-      ).toHaveLength(0);
-      const user = userEvent.setup();
       await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
-      await waitFor(() => expect(window.location.pathname).toBe('/'));
-    },
-  );
-});
-
-it('V2 hosted Project exposes Create and all existing import formats under its actual parent scope', async () => {
-  const auth = signedInProductAuth();
-  const fixture = hostedCreatedWorkspaceFixture(auth.session, projectLocation);
-  const fake = createFakeWorkspaceCatalog();
-  const local = createTestProductServices();
-  window.history.replaceState(null, '', `/projects/${projectId}`);
-  const view = render(
-    <ProductApp
-      composition={createTestProductComposition({
-        screens: { editor: editorScreen },
-        services: {
-          ...local,
-          auth,
-          workspaceCatalog: {
-            ...local.workspaceCatalog,
-            createWorkspaceCatalog: async () => fake.catalog,
-            getHostedRuntime: () => fixture.runtime,
-          },
-        },
-      })}
-    />,
-  );
-  try {
-    await screen.findByRole('heading', { name: 'Hosted project' });
+      await screen.findByRole('region', { name: 'Recents' });
+      expect(window.location.pathname).toBe('/');
+    }
     expect(
-      await screen.findByRole('button', { name: 'New file' }),
-    ).toBeTruthy();
-    expect(await findImporter('Import .fig')).toBeTruthy();
-    expect(await findImporter('Import .crystal')).toBeTruthy();
-    expect(await findImporter('Import from web')).toBeTruthy();
-  } finally {
-    view.unmount();
-    fixture.destroy();
-    vi.unstubAllGlobals();
-  }
+      vi
+        .mocked(fake.catalog.listWorkspaces)
+        .mock.calls.filter(([query]) => query.kind === 'project'),
+    ).toHaveLength(0);
+  });
 });
 
 it.each(['retired scope', 'revoked creation', 'unmounted'] as const)(
@@ -884,7 +820,11 @@ it('all hosted project import triggers pause while actual parent authority refet
     />,
   );
   try {
+    await screen.findByRole('heading', { name: 'Hosted project' });
+    await screen.findByRole('button', { name: 'New file' });
     await findImporter('Import .fig');
+    expect(getImporter('Import .crystal')).toBeTruthy();
+    expect(getImporter('Import from web')).toBeTruthy();
     fixture.waitForParentRead(() => held.promise);
     const notify = vi.mocked(fake.catalog.subscribe).mock.calls[0]?.[0];
     if (!notify)

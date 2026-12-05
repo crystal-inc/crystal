@@ -34,9 +34,9 @@ afterEach(() => {
 });
 
 describe('instance layers hierarchy', () => {
-  it('shows one logical child subtree for every instance without materializing virtual nodes', async () => {
-    const { graph } = await renderInstanceLayers();
-    const physicalNodeCount = graph.getAllNodes().size;
+  it('projects both instances without materializing children and selects a logical child after collapse', async () => {
+    const { user, graph, firstInstanceId, physicalNodeCount } =
+      await renderInstanceLayers();
 
     expect(
       screen
@@ -52,14 +52,15 @@ describe('instance layers hierarchy', () => {
       2,
     );
     expect(graph.getAllNodes().size).toBe(physicalNodeCount);
-  });
-
-  it('selects and collapses the logical child of one instance independently', async () => {
-    const { user, firstInstanceId } = await renderInstanceLayers();
 
     const beta = screen.getByRole('treeitem', { name: 'Instance Beta' });
     await user.click(beta);
     await user.keyboard('{ArrowLeft}');
+    expect(
+      screen
+        .getByRole('treeitem', { name: 'Instance Beta' })
+        .getAttribute('aria-expanded'),
+    ).toBe('false');
 
     const visibleChild = screen.getByRole('treeitem', { name: 'Card body' });
     await user.click(visibleChild);
@@ -72,6 +73,7 @@ describe('instance layers hierarchy', () => {
         layerPath: [expect.any(String)],
       },
     ]);
+    expect(graph.getAllNodes().size).toBe(physicalNodeCount);
   });
 
   it('renames an instance root through its semantic empty-path name override', async () => {
@@ -187,11 +189,13 @@ async function renderInstanceLayers() {
       },
     ],
   });
+  const physicalNodeCount = graph.getAllNodes().size;
   rendered.rerender(<LayersHarness />);
 
   return {
     ...rendered,
     graph,
+    physicalNodeCount,
     firstInstanceId,
     secondInstanceId,
     variantId: variantId!,

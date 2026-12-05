@@ -125,39 +125,33 @@ describe('useEditSelection', () => {
     expect(opacity(doc, 'a')).toBe(0.2);
   });
 
-  it('takes the same fan-out path for a single id', async () => {
-    const { doc, wrapper } = await setup();
-
-    const { result } = renderHook(() => useHarness(['a']), { wrapper });
-    await act(async () => {
-      result.current.edit('Set opacity', setOpacityIntent(0.2));
-    });
-
-    expect(opacity(doc, 'a')).toBe(0.2);
-  });
-
-  it('no-ops on an empty id list (never throws, never writes)', async () => {
+  it('skips empty and equal-value requests before a real single-target write', async () => {
     const { doc, wrapper } = await setup();
     const baseline = doc.undo.undoStackLength;
+    const { result, rerender } = renderHook(
+      (ids: readonly string[]) => useHarness(ids),
+      { wrapper, initialProps: [] },
+    );
 
-    const { result } = renderHook(() => useHarness([]), { wrapper });
     await act(async () => {
       result.current.edit('Set opacity', setOpacityIntent(0.4));
     });
-
+    expect(opacity(doc, 'a')).toBe(1);
+    expect(opacity(doc, 'b')).toBe(1);
     expect(doc.undo.undoStackLength).toBe(baseline);
-  });
 
-  it('creates no undo entry when the requested value already matches', async () => {
-    const { doc, wrapper } = await setup();
-    const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useHarness(['a', 'b']), { wrapper });
-
+    rerender(['a', 'b']);
     await act(async () => {
       result.current.edit('Set opacity', setOpacityIntent(1));
     });
-
     expect(doc.undo.undoStackLength).toBe(baseline);
+
+    rerender(['a']);
+    await act(async () => {
+      result.current.edit('Set opacity', setOpacityIntent(0.2));
+    });
+    expect(opacity(doc, 'a')).toBe(0.2);
+    expect(opacity(doc, 'b')).toBe(1);
   });
 
   it('commits no action for a gesture whose final value matches the document', async () => {

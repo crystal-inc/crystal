@@ -4,12 +4,9 @@ import { createNode } from '@repo/engine/nodes';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderWithDoc } from '../../../../../_test-utils';
-import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import {
-  attachSceneGraph,
-  useSceneStore,
-} from '@/features/editor/core/stores/scene';
-import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
+import { CanvasSessionProvider } from '@/features/editor/core/workspace/CanvasSessionContext';
+import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
+import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import { EditorCanvas } from '@/features/editor/ui/editor/components/Canvas';
 
 vi.mock('@/features/editor/ui/editor/components/CanvasRoot', () => ({
@@ -29,25 +26,58 @@ vi.mock('@/features/editor/ui/editor/canvas/EditorImagePlacer', () => ({
 vi.mock('@/features/text-editor/TextEditorOverlay', () => ({
   TextEditorOverlay: () => null,
 }));
-afterEach(() => {
+// The menu uses a live page session without mounting a renderer.
+vi.mock('@/features/editor/ui/editor/components/ImportSkeletonOverlay', () => ({
+  ImportSkeletonOverlay: () => null,
+}));
+let releaseCanvas: (() => Promise<void>) | undefined;
+
+afterEach(async () => {
   cleanup();
-  useSelectionStore.setState({ selection: createSceneSelection() });
-  useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
+  await releaseCanvas?.();
+  releaseCanvas = undefined;
 });
 
 describe('canvas auto-layout command', () => {
   it('shows Add for a shape, then Remove for its auto-layout frame', async () => {
-    const { doc, user } = await renderWithDoc(<EditorCanvas />, {
+    let canvas: CanvasSession | undefined;
+    function CanvasFixture() {
+      if (!canvas) throw new Error('Canvas setup must attach a page session');
+      return (
+        <CanvasSessionProvider value={canvas}>
+          <EditorCanvas />
+        </CanvasSessionProvider>
+      );
+    }
+    const { doc, user } = await renderWithDoc(<CanvasFixture />, {
       setup: (workspace) => {
-        const graph = workspace.getPages()[0]!.sceneGraph;
-        attachSceneGraph(graph);
-        graph.addNode({
+        const page = workspace.getPages()[0]!;
+        page.sceneGraph.addNode({
           ...createNode('rect', {
             transform: { x: 0, y: 0, width: 80, height: 40, rotation: 0 },
           }),
           id: 'shape',
         });
-        useSelectionStore.getState().select(nodeSceneTarget('shape'));
+        const owned = createPageCanvasSession(
+          workspace,
+          page,
+          {
+            viewId: 'auto-layout-menu',
+            paneId: 'main',
+            resource: { kind: 'canvas', key: workspace.id },
+          },
+          () => true,
+        );
+        canvas = owned.session;
+        const detach = owned.attach();
+        releaseCanvas = async () => {
+          detach();
+          owned.close();
+          await workspace.destroy();
+        };
+        canvas.binding.state.selection
+          .getState()
+          .select(nodeSceneTarget('shape'));
       },
     });
     const graph = doc.getPages()[0]!.sceneGraph;

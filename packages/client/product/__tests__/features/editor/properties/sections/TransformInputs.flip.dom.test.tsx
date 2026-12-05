@@ -66,64 +66,69 @@ function transformOf(doc: WorkspaceDoc, id: string): TransformComponent {
 describe('TransformInputs flip buttons', () => {
   afterEach(() => cleanup());
 
-  it.each([
-    ['Flip horizontal', 'horizontal', { a: 110, b: 10 }],
-    ['Flip vertical', 'vertical', { a: 130, b: 20 }],
-  ] as const)(
-    '%s reflects a same-parent multi-selection around one wrapper in one notification/history entry',
-    async (buttonName, axis, expectedOrigins) => {
-      const { doc, user } = await renderSelection([
-        { id: 'a', x: 10, y: 20, width: 20, height: 30 },
-        { id: 'b', x: 90, y: 110, width: 40, height: 50 },
-      ]);
-      const graph = doc.getPages()[0]!.sceneGraph;
+  it('reflects both axes of a same-parent selection in one notification per action', async () => {
+    const { doc, user } = await renderSelection([
+      { id: 'a', x: 10, y: 20, width: 20, height: 30 },
+      { id: 'b', x: 90, y: 110, width: 40, height: 50 },
+    ]);
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const before = new Map([
+      ['a', { ...transformOf(doc, 'a') }],
+      ['b', { ...transformOf(doc, 'b') }],
+    ]);
+    const cases = [
+      ['Flip horizontal', 'x', { a: 110, b: 10 }],
+      ['Flip vertical', 'y', { a: 130, b: 20 }],
+    ] as const;
+
+    for (const [button, axis, origins] of cases) {
       doc.undo.stopCapturing();
       const historyBefore = doc.undo.undoStackLength;
-      const before = new Map([
-        ['a', { ...transformOf(doc, 'a') }],
-        ['b', { ...transformOf(doc, 'b') }],
-      ]);
       let notifications = 0;
-      const unsubscribe = graph.subscribeAll(() => {
-        notifications += 1;
-      });
+      const unsubscribe = graph.subscribeAll(() => { notifications += 1; });
+      try {
+        await user.click(screen.getByRole('button', { name: button }));
+        await act(async () => awaitWorkspaceActionsIdle(doc));
+      } finally {
+        unsubscribe();
+      }
 
-      await user.click(screen.getByRole('button', { name: buttonName }));
-      await act(async () => awaitWorkspaceActionsIdle(doc));
-      unsubscribe();
+      const expectReflection = () => {
+        expect(transformOf(doc, 'a')[axis], button).toBeCloseTo(origins.a, 8);
+        expect(transformOf(doc, 'b')[axis], button).toBeCloseTo(origins.b, 8);
+      };
+      expectReflection();
+      expect(notifications, button).toBe(1);
+      expect(doc.undo.undoStackLength, button).toBe(historyBefore + 1);
 
-      const coordinate = axis === 'horizontal' ? 'x' : 'y';
-      expect(transformOf(doc, 'a')[coordinate]).toBeCloseTo(
-        expectedOrigins.a,
-        8,
-      );
-      expect(transformOf(doc, 'b')[coordinate]).toBeCloseTo(
-        expectedOrigins.b,
-        8,
-      );
-      expect(notifications).toBe(1);
-      expect(doc.undo.undoStackLength).toBe(historyBefore + 1);
-
-      await act(async () => doc.undo.undoAsync());
-      expect(transformOf(doc, 'a')).toEqual(before.get('a'));
-      expect(transformOf(doc, 'b')).toEqual(before.get('b'));
+      const restore = async () => {
+        await act(async () => doc.undo.undoAsync());
+        expect(transformOf(doc, 'a')).toEqual(before.get('a'));
+        expect(transformOf(doc, 'b')).toEqual(before.get('b'));
+      };
+      await restore();
       await act(async () => doc.undo.redoAsync());
-      expect(transformOf(doc, 'a')[coordinate]).toBeCloseTo(
-        expectedOrigins.a,
-        8,
-      );
-      expect(transformOf(doc, 'b')[coordinate]).toBeCloseTo(
-        expectedOrigins.b,
-        8,
-      );
-    },
-  );
+      expectReflection();
+      await restore();
+    }
+  });
 
-  it('keeps a single selection on the existing per-element in-place path', async () => {
+  it('rotates and flips a single element in place through the live inspector', async () => {
     const { doc, user } = await renderSelection([
       { id: 'only', x: 30, y: 40, width: 80, height: 50 },
     ]);
     const before = { ...transformOf(doc, 'only') };
+    expect(screen.queryByLabelText('Width')).toBeNull();
+    expect(screen.queryByLabelText('Height')).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'Clip content' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Vertical layout' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Rotate 90°' }));
+    await act(async () => awaitWorkspaceActionsIdle(doc));
+    expect(transformOf(doc, 'only').rotation).toBe(90);
+    await act(async () => doc.undo.undoAsync());
+    expect(transformOf(doc, 'only')).toEqual(before);
+
 
     await user.click(screen.getByRole('button', { name: 'Flip horizontal' }));
     await act(async () => awaitWorkspaceActionsIdle(doc));

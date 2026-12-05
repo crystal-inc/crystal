@@ -25,10 +25,13 @@ import {
   type TeamRole,
   type TeamSummary,
   type ManagedTeamMember,
+  type TeamManagementSnapshot,
   type BlockedTeamMember,
   type ResourceInvite,
 } from '@repo/api-contracts';
 import type { ProjectId, TeamId, UserId } from '@repo/workspace';
+import { teamQueryKeys } from '@/features/teams/queries/useTeams';
+import { workspaceCatalogQueryKeys } from '@/features/workspace-catalog/queries/queryKeys';
 import { TeamPage } from '@/features/teams/ui/TeamPage';
 import { TeamSwitcher } from '@/features/teams/ui/TeamSwitcher';
 import {
@@ -483,7 +486,7 @@ async function openCreateTeam(user: ReturnType<typeof userEvent.setup>) {
   );
 }
 
-it('owner sees ownership actions; admin cannot promote role; pending invite can be canceled and resent', async () => {
+it('owners manage invitations and administrators can change member access without granting roles', async () => {
   const owner = fixture({ section: 'invitations' });
   await screen.findByRole('heading', { name: 'Studio settings' });
   const ownerView = screen;
@@ -512,9 +515,59 @@ it('owner sees ownership actions; admin cannot promote role; pending invite can 
   await screen.findByText('member · view · canceled');
   const canceledInviteStatus = owner.invitations[0]!.status;
   expect(canceledInviteStatus).toBe('canceled');
+
+  const form = within(
+    await screen.findByRole('form', { name: 'Invite a team member' }),
+  );
+  await owner.user.selectOptions(
+    form.getByRole('combobox', { name: 'Invitation role' }),
+    'admin',
+  );
+  expect(form.getByText('Can edit all team content')).toBeTruthy();
+  expect(
+    form.queryByRole('combobox', { name: 'Default content access' }),
+  ).toBeNull();
+  await owner.user.type(
+    form.getByRole('textbox', { name: 'Email' }),
+    'new-admin@example.test',
+  );
+  await owner.user.click(form.getByRole('button', { name: 'Send invitation' }));
+  await waitFor(() =>
+    expect(owner.invitations).toContainEqual(
+      expect.objectContaining({
+        email: 'new-admin@example.test',
+        teamRole: 'admin',
+        level: 'edit',
+      }),
+    ),
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole('status', { name: 'Invitation result' }).textContent,
+    ).toContain('new-admin@example.test'),
+  );
+  expect(
+    (screen.getByRole('textbox', { name: 'Email' }) as HTMLInputElement).value,
+  ).toBe('');
+  await owner.user.selectOptions(
+    form.getByRole('combobox', { name: 'Invitation role' }),
+    'member',
+  );
+  expect(
+    form.getByRole('combobox', { name: 'Default content access' }),
+  ).toBeTruthy();
   owner.view.unmount();
   const admin = fixture({ role: 'admin' });
   await screen.findByRole('form', { name: 'Manage Alice' });
+  await screen.findByRole('heading', { name: 'Studio settings' });
+  expect(screen.getByText(/Your role: admin/).textContent).toContain(
+    'Can edit all team content',
+  );
+  const current = within(screen.getByRole('form', { name: 'Manage You' }));
+  expect(current.getByText('Can edit (admin)')).toBeTruthy();
+  expect(
+    current.queryByRole('combobox', { name: 'Default content access' }),
+  ).toBeNull();
   const adminView = screen;
   expect(adminView.queryByRole('button', { name: 'Make owner' })).toBeNull();
   expect(
@@ -538,18 +591,6 @@ it('owner sees ownership actions; admin cannot promote role; pending invite can 
       },
     }),
   );
-});
-it('admin with a stored view default is shown as able to edit all team content', async () => {
-  fixture({ role: 'admin' });
-  await screen.findByRole('heading', { name: 'Studio settings' });
-  expect(screen.getByText(/Your role: admin/).textContent).toContain(
-    'Can edit all team content',
-  );
-  const current = within(screen.getByRole('form', { name: 'Manage You' }));
-  expect(current.getByText('Can edit (admin)')).toBeTruthy();
-  expect(
-    current.queryByRole('combobox', { name: 'Default content access' }),
-  ).toBeNull();
 });
 it('promotion to admin has fixed edit access while demotion restores the editable member default', async () => {
   const app = fixture();
@@ -582,41 +623,6 @@ it('promotion to admin has fixed edit access while demotion restores the editabl
       contentAccess: 'view',
     }),
   );
-});
-it('admin invitations have fixed edit access and expose a default selector only for member invitations', async () => {
-  const app = fixture({ section: 'invitations' });
-  const form = within(
-    await screen.findByRole('form', { name: 'Invite a team member' }),
-  );
-  await app.user.selectOptions(
-    form.getByRole('combobox', { name: 'Invitation role' }),
-    'admin',
-  );
-  expect(form.getByText('Can edit all team content')).toBeTruthy();
-  expect(
-    form.queryByRole('combobox', { name: 'Default content access' }),
-  ).toBeNull();
-  await app.user.type(
-    form.getByRole('textbox', { name: 'Email' }),
-    'new-admin@example.test',
-  );
-  await app.user.click(form.getByRole('button', { name: 'Send invitation' }));
-  await waitFor(() =>
-    expect(app.invitations).toContainEqual(
-      expect.objectContaining({
-        email: 'new-admin@example.test',
-        teamRole: 'admin',
-        level: 'edit',
-      }),
-    ),
-  );
-  await app.user.selectOptions(
-    form.getByRole('combobox', { name: 'Invitation role' }),
-    'member',
-  );
-  expect(
-    form.getByRole('combobox', { name: 'Default content access' }),
-  ).toBeTruthy();
 });
 it('last owner gets a successor requirement independent of the searched member page', async () => {
   const app = fixture();
@@ -712,9 +718,22 @@ it('remove states the distinct shared-link consequence', async () => {
   );
   expect(app.blocked).toEqual([]);
 });
-it('server refusal leaves access unchanged and allows retry', async () => {
+it('keeps the old member access after refusal and until the actual retry returns', async () => {
   const app = fixture({ role: 'admin' });
   const original = app.handlers.get('teams/members/updateRole')!;
+  const queryKey = workspaceCatalogQueryKeys.resource([
+    ...teamQueryKeys.team(app.scope.key, app.team().id),
+    'management',
+  ]);
+  const committedAccess = () => {
+    const [active] = app.client.getQueriesData<TeamManagementSnapshot>({
+      queryKey,
+      type: 'active',
+    });
+    return active?.[1]?.members.items.find(
+      ({ member }) => member.userId === 'alice',
+    )?.member.contentAccess;
+  };
   app.handlers.set(
     'teams/members/updateRole',
     () => new Response('Denied', { status: 403 }),
@@ -728,10 +747,40 @@ it('server refusal leaves access unchanged and allows retry', async () => {
   );
   await app.user.click(alice.getByRole('button', { name: 'Save member' }));
   await screen.findByText(/team could not be updated/);
-  expect(app.rows[1]!.member.contentAccess).toBe('view');
-  app.handlers.set('teams/members/updateRole', original);
-  await app.user.click(alice.getByRole('button', { name: 'Save member' }));
-  await waitFor(() => expect(app.rows[1]!.member.contentAccess).toBe('edit'));
+  expect(committedAccess()).toBe('view');
+  const pending = deferred<void>();
+  app.handlers.set('teams/members/updateRole', async (input) => {
+    await pending.promise;
+    return original(input);
+  });
+  try {
+    await app.user.click(alice.getByRole('button', { name: 'Save member' }));
+    await waitFor(() =>
+      expect(
+        app.calls.filter((call) => call.path === 'teams/members/updateRole'),
+      ).toHaveLength(2),
+    );
+    expect(
+      alice.getByRole<HTMLButtonElement>('button', { name: 'Save member' })
+        .disabled,
+    ).toBe(true);
+    expect(committedAccess()).toBe('view');
+  } finally {
+    await act(async () => pending.resolve());
+  }
+  await waitFor(() => {
+    expect(committedAccess()).toBe('edit');
+    const current = within(screen.getByRole('form', { name: 'Manage Alice' }));
+    expect(
+      current.getByRole<HTMLSelectElement>('combobox', {
+        name: 'Default content access',
+      }).value,
+    ).toBe('edit');
+    expect(
+      current.getByRole<HTMLButtonElement>('button', { name: 'Save member' })
+        .disabled,
+    ).toBe(true);
+  });
 });
 it('member and invitation reads expose actionable failure and retry', async () => {
   const app = fixture({ section: 'invitations' });
@@ -766,10 +815,21 @@ it('issues an invitation with view as the independent default content access', a
 });
 it('creates from personal space with zero teams and navigates to the actual server team id', async () => {
   const app = fixture({ empty: true });
-  await openCreateTeam(app.user);
+  const trigger = await screen.findByRole('button', {
+    name: /^Switch team:/,
+  });
+  trigger.focus();
+  await app.user.keyboard('{Enter}');
+  expect(
+    await screen.findByRole('menuitem', {
+      name: 'Personal (current)',
+    }),
+  ).toBeTruthy();
+  await app.user.click(screen.getByRole('menuitem', { name: 'Create team' }));
   const dialog = within(
     await screen.findByRole('dialog', { name: 'Create team' }),
   );
+  expect(app.calls.some((call) => call.path === 'teams/create')).toBe(false);
   await app.user.type(
     dialog.getByRole('textbox', { name: 'Team name' }),
     'New studio',
@@ -914,26 +974,6 @@ it('retired account rejects delayed management data before it reaches query data
         JSON.stringify(query.state.data)?.includes('Old account secret'),
       ),
   ).toBe(false);
-});
-it('a slow mutation stays pending and never grants edit before the server response', async () => {
-  const app = fixture({ role: 'admin' });
-  const pending = deferred<ManagedTeamMember['member']>();
-  app.handlers.set('teams/members/updateRole', () => pending.promise);
-  const alice = within(
-    await screen.findByRole('form', { name: 'Manage Alice' }),
-  );
-  await app.user.selectOptions(
-    alice.getByRole('combobox', { name: 'Default content access' }),
-    'edit',
-  );
-  await app.user.click(alice.getByRole('button', { name: 'Save member' }));
-  expect(
-    alice.getByRole('button', { name: 'Save member' }).hasAttribute('disabled'),
-  ).toBe(true);
-  expect(app.rows[1]!.member.contentAccess).toBe('view');
-  await act(async () =>
-    pending.resolve({ ...app.rows[1]!.member, contentAccess: 'edit' }),
-  );
 });
 it('uses authoritative owner count even when the current page contains no owners', async () => {
   const app = fixture();
@@ -1109,8 +1149,22 @@ it('authenticated team images own and revoke scoped URLs while external avatars 
   const image = await screen.findByRole('img', { name: 'Team photo' });
   const src = image.getAttribute('src')!;
   expect(src).toMatch(/^blob:/);
-  app.view.unmount();
+  await act(async () => {
+    await app.refetch();
+  });
+  await waitFor(() =>
+    expect(
+      screen.getByRole('img', { name: 'Team photo' }).getAttribute('src'),
+    ).not.toBe(src),
+  );
+  const replacement = screen
+    .getByRole('img', { name: 'Team photo' })
+    .getAttribute('src')!;
+  expect(replacement).toMatch(/^blob:/);
   expect(revokedUrls).toContain(src);
+  expect(revokedUrls).not.toContain(replacement);
+  app.view.unmount();
+  expect(revokedUrls).toContain(replacement);
   const external = fixture({ section: 'general' });
   external.setAvatar('https://public.example.test/photo.webp');
   await screen.findByRole('img', { name: 'Team photo' });
@@ -1277,36 +1331,6 @@ it.each(['remove', 'block'] as const)(
   },
 );
 
-it('releases the previous authenticated avatar URL on refetch and the replacement on unmount', async () => {
-  const app = fixture({ section: 'general' });
-  app.setAvatar('/rpc/teams/avatar/image/team/refetch');
-  app.handlers.set(
-    'teams/avatar/image/team/refetch',
-    () =>
-      new Response(new Uint8Array([1]), {
-        headers: { 'Content-Type': 'image/webp' },
-      }),
-  );
-  const first = (
-    await screen.findByRole('img', { name: 'Team photo' })
-  ).getAttribute('src')!;
-  await act(async () => {
-    await app.refetch();
-  });
-  await waitFor(() =>
-    expect(
-      screen.getByRole('img', { name: 'Team photo' }).getAttribute('src'),
-    ).not.toBe(first),
-  );
-  const second = screen
-    .getByRole('img', { name: 'Team photo' })
-    .getAttribute('src')!;
-  expect(revokedUrls).toContain(first);
-  expect(revokedUrls).not.toContain(second);
-  app.view.unmount();
-  expect(revokedUrls).toContain(second);
-});
-
 it('an aborted avatar refetch releases its late blob and cannot replace a departed image', async () => {
   const app = fixture({ section: 'general' });
   app.setAvatar('/rpc/teams/avatar/image/team/late');
@@ -1338,25 +1362,6 @@ it('an aborted avatar refetch releases its late blob and cannot replace a depart
   expect(revokedUrls).toContain(first);
   for (const result of creates.mock.results)
     if (result.type === 'return') expect(revokedUrls).toContain(result.value);
-});
-
-it('team UX: workspace menu makes creation discoverable from the same place as switching', async () => {
-  const app = fixture({ empty: true });
-  const trigger = await screen.findByRole('button', {
-    name: /^Switch team:/,
-  });
-  trigger.focus();
-  await app.user.keyboard('{Enter}');
-  expect(
-    await screen.findByRole('menuitem', {
-      name: 'Personal (current)',
-    }),
-  ).toBeTruthy();
-  await app.user.click(screen.getByRole('menuitem', { name: 'Create team' }));
-  expect(
-    await screen.findByRole('dialog', { name: 'Create team' }),
-  ).toBeTruthy();
-  expect(app.calls.some((call) => call.path === 'teams/create')).toBe(false);
 });
 
 it('team UX: unavailable sharing explains the connection without offering a broken creation form', async () => {
@@ -1438,23 +1443,6 @@ it('team UX: view-only membership does not offer project creation or invitation 
   expect(screen.queryByRole('button', { name: 'New project' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Invite people' })).toBeNull();
   expect(await screen.findByText(/ask a team admin.*project/i)).toBeTruthy();
-});
-
-it('team UX: invitation completion confirms the authoritative recipient', async () => {
-  const app = fixture({ section: 'invitations' });
-  await app.user.type(
-    await screen.findByRole('textbox', { name: 'Email' }),
-    'designer@example.test',
-  );
-  await app.user.click(screen.getByRole('button', { name: 'Send invitation' }));
-  await waitFor(() =>
-    expect(
-      screen.getByRole('status', { name: 'Invitation result' }).textContent,
-    ).toContain('designer@example.test'),
-  );
-  expect(
-    (screen.getByRole('textbox', { name: 'Email' }) as HTMLInputElement).value,
-  ).toBe('');
 });
 
 it('team UX: disabled server enrollment explains unavailability even for a readable shared catalog', async () => {

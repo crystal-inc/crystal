@@ -94,9 +94,10 @@ afterEach(() => {
 });
 
 describe('useWorkspacePreview', () => {
-  it('rejects a baked dark preview after switching to light mode', async () => {
+  it('only reads and presents previews from the current renderer version and theme', async () => {
+    let current = manifest({ rendererVersion: '2' });
     const repository = {
-      getManifest: vi.fn(async () => manifest()),
+      getManifest: vi.fn(async () => current),
       readAsset: vi.fn(async () => ({
         bytes: new Uint8Array([1]),
         mimeType: 'image/jpeg' as const,
@@ -106,39 +107,38 @@ describe('useWorkspacePreview', () => {
     const { result } = renderHook(() => useWorkspacePreview(workspaceId), {
       wrapper: harness.wrapper,
     });
-
-    await waitFor(() => expect(result.current.data?.hasPreview).toBe(true));
-    act(() => useAppThemeStore.getState().setTheme('light'));
-
-    await waitFor(() =>
+    const queryKey = workspacePreviewQueryKeys.detail(workspaceId, 'dark');
+    const expectHidden = () =>
       expect(result.current.data).toMatchObject({
         src: null,
         hasPreview: false,
         needsRepair: true,
+      });
+
+    await waitFor(expectHidden);
+    current = manifest({ rendererVersion: '5:dark' });
+    await act(async () => {
+      await harness.queryClient.invalidateQueries({ queryKey });
+    });
+    expectHidden();
+    expect(repository.getManifest).toHaveBeenCalledTimes(2);
+    expect(repository.readAsset).not.toHaveBeenCalled();
+
+    current = manifest();
+    await act(async () => {
+      await harness.queryClient.invalidateQueries({ queryKey });
+    });
+    await waitFor(() =>
+      expect(result.current.data).toMatchObject({
+        src: 'blob:preview-1',
+        hasPreview: true,
+        needsRepair: false,
       }),
     );
-    expect(repository.getManifest).toHaveBeenCalledTimes(2);
-  });
-
-  it('repairs a cached preview baked with the previous canvas background', async () => {
-    const repository = {
-      getManifest: vi.fn(async () => manifest({ rendererVersion: '5:dark' })),
-      readAsset: vi.fn(async () => ({
-        bytes: new Uint8Array([1]),
-        mimeType: 'image/jpeg' as const,
-      })),
-    } as unknown as WorkspacePreviewRepository;
-    const harness = createHarness(repository);
-    const { result } = renderHook(() => useWorkspacePreview(workspaceId), {
-      wrapper: harness.wrapper,
-    });
-
-    await waitFor(() => expect(result.current.data?.needsRepair).toBe(true));
-    expect(result.current.data).toMatchObject({
-      src: null,
-      hasPreview: false,
-    });
-    expect(repository.readAsset).not.toHaveBeenCalled();
+    act(() => useAppThemeStore.getState().setTheme('light'));
+    await waitFor(expectHidden);
+    expect(repository.getManifest).toHaveBeenCalledTimes(4);
+    expect(repository.readAsset).toHaveBeenCalledExactlyOnceWith('preview-1');
   });
 
   it('uses an always-online-independent local query without focus refetching', async () => {
@@ -164,61 +164,51 @@ describe('useWorkspacePreview', () => {
     expect(repository.readAsset).not.toHaveBeenCalled();
   });
 
-  it('retains the exact object URL while a durable preview is stale, generating, or failed', async () => {
+  it('keeps the URL across transitional states and replaces only a committed reference', async () => {
     let current = manifest();
     const repository = {
       getManifest: vi.fn(async () => current),
-      readAsset: vi.fn(async () => ({
-        bytes: new Uint8Array([1]),
-        mimeType: 'image/jpeg' as const,
-      })),
+      readAsset: vi.fn(async function (
+        this: WorkspacePreviewRepository,
+        reference: string,
+      ) {
+        if (this !== repository)
+          throw new Error('repository receiver was lost');
+        return {
+          bytes: new Uint8Array([reference === 'preview-1' ? 1 : 2]),
+          mimeType: 'image/jpeg' as const,
+        };
+      }),
     } as unknown as WorkspacePreviewRepository;
     const harness = createHarness(repository);
     const { result } = renderHook(() => useWorkspacePreview(workspaceId), {
       wrapper: harness.wrapper,
     });
+    const queryKey = workspacePreviewQueryKeys.detail(workspaceId, 'dark');
 
     await waitFor(() =>
       expect(result.current.data?.src).toBe('blob:preview-1'),
     );
-    const initialSrc = result.current.data?.src;
-
+    expect(repository.readAsset).toHaveBeenCalledExactlyOnceWith('preview-1');
     for (const status of ['stale', 'generating', 'failed'] as const) {
       current = manifest({ status });
-      await harness.queryClient.invalidateQueries({
-        queryKey: workspacePreviewQueryKeys.detail(workspaceId, 'dark'),
+      await act(async () => {
+        await harness.queryClient.invalidateQueries({ queryKey });
       });
-      await waitFor(() => expect(result.current.data?.status).toBe(status));
-      expect(result.current.data).toMatchObject({
-        src: initialSrc,
-        hasPreview: true,
-        needsRepair: true,
-      });
+      await waitFor(() =>
+        expect(result.current.data).toMatchObject({
+          status,
+          src: 'blob:preview-1',
+          hasPreview: true,
+          needsRepair: true,
+        }),
+      );
     }
-  });
 
-  it('replaces the source only when a new durable reference commits', async () => {
-    let current = manifest();
-    const repository = {
-      getManifest: vi.fn(async () => current),
-      readAsset: vi.fn(async (reference: string) => ({
-        bytes: new Uint8Array([reference === 'preview-1' ? 1 : 2]),
-        mimeType: 'image/jpeg' as const,
-      })),
-    } as unknown as WorkspacePreviewRepository;
-    const harness = createHarness(repository);
-    const { result } = renderHook(() => useWorkspacePreview(workspaceId), {
-      wrapper: harness.wrapper,
-    });
-
-    await waitFor(() =>
-      expect(result.current.data?.src).toBe('blob:preview-1'),
-    );
     current = manifest({ reference: 'preview-2' });
-    await harness.queryClient.invalidateQueries({
-      queryKey: workspacePreviewQueryKeys.detail(workspaceId, 'dark'),
+    await act(async () => {
+      await harness.queryClient.invalidateQueries({ queryKey });
     });
-
     await waitFor(() =>
       expect(result.current.data?.src).toBe('blob:preview-2'),
     );
@@ -243,32 +233,5 @@ describe('useWorkspacePreview', () => {
       ),
     );
     expect(repository.readAsset).not.toHaveBeenCalled();
-  });
-
-  it('preserves the repository receiver when reading a committed local asset', async () => {
-    const asset = {
-      bytes: new Uint8Array([1]),
-      mimeType: 'image/jpeg' as const,
-    };
-    const repository = {
-      asset,
-      getManifest: vi.fn(async () => manifest()),
-      readAsset: vi.fn(async function (
-        this: WorkspacePreviewRepository & { asset: typeof asset },
-      ) {
-        if (this !== repository)
-          throw new Error('repository receiver was lost');
-        return this.asset;
-      }),
-    } as unknown as WorkspacePreviewRepository;
-    const harness = createHarness(repository);
-    const { result } = renderHook(() => useWorkspacePreview(workspaceId), {
-      wrapper: harness.wrapper,
-    });
-
-    await waitFor(() =>
-      expect(result.current.data?.src).toBe('blob:preview-1'),
-    );
-    expect(repository.readAsset).toHaveBeenCalledOnce();
   });
 });

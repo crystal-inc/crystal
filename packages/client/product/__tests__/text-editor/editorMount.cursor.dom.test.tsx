@@ -221,7 +221,7 @@ async function findProseMirror(): Promise<HTMLElement> {
 }
 
 describe('EditorMount — initial selection', () => {
-  it('mounts the canonical unit-aware baseline metrics', async () => {
+  it('uses canonical baseline metrics and no wrapping in the viewport overlay', async () => {
     const { doc } = await renderWithDoc(<TextEditorOverlay />);
     const nodeId = await seedTextNode(doc);
     useEditingStore.getState().enterEditing(nodeId);
@@ -232,15 +232,8 @@ describe('EditorMount — initial selection', () => {
     expect(editable.style.fontWeight).toBe('400');
     expect(editable.style.lineHeight).toBe('1.2');
     expect(editable.style.letterSpacing).toBe('0em');
-  });
-
-  it('anchors the metric-faithful editor overlay to the viewport', async () => {
-    const { doc } = await renderWithDoc(<TextEditorOverlay />);
-    const nodeId = await seedTextNode(doc);
-    useEditingStore.getState().enterEditing(nodeId);
-    const editable = await findProseMirror();
-
     expect(editable.parentElement?.style.position).toBe('fixed');
+    expect(getComputedStyle(editable).whiteSpace).toBe('pre');
   });
 
   it('mounts a newly created text editor from its one-shot creation snapshot', async () => {
@@ -290,11 +283,16 @@ describe('EditorMount — initial selection', () => {
   // the next keystroke replaces it. Asserting the selection is non-collapsed and
   // spans the entire document covers both the "replace on type" and "Cmd+A
   // not needed" UX expectations.
-  it('select-all on mount when text exists → selection covers the whole doc', async () => {
+  it('mounts an accessible, spellcheck-free editable and selects the entire text', async () => {
     const { doc } = await renderWithDoc(<TextEditorOverlay />);
     const nodeId = await seedTextNode(doc, 'hello');
     useEditingStore.getState().enterEditing(nodeId);
-    await findProseMirror();
+    const editable = await findProseMirror();
+    expect(editable.getAttribute('role')).toBe('textbox');
+    expect(editable.getAttribute('aria-multiline')).toBe('true');
+    expect(editable.getAttribute('aria-label')).toBeTruthy();
+    expect(editable.hasAttribute('data-canvas-text-editor')).toBe(true);
+    expect(editable.getAttribute('spellcheck')).toBe('false');
 
     const view = useTextEditMode.getState().mountedEditor!.view;
     const { from, to } = view.state.selection;
@@ -448,45 +446,6 @@ describe('EditorMount — initial selection', () => {
  * the transparent editable on top of the canvas-rendered text. Both are
  * cheap one-line attribute writes after `EditorView` is constructed.
  */
-describe('EditorMount — accessibility + spellcheck', () => {
-  it('PM editable carries ARIA textbox role + aria-multiline + aria-label', async () => {
-    const { doc } = await renderWithDoc(<TextEditorOverlay />);
-    const nodeId = await seedTextNode(doc, 'hello');
-    useEditingStore.getState().enterEditing(nodeId);
-    const editable = await findProseMirror();
-    expect(editable.getAttribute('role')).toBe('textbox');
-    expect(editable.getAttribute('aria-multiline')).toBe('true');
-    expect(editable.getAttribute('aria-label')).toBeTruthy();
-    expect(editable.hasAttribute('data-canvas-text-editor')).toBe(true);
-  });
-
-  it('PM editable has spellcheck disabled to suppress browser squigglies', async () => {
-    const { doc } = await renderWithDoc(<TextEditorOverlay />);
-    const nodeId = await seedTextNode(doc, 'misspell');
-    useEditingStore.getState().enterEditing(nodeId);
-    const editable = await findProseMirror();
-    // Read the reflected attribute — jsdom doesn't always expose the
-    // `spellcheck` IDL property, but the attribute is what the browser
-    // consults to suppress the spellcheck overlay anyway.
-    expect(editable.getAttribute('spellcheck')).toBe('false');
-  });
-});
-
-describe('EditorMount — whitespace mode matches canvas wrap behavior', () => {
-  // Auto-width / auto-both preset: canvas keeps everything on a single line
-  // (wrapWidth = Infinity in `layout.ts`). PM editable must agree, or the
-  // contenteditable wraps at the host's CSS width when the measured text
-  // overflows by a subpixel — landing `coordsAtPos` on a second PM-only line
-  // and rendering the caret at the start of the line instead of end-of-text.
-  it('auto-both preset → editable whiteSpace is "pre" (no soft wrap)', async () => {
-    const { doc } = await renderWithDoc(<TextEditorOverlay />);
-    const nodeId = await seedTextNode(doc);
-    useEditingStore.getState().enterEditing(nodeId);
-    const editable = await findProseMirror();
-    expect(getComputedStyle(editable).whiteSpace).toBe('pre');
-  });
-});
-
 describe('EditorMount — cursor + selection propagation', () => {
   it('captures local transitions except transient phases of one pointer gesture', () => {
     const state = EditorState.create({
@@ -847,7 +806,7 @@ describe('EditorMount — engine-driven arrow navigation', () => {
     expect(view.state.storedMarks).toBeNull();
   });
 
-  it('ArrowDown moves to next visible line at same inline position', async () => {
+  it('moves and extends the caret vertically across paragraphs', async () => {
     const { doc } = await renderWithDoc(<TextEditorOverlay />);
     const nodeId = await seedMultiParagraphTextNode(doc, ['first', 'second']);
     useEditingStore.getState().enterEditing(nodeId);
@@ -866,6 +825,32 @@ describe('EditorMount — engine-driven arrow navigation', () => {
     const { from, to } = view.state.selection;
     expect(from).toBe(to); // collapsed
     expect(from).toBeGreaterThan(6); // past the first paragraph
+
+    {
+      // Pos 10 sits inside "second" (paragraph-open at 7, +3 chars → 10).
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 10)),
+      );
+
+      dispatchKey(editable, 'ArrowUp');
+
+      const { from, to } = view.state.selection;
+      expect(from).toBe(to); // collapsed
+      expect(from).toBeLessThan(7); // back on the first paragraph
+      expect(from).toBeGreaterThan(0); // not at doc start
+    }
+
+    {
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 3)),
+      );
+
+      dispatchKey(editable, 'ArrowDown', { shiftKey: true });
+
+      const { anchor, head } = view.state.selection;
+      expect(anchor).toBe(3); // anchor stays at original position
+      expect(head).toBeGreaterThan(6); // head moves to the second paragraph
+    }
   });
 
   it('ArrowUp/Down and Home/End follow visual lines inside one wrapped paragraph', async () => {
@@ -896,27 +881,7 @@ describe('EditorMount — engine-driven arrow navigation', () => {
     expect(view.state.selection.head).toBeLessThan(secondLineStart);
   });
 
-  it('ArrowUp from second line lands on first line', async () => {
-    const { doc } = await renderWithDoc(<TextEditorOverlay />);
-    const nodeId = await seedMultiParagraphTextNode(doc, ['first', 'second']);
-    useEditingStore.getState().enterEditing(nodeId);
-    const editable = await findProseMirror();
-
-    const view = useTextEditMode.getState().mountedEditor!.view;
-    // Pos 10 sits inside "second" (paragraph-open at 7, +3 chars → 10).
-    view.dispatch(
-      view.state.tr.setSelection(TextSelection.create(view.state.doc, 10)),
-    );
-
-    dispatchKey(editable, 'ArrowUp');
-
-    const { from, to } = view.state.selection;
-    expect(from).toBe(to); // collapsed
-    expect(from).toBeLessThan(7); // back on the first paragraph
-    expect(from).toBeGreaterThan(0); // not at doc start
-  });
-
-  it('Home moves to start of current line', async () => {
+  it('moves and extends the caret to the ends of the current line', async () => {
     const { doc } = await renderWithDoc(<TextEditorOverlay />);
     const nodeId = await seedTextNode(doc, 'hello world');
     useEditingStore.getState().enterEditing(nodeId);
@@ -933,62 +898,32 @@ describe('EditorMount — engine-driven arrow navigation', () => {
     const { from, to } = view.state.selection;
     expect(from).toBe(to); // collapsed
     expect(from).toBe(1); // line start = paragraph-content start
-  });
 
-  it('End moves to end of current line', async () => {
-    const { doc } = await renderWithDoc(<TextEditorOverlay />);
-    const nodeId = await seedTextNode(doc, 'hello world');
-    useEditingStore.getState().enterEditing(nodeId);
-    const editable = await findProseMirror();
+    {
+      // Place caret at start.
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)),
+      );
 
-    const view = useTextEditMode.getState().mountedEditor!.view;
-    // Place caret at start.
-    view.dispatch(
-      view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)),
-    );
+      dispatchKey(editable, 'End');
 
-    dispatchKey(editable, 'End');
+      const { from, to } = view.state.selection;
+      expect(from).toBe(to); // collapsed
+      // "hello world" is 11 chars; line end is pos 12 (1 + 11).
+      expect(from).toBe(12);
+    }
 
-    const { from, to } = view.state.selection;
-    expect(from).toBe(to); // collapsed
-    // "hello world" is 11 chars; line end is pos 12 (1 + 11).
-    expect(from).toBe(12);
-  });
+    {
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 7)),
+      );
 
-  it('Shift+ArrowDown extends selection from anchor', async () => {
-    const { doc } = await renderWithDoc(<TextEditorOverlay />);
-    const nodeId = await seedMultiParagraphTextNode(doc, ['first', 'second']);
-    useEditingStore.getState().enterEditing(nodeId);
-    const editable = await findProseMirror();
+      dispatchKey(editable, 'Home', { shiftKey: true });
 
-    const view = useTextEditMode.getState().mountedEditor!.view;
-    view.dispatch(
-      view.state.tr.setSelection(TextSelection.create(view.state.doc, 3)),
-    );
-
-    dispatchKey(editable, 'ArrowDown', { shiftKey: true });
-
-    const { anchor, head } = view.state.selection;
-    expect(anchor).toBe(3); // anchor stays at original position
-    expect(head).toBeGreaterThan(6); // head moves to the second paragraph
-  });
-
-  it('Shift+Home extends selection to line start', async () => {
-    const { doc } = await renderWithDoc(<TextEditorOverlay />);
-    const nodeId = await seedTextNode(doc, 'hello world');
-    useEditingStore.getState().enterEditing(nodeId);
-    const editable = await findProseMirror();
-
-    const view = useTextEditMode.getState().mountedEditor!.view;
-    view.dispatch(
-      view.state.tr.setSelection(TextSelection.create(view.state.doc, 7)),
-    );
-
-    dispatchKey(editable, 'Home', { shiftKey: true });
-
-    const { anchor, head } = view.state.selection;
-    expect(anchor).toBe(7); // anchor preserved
-    expect(head).toBe(1); // head at line start
+      const { anchor, head } = view.state.selection;
+      expect(anchor).toBe(7); // anchor preserved
+      expect(head).toBe(1); // head at line start
+    }
   });
 });
 

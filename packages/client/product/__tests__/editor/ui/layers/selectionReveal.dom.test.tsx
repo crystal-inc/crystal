@@ -144,16 +144,18 @@ function revealFixture() {
   useSelectionStore.getState().setSelection([nodeSceneTarget('a')]);
   const attachment = getSceneGraphAttachmentToken();
   if (!attachment) throw new Error('fixture is detached');
-  const request = createSelectionRevealRequest(
-    sceneTargetKey(nodeSceneTarget('a')),
-    useSelectionStore.getState().selectionCommitVersion,
-    attachment,
-  );
-  return { detach, request };
+  const requestReveal = () =>
+    createSelectionRevealRequest(
+      sceneTargetKey(nodeSceneTarget('a')),
+      useSelectionStore.getState().selectionCommitVersion,
+      attachment,
+    );
+  return { detach, requestReveal };
 }
 it('scrolls once under StrictMode even when mount setup repeats', () => {
-  const { detach, request } = revealFixture(),
-    scroll = vi.fn();
+  const { detach, requestReveal } = revealFixture();
+  const request = requestReveal();
+  const scroll = vi.fn();
   try {
     render(
       <StrictMode>
@@ -166,43 +168,44 @@ it('scrolls once under StrictMode even when mount setup repeats', () => {
     detach();
   }
 });
-it('does not scroll an old request after a newer selection still contains its target', () => {
-  const { detach, request } = revealFixture(),
-    scroll = vi.fn();
-  try {
-    useSelectionStore
-      .getState()
-      .setSelection([nodeSceneTarget('b'), nodeSceneTarget('a')]);
+it('does not reveal a stale selection, an active gesture, or a detached document', () => {
+  const { detach, requestReveal } = revealFixture();
+  const scroll = vi.fn();
+  const mountReveal = (request: ReturnType<typeof requestReveal>) =>
     render(
       <SelectionReveal index={40} request={request} scrollToIndex={scroll} />,
     );
-    expect(scroll).not.toHaveBeenCalled();
-  } finally {
-    cleanup();
-    detach();
-  }
-});
-it('does not scroll after its document was detached', () => {
-  const { detach, request } = revealFixture(),
-    scroll = vi.fn();
-  detach();
-  render(
-    <SelectionReveal index={40} request={request} scrollToIndex={scroll} />,
-  );
-  expect(scroll).not.toHaveBeenCalled();
-});
+  const selection = useSelectionStore.getState();
+  try {
+    const stale = requestReveal();
+    selection.setSelection([nodeSceneTarget('b'), nodeSceneTarget('a')]);
+    const staleView = mountReveal(stale);
+    expect(scroll, 'newer selection still includes a').not.toHaveBeenCalled();
+    staleView.unmount();
 
-it('does not scroll a queued completed request after another gesture begins', () => {
-  const { detach, request } = revealFixture(),
-    scroll = vi.fn();
-  const finish = useSelectionStore.getState().beginSelectionInteraction();
-  try {
-    render(
-      <SelectionReveal index={40} request={request} scrollToIndex={scroll} />,
+    selection.setSelection([nodeSceneTarget('a')]);
+    const queued = requestReveal();
+    const finish = selection.beginSelectionInteraction();
+    try {
+      const queuedView = mountReveal(queued);
+      expect(scroll, 'a newer gesture is active').not.toHaveBeenCalled();
+      queuedView.unmount();
+    } finally {
+      finish(false);
+    }
+
+    expect(selection.hasPendingSelectionInteraction()).toBe(false);
+    const detached = requestReveal();
+    detach();
+    expect(useSelectionStore.getState().selectionCommitVersion).toBe(
+      detached.version,
     );
-    expect(scroll).not.toHaveBeenCalled();
+    mountReveal(detached);
+    expect(
+      scroll,
+      'the request belonged to the old document',
+    ).not.toHaveBeenCalled();
   } finally {
-    finish(false);
     cleanup();
     detach();
   }

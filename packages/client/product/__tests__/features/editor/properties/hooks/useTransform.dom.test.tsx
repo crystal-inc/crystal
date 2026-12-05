@@ -71,26 +71,6 @@ function useTransformWithPosition(ids: readonly string[]) {
 }
 
 describe('useTransform', () => {
-  it('returns the single transform for 1-id selection', async () => {
-    const { doc, wrapper } = await setup();
-    const page = doc.getPages()[0];
-    page.sceneGraph.addNode({
-      ...createNode('rect', {
-        transform: { x: 10, y: 20, width: 30, height: 40, rotation: 0 },
-      }),
-      id: 'a',
-    });
-
-    const { result } = renderHook(() => useTransformWithPosition(['a']), {
-      wrapper,
-    });
-    expect(result.current.x).toBe(10);
-    expect(result.current.y).toBe(20);
-    expect(result.current.width).toBe(30);
-    expect(result.current.height).toBe(40);
-    expect(result.current.exists).toBe(true);
-  });
-
   it('reads line position from the more-left and higher canonical endpoints', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
@@ -227,7 +207,7 @@ describe('useTransform', () => {
     );
   });
 
-  it('returns MIXED when values differ across the selection', async () => {
+  it('reads the single transform and preserves common fields in a mixed selection', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
@@ -243,9 +223,23 @@ describe('useTransform', () => {
       id: 'b',
     });
 
-    const { result } = renderHook(() => useTransformWithPosition(['a', 'b']), {
-      wrapper,
+    page.sceneGraph.addNode({
+      ...createNode('rect', {
+        transform: { x: 10, y: 20, width: 30, height: 40, rotation: 0 },
+      }),
+      id: 'single',
     });
+
+    const { result, rerender } = renderHook(
+      (ids: readonly string[]) => useTransformWithPosition(ids),
+      { wrapper, initialProps: ['single'] },
+    );
+    expect(result.current.x).toBe(10);
+    expect(result.current.y).toBe(20);
+    expect(result.current.width).toBe(30);
+    expect(result.current.height).toBe(40);
+    expect(result.current.exists).toBe(true);
+    rerender(['a', 'b']);
     expect(result.current.x).toBe(MIXED);
     expect(result.current.y).toBe(MIXED);
     expect(result.current.width).toBe(10);

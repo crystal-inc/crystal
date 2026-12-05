@@ -72,24 +72,11 @@ async function setupGroupSelection(
 }
 
 describe('group paint forwarding — property panel', () => {
-  it('shows the Fill section for a selected group', async () => {
-    await setupGroupSelection();
-    // The Fill section renders (its "Add fill" affordance is present) even
-    // though the group itself has no fills component. `getByRole` throws when
-    // absent, so resolving it IS the presence assertion.
-    expect(screen.getByRole('button', { name: 'Add fill' })).toBeTruthy();
-  });
-
-  it('the transform section still targets the GROUP, not its children', async () => {
-    await setupGroupSelection();
-    // X reads the group's own transform (234), not a child's local x (10 / 80).
-    const xInput = screen.getByLabelText('X') as HTMLInputElement;
-    expect(xInput.value).toBe('234');
-  });
-
   it('adding a fill fans out to BOTH children in one undo entry, group untouched', async () => {
     const { doc, user } = await setupGroupSelection();
     const page = doc.getPages()[0]!;
+    // The box-less group's Fill action targets descendants, but X still reads the group.
+    expect((screen.getByLabelText('X') as HTMLInputElement).value).toBe('234');
 
     const before = doc.undo.undoStackLength;
     await user.click(screen.getByRole('button', { name: 'Add fill' }));
@@ -184,17 +171,6 @@ describe('group paint forwarding — property panel', () => {
 });
 
 describe('group paint forwarding — mixed children', () => {
-  it("shows the whole-section Mixed state when the children's fills diverge", async () => {
-    await setupGroupSelection({ a: solidFill(1, 0, 0), b: solidFill(0, 0, 1) });
-    // The section swaps its "Add fill" affordance for the mixed-collapse one.
-    expect(
-      screen.getByRole('button', { name: 'Replace mixed fills' }),
-    ).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Add fill' })).toBeNull();
-    // Two "Mixed" labels — the ui-kit swatch's built-in mixed glyph + the row label.
-    expect(screen.getAllByText('Mixed').length).toBeGreaterThan(0);
-  });
-
   it('collapsing the mixed fill forwards ONE fill to BOTH children in one undo, group untouched', async () => {
     const { doc, user } = await setupGroupSelection({
       a: solidFill(1, 0, 0),
@@ -202,6 +178,8 @@ describe('group paint forwarding — mixed children', () => {
     });
     const page = doc.getPages()[0]!;
 
+    expect(screen.queryByRole('button', { name: 'Add fill' })).toBeNull();
+    expect(screen.getAllByText('Mixed').length).toBeGreaterThan(0);
     const before = doc.undo.undoStackLength;
     await user.click(
       screen.getByRole('button', { name: 'Replace mixed fills' }),

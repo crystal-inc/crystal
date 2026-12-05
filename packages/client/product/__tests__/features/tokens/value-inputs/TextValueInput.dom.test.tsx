@@ -42,48 +42,22 @@ function Harness({
 describe('TextValueInput — sizing/dimension persistence', () => {
   afterEach(() => cleanup());
 
-  it('typing "10" and pressing Enter saves source="10"', async () => {
+  it('commits numeric, pixel and relative sizing sources unchanged with Enter', async () => {
     const onChange = vi.fn();
     const { user } = await renderWithDoc(
       <Harness initial={{ type: 'sizing', source: '0' }} onChangeSpy={onChange} />,
     );
 
     const input = screen.getByLabelText('Value');
-    await user.clear(input);
-    await user.type(input, '10');
-    await user.keyboard('{Enter}');
+    for (const source of ['10', '10px', '1rem']) {
+      onChange.mockClear();
+      await user.clear(input);
+      await user.type(input, source);
+      await user.keyboard('{Enter}');
 
-    expect(onChange.mock.calls.at(-1)?.[0]).toEqual({ type: 'sizing', source: '10' });
-    expect(screen.getByRole('status').textContent).toBe('10');
-  });
-
-  it('typing "10px" and pressing Enter saves source="10px"', async () => {
-    const onChange = vi.fn();
-    const { user } = await renderWithDoc(
-      <Harness initial={{ type: 'sizing', source: '0' }} onChangeSpy={onChange} />,
-    );
-
-    const input = screen.getByLabelText('Value');
-    await user.clear(input);
-    await user.type(input, '10px');
-    await user.keyboard('{Enter}');
-
-    expect(onChange.mock.calls.at(-1)?.[0]).toEqual({ type: 'sizing', source: '10px' });
-    expect(screen.getByRole('status').textContent).toBe('10px');
-  });
-
-  it('typing "1rem" and pressing Enter saves source="1rem"', async () => {
-    const onChange = vi.fn();
-    const { user } = await renderWithDoc(
-      <Harness initial={{ type: 'sizing', source: '0' }} onChangeSpy={onChange} />,
-    );
-
-    const input = screen.getByLabelText('Value');
-    await user.clear(input);
-    await user.type(input, '1rem');
-    await user.keyboard('{Enter}');
-
-    expect(onChange.mock.calls.at(-1)?.[0]).toEqual({ type: 'sizing', source: '1rem' });
+      expect(onChange.mock.calls.at(-1)?.[0]).toEqual({ type: 'sizing', source });
+      expect(screen.getByRole('status').textContent).toBe(source);
+    }
   });
 
   // A cleared field commits EMPTY. It used to fall back to '0' — a number

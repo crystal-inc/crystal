@@ -89,34 +89,6 @@ describe('Token Sets beside the canvas', () => {
     useActiveTokenSetStore.setState({ pickedSetId: null });
   });
 
-  it('starts on the same Set the panel starts on', async () => {
-    const { user } = await renderModule();
-    await openSettings(user);
-
-    expect(
-      screen.getByRole('button', { name: 'core', pressed: true }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole('button', { name: 'brand', pressed: false }),
-    ).toBeTruthy();
-  });
-
-  it('selects the Set that was clicked', async () => {
-    const { user } = await renderModule();
-    await openSettings(user);
-
-    await user.click(screen.getByRole('button', { name: 'brand' }));
-
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'brand', pressed: true }),
-      ).toBeTruthy(),
-    );
-    expect(
-      screen.getByRole('button', { name: 'core', pressed: false }),
-    ).toBeTruthy();
-  });
-
   it('authors into the Set chosen here once the panel takes over', async () => {
     const { user, rerender } = await renderModule();
     await openSettings(user);
@@ -162,7 +134,21 @@ describe('Token Sets beside the canvas', () => {
     expect(screen.queryByRole('button', { name: /^accent/ })).toBeNull();
 
     await openSettings(user);
+    expect(
+      screen.getByRole('button', { name: 'core', pressed: true }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'brand', pressed: false }),
+    ).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'brand' }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'brand', pressed: true }),
+      ).toBeTruthy(),
+    );
+    expect(
+      screen.getByRole('button', { name: 'core', pressed: false }),
+    ).toBeTruthy();
 
     // The whole point of choosing: the Tokens beside the canvas follow.
     expect(await screen.findByRole('button', { name: /^accent/ })).toBeTruthy();
@@ -298,22 +284,6 @@ describe('Token Sets beside the canvas — a Set that cannot be applied', () => 
     await user.keyboard('{Escape}');
   }
 
-  it('lists a Reference Set’s Tokens, readable and inert', async () => {
-    const { user } = await renderNonParticipating();
-    await chooseSet(user, 'Primitives');
-
-    // Readable: the Token is there to look up, which is the whole point of
-    // opening a Reference Set.
-    const chip = await screen.findByRole('button', { name: /^base/ });
-    // Inert, and said in the markup rather than only in the pixels. NOT the
-    // `disabled` attribute — the reader may still reach and read it.
-    expect(chip.getAttribute('aria-disabled')).toBe('true');
-    expect(chip.hasAttribute('disabled')).toBe(false);
-
-    // And the card says WHY, beside the Tokens rather than instead of them.
-    expect(screen.getByText(/“Primitives” is Reference only/)).toBeTruthy();
-  });
-
   /**
    * The end-to-end contract, and it holds for TWO independent reasons — worth
    * knowing, because this case does not on its own prove the first:
@@ -355,7 +325,17 @@ describe('Token Sets beside the canvas — a Set that cannot be applied', () => 
     );
 
     await chooseSet(user, 'Primitives');
-    await user.click(await screen.findByRole('button', { name: /^base/ }));
+    // Readable: the Token is there to look up, which is the whole point of
+    // opening a Reference Set.
+    const chip = await screen.findByRole('button', { name: /^base/ });
+    // Inert, and said in the markup rather than only in the pixels. NOT the
+    // `disabled` attribute — the reader may still reach and read it.
+    expect(chip.getAttribute('aria-disabled')).toBe('true');
+    expect(chip.hasAttribute('disabled')).toBe(false);
+
+    // And the card says WHY, beside the Tokens rather than instead of them.
+    expect(screen.getByText(/“Primitives” is Reference only/)).toBeTruthy();
+    await user.click(chip);
 
     // A BARRIER rather than a bare assertion. Applying is asynchronous, so
     // reading the document straight after the click would report "unchanged"

@@ -177,22 +177,20 @@ it('keeps an existing target font tuple and its live face intact when foreign pa
   ).toBe(true);
 });
 
-it.each(['target conflict', 'live consumer'] as const)(
-  'validates before restoring a measured clipboard face and retries after a %s',
-  async (reason) => {
-    const family = `Measured clipboard ${reason}`;
-    const source = await bound(`${family} source`);
-    const target = await bound(`${family} target`);
-    const copied = new Uint8Array(
-      await readFile(
-        resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
-      ),
-    );
-    const other = new Uint8Array(
-      await readFile(
-        resolve(process.cwd(), 'src/assets/fonts/InterVariable-Bold.ttf'),
-      ),
-    );
+it('validates a copied face before restoring it and retries past target conflicts and live consumers', async () => {
+  const source = await bound('measured-clipboard-source');
+  const copied = new Uint8Array(
+    await readFile(
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
+    ),
+  );
+  const other = new Uint8Array(
+    await readFile(
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable-Bold.ttf'),
+    ),
+  );
+
+  async function captureFace(family: string) {
     await registerFont(family, copied.slice().buffer);
     const text = createNode(
       'text',
@@ -214,7 +212,7 @@ it.each(['target conflict', 'live consumer'] as const)(
       text.id,
       'independent',
     );
-    const snapshot = source.port.capture(
+    return source.port.capture(
       source.state,
       [
         {
@@ -226,7 +224,19 @@ it.each(['target conflict', 'live consumer'] as const)(
       ],
       new Map([[nodes[0]!.id, text.id]]),
     );
-    await source.doc.destroy();
+  }
+
+  const conflictFamily = 'Measured clipboard target conflict';
+  const liveFamily = 'Measured clipboard live consumer';
+  const conflictSnapshot = await captureFace(conflictFamily);
+  const liveSnapshot = await captureFace(liveFamily);
+  await source.doc.destroy();
+
+  for (const [family, snapshot, reason] of [
+    [conflictFamily, conflictSnapshot, 'target conflict'],
+    [liveFamily, liveSnapshot, 'live consumer'],
+  ] as const) {
+    const target = await bound(`${family} target`);
     await registerFont(family, other.slice().buffer);
     const before = registered(family);
     const metrics: TextLayoutMetricsProvider = {
@@ -288,8 +298,8 @@ it.each(['target conflict', 'live consumer'] as const)(
       family,
     ]);
     expect(registered(family)?.hash).not.toEqual(before?.hash);
-  },
-);
+  }
+});
 
 it('refuses a prepared foreign font after a real intervening registration before atomic staging', async () => {
   const family = 'Clipboard prepared face';
@@ -551,25 +561,20 @@ it('transfers a canonical Latin face and a different disjoint Cyrillic subset af
   }
 });
 
-it.each([
-  ['disjoint', 'U+0400-04FF', false],
-  ['overlapping', 'U+0000-00FF', true],
-] as const)(
-  'allows only proven %s coverage beside a different target-owned canonical body',
-  async (label, range, refuses) => {
-    const family = `Clipboard target coverage ${label}`;
-    const original = new Uint8Array(
-      await readFile(
-        resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
-      ),
-    );
-    const existing = new Uint8Array(
-      await readFile(
-        resolve(process.cwd(), 'src/assets/fonts/InterVariable-Bold.ttf'),
-      ),
-    );
-    const source = await bound(`target-coverage-source-${label}`);
-    const target = await bound(`target-coverage-target-${label}`);
+it('allows disjoint coverage and refuses overlapping coverage beside a different target-owned body', async () => {
+  const source = await bound('target-coverage-source');
+  const original = new Uint8Array(
+    await readFile(
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
+    ),
+  );
+  const existing = new Uint8Array(
+    await readFile(
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable-Bold.ttf'),
+    ),
+  );
+
+  async function captureSubset(family: string, range: string, content: string) {
     await registerFont(family, new Uint8Array(original).buffer, {
       subsetTag: 'copied-script',
       unicodeRange: range,
@@ -582,7 +587,7 @@ it.each([
           ...DEFAULT_TEXT_CREATION_PROPERTIES,
           fontFamily: family,
         },
-        content: { textContent: refuses ? 'A' : 'Ж' },
+        content: { textContent: content },
       },
     );
     await source.doc.atomic('Source', () =>
@@ -593,7 +598,7 @@ it.each([
       text.id,
       'independent',
     );
-    const captured = source.port.capture(
+    return source.port.capture(
       source.state,
       [
         {
@@ -605,7 +610,23 @@ it.each([
       ],
       new Map([[nodes[0]!.id, text.id]]),
     );
-    await source.doc.destroy();
+  }
+
+  const disjointFamily = 'Clipboard target coverage disjoint';
+  const overlappingFamily = 'Clipboard target coverage overlapping';
+  const disjoint = await captureSubset(disjointFamily, 'U+0400-04FF', 'Ж');
+  const overlapping = await captureSubset(
+    overlappingFamily,
+    'U+0000-00FF',
+    'A',
+  );
+  await source.doc.destroy();
+
+  for (const [family, captured, refuses] of [
+    [disjointFamily, disjoint, false],
+    [overlappingFamily, overlapping, true],
+  ] as const) {
+    const target = await bound(`${family} target`);
     await target.doc.atomic('Target', () =>
       target.doc.addFont({
         id: 'owned-latin',
@@ -642,8 +663,8 @@ it.each([
       bytes.length === existing.length &&
         bytes.every((value, index) => value === existing[index]),
     ).toBe(true);
-  },
-);
+  }
+});
 
 it('captures a runtime Cyrillic subset beside a stored canonical Latin face after source close', async () => {
   const family = 'Clipboard stored and runtime scripts';
@@ -1121,101 +1142,98 @@ it('keeps a current runtime subset independent of its shared stored canonical bo
   expect(getAllRegistered().some((font) => font === current)).toBe(true);
 });
 
-
-it.each([false, true])(
-  'reads only the preview and occurrence font bodies before source close (master copied: %s)',
-  async (withMaster) => {
-    const source = await bound('computed-font-source');
-    const target = await bound('computed-font-target');
-    const family = 'Clipboard computed family';
-    const other = 'Clipboard unrelated registered face';
-    const bytes = new Uint8Array(
-      await readFile(
-        resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
-      ),
+it('reads only the preview and occurrence font bodies with or without the master', async () => {
+  const source = await bound('computed-font-source');
+  const family = 'Clipboard computed family';
+  const other = 'Clipboard unrelated registered face';
+  const bytes = new Uint8Array(
+    await readFile(
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
+    ),
+  );
+  await registerFont(other, new Uint8Array(bytes).buffer);
+  const inactiveBytes = vi.spyOn(registered(other)!.buffer, 'slice');
+  try {
+    const variant = createNode('frame');
+    const set = wrapVariantInComponentSet(variant);
+    const layer = componentLayerId('label');
+    const label = createNode(
+      'text',
+      {
+        componentLayer: { id: layer },
+        valueSources: {
+          sources: { 'text:fontFamily': { source: '{family}' } },
+        },
+      },
+      {
+        creationProperties: {
+          ...DEFAULT_TEXT_CREATION_PROPERTIES,
+          fontWeight: 400,
+        },
+        content: { textContent: 'Selected face' },
+      },
     );
-    await registerFont(other, new Uint8Array(bytes).buffer);
-    const inactiveBytes = vi.spyOn(registered(other)!.buffer, 'slice');
-    try {
-      const variant = createNode('frame');
-      const set = wrapVariantInComponentSet(variant);
-      const layer = componentLayerId('label');
-      const label = createNode(
-        'text',
+    const instance = createInstanceNode({
+      componentSetId: set.id,
+      variantId: variant.id,
+      transform: variant.components.transform,
+    });
+    instance.components.instanceOverrides = {
+      properties: [
         {
-          componentLayer: { id: layer },
-          valueSources: {
-            sources: { 'text:fontFamily': { source: '{family}' } },
-          },
+          layerPath: [layer],
+          property: { kind: 'text-field', field: 'fontWeight' },
+          value: { kind: 'value', value: 700 },
         },
+      ],
+    };
+    const id = parseTokenId('font-family');
+    await source.doc.atomic('Fonts', () => {
+      source.doc.tokenStore.addSet(
         {
-          creationProperties: {
-            ...DEFAULT_TEXT_CREATION_PROPERTIES,
-            fontWeight: 400,
-          },
-          content: { textContent: 'Selected face' },
-        },
-      );
-      const instance = createInstanceNode({
-        componentSetId: set.id,
-        variantId: variant.id,
-        transform: variant.components.transform,
-      });
-      instance.components.instanceOverrides = {
-        properties: [
-          {
-            layerPath: [layer],
-            property: { kind: 'text-field', field: 'fontWeight' },
-            value: { kind: 'value', value: 700 },
-          },
-        ],
-      };
-      const id = parseTokenId('font-family');
-      await source.doc.atomic('Fonts', () => {
-        source.doc.tokenStore.addSet(
-          {
-            id: 's',
-            name: 'Fonts',
-            tokens: {
-              [id]: {
-                id,
-                name: 'Family',
-                path: 'family',
-                type: 'fontFamily',
-                value: { type: 'fontFamily', source: other },
-              },
+          id: 's',
+          name: 'Fonts',
+          tokens: {
+            [id]: {
+              id,
+              name: 'Family',
+              path: 'family',
+              type: 'fontFamily',
+              value: { type: 'fontFamily', source: other },
             },
           },
-          { status: 'enabled' },
-        );
-        for (const weight of [400, 700])
-          source.doc.addFont({
-            id: 'computed-' + weight,
-            family,
-            weight,
-            italic: false,
-            bytes,
-          });
-        for (let i = 0; i < 12; i++)
-          source.doc.addFont({
-            id: 'unused-' + i,
-            family: 'Unused ' + i,
-            weight: 400,
-            italic: false,
-            bytes,
-          });
-        const graph = source.page.sceneGraph;
-        graph.addNode(set);
-        graph.addNode(variant, set.id);
-        graph.addNode(label, variant.id);
-        graph.addNode(instance);
-      });
-      const preview = source.doc.tokenStore
-        .getPreviewStore()
-        .forOwner(Symbol('font-preview'));
-      const token = source.doc.tokenStore.getSet('s')!.tokens.get(id)!;
-      preview.set({ ...token, value: { type: 'fontFamily', source: family } });
+        },
+        { status: 'enabled' },
+      );
+      for (const weight of [400, 700])
+        source.doc.addFont({
+          id: 'computed-' + weight,
+          family,
+          weight,
+          italic: false,
+          bytes,
+        });
+      for (let i = 0; i < 12; i++)
+        source.doc.addFont({
+          id: 'unused-' + i,
+          family: 'Unused ' + i,
+          weight: 400,
+          italic: false,
+          bytes,
+        });
       const graph = source.page.sceneGraph;
+      graph.addNode(set);
+      graph.addNode(variant, set.id);
+      graph.addNode(label, variant.id);
+      graph.addNode(instance);
+    });
+    const preview = source.doc.tokenStore
+      .getPreviewStore()
+      .forOwner(Symbol('font-preview'));
+    const token = source.doc.tokenStore.getSet('s')!.tokens.get(id)!;
+    preview.set({ ...token, value: { type: 'fontFamily', source: family } });
+    const graph = source.page.sceneGraph;
+    function capture(withMaster: boolean) {
       const ids = withMaster ? [set.id, instance.id] : [instance.id];
       const originals = new Map<string, string>();
       const items = deepCloneForest(graph, ids, 'independent').map(
@@ -1237,47 +1255,80 @@ it.each([false, true])(
         },
       );
       const reads = vi.spyOn(source.doc, 'getFont');
-      const snapshot = source.port.capture(source.state, items, originals);
-      expect(reads.mock.calls.map(([id]) => id).sort()).toEqual(
-        withMaster ? ['computed-400', 'computed-700'] : ['computed-700'],
-      );
-      expect(inactiveBytes).not.toHaveBeenCalled();
-      preview.clear();
-      await source.doc.destroy();
+      try {
+        const snapshot = source.port.capture(source.state, items, originals);
+        expect(reads.mock.calls.map(([id]) => id).sort()).toEqual(
+          withMaster ? ['computed-400', 'computed-700'] : ['computed-700'],
+        );
+        expect(inactiveBytes).not.toHaveBeenCalled();
+        return snapshot;
+      } finally {
+        reads.mockRestore();
+      }
+    }
+
+    const occurrence = capture(false);
+    const masterAndOccurrence = capture(true);
+    preview.clear();
+    await source.doc.destroy();
+
+    for (const [snapshot, withMaster] of [
+      [occurrence, false],
+      [masterAndOccurrence, true],
+    ] as const) {
+      const target = await bound(`computed-font-target-${withMaster}`);
       const paste = await target.port.preparePaste(target.state, snapshot);
       await target.state.commit('Paste', () => paste.stageResources());
       expect(target.doc.hasFontResource('computed-700')).toBe(true);
       expect(target.doc.hasFontResource('computed-400')).toBe(withMaster);
-    } finally {
-      inactiveBytes.mockRestore();
     }
-  },
-);
+  } finally {
+    inactiveBytes.mockRestore();
+  }
+});
 
-it.each([false, true])(
-  'ignores a dormant saved fallback body when copying text (another body registered: %s)',
-  async (live) => {
-    const source = await bound('dormant-fallback-source');
-    const target = await bound('dormant-fallback-target');
-    const family = 'Clipboard dormant fallback ' + live;
-    const fallback = { family, weight: 400, italic: false, isFallback: true };
-    const active = new Uint8Array(await readFile(
+it('ignores dormant saved fallback bytes with or without a registered target body', async () => {
+  const source = await bound('dormant-fallback-source');
+  const family = 'Clipboard dormant fallback';
+  const fallback = { family, weight: 400, italic: false, isFallback: true };
+  const active = new Uint8Array(
+    await readFile(
       resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
-    ));
-    const text = createNode('text', {}, {
-      creationProperties: { ...DEFAULT_TEXT_CREATION_PROPERTIES, fontFamily: 'Copied text face' },
+    ),
+  );
+  const text = createNode(
+    'text',
+    {},
+    {
+      creationProperties: {
+        ...DEFAULT_TEXT_CREATION_PROPERTIES,
+        fontFamily: 'Copied text face',
+      },
       content: { textContent: 'Ordinary text' },
+    },
+  );
+  await source.doc.atomic('Source', () => {
+    source.doc.addFont({
+      ...fallback,
+      id: 'dormant',
+      bytes: Uint8Array.of(1, 2, 3),
     });
-    await source.doc.atomic('Source', () => {
-      source.doc.addFont({ ...fallback, id: 'dormant', bytes: Uint8Array.of(1, 2, 3) });
-      source.page.sceneGraph.addNode(text);
-    });
+    source.page.sceneGraph.addNode(text);
+  });
+
+  for (const live of [false, true]) {
+    const target = await bound(`dormant-fallback-target-${live}`);
     await target.doc.atomic('Target', () => {
       target.doc.addFont({ ...fallback, id: 'target-face', bytes: active });
     });
     if (live) await registerFont(family, active.slice().buffer, fallback);
+    else expect(registered(family)).toBeUndefined();
     try {
-      const nodes = deepCloneSubtree(source.page.sceneGraph, text.id, 'independent');
+      const nodes = deepCloneSubtree(
+        source.page.sceneGraph,
+        text.id,
+        'independent',
+      );
       const rootId = nodes[0]!.id;
       const reads = vi.spyOn(source.doc, 'getFont');
       const snapshot = source.port.capture(
@@ -1286,19 +1337,30 @@ it.each([false, true])(
         new Map([[rootId, text.id]]),
       );
       expect(reads).not.toHaveBeenCalledWith('dormant');
+      reads.mockRestore();
       const paste = await target.port.preparePaste(target.state, snapshot);
       await target.state.commit('Paste', () => paste.stageResources());
       expect(target.doc.hasFontResource('dormant')).toBe(false);
       if (live) {
-        const id = 'clipboard-font:' + registered(family)!.hash + ':' +
+        const id =
+          'clipboard-font:' +
+          registered(family)!.hash +
+          ':' +
           fontTupleKey(family, 400, false);
         expect(target.doc.hasFontResource(id)).toBe(true);
+      } else {
+        expect(
+          target.doc
+            .getFonts()
+            .filter((font) => font.family === family)
+            .map((font) => font.id),
+        ).toEqual(['target-face']);
       }
     } finally {
       if (live) await registerFont(family, active.slice().buffer);
     }
-  },
-);
+  }
+});
 
 it('keeps an unresolved font binding on an authored paste', async () => {
   const source = await bound('unresolved-font-source');

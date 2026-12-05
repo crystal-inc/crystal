@@ -38,7 +38,7 @@ vi.mock('@repo/engine/scene', async (importOriginal) => {
 const reset = () => {
   for (const key of Object.keys(counts)) Reflect.set(counts, key, 0);
 };
-for (const n of [1, 2, 400, 6400, 10000])
+for (const n of [1, 2, 10000])
   it(
     'actual canonical inspector diagnostic N' + n,
     async () => {

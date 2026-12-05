@@ -32,20 +32,25 @@ async function show(specs: ProgramInputSpec[], values: Values) {
 }
 
 describe('ProgramInputs', () => {
-  it('clamps a typed number to the spec range and shows its unit', async () => {
-    const spec = numberSpec({ unit: 'px' });
-    const { user, onChange } = await show([spec], { amount: 10 });
+  it('shows grouped values and clamps a typed number to the program range', async () => {
+    const spec = numberSpec({ unit: 'px', group: 'Motion' });
+    const bias = numberSpec({ name: 'bias', label: 'Bias', group: 'Motion' });
+    const extra = numberSpec({ name: 'extra', label: 'Extra' });
+    const { user, onChange } = await show([spec, bias, extra], {
+      amount: 10,
+      bias: MIXED,
+      extra: 3,
+    });
     expect(screen.getByText('px')).toBeTruthy();
+    expect(screen.getAllByText('Motion')).toHaveLength(1);
+    expect(screen.getByPlaceholderText('Mixed')).toBe(
+      screen.getByLabelText('Bias'),
+    );
     const input = screen.getByLabelText('Amount');
     await user.click(input);
     await user.clear(input);
     await user.type(input, '250{Enter}');
     expect(onChange).toHaveBeenLastCalledWith(spec, 100);
-  });
-
-  it('shows Mixed for a mixed number', async () => {
-    await show([numberSpec()], { amount: MIXED });
-    expect(screen.getByPlaceholderText('Mixed')).toBeTruthy();
   });
 
   it('emits a boolean from a toggle and shows mixed state', async () => {
@@ -55,11 +60,12 @@ describe('ProgramInputs', () => {
       type: 'toggle',
       default: false,
     };
-    const { user, onChange } = await show([spec], { on: false });
+    const { user, onChange, rerender } = await show([spec], { on: false });
     await user.click(screen.getByRole('checkbox', { name: 'Enabled' }));
     expect(onChange).toHaveBeenCalledWith(spec, true);
-    cleanup();
-    await show([spec], { on: MIXED });
+    rerender(
+      <ProgramInputs specs={[spec]} values={{ on: MIXED }} onChange={onChange} />,
+    );
     expect(
       screen
         .getByRole('checkbox', { name: 'Enabled' })
@@ -67,42 +73,38 @@ describe('ProgramInputs', () => {
     ).toBe('mixed');
   });
 
-  it('renders three options as a segmented control and six as a select', async () => {
-    const opts = (n: number) =>
-      Array.from({ length: n }, (_, i) => ({ label: `Opt ${i}`, value: i }));
+  it('edits short and long choices and exposes the mixed select prompt', async () => {
+    const opts = (n: number, label: string) =>
+      Array.from({ length: n }, (_, i) => ({ label: `${label} ${i}`, value: i }));
     const three: ProgramInputSpec = {
-      name: 'mode',
-      label: 'Mode',
+      name: 'short',
+      label: 'Short mode',
       type: 'choice',
-      options: opts(3),
+      options: opts(3, 'Short'),
       default: 0,
     };
-    const { user, onChange } = await show([three], { mode: 0 });
-    await user.click(screen.getByRole('button', { name: 'Opt 2' }));
-    expect(onChange).toHaveBeenCalledWith(three, 2);
-    cleanup();
-    const six: ProgramInputSpec = { ...three, options: opts(6) };
-    const second = await show([six], { mode: 0 });
-    expect(screen.queryByRole('button', { name: 'Opt 2' })).toBeNull();
-    await second.user.click(screen.getByRole('combobox', { name: 'Mode' }));
-    await second.user.click(screen.getByRole('option', { name: 'Opt 4' }));
-    expect(second.onChange).toHaveBeenCalledWith(six, 4);
-  });
+    const six: ProgramInputSpec = {
+      ...three,
+      name: 'mode',
+      label: 'Mode',
+      options: opts(6, 'Opt'),
+    };
+    const { user, onChange, rerender } = await show([three, six], {
+      short: 0,
+      mode: 0,
+    });
+    await user.click(screen.getByRole('button', { name: 'Short 2' }));
+    expect(onChange).toHaveBeenLastCalledWith(three, 2);
 
-  it('shows an empty select with a Mixed placeholder', async () => {
-    const options = Array.from({ length: 6 }, (_, i) => ({
-      label: `Opt ${i}`,
-      value: i,
-    }));
-    await show(
-      [{ name: 'm', label: 'Mode', type: 'choice', options, default: 0 }],
-      {
-        m: MIXED,
-      },
+    expect(screen.queryByRole('button', { name: 'Opt 2' })).toBeNull();
+    await user.click(screen.getByRole('combobox', { name: 'Mode' }));
+    await user.click(screen.getByRole('option', { name: 'Opt 4' }));
+    expect(onChange).toHaveBeenLastCalledWith(six, 4);
+
+    rerender(
+      <ProgramInputs specs={[three, six]} values={{ short: 0, mode: MIXED }} onChange={onChange} />,
     );
-    expect(
-      screen.getByRole('combobox', { name: 'Mode' }).textContent,
-    ).toContain('Mixed');
+    expect(screen.getByRole('combobox', { name: 'Mode' }).textContent).toContain('Mixed');
   });
 
   it('edits a point as X and Y percent of a 0..1 value', async () => {
@@ -138,16 +140,6 @@ describe('ProgramInputs', () => {
     expect(value.map((c: number) => Math.round(c * 100) / 100)).toEqual([
       0, 0, 1, 1,
     ]);
-  });
-
-  it('renders a group heading once before its first input', async () => {
-    const specs = [
-      numberSpec({ name: 'a', label: 'A', group: 'Motion' }),
-      numberSpec({ name: 'b', label: 'B', group: 'Motion' }),
-      numberSpec({ name: 'c', label: 'C' }),
-    ];
-    await show(specs, { a: 1, b: 2, c: 3 });
-    expect(screen.getAllByText('Motion')).toHaveLength(1);
   });
 
   it('describes the focused control, not a wrapper', async () => {
@@ -202,7 +194,7 @@ describe('ProgramInputs', () => {
       type: 'point',
       default: [0.25, 0.75],
     };
-    const { user, onChange } = await show([spec], {
+    const { user, onChange, rerender } = await show([spec], {
       center: [MIXED, 0.7],
     });
     const x = screen.getByLabelText('X') as HTMLInputElement;
@@ -213,22 +205,21 @@ describe('ProgramInputs', () => {
     await user.click(x);
     await user.type(x, '50{Enter}');
     expect(onChange).toHaveBeenLastCalledWith(spec, { axis: 0, value: 0.5 });
-  });
 
-  it('shows both axes Mixed for a wholly mixed point', async () => {
-    const spec: ProgramInputSpec = {
-      name: 'center',
-      label: 'Center',
-      type: 'point',
-      default: [0.25, 0.75],
-    };
-    const { user, onChange } = await show([spec], { center: MIXED });
-    expect((screen.getByLabelText('Y') as HTMLInputElement).placeholder).toBe(
-      'Mixed',
+    onChange.mockClear();
+    rerender(
+      <ProgramInputs
+        key='wholly-mixed'
+        specs={[spec]}
+        values={{ center: MIXED }}
+        onChange={onChange}
+      />,
     );
-    const x = screen.getByLabelText('X');
-    await user.click(x);
-    await user.type(x, '50{Enter}');
+    const mixedX = screen.getByLabelText('X') as HTMLInputElement;
+    expect(mixedX.placeholder).toBe('Mixed');
+    expect((screen.getByLabelText('Y') as HTMLInputElement).placeholder).toBe('Mixed');
+    await user.click(mixedX);
+    await user.type(mixedX, '50{Enter}');
     expect(onChange).toHaveBeenLastCalledWith(spec, { axis: 0, value: 0.5 });
   });
 });

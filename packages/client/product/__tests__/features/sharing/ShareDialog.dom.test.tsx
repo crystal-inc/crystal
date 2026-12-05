@@ -117,22 +117,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 const resource = { kind: 'workspace', id: 'file-private' } as const;
-function fixture(
-  surface:
-    | 'share'
-    | 'request'
-    | 'denied-editor'
-    | 'project'
-    | 'invitation' = 'share',
-  shareSurface?: ReactNode,
-) {
-  const fake = createFakeWorkspaceCatalog();
-  let eventListener: () => void = () => {};
-  vi.mocked(fake.catalog.subscribe).mockImplementation((listener) => {
-    eventListener = listener;
-    return () => {};
-  });
-  let snapshot: ResourceSharingSnapshot = {
+
+function initialSharingSnapshot(): ResourceSharingSnapshot {
+  return {
     access: {
       resource,
       capabilities: {
@@ -172,6 +159,24 @@ function fixture(
       url: '/workspace/file-private?linkId=old',
     },
   };
+}
+
+function fixture(
+  surface:
+    | 'share'
+    | 'request'
+    | 'denied-editor'
+    | 'project'
+    | 'invitation' = 'share',
+  shareSurface?: ReactNode,
+) {
+  const fake = createFakeWorkspaceCatalog();
+  let eventListener: () => void = () => {};
+  vi.mocked(fake.catalog.subscribe).mockImplementation((listener) => {
+    eventListener = listener;
+    return () => {};
+  });
+  let snapshot = initialSharingSnapshot();
   const calls: { path: string; input: unknown }[] = [];
   const handlers = new Map<
     string,
@@ -321,35 +326,33 @@ function fixture(
     emit: () => eventListener(),
   };
 }
-it('admin access is visible and cannot be removed per file; deleting one grant shows inherited access; link labels always state sign-in', async () => {
+it('keeps a new edit invitation pending while resending and canceling a separate view invitation', async () => {
   const f = fixture();
-  expect(await screen.findByText('Team administrators')).toBeVisible();
-  expect(screen.getByText('Access inherited from project')).toBeVisible();
-  expect(screen.getByText('Anyone with the link, signed in')).toBeVisible();
-  const administrators = screen.getByRole('group', {
-    name: 'Team administrators',
+  const pendingView = {
+    id: 'pending-view',
+    resource,
+    email: 'pending@example.test',
+    level: 'view' as const,
+    teamRole: null,
+    status: 'pending' as const,
+    createdAt: 1,
+    expiresAt: 1900000000000,
+    invitedBy: 'owner',
+  };
+  f.setSnapshot({ ...f.snapshot(), invitations: [pendingView] });
+  f.handlers.set('sharing/invitations/resend', () => pendingView);
+  f.handlers.set('sharing/invitations/cancel', () => {
+    const canceled = { ...pendingView, status: 'canceled' as const };
+    f.setSnapshot({
+      ...f.snapshot(),
+      invitations: f
+        .snapshot()
+        .invitations.map((invite) =>
+          invite.id === pendingView.id ? canceled : invite,
+        ),
+    });
+    return canceled;
   });
-  expect(
-    within(administrators).queryByRole('button', { name: /remove/i }),
-  ).toBeNull();
-  await f.user.click(
-    screen.getByRole('button', {
-      name: 'Remove direct grant for Guest designer',
-    }),
-  );
-  await waitFor(() =>
-    expect(
-      screen.queryByRole('button', {
-        name: 'Remove direct grant for Guest designer',
-      }),
-    ).toBeNull(),
-  );
-  expect(screen.getByText('Access inherited from project')).toBeVisible();
-  expect(f.calls.some((c) => c.path.startsWith('teams/'))).toBe(false);
-});
-
-it('invites a file guest by email with content edit access without team membership', async () => {
-  const f = fixture();
   f.handlers.set('sharing/invitations/create', (input) => {
     const value = input as { email: string; level: 'edit' };
     const invitation = {
@@ -363,7 +366,10 @@ it('invites a file guest by email with content edit access without team membersh
       expiresAt: 1900000000000,
       invitedBy: 'owner',
     };
-    f.setSnapshot({ ...f.snapshot(), invitations: [invitation] });
+    f.setSnapshot({
+      ...f.snapshot(),
+      invitations: [...f.snapshot().invitations, invitation],
+    });
     return invitation;
   });
   await f.user.click(
@@ -382,11 +388,61 @@ it('invites a file guest by email with content edit access without team membersh
   expect(
     f.calls.find((c) => c.path === 'sharing/invitations/create')?.input,
   ).toEqual({ resource, email: 'guest@example.test', level: 'edit' });
-  expect(f.calls.some((c) => c.path.startsWith('teams/'))).toBe(false);
   expect(screen.getByText('pending · Can edit')).toBeTruthy();
+
+  const pendingRow = (await screen.findByText('pending@example.test')).closest(
+    'li',
+  );
+  if (!pendingRow) throw new Error('Pending invitation row was not rendered');
+  const viewInvitation = within(pendingRow);
+  await f.user.click(viewInvitation.getByRole('button', { name: 'Resend' }));
+  const cancel = viewInvitation.getByRole<HTMLButtonElement>('button', {
+    name: 'Cancel invitation',
+  });
+  await waitFor(() => expect(cancel.disabled).toBe(false));
+  await f.user.click(cancel);
+  expect(await screen.findByText('canceled · Can view')).toBeVisible();
+  expect(screen.getByText('pending · Can edit')).toBeVisible();
+  expect(
+    f.calls.filter((call) =>
+      ['sharing/invitations/resend', 'sharing/invitations/cancel'].includes(
+        call.path,
+      ),
+    ),
+  ).toEqual([
+    {
+      path: 'sharing/invitations/resend',
+      input: { resource, invitationId: pendingView.id },
+    },
+    {
+      path: 'sharing/invitations/cancel',
+      input: { resource, invitationId: pendingView.id },
+    },
+  ]);
+  expect(
+    f.calls.some((call) => call.path === 'sharing/invitations/accept'),
+  ).toBe(false);
+  expect(f.calls.some((call) => call.path.startsWith('teams/'))).toBe(false);
 });
-it('uses replacement signed-in link and preserves view/edit separation', async () => {
+it('copies a signed-in link, reads its replacement and retires the private sharing scope', async () => {
+  getClientHost().publicApplicationOrigin = () => 'https://design.example.test';
   const f = fixture();
+  const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  await f.user.click(await screen.findByRole('button', { name: 'Copy link' }));
+  await screen.findByText('Link copied');
+  const oldUrl =
+    'https://design.example.test/workspace/file-private?linkId=old';
+  const replacementUrl =
+    'https://design.example.test/workspace/file-private?linkId=replacement';
+  expect(copy.mock.calls).toEqual([[oldUrl]]);
+  expect(
+    (
+      screen.getByRole('textbox', {
+        name: 'Current sharing link',
+      }) as HTMLInputElement
+    ).value,
+  ).toBe(oldUrl);
+
   f.handlers.set('sharing/links/update', () => {
     const link = {
       ...f.snapshot().link!,
@@ -410,10 +466,30 @@ it('uses replacement signed-in link and preserves view/edit separation', async (
           name: 'Current sharing link',
         }) as HTMLInputElement
       ).value,
-    ).toContain('replacement'),
+    ).toBe(replacementUrl),
+  );
+  const copyReplacement = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Copy link',
+  });
+  await waitFor(() => expect(copyReplacement.disabled).toBe(false));
+  await f.user.click(copyReplacement);
+  await waitFor(() =>
+    expect(copy.mock.calls).toEqual([[oldUrl], [replacementUrl]]),
   );
   expect(screen.getByText('Anyone with the link, signed in')).toBeVisible();
   expect(screen.getByText(/Owners and admins can always edit/)).toBeTruthy();
+
+  await screen.findByText('Guest designer');
+  act(() => f.scope.destroy());
+  expect(screen.queryByText('Guest designer')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Invite by email' })).toBeNull();
+  expect(
+    screen.queryByRole('textbox', { name: 'Current sharing link' }),
+  ).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
+  expect(
+    screen.getByText(/Sharing is unavailable for this session/),
+  ).toBeTruthy();
 });
 it('remote access changes retire actionable grants and discard an open invite draft', async () => {
   const f = fixture();
@@ -454,16 +530,6 @@ it('remote access changes retire actionable grants and discard an open invite dr
   );
   expect(screen.queryByRole('button', { name: 'Invite by email' })).toBeNull();
   expect(screen.getByText('Your access: Can view')).toBeTruthy();
-});
-it('retires private sharing state immediately when its account scope ends', async () => {
-  const f = fixture();
-  await screen.findByText('Guest designer');
-  act(() => f.scope.destroy());
-  expect(screen.queryByText('Guest designer')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Invite by email' })).toBeNull();
-  expect(
-    screen.getByText(/Sharing is unavailable for this session/),
-  ).toBeTruthy();
 });
 it('does not invent request eligibility from a resource ID and retries failed eligibility reads', async () => {
   const f = fixture('request');
@@ -528,8 +594,18 @@ it('shows denied and pending requests without private names or optimistic approv
     f.calls.find((c) => c.path === 'sharing/accessRequests/create')?.input,
   ).toEqual({ resource, level: 'edit' });
 });
-it('failed grant mutation retains server truth and offers refresh before retry', async () => {
+it('keeps administrator and inherited access visible through direct grant refusal and retry', async () => {
   const f = fixture();
+  expect(await screen.findByText('Team administrators')).toBeVisible();
+  expect(screen.getByText('Access inherited from project')).toBeVisible();
+  expect(screen.getByText('Anyone with the link, signed in')).toBeVisible();
+  const administrators = screen.getByRole('group', {
+    name: 'Team administrators',
+  });
+  expect(
+    within(administrators).queryByRole('button', { name: /remove/i }),
+  ).toBeNull();
+  const removeGrant = f.handlers.get('sharing/revoke')!;
   f.handlers.set('sharing/revoke', () =>
     Response.json(
       { json: { code: 'FORBIDDEN', status: 403, message: 'denied' } },
@@ -544,10 +620,7 @@ it('failed grant mutation retains server truth and offers refresh before retry',
   await screen.findByText(/Access could not be updated/);
   expect(screen.getByText('Guest designer')).toBeTruthy();
   await f.user.click(screen.getByRole('button', { name: 'Refresh access' }));
-  f.handlers.set('sharing/revoke', () => {
-    f.setSnapshot({ ...f.snapshot(), grants: [] });
-    return f.snapshot();
-  });
+  f.handlers.set('sharing/revoke', removeGrant);
   await waitFor(() =>
     expect(
       (
@@ -563,6 +636,17 @@ it('failed grant mutation retains server truth and offers refresh before retry',
     }),
   );
   await screen.findByText('No direct grants.');
+  expect(
+    screen.queryByRole('button', {
+      name: 'Remove direct grant for Guest designer',
+    }),
+  ).toBeNull();
+  expect(screen.getByText('Access inherited from project')).toBeVisible();
+  expect(f.calls.filter((call) => call.path === 'sharing/revoke')).toEqual([
+    { path: 'sharing/revoke', input: { resource, grantId: 'grant' } },
+    { path: 'sharing/revoke', input: { resource, grantId: 'grant' } },
+  ]);
+  expect(f.calls.some((call) => call.path.startsWith('teams/'))).toBe(false);
 });
 
 it('actual editor access-denied route reaches the server-authored request workflow', async () => {
@@ -652,42 +736,6 @@ it('approves and denies resource requests without calling team membership comman
   await f.user.click(screen.getByRole('button', { name: 'Deny' }));
   await screen.findByText('denied · Requests view access');
   expect(f.calls.some((c) => c.path.startsWith('teams/'))).toBe(false);
-});
-it('resends and cancels invitations while retaining explicit pending acceptance', async () => {
-  const f = fixture();
-  const invitation = {
-    id: 'invite',
-    resource,
-    email: 'pending@example.test',
-    level: 'view' as const,
-    teamRole: null,
-    status: 'pending' as const,
-    createdAt: 1,
-    expiresAt: 1900000000000,
-    invitedBy: 'owner',
-  };
-  f.setSnapshot({ ...f.snapshot(), invitations: [invitation] });
-  f.handlers.set('sharing/invitations/resend', () => invitation);
-  f.handlers.set('sharing/invitations/cancel', () => {
-    const canceled = { ...invitation, status: 'canceled' as const };
-    f.setSnapshot({ ...f.snapshot(), invitations: [canceled] });
-    return canceled;
-  });
-  await f.user.click(await screen.findByRole('button', { name: 'Resend' }));
-  await waitFor(() =>
-    expect(
-      (
-        screen.getByRole('button', {
-          name: 'Cancel invitation',
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(false),
-  );
-  await f.user.click(screen.getByRole('button', { name: 'Cancel invitation' }));
-  await screen.findByText('canceled · Can view');
-  expect(f.calls.some((c) => c.path === 'sharing/invitations/accept')).toBe(
-    false,
-  );
 });
 it('keeps personal Drafts separate from administrator and team default access', async () => {
   const f = fixture();
@@ -820,23 +868,6 @@ it('a retired in-flight invite never publishes success or old metadata into the 
   ).toBeTruthy();
 });
 
-it('copies the returned relative link against the configured public web origin', async () => {
-  getClientHost().publicApplicationOrigin = () => 'https://design.example.test';
-  const f = fixture();
-  const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
-  await f.user.click(await screen.findByRole('button', { name: 'Copy link' }));
-  await screen.findByText('Link copied');
-  expect(copy).toHaveBeenCalledWith(
-    'https://design.example.test/workspace/file-private?linkId=old',
-  );
-  expect(
-    (
-      screen.getByRole('textbox', {
-        name: 'Current sharing link',
-      }) as HTMLInputElement
-    ).value,
-  ).toBe('https://design.example.test/workspace/file-private?linkId=old');
-});
 it('an explicitly unavailable native public origin never falls back to the browser or API', async () => {
   getClientHost().publicApplicationOrigin = () => null;
   const f = fixture();
@@ -852,27 +883,50 @@ it('an explicitly unavailable native public origin never falls back to the brows
   expect(copy).not.toHaveBeenCalled();
   expect(f.calls.some((c) => c.path.startsWith('teams/'))).toBe(false);
 });
-it.each([
-  'https://attacker.example/workspace/file-private?linkId=secret',
-  '//attacker.example/workspace/file-private?linkId=secret',
-  '/workspace/another-file?linkId=secret',
-])(
-  'refuses a returned link that changes its public origin or resource: %s',
-  async (url) => {
-    getClientHost().publicApplicationOrigin = () =>
-      'https://design.example.test';
-    const f = fixture();
-    f.setSnapshot({ ...f.snapshot(), link: { ...f.snapshot().link!, url } });
+it('refuses incorrect link origin and resource values after independent server readbacks', async () => {
+  getClientHost().publicApplicationOrigin = () => 'https://design.example.test';
+  const f = fixture();
+  const link = f.snapshot().link!;
+  const badUrls = [
+    'https://attacker.example/workspace/file-private?linkId=secret',
+    '//attacker.example/workspace/file-private?linkId=secret',
+    '/workspace/another-file?linkId=secret',
+  ];
+  for (const [index, url] of badUrls.entries()) {
+    if (index > 0) {
+      const restored = `/workspace/file-private?linkId=known-${index}`;
+      f.setSnapshot({
+        ...f.snapshot(),
+        link: { ...link, revision: index * 2, url: restored },
+      });
+      act(() => f.emit());
+      await waitFor(() => {
+        expect(
+          screen.getByRole<HTMLInputElement>('textbox', {
+            name: 'Current sharing link',
+          }).value,
+        ).toBe(`https://design.example.test${restored}`);
+        expect(
+          screen.getByRole<HTMLButtonElement>('button', { name: 'Copy link' })
+            .disabled,
+        ).toBe(false);
+      });
+    }
+    f.setSnapshot({
+      ...f.snapshot(),
+      link: { ...link, revision: index * 2 + 1, url },
+    });
+    if (index > 0) act(() => f.emit());
     await screen.findByText(/Copying links is unavailable in this app/);
     expect(
-      (screen.getByRole('button', { name: 'Copy link' }) as HTMLButtonElement)
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Copy link' })
         .disabled,
     ).toBe(true);
     expect(
       screen.queryByRole('textbox', { name: 'Current sharing link' }),
     ).toBeNull();
-  },
-);
+  }
+});
 it('a clipboard completion after remote link rotation cannot report that the new link was copied', async () => {
   const f = fixture();
   let complete!: () => void;
@@ -954,7 +1008,7 @@ it('a clipboard completion after the configured public origin changes cannot rep
   expect(screen.queryByText(/Could not copy/)).toBeNull();
 });
 
-it('editor Share restores its actual trigger after nested Escape when opening did not focus the button', async () => {
+it('editor Share traps nested tabs and restores both actual triggers after unfocused activation', async () => {
   const doc = await WorkspaceTesting.open({ workspaceId: resource.id });
   const f = fixture(
     'share',
@@ -971,10 +1025,19 @@ it('editor Share restores its actual trigger after nested Escape when opening di
       name: 'Invite by email',
     });
     await f.user.click(invite);
-    expect(
-      screen.getByRole('dialog', { name: 'Invite to resource' }),
-    ).toBeTruthy();
+    const dialog = screen.getByRole('dialog', { name: 'Invite to resource' });
+    for (let tab = 0; tab < 8; tab++) {
+      await f.user.tab();
+      await waitFor(() =>
+        expect(dialog.contains(document.activeElement)).toBe(true),
+      );
+    }
     await f.user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Invite to resource' }),
+      ).toBeNull(),
+    );
     await waitFor(() => expect(document.activeElement).toBe(invite));
     expect(screen.getByRole('dialog', { name: 'Share' })).toBeTruthy();
     await f.user.keyboard('{Escape}');
@@ -988,97 +1051,77 @@ it('editor Share restores its actual trigger after nested Escape when opening di
   }
 });
 
-it('nested invite traps eight Tabs, Escape preserves Share and returns focus to the real Invite trigger', async () => {
+it('keeps every focused invitation control and refuses submission during each held sharing read', async () => {
   const f = fixture();
   const trigger = await screen.findByRole('button', {
     name: 'Invite by email',
   });
   await f.user.click(trigger);
   const dialog = screen.getByRole('dialog', { name: 'Invite to resource' });
-  for (let index = 0; index < 8; index++) {
-    await f.user.tab();
-    await waitFor(() =>
-      expect(dialog.contains(document.activeElement)).toBe(true),
-    );
-  }
-  await f.user.keyboard('{Escape}');
-  await waitFor(() =>
-    expect(
-      screen.queryByRole('dialog', { name: 'Invite to resource' }),
-    ).toBeNull(),
-  );
-  expect(screen.getByRole('dialog', { name: 'Share' })).toBeTruthy();
-  await waitFor(() => expect(document.activeElement).toBe(trigger));
-});
-
-it.each(['Email address', 'Access', 'Send invitation'])(
-  'sharing refresh preserves focused invitation %s and refuses submission until authority settles',
-  async (focusedName) => {
-    const f = fixture();
-    const trigger = await screen.findByRole('button', {
-      name: 'Invite by email',
-    });
-    await f.user.click(trigger);
-    const dialog = screen.getByRole('dialog', { name: 'Invite to resource' });
-    const email = within(dialog).getByRole('textbox', {
-      name: 'Email address',
-    });
-    const access = within(dialog).getByRole('combobox', { name: 'Access' });
-    const send = within(dialog).getByRole('button', {
-      name: 'Send invitation',
-    });
-    await f.user.type(email, 'invited@example.test');
-    const focused =
-      focusedName === 'Email address'
-        ? email
-        : focusedName === 'Access'
-          ? access
-          : send;
+  const email = within(dialog).getByRole('textbox', {
+    name: 'Email address',
+  });
+  const access = within(dialog).getByRole('combobox', { name: 'Access' });
+  const send = within(dialog).getByRole('button', {
+    name: 'Send invitation',
+  });
+  await f.user.type(email, 'invited@example.test');
+  const readDetails = f.handlers.get('sharing/details')!;
+  for (const focused of [email, access, send]) {
     act(() => focused.focus());
+    const detailsReads = () =>
+      f.calls.filter((call) => call.path === 'sharing/details');
+    const readsBeforeRefresh = detailsReads().length;
     let finishRefresh!: () => void;
     const refreshing = new Promise<void>((resolve) => {
       finishRefresh = resolve;
     });
-    const readDetails = f.handlers.get('sharing/details')!;
     f.handlers.set('sharing/details', async () => {
       await refreshing;
       return readDetails(undefined);
     });
-    act(() => f.emit());
-    await waitFor(() =>
-      expect(trigger.getAttribute('aria-disabled')).toBe('true'),
-    );
-    // Real browsers retire focus to BODY when the focused control becomes disabled.
-    expect(focused.matches(':disabled')).toBe(false);
-    expect(document.activeElement).toBe(focused);
-    expect(send.getAttribute('aria-disabled')).toBe('true');
-    for (let tab = 0; tab < 8; tab++) {
-      await f.user.tab();
+    try {
+      act(() => f.emit());
+      await waitFor(() => {
+        expect(detailsReads()).toHaveLength(readsBeforeRefresh + 1);
+        expect(detailsReads().at(-1)?.input).toEqual({ resource });
+      });
       await waitFor(() =>
-        expect(dialog.contains(document.activeElement)).toBe(true),
+        expect(trigger.getAttribute('aria-disabled')).toBe('true'),
       );
-    }
-    await f.user.click(send);
-    await f.user.keyboard('{Enter}');
-    act(() => {
-      dialog
-        .querySelector('form')!
-        .dispatchEvent(
-          new Event('submit', { bubbles: true, cancelable: true }),
+      // Real browsers retire focus to BODY when the focused control becomes disabled.
+      expect(focused.matches(':disabled')).toBe(false);
+      expect(document.activeElement).toBe(focused);
+      expect(send.getAttribute('aria-disabled')).toBe('true');
+      for (let tab = 0; tab < 8; tab++) {
+        await f.user.tab();
+        await waitFor(() =>
+          expect(dialog.contains(document.activeElement)).toBe(true),
         );
-    });
-    expect(
-      f.calls.some((call) => call.path === 'sharing/invitations/create'),
-    ).toBe(false);
-    expect(
-      within(dialog)
-        .getByRole('textbox', { name: 'Email address' })
-        .getAttribute('value'),
-    ).toBe('invited@example.test');
-    await act(async () => finishRefresh());
+      }
+      await f.user.click(send);
+      await f.user.keyboard('{Enter}');
+      act(() => {
+        dialog
+          .querySelector('form')!
+          .dispatchEvent(
+            new Event('submit', { bubbles: true, cancelable: true }),
+          );
+      });
+      expect(
+        f.calls.some((call) => call.path === 'sharing/invitations/create'),
+      ).toBe(false);
+      expect(
+        within(dialog)
+          .getByRole('textbox', { name: 'Email address' })
+          .getAttribute('value'),
+      ).toBe('invited@example.test');
+    } finally {
+      await act(async () => finishRefresh());
+    }
     await waitFor(() => expect(send.hasAttribute('aria-disabled')).toBe(false));
-  },
-);
+  }
+});
 
 it('nested invitation returns focus to its unavailable trigger while sharing refreshes', async () => {
   const f = fixture();
@@ -1131,9 +1174,7 @@ it('nested invitation returns focus to its unavailable trigger while sharing ref
 
 it('labels a project grant as direct on that project and inherited only on a child file', async () => {
   const { AccessSources } = await import('@/features/sharing/ui/AccessSources');
-  const f = fixture();
-  const snapshot = f.snapshot();
-  f.view.unmount();
+  const snapshot = initialSharingSnapshot();
   const project = { kind: 'project' as const, id: 'project' };
   const view = render(
     <AccessSources

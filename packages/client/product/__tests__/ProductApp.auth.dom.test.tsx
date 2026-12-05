@@ -19,6 +19,7 @@ import { createTestProductServices } from '@test/features/product-access/_testPr
 import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
 import { formatShortcutKeys, isApplePlatform } from '@/shared/utils/keyboard';
+import { createFakeProfileServer } from './features/profile/_fakeProfileServer';
 import { createFakeWorkspaceCatalog } from './features/workspace-catalog/_fakeCatalog';
 import {
   BASE_URL,
@@ -39,6 +40,27 @@ vi.mock('@/features/editor/templates/primary', () => ({
 
 vi.mock('@repo/ui-kit/feedback/Toaster', () => ({ Toaster: () => null }));
 
+const profileRpc = vi.hoisted((): {
+  get?: ReturnType<typeof createFakeProfileServer>['client']['profile']['get'];
+} => ({}));
+
+vi.mock('@/shared/api/orpc', async () => {
+  const { createTanstackQueryUtils } = await import('@orpc/tanstack-query');
+  const { apiClient } = await import('@/shared/api/client');
+  const client = new Proxy(apiClient, {
+    get(target, property) {
+      const getProfile = profileRpc.get;
+      if (property !== 'profile' || !getProfile) return Reflect.get(target, property);
+      return new Proxy(target.profile, {
+        get(profile, procedure) {
+          return procedure === 'get' ? getProfile : Reflect.get(profile, procedure);
+        },
+      });
+    },
+  });
+  return { orpc: createTanstackQueryUtils(client) };
+});
+
 const EMAIL = 'ada@crystal.test';
 const PASSWORD = 'correct horse battery';
 
@@ -55,6 +77,14 @@ async function signedInServer(): Promise<FakeAuthServer> {
 
 function renderProduct(path: string, server: FakeAuthServer) {
   window.history.replaceState(null, '', path);
+  profileRpc.get = createFakeProfileServer({
+    email: EMAIL,
+    displayName: null,
+    bio: null,
+    locale: 'en',
+    timezone: null,
+    avatarUrl: null,
+  }).client.profile.get;
   const { catalog } = createFakeWorkspaceCatalog();
   const local = createTestProductServices();
   render(
@@ -87,6 +117,7 @@ function renderProduct(path: string, server: FakeAuthServer) {
 
 afterEach(() => {
   cleanup();
+  profileRpc.get = undefined;
   window.history.replaceState(null, '', '/');
 });
 
@@ -108,30 +139,27 @@ describe('ProductApp behind the auth boundary', () => {
       answers: { ...EMPTY_ONBOARDING_ANSWERS },
     });
     const { user } = renderProduct('/', await signedInServer());
-    await screen.findByRole('heading', { name: 'What’s your main role?' });
+    await screen.findByRole('heading', { name: 'What do you design most days?' });
     expect(screen.queryByRole('region', { name: 'Recents' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Skip' }));
-    await screen.findByRole('heading', {
-      name: 'Where did you first hear about Crystal?',
-    });
-    for (const title of [
-      'How will you use Crystal?',
-      'What have you designed with?',
-      'What will you create?',
-    ]) {
-      await user.click(screen.getByRole('button', { name: 'Skip' }));
-      await screen.findByRole('heading', { name: title });
-    }
+    await user.click(screen.getByRole('button', { name: 'Skip for now' }));
+    await screen.findByRole('heading', { name: 'How did you find Crystal?' });
+    expect(screen.queryByRole('region', { name: 'Recents' })).toBeNull();
+    expect(accountRpc.complete).not.toHaveBeenCalled();
+
     await user.click(screen.getByRole('button', { name: 'Skip' }));
     expect(await screen.findByRole('region', { name: 'Recents' })).toBeTruthy();
     expect(accountRpc.complete).toHaveBeenCalledTimes(1);
+    expect(accountRpc.complete).toHaveBeenCalledWith({
+      version: 1,
+      answers: EMPTY_ONBOARDING_ANSWERS,
+    });
   });
 
   it('draws sign-in, in the full composition, for a product address without a session', async () => {
     renderProduct('/editor/workspace-1', createFakeAuthServer());
 
     expect(
-      await screen.findByRole('heading', { name: 'Welcome to Crystal' }),
+      await screen.findByRole('heading', { name: 'Log in to Crystal' }),
     ).toBeTruthy();
     expect(
       screen.queryByRole('heading', { name: 'Editor workspace-1' }),
@@ -145,7 +173,7 @@ describe('ProductApp behind the auth boundary', () => {
 
     expect(
       await screen.findByRole('heading', {
-        name: 'Create your Crystal account',
+        name: 'Create your account',
       }),
     ).toBeTruthy();
   });
@@ -155,7 +183,7 @@ describe('ProductApp behind the auth boundary', () => {
 
     expect(await screen.findByRole('region', { name: 'Recents' })).toBeTruthy();
     expect(
-      screen.queryByRole('heading', { name: 'Welcome to Crystal' }),
+      screen.queryByRole('heading', { name: 'Log in to Crystal' }),
     ).toBeNull();
     expect(window.location.pathname).toBe('/');
   });
@@ -182,7 +210,7 @@ describe('ProductApp behind the auth boundary', () => {
   it.each(['/', '/projects/project-1'])(
     'opens settings with the app shortcut from %s and preserves the return route',
     async (path) => {
-      renderProduct(path, await signedInServer());
+      const { user } = renderProduct(path, await signedInServer());
       await screen.findByRole('button', { name: 'Account menu' });
       const keys = {
         key: ',',
@@ -205,14 +233,14 @@ describe('ProductApp behind the auth boundary', () => {
       fireEvent.keyDown(window, { ...keys, repeat: true });
       fireEvent.keyDown(window, keys);
       expect(window.history.length).toBe(historyLength);
-      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
       expect(window.location.pathname).toBe(path);
     },
   );
 
   it('does not register the settings shortcut on the sign-in screen', async () => {
     renderProduct('/auth/sign-in', createFakeAuthServer());
-    await screen.findByRole('heading', { name: 'Welcome to Crystal' });
+    await screen.findByRole('heading', { name: 'Log in to Crystal' });
     fireEvent.keyDown(window, {
       key: ',',
       metaKey: isApplePlatform,
@@ -236,7 +264,7 @@ describe('ProductApp behind the auth boundary', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
 
     expect(
-      await screen.findByRole('heading', { name: 'Welcome to Crystal' }),
+      await screen.findByRole('heading', { name: 'Log in to Crystal' }),
     ).toBeTruthy();
     await waitFor(() => expect(server.isSignedIn()).toBe(false));
     expect(window.history.length).toBe(historyLength);

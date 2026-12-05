@@ -254,12 +254,20 @@ describe('ColorInput — Tokens', () => {
     expect(readFill().paint).toEqual(original);
   });
 
-  it('the token icon opens the Tokens tab and a Token binds the fill', async () => {
+  it('opens paint or Tokens for the swatch and binds and detaches the fill', async () => {
     const { doc, user } = await renderFills();
     expect(readout().getAttribute('value')).toBe('unbound');
 
-    await bindBrand(user);
+    await user.click(screen.getByRole('button', { name: 'Fill 1 color' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Color picker' }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('searchbox', { name: 'Search tokens' }),
+    ).toBeNull();
+    await user.keyboard('{Escape}');
 
+    await bindBrand(user);
     await waitFor(() =>
       expect(sources(doc)).toContainEqual(
         expect.objectContaining({ source: '{brand.primary}' }),
@@ -270,38 +278,20 @@ describe('ColorInput — Tokens', () => {
     expect(screen.getByRole('dialog', { name: 'Color picker' })).toBeTruthy();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: 'Color picker' })).toBeNull();
-  });
 
-  it("the pill's ✕ detaches the colour", async () => {
-    const { doc, user } = await renderFills();
-    await bindBrand(user);
-    await waitFor(() => expect(sources(doc).length).toBeGreaterThan(0));
-
+    await user.click(screen.getByRole('button', { name: 'Fill 1 color' }));
+    expect(
+      await screen.findByRole('searchbox', { name: 'Search tokens' }),
+    ).toBeTruthy();
+    await user.keyboard('{Escape}');
     await user.click(
       screen.getByRole('button', { name: 'Detach token from Fill 1 color' }),
     );
-
     await waitFor(() =>
       expect(
         sources(doc).some((entry) => entry.source === '{brand.primary}'),
       ).toBe(false),
     );
-  });
-
-  it('the swatch opens the paint editor unbound and the Tokens tab once bound', async () => {
-    const { doc, user } = await renderFills();
-    await user.click(screen.getByRole('button', { name: 'Fill 1 color' }));
-    expect(
-      screen.queryByRole('searchbox', { name: 'Search tokens' }),
-    ).toBeNull();
-    await user.keyboard('{Escape}');
-
-    await bindBrand(user);
-    await waitFor(() => expect(sources(doc).length).toBeGreaterThan(0));
-    await user.click(screen.getByRole('button', { name: 'Fill 1 color' }));
-    expect(
-      await screen.findByRole('searchbox', { name: 'Search tokens' }),
-    ).toBeTruthy();
   });
 
   it('right-click → Create token from value makes a colour Token from the fill and binds it', async () => {

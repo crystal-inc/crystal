@@ -143,26 +143,26 @@ describe('Table left column — Themes', () => {
     expect(doc.tokenThemeStore.getGroups().size).toBe(1);
   });
 
-  it('shows a Theme’s Sets when its row is clicked', async () => {
+  it('opens the selected theme, renames its group with the keyboard, and confirms deletion', async () => {
     const onShowTheme = vi.fn();
-    const { user } = await render(seedThemes, {
+    const { user, doc } = await render(seedThemes, {
       onShowTheme,
       shownThemeId: 'light',
     });
-    const row = themes().getByRole('button', { name: 'Light' });
-    expect(row.getAttribute('aria-pressed')).toBe('true');
-    await user.click(row);
-    expect(onShowTheme).toHaveBeenCalledWith('light');
-  });
+    const theme = themes().getByRole('button', { name: 'Light' });
+    expect(theme.getAttribute('aria-pressed')).toBe('true');
+    await user.click(theme);
+    expect(onShowTheme).toHaveBeenCalledExactlyOnceWith('light');
 
-  it('renames and deletes a group from its menu, confirming the delete', async () => {
-    const { user, doc } = await render(seedThemes);
-    await user.pointer({
-      keys: '[MouseRight]',
-      target: themes().getByRole('button', { name: 'Mode' }),
+    const more = themes().getByRole('button', {
+      name: 'More actions for Mode',
     });
-    await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
-    const field = screen.getByLabelText('Theme group name');
+    more.focus();
+    await user.keyboard('{Enter}');
+    const rename = await screen.findByRole('menuitem', { name: 'Rename' });
+    await waitFor(() => expect(document.activeElement).toBe(rename));
+    await user.keyboard('{Enter}');
+    const field = await screen.findByLabelText('Theme group name');
     await user.clear(field);
     await user.type(field, 'Appearance');
     await user.keyboard('{Enter}');
@@ -181,25 +181,6 @@ describe('Table left column — Themes', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() =>
       expect(doc.tokenThemeStore.getGroup('mode')).toBeUndefined(),
-    );
-  });
-
-  it('renames a group from its ⋯ button with the keyboard', async () => {
-    const { user, doc } = await render(seedThemes);
-    const more = themes().getByRole('button', {
-      name: 'More actions for Mode',
-    });
-    more.focus();
-    await user.keyboard('{Enter}');
-    const rename = await screen.findByRole('menuitem', { name: 'Rename' });
-    await waitFor(() => expect(document.activeElement).toBe(rename));
-    await user.keyboard('{Enter}');
-    const field = await screen.findByLabelText('Theme group name');
-    await user.clear(field);
-    await user.type(field, 'Appearance');
-    await user.keyboard('{Enter}');
-    await waitFor(() =>
-      expect(doc.tokenThemeStore.getGroup('mode')?.name).toBe('Appearance'),
     );
   });
 
@@ -242,7 +223,7 @@ describe('Table left column — Themes', () => {
     ).toBeTruthy();
   });
 
-  it('focuses direct theme creation when themes are requested without any groups', async () => {
+  it('focuses direct theme creation only while a themes request is pending', async () => {
     useTokensPanelViewStore.getState().requestThemes();
     await render(seedSets);
     expect(document.activeElement).toBe(
@@ -250,6 +231,11 @@ describe('Table left column — Themes', () => {
     );
     expect(screen.queryByLabelText('New theme group name')).toBeNull();
     expect(useTokensPanelViewStore.getState().themesRequested).toBe(false);
+    cleanup();
+    await render(seedSets);
+    expect(document.activeElement).not.toBe(
+      themes().getByRole('button', { name: 'Add theme' }),
+    );
   });
 
   it('focuses Add theme when themes are requested and groups exist', async () => {
@@ -259,18 +245,5 @@ describe('Table left column — Themes', () => {
       themes().getByRole('button', { name: 'Add theme' }),
     );
     expect(useTokensPanelViewStore.getState().themesRequested).toBe(false);
-  });
-
-  it('does not steal focus on a later visit after consuming a themes request', async () => {
-    useTokensPanelViewStore.getState().requestThemes();
-    await render(seedSets);
-    expect(document.activeElement).toBe(
-      themes().getByRole('button', { name: 'Add theme' }),
-    );
-    cleanup();
-    await render(seedSets);
-    expect(document.activeElement).not.toBe(
-      themes().getByRole('button', { name: 'Add theme' }),
-    );
   });
 });

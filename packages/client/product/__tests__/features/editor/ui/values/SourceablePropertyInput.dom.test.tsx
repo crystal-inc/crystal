@@ -148,10 +148,11 @@ function PercentHarness({
 describe('SourceablePropertyInput — percent fields', () => {
   afterEach(() => cleanup());
 
-  it('commits a bare number as a percent, not as the raw fraction', async () => {
-    // The field shows `40` beside a `%` suffix. Committing that back must mean
-    // 40 PERCENT — handing it to the generic value writer would store 40 in a
-    // 0..1 field and the row would read back 4000%.
+  it('commits bare and explicit percentages and clears a bound input in one undo entry', async () => {
+    // Committing a bare number over a source has two effects — drop the entry,
+    // write the value — and the workspace runner rejects a nested action, so
+    // doing them as two calls would split one user edit into two undo entries:
+    // the first Cmd+Z would restore the token without restoring the value.
     const { doc, user } = await renderWithDoc(<div />, {});
     const { page, rect } = seedRect(doc);
     cleanup();
@@ -172,27 +173,28 @@ describe('SourceablePropertyInput — percent fields', () => {
     expect(
       page.sceneGraph.getNode(rect.id)?.components.valueSources,
     ).toBeUndefined();
-  });
 
-  it('a token-bound percent field collapses to a number in ONE undo entry', async () => {
-    // Committing a bare number over a source has two effects — drop the entry,
-    // write the value — and the workspace runner rejects a nested action, so
-    // doing them as two calls would split one user edit into two undo entries:
-    // the first Cmd+Z would restore the token without restoring the value.
-    const { doc, user } = await renderWithDoc(<div />, {});
-    const { page, rect } = seedRect(doc);
-    cleanup();
-    render(<PercentHarness doc={doc} nodeId={rect.id} />);
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '25%');
+    await user.tab();
 
-    const input = screen.getByLabelText('Opacity');
+    await waitFor(() => {
+      expect(
+        page.sceneGraph.getNode(rect.id)?.components.appearance.opacity,
+      ).toBeCloseTo(0.25, 5);
+    });
+
     await user.click(input);
     await user.clear(input);
     await user.type(input, '40%'); // an opacity-compatible source entry
     await user.tab();
     await waitFor(() => {
       expect(
-        page.sceneGraph.getNode(rect.id)?.components.valueSources,
-      ).toBeDefined();
+        page.sceneGraph.getNode(rect.id)?.components.valueSources?.sources[
+          'appearance:opacity'
+        ],
+      ).toEqual({ source: '40%' });
     });
 
     doc.undo.stopCapturing();
@@ -212,28 +214,6 @@ describe('SourceablePropertyInput — percent fields', () => {
       ).toBeUndefined();
     });
     expect(doc.undo.undoStackLength).toBe(1);
-  });
-
-  it('an explicit percent literal still goes the generic route', async () => {
-    // Typing the unit out is the advanced path: the value writer converts it
-    // itself. Guards the obvious wrong fix — stripping a `%` and treating it as
-    // a bare number would halve the value here.
-    const { doc, user } = await renderWithDoc(<div />, {});
-    const { page, rect } = seedRect(doc);
-    cleanup();
-    render(<PercentHarness doc={doc} nodeId={rect.id} />);
-
-    const input = screen.getByLabelText('Opacity');
-    await user.click(input);
-    await user.clear(input);
-    await user.type(input, '25%');
-    await user.tab();
-
-    await waitFor(() => {
-      expect(
-        page.sceneGraph.getNode(rect.id)?.components.appearance.opacity,
-      ).toBeCloseTo(0.25, 5);
-    });
   });
 });
 
@@ -312,16 +292,6 @@ describe('SourceablePropertyInput', () => {
       ).toMatchObject({ code: 'out-of-range' });
     });
     expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it('blurred shows resolved px', async () => {
-    const { doc } = await renderWithDoc(<div />);
-    const { rect } = seedRect(doc, 100);
-    cleanup();
-    render(<Harness doc={doc} nodeId={rect.id} />);
-
-    const input = screen.getByLabelText('Width') as HTMLInputElement;
-    expect(input.value).toBe('100');
   });
 
   it('precision preserves meaningful decimals without trailing zeroes', async () => {
@@ -455,7 +425,7 @@ describe('SourceablePropertyInput', () => {
     ).toBe('1rem');
   });
 
-  it('typing `1rem` then blur → shows 16, entry stored', async () => {
+  it('resolves a blurred unit source, then removes the source and glyph on a plain edit', async () => {
     const user = userEvent.setup();
     const { doc } = await renderWithDoc(<div />);
     const { page, rect } = seedRect(doc, 100);
@@ -463,6 +433,8 @@ describe('SourceablePropertyInput', () => {
     render(<Harness doc={doc} nodeId={rect.id} />);
 
     const input = screen.getByLabelText('Width') as HTMLInputElement;
+    expect(input.value).toBe('100');
+    expect(screen.queryByText('=')).toBeNull();
     await user.click(input);
     await user.clear(input);
     await user.type(input, '1rem');
@@ -478,24 +450,8 @@ describe('SourceablePropertyInput', () => {
     expect(stored?.components.valueSources?.sources).toMatchObject({
       'transform:width': { source: '1rem' },
     });
-  });
+    expect(screen.getByText('=')).toBeTruthy();
 
-  it('typing a plain `120` clears a prior entry, shows 120, no valueSources entry', async () => {
-    const user = userEvent.setup();
-    const { doc } = await renderWithDoc(<div />);
-    const { page, rect } = seedRect(doc, 100);
-
-    // Prime a prior unit-source entry.
-    await doc.atomic('seed', () => {
-      page.sceneGraph.updateComponent(rect.id, 'valueSources', {
-        sources: { 'transform:width': { source: '1rem' } },
-      });
-    });
-
-    cleanup();
-    render(<Harness doc={doc} nodeId={rect.id} />);
-
-    const input = screen.getByLabelText('Width') as HTMLInputElement;
     await user.click(input);
     await user.clear(input);
     await user.type(input, '120');
@@ -513,6 +469,7 @@ describe('SourceablePropertyInput', () => {
     expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
       '120',
     );
+    expect(screen.queryByText('=')).toBeNull();
   });
 
   it('typing invalid `abc` retains the source and last valid value with a diagnostic', async () => {
@@ -654,28 +611,6 @@ describe('SourceablePropertyInput', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('quiet `=` glyph is present for a unit/expression source, absent for a plain number', async () => {
-    const { doc } = await renderWithDoc(<div />);
-    const { page, rect } = seedRect(doc, 16);
-
-    // Plain number → no glyph.
-    cleanup();
-    const { unmount } = render(<Harness doc={doc} nodeId={rect.id} />);
-    expect(screen.queryByText('=')).toBeNull();
-    unmount();
-
-    // Unit source → glyph present.
-    await doc.atomic('seed', () => {
-      page.sceneGraph.updateComponent(rect.id, 'valueSources', {
-        sources: { 'transform:width': { source: '1rem' } },
-      });
-    });
-    render(<Harness doc={doc} nodeId={rect.id} />);
-    await waitFor(() => {
-      expect(screen.getByText('=')).toBeTruthy();
-    });
-  });
-
   it('quiet `=` glyph is absent for a pure-reference source (handled by the binding pill)', async () => {
     const tokenId = parseTokenId('var_base');
     const { doc } = await renderWithDoc(<div />, {
@@ -794,6 +729,7 @@ describe('SourceablePropertyInput', () => {
       const undoBefore = doc.undo.undoStackLength;
       const label = screen.getByText('W');
       const input = screen.getByLabelText('Width') as HTMLInputElement;
+      expect(await screen.findByText('=')).toBeTruthy();
       fireEvent.focus(input);
       expect(input.value).toBe('1rem');
       fireEvent.pointerDown(label);

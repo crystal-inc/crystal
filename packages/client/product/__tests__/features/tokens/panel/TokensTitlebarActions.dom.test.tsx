@@ -31,11 +31,10 @@ function seed(doc: WorkspaceDoc) {
   addTestSet(doc.tokenStore, { id: 'acme', name: 'Acme', tokens: {} });
 }
 
-async function openMenu(onPinToCanvas = vi.fn()) {
-  const handle = await renderWithDoc(
-    <TokensTitlebarActions onPinToCanvas={onPinToCanvas} />,
-    { setup: seed },
-  );
+async function openMenu() {
+  const handle = await renderWithDoc(<TokensTitlebarActions />, {
+    setup: seed,
+  });
   await handle.user.click(
     screen.getByRole('button', { name: 'More token options' }),
   );
@@ -50,40 +49,22 @@ afterEach(() => {
 });
 
 describe('Tokens titlebar actions', () => {
-  it('pins the Tokens to the canvas', async () => {
+  it('pins from the titlebar and opens JSON for the narrowed Set', async () => {
+    useActiveTokenSetStore.getState().filter('core');
     const onPin = vi.fn();
     const { user } = await renderWithDoc(
       <TokensTitlebarActions onPinToCanvas={onPin} />,
+      { setup: seed },
     );
-
     await user.click(screen.getByRole('button', { name: 'Pin to canvas' }));
+    expect(onPin).toHaveBeenCalledOnce();
 
-    expect(onPin).toHaveBeenCalledTimes(1);
-  });
-
-  it('uses the shell hover background for both header actions', async () => {
-    await renderWithDoc(<TokensTitlebarActions onPinToCanvas={vi.fn()} />);
-
-    for (const name of ['Pin to canvas', 'More token options']) {
-      const action = screen.getByRole('button', { name });
-      expect(action.classList.contains('hover:bg-app-control-hover')).toBe(
-        true,
-      );
-    }
-  });
-
-  it('offers JSON view, with file actions moved to the view header', async () => {
-    await openMenu();
-
+    await user.click(
+      screen.getByRole('button', { name: 'More token options' }),
+    );
     expect(
       screen.getAllByRole('menuitem').map((item) => item.textContent),
     ).toEqual(['JSON view']);
-  });
-
-  it('JSON view shows the narrowed Set', async () => {
-    useActiveTokenSetStore.getState().filter('core');
-    const { user } = await openMenu();
-
     await user.click(screen.getByRole('menuitem', { name: 'JSON view' }));
 
     const dialog = await screen.findByRole('dialog', { name: 'Token JSON' });

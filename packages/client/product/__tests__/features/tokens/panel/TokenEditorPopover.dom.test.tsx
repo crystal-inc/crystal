@@ -76,19 +76,7 @@ describe('TokenEditorPopover — create', () => {
     expect(within(dialog).getByRole('group', { name: 'Value' })).toBeTruthy();
   });
 
-  it('ignores a legacy List filter when choosing storage, and names Global when there are no Sets', async () => {
-    await renderTokenEditor(createTarget({ type: 'color' }), {
-      setup: (doc) => {
-        doc.tokenStore.addSet({ id: 'core', name: 'Core', tokens: {} });
-        doc.tokenStore.addSet({ id: 'acme', name: 'Acme', tokens: {} });
-        useActiveTokenSetStore.getState().filter('acme');
-      },
-    });
-    expect(screen.getByRole('combobox', { name: 'Set' }).textContent).toContain(
-      'Core',
-    );
-    cleanup();
-    useActiveTokenSetStore.setState(useActiveTokenSetStore.getInitialState());
+  it('names Global when there are no Sets', async () => {
     await renderTokenEditor(createTarget({ type: 'color' }));
     expect(screen.queryByRole('combobox', { name: 'Set' })).toBeNull();
     expect(screen.getByText(/Global/)).toBeTruthy();
@@ -101,8 +89,12 @@ describe('TokenEditorPopover — create', () => {
         setup: (workspace) => {
           workspace.tokenStore.addSet({ id: 'core', name: 'Core', tokens: {} });
           workspace.tokenStore.addSet({ id: 'acme', name: 'Acme', tokens: {} });
+          useActiveTokenSetStore.getState().filter('acme');
         },
       },
+    );
+    expect(screen.getByRole('combobox', { name: 'Set' }).textContent).toContain(
+      'Core',
     );
     await user.click(screen.getByRole('combobox', { name: 'Set' }));
     await user.click(screen.getByRole('option', { name: 'Acme' }));
@@ -202,7 +194,7 @@ describe('TokenEditorPopover — create', () => {
     });
   });
 
-  it('accepts a { suggestion on Enter without creating', async () => {
+  it('closes suggestions on Escape and accepts a suggestion on Enter without creating', async () => {
     const onClose = vi.fn();
     const { user, doc } = await renderTokenEditor(
       createTarget({ type: 'number' }),
@@ -220,33 +212,19 @@ describe('TokenEditorPopover — create', () => {
     );
     await user.type(screen.getByLabelText('Name'), 'space.alias');
     const value = screen.getByLabelText<HTMLInputElement>('Value');
-    await user.type(value, '{{space.b');
-    await user.keyboard('{Enter}');
-    expect(value.value).toBe('{space.base}');
-    expect(onClose).not.toHaveBeenCalled();
-    expect(getTestToken(doc.tokenStore, 'core', 'space.alias')).toBeUndefined();
-  });
-
-  it('keeps the editor open when Escape closes the { suggestions', async () => {
-    const onClose = vi.fn();
-    const { user } = await renderTokenEditor(createTarget({ type: 'number' }), {
-      onClose,
-      setup: (workspace) => {
-        workspace.tokenStore.addSet({ id: 'core', name: 'Core', tokens: {} });
-        setTestToken(workspace.tokenStore, 'core', 'space.base', {
-          name: 'space.base',
-          type: 'number',
-          value: { type: 'number', source: '8' },
-        });
-      },
-    });
-    await user.type(screen.getByLabelText('Name'), 'space.alias');
-    await user.type(screen.getByLabelText('Value'), '{{space');
+    await user.type(value, '{{space');
     expect(await screen.findByText('space.base')).toBeTruthy();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByText('space.base')).toBeNull());
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: 'New Token' })).toBeTruthy();
+    await user.clear(value);
+
+    await user.type(value, '{{space.b');
+    await user.keyboard('{Enter}');
+    expect(value.value).toBe('{space.base}');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(getTestToken(doc.tokenStore, 'core', 'space.alias')).toBeUndefined();
   });
 
   it('keeps the editor open when Escape closes the colour picker', async () => {
@@ -325,8 +303,12 @@ describe('TokenEditorPopover — edit', () => {
   const sizingTarget = () =>
     editTarget({ setId: 'core', tokenId: SIZE_ID, path: 'size.card' });
 
-  it('names the type once in the header and the Token once, in the Name field', async () => {
-    await renderTokenEditor(sizingTarget(), { setup: seedSizing });
+  it('commits the live draft when closed', async () => {
+    const onClose = vi.fn();
+    const { user, doc } = await renderTokenEditor(sizingTarget(), {
+      onClose,
+      setup: seedSizing,
+    });
     const dialog = screen.getByRole('dialog', { name: 'Edit Token' });
     expect(within(dialog).getByText('Sizing')).toBeTruthy();
     expect(within(dialog).queryByText('size.card')).toBeNull();
@@ -336,15 +318,6 @@ describe('TokenEditorPopover — edit', () => {
     expect(
       within(dialog).queryByRole('radiogroup', { name: 'Type' }),
     ).toBeNull();
-  });
-
-  it('commits the live draft when closed', async () => {
-    const onClose = vi.fn();
-    const { user, doc } = await renderTokenEditor(sizingTarget(), {
-      onClose,
-      setup: seedSizing,
-    });
-    const dialog = screen.getByRole('dialog', { name: 'Edit Token' });
     expect(within(dialog).queryByRole('button', { name: 'Create' })).toBeNull();
     const value = within(dialog).getByLabelText('Value');
     await user.clear(value);

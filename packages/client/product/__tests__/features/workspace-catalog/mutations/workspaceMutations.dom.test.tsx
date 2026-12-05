@@ -133,125 +133,105 @@ describe('workspace catalog mutation hooks', () => {
     expectLatestMutationPolicy(harness.queryClient);
   });
 
-  // There is no unlocated workspace to fall back to, so both rows name a
-  // project and the case is that the one NAMED is the one written.
-  it.each([
-    {
-      label: 'seeded project',
-      location: {
-        kind: 'project',
-        teamId: fakeTeamId,
-        projectId: fakeProjectId,
-      } satisfies WorkspaceLocation,
-      expectedLocation: {
-        kind: 'project',
-        teamId: fakeTeamId,
-        projectId: fakeProjectId,
-      } satisfies WorkspaceLocation,
-    },
-    {
-      label: 'another project',
-      location: {
-        kind: 'project',
-        teamId: fakeTeamId,
-        projectId: 'project-1' as ProjectId,
-      } satisfies WorkspaceLocation,
-      expectedLocation: {
-        kind: 'project',
-        teamId: fakeTeamId,
-        projectId: 'project-1' as ProjectId,
-      } satisfies WorkspaceLocation,
-    },
-  ])(
-    'creates a workspace in the exact $label location',
-    async ({ location, expectedLocation }) => {
-      const fake = createFakeWorkspaceCatalog();
-      vi.spyOn(Date, 'now').mockReturnValue(43);
-      const harness = catalogHarness(contextValue(fake.catalog));
-      const { result } = renderHook(
-        () => useCreateWorkspaceMutation(location),
-        { wrapper: harness.wrapper },
-      );
-
-      await act(async () => {
-        await result.current.mutateAsync();
-      });
-
-      expect(fake.catalog.createWorkspace).toHaveBeenCalledWith({
-        id: expect.any(String),
-        name: 'Untitled',
-        location: expectedLocation,
-        actorId: fakeUserId,
-        at: 43,
-      });
-      expectLatestMutationPolicy(harness.queryClient);
-    },
-  );
-
-  it('adds the current actor and time when renaming a workspace', async () => {
+  it('creates workspaces at the two independently selected project locations', async () => {
     const fake = createFakeWorkspaceCatalog();
-    const id = 'workspace-1' as WorkspaceId;
-    vi.spyOn(Date, 'now').mockReturnValue(44);
+    vi.spyOn(Date, 'now').mockReturnValue(43);
     const harness = catalogHarness(contextValue(fake.catalog));
-    const { result } = renderHook(() => useRenameWorkspaceMutation(), {
-      wrapper: harness.wrapper,
-    });
+    const seeded = {
+      kind: 'project',
+      teamId: fakeTeamId,
+      projectId: fakeProjectId,
+    } satisfies WorkspaceLocation;
+    const another = {
+      kind: 'project',
+      teamId: fakeTeamId,
+      projectId: 'project-1' as ProjectId,
+    } satisfies WorkspaceLocation;
+    const { result } = renderHook(
+      () => ({
+        seeded: useCreateWorkspaceMutation(seeded),
+        another: useCreateWorkspaceMutation(another),
+      }),
+      { wrapper: harness.wrapper },
+    );
 
     await act(async () => {
-      await result.current.mutateAsync({ id, name: 'New name' });
+      await result.current.seeded.mutateAsync();
     });
+    expect(fake.catalog.createWorkspace).toHaveBeenNthCalledWith(1, {
+      id: expect.any(String),
+      name: 'Untitled',
+      location: seeded,
+      actorId: fakeUserId,
+      at: 43,
+    });
+    expectLatestMutationPolicy(harness.queryClient);
 
-    expect(fake.catalog.renameWorkspace).toHaveBeenCalledWith({
-      id,
+    await act(async () => {
+      await result.current.another.mutateAsync();
+    });
+    expect(fake.catalog.createWorkspace).toHaveBeenNthCalledWith(2, {
+      id: expect.any(String),
+      name: 'Untitled',
+      location: another,
+      actorId: fakeUserId,
+      at: 43,
+    });
+    expect(fake.catalog.createWorkspace).toHaveBeenCalledTimes(2);
+    expectLatestMutationPolicy(harness.queryClient);
+  });
+
+  it('passes each workspace, actor and operation time to rename, move and trash', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const now = vi.spyOn(Date, 'now');
+    const harness = catalogHarness(contextValue(fake.catalog));
+    const { result } = renderHook(
+      () => ({
+        rename: useRenameWorkspaceMutation(),
+        move: useMoveWorkspaceMutation(),
+        trash: useTrashWorkspaceMutation(),
+      }),
+      { wrapper: harness.wrapper },
+    );
+
+    const renameId = 'workspace-rename' as WorkspaceId;
+    now.mockReturnValue(44);
+    await act(async () => {
+      await result.current.rename.mutateAsync({ id: renameId, name: 'New name' });
+    });
+    expect(fake.catalog.renameWorkspace).toHaveBeenCalledExactlyOnceWith({
+      id: renameId,
       name: 'New name',
       actorId: fakeUserId,
       at: 44,
     });
     expectLatestMutationPolicy(harness.queryClient);
-  });
 
-  it('adds the current actor and time when moving a workspace', async () => {
-    const fake = createFakeWorkspaceCatalog();
-    const id = 'workspace-1' as WorkspaceId;
+    const moveId = 'workspace-move' as WorkspaceId;
     const location: WorkspaceLocation = {
       kind: 'project',
       teamId: fakeTeamId,
       projectId: 'project-1' as ProjectId,
     };
-    vi.spyOn(Date, 'now').mockReturnValue(45);
-    const harness = catalogHarness(contextValue(fake.catalog));
-    const { result } = renderHook(() => useMoveWorkspaceMutation(), {
-      wrapper: harness.wrapper,
-    });
-
+    now.mockReturnValue(45);
     await act(async () => {
-      await result.current.mutateAsync({ id, location });
+      await result.current.move.mutateAsync({ id: moveId, location });
     });
-
-    expect(fake.catalog.moveWorkspace).toHaveBeenCalledWith({
-      id,
+    expect(fake.catalog.moveWorkspace).toHaveBeenCalledExactlyOnceWith({
+      id: moveId,
       location,
       actorId: fakeUserId,
       at: 45,
     });
     expectLatestMutationPolicy(harness.queryClient);
-  });
 
-  it('passes the exact workspace, current actor, and time when trashing', async () => {
-    const fake = createFakeWorkspaceCatalog();
-    const id = 'workspace-1' as WorkspaceId;
-    vi.spyOn(Date, 'now').mockReturnValue(46);
-    const harness = catalogHarness(contextValue(fake.catalog));
-    const { result } = renderHook(() => useTrashWorkspaceMutation(), {
-      wrapper: harness.wrapper,
-    });
-
+    const trashId = 'workspace-trash' as WorkspaceId;
+    now.mockReturnValue(46);
     await act(async () => {
-      await result.current.mutateAsync(id);
+      await result.current.trash.mutateAsync(trashId);
     });
-
-    expect(fake.catalog.trashWorkspace).toHaveBeenCalledWith(
-      id,
+    expect(fake.catalog.trashWorkspace).toHaveBeenCalledExactlyOnceWith(
+      trashId,
       fakeUserId,
       46,
     );

@@ -221,30 +221,7 @@ describe('WorkspacePreviewRuntimeProvider', () => {
     expect(f.service.createSource).not.toHaveBeenCalled();
   });
 
-  // The provider sits above the router, so withholding children would blank
-  // every route — the editor included — for as long as the catalog takes to
-  // open, and forever when it never does.
-  it.each([
-    { label: 'no catalog provider', state: null },
-    { label: 'a catalog still opening', state: { status: 'loading' } as const },
-    {
-      label: 'a catalog that failed to open',
-      state: { status: 'error', error: new Error('blocked') } as const,
-    },
-  ])('renders its children through $label', async ({ state }) => {
-    const f = fixture(() => ({
-      render: vi.fn(),
-      destroy: vi.fn(async () => undefined),
-    }));
-
-    f.renderTree(<PassThroughProbe />, state);
-
-    expect(await screen.findByText('No runtime')).not.toBeNull();
-    expect(f.service.createRenderer).not.toHaveBeenCalled();
-    expect(f.subscriptions()).toBe(0);
-  });
-
-  it('publishes the runtime once a catalog arrives, without remounting children', async () => {
+  it('keeps its children running before and after the catalog arrives', async () => {
     const f = fixture(() => ({
       render: vi.fn(),
       destroy: vi.fn(async () => undefined),
@@ -258,9 +235,21 @@ describe('WorkspacePreviewRuntimeProvider', () => {
       return <PassThroughProbe />;
     }
 
-    const view = f.renderTree(<MountCountingProbe />, { status: 'loading' });
+    const view = f.renderTree(<MountCountingProbe />, null);
     expect(await screen.findByText('No runtime')).not.toBeNull();
     const mountsBeforeCatalog = mounts;
+    expect(f.service.createRenderer).not.toHaveBeenCalled();
+    expect(f.subscriptions()).toBe(0);
+
+    const loading = { status: 'loading' } as const;
+    const failure = { status: 'error', error: new Error('blocked') } as const;
+    for (const state of [loading, failure, loading]) {
+      view.rerender(f.tree(<MountCountingProbe />, state));
+      expect(screen.getByText('No runtime')).not.toBeNull();
+      expect(mounts).toBe(mountsBeforeCatalog);
+      expect(f.service.createRenderer).not.toHaveBeenCalled();
+      expect(f.subscriptions()).toBe(0);
+    }
 
     view.rerender(f.tree(<MountCountingProbe />));
 

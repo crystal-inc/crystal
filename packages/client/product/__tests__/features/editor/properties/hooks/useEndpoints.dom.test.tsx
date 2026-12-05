@@ -77,68 +77,31 @@ describe('useEndpoints', () => {
     });
   });
 
-  it('returns the single value for 1-id selection', async () => {
+  it('reads the single, common and mixed endpoint choices from the mounted selection', async () => {
     const { doc, wrapper } = await setup();
-    const page = doc.getPages()[0];
-    page.sceneGraph.addNode({
-      ...createTestNode('arrow', {
-        endpoints: { start: 'arrow', end: 'circle' },
-      }),
-      id: 'a',
-    });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    for (const [id, start, end] of [
+      ['single', 'arrow', 'circle'],
+      ['a', 'arrow', 'none'],
+      ['b', 'arrow', 'none'],
+      ['different', 'circle', 'none'],
+    ] as const) {
+      graph.addNode({ ...createTestNode('arrow', { endpoints: { start, end } }), id });
+    }
 
-    const { result } = renderHook(
-      () => useEndpoints(useResolvedNodeTargets(['a'])),
-      { wrapper },
+    const { result, rerender } = renderHook(
+      ({ ids }) => useEndpoints(useResolvedNodeTargets(ids)),
+      { wrapper, initialProps: { ids: ['single'] } },
     );
     expect(result.current.start).toBe('arrow');
     expect(result.current.end).toBe('circle');
-  });
 
-  it('returns common value across matched selection', async () => {
-    const { doc, wrapper } = await setup();
-    const page = doc.getPages()[0];
-    page.sceneGraph.addNode({
-      ...createTestNode('arrow', {
-        endpoints: { start: 'arrow', end: 'none' },
-      }),
-      id: 'a',
-    });
-    page.sceneGraph.addNode({
-      ...createTestNode('arrow', {
-        endpoints: { start: 'arrow', end: 'none' },
-      }),
-      id: 'b',
-    });
-
-    const { result } = renderHook(
-      () => useEndpoints(useResolvedNodeTargets(['a', 'b'])),
-      { wrapper },
-    );
-    expect(result.current.start).toBe('arrow');
-  });
-
-  it('returns MIXED when values differ', async () => {
-    const { doc, wrapper } = await setup();
-    const page = doc.getPages()[0];
-    page.sceneGraph.addNode({
-      ...createTestNode('arrow', {
-        endpoints: { start: 'arrow', end: 'none' },
-      }),
-      id: 'a',
-    });
-    page.sceneGraph.addNode({
-      ...createTestNode('arrow', {
-        endpoints: { start: 'circle', end: 'none' },
-      }),
-      id: 'b',
-    });
-
-    const { result } = renderHook(
-      () => useEndpoints(useResolvedNodeTargets(['a', 'b'])),
-      { wrapper },
-    );
+    rerender({ ids: ['a', 'different'] });
     expect(result.current.start).toBe(MIXED);
+    expect(result.current.end).toBe('none');
+
+    rerender({ ids: ['a', 'b'] });
+    expect(result.current.start).toBe('arrow');
     expect(result.current.end).toBe('none');
   });
 

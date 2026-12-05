@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -21,17 +21,10 @@ import type { WorkspaceId, WorkspaceSummary } from '@repo/workspace';
 
 const queryClients = new Set<QueryClient>();
 
-function wrapperFor(
+function readyCatalog(
   catalog: WorkspaceCatalogContextValue['catalog'],
-): ({ children }: { children: ReactNode }) => ReactNode {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false },
-      mutations: { retry: false },
-    },
-  });
-  queryClients.add(queryClient);
-  const value: WorkspaceCatalogContextValue = {
+): WorkspaceCatalogContextValue {
+  return {
     catalog,
     identity: { userId: fakeUserId },
     queryOptions: {
@@ -42,6 +35,19 @@ function wrapperFor(
     },
     mutationOptions: { networkMode: 'always', retry: false },
   };
+}
+
+function wrapperFor(
+  catalog: WorkspaceCatalogContextValue['catalog'],
+): ({ children }: { children: ReactNode }) => ReactNode {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  });
+  queryClients.add(queryClient);
+  const value = readyCatalog(catalog);
   function CatalogTestWrapper({ children }: { children: ReactNode }) {
     return (
       <QueryClientProvider client={queryClient}>
@@ -54,18 +60,6 @@ function wrapperFor(
   return CatalogTestWrapper;
 }
 
-function stateWrapper(
-  state: WorkspaceCatalogState | null,
-): ({ children }: { children: ReactNode }) => ReactNode {
-  return function CatalogStateWrapper({ children }: { children: ReactNode }) {
-    return (
-      <WorkspaceCatalogContext value={state}>
-        {children}
-      </WorkspaceCatalogContext>
-    );
-  };
-}
-
 afterEach(() => {
   cleanup();
   for (const client of queryClients) client.clear();
@@ -74,7 +68,7 @@ afterEach(() => {
 });
 
 describe('useWorkspaceName', () => {
-  it('reads and renames a known workspace through the catalog', async () => {
+  it('keeps null, unknown, pending and known workspace names scoped to the current route', async () => {
     const fake = createFakeWorkspaceCatalog();
     const workspaceId = 'workspace-1' as WorkspaceId;
     const summary: WorkspaceSummary = {
@@ -94,13 +88,46 @@ describe('useWorkspaceName', () => {
       trashedAt: null,
       lastOpenedAt: 2,
     };
-    vi.mocked(fake.catalog.getWorkspace).mockImplementation(async (id) =>
-      id === workspaceId ? summary : null,
-    );
-    const { result } = renderHook(() => useWorkspaceName(workspaceId), {
-      wrapper: wrapperFor(fake.catalog),
+    let answer!: (result: null) => void;
+    vi.mocked(fake.catalog.getWorkspace).mockImplementation(async (id) => {
+      if (id === workspaceId) return summary;
+      if (id === 'slow-workspace')
+        return new Promise<null>((resolve) => {
+          answer = resolve;
+        });
+      return null;
     });
+    const { result, rerender } = renderHook(
+      ({ id }: { id: string | null }) => useWorkspaceName(id),
+      { initialProps: { id: null }, wrapper: wrapperFor(fake.catalog) },
+    );
 
+    expect(result.current.name).toBe('Untitled');
+    expect(result.current.pending).toBe(false);
+    expect(fake.catalog.getWorkspace).not.toHaveBeenCalled();
+    expect(fake.catalog.getCurrentTeam).not.toHaveBeenCalled();
+    expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();
+
+    rerender({ id: 'unknown-workspace' });
+    await waitFor(() => {
+      expect(fake.catalog.getWorkspace).toHaveBeenCalledWith(
+        'unknown-workspace',
+      );
+      expect(result.current.pending).toBe(false);
+    });
+    expect(result.current.name).toBe('Untitled');
+    expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+
+    rerender({ id: 'slow-workspace' });
+    expect(result.current.pending).toBe(true);
+    await waitFor(() =>
+      expect(fake.catalog.getWorkspace).toHaveBeenCalledWith('slow-workspace'),
+    );
+    await act(async () => answer(null));
+    await waitFor(() => expect(result.current.pending).toBe(false));
+    expect(result.current.name).toBe('Untitled');
+
+    rerender({ id: workspaceId });
     await waitFor(() => expect(result.current.name).toBe('Landing page'));
     act(() => result.current.rename('New name'));
 
@@ -115,86 +142,30 @@ describe('useWorkspaceName', () => {
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
     expect(fake.catalog.getWorkspace).toHaveBeenCalledWith(workspaceId);
   });
-
-  it('falls back to Untitled without creating metadata for an unknown id', async () => {
-    const fake = createFakeWorkspaceCatalog();
-    const { result } = renderHook(() => useWorkspaceName('unknown-workspace'), {
-      wrapper: wrapperFor(fake.catalog),
-    });
-
-    await waitFor(() =>
-      expect(fake.catalog.getWorkspace).toHaveBeenCalledWith(
-        'unknown-workspace',
-      ),
-    );
-    expect(result.current.name).toBe('Untitled');
-    expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
-  });
-
-  it('reports the name as pending until the catalog answers, so no fallback is shown as a name', async () => {
-    const fake = createFakeWorkspaceCatalog();
-    let answer!: (summary: null) => void;
-    vi.mocked(fake.catalog.getWorkspace).mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          answer = resolve;
-        }),
-    );
-    const { result } = renderHook(() => useWorkspaceName('slow-workspace'), {
-      wrapper: wrapperFor(fake.catalog),
-    });
-
-    expect(result.current.pending).toBe(true);
-    await waitFor(() => expect(fake.catalog.getWorkspace).toHaveBeenCalled());
-    await act(async () => answer(null));
-    await waitFor(() => expect(result.current.pending).toBe(false));
-    expect(result.current.name).toBe('Untitled');
-  });
-
-  it('keeps a null editor route as an inert Untitled fallback', () => {
-    const fake = createFakeWorkspaceCatalog();
-    const { result } = renderHook(() => useWorkspaceName(null), {
-      wrapper: wrapperFor(fake.catalog),
-    });
-
-    expect(result.current.name).toBe('Untitled');
-    expect(result.current.pending).toBe(false);
-    expect(fake.catalog.getWorkspace).not.toHaveBeenCalled();
-    expect(fake.catalog.getCurrentTeam).not.toHaveBeenCalled();
-    expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();
-  });
 });
 
 describe('useWorkspaceNameAvailability', () => {
-  // The editor opens before the catalog resolves and keeps running when it
-  // never does, so every state the provider can publish — including no provider
-  // at all — must map to a presentation the top bar can render.
-  it.each([
-    { label: 'no provider', state: null, expected: 'unavailable' },
-    {
-      label: 'still opening',
-      state: { status: 'loading' } as const,
-      expected: 'loading',
-    },
-    {
-      label: 'failed to open',
-      state: { status: 'error', error: new Error('blocked') } as const,
-      expected: 'unavailable',
-    },
-  ])('reports $label as $expected', ({ state, expected }) => {
+  it('tracks unavailable, opening, failed and ready catalog state for a mounted caller', () => {
+    let publish!: (state: WorkspaceCatalogState | null) => void;
+    function CatalogStateWrapper({ children }: { children: ReactNode }) {
+      const [state, setState] = useState<WorkspaceCatalogState | null>(null);
+      publish = setState;
+      return (
+        <WorkspaceCatalogContext value={state}>
+          {children}
+        </WorkspaceCatalogContext>
+      );
+    }
     const { result } = renderHook(() => useWorkspaceNameAvailability(), {
-      wrapper: stateWrapper(state),
+      wrapper: CatalogStateWrapper,
     });
-
-    expect(result.current).toBe(expected);
-  });
-
-  it('reports a ready catalog as ready', () => {
+    expect(result.current).toBe('unavailable');
+    act(() => publish({ status: 'loading' }));
+    expect(result.current).toBe('loading');
+    act(() => publish({ status: 'error', error: new Error('blocked') }));
+    expect(result.current).toBe('unavailable');
     const fake = createFakeWorkspaceCatalog();
-    const { result } = renderHook(() => useWorkspaceNameAvailability(), {
-      wrapper: wrapperFor(fake.catalog),
-    });
-
+    act(() => publish({ status: 'ready', value: readyCatalog(fake.catalog) }));
     expect(result.current).toBe('ready');
   });
 });

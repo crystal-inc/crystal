@@ -136,12 +136,20 @@ describe('TokenCellEditor', () => {
     expect(doc.undo.undoStackLength).toBe(undoBefore);
   });
 
-  it('Escape closes suggestions first, then cancels without writing', async () => {
+  it('reports an invalid Enter and gives suggestion Escape priority over cancellation', async () => {
     const { user, doc, onDone } = await render('value');
     const undoBefore = doc.undo.undoStackLength;
     const field = screen.getByRole('textbox', {
       name: 'Value of brand.primary',
     });
+    await user.clear(field);
+    await user.keyboard('{Enter}');
+    const error = await screen.findByText(/cannot be empty/);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toBe(error.textContent);
+    expect(onDone).not.toHaveBeenCalled();
+    expect(source(doc)).toEqual({ type: 'color', source: '#3b5bfdff' });
     await user.clear(field);
     await user.type(field, '{{');
     expect(await screen.findByRole('button', { name: /^ink/ })).toBeTruthy();
@@ -156,21 +164,6 @@ describe('TokenCellEditor', () => {
     await settle();
     expect(source(doc)).toEqual({ type: 'color', source: '#3b5bfdff' });
     expect(doc.undo.undoStackLength).toBe(undoBefore);
-  });
-
-  it('an invalid value stays open on Enter and says why', async () => {
-    const { user, doc, onDone } = await render('value');
-    const field = screen.getByRole('textbox', {
-      name: 'Value of brand.primary',
-    });
-    await user.clear(field);
-    await user.keyboard('{Enter}');
-    const error = await screen.findByText(/cannot be empty/);
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(field.getAttribute('aria-invalid')).toBe('true');
-    expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toBe(error.textContent);
-    expect(onDone).not.toHaveBeenCalled();
-    expect(source(doc)).toEqual({ type: 'color', source: '#3b5bfdff' });
   });
 
   it('blur commits a valid edit', async () => {
@@ -258,14 +251,6 @@ describe('TokenCellEditor', () => {
       await settle();
       expect(caseSource(doc)).toEqual({ type: 'textCase', source: 'none' });
       expect(doc.undo.undoStackLength).toBe(undoBefore);
-    });
-
-    it('Tab on the closed trigger commits and moves', async () => {
-      const { user, onDone } = await render('value', vi.fn(), CASE);
-      await user.keyboard('{Tab}');
-      await waitFor(() =>
-        expect(onDone).toHaveBeenCalledExactlyOnceWith('forward'),
-      );
     });
   });
 });

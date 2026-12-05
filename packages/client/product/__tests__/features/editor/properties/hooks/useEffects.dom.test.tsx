@@ -210,21 +210,6 @@ describe('useEffects', () => {
     expect(doc.undo.undoStackLength).toBe(undoEntries);
   });
 
-  it('returns the first node effects for 1-id selection', async () => {
-    const { doc, wrapper } = await setup();
-    const page = doc.getPages()[0];
-    page.sceneGraph.addNode({
-      ...createTestNode('rect', { effects: { effects: [shadow] } }),
-      id: 'a',
-    });
-
-    const { result } = renderHook(
-      () => useEffects(useResolvedNodeTargets(['a'])),
-      { wrapper },
-    );
-    expect(result.current.effects).toHaveLength(1);
-  });
-
   it('addEffect fans out across multi-selection ids', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
@@ -268,10 +253,12 @@ describe('useEffects', () => {
     // the fan-out is now a synchronous, undo-tracked `graph.batchUpdate`.
     doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(
-      () => useEffects(useResolvedNodeTargets(['a', 'b'])),
-      { wrapper },
+    const { result, rerender } = renderHook(
+      ({ ids }) => useEffects(useResolvedNodeTargets(ids)),
+      { wrapper, initialProps: { ids: ['a'] } },
     );
+    expect(result.current.effects).toHaveLength(1);
+    rerender({ ids: ['a', 'b'] });
     await act(async () => {
       result.current.updateEffect(0, { radius: 12 });
       await Promise.resolve();
@@ -344,14 +331,43 @@ const useEffectsHarness = (ids: readonly string[]) => ({
 });
 
 describe('useEffects — scrub (gesture preview batches on release)', () => {
-  it('previews on LocalScene, keeps the committed graph pristine, and lands ONE undo entry', async () => {
+  it('adds an effect discretely, cancels a preview, and commits a later scrub in one undo step', async () => {
     const { doc, localScene, wrapper } = await setupGesture();
     const graph = doc.getPages()[0].sceneGraph;
+    const { result, rerender } = renderHook(
+      ({ ids }) => useEffectsHarness(ids),
+      { wrapper, initialProps: { ids: ['a', 'b'] } },
+    );
+    const beforeAdd = doc.undo.undoStackLength;
+    await act(async () => {
+      result.current.effects.addEffect('blur');
+    });
+    for (const id of ['a', 'b']) {
+      expect(graph.getNode(id)?.components.effects?.effects).toHaveLength(2);
+    }
+    expect(doc.undo.undoStackLength).toBe(beforeAdd + 1);
+    act(() => doc.undo.undo());
+    for (const id of ['a', 'b']) {
+      expect(graph.getNode(id)?.components.effects?.effects).toHaveLength(1);
+    }
+
+    rerender({ ids: ['a'] });
+    const beforeCancel = doc.undo.undoStackLength;
+    act(() => {
+      result.current.gesture.begin();
+      result.current.effects.updateEffect(0, { radius: 20 });
+    });
+    expect(localScene.isOverridden('a')).toBe(true);
+    expect(localScene.isOverridden('b')).toBe(false);
+    act(() => result.current.gesture.cancel());
+    expect(radiusOf(doc, 'a')).toBe(4);
+    expect(radiusOf(doc, 'b')).toBe(4);
+    expect(doc.undo.undoStackLength).toBe(beforeCancel);
+    expect(localScene.isOverridden('a')).toBe(false);
+
+    rerender({ ids: ['a', 'b'] });
     const baseline = doc.undo.undoStackLength;
     const version = graph.getVersion();
-    const { result } = renderHook(() => useEffectsHarness(['a', 'b']), {
-      wrapper,
-    });
 
     act(() => {
       result.current.gesture.begin();
@@ -384,40 +400,5 @@ describe('useEffects — scrub (gesture preview batches on release)', () => {
     expect(radiusOf(doc, 'b')).toBe(4);
   });
 
-  it('a discrete addEffect (no active gesture) is its OWN one undo entry', async () => {
-    const { doc, wrapper } = await setupGesture();
-    const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useEffectsHarness(['a', 'b']), {
-      wrapper,
-    });
 
-    await act(async () => {
-      result.current.effects.addEffect('blur');
-    });
-
-    expect(
-      doc.getPages()[0].sceneGraph.getNode('a')?.components.effects?.effects,
-    ).toHaveLength(2);
-    expect(doc.undo.undoStackLength).toBe(baseline + 1);
-  });
-
-  it('cancel reverts the preview and commits nothing', async () => {
-    const { doc, localScene, wrapper } = await setupGesture();
-    const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useEffectsHarness(['a']), { wrapper });
-
-    act(() => {
-      result.current.gesture.begin();
-      result.current.effects.updateEffect(0, { radius: 20 });
-    });
-    expect(localScene.isOverridden('a')).toBe(true);
-
-    act(() => {
-      result.current.gesture.cancel();
-    });
-
-    expect(radiusOf(doc, 'a')).toBe(4);
-    expect(doc.undo.undoStackLength).toBe(baseline);
-    expect(localScene.isOverridden('a')).toBe(false);
-  });
 });

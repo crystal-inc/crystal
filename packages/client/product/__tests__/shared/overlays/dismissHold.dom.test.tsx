@@ -20,13 +20,13 @@ import {
 
 afterEach(cleanup);
 
-function Asker() {
+function Asker({ title }: { title: string }) {
   const { confirm, element } = useConfirmDialog();
   return (
     <>
       <button
         type='button'
-        onClick={() => void confirm({ title: 'Sure?', message: 'Really?' })}
+        onClick={() => void confirm({ title, message: 'Really?' })}
       >
         Ask
       </button>
@@ -35,12 +35,18 @@ function Asker() {
   );
 }
 
-function Host({ asking = true }: { asking?: boolean }) {
+function Host({
+  asking = true,
+  title = 'Sure?',
+}: {
+  asking?: boolean;
+  title?: string;
+}) {
   const { hold, held } = useDismissHoldOwner();
   return (
     <DismissHoldContext value={hold}>
       <output aria-label='Held'>{held ? 'held' : 'free'}</output>
-      {asking && <Asker />}
+      {asking && <Asker title={title} />}
     </DismissHoldContext>
   );
 }
@@ -49,29 +55,33 @@ const heldState = () =>
   screen.getByRole('status', { name: 'Held', hidden: true }).textContent;
 
 describe('a confirmation holding its overlay', () => {
-  it('holds while open and lets go once answered', async () => {
+  it('releases the overlay after a real answer and after a fresh asker unmounts', async () => {
     const user = userEvent.setup();
-    render(<Host />);
+    const { rerender } = render(<Host />);
+    const status = screen.getByRole('status', { name: 'Held', hidden: true });
     expect(heldState()).toBe('free');
 
     await user.click(screen.getByRole('button', { name: 'Ask' }));
     const confirmation = await screen.findByRole('dialog', { name: 'Sure?' });
     expect(heldState()).toBe('held');
+    await user.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Sure?' })).toBeNull();
+      expect(heldState()).toBe('free');
+    });
 
-    await user.click(
-      within(confirmation).getByRole('button', { name: 'Cancel' }),
-    );
-    await waitFor(() => expect(heldState()).toBe('free'));
-  });
-
-  it('lets go when the asker unmounts with the question still open', async () => {
-    const user = userEvent.setup();
-    const { rerender } = render(<Host />);
+    rerender(<Host asking={false} />);
+    rerender(<Host title='Close project?' />);
+    expect(screen.getByRole('status', { name: 'Held', hidden: true })).toBe(status);
     await user.click(screen.getByRole('button', { name: 'Ask' }));
-    await screen.findByRole('dialog', { name: 'Sure?' });
+    await screen.findByRole('dialog', { name: 'Close project?' });
     expect(heldState()).toBe('held');
 
     rerender(<Host asking={false} />);
-    await waitFor(() => expect(heldState()).toBe('free'));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Close project?' })).toBeNull();
+      expect(heldState()).toBe('free');
+    });
+    expect(screen.getByRole('status', { name: 'Held', hidden: true })).toBe(status);
   });
 });

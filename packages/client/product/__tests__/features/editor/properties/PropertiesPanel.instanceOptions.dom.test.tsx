@@ -1,7 +1,6 @@
 import { nodeSceneTargets } from '@repo/engine/scene';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { createInstanceNode } from '@repo/engine/nodes';
 import { createTestNode } from '@repo/engine/testing';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -22,8 +21,8 @@ afterEach(() => {
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
 });
 
-async function renderPanelFor(selection: 'one' | 'two' | 'node' | 'mixed') {
-  await renderWithDoc(<PrimaryPropertiesPanel />, {
+function renderPanelFor(selection: 'one' | 'two') {
+  return renderWithDoc(<PrimaryPropertiesPanel />, {
     setup: (doc) => {
       const graph = doc.getPages()[0]!.sceneGraph;
       const component = {
@@ -63,8 +62,6 @@ async function renderPanelFor(selection: 'one' | 'two' | 'node' | 'mixed') {
       const ids = {
         one: ['instance-a'],
         two: ['instance-a', 'instance-b'],
-        node: ['plain-node'],
-        mixed: ['instance-a', 'plain-node'],
       }[selection];
       useSelectionStore.setState({
         selection: createSceneSelection(nodeSceneTargets(ids)),
@@ -74,33 +71,36 @@ async function renderPanelFor(selection: 'one' | 'two' | 'node' | 'mixed') {
 }
 
 describe('PropertiesPanel — instance options', () => {
-  it.each(['one', 'two'] as const)(
-    'shows one instance-options menu when %s selected nodes are instances',
-    async (selection) => {
-      await renderPanelFor(selection);
+  it('shows instance options only when the selection contains instances alone', async () => {
+    await renderPanelFor('one');
+    const options = { name: 'Instance options' };
+    expect(screen.getAllByRole('button', options)).toHaveLength(1);
 
-      expect(
-        screen.getAllByRole('button', { name: 'Instance options' }),
-      ).toHaveLength(1);
-    },
-  );
+    const selectFixtureNodes = (ids: readonly string[]) => {
+      act(() => {
+        useSelectionStore.setState({
+          selection: createSceneSelection(nodeSceneTargets(ids)),
+        });
+      });
+      const { settledSelection } = useSelectionStore.getState();
+      expect([...sceneSelectionNodeIds(settledSelection)]).toEqual(ids);
+    };
 
-  it.each(['node', 'mixed'] as const)(
-    'does not show instance options for a %s selection',
-    async (selection) => {
-      await renderPanelFor(selection);
+    selectFixtureNodes(['plain-node']);
+    expect(screen.queryByRole('button', options)).toBeNull();
 
-      expect(
-        screen.queryByRole('button', { name: 'Instance options' }),
-      ).toBeNull();
-    },
-  );
+    selectFixtureNodes(['instance-a']);
+    expect(screen.getAllByRole('button', options)).toHaveLength(1);
+
+    selectFixtureNodes(['instance-a', 'plain-node']);
+    expect(screen.queryByRole('button', options)).toBeNull();
+  });
 
   it('hides instance options after detaching every selected instance', async () => {
-    await renderPanelFor('two');
-    const user = userEvent.setup();
-
-    await user.click(screen.getByRole('button', { name: 'Instance options' }));
+    const { doc, user } = await renderPanelFor('two');
+    const options = screen.getAllByRole('button', { name: 'Instance options' });
+    expect(options).toHaveLength(1);
+    await user.click(options[0]!);
     await user.click(
       await screen.findByRole('menuitem', { name: 'Detach instance' }),
     );
@@ -110,6 +110,12 @@ describe('PropertiesPanel — instance options', () => {
         screen.queryByRole('button', { name: 'Instance options' }),
       ).toBeNull();
     });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    for (const id of ['instance-a', 'instance-b']) {
+      const detached = graph.getNode(id);
+      expect(detached).toBeDefined();
+      expect(detached?.components.instance).toBeUndefined();
+    }
     expect([
       ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
     ]).toEqual(['instance-a', 'instance-b']);

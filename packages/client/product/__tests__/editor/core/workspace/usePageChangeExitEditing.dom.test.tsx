@@ -28,40 +28,21 @@ afterEach(() => {
 });
 
 describe('usePageChangeExitEditing', () => {
-  it('does not call exitEditing on first mount', () => {
+  it('ends editing only on a real page change while mounted', () => {
     useEditingStore.setState({ nodeId: 'text-A' });
-    renderHook(() => usePageChangeExitEditing());
-    // Subscribed but no transition fired yet — editing state is unchanged.
+    const { unmount } = renderHook(() => usePageChangeExitEditing());
     expect(useEditingStore.getState().nodeId).toBe('text-A');
-  });
 
-  it('calls exitEditing when activePageId changes', () => {
-    renderHook(() => usePageChangeExitEditing());
-    useEditingStore.setState({ nodeId: 'text-A' });
+    useEditingStore.setState({ nodeId: 'text-B' });
+    useActivePageStore.getState().setActivePageId('page-1');
+    expect(useEditingStore.getState().nodeId).toBe('text-B');
 
     useActivePageStore.getState().setActivePageId('page-2');
-
     expect(useEditingStore.getState().nodeId).toBeNull();
-  });
 
-  it('does not call exitEditing when activePageId is set to the same value', () => {
-    renderHook(() => usePageChangeExitEditing());
-    useEditingStore.setState({ nodeId: 'text-B' });
-
-    // Same id — guard inside the hook rejects the transition.
-    useActivePageStore.getState().setActivePageId('page-1');
-
-    expect(useEditingStore.getState().nodeId).toBe('text-B');
-  });
-
-  it('unsubscribes on unmount', () => {
-    const { unmount } = renderHook(() => usePageChangeExitEditing());
     unmount();
-
     useEditingStore.setState({ nodeId: 'text-C' });
     useActivePageStore.getState().setActivePageId('page-3');
-
-    // After unmount the hook's listener is gone; editing state stays intact.
     expect(useEditingStore.getState().nodeId).toBe('text-C');
   });
 });

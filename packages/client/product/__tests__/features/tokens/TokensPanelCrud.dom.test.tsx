@@ -92,8 +92,19 @@ describe('Tokens panel — Token CRUD', () => {
     expect(doc.tokenStore.getSetOrder()).toEqual([sets[0]!.id]);
   });
 
-  it('rejects a duplicate path before mutating', async () => {
+  it('rejects duplicates and applies the separate copy, rename, delete, and move commands', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seed });
+    const entries = (setId: string) =>
+      [...(doc.tokenStore.getSet(setId)?.tokens.values() ?? [])].sort((a, b) =>
+        a.path.localeCompare(b.path),
+      );
+    const core = structuredClone(entries('core'));
+    const semantic = structuredClone(entries('semantic'));
+    const restore = async () => {
+      await act(async () => doc.undo.undoAsync());
+      expect(entries('core')).toEqual(core);
+      expect(entries('semantic')).toEqual(semantic);
+    };
 
     await openCreate(user, 'Color');
     await typeName(user, 'color.brand');
@@ -104,11 +115,15 @@ describe('Tokens panel — Token CRUD', () => {
         .disabled,
     ).toBe(true);
     expect(doc.tokenStore.getSet('core')?.tokens.size).toBe(2);
-  });
+    const invalidCreate = screen.getByRole('dialog', { name: 'New Token' });
+    await user.click(
+      within(invalidCreate).getByRole('button', { name: 'Close token editor' }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'New Token' })).toBeNull(),
+    );
 
-  it('duplicates a Token beside itself', async () => {
-    const { user, doc } = await renderTokensPanel({ setup: seed });
-
+    doc.undo.stopCapturing();
     await openRowMenu(user, /^brand/);
     await user.click(
       await screen.findByRole('menuitem', { name: 'Duplicate' }),
@@ -119,11 +134,40 @@ describe('Tokens panel — Token CRUD', () => {
         doc.tokenStore.getTokenAtPath('core', 'color.brand-copy').kind,
       ).toBe('Found'),
     );
-  });
+    await restore();
 
-  it('moves a Token to another Set at the same path', async () => {
-    const { user, doc } = await renderTokensPanel({ setup: seed });
+    doc.undo.stopCapturing();
+    await openRowMenu(user, /^brand/);
+    await user.click(await screen.findByRole('menuitem', { name: /^Edit/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Token' });
+    await typeName(user, 'color.primary');
+    // Closing the editor commits its live draft.
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Close token editor' }),
+    );
 
+    await waitFor(() => {
+      const alias = getTestToken(doc.tokenStore, 'core', 'color.alias');
+      expect(alias?.value).toMatchObject({ source: '{color.primary}' });
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Edit Token' })).toBeNull(),
+    );
+    await restore();
+
+    doc.undo.stopCapturing();
+    await openRowMenu(user, /^alias/);
+    await user.click(await screen.findByRole('menuitem', { name: /^Delete/ }));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+
+    await waitFor(() =>
+      expect(doc.tokenStore.getTokenAtPath('core', 'color.alias').kind).toBe(
+        'Missing',
+      ),
+    );
+    await restore();
+
+    doc.undo.stopCapturing();
     await openRowMenu(user, /^brand/);
     await user.click(
       await screen.findByRole('menuitem', { name: /Move to set/i }),
@@ -137,24 +181,6 @@ describe('Tokens panel — Token CRUD', () => {
       expect(doc.tokenStore.getTokenAtPath('core', 'color.brand').kind).toBe(
         'Missing',
       );
-    });
-  });
-
-  it('renames a Token and rewrites every reference to it', async () => {
-    const { user, doc } = await renderTokensPanel({ setup: seed });
-
-    await openRowMenu(user, /^brand/);
-    await user.click(await screen.findByRole('menuitem', { name: /^Edit/ }));
-    const dialog = await screen.findByRole('dialog', { name: 'Edit Token' });
-    await typeName(user, 'color.primary');
-    // Closing the editor commits its live draft.
-    await user.click(
-      within(dialog).getByRole('button', { name: 'Close token editor' }),
-    );
-
-    await waitFor(() => {
-      const alias = getTestToken(doc.tokenStore, 'core', 'color.alias');
-      expect(alias?.value).toMatchObject({ source: '{color.primary}' });
     });
   });
 
@@ -194,19 +220,5 @@ describe('Tokens panel — Token CRUD', () => {
       });
       expect(stored?.components.transform.width).toBe(102);
     });
-  });
-
-  it('deletes a Token through the confirmed destructive action', async () => {
-    const { user, doc } = await renderTokensPanel({ setup: seed });
-
-    await openRowMenu(user, /^alias/);
-    await user.click(await screen.findByRole('menuitem', { name: /^Delete/ }));
-    await user.click(await screen.findByRole('button', { name: 'Delete' }));
-
-    await waitFor(() =>
-      expect(doc.tokenStore.getTokenAtPath('core', 'color.alias').kind).toBe(
-        'Missing',
-      ),
-    );
   });
 });

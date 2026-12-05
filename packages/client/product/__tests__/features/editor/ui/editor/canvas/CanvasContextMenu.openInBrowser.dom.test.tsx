@@ -36,6 +36,10 @@ vi.mock('@/features/editor/ui/editor/canvas/EditorImagePlacer', () => ({
 vi.mock('@/features/text-editor/TextEditorOverlay', () => ({
   TextEditorOverlay: () => null,
 }));
+// The animation overlay needs a live canvas session, unlike this menu fixture.
+vi.mock('@/features/editor/ui/editor/components/ImportSkeletonOverlay', () => ({
+  ImportSkeletonOverlay: () => null,
+}));
 vi.mock('@/features/comments/ui/CommentLayer', () => ({
   CommentLayer: () => null,
 }));
@@ -109,6 +113,7 @@ it('does not offer Focus or browser preview without an embedded browser', async 
     },
   );
   fireEvent.contextMenu(screen.getByText('canvas surface'));
+  expect(await screen.findByRole('menuitem', { name: 'Export…' })).toBeTruthy();
   expect(
     screen.queryByRole('menuitem', { name: 'Open in browser' }),
   ).toBeNull();

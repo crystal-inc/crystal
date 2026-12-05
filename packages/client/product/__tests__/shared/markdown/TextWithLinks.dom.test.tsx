@@ -22,7 +22,7 @@ it('preserves source order when Markdown moves footnote links to a footer', () =
   ).toBe('https://example.com/later');
 });
 
-it('preserves punctuation, line breaks and balanced URL parentheses', () => {
+it('preserves punctuation and balanced links and replaces links when text changes', () => {
   const text =
     'Pomoc (https://example.com/help_(account)),\nhttp://localhost:3211/?a=1&b=2! Mail: help@example.com.';
   const view = render(
@@ -38,6 +38,16 @@ it('preserves punctuation, line breaks and balanced URL parentheses', () => {
     'mailto:help@example.com',
   ]);
   expect(view.container.textContent).toBe(text);
+
+  for (const url of ['https://example.com/one', 'https://example.com/two']) {
+    view.rerender(
+      <p>
+        <TextWithLinks text={url} />
+      </p>,
+    );
+    expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([url]);
+    expect(view.container.textContent).toBe(url);
+  }
 });
 
 it('keeps unsafe protocols, HTML and Markdown as literal text without executing them', () => {
@@ -47,13 +57,4 @@ it('keeps unsafe protocols, HTML and Markdown as literal text without executing 
   expect(view.container.textContent).toBe(text);
   expect(screen.queryByRole('link')).toBeNull();
   expect(view.container.querySelector('img, strong, script')).toBeNull();
-});
-
-it('updates links when a message changes', () => {
-  const view = render(<TextWithLinks text='https://example.com/one' />);
-  view.rerender(<TextWithLinks text='https://example.com/two' />);
-  expect(screen.getAllByRole('link')).toHaveLength(1);
-  expect(screen.getByRole('link').getAttribute('href')).toBe(
-    'https://example.com/two',
-  );
 });

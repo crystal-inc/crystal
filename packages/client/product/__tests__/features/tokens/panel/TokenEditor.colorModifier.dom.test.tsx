@@ -7,7 +7,7 @@
  */
 import { describe, expect, it, afterEach } from 'vitest';
 import { screen, cleanup } from '@testing-library/react';
-import { parseTokenId, type ColorModifier } from '@repo/engine/tokens';
+import { parseTokenId, type ColorModifier, type Token } from '@repo/engine/tokens';
 import { addTestSet, getTestToken } from '../../../_tokenTestUtils';
 import { editTarget, renderTokenEditor } from './_tokenEditorHarness';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -22,7 +22,7 @@ const SEED_MODIFIER: ColorModifier = {
   space: 'srgb',
 };
 
-function openModalWithModifier() {
+function openModalWithModifier(paths: readonly string[]) {
   return renderTokenEditor(
     editTarget({ setId: SET_ID, tokenId: VAR_ID, path: TOKEN_PATH }),
     {
@@ -30,18 +30,21 @@ function openModalWithModifier() {
         addTestSet(doc.tokenStore, {
           id: SET_ID,
           name: 'Colors',
-          tokens: {
-            [TOKEN_PATH]: {
-              id: VAR_ID,
-              name: TOKEN_PATH,
-              type: 'color',
-              value: {
+          tokens: Object.fromEntries(
+            paths.map((path) => [
+              path,
+              {
+                ...(path === TOKEN_PATH ? { id: VAR_ID } : {}),
+                name: path,
                 type: 'color',
-                source: '#ff0000ff',
-                modifier: SEED_MODIFIER,
-              },
-            },
-          },
+                value: {
+                  type: 'color',
+                  source: '#ff0000ff',
+                  modifier: SEED_MODIFIER,
+                },
+              } satisfies Token,
+            ]),
+          ),
         });
       },
     },
@@ -63,92 +66,86 @@ async function openModifierAmount(
   return (await screen.findByLabelText('Amount')) as HTMLInputElement;
 }
 
-function readModifier(doc: WorkspaceDoc) {
-  const token = getTestToken(doc.tokenStore, SET_ID, TOKEN_PATH);
+function readModifier(doc: WorkspaceDoc, path: string) {
+  const token = getTestToken(doc.tokenStore, SET_ID, path);
   return token?.value.type === 'color' ? token.value.modifier : undefined;
+}
+
+function modifierTarget(doc: WorkspaceDoc, path: string, key: number) {
+  const located = doc.tokenStore.getTokenAtPath(SET_ID, path);
+  if (located.kind !== 'Found') throw new Error(`Missing color token ${path}`);
+  return editTarget({ setId: SET_ID, path, key, tokenId: located.tokenId });
 }
 
 describe('Token editor — color modifier Amount field', () => {
   afterEach(() => cleanup());
 
-  it('typing a number in 0–1 persists it as the modifier source string', async () => {
-    const { user, doc } = await openModalWithModifier();
-
-    const amount = await openModifierAmount(user);
-    await user.click(amount);
-    await user.clear(amount);
-    await user.type(amount, '0.8');
-    await user.keyboard('{Enter}');
-
-    await user.click(
-      screen.getByRole('button', { name: 'Close token editor' }),
+  it('persists numeric, brace reference and dollar reference amounts verbatim', async () => {
+    const rows = [
+      { path: TOKEN_PATH, typed: '0.8', expected: '0.8' },
+      {
+        path: 'brand-brace',
+        typed: '{{opacity.hover}',
+        expected: '{opacity.hover}',
+      },
+      {
+        path: 'brand-dollar',
+        typed: '$opacity.hover',
+        expected: '$opacity.hover',
+      },
+    ];
+    const { user, doc, reopen } = await openModalWithModifier(
+      rows.map(({ path }) => path),
     );
-
-    expect(readModifier(doc)).toEqual({ ...SEED_MODIFIER, value: '0.8' });
+    for (const [index, { path, typed, expected }] of rows.entries()) {
+      if (index > 0) await reopen(modifierTarget(doc, path, index + 1));
+      expect(readModifier(doc, path)).toEqual(SEED_MODIFIER);
+      const amount = await openModifierAmount(user);
+      await user.click(amount);
+      await user.clear(amount);
+      await user.type(amount, typed);
+      await user.keyboard('{Enter}');
+      await user.click(
+        screen.getByRole('button', { name: 'Close token editor' }),
+      );
+      expect(readModifier(doc, path), path).toEqual({
+        ...SEED_MODIFIER,
+        value: expected,
+      });
+    }
   });
 
-  it('typing a {token} reference persists the source string verbatim', async () => {
-    const { user, doc } = await openModalWithModifier();
-
-    const amount = await openModifierAmount(user);
-    await user.click(amount);
-    await user.clear(amount);
-    // userEvent treats `{` as a special-key opener; `{{` types a literal `{`.
-    await user.type(amount, '{{opacity.hover}');
-    await user.keyboard('{Enter}');
-
-    await user.click(
-      screen.getByRole('button', { name: 'Close token editor' }),
+  it('rejects out-of-range and nonnumeric amounts without changing their tokens', async () => {
+    const rows = [
+      { path: TOKEN_PATH, typed: '2' },
+      { path: 'brand-nonnumeric', typed: 'abc' },
+    ];
+    const { user, doc, reopen, unmount } = await openModalWithModifier(
+      rows.map(({ path }) => path),
     );
-
-    expect(readModifier(doc)).toEqual({
-      ...SEED_MODIFIER,
-      value: '{opacity.hover}',
-    });
-  });
-
-  it('typing a $reference (DTCG-style) persists the source string verbatim', async () => {
-    const { user, doc } = await openModalWithModifier();
-
-    const amount = await openModifierAmount(user);
-    await user.click(amount);
-    await user.clear(amount);
-    await user.type(amount, '$opacity.hover');
-    await user.keyboard('{Enter}');
-
-    await user.click(
-      screen.getByRole('button', { name: 'Close token editor' }),
-    );
-
-    expect(readModifier(doc)).toEqual({
-      ...SEED_MODIFIER,
-      value: '$opacity.hover',
-    });
-  });
-
-  it('out-of-range numbers do not commit — modifier in store is unchanged', async () => {
-    const { user, doc } = await openModalWithModifier();
-
-    const amount = await openModifierAmount(user);
-    await user.click(amount);
-    await user.clear(amount);
-    await user.type(amount, '2');
-    await user.keyboard('{Enter}');
-
-    expect(amount.getAttribute('aria-invalid')).toBe('true');
-    expect(readModifier(doc)).toEqual(SEED_MODIFIER);
-  });
-
-  it('garbage text does not commit — modifier in store is unchanged', async () => {
-    const { user, doc } = await openModalWithModifier();
-
-    const amount = await openModifierAmount(user);
-    await user.click(amount);
-    await user.clear(amount);
-    await user.type(amount, 'abc');
-    await user.keyboard('{Enter}');
-
-    expect(amount.getAttribute('aria-invalid')).toBe('true');
-    expect(readModifier(doc)).toEqual(SEED_MODIFIER);
+    const expectOriginalModifiers = () => {
+      for (const { path } of rows) {
+        expect(readModifier(doc, path), path).toEqual(SEED_MODIFIER);
+      }
+    };
+    for (const [index, { path, typed }] of rows.entries()) {
+      if (index > 0) {
+        await reopen(modifierTarget(doc, path, index + 1));
+        expect(screen.queryByLabelText('Amount')).toBeNull();
+        expect(screen.queryByRole('textbox', { name: 'Hex color' })).toBeNull();
+        expectOriginalModifiers();
+      }
+      const amount = await openModifierAmount(user);
+      await user.click(amount);
+      await user.clear(amount);
+      await user.type(amount, typed);
+      await user.keyboard('{Enter}');
+      expect(amount.getAttribute('aria-invalid'), path).toBe('true');
+      expectOriginalModifiers();
+    }
+    unmount();
+    expect(screen.queryByLabelText('Amount')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Hex color' })).toBeNull();
+    expectOriginalModifiers();
   });
 });

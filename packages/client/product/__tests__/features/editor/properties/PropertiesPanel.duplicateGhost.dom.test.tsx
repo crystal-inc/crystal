@@ -88,8 +88,9 @@ async function renderHeldCopy() {
 }
 
 describe('PropertiesPanel — the copy an Option-drag is carrying', () => {
-  it('describes a copy that exists only on the overlay', async () => {
-    await renderHeldCopy();
+  it('keeps overlay-only geometry private until the copy is committed', async () => {
+    const rendered = await renderHeldCopy();
+    const { overlay } = rendered;
 
     await waitFor(() => {
       expect(inputValue('X')).toBe('60');
@@ -97,11 +98,14 @@ describe('PropertiesPanel — the copy an Option-drag is carrying', () => {
       expect(inputValue('Width')).toBe('100');
       expect(inputValue('Height')).toBe('80');
     });
-  });
 
-  it('follows the copy as the drag moves it', async () => {
-    const { overlay } = await renderHeldCopy();
-    await waitFor(() => expect(inputValue('X')).toBe('60'));
+    expect(
+      screen.getAllByRole('treeitem').map((item) => item.textContent),
+    ).toEqual([expect.stringContaining('Source')]);
+    expect(screen.queryByRole('treeitem', { name: 'Source copy' })).toBeNull();
+
+    const { result } = renderHook(() => useSceneNodes(['source', 'copy']));
+    expect(result.current.map(({ id }) => id)).toEqual(['source']);
 
     act(() => {
       overlay.overrideNode('copy', { transform: { x: 140, y: 210 } });
@@ -111,26 +115,7 @@ describe('PropertiesPanel — the copy an Option-drag is carrying', () => {
       expect(inputValue('X')).toBe('140');
       expect(inputValue('Y')).toBe('210');
     });
-  });
 
-  it('leaves the committed readers blind to the copy', async () => {
-    await renderHeldCopy();
-    // Wait for the panel to describe the ghost, so the assertions below are
-    // taken at the one moment the overlay demonstrably carries it.
-    await waitFor(() => expect(inputValue('X')).toBe('60'));
-
-    expect(
-      screen.getAllByRole('treeitem').map((item) => item.textContent),
-    ).toEqual([expect.stringContaining('Source')]);
-    expect(screen.queryByRole('treeitem', { name: 'Source copy' })).toBeNull();
-
-    const { result } = renderHook(() => useSceneNodes(['source', 'copy']));
-    expect(result.current.map(({ id }) => id)).toEqual(['source']);
-  });
-
-  it('shows the committed copy once the drag lands it', async () => {
-    const rendered = await renderHeldCopy();
-    await waitFor(() => expect(inputValue('X')).toBe('60'));
     const page = rendered.doc.getPages()[0]!;
 
     act(() => {
@@ -146,11 +131,17 @@ describe('PropertiesPanel — the copy an Option-drag is carrying', () => {
 
     await waitFor(() => {
       expect(inputValue('X')).toBe('60');
-      expect(screen.getAllByRole('treeitem')).toHaveLength(2);
+      expect(inputValue('Y')).toBe('90');
+      const layers = screen.getAllByRole('treeitem');
+      expect(layers).toHaveLength(2);
+      expect(layers.map((item) => item.textContent)).toContainEqual(
+        expect.stringContaining('Source copy'),
+      );
+      expect(result.current.map(({ id }) => id)).toEqual(['source', 'copy']);
     });
   });
 
-  it('is unchanged for a committed node, with or without a live scene', async () => {
+  it('keeps committed geometry through scene attachment and follows private overrides only while present', async () => {
     const rendered = await renderWithDoc(<PrimaryPropertiesPanel />, {
       setup: (doc) => {
         const page = doc.getPages()[0]!;
@@ -174,41 +165,17 @@ describe('PropertiesPanel — the copy an Option-drag is carrying', () => {
     });
 
     const page = rendered.doc.getPages()[0]!;
-    act(() => setCurrentLocalScene(new LocalScene(page.sceneGraph)));
+    const localScene = new LocalScene(page.sceneGraph);
+    act(() => setCurrentLocalScene(localScene));
     await waitFor(() => expect(inputValue('X')).toBe('11'));
 
+    const overlay = localScene.forOwner(DUPLICATE_OWNER);
+    act(() => overlay.overrideNode('committed', { transform: { x: 300 } }));
+    await waitFor(() => expect(inputValue('X')).toBe('300'));
+
+    act(() => overlay.clear());
+    await waitFor(() => expect(inputValue('X')).toBe('11'));
     act(() => setCurrentLocalScene(null));
     await waitFor(() => expect(inputValue('X')).toBe('11'));
-  });
-
-  it('reads effective committed-node overrides with a stable external snapshot', async () => {
-    // Effective reads allocate merged nodes; invalidation snapshots stay primitive.
-    let overlay!: ReturnType<LocalScene['forOwner']>;
-    await renderWithDoc(<PrimaryPropertiesPanel />, {
-      setup: (doc) => {
-        const page = doc.getPages()[0]!;
-        page.sceneGraph.addNode({
-          ...createTestNode('rect', {
-            transform: { x: 11, y: 22, width: 100, height: 80 },
-          }),
-          id: 'committed',
-        });
-        attachSceneGraph(page.sceneGraph);
-        useActivePageStore.setState({ activePageId: page.id });
-        const localScene = new LocalScene(page.sceneGraph);
-        setCurrentLocalScene(localScene);
-        overlay = localScene.forOwner(DUPLICATE_OWNER);
-        useSelectionStore
-          .getState()
-          .setSelection([nodeSceneTarget('committed')]);
-      },
-    });
-    await waitFor(() => expect(inputValue('X')).toBe('11'));
-
-    act(() => {
-      overlay.overrideNode('committed', { transform: { x: 300 } });
-    });
-
-    await waitFor(() => expect(inputValue('X')).toBe('300'));
   });
 });

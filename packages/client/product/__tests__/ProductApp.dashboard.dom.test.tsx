@@ -167,60 +167,73 @@ describe('ProductApp dashboard routing', () => {
     },
   );
 
-  it('mounts the mandatory preview runtime for the ready catalog', async () => {
+  it('keeps the dashboard window mounted while moving between its pages', async () => {
     const { catalog } = renderProduct('/');
-
+    const dashboard = await screen.findByRole('region', {
+      name: 'Workspace dashboard',
+    });
+    const sidebar = await within(dashboard).findByRole('navigation', {
+      name: 'Dashboard navigation',
+    });
+    const homeHeading = {
+      level: 1,
+      name: /^hi\b.*what are we designing today\?/i,
+    };
+    await screen.findByRole('heading', homeHeading);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(
+      screen.queryByRole('complementary', {
+        name: /side panel|workspace navigation/i,
+      }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', {
+        name: /side panel|sidebar|zoom|view options/i,
+      }),
+    ).toBeNull();
+    expect(screen.queryByRole('banner')).toBeNull();
+    expect(screen.queryByTestId('product-toaster')).toBeNull();
     await waitFor(() =>
       expect(catalog.previews.subscribe).toHaveBeenCalledOnce(),
     );
-  });
 
-  it.each([
-    // The titlebar carries no route title any more — the sidebar's brand says
-    // whose window this is, and each page names itself in its own content: the
-    // dashboard by its prompt's question.
-    ['/', /^hi\b.*what are we designing today\?/i],
-    ['/projects/project-1', 'Project not found'],
-  ])(
-    'renders %s through the workspace dashboard shell',
-    async (path, title) => {
-      renderProduct(path);
-
-      expect(
-        await screen.findByRole('region', { name: 'Workspace dashboard' }),
-      ).toBeTruthy();
-      expect(
-        await screen.findByRole('heading', { level: 1, name: title }),
-      ).toBeTruthy();
-      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-      // No side panel is reserved on the dashboard — the slot returns
-      // together with its first real occupant, so no toggle floats over the
-      // sheet pointing at nothing.
-      expect(
-        screen.queryByRole('complementary', { name: 'Side panel' }),
-      ).toBeNull();
-      expect(screen.queryByRole('button', { name: /side panel/i })).toBeNull();
-      expect(
-        screen.queryByRole('button', { name: /zoom|view options/i }),
-      ).toBeNull();
-      expect(editorScreen).not.toHaveBeenCalled();
-    },
-  );
-
-  it('keeps the dashboard window mounted while moving between its pages', async () => {
-    renderProduct('/');
-    const sidebar = await screen.findByRole('navigation', {
-      name: 'Dashboard navigation',
+    const surface = document.querySelector('[data-work-surface]');
+    expect(document.querySelectorAll('[data-work-surface]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-work-surface-frame]')).toHaveLength(
+      1,
+    );
+    expect(surface?.querySelector('[data-tauri-drag-region]')).toBeNull();
+    const toolbar = await screen.findByRole('toolbar', {
+      name: 'Workspace actions',
     });
-    for (const name of ['Recents', 'Drafts', 'Home', 'Recents']) {
+    const recents = await screen.findByRole('region', { name: 'Recents' });
+    expect(surface?.contains(toolbar)).toBe(true);
+    expect(surface?.contains(recents)).toBe(true);
+    expect(
+      toolbar.compareDocumentPosition(recents) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    const destinations = [
+      ['Recents', '/recents', 'Recent files'],
+      ['Drafts', '/drafts', 'Drafts file collection'],
+      ['Home', '/', null],
+      ['Recents', '/recents', 'Recent files'],
+    ] as const;
+    for (const [name, pathname, collection] of destinations) {
       fireEvent.click(
         within(sidebar).getByRole('button', { name: new RegExp(`^${name}`) }),
       );
-      await waitFor(() =>
-        expect(
-          screen.getByRole('navigation', { name: 'Dashboard navigation' }),
-        ).toBe(sidebar),
-      );
+      if (collection) {
+        await screen.findByRole('region', { name: collection });
+        expect(screen.queryByRole('heading', homeHeading)).toBeNull();
+      } else {
+        await screen.findByRole('heading', homeHeading);
+      }
+      expect(window.location.pathname).toBe(pathname);
+      expect(
+        screen.getByRole('navigation', { name: 'Dashboard navigation' }),
+      ).toBe(sidebar);
       expect(sidebar.isConnected).toBe(true);
       // The same controls on every page: nothing appears or vanishes, so
       // nothing around them moves when the page changes.
@@ -233,15 +246,6 @@ describe('ProductApp dashboard routing', () => {
       ).toBeTruthy();
       expect(within(bar).getByRole('button', { name: /^Import/ })).toBeTruthy();
     }
-  });
-
-  it('uses the dashboard as the default route', async () => {
-    renderProduct('/');
-
-    expect(await screen.findByRole('region', { name: 'Recents' })).toBeTruthy();
-    expect(
-      await screen.findByRole('navigation', { name: 'Dashboard navigation' }),
-    ).toBeTruthy();
     expect(editorScreen).not.toHaveBeenCalled();
   });
 
@@ -291,35 +295,10 @@ describe('ProductApp dashboard routing', () => {
     expect(
       screen.queryByRole('region', { name: 'Workspace dashboard' }),
     ).toBeNull();
+    expect(screen.queryByTestId('product-toaster')).toBeNull();
     expect(editorScreen).toHaveBeenCalledWith(
       { workspaceId: 'workspace-1' },
       undefined,
     );
-  });
-
-  it.each(['/', '/editor/workspace-1'])(
-    'leaves toast hosting to the application for %s',
-    async (path) => {
-      const editorId = `workspace-toast-${crypto.randomUUID()}`;
-      if (path === '/editor/workspace-1') await prepareEditor(editorId);
-      renderProduct(path === '/' ? path : `/editor/${editorId}`);
-
-      await screen.findByRole('heading', {
-        name: path === '/' ? 'Recents' : `Editor ${editorId}`,
-      });
-      expect(screen.queryByTestId('product-toaster')).toBeNull();
-    },
-  );
-
-  it('has no title row and claims no drag region inside the work surface', async () => {
-    // The window's top strip is dragged by the native shell (its 42px drag
-    // band skips interactive controls); the dashboard draws no titlebar.
-    renderProduct('/');
-
-    await screen.findByRole('toolbar', { name: 'Workspace actions' });
-    const surface = document.querySelector('[data-work-surface]');
-
-    expect(screen.queryByRole('banner')).toBeNull();
-    expect(surface?.querySelector('[data-tauri-drag-region]')).toBeNull();
   });
 });
