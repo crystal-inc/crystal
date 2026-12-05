@@ -12,9 +12,11 @@ describe('convertTransform', () => {
     const matrix = { m00: 1, m01: 0, m02: 100, m10: 0, m11: 1, m12: 200 };
     const size = { x: 300, y: 150 };
 
-    expect(convertTransform(matrix, size)).toEqual({
+    const result = convertTransform(matrix, size);
+    expect(result).toEqual({
       x: 100, y: 200, width: 300, height: 150, rotation: 0,
     });
+    expect(result.flipHorizontal).toBeFalsy();
   });
 
   it('computes ~45 degree rotation', () => {
@@ -59,6 +61,7 @@ describe('convertTransform', () => {
     const matrix = { m00: -1, m01: 0, m02: 331, m10: 0, m11: -1, m12: 725 };
     const result = convertTransform(matrix, { x: 24, y: 24 });
     expect(Math.abs(result.rotation)).toBe(180);
+    expect(result.flipHorizontal).toBeFalsy();
     expect(result.x).toBe(307); // center maps to 319 → 319 - 12
     expect(result.y).toBe(701); // center maps to 713 → 713 - 12
   });
@@ -75,19 +78,6 @@ describe('convertTransform', () => {
     expect(convertTransform(matrix, undefined)).toEqual({
       x: 42, y: 84, width: 0, height: 0, rotation: 0,
     });
-  });
-
-  it('does not flag a plain (non-mirrored) matrix as flipped', () => {
-    const matrix = { m00: 1, m01: 0, m02: 100, m10: 0, m11: 1, m12: 200 };
-    expect(convertTransform(matrix, { x: 300, y: 150 }).flipHorizontal).toBeFalsy();
-  });
-
-  it('does not flag a pure 180° rotation (det > 0) as flipped', () => {
-    // det = (-1)(-1) - 0 = +1 → genuine rotation, NOT a mirror.
-    const matrix = { m00: -1, m01: 0, m02: 331, m10: 0, m11: -1, m12: 725 };
-    const result = convertTransform(matrix, { x: 24, y: 24 });
-    expect(result.flipHorizontal).toBeFalsy();
-    expect(Math.abs(result.rotation)).toBe(180);
   });
 
   it('decodes a horizontal mirror (det < 0) into flipHorizontal + corrected rotation', () => {

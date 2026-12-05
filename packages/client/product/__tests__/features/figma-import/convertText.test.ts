@@ -50,6 +50,8 @@ describe('convertText — authored text and defaults', () => {
       paragraphSpacing: 0,
       paragraphIndent: 0,
     });
+    expect(paragraph.content).toHaveLength(1);
+    expect(paragraph.content?.[0]?.text).toBe('Hello');
     const marks = paragraph.content?.[0]?.marks ?? [];
     expect(findMark(marks, 'fontStyle')?.value).toBe('normal');
     expect(findMark(marks, 'lineHeight')?.value).toEqual({ unit: 'auto' });
@@ -371,12 +373,6 @@ describe('convertText — mixed per-run styles reach the PM fragment', () => {
     expect(runs[0]?.marks?.find((m) => m.type === 'fontWeight')?.attrs?.value).toBe(400);
     expect(runs[1]?.text).toBe('world');
     expect(runs[1]?.marks?.find((m) => m.type === 'fontWeight')?.attrs?.value).toBe(700);
-  });
-
-  it('keeps producing a single run when there is no per-run data (regression)', () => {
-    const runs = getDoc(convertText(makeNode({ textData: { characters: 'uniform' } }))).content?.[0]?.content ?? [];
-    expect(runs).toHaveLength(1);
-    expect(runs[0]?.text).toBe('uniform');
   });
 });
 

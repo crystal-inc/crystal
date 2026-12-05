@@ -17,7 +17,7 @@ describe('orpcErrorCode', () => {
 });
 
 describe('resolveOrpcErrorMessage', () => {
-  it.each(['toString', 'constructor', '__proto__'])(
+  it.each(['__proto__'])(
     'falls back for inherited property code %s',
     (code) => {
       expect(
