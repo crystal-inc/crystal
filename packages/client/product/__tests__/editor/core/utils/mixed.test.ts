@@ -16,6 +16,14 @@ describe('commonOrMixed', () => {
     const read = vi.fn((target: { value: number }) => target.value);
     expect(commonOrMixed(targets, read)).toBe(MIXED);
     expect(read).toHaveBeenCalledTimes(2);
+
+    read.mockClear();
+    const readAlreadyMixed = (target: { value: number }): WithMixed<number> =>
+      target === targets[0] ? MIXED : read(target);
+    const eq = vi.fn((a: number, b: number) => a === b);
+    expect(commonOrMixed(targets, readAlreadyMixed, eq)).toBe(MIXED);
+    expect(read).not.toHaveBeenCalled();
+    expect(eq).not.toHaveBeenCalled();
   });
 
   it('reads every target when all values match, including a different final value', () => {

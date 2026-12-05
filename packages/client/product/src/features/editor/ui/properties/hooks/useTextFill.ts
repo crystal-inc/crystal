@@ -30,7 +30,7 @@ import { resolveActiveTextEditorMarks } from '@/features/editor/core/text-creati
 import {
   MIXED,
   isMixed,
-  reduceToMixed,
+  commonOrMixed,
 } from '@/features/editor/core/utils/mixed';
 import {
   getActiveTextEditingContextSnapshot,
@@ -73,11 +73,8 @@ export function useTextFill(targets: readonly ResolvedSceneTarget[]) {
         : undefined;
     return readTextScopeFills(node, mode, active);
   };
-  const common = reduceToMixed(
-    targets.map(read),
-    EMPTY_FILLS,
-    equalFillListsAcrossPrograms,
-  );
+  const common =
+    commonOrMixed(targets, read, equalFillListsAcrossPrograms) ?? EMPTY_FILLS;
   const mixed = isMixed(common);
   const fills = mixed ? EMPTY_FILLS : common;
   const active =
