@@ -49,23 +49,15 @@ function pathNode() {
 }
 
 describe('StagedPathCreation', () => {
-  it('projects a path without mutating the committed graph', () => {
-    const { graph, localScene, staged } = harness();
-    const node = pathNode();
-
-    staged.preview(node, null);
-
-    expect(graph.getAllNodes().size).toBe(0);
-    expect(localScene.getEffectiveNode(node.id)).toEqual(node);
-  });
-
-  it('replaces the staged geometry and commits the latest node exactly once', async () => {
+  it('only updates the preview until it commits the latest path once', async () => {
     const { graph, localScene, commit, staged } = harness();
     const initial = pathNode();
     const latest = structuredClone(initial);
     latest.components.transform = { ...latest.components.transform, width: 80 };
 
     staged.preview(initial, null);
+    expect(graph.getAllNodes().size).toBe(0);
+    expect(localScene.getEffectiveNode(initial.id)).toEqual(initial);
     staged.preview(latest, null);
     await staged.commit('Create path');
 

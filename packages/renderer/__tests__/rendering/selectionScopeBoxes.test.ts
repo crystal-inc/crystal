@@ -125,10 +125,6 @@ function boxesWithOverrides(
 }
 
 describe('selectionScopeBoxes', () => {
-  it('gives an empty selection no boxes', () => {
-    expect(boxes(createStandaloneSceneGraph(), [])).toEqual([]);
-  });
-
   it('drops the whole scope when finite member coordinates overflow the published box', () => {
     const graph = createStandaloneSceneGraph();
     addRect(graph, 'left', {
@@ -147,7 +143,7 @@ describe('selectionScopeBoxes', () => {
     expect(boxes(graph, ['left', 'right'])).toEqual([]);
   });
 
-  it('drops the whole scope instead of bounding only the member whose raw corners remain finite', () => {
+  it('drops the whole live scope when one member has non-finite corners, even if it is the only member', () => {
     const graph = createStandaloneSceneGraph();
     addRect(graph, 'overflow', { x: 0, y: 0, width: 10, height: 10 });
     addRect(graph, 'normal', {
@@ -157,46 +153,30 @@ describe('selectionScopeBoxes', () => {
       height: 50,
       rotation: 0,
     });
-    const overflow = {
-      x: Number.MAX_VALUE,
-      y: Number.MAX_VALUE,
-      width: Number.MAX_VALUE,
-      height: Number.MAX_VALUE,
-      rotation: 90,
-    };
+    const overrides = new Map([
+      [
+        'overflow',
+        {
+          transform: {
+            x: Number.MAX_VALUE,
+            y: Number.MAX_VALUE,
+            width: Number.MAX_VALUE,
+            height: Number.MAX_VALUE,
+            rotation: 90,
+          },
+        },
+      ],
+    ]);
 
     expect(
-      boxesWithOverrides(
-        graph,
-        ['overflow', 'normal'],
-        new Map([['overflow', { transform: overflow }]]),
-      ),
+      boxesWithOverrides(graph, ['overflow', 'normal'], overrides),
     ).toEqual([]);
+    expect(boxesWithOverrides(graph, ['overflow'], overrides)).toEqual([]);
   });
 
-  it('drops a lone member whose non-finite raw corners would collapse to a zero box', () => {
+  it('rejects derived overflow in the corners, centre, and ancestor affine', () => {
     const graph = createStandaloneSceneGraph();
-    addRect(graph, 'a', { x: 0, y: 0, width: 10, height: 10 });
-    const overflow = {
-      x: Number.MAX_VALUE,
-      y: Number.MAX_VALUE,
-      width: Number.MAX_VALUE,
-      height: Number.MAX_VALUE,
-      rotation: 90,
-    };
-
-    expect(
-      boxesWithOverrides(
-        graph,
-        ['a'],
-        new Map([['a', { transform: overflow }]]),
-      ),
-    ).toEqual([]);
-  });
-
-  it('drops a lone member whose finite raw corners overflow in the box frame', () => {
-    const graph = createStandaloneSceneGraph();
-    addRect(graph, 'a', {
+    addRect(graph, 'frame-overflow', {
       x: -Number.MAX_VALUE,
       y: -Number.MAX_VALUE,
       width: 0,
@@ -204,13 +184,7 @@ describe('selectionScopeBoxes', () => {
       rotation: -180,
       skew: -89,
     });
-
-    expect(boxes(graph, ['a'])).toEqual([]);
-  });
-
-  it('drops a single transformed box when finite origin and size overflow its centre', () => {
-    const graph = createStandaloneSceneGraph();
-    addRect(graph, 'a', {
+    addRect(graph, 'centre-overflow', {
       x: Number.MAX_VALUE,
       y: 0,
       width: Number.MAX_VALUE,
@@ -218,27 +192,28 @@ describe('selectionScopeBoxes', () => {
       rotation: 17,
       skew: -18,
     });
-
-    expect(boxes(graph, ['a'])).toEqual([]);
-  });
-
-  it('drops a scope whose finite parent chain overflows its world affine', () => {
-    const graph = createStandaloneSceneGraph();
     addFrame(graph, 'outer', {
       x: Number.MAX_VALUE,
       y: 0,
       width: 10,
       height: 10,
     });
-    addFrame(graph, 'inner', {
-      x: Number.MAX_VALUE,
-      y: 0,
-      width: 10,
-      height: 10,
-    }, 'outer');
-    addRect(graph, 'a', { x: 0, y: 0, width: 10, height: 10 }, 'inner');
+    addFrame(
+      graph,
+      'inner',
+      { x: Number.MAX_VALUE, y: 0, width: 10, height: 10 },
+      'outer',
+    );
+    addRect(
+      graph,
+      'ancestor-overflow',
+      { x: 0, y: 0, width: 10, height: 10 },
+      'inner',
+    );
 
-    expect(boxes(graph, ['a'])).toEqual([]);
+    expect(boxes(graph, ['frame-overflow'])).toEqual([]);
+    expect(boxes(graph, ['centre-overflow'])).toEqual([]);
+    expect(boxes(graph, ['ancestor-overflow'])).toEqual([]);
   });
 
   it('property: an extreme member makes its scope publish completely or not at all', () => {
@@ -262,6 +237,10 @@ describe('selectionScopeBoxes', () => {
     );
     const rotation = fc.constantFrom(-180, -90, -0, 0, 17, 90, 180);
     const skew = fc.constantFrom(-89, -18, -0, 0, 1, 18, 89);
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, 'extreme', { x: 0, y: 0, width: 10, height: 10 });
+    addRect(graph, 'normal', { x: 11, y: -13, width: 40, height: 50 });
+    const authoredVersion = graph.getVersion();
 
     fc.assert(
       fc.property(
@@ -274,10 +253,6 @@ describe('selectionScopeBoxes', () => {
           skew,
         }),
         (extreme) => {
-          const graph = createStandaloneSceneGraph();
-          addRect(graph, 'extreme', { x: 0, y: 0, width: 10, height: 10 });
-          addRect(graph, 'normal', { x: 11, y: -13, width: 40, height: 50 });
-
           const rawCorners = [
             ...getRotatedCornersWorld(
               extreme.x,
@@ -350,66 +325,69 @@ describe('selectionScopeBoxes', () => {
         ],
       },
     );
+    expect(graph.getVersion()).toBe(authoredVersion);
   });
 
-  it.each([
-    ['zero-width', { x: 10, y: 20, width: 0, height: 50, rotation: 0 }],
-    ['negative-zero degenerate', { x: -0, y: -0, width: -0, height: 0, rotation: -0, skew: -0 }],
-    ['mirrored', { x: 10, y: 20, width: 100, height: 50, rotation: 17, flipHorizontal: true }],
-    ['sheared', { x: 10, y: 20, width: 100, height: 50, rotation: 17, skew: -18 }],
-  ] as const)('keeps a normal finite %s box published', (_name, box) => {
+  it('publishes ordinary degenerate, mirrored and sheared boxes', () => {
     const graph = createStandaloneSceneGraph();
-    addRect(graph, 'a', box);
-
-    const result = boxes(graph, ['a']);
-    expect(result).toHaveLength(1);
-    expect(Object.values(result[0]!.box).every(Number.isFinite)).toBe(true);
+    const examples = [
+      ['zero-width', { x: 10, y: 20, width: 0, height: 50, rotation: 0 }],
+      [
+        'negative-zero',
+        { x: -0, y: -0, width: -0, height: 0, rotation: -0, skew: -0 },
+      ],
+      [
+        'mirrored',
+        {
+          x: 10,
+          y: 20,
+          width: 100,
+          height: 50,
+          rotation: 17,
+          flipHorizontal: true,
+        },
+      ],
+      [
+        'sheared',
+        { x: 10, y: 20, width: 100, height: 50, rotation: 17, skew: -18 },
+      ],
+    ] as const;
+    for (const [id, input] of examples) {
+      addRect(graph, id, input);
+      const result = boxes(graph, [id]);
+      expect(result, id).toHaveLength(1);
+      expect(Object.values(result[0]!.box).every(Number.isFinite), id).toBe(
+        true,
+      );
+    }
   });
 
-  it.each([
-    'x',
-    'y',
-    'width',
-    'height',
-    'rotation',
-    'skew',
-  ] as const)('drops a live box when its %s input is non-finite', (field) => {
+  it('rejects non-finite live position, size, rotation and shear independently', () => {
     const graph = createStandaloneSceneGraph();
-    addRect(graph, 'a', {
+    const authored = {
       x: 10,
       y: 20,
       width: 100,
       height: 50,
       rotation: 17,
       skew: -18,
-    });
-    const transform = {
-      x: 10,
-      y: 20,
-      width: 100,
-      height: 50,
-      rotation: 17,
-      skew: -18,
-      [field]: Number.POSITIVE_INFINITY,
     };
-    const presence = {
-      getLocalPresence: () => ({
-        gestureId: 'non-finite-preview',
-        kind: 'resize' as const,
-        nodeIds: ['a'],
-        overrides: new Map([['a', { transform }]]),
-      }),
-      getRemotePresences: () => new Map(),
-      setLocalPresence: () => {},
-      subscribe: () => () => {},
-    } as unknown as PresenceProvider;
+    addRect(graph, 'a', authored);
 
-    expect(selectionScopeBoxes({
-      selectedIds: new Set(['a']),
-      graph,
-      presence,
-      worldTransformCache: new WorldTransformCache(),
-    })).toEqual([]);
+    for (const field of [
+      'x',
+      'y',
+      'width',
+      'height',
+      'rotation',
+      'skew',
+    ] as const) {
+      const transform = { ...authored, [field]: Number.POSITIVE_INFINITY };
+      expect(
+        boxesWithOverrides(graph, ['a'], new Map([['a', { transform }]])),
+        field,
+      ).toEqual([]);
+    }
   });
 
   /**
@@ -419,8 +397,16 @@ describe('selectionScopeBoxes', () => {
    */
   it('gives one element its own turned and sheared box', () => {
     const graph = createStandaloneSceneGraph();
-    addRect(graph, 'a', { x: 10, y: 20, width: 100, height: 50, rotation: 30, skew: -18 });
+    addRect(graph, 'a', {
+      x: 10,
+      y: 20,
+      width: 100,
+      height: 50,
+      rotation: 30,
+      skew: -18,
+    });
 
+    expect(boxes(graph, [])).toEqual([]);
     const [only, ...rest] = boxes(graph, ['a']);
     expect(rest).toEqual([]);
     expect(only!.box.x).toBeCloseTo(10, 9);
@@ -429,6 +415,29 @@ describe('selectionScopeBoxes', () => {
     expect(only!.box.height).toBeCloseTo(50, 9);
     expect(only!.box.rotation).toBeCloseTo(30, 9);
     expect(only!.box.skew).toBeCloseTo(-18, 9);
+
+    addRect(graph, 'negative-origin', {
+      x: -40,
+      y: 15,
+      width: 120,
+      height: 70,
+      rotation: 33,
+      skew: -21,
+    });
+    const { box } = boxes(graph, ['negative-origin'])[0]!;
+    const corners = getRotatedCornersWorld(
+      box.x,
+      box.y,
+      box.width,
+      box.height,
+      box.rotation,
+      box.skew,
+    );
+    const authored = getRotatedCornersWorld(-40, 15, 120, 70, 33, -21);
+    for (let i = 0; i < 4; i++) {
+      expect(corners[i]!.x).toBeCloseTo(authored[i]!.x, 6);
+      expect(corners[i]!.y).toBeCloseTo(authored[i]!.y, 6);
+    }
   });
 
   /**
@@ -556,26 +565,24 @@ describe('selectionScopeBoxes', () => {
     )).toBeCloseTo(12.503396111656695, 9);
   });
 
-  it('rejects a finite parent/box pair whose box-to-parent matrix overflows', () => {
+  it('rejects independently overflowing resize placement coordinates', () => {
     const graph = createStandaloneSceneGraph();
     addRect(graph, 'a', { x: 0, y: 0, width: 10, height: 10 });
     const entry = boxes(graph, ['a'])[0]!;
-    const overflow = {
-      scope: {
-        ...entry.scope,
-        parentWorld: { ...entry.scope.parentWorld, tx: -Number.MAX_VALUE },
-      },
-      box: { ...entry.box, x: Number.MAX_VALUE },
-    };
+    expect(selectionBoxPlacement(entry)).not.toBeNull();
 
-    expect(selectionBoxPlacement(overflow)).toBeNull();
-  });
+    expect(
+      selectionBoxPlacement({
+        scope: {
+          ...entry.scope,
+          parentWorld: { ...entry.scope.parentWorld, tx: -Number.MAX_VALUE },
+        },
+        box: { ...entry.box, x: Number.MAX_VALUE },
+      }),
+    ).toBeNull();
 
-  it('rejects a lone-shear policy box whose raw corners collapse to finite zero bounds', () => {
-    const graph = createStandaloneSceneGraph();
-    addRect(graph, 'a', { x: 0, y: 0, width: 10, height: 10 });
-    const entry = boxes(graph, ['a'])[0]!;
-
+    // Raw sheared corners are non-finite, though the bounds utility could
+    // collapse them to finite zero bounds if the corner check were skipped.
     expect(
       selectionBoxPlacement({
         ...entry,
@@ -589,13 +596,8 @@ describe('selectionScopeBoxes', () => {
         },
       }),
     ).toBeNull();
-  });
 
-  it('rejects a lone-shear policy box whose finite corners overflow in its rotation frame', () => {
-    const graph = createStandaloneSceneGraph();
-    addRect(graph, 'a', { x: 0, y: 0, width: 10, height: 10 });
-    const entry = boxes(graph, ['a'])[0]!;
-
+    // The raw corners are finite here, but overflow in the policy frame.
     expect(
       selectionBoxPlacement({
         ...entry,
@@ -611,78 +613,32 @@ describe('selectionScopeBoxes', () => {
     ).toBeNull();
   });
 
-  /**
-   * THE MEASURED RULE (probe R5): a selection across two frames draws TWO boxes,
-   * one per scope — not one hull over both. The frames are at different offsets
-   * and the members are different sizes, so a hull would be a single box wider
-   * than either of these and centred between them.
-   */
-  it('publishes the same shared hull to both parent scopes', () => {
+  it('publishes a shared axis-aligned world hull to both parents before and after the members rotate', () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'f1', { x: 500, y: 300, width: 2000, height: 2000 });
     addFrame(graph, 'f2', { x: 1000, y: 700, width: 2000, height: 2000 });
     addRect(graph, 'a', { x: 100, y: 100, width: 100, height: 100 }, 'f1');
     addRect(graph, 'd', { x: 150, y: 150, width: 200, height: 100 }, 'f2');
 
-    const result = boxes(graph, ['a', 'd']);
-    expect(result).toHaveLength(2);
-    expect(result.map((s) => s.scope.parentId)).toEqual(['f1', 'f2']);
-    expect(result.map((s) => ({ ...s.box }))).toEqual([
+    const aligned = boxes(graph, ['a', 'd']);
+    expect(aligned.map((s) => s.scope.parentId)).toEqual(['f1', 'f2']);
+    expect(aligned.map((s) => ({ ...s.box }))).toEqual([
       { x: 600, y: 400, width: 750, height: 550, rotation: 0, skew: 0 },
       { x: 600, y: 400, width: 750, height: 550, rotation: 0, skew: 0 },
     ]);
-  });
 
-  /**
-   * A scope of one member inside a MULTI-element selection is still drawn
-   * axis-aligned: the rule is about the selection's cardinality, not the
-   * scope's. Both members are turned by the same angle, so an oriented reading
-   * would give each of them its own tight 100×100 / 200×100 box instead of the
-   * wider AABB.
-   */
-  it('does not turn a one-member scope inside a two-element selection', () => {
-    const graph = createStandaloneSceneGraph();
-    addFrame(graph, 'f1', { x: 500, y: 300, width: 2000, height: 2000 });
-    addFrame(graph, 'f2', { x: 1000, y: 700, width: 2000, height: 2000 });
-    addRect(graph, 'a', { x: 100, y: 100, width: 100, height: 100, rotation: 30 }, 'f1');
-    addRect(graph, 'd', { x: 150, y: 150, width: 200, height: 100, rotation: 30 }, 'f2');
-
-    const result = boxes(graph, ['a', 'd']);
-    expect(result).toHaveLength(2);
-    for (const { box } of result) {
+    // Selection cardinality keeps both scopes axis-aligned, even with one
+    // member per scope and the same nonzero rotation on both members.
+    graph.updateComponent('a', 'transform', { rotation: 30 });
+    graph.updateComponent('d', 'transform', { rotation: 30 });
+    const rotated = boxes(graph, ['a', 'd']);
+    expect(rotated).toHaveLength(2);
+    for (const { box } of rotated) {
       expect(box.rotation).toBe(0);
       expect(box.skew).toBe(0);
     }
-    // 100×100 at 30° bounds to ±(50cos30 + 50sin30) = 136.602540 on both axes.
-    expect(result[0]!.box.width).toBeCloseTo(779.9038106, 4);
-    // 200×100 at 30° bounds to ±(100cos30 + 50sin30) on x.
-    expect(result[1]!.box).toEqual(result[0]!.box);
-  });
-
-  /**
-   * The box is a real parallelogram, not four numbers that happen to round
-   * right: its corners must be the corners the engine's own projection reports
-   * for it. Pinned against a SHEARED single element, the only case where a box
-   * carries two angles.
-   */
-  it('reports a box whose corners are the element own corners', () => {
-    const graph = createStandaloneSceneGraph();
-    addRect(graph, 'a', { x: -40, y: 15, width: 120, height: 70, rotation: 33, skew: -21 });
-
-    const { box } = boxes(graph, ['a'])[0]!;
-    const got = getRotatedCornersWorld(
-      box.x,
-      box.y,
-      box.width,
-      box.height,
-      box.rotation,
-      box.skew,
-    );
-    const want = getRotatedCornersWorld(-40, 15, 120, 70, 33, -21);
-    for (let i = 0; i < 4; i++) {
-      expect(got[i]!.x).toBeCloseTo(want[i]!.x, 6);
-      expect(got[i]!.y).toBeCloseTo(want[i]!.y, 6);
-    }
+    expect(rotated[0]!.box.width).toBeCloseTo(779.9038106, 4);
+    expect(rotated[1]!.box).toEqual(rotated[0]!.box);
   });
 
   it('delegates an unmodified nested-skew member to its committed world corners', () => {
@@ -720,7 +676,7 @@ describe('selectionScopeBoxes', () => {
    * gesture writes its preview to presence, and a box measured against the
    * committed angle would sit still for the whole drag.
    */
-  it('measures the box from the presence override while a gesture runs', () => {
+  it('uses live rotation and retains one resize frame when the gesture clears between reads', () => {
     const graph = createStandaloneSceneGraph();
     addRect(graph, 'a', { x: 10, y: 20, width: 100, height: 50, rotation: 0 });
 
@@ -730,7 +686,12 @@ describe('selectionScopeBoxes', () => {
         kind: 'rotate' as const,
         nodeIds: ['a'],
         overrides: new Map([
-          ['a', { transform: { x: 10, y: 20, width: 100, height: 50, rotation: 40 } }],
+          [
+            'a',
+            {
+              transform: { x: 10, y: 20, width: 100, height: 50, rotation: 40 },
+            },
+          ],
         ]),
       }),
       getRemotePresences: () => new Map(),
@@ -738,20 +699,16 @@ describe('selectionScopeBoxes', () => {
       subscribe: () => () => {},
     } as unknown as PresenceProvider;
 
-    const [only] = selectionScopeBoxes({
+    const [rotated] = selectionScopeBoxes({
       selectedIds: new Set(['a']),
       graph,
       presence,
       worldTransformCache: new WorldTransformCache(),
     });
-    expect(only!.box.rotation).toBeCloseTo(40, 9);
-  });
+    expect(rotated!.box.rotation).toBeCloseTo(40, 9);
 
-  it('measures one node from one presence frame when the gesture clears between reads', () => {
-    const graph = createStandaloneSceneGraph();
-    addRect(graph, 'a', { x: 10, y: 20, width: 100, height: 50, rotation: 0 });
     let reads = 0;
-    const presence = {
+    const clearingPresence = {
       getLocalPresence: () => {
         reads += 1;
         return reads === 1
@@ -760,7 +717,18 @@ describe('selectionScopeBoxes', () => {
               kind: 'resize' as const,
               nodeIds: ['a'],
               overrides: new Map([
-                ['a', { transform: { x: 10, y: 20, width: 140, height: 50, rotation: 0 } }],
+                [
+                  'a',
+                  {
+                    transform: {
+                      x: 10,
+                      y: 20,
+                      width: 140,
+                      height: 50,
+                      rotation: 0,
+                    },
+                  },
+                ],
               ]),
             }
           : null;
@@ -773,7 +741,7 @@ describe('selectionScopeBoxes', () => {
     const [only] = selectionScopeBoxes({
       selectedIds: new Set(['a']),
       graph,
-      presence,
+      presence: clearingPresence,
       worldTransformCache: new WorldTransformCache(),
     });
 

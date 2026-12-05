@@ -83,22 +83,32 @@ describe('fontPushChannel', () => {
     dispose();
   });
 
-  it('keeps physical subset faces distinct inside one logical family', () => {
+  it('uses physical subset IDs and preserves fallback metadata on each registered face', () => {
     const registerFont = vi.fn();
+    const core = { registerFont };
+    const registeredBeforeWake: number[] = [];
     const resolveFontFaceId = vi.fn(
       (_family: string, _weight: number, _italic: boolean, subsetTag?: string) =>
         subsetTag === undefined ? 7 : 0x8000_0000,
     );
     const channel = createFontPushChannel({
-      getCore: () => ({ registerFont }),
+      getCore: () => core,
       getSerializer: () => ({
         resolveFontId: () => 7,
         resolveFontFaceId,
       }),
-      fontReady: vi.fn(),
+      onFontPushed: () => {
+        registeredBeforeWake.push(registerFont.mock.calls.length);
+      },
     } as unknown as FontPushChannelDeps);
-
     registry.entries = [
+      {
+        family: 'Inter',
+        weight: 700,
+        italic: true,
+        buffer: new Uint8Array([3]).buffer,
+        isFallback: true,
+      },
       {
         family: 'Lobster',
         weight: 400,
@@ -116,150 +126,96 @@ describe('fontPushChannel', () => {
 
     channel.pushAll();
 
-    expect(resolveFontFaceId).toHaveBeenNthCalledWith(
-      1,
-      'Lobster',
-      400,
-      false,
-      undefined,
-    );
-    expect(resolveFontFaceId).toHaveBeenNthCalledWith(
-      2,
-      'Lobster',
-      400,
-      false,
-      'cyrillic',
-    );
-    expect(registerFont).toHaveBeenNthCalledWith(
-      1,
-      7,
-      7,
-      new Uint8Array([1]),
-      { weight: 400, italic: false },
-    );
-    expect(registerFont).toHaveBeenNthCalledWith(
-      2,
-      7,
-      0x8000_0000,
-      new Uint8Array([2]),
-      { weight: 400, italic: false },
-    );
+    expect(resolveFontFaceId.mock.calls).toEqual([
+      ['Inter', 700, true, undefined],
+      ['Lobster', 400, false, undefined],
+      ['Lobster', 400, false, 'cyrillic'],
+    ]);
+    expect(registerFont.mock.calls).toEqual([
+      [7, 7, new Uint8Array([3]), { weight: 700, italic: true, isFallback: true }],
+      [7, 7, new Uint8Array([1]), { weight: 400, italic: false }],
+      [7, 0x8000_0000, new Uint8Array([2]), { weight: 400, italic: false }],
+    ]);
+    expect(registeredBeforeWake).toEqual([1, 2, 3]);
   });
 
-  it('carries the source fallback marker through production registration', () => {
+  it('notifies once per face pushed on a cold host, through late arrival, and on restore', () => {
     const registerFont = vi.fn();
+    const core = { registerFont };
+    const registeredBeforeWake: number[] = [];
+    const onFontPushed = vi.fn(() => registeredBeforeWake.push(registerFont.mock.calls.length));
+    const resolveId = (family: string) => (family === 'Inter' ? 1 : 2);
     const channel = createFontPushChannel({
-      getCore: () => ({ registerFont }),
+      getCore: () => core,
       getSerializer: () => ({
-        resolveFontId: () => 7,
-        resolveFontFaceId: () => 7,
+        resolveFontId: resolveId,
+        resolveFontFaceId: resolveId,
       }),
-      markDirty: vi.fn(),
+      onFontPushed,
     } as unknown as FontPushChannelDeps);
+    const inter = {
+      family: 'Inter',
+      weight: 400,
+      italic: false,
+      buffer: new Uint8Array([1]).buffer,
+    };
+    registry.entries = [inter];
+    let detach = channel.install();
+    try {
+      expect(registerFont).toHaveBeenCalledTimes(1);
+      expect(onFontPushed).toHaveBeenCalledTimes(1);
+      detach();
+      detach = channel.install();
+      expect(registerFont).toHaveBeenCalledTimes(1);
+      expect(onFontPushed).toHaveBeenCalledTimes(1);
 
-    registry.entries = [
-      {
-        family: 'Inter',
-        weight: 700,
-        italic: true,
-        buffer: new Uint8Array([1]).buffer,
-        isFallback: true,
-      },
-      {
+      const lobster = {
         family: 'Lobster',
         weight: 400,
         italic: false,
         buffer: new Uint8Array([2]).buffer,
-      },
-    ];
+      };
+      registry.entries.push(lobster);
+      expect(registry.listener).not.toBeNull();
+      registry.listener?.(lobster);
+      expect(registerFont).toHaveBeenCalledTimes(2);
+      expect(onFontPushed).toHaveBeenCalledTimes(2);
+      expect(registerFont).toHaveBeenLastCalledWith(
+        2,
+        2,
+        new Uint8Array([2]),
+        { weight: 400, italic: false },
+      );
 
-    channel.pushAll();
+      detach();
+      detach = channel.install();
+      expect(registerFont).toHaveBeenCalledTimes(2);
+      expect(onFontPushed).toHaveBeenCalledTimes(2);
+      channel.pushAll();
+      expect(registerFont.mock.calls.slice(2)).toEqual([
+        [1, 1, new Uint8Array([1]), { weight: 400, italic: false }],
+        [2, 2, new Uint8Array([2]), { weight: 400, italic: false }],
+      ]);
+      expect(onFontPushed).toHaveBeenCalledTimes(4);
 
-    expect(registerFont).toHaveBeenNthCalledWith(
-      1,
-      7,
-      7,
-      new Uint8Array([1]),
-      { weight: 700, italic: true, isFallback: true },
-    );
-    expect(registerFont).toHaveBeenNthCalledWith(
-      2,
-      7,
-      7,
-      new Uint8Array([2]),
-      { weight: 400, italic: false },
-    );
-  });
-
-  it('calls onFontPushed for every push into render-core — the ongoing listener AND the bulk re-push', () => {
-    // `onFontPushed` fires from inside `pushFont`, the ONE call site of
-    // `core.registerFont`, so it cannot be skipped by a font-registration
-    // path this channel does not already know about.
-    const onFontPushed = vi.fn();
-    const channel = createFontPushChannel({
-      getCore: () => ({ registerFont: vi.fn() }),
-      getSerializer: () => ({
-        resolveFontId: () => 1,
-        resolveFontFaceId: () => 1,
-      }),
-      markDirty: vi.fn(),
-      onFontPushed,
-    } as unknown as FontPushChannelDeps);
-
-    registry.entries = [
-      { family: 'Inter', weight: 400, italic: false, buffer: new Uint8Array([1]).buffer },
-    ];
-    channel.pushAll();
-    expect(onFontPushed).toHaveBeenCalledTimes(1);
-
-    const dispose = channel.install();
-    // `install()` re-pushes every already-registered face once more, then
-    // starts listening for new ones.
-    expect(onFontPushed).toHaveBeenCalledTimes(2);
-
-    registry.listener?.({
-      family: 'Lobster',
-      weight: 400,
-      italic: false,
-      buffer: new Uint8Array([2]).buffer,
-    });
-    expect(onFontPushed).toHaveBeenCalledTimes(3);
-    dispose();
-  });
-
-  it('pushes a face once per render-core: a page re-bind re-installs without re-pushing, a restore re-pushes', () => {
-    // Every push invalidates every text measurement taken so far, so a page
-    // switch that re-installs the channel against the same render-core (and
-    // the binding's shared font ids) must find every face already resident.
-    const registerFont = vi.fn();
-    const core = { registerFont };
-    const onFontPushed = vi.fn();
-    const channel = createFontPushChannel({
-      getCore: () => core,
-      getSerializer: () => ({
-        resolveFontId: () => 1,
-        resolveFontFaceId: () => 1,
-      }),
-      onFontPushed,
-    } as unknown as FontPushChannelDeps);
-    const buffer = new Uint8Array([1]).buffer;
-    registry.entries = [{ family: 'Inter', weight: 400, italic: false, buffer }];
-
-    channel.install()();
-    expect(registerFont).toHaveBeenCalledTimes(1);
-    channel.install()(); // page switch
-    expect(registerFont).toHaveBeenCalledTimes(1);
-    expect(onFontPushed).toHaveBeenCalledTimes(1);
-
-    channel.pushAll(); // context restore: the core's font table is gone
-    expect(registerFont).toHaveBeenCalledTimes(2);
-
-    // New bytes under the same face id are pushed.
-    registry.entries = [
-      { family: 'Inter', weight: 400, italic: false, buffer: new Uint8Array([2]).buffer },
-    ];
-    channel.install()();
-    expect(registerFont).toHaveBeenCalledTimes(3);
+      registry.entries = [
+        { ...inter, buffer: new Uint8Array([3]).buffer },
+        lobster,
+      ];
+      detach();
+      detach = channel.install();
+      expect(registerFont).toHaveBeenCalledTimes(5);
+      expect(onFontPushed).toHaveBeenCalledTimes(5);
+      expect(registerFont).toHaveBeenLastCalledWith(
+        1,
+        1,
+        new Uint8Array([3]),
+        { weight: 400, italic: false },
+      );
+      expect(registeredBeforeWake).toEqual([1, 2, 3, 4, 5]);
+    } finally {
+      detach();
+    }
   });
 
   it('is safe to omit onFontPushed — existing deps literals with nothing to invalidate need not supply it', () => {

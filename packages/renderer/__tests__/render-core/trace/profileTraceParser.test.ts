@@ -93,16 +93,11 @@ function productionCapabilityBytes(): Uint8Array {
   return encodedCapability;
 }
 
-function productionCapabilityValue(): Record<string, unknown> {
-  return JSON.parse(decoder.decode(productionCapabilityBytes())) as Record<
-    string,
-    unknown
-  >;
-}
-
 describe('ProfileTraceStreamParser', () => {
-  it('accepts the complete compatibility inventory emitted by the production recorder', () => {
-    const result = parseProfileTrace(productionCapabilityBytes());
+  it('accepts the production recorder inventories and rejects each missing or corrupt declaration', () => {
+    const bytes = productionCapabilityBytes();
+    const result = parseProfileTrace(bytes);
+    const capability = JSON.parse(decoder.decode(bytes)) as Record<string, unknown>;
 
     expect(result.issues).toEqual([]);
     expect(result.records).toHaveLength(1);
@@ -113,16 +108,13 @@ describe('ProfileTraceStreamParser', () => {
       subjects: Object.keys(TRACE_SUBJECTS),
       reasons: Object.keys(TRACE_REASONS),
     });
-  });
-
-  it('rejects every missing or corrupt generated compatibility inventory', () => {
     for (const field of [
       'recordKinds',
       'actions',
       'subjects',
       'reasons',
     ] as const) {
-      const missing = productionCapabilityValue();
+      const missing = { ...capability };
       delete missing[field];
       expect(parseProfileTrace(line(missing)).issues).toEqual([
         {
@@ -135,7 +127,7 @@ describe('ProfileTraceStreamParser', () => {
         },
       ]);
 
-      const corrupt = productionCapabilityValue();
+      const corrupt = { ...capability };
       corrupt[field] = [
         'not-a-generated-entry',
         ...(corrupt[field] as readonly string[]).slice(1),
@@ -152,7 +144,7 @@ describe('ProfileTraceStreamParser', () => {
       ]);
     }
 
-    const corruptDeclaration = productionCapabilityValue();
+    const corruptDeclaration = { ...capability };
     corruptDeclaration.sequenceBase = 0;
     expect(parseProfileTrace(line(corruptDeclaration)).issues).toEqual([
       {
@@ -194,16 +186,20 @@ describe('ProfileTraceStreamParser', () => {
   });
 
   it('bounds an oversized line, skips it, and resumes at the next newline', () => {
-    const oversized = encoder.encode(
-      `${'x'.repeat(MAX_PROFILE_TRACE_LINE_BYTES + 1)}\n${line(v2(1, 1))}`,
-    );
+    const chunk = new Uint8Array(8191).fill(0x78);
     const parser = new ProfileTraceStreamParser();
-    for (let cursor = 0; cursor < oversized.length; cursor += 8191) {
-      parser.push(oversized.subarray(cursor, cursor + 8191));
-      expect(parser.retainedByteLength).toBeLessThanOrEqual(
-        MAX_PROFILE_TRACE_LINE_BYTES,
-      );
+    let remaining = MAX_PROFILE_TRACE_LINE_BYTES + 1;
+    while (remaining >= chunk.length) {
+      parser.push(chunk);
+      expect(parser.retainedByteLength).toBeLessThanOrEqual(MAX_PROFILE_TRACE_LINE_BYTES);
+      remaining -= chunk.length;
     }
+    const nextLine = encoder.encode(`\n${line(v2(1, 1))}`);
+    const tail = new Uint8Array(remaining + nextLine.length);
+    tail.set(chunk.subarray(0, remaining));
+    tail.set(nextLine, remaining);
+    parser.push(tail);
+    expect(parser.retainedByteLength).toBeLessThanOrEqual(MAX_PROFILE_TRACE_LINE_BYTES);
     const result = parser.finish();
 
     expect(result.records).toHaveLength(1);
@@ -970,6 +966,9 @@ describe('ProfileTraceStreamParser', () => {
 
 describe('profile trace parser properties', () => {
   it('accepts every ordering of each complete generated compatibility inventory', () => {
+    const capabilityPreimage: Readonly<Record<string, unknown>> = JSON.parse(
+      decoder.decode(productionCapabilityBytes()),
+    );
     const permutation = (values: readonly string[]) =>
       fc.shuffledSubarray([...values], {
         minLength: values.length,
@@ -982,7 +981,7 @@ describe('profile trace parser properties', () => {
         permutation(Object.keys(TRACE_SUBJECTS)),
         permutation(Object.keys(TRACE_REASONS)),
         (recordKinds, actions, subjects, reasons) => {
-          const capability = productionCapabilityValue();
+          const capability = { ...capabilityPreimage };
           Object.assign(capability, {
             recordKinds,
             actions,

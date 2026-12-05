@@ -91,81 +91,89 @@ function prepare(graph: SceneGraph, rootId: string): PreparedDependencyRoot {
 }
 
 describe('a page root indexed ahead', () => {
-  it('installs exactly what re-indexing the root builds', () => {
+  it('survives nonstructural changes and installs exactly what a fresh index builds', () => {
     const graph = createStandaloneSceneGraph();
-    buildPage(graph, 'a', 3);
-    const ordinary = GeometryDependencyForest.build(graphGeometryRead(graph));
-    const ahead = GeometryDependencyForest.build(graphGeometryRead(graph));
-    buildPage(graph, 'b', 12);
-    const prepared = prepare(graph, 'b');
-    const read = graphGeometryRead(graph);
-    ordinary.replaceRoots(read, ['b']);
-    expect(prepared.stands(read)).toBe(true);
-    ahead.replaceRoots(read, ['b'], (rootId) =>
-      rootId === 'b' ? prepared : undefined,
-    );
-    expect(snapshot(ahead)).toEqual(snapshot(ordinary));
-    // Installed once: a second offer is refused and indexes as usual.
-    expect(prepared.stands(read)).toBe(false);
+    try {
+      buildPage(graph, 'a', 3);
+      const ordinary = GeometryDependencyForest.build(graphGeometryRead(graph));
+      const ahead = GeometryDependencyForest.build(graphGeometryRead(graph));
+      buildPage(graph, 'b', 12);
+      const prepared = prepare(graph, 'b');
+      const read = graphGeometryRead(graph);
+
+      expect(prepared.stands(read)).toBe(true);
+      graph.updateNode('b', { name: 'Renamed' });
+      graph.updateComponent('b-c1', 'transform', { x: 40 });
+      prepared.touch('b', null);
+      prepared.touch('b-c1', 'b');
+      expect(prepared.stands(read)).toBe(true);
+
+      ordinary.replaceRoots(read, ['b']);
+      ahead.replaceRoots(read, ['b'], (rootId) =>
+        rootId === 'b' ? prepared : undefined,
+      );
+      expect(snapshot(ahead)).toEqual(snapshot(ordinary));
+      expect(prepared.stands(read)).toBe(false);
+    } finally {
+      graph.destroy();
+    }
   });
 
-  it('still stands after a change that moves no edge', () => {
+  it('rejects a fresh prepared index after each structural change', () => {
+    const changes = [
+      [
+        'a child arrives',
+        (graph: SceneGraph) => {
+          const node = createNode('rect', { layoutChild: DEFAULT_FLEX_ITEM_LAYOUT });
+          node.id = 'new';
+          graph.addNode(node, 'b-c1');
+          return ['new'];
+        },
+      ],
+      ['siblings reorder', (graph: SceneGraph) => {
+        graph.moveNode('b-c1-r2', 'b-c1', 0);
+        return ['b-c1-r2'];
+      }],
+      ['a child moves', (graph: SceneGraph) => {
+        graph.moveNode('b-c1-r2', 'b-c2');
+        return ['b-c1-r2'];
+      }],
+      ['a container changes direction', (graph: SceneGraph) => {
+        // An odd column runs horizontally.
+        graph.updateComponent('b-c1', 'children', {
+          clipContent: false,
+          flexLayout: { ...DEFAULT_FLEX_LAYOUT, direction: 'vertical' },
+        });
+        return ['b-c1'];
+      }],
+      ['a child leaves the flow', (graph: SceneGraph) => {
+        graph.updateComponent('b-c1-r0', 'layoutChild', {
+          ...DEFAULT_FLEX_ITEM_LAYOUT,
+          participation: 'absolute',
+        });
+        return ['b-c1-r0'];
+      }],
+      ['a child leaves', (graph: SceneGraph) => {
+        graph.removeNode('b-c1-r5');
+        return ['b-c1-r5'];
+      }],
+    ] as const;
     const graph = createStandaloneSceneGraph();
-    buildPage(graph, 'b', 12);
-    const prepared = prepare(graph, 'b');
-    graph.updateNode('b', { name: 'Renamed' });
-    graph.updateComponent('b-c1', 'transform', { x: 40 });
-    prepared.touch('b', null);
-    prepared.touch('b-c1', 'b');
-    expect(prepared.stands(graphGeometryRead(graph))).toBe(true);
-  });
-
-  it.each([
-    [
-      'a child arrives',
-      (graph: SceneGraph) => {
-        const node = createNode('rect', { layoutChild: DEFAULT_FLEX_ITEM_LAYOUT });
-        node.id = 'new';
-        graph.addNode(node, 'b-c1');
-        return ['new'];
-      },
-    ],
-    ['a child leaves', (graph: SceneGraph) => {
-      graph.removeNode('b-c1-r2');
-      return ['b-c1-r2'];
-    }],
-    ['a child moves', (graph: SceneGraph) => {
-      graph.moveNode('b-c1-r2', 'b-c2');
-      return ['b-c1-r2'];
-    }],
-    ['siblings reorder', (graph: SceneGraph) => {
-      graph.moveNode('b-c1-r2', 'b-c1', 0);
-      return ['b-c1-r2'];
-    }],
-    ['a container changes direction', (graph: SceneGraph) => {
-      // An odd column runs horizontally.
-      graph.updateComponent('b-c1', 'children', {
-        clipContent: false,
-        flexLayout: { ...DEFAULT_FLEX_LAYOUT, direction: 'vertical' },
-      });
-      return ['b-c1'];
-    }],
-    ['a child leaves the flow', (graph: SceneGraph) => {
-      graph.updateComponent('b-c1-r0', 'layoutChild', {
-        ...DEFAULT_FLEX_ITEM_LAYOUT,
-        participation: 'absolute',
-      });
-      return ['b-c1-r0'];
-    }],
-  ] as const)('is refused once %s', (_label, change) => {
-    const graph = createStandaloneSceneGraph();
-    buildPage(graph, 'b', 12);
-    const prepared = prepare(graph, 'b');
-    const parents = new Map(
-      [...graph.getAllNodes()].map(([id, node]) => [id, node.parentId]),
-    );
-    for (const id of change(graph))
-      prepared.touch(id, graph.getNode(id)?.parentId ?? parents.get(id));
-    expect(prepared.stands(graphGeometryRead(graph))).toBe(false);
+    try {
+      buildPage(graph, 'b', 12);
+      const read = graphGeometryRead(graph);
+      for (const [label, change] of changes) {
+        const prepared = prepare(graph, 'b');
+        expect.soft(prepared.stands(read), `before ${label}`).toBe(true);
+        const parents = new Map(
+          [...graph.getAllNodes()].map(([id, node]) => [id, node.parentId]),
+        );
+        for (const id of change(graph))
+          prepared.touch(id, graph.getNode(id)?.parentId ?? parents.get(id));
+        expect.soft(prepared.stands(read), label).toBe(false);
+      }
+    } finally {
+      graph.destroy();
+    }
   });
 });

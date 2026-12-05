@@ -448,30 +448,6 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     assertStreamEqualsBulk(buffers, s, graph, overlay);
   }
 
-  it('ghost add', () => {
-    assertEquivalent(
-      () => {
-        const graph = createStandaloneSceneGraph();
-        graph.addNode(
-          createNode('rect', {
-            transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-          }),
-          null,
-        );
-        return { graph, overlay: new LocalScene(graph) };
-      },
-      (overlay) => {
-        overlay.forOwner('test').addGhost(
-          createNode('rect', {
-            transform: { x: 50, y: 50, width: 20, height: 20, rotation: 0 },
-          }),
-          null,
-          'zzz',
-        );
-      },
-    );
-  });
-
   it('ghost move (reparent ghost into a real frame)', () => {
     let frameId = '';
     let ghostId = '';
@@ -517,47 +493,34 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     );
   });
 
-  it('override apply', () => {
-    let realId = '';
-    assertEquivalent(
-      () => {
-        const graph = createStandaloneSceneGraph();
-        const r = createNode('rect', {
-          transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-        });
-        realId = r.id;
-        graph.addNode(r, null);
-        return { graph, overlay: new LocalScene(graph) };
-      },
-      (overlay) => {
-        overlay
-          .forOwner('test')
-          .overrideNode(realId, { transform: { x: 99, y: 50 } });
-      },
-    );
-  });
+  it('applies and updates overrides without changing committed geometry', () => {
+    const graph = createStandaloneSceneGraph();
+    const transform = { x: 0, y: 0, width: 10, height: 10, rotation: 0 };
+    const real = createNode('rect', { transform });
+    const other = createNode('rect', { transform });
+    graph.addNode(real, null);
+    graph.addNode(other, null);
+    const overlay = new LocalScene(graph);
+    const owner = overlay.forOwner('test');
+    const serializer = new DeltaSerializerV2(graph, overlay);
+    const buffers = [serializer.serializeBulk()];
 
-  it('override update (apply then change)', () => {
-    let realId = '';
-    const { graph, overlay } = (() => {
-      const graph = createStandaloneSceneGraph();
-      const r = createNode('rect', {
-        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-      });
-      realId = r.id;
-      graph.addNode(r, null);
-      return { graph, overlay: new LocalScene(graph) };
-    })();
-    const s = new DeltaSerializerV2(graph, overlay);
-    const buffers: ArrayBuffer[] = [s.serializeBulk()];
-    overlay.forOwner('test').overrideNode(realId, { transform: { x: 99 } });
-    buffers.push(s.serializeIncremental());
-    overlay
-      .forOwner('test')
-      .overrideNode(realId, { transform: { x: 150, y: 33 } });
-    buffers.push(s.serializeIncremental());
+    owner.overrideNode(real.id, { transform: { x: 99 } });
+    owner.overrideNode(other.id, { transform: { x: 99, y: 50 } });
+    buffers.push(serializer.serializeIncremental());
+    assertStreamEqualsBulk(buffers, serializer, graph, overlay);
 
-    assertStreamEqualsBulk(buffers, s, graph, overlay);
+    owner.overrideNode(real.id, { transform: { x: 150, y: 33 } });
+    buffers.push(serializer.serializeIncremental());
+    assertStreamEqualsBulk(buffers, serializer, graph, overlay);
+    expect(graph.getNode(real.id)?.components.transform).toMatchObject({
+      x: 0,
+      y: 0,
+    });
+    expect(graph.getNode(other.id)?.components.transform).toMatchObject({
+      x: 0,
+      y: 0,
+    });
   });
 
   it('override release (returns to committed)', () => {

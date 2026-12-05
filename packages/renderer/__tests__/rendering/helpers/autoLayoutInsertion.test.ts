@@ -22,10 +22,14 @@ describe('wrapped Auto Layout insertion policy', () => {
     item('d', 80, 60),
   ];
 
-  it('uses the visual line before the main-axis midpoint', () => {
+  it('chooses the visual row first and uses its midpoints to place the insertion', () => {
+    // The same structural index represents two different visible row edges.
     expect(
-      resolveAutoLayoutInsertionSlot(wrapped, 20, 70, 'horizontal', true).index,
-    ).toBe(2);
+      resolveAutoLayoutInsertionSlot(wrapped, 140, 20, 'horizontal', true),
+    ).toEqual({ index: 2, line: 0 });
+    expect(
+      resolveAutoLayoutInsertionSlot(wrapped, 20, 70, 'horizontal', true),
+    ).toEqual({ index: 2, line: 1 });
     expect(
       resolveAutoLayoutInsertionSlot(wrapped, 75, 70, 'horizontal', true).index,
     ).toBe(3);
@@ -33,15 +37,6 @@ describe('wrapped Auto Layout insertion policy', () => {
       resolveAutoLayoutInsertionSlot(wrapped, 140, 70, 'horizontal', true)
         .index,
     ).toBe(4);
-  });
-
-  it('names the chosen line so a row end differs from the next row start', () => {
-    expect(
-      resolveAutoLayoutInsertionSlot(wrapped, 140, 20, 'horizontal', true),
-    ).toEqual({ index: 2, line: 0 });
-    expect(
-      resolveAutoLayoutInsertionSlot(wrapped, 20, 70, 'horizontal', true),
-    ).toEqual({ index: 2, line: 1 });
   });
 
   it('chooses the nearest line above, between, and below line bands', () => {

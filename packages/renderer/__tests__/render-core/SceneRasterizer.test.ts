@@ -54,6 +54,10 @@ function validRequest() {
   child.name = 'child';
   graph.addNode(child, 'root');
   const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
+  return requestForSnapshot(snapshot);
+}
+
+function requestForSnapshot(snapshot: NativeSceneSnapshotV4) {
   const resources = createNativeSceneResourceBundle({
     schemaVersion: 2,
     fonts: [],
@@ -125,36 +129,36 @@ describe('preflightSceneRasterizerRequest', () => {
     expect(result.value.selectedResources.programs?.map(({ id }) => id)).toEqual(['wave']);
   });
 
-  it('prepares and owns a valid materialization while defaulting to snapshot root order', () => {
-    const request = validRequest();
-
-    const result = preflightSceneRasterizerRequest(request);
-
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.value.selection.rootIds).toEqual(['root']);
-    expect(result.value.nodeIds).toEqual(['child', 'root']);
-    expect(result.value.timeoutMs).toBe(10_000);
-    expect(result.value.snapshotHash).toBe(
-      hashNativeSceneSnapshot(request.materialization.snapshot),
-    );
-    expect(Object.isFrozen(result.value)).toBe(true);
-    expect(result.value.snapshot).not.toBe(request.materialization.snapshot);
-    expect(result.value.resources).toBe(request.materialization.resources);
-  });
-
-  it('preserves explicit root order and rejects duplicate, foreign, empty, and oversized selections', () => {
+  it('owns default roots and validates explicit selection with ordered roots', () => {
     const graph = createStandaloneSceneGraph();
+    const root = createNode('frame');
+    root.id = 'root';
+    root.name = 'root';
+    graph.addNode(root);
+    const child = createNode('rect');
+    child.id = 'child';
+    child.name = 'child';
+    graph.addNode(child, root.id);
+
+    const request = requestForSnapshot(encodeNativeSceneSnapshot(graph, ['root']));
+    const prepared = preflightSceneRasterizerRequest(request);
+    if (!prepared.ok) throw new Error(JSON.stringify(prepared));
+    expect(prepared.value.selection.rootIds).toEqual(['root']);
+    expect(prepared.value.nodeIds).toEqual(['child', 'root']);
+    expect(prepared.value.timeoutMs).toBe(10_000);
+    expect(prepared.value.snapshotHash).toBe(hashNativeSceneSnapshot(request.materialization.snapshot));
+    expect(Object.isFrozen(prepared.value)).toBe(true);
+    expect(prepared.value.snapshot).not.toBe(request.materialization.snapshot);
+    expect(prepared.value.resources).toBe(request.materialization.resources);
+
     for (const id of ['root-a', 'root-b']) {
       const root = createNode('frame');
       root.id = id;
       root.name = id;
       graph.addNode(root);
     }
-    const snapshot = encodeNativeSceneSnapshot(graph, ['root-a', 'root-b']);
-    const base = validRequest();
-    base.materialization.snapshot = snapshot;
-    base.materialization.snapshotHash = hashNativeSceneSnapshot(snapshot);
+    const base = requestForSnapshot(encodeNativeSceneSnapshot(graph, ['root-a', 'root-b']));
+    expect(base.materialization.snapshot.rootIds).toEqual(['root-a', 'root-b']);
 
     const ordered = preflightSceneRasterizerRequest({
       ...base,
@@ -180,6 +184,7 @@ describe('preflightSceneRasterizerRequest', () => {
       ok: false,
       error: { kind: 'resource-limit', limit: 'root-count', actual: 33 },
     });
+    graph.destroy();
   });
 
   it('verifies the semantic snapshot hash before selection traversal and distinguishes it from PNG hashing', () => {

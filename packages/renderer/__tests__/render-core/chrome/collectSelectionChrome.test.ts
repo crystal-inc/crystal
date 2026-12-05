@@ -593,23 +593,7 @@ describe('collectSelectionChrome', () => {
     expect(result.sizeBadges.map((b) => b.text)).toEqual(['750 × 550']);
   });
 
-  it('uses the component accent for a selected instance', () => {
-    const instance = makeNode('instance');
-    (instance.components as unknown as Record<string, unknown>).instance = {
-      componentSetId: 'componentVariant',
-    };
-    const graph = makeGraph({ instance });
-    const result = collectSelectionChrome({
-      selectedIds: new Set(['instance']),
-      dropTargetFrameId: null,
-      graph,
-      presence: noPresence,
-      worldTransformCache: new WorldTransformCache(),
-    });
-    expect(result.selection[0]!.usesComponentAccent).toBe(true);
-  });
-
-  it('colours the size badge with the component accent too, not just the outline', () => {
+  it('uses the component accent on both the instance outline and size badge', () => {
     // The badge carries its own resolved colour on the wire — the outline's
     // `usesComponentAccent` flag does not reach it — so the two would drift
     // silently if only one of them followed the rule.
@@ -625,6 +609,7 @@ describe('collectSelectionChrome', () => {
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
     });
+    expect(result.selection[0]!.usesComponentAccent).toBe(true);
     const badge = result.sizeBadges[0]!;
     // Purple, opaque, and NOT the ordinary selection accent.
     expect(badge.color).toBe(COMPONENT_SELECTION_COLOR);

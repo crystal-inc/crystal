@@ -92,16 +92,11 @@ function inputs(graph: SceneGraphLike, selectedIds: Set<string>) {
 }
 
 describe('buildCornerRadiusHitHandles (render-agnostic corner handles)', () => {
-  it('emits 4 projected corner handles for a single rect', () => {
+  it('projects four corner handles that each hit their own corner', () => {
     const graph = makeGraph({ a: makeRect('a') });
     const handles = buildCornerRadiusHitHandles(inputs(graph, new Set(['a'])));
     expect(handles).toHaveLength(4);
-    expect(handles.map((h) => h.cornerIndex).sort()).toEqual([0, 1, 2, 3]);
-  });
-
-  it('produces handles a click can hit (round-trips through hitTestCornerHandles)', () => {
-    const graph = makeGraph({ a: makeRect('a') });
-    const handles = buildCornerRadiusHitHandles(inputs(graph, new Set(['a'])));
+    expect(handles.map((handle) => handle.cornerIndex).sort()).toEqual([0, 1, 2, 3]);
     // Each handle's own screen center must hit its own corner index.
     for (const handle of handles) {
       const hit = hitTestCornerHandles(handle.screenX, handle.screenY, handles);

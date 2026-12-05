@@ -80,7 +80,7 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
       name === 'snap' ? { setGuides, clearGuides } : undefined,
   } as unknown as SharedEngineContext;
 
-  return { ctx, commits, setGuides };
+  return { ctx, commits, setGuides, clearGuides };
 }
 
 function handlePoint(
@@ -181,26 +181,56 @@ async function dragEastEdge(
 }
 
 describe('TransformInteraction resize snapping — the correction lands in the right space', () => {
-  it('snaps an element inside an offset frame without moving its anchored edge', async () => {
+  it('snaps inside an offset frame and clears the guide only while Control bypasses snapping', async () => {
     const graph = offsetFrameScene();
     const selectedIds = new Set(['a']);
-    const { ctx, commits, setGuides } = makeCtx(graph, selectedIds);
+    const { ctx, commits, setGuides, clearGuides } = makeCtx(graph, selectedIds);
+    const grab = handlePoint(graph, ctx, selectedIds, 'e');
+    const target = { x: grab.x + 20, y: grab.y };
+    const interaction = new TransformInteraction(ctx);
+    expect(
+      interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
+    ).toBe(true);
+    const move = (
+      modifiers: Partial<Pick<PointerEvent, 'ctrlKey' | 'metaKey' | 'shiftKey'>> = {},
+    ) =>
+      interaction.onPointerMove(
+        { ...ptr('pointermove', target.x, target.y), ...modifiers },
+        target,
+        RECT,
+      );
+    const expectGuide = () => {
+      expect(setGuides.mock.calls.at(-1)?.[0]).toContainEqual(
+        expect.objectContaining({ axis: 'x', value: 433, sourceId: 'target' }),
+      );
+    };
 
-    await dragEastEdge(graph, ctx, selectedIds);
+    move();
+    expectGuide();
+    expect(clearGuides).not.toHaveBeenCalled();
 
+    setGuides.mockClear();
+    move({ ctrlKey: true });
+    expect(setGuides).not.toHaveBeenCalled();
+    expect(clearGuides).toHaveBeenCalled();
+
+    move({ metaKey: true });
+    expectGuide();
+    setGuides.mockClear();
+    move({ shiftKey: true });
+    expectGuide();
+
+    move();
+    await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
     expect(commits).toEqual(['Resize']);
-    const box = transformOf(graph, 'a');
-    // The right edge landed on the sibling: world 433 is local 133, so the width
-    // is 123 with the origin untouched. A correction composed in the wrong space
-    // would carry the frame's own offset into the element and move `x` with it.
-    expect(box).toMatchObject({ x: 10, y: 10, width: 123, height: 80 });
-    expect(setGuides.mock.calls.at(-1)![0]).toContainEqual(
-      expect.objectContaining({
-        axis: 'x',
-        value: 433,
-        sourceId: 'target',
-      }),
-    );
+    // World 433 is parent-local 133. The right edge lands on the target and
+    // the left edge stays at its original local position.
+    expect(transformOf(graph, 'a')).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 123,
+      height: 80,
+    });
   });
 
   /**

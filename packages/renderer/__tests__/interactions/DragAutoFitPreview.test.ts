@@ -53,44 +53,47 @@ function fixture(
       container.id,
     );
   materializeSceneGeometry(graph, [container.id]);
-  const localScene = new LocalScene(graph);
-  const context = {
-    localScene,
-    state: canvasStateFixture({ getGraph: () => graph }),
-    worldTransformCache: new WorldTransformCache(),
-  };
-  const preview = new DragAutoFitPreview(
-    context,
-    localScene.forOwner(Symbol('fit-test')),
-  );
   const start = getWorldTransform(graph, 'moving');
-  const sample = (dx: number, dy: number) => {
-    const node = graph.getNode('moving')!;
-    const presence: GesturePresence = {
-      kind: 'drag',
-      gestureId: 'test',
-      nodeIds: ['moving'],
-      overrides: new Map([
-        [
-          'moving',
-          {
-            transform: {
-              ...node.components.transform,
-              x: start.x + dx,
-              y: start.y + dy,
-            },
-          },
-        ],
-      ]),
+  const startPreview = () => {
+    const localScene = new LocalScene(graph);
+    const context = {
+      localScene,
+      state: canvasStateFixture({ getGraph: () => graph }),
+      worldTransformCache: new WorldTransformCache(),
     };
-    preview.update(presence, preview.readSource());
-    return presenceSceneGraph(
-      effectiveSceneGraph(graph, localScene),
-      context.worldTransformCache,
-      presence,
+    const preview = new DragAutoFitPreview(
+      context,
+      localScene.forOwner(Symbol('fit-test')),
     );
+    const sample = (dx: number, dy: number) => {
+      const node = graph.getNode('moving')!;
+      const presence: GesturePresence = {
+        kind: 'drag',
+        gestureId: 'test',
+        nodeIds: ['moving'],
+        overrides: new Map([
+          [
+            'moving',
+            {
+              transform: {
+                ...node.components.transform,
+                x: start.x + dx,
+                y: start.y + dy,
+              },
+            },
+          ],
+        ]),
+      };
+      preview.update(presence, preview.readSource());
+      return presenceSceneGraph(
+        effectiveSceneGraph(graph, localScene),
+        context.worldTransformCache,
+        presence,
+      );
+    };
+    return { localScene, preview, sample };
   };
-  return { graph, localScene, preview, sample };
+  return { graph, startPreview, ...startPreview() };
 }
 
 describe('live auto-fit placement', () => {
@@ -140,21 +143,26 @@ describe('live auto-fit placement', () => {
     },
   );
 
-  it.each([-30, -30.137, -Math.PI])(
-    'does not publish child transforms that equal the source after fit compensation: %s',
-    (delta) => {
-      const f = fixture('component-set', 0);
-      try {
-        f.sample(delta, delta);
-        expect([...f.localScene.overriddenIds()]).not.toContain('moving');
-        expect([...f.localScene.overriddenIds()]).toContain('container');
-        expect([...f.localScene.overriddenIds()]).toContain('sibling');
-      } finally {
-        f.preview.clear();
-        f.graph.destroy();
+  it('does not publish child transforms equal to the source after fit compensation', () => {
+    const f = fixture('component-set', 0);
+    try {
+      for (const [index, delta] of [-30, -30.137, -Math.PI].entries()) {
+        const { localScene, preview, sample } =
+          index === 0 ? f : f.startPreview();
+        try {
+          sample(delta, delta);
+          const overridden = [...localScene.overriddenIds()];
+          expect(overridden, String(delta)).not.toContain('moving');
+          expect(overridden, String(delta)).toContain('container');
+          expect(overridden, String(delta)).toContain('sibling');
+        } finally {
+          preview.clear();
+        }
       }
-    },
-  );
+    } finally {
+      f.graph.destroy();
+    }
+  });
 
   it.each([
     { kind: 'group', rotation: 0 },

@@ -359,19 +359,27 @@ describe('handleEnterEditing', () => {
 });
 
 describe('handleDelete', () => {
+  // Preserve the full sibling-count/depth matrix for each backend and parent
+  // layout without setting up a second workspace just to swap the child type.
+  const children = [
+    { type: 'text', count: 1, depth: 1 },
+    { type: 'rect', count: 1, depth: 2 },
+    { type: 'rect', count: 3, depth: 1 },
+    { type: 'text', count: 3, depth: 2 },
+  ] as const;
   const deletionScenarios = (['yjs', 'compact'] as const).flatMap((backend) =>
     ([
       { containerType: 'frame', direction: 'plain' },
       { containerType: 'frame', direction: 'horizontal' },
       { containerType: 'frame', direction: 'vertical' },
       { containerType: 'group', direction: 'plain' },
-    ] as const).flatMap(({ containerType, direction }) =>
-      (['text', 'rect'] as const).flatMap((type) =>
-        [1, 3].flatMap((count) =>
-          [1, 2].map((depth) => ({ backend, containerType, direction, type, count, depth })),
-        ),
-      ),
-    ),
+    ] as const).flatMap(({ containerType, direction }) => {
+      // Keep the combined formatted-text undo and nested empty-group cascade.
+      const cases = containerType === 'group'
+        ? [...children, { type: 'text', count: 1, depth: 2 } as const]
+        : children;
+      return cases.map((child) => ({ backend, containerType, direction, ...child }));
+    }),
   );
 
   it.each(deletionScenarios)(

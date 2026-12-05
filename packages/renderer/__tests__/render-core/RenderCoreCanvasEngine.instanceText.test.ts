@@ -302,8 +302,12 @@ describe('RenderCoreCanvasEngine — instance text past one wire batch', () => {
         inColumn: true,
       });
       const mirror = new BoxMirror();
+      let measureTextLayout = metricsTransport(120);
       const engine = new RenderCoreCanvasEngine(
-        { ...recordingHost(mirror), textLayoutMetrics: metricsTransport(120) },
+        {
+          ...recordingHost(mirror),
+          textLayoutMetrics: (...args) => measureTextLayout(...args),
+        },
         document.createElement('canvas'),
         { publishLegacyTextSources: false },
       );
@@ -336,8 +340,19 @@ describe('RenderCoreCanvasEngine — instance text past one wire batch', () => {
         overrideProvider();
         runUntilIdle();
         if (count === 60) {
+          const wireBox = (id: string) =>
+            mirror.get(engine['graphBinding'].internedId(id));
+          const expectPaintedColumn = (width: number) => {
+            expect(wireBox(columnId!)).toEqual({ w: width, h: count * 30 });
+            expect(instanceIds.map(wireBox)).toEqual(
+              instanceIds.map(() => ({ w: width, h: 30 })),
+            );
+          };
+          expectPaintedColumn(130);
+
           // A font/resource change invalidates all occurrence answers together.
-          // Hot geometry and indexing must settle their bounded deferred tails.
+          // Change the host metrics so old mirror entries cannot pass the hot check.
+          measureTextLayout = metricsTransport(140);
           clearTextIntrinsicMetricsCache(
             engine.getTextLayoutMetricsProvider()!,
           );
@@ -345,10 +360,16 @@ describe('RenderCoreCanvasEngine — instance text past one wire batch', () => {
             context.dirtyTracker.markNodeComponents!(id, ['instanceOverrides']);
           context.requestRender();
           expect(runUntilIdle()).toBeLessThanOrEqual(8);
+          expectPaintedColumn(150);
         }
+        const cardWidth = count === 60 ? 150 : 130;
+        const textWidth = count === 60 ? 140 : 120;
         const effective = context.localScene.getEffectiveNode(columnId!)!
           .components.transform;
-        expect(effective).toMatchObject({ width: 130, height: count * 30 });
+        expect(effective).toMatchObject({
+          width: cardWidth,
+          height: count * 30,
+        });
         const bounds = { x: 100, y: 25, width: 1, height: 1 };
         expect(context.spatialIndex.search(bounds)).toContain(instanceIds[0]);
         const marquee = new MarqueeSceneQuery(context);
@@ -356,11 +377,11 @@ describe('RenderCoreCanvasEngine — instance text past one wire batch', () => {
         const query = marquee.query(bounds);
         expect(query.candidateIds).toContain(instanceIds[0]);
         expect(query.nodeBounds(instanceIds[0]!)).toMatchObject({
-          width: 130,
+          width: cardWidth,
           height: 30,
         });
         expect(query.nodeCorners(instanceIds[0]!)?.[2]).toMatchObject({
-          x: 130,
+          x: cardWidth,
           y: 30,
         });
         marquee.destroy();
@@ -368,7 +389,7 @@ describe('RenderCoreCanvasEngine — instance text past one wire batch', () => {
         expect(
           instanceEffectiveHitBox(read)(instanceIds[0]!)?.node.components
             .transform,
-        ).toMatchObject({ width: 130, height: 30 });
+        ).toMatchObject({ width: cardWidth, height: 30 });
         expect(
           hitTest(
             read.graph,
@@ -389,11 +410,11 @@ describe('RenderCoreCanvasEngine — instance text past one wire batch', () => {
         expect(
           resolveSceneTarget({ ...read, target: rootTarget })?.node.components
             .transform,
-        ).toMatchObject({ width: 130, height: 30 });
+        ).toMatchObject({ width: cardWidth, height: 30 });
         expect(
           resolveSceneTarget({ ...read, target: textTarget })?.node.components
             .transform,
-        ).toMatchObject({ width: 120, height: 20 });
+        ).toMatchObject({ width: textWidth, height: 20 });
         expect(
           resolveSceneTargets({
             ...read,

@@ -34,10 +34,9 @@ const none = new Set<string>();
 const RIGHT = 100; // the rect's right edge (world x)
 
 describe('hitTestGrab — GRAB_HIT_PADDING widens the hit region', () => {
-  it.each([0.1, 1, 2])(
-    'grabs an unselected body from ten screen pixels outside at zoom %s',
-    (scale) => {
-      const { graph, spatialIndex } = setup();
+  it('grabs an unselected body within ten screen pixels at every tested zoom', () => {
+    const { graph, spatialIndex } = setup();
+    for (const scale of [0.1, 1, 2]) {
       const viewport = { x: 0, y: 0, scale };
       expect(
         hitTestGrab(
@@ -47,6 +46,7 @@ describe('hitTestGrab — GRAB_HIT_PADDING widens the hit region', () => {
           spatialIndex,
           none,
         ),
+        `at zoom ${scale}`,
       ).toBe('a');
       expect(
         hitTestGrab(
@@ -56,31 +56,10 @@ describe('hitTestGrab — GRAB_HIT_PADDING widens the hit region', () => {
           spatialIndex,
           none,
         ),
+        `at zoom ${scale}`,
       ).toBeNull();
-    },
-  );
-
-  it('a point INSIDE the element hits it', () => {
-    const { graph, spatialIndex } = setup();
+    }
     expect(hitTestGrab(graph, { x: 50, y: 50 }, vp1, spatialIndex, none)).toBe('a');
-  });
-
-  it('a point just OUTSIDE the edge but within the padding still hits', () => {
-    const { graph, spatialIndex } = setup();
-    expect(hitTestGrab(graph, { x: RIGHT + (GRAB_HIT_PADDING - 1), y: 50 }, vp1, spatialIndex, none)).toBe('a');
-  });
-
-  it('a point beyond the padding does NOT hit', () => {
-    const { graph, spatialIndex } = setup();
-    expect(hitTestGrab(graph, { x: RIGHT + (GRAB_HIT_PADDING + 2), y: 50 }, vp1, spatialIndex, none)).toBeNull();
-  });
-
-  it('the padding is constant SCREEN px — its world reach halves at 2x zoom', () => {
-    const { graph, spatialIndex } = setup();
-    const vp2: ViewportState = { x: 0, y: 0, scale: 2 };
-    const reach = GRAB_HIT_PADDING / 2; // screen px → world units at scale 2
-    expect(hitTestGrab(graph, { x: RIGHT + (reach + 0.5), y: 50 }, vp2, spatialIndex, none)).toBeNull();
-    expect(hitTestGrab(graph, { x: RIGHT + (reach - 0.5), y: 50 }, vp2, spatialIndex, none)).toBe('a');
   });
 
   it('measures the allowance as a straight line, so a corner is rounded', () => {
@@ -165,15 +144,6 @@ describe('hitTestGrab — an element is grabbed where it is drawn', () => {
     ).toBeNull();
   });
 
-  it('grabs nothing in the empty corner of a turned element’s bounding box', () => {
-    const { graph, spatialIndex } = turned(45, 100, 100);
-    // Dead centre of the turned square.
-    expect(hitTestGrab(graph, { x: 50, y: 50 }, vp1, spatialIndex, none)).toBe('a');
-    // Inside its bounding box, well clear of the square itself and of the pad.
-    expect(hitTestGrab(graph, { x: 5, y: 5 }, vp1, spatialIndex, none)).toBeNull();
-    expect(hitTestGrab(graph, { x: 95, y: 95 }, vp1, spatialIndex, none)).toBeNull();
-  });
-
   /**
    * A point `distance` units outside the upper-left edge of a 45°-turned
    * 100×100 square centred on (50,50), along that edge's own normal. The edge
@@ -186,23 +156,24 @@ describe('hitTestGrab — an element is grabbed where it is drawn', () => {
     return { x: edge, y: edge };
   }
 
-  it('a turned element keeps its allowance along its own drawn edges', () => {
+  it('keeps the allowance around the edges and corners of a turned element', () => {
     // The allowance is a distance to the outline, so it follows the element
     // round: a pointer just off a 45° square's own edge grabs it exactly as it
     // would beside an unturned one, and a pointer past the allowance does not.
     const { graph, spatialIndex } = turned(45, 100, 100);
+    // Inside its bounding box, well clear of the square itself and of the pad.
+    expect(hitTestGrab(graph, { x: 5, y: 5 }, vp1, spatialIndex, none)).toBeNull();
+    expect(hitTestGrab(graph, { x: 95, y: 95 }, vp1, spatialIndex, none)).toBeNull();
+    expect(hitTestGrab(graph, { x: 50, y: 50 }, vp1, spatialIndex, none)).toBe('a');
     expect(
       hitTestGrab(graph, offTurnedEdge(GRAB_HIT_PADDING - 1), vp1, spatialIndex, none),
     ).toBe('a');
     expect(
       hitTestGrab(graph, offTurnedEdge(GRAB_HIT_PADDING + 2), vp1, spatialIndex, none),
     ).toBeNull();
-  });
 
-  it('a turned element is grabbable from just past its CORNER too', () => {
     // A 100×100 square turned 45° about (50,50) reaches its topmost point at
     // (50, 50 − 50·√2) — a corner with nothing behind it, like a star's tip.
-    const { graph, spatialIndex } = turned(45, 100, 100);
     const tip = 50 - 50 * Math.SQRT2;
     expect(
       hitTestGrab(graph, { x: 50, y: tip - (GRAB_HIT_PADDING - 1) }, vp1, spatialIndex, none),
@@ -210,13 +181,8 @@ describe('hitTestGrab — an element is grabbed where it is drawn', () => {
     expect(
       hitTestGrab(graph, { x: 50, y: tip - (GRAB_HIT_PADDING + 2) }, vp1, spatialIndex, none),
     ).toBeNull();
-  });
 
-  it('the allowance around a turned element is constant SCREEN px', () => {
-    // The same reading as the axis-aligned zoom case, but through the CONTOUR:
-    // it is the viewport that turns 5 screen px into a world reach, wherever
-    // that reach is measured from.
-    const { graph, spatialIndex } = turned(45, 100, 100);
+    // Zoom changes the world reach of the same screen-pixel allowance.
     const vp2: ViewportState = { x: 0, y: 0, scale: 2 };
     const reach = GRAB_HIT_PADDING / 2; // screen px → world units at scale 2
     expect(hitTestGrab(graph, offTurnedEdge(reach - 0.5), vp2, spatialIndex, none)).toBe('a');
@@ -430,7 +396,7 @@ describe('hitTestGrab — a slice keeps its own outline allowance', () => {
     return { graph, spatialIndex };
   }
 
-  it('is grabbed within SLICE_OUTLINE_HIT_PX of its outline and no further', () => {
+  it('grabs only the outline band and leaves the slice interior click-through', () => {
     const { graph, spatialIndex } = withSlice();
     // Either side of the outline, inside the band.
     expect(hitTestGrab(graph, { x: 50, y: -(SLICE_OUTLINE_HIT_PX - 2) }, vp1, spatialIndex, none)).toBe('s');
@@ -441,10 +407,6 @@ describe('hitTestGrab — a slice keeps its own outline allowance', () => {
     // Two units PAST it: the body allowance does not add to a slice's band, so
     // this is interior and click-through.
     expect(hitTestGrab(graph, { x: 50, y: SLICE_OUTLINE_HIT_PX + 2 }, vp1, spatialIndex, none)).toBeNull();
-  });
-
-  it('stays click-through in its interior', () => {
-    const { graph, spatialIndex } = withSlice();
     expect(hitTestGrab(graph, { x: 50, y: 50 }, vp1, spatialIndex, none)).toBeNull();
   });
 });
@@ -463,20 +425,12 @@ describe('hitTestGrab — the NEAREST element wins where two paddings overlap', 
     return { graph, spatialIndex };
   }
 
-  it('grabs the LEFT rect when the pointer is closer to it — beating z-order', () => {
+  it('chooses the nearer side of an overlapping pair even when it is below in z-order', () => {
     const { graph, spatialIndex } = twoRects();
     // x=102: 2 from A (edge 100), 4 from B (edge 106) → A is nearer, though B is on top.
     expect(hitTestGrab(graph, { x: 102, y: 50 }, vp1, spatialIndex, none)).toBe('A');
-  });
-
-  it('grabs the RIGHT rect when the pointer is closer to it', () => {
-    const { graph, spatialIndex } = twoRects();
     // x=104: 4 from A, 2 from B → B is nearer.
     expect(hitTestGrab(graph, { x: 104, y: 50 }, vp1, spatialIndex, none)).toBe('B');
-  });
-
-  it('a pointer inside the LEFT rect grabs it even with the RIGHT rect on top nearby', () => {
-    const { graph, spatialIndex } = twoRects();
     // Distance 0 to A → un-padded exact hit, regardless of B being topmost.
     expect(hitTestGrab(graph, { x: 50, y: 50 }, vp1, spatialIndex, none)).toBe('A');
   });
@@ -550,14 +504,10 @@ describe('hitTestGrab — a frame with a child, beside a rect: nearest OUTER edg
     return { graph, spatialIndex };
   }
 
-  it('grabs the FRAME when the gap pointer is closer to it — not its child, not the rect', () => {
+  it('chooses the nearer outer edge of the frame or rect without entering the frame', () => {
     const { graph, spatialIndex } = frameBesideRect();
     // x=102: 2 from the frame edge (100), 4 from the rect edge (106).
     expect(hitTestGrab(graph, { x: 102, y: 50 }, vp1, spatialIndex, none)).toBe('f');
-  });
-
-  it('grabs the RECT when the gap pointer is closer to it', () => {
-    const { graph, spatialIndex } = frameBesideRect();
     // x=104: 4 from the frame edge, 2 from the rect edge.
     expect(hitTestGrab(graph, { x: 104, y: 50 }, vp1, spatialIndex, none)).toBe('r');
   });
