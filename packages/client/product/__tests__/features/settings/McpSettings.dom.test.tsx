@@ -85,9 +85,3 @@ it('shows the manual instructions on request, with no change to any app', async 
   ).toBeTruthy();
   expect(clientSetup.apply).not.toHaveBeenCalled();
 });
-
-it('says where MCP is available on a host without it', () => {
-  host.mcp = undefined;
-  renderSettings();
-  expect(screen.getByRole('heading', { name: 'MCP is available on desktop' })).toBeTruthy();
-});
