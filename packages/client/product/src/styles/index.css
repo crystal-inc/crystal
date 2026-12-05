@@ -561,6 +561,10 @@
   --app-shell-bg: #f2f2f2;
   --app-surface-bg: #ffffff;
   --app-control-bg: #f3f3f3;
+  --app-control-well-bg: #f4f4f4;
+  --app-control-raised-bg: #ffffff;
+  --app-control-raised-shadow:
+    0 0 1px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.06);
   /* The container a split work surface's panes sit in — and the tab merged
      into it. A breath off the white bar, so the container still reads. */
   --app-split-tray-bg: #ffffff;
@@ -815,6 +819,10 @@
   --app-shell-bg: #1a1a1a;
   --app-surface-bg: #1a1a1a;
   --app-control-bg: #303030;
+  --app-control-well-bg: #1f1f1f;
+  --app-control-raised-bg: #303030;
+  --app-control-raised-shadow:
+    0 0 1px rgb(255 255 255 / 0.1), 0 1px 3px rgb(0 0 0 / 0.4);
   /* A step lighter than the canvas (gray.850), as white sits over #fafafa in
      light: the pane tray and the page tab merged into it. */
   --app-split-tray-bg: #2a2a2a;
@@ -991,11 +999,11 @@
   --dashboard-bg-subtle: #fafafa; /* color.bg.subtle */
   --dashboard-surface: #ffffff; /* color.bg.surface */
   --dashboard-control: #e8e8e8; /* color.bg.control */
-  --dashboard-well: #f4f4f4; /* color.bg.well */
+  --dashboard-well: var(--app-control-well-bg);
   /* Notices on the dashboard take the quick actions' well, so an error reads as one of them. */
   --notice-surface: var(--dashboard-well);
   --notice-surface-hover: var(--dashboard-control);
-  --dashboard-raised: #ffffff; /* color.bg.raised */
+  --dashboard-raised: var(--app-control-raised-bg);
   --dashboard-mark: #f2f3f5;
   --dashboard-raised-hover: #f4f4f4;
   --dashboard-field: #f4f4f4; /* a text field on a card */
@@ -1014,8 +1022,7 @@
   --dashboard-text: #111111; /* color.text.primary */
   --dashboard-text-secondary: #3d3d3d; /* color.text.secondary */
   --dashboard-text-tertiary: #5e5e5e; /* color.text.tertiary */
-  --dashboard-shadow:
-    0 0 1px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.06); /* shadow.ring + shadow.drop */
+  --dashboard-shadow: var(--app-control-raised-shadow);
   --app-prompt-tray-bg: var(--dashboard-well);
   --app-surface-bg: var(--dashboard-raised);
   --app-contour-shadow: var(--dashboard-shadow);
@@ -1026,8 +1033,6 @@
   --dashboard-bg-subtle: #242424; /* the tray, as the editor's work surface */
   --dashboard-surface: #2a2a2a; /* cards on the tray */
   --dashboard-control: #303030;
-  --dashboard-well: #1f1f1f; /* insets on the tray */
-  --dashboard-raised: #303030;
   --dashboard-mark: #2b2b2b;
   --dashboard-raised-hover: #383838;
   --dashboard-field: #1f1f1f;
@@ -1046,6 +1051,4 @@
   --dashboard-text: #e8e8e8;
   --dashboard-text-secondary: #bdbdbd;
   --dashboard-text-tertiary: #9a9a9a;
-  --dashboard-shadow:
-    0 0 1px rgb(255 255 255 / 0.1), 0 1px 3px rgb(0 0 0 / 0.4);
 }

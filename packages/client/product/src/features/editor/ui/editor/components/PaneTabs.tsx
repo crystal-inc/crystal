@@ -1,10 +1,16 @@
-import { Tooltip, TooltipSizeProvider } from '@repo/ui-kit/overlays';
-import { useSyncExternalStore, type ReactNode, type RefCallback } from 'react';
-import { X } from '@repo/ui-kit/icons';
+import {
+  ContextMenu,
+  Tooltip,
+  TooltipSizeProvider,
+} from '@repo/ui-kit/overlays';
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useDraggable } from '@repo/ui-kit/list/drag';
+import { Plus, X } from '@repo/ui-kit/icons';
 import { PANEL_SPACE_TAB_HEIGHT } from '@/features/editor/core/editor-space/panelSpacePanes';
 import type { EditorPaneContent } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
 import { CONTROL_ROW_INSET } from '@/shared/app-shell/metrics';
+import { TabOptionsMenu, type TabOption } from './TabOptionsMenu';
 
 import {
   SpaceTabLabel as PaneTabLabel,
@@ -13,6 +19,7 @@ import {
   spaceTabShellClassName as paneTabShellClassName,
 } from './spaceTabStyles';
 
+const noAction = () => {};
 const noMetadata = () => () => {};
 export const paneTabActionClassName =
   'flex h-[22px] shrink-0 items-center justify-center gap-1.5 rounded-[7px] px-1.5 text-app-label-muted hover:bg-app-control-hover hover:text-foreground';
@@ -40,19 +47,22 @@ function observeTabStrip(strip: HTMLDivElement | null) {
 
 export function PaneTabs({
   label,
-  space,
+  kind,
+  tabs,
+  add,
   actions,
-  children,
 }: {
   label: string;
-  space?: boolean;
-  actions: ReactNode;
-  children: ReactNode;
+  kind: 'space' | 'code';
+  tabs: readonly PaneTabItem[];
+  add?: { label: string; onClick(): void };
+  actions?: ReactNode;
 }) {
   return (
     <TooltipSizeProvider size='compact'>
       <div
-        data-panel-space-tab-strip={space ? '' : undefined}
+        data-panel-space-tab-strip={kind === 'space' ? '' : undefined}
+        data-code-preview-strip={kind === 'code' ? '' : undefined}
         className='flex shrink-0 items-center gap-1 px-0.5'
         style={{
           height: PANEL_SPACE_TAB_HEIGHT,
@@ -67,43 +77,104 @@ export function PaneTabs({
           style={{ maskImage: TAB_STRIP_MASK, WebkitMaskImage: TAB_STRIP_MASK }}
           onScroll={(event) => updateTabStripFade(event.currentTarget)}
         >
-          <div className='flex w-max items-center gap-0.5 p-2'>{children}</div>
+          <div className='flex w-max items-center gap-0.5 p-2'>
+            {tabs.map((tab) => (
+              <PaneTab key={tab.id} {...tab} />
+            ))}
+            <span
+              data-panel-space-tab-slot
+              aria-hidden='true'
+              hidden
+              className='invisible h-[22px] max-w-44 shrink-0 truncate px-[26px] text-label font-[420]'
+            />
+          </div>
         </div>
+        {add ? <PaneTabAddButton {...add} /> : null}
         {actions}
       </div>
     </TooltipSizeProvider>
   );
 }
 
-export function PaneTab({
-  id,
-  tab,
+function PaneTabAddButton({
   label,
-  panelId,
-  active,
-  dragRef,
-  onSelect,
-  onClose,
+  onClick,
 }: {
+  label: string;
+  onClick(): void;
+}) {
+  return (
+    <Tooltip label={label}>
+      <button
+        type='button'
+        aria-label={label}
+        className={paneTabActionClassName}
+        onClick={onClick}
+      >
+        <Plus size={13} aria-hidden='true' />
+      </button>
+    </Tooltip>
+  );
+}
+
+interface PaneTabMenuActions {
+  pip?: { open?: () => void };
+  close?: () => void;
+}
+
+interface PaneTabItem {
   id: string;
   tab?: EditorPaneContent;
   label?: string;
+  sourceTabId?: string;
   panelId: string;
   active: boolean;
-  dragRef?: RefCallback<HTMLButtonElement>;
+  draggable?: boolean;
+  menu?: PaneTabMenuActions;
   onSelect(): void;
   onClose?(): void;
-}) {
+}
+
+function paneTabMenuItems(menu: PaneTabMenuActions): TabOption[] {
+  const items: TabOption[] = [];
+  if (menu.pip)
+    items.push({
+      label: 'Open in PiP',
+      disabled: !menu.pip.open,
+      onSelect: menu.pip.open ?? noAction,
+    });
+  if (menu.close) items.push({ label: 'Close tab', onSelect: menu.close });
+  return items;
+}
+
+function PaneTab({
+  id,
+  tab,
+  label,
+  sourceTabId,
+  panelId,
+  active,
+  draggable = true,
+  menu,
+  onSelect,
+  onClose,
+}: PaneTabItem) {
+  const { ref } = useDraggable(id);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const items = menu ? paneTabMenuItems(menu) : [];
   const title = useSyncExternalStore(
     tab?.adapter.subscribeMetadata ?? noMetadata,
     () => tab?.adapter.getMetadata?.().title || tab?.title || label || 'View',
   );
-  return (
-    <div
-      data-panel-space-tab={dragRef ? id : undefined}
-      className={`${paneTabShellClassName(active)}
-      data-[panel-space-tab-parked]:invisible data-[space-tab-aloft]:opacity-0`}
-    >
+  const actionClassName = `${paneTabCloseClassName} hover:bg-app-control-hover hover:text-foreground`;
+  const shell = {
+    'data-panel-space-tab': id,
+    'data-pane-tab-source-id': sourceTabId,
+    className: `${paneTabShellClassName(active)}
+        data-[panel-space-tab-parked]:invisible data-[space-tab-aloft]:opacity-0`,
+  };
+  const content = (
+    <>
       <Tooltip text={title}>
         <button
           id={id}
@@ -111,17 +182,13 @@ export function PaneTab({
           role='tab'
           aria-controls={panelId}
           aria-selected={active}
-          ref={dragRef}
-          onPointerDown={
-            dragRef
-              ? (event) => {
-                  if (event.button === 0)
-                    event.currentTarget.setPointerCapture?.(event.pointerId);
-                }
-              : undefined
-          }
+          ref={draggable ? ref : undefined}
+          onPointerDown={(event) => {
+            if (draggable && event.button === 0)
+              event.currentTarget.setPointerCapture?.(event.pointerId);
+          }}
           onClick={onSelect}
-          className={`${paneTabLabelClassName} ${dragRef ? 'cursor-default touch-none select-none' : ''}`}
+          className={`${paneTabLabelClassName} cursor-default touch-none select-none`}
         >
           <PaneTabLabel
             browser={tab?.adapter.descriptor.resource.kind === 'browser'}
@@ -134,7 +201,7 @@ export function PaneTab({
           <button
             type='button'
             aria-label={`Close ${title}`}
-            className={`${paneTabCloseClassName} hover:bg-app-control-hover hover:text-foreground`}
+            className={actionClassName}
             onClick={onClose}
           >
             <X
@@ -145,7 +212,35 @@ export function PaneTab({
             />
           </button>
         </Tooltip>
+      ) : menu ? (
+        <TabOptionsMenu
+          name={title}
+          items={items}
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+          triggerClassName={actionClassName}
+          zIndex={62}
+        />
       ) : null}
-    </div>
+    </>
+  );
+  if (!menu) return <div {...shell}>{content}</div>;
+  return (
+    <ContextMenu>
+      <ContextMenu.Trigger {...shell} onContextMenu={() => setMenuOpen(false)}>
+        {content}
+      </ContextMenu.Trigger>
+      <ContextMenu.Content>
+        {items.map((item) => (
+          <ContextMenu.Item
+            key={item.label}
+            onSelect={item.onSelect}
+            disabled={item.disabled}
+          >
+            {item.label}
+          </ContextMenu.Item>
+        ))}
+      </ContextMenu.Content>
+    </ContextMenu>
   );
 }

@@ -3,9 +3,13 @@ import { fitBoundsToViewport } from '@repo/engine/geometry';
 import { WebImportLayerTreeSchema } from '@repo/api-contracts';
 import { createNode } from '@repo/engine/nodes';
 import { nodeSceneTargets } from '@repo/engine/scene';
+import { sha256 } from '@repo/shared';
+import { WorkspaceDoc, type WorkspaceDocOptions } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { convertWebLayersToSourceIR } from '@repo/workspace/web-import';
+import { localLibraryFixture } from '@test/features/workspace-runtime/_library';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
+import { importCodeViews } from '@/features/editor/core/browser/importCodeViews';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import {
   INSERT_FROM_BROWSER_LABEL,
@@ -31,8 +35,22 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function openCanvasSession() {
-  const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
+async function openCanvasSession({
+  workspaceId = crypto.randomUUID(),
+  persisted = false,
+  backend,
+  storage,
+}: {
+  workspaceId?: string;
+  persisted?: boolean;
+  backend?: 'yjs' | 'compact';
+  storage?: WorkspaceDocOptions['storage'];
+} = {}) {
+  const doc = await (persisted ? WorkspaceDoc : WorkspaceTesting).open({
+    workspaceId,
+    backend,
+    storage,
+  });
   const page = doc.getPages()[0]!;
   const owned = createPageCanvasSession(
     doc,
@@ -53,6 +71,322 @@ async function openCanvasSession() {
 
 const captureIrFixture = () =>
   convertWebLayersToSourceIR(WebImportLayerTreeSchema.parse(TREE));
+
+describe('importCodeViews', () => {
+  const views = ['Orders', 'Pending', 'Return dialog'].map((name) => ({
+    name,
+    url: 'http://localhost:4173/orders',
+    expect: { selector: 'main' },
+  }));
+
+  it('imports native vector exports without a browser host and preserves per-view warnings', async () => {
+    const { session, graph } = await openCanvasSession();
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 120"><rect width="300" height="120" fill="#eee"/><text x="16" y="50">Pickup status</text></svg>';
+    const results = await importCodeViews(
+      [
+        { name: 'Unavailable', error: 'No artifact was generated.' },
+        {
+          name: 'Pickup',
+          artifact: { format: 'svg', content: svg },
+          warnings: ['Text baseline estimated.'],
+        },
+      ],
+      {},
+      session,
+      new AbortController().signal,
+      'native-artifact',
+    );
+    expect(results).toEqual([
+      {
+        name: 'Unavailable',
+        status: 'failed',
+        reason: 'No artifact was generated.',
+      },
+      {
+        name: 'Pickup',
+        status: 'imported',
+        rootIds: [expect.any(String)],
+        warnings: ['Text baseline estimated.'],
+      },
+    ]);
+    expect(graph.getNode(graph.getRootIds()[0]!)?.name).toBe('Pickup');
+  });
+
+  it('inserts and names each captured state, returning failures by view', async () => {
+    const { session, graph } = await openCanvasSession();
+    const captureImportView = vi
+      .fn()
+      .mockResolvedValue({
+        ok: true,
+        layerTree: TREE,
+        warnings: [{ code: 'unavailable-asset' }],
+      })
+      .mockResolvedValueOnce({ ok: true, layerTree: TREE, warnings: [] })
+      .mockResolvedValueOnce({
+        ok: false,
+        error: 'capture-failed',
+        message: 'State did not appear.',
+      });
+    const results = await importCodeViews(
+      views,
+      { captureImportView },
+      session,
+      new AbortController().signal,
+      'browser-views',
+    );
+
+    expect(results).toEqual([
+      expect.objectContaining({
+        name: 'Orders',
+        status: 'imported',
+        rootIds: [expect.any(String)],
+      }),
+      expect.objectContaining({
+        name: 'Pending',
+        status: 'failed',
+        reason: 'State did not appear.',
+      }),
+      expect.objectContaining({
+        name: 'Return dialog',
+        status: 'imported',
+        warnings: ['unavailable-asset'],
+      }),
+    ]);
+    expect(graph.getRootIds().map((id) => graph.getNode(id)?.name)).toEqual([
+      'Orders',
+      'Return dialog',
+    ]);
+  });
+
+  it('stops a cancelled capture before writing any layers', async () => {
+    const { session, graph } = await openCanvasSession();
+    const abort = new AbortController();
+    const captureImportView = vi.fn().mockImplementation(async () => {
+      abort.abort();
+      return { ok: true, layerTree: TREE, warnings: [] };
+    });
+    await expect(
+      importCodeViews(
+        views,
+        { captureImportView },
+        session,
+        abort.signal,
+        'cancelled-import',
+      ),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(graph.getRootIds()).toHaveLength(0);
+    expect(captureImportView).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['yjs', 'compact', 'native journal'] as const)(
+    'replays an accepted %s import after reopening without capturing or inserting it again',
+    async (backend) => {
+      const library =
+        backend === 'native journal' ? localLibraryFixture() : null;
+      const options = library
+        ? {
+            persisted: true,
+            workspaceId: library.ref.workspaceId,
+            storage: library.storage.forDocument(library.ref.workspaceId),
+          }
+        : {
+            persisted: true,
+            backend:
+              backend === 'compact' ? ('compact' as const) : ('yjs' as const),
+          };
+      const { session, doc } = await openCanvasSession(options);
+      const captureImportView = vi.fn().mockResolvedValue({
+        ok: true,
+        layerTree: TREE,
+        warnings: [],
+      });
+      const signal = new AbortController().signal;
+      const operationId = 'lost-reply';
+      const results = await importCodeViews(
+        views,
+        { captureImportView },
+        session,
+        signal,
+        operationId,
+      );
+      await doc.destroy();
+
+      const reopened = await openCanvasSession({
+        ...options,
+        workspaceId: doc.id,
+      });
+      expect(reopened.doc).not.toBe(doc);
+      expect(
+        reopened.doc.readOperationReceipt(
+          `code-view-import:${sha256(operationId)}`,
+        ),
+      ).toEqual({
+        requestDigest: sha256(JSON.stringify(views)),
+        pageId: reopened.session.binding.getPage().id,
+        views: Object.fromEntries(
+          results.flatMap((result, index) =>
+            result.status === 'imported' ? [[index, result.rootIds]] : [],
+          ),
+        ),
+      });
+      await expect(
+        importCodeViews(
+          views,
+          { captureImportView },
+          reopened.session,
+          signal,
+          operationId,
+        ),
+      ).resolves.toEqual(results);
+      expect(reopened.graph.getRootIds()).toHaveLength(views.length);
+      expect(captureImportView).toHaveBeenCalledTimes(views.length);
+    },
+  );
+
+  it('rolls back the receipt with the native write so an identical request can retry', async () => {
+    const library = localLibraryFixture();
+    const { session, doc, graph } = await openCanvasSession({
+      workspaceId: library.ref.workspaceId,
+      persisted: true,
+      storage: library.storage.forDocument(library.ref.workspaceId),
+    });
+    const operationId = 'failed-resource-preparation';
+    const sourceFamily = 'Custom Source Sans';
+    const captureImportView = vi.fn().mockResolvedValue({
+      ok: true,
+      layerTree: {
+        ...TREE,
+        root: {
+          ...TREE.root,
+          children: [
+            {
+              kind: 'text',
+              name: 'Heading',
+              rect: { x: 44, y: 74, width: 100, height: 20 },
+              text: {
+                characters: 'Heading',
+                fontFamily: sourceFamily,
+                fontSize: 16,
+                color: { r: 0, g: 0, b: 0, a: 1 },
+              },
+            },
+          ],
+        },
+        fonts: [
+          {
+            family: sourceFamily,
+            weight: 400,
+            italic: false,
+            dataUrl: 'data:font/ttf;base64,AAEAAAcJ',
+          },
+        ],
+      },
+      warnings: [],
+    });
+    const execute = () =>
+      importCodeViews(
+        views.slice(0, 1),
+        { captureImportView },
+        session,
+        new AbortController().signal,
+        operationId,
+      );
+    doc.setPersistencePreparation({
+      pending: () => false,
+      async prepare() {
+        throw new Error('Source font could not be registered.');
+      },
+    });
+    await expect(execute()).resolves.toEqual([
+      expect.objectContaining({
+        status: 'failed',
+        reason: expect.stringContaining('Source font could not be registered.'),
+      }),
+    ]);
+    expect(graph.getRootIds()).toHaveLength(0);
+    expect(doc.getFonts()).toHaveLength(0);
+    expect(
+      doc.readOperationReceipt(`code-view-import:${sha256(operationId)}`),
+    ).toBeUndefined();
+    doc.setPersistencePreparation(undefined);
+    await doc.flushPersistence();
+    await expect(execute()).resolves.toEqual([
+      expect.objectContaining({ status: 'imported' }),
+    ]);
+    expect(graph.getRootIds()).toHaveLength(1);
+    expect(captureImportView).toHaveBeenCalledTimes(2);
+    expect(doc.getFonts()).toMatchObject([
+      {
+        family: expect.stringContaining(sourceFamily),
+        bytes: new Uint8Array([0, 1, 0, 0, 7, 9]),
+      },
+    ]);
+  });
+
+  it('preserves accepted views across retries and ordinary Undo', async () => {
+    const { session, doc, graph } = await openCanvasSession();
+    const failure = new AbortController();
+    const success = new AbortController();
+    const capture = { ok: true, layerTree: TREE, warnings: [] };
+    const captureImportView = vi
+      .fn()
+      .mockResolvedValue(capture)
+      .mockResolvedValueOnce(capture)
+      .mockImplementationOnce(async () => {
+        failure.abort();
+        return capture;
+      });
+    const browser = { captureImportView };
+    await expect(
+      importCodeViews(views, browser, session, failure.signal, 'interrupted'),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    const firstRoot = graph.getRootIds()[0];
+    expect(firstRoot).toBeDefined();
+    await doc.undo.undoAsync();
+    expect(graph.getRootIds()).toHaveLength(0);
+
+    const results = await importCodeViews(
+      views,
+      browser,
+      session,
+      success.signal,
+      'interrupted',
+    );
+    expect(results[0]).toMatchObject({
+      status: 'imported',
+      rootIds: [firstRoot],
+    });
+    expect(graph.getRootIds()).toHaveLength(2);
+    expect(captureImportView).toHaveBeenCalledTimes(4);
+  });
+
+  it('shares accepted roots between simultaneous deliveries of one import', async () => {
+    const { session, graph } = await openCanvasSession();
+    const captureImportView = vi.fn().mockResolvedValue({
+      ok: true,
+      layerTree: TREE,
+      warnings: [],
+    });
+    const execute = () =>
+      importCodeViews(
+        views,
+        { captureImportView },
+        session,
+        new AbortController().signal,
+        'simultaneous-delivery',
+      );
+    const [first, second] = await Promise.all([execute(), execute()]);
+    expect(second).toEqual(first);
+    expect(first.map(({ status }) => status)).toEqual([
+      'imported',
+      'imported',
+      'imported',
+    ]);
+    expect(graph.getRootIds()).toHaveLength(views.length);
+    expect(captureImportView).toHaveBeenCalledTimes(views.length);
+  });
+});
 
 describe('insertCapturedLayers', () => {
   it('inserts right of existing content as one undo step, selected and zoomed', async () => {

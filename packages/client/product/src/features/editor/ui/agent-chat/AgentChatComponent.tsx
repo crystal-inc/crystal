@@ -1,6 +1,5 @@
 import type { ExternalBrowserHost } from '@/platform';
 import { useRef, useState, type ReactNode } from 'react';
-import type { AgentChatAction } from '@repo/api-contracts';
 import { AgentChatActionCard } from './cards/AgentChatActionCard';
 import { TextWithLinks } from '@/shared/markdown/TextWithLinks';
 import type { CurrentChatComponentArtifact } from '@/features/agent/domain/agentArtifacts';
@@ -18,7 +17,9 @@ type ComponentProps<
 > = Readonly<{
   artifact: ComponentArtifacts[Component];
   externalBrowsers?: ExternalBrowserHost;
-  onAction?: (action: AgentChatAction) => Promise<void>;
+  onAction?: (action: ComponentArtifacts[Component]['action']) => Promise<void>;
+  connected?: boolean;
+  errorAction?: Readonly<{ label: string; onClick: () => void }>;
   resolveBrowserUrl?: () => Promise<string>;
 }>;
 type ComponentExecution = Readonly<{
@@ -55,13 +56,13 @@ export function AgentChatComponent(props: ComponentProps) {
   );
 }
 
-function AgentChatComponentFrame(props: ComponentProps) {
+function AgentChatComponentFrame({ errorAction, ...props }: ComponentProps) {
   const [state, setState] = useState<'idle' | 'pending' | { error: string }>(
     'idle',
   );
   const inFlight = useRef(false);
   const run = async (action: () => Promise<void>) => {
-    if (inFlight.current || !props.onAction) return;
+    if (inFlight.current || !props.onAction || props.connected) return;
     inFlight.current = true;
     setState('pending');
     try {
@@ -86,10 +87,21 @@ function AgentChatComponentFrame(props: ComponentProps) {
       aria-busy={pending}
     >
       {renderComponent(props.artifact.component, { ...props, pending, run })}
-      {typeof state === 'object' ? (
-        <p role='alert' className='text-app-label-muted'>
-          <TextWithLinks text={state.error} external />
-        </p>
+      {typeof state === 'object' && !props.connected ? (
+        <div className='flex flex-wrap items-baseline gap-x-2'>
+          <p role='alert' className='text-app-label-muted'>
+            <TextWithLinks text={state.error} external />
+          </p>
+          {errorAction ? (
+            <button
+              type='button'
+              className='text-app-label-muted underline'
+              onClick={errorAction.onClick}
+            >
+              {errorAction.label}
+            </button>
+          ) : null}
+        </div>
       ) : null}
       {!props.onAction ? (
         <div className='text-app-label-muted'>

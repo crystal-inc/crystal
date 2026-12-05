@@ -1,9 +1,10 @@
-import { use, useEffect } from 'react';
+import { use } from 'react';
+import { useMountEffect } from '@repo/shared/react';
 import {
-  hasPendingEditorPrompt,
+  peekPendingEditorPrompt,
   takePendingEditorPrompt,
 } from '@/features/editor/core/pending-prompt/pendingEditorPrompt';
-import { WorkSpaceContext } from './WorkSpaceContext';
+import { WorkSpaceContext, type WorkSpaceValue } from './WorkSpaceContext';
 
 /**
  * Starts the chat a prompt written before this file existed asked for — the dashboard's
@@ -13,20 +14,52 @@ import { WorkSpaceContext } from './WorkSpaceContext';
  */
 export function PendingPromptBridge() {
   const workSpace = use(WorkSpaceContext);
-  const documentId = workSpace?.documentId;
-  const ready = workSpace?.canCreateChat ?? false;
-  const startChat = workSpace?.startChat;
-  useEffect(() => {
-    if (!documentId || !ready || !startChat) return;
-    if (!hasPendingEditorPrompt(documentId)) return;
-    const prompt = takePendingEditorPrompt(documentId);
+  const prompt = workSpace && peekPendingEditorPrompt(workSpace.documentId);
+  if (!workSpace || !prompt) return null;
+  const ready = prompt.requiresLocalFolder
+    ? workSpace.canCreateDeviceChat
+    : workSpace.canCreateChat;
+  return (
+    <>
+      {prompt.requiresLocalFolder ? (
+        <OpenPendingChat
+          key={`open:${workSpace.documentId}`}
+          workSpace={workSpace}
+        />
+      ) : null}
+      {ready ? (
+        <StartPendingChat
+          key={`start:${workSpace.documentId}`}
+          workSpace={workSpace}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function OpenPendingChat({ workSpace }: { workSpace: WorkSpaceValue }) {
+  useMountEffect(() => workSpace.openChat());
+  return null;
+}
+
+function StartPendingChat({ workSpace }: { workSpace: WorkSpaceValue }) {
+  useMountEffect(() => {
+    const { documentId, startChat } = workSpace;
+    const prompt = peekPendingEditorPrompt(documentId);
     if (!prompt) return;
-    startChat(
+    const admitted = startChat(
       prompt.text,
       prompt.modelId,
       undefined,
-      prompt.attachments ? { attachments: prompt.attachments } : undefined,
+      prompt.attachments || prompt.requiresLocalFolder
+        ? {
+            ...(prompt.attachments ? { attachments: prompt.attachments } : {}),
+            ...(prompt.requiresLocalFolder && { requiresLocalFolder: true }),
+          }
+        : undefined,
     );
-  }, [documentId, ready, startChat]);
+    if (admitted || !prompt.requiresLocalFolder)
+      takePendingEditorPrompt(documentId);
+  });
   return null;
 }

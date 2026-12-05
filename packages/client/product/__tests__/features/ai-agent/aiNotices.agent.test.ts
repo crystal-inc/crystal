@@ -11,6 +11,7 @@ import {
   GENERIC_DELIVERY_FAILURE,
   agentSessionNotice,
   agentToolCardLabel,
+  agentToolGroupLabel,
   agentTurnFailureNotice,
   agentUndoNotice,
   agentServerUndoNotice,
@@ -18,7 +19,6 @@ import {
 } from '@/features/ai-agent/domain/aiNotices';
 
 describe('agent copy', () => {
-
   it('uses public tool labels while keeping native subjects out of the card', () => {
     const tools = [
       ['native:claude:Bash', 'Running command', 'Ran command'],
@@ -43,16 +43,31 @@ describe('agent copy', () => {
 
     for (const [name, label, completedLabel] of tools) {
       const inputs = { name, subject, count: 3 };
-      expect(agentToolCardLabel({ ...inputs, status: 'running' }), name).toBe(label);
+      expect(agentToolCardLabel({ ...inputs, status: 'running' }), name).toBe(
+        label,
+      );
       if (completedLabel) {
-        expect(agentToolCardLabel({ ...inputs, status: 'completed' }), name).toBe(completedLabel);
-        expect(agentToolCardLabel({ ...inputs, status: 'failed' }), name).toBe(label);
+        expect(
+          agentToolCardLabel({ ...inputs, status: 'completed' }),
+          name,
+        ).toBe(completedLabel);
+        expect(agentToolCardLabel({ ...inputs, status: 'failed' }), name).toBe(
+          label,
+        );
       }
     }
 
-    const unknown = { name: 'native:other:unrecognized_private_tool', subject, count: 3 };
-    expect(agentToolCardLabel({ ...unknown, status: 'completed' })).toBe('Using tool');
-    expect(agentToolCardLabel({ ...unknown, status: 'failed' })).toBe('Using tool');
+    const unknown = {
+      name: 'native:other:unrecognized_private_tool',
+      subject,
+      count: 3,
+    };
+    expect(agentToolCardLabel({ ...unknown, status: 'completed' })).toBe(
+      'Using tool',
+    );
+    expect(agentToolCardLabel({ ...unknown, status: 'failed' })).toBe(
+      'Using tool',
+    );
   });
 
   it.each([
@@ -202,4 +217,86 @@ it('R172 unknown forged edit code/message, authentication and cancellation remai
       GENERIC_DELIVERY_FAILURE,
     ),
   ).toBe('Sending was cancelled.');
+});
+
+describe('Code mode tool labels', () => {
+  it('labels browser activity and captured previews in chat', () => {
+    const browser = { name: 'browser', subject: null, count: 0 };
+    expect(agentToolCardLabel({ ...browser, status: 'running' })).toBe(
+      'Using browser',
+    );
+    expect(
+      agentToolCardLabel({ ...browser, status: 'completed', hasPreview: true }),
+    ).toBe('Browser preview');
+    expect(agentToolGroupLabel({ name: 'browser', status: 'completed' })).toBe(
+      'Browser activity',
+    );
+  });
+
+  it.each([
+    ['running', 0, 'Starting code work'],
+    ['completed', 0, 'Started code work'],
+    ['completed', 2, 'Started code work on 2 layers'],
+  ] as const)(
+    'labels code work when %s with %s target layers',
+    (status, count, expected) => {
+      expect(
+        agentToolCardLabel({
+          name: 'begin_work',
+          subject: 'code',
+          status,
+          count,
+        }),
+      ).toBe(expected);
+    },
+  );
+
+  it.each([
+    ['ready', 'running', 2, 'Marking 2 layers as ready for dev'],
+    ['already_ready', 'completed', 2, '2 layers already ready for dev'],
+    ['not_ready', 'completed', 1, 'Cleared ready for dev on 1 layer'],
+    [
+      'already_not_ready',
+      'completed',
+      2,
+      'Ready for dev already off on 2 layers',
+    ],
+    [null, 'completed', 1, 'Updated ready for dev'],
+  ] as const)(
+    'labels ready for dev activity %s when %s',
+    (subject, status, count, expected) => {
+      expect(
+        agentToolCardLabel({
+          name: 'set_ready_for_dev',
+          subject,
+          status,
+          count,
+        }),
+      ).toBe(expected);
+    },
+  );
+
+  it.each([
+    ['save_sync:out_of_sync', 'Code is out of sync'],
+    ['remove_sync:in_sync', 'Code is in sync'],
+    ['remove_sync', 'Code mapping request finished'],
+  ])('uses recorded code status for %s', (subject, expected) => {
+    expect(
+      agentToolCardLabel({
+        name: 'code_project',
+        subject,
+        status: 'completed',
+        count: 0,
+      }),
+    ).toBe(expected);
+  });
+
+  it.each([
+    ['assets', 'Checking assets'],
+    ['unrecognized_internal_tool', 'Using tool'],
+  ])('uses a readable title for %s', (name, label) => {
+    expect(
+      agentToolCardLabel({ name, subject: null, count: 0, status: 'running' }),
+    ).toBe(label);
+  });
 });

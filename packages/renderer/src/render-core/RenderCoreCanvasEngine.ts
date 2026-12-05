@@ -3,7 +3,7 @@ import { RemoteSceneProjection } from '../core/RemoteSceneProjection';
 import { autoLayoutCanvasPreviewStore } from '../systems/AutoLayoutCanvasPreviewStore';
 import type { AutoLayoutSizingPreviewPort } from '../systems/autoLayoutSizingPreview';
 // packages/renderer/src/render-core/RenderCoreCanvasEngine.ts
-import type { CanvasStateProvider } from '../types';
+import type { CanvasPointing, CanvasStateProvider } from '../types';
 import type {
   SharedEngineContext,
   EnginePlugin,
@@ -223,6 +223,40 @@ const EMPTY_IDS: ReadonlySet<string> = new Set();
  * the WebGL surface.
  */
 export class RenderCoreCanvasEngine {
+  readonly pointing: CanvasPointing = {
+    resolveTarget: (point, primary) =>
+      this.destroyed || this.presentationResetting
+        ? null
+        : (this.context
+            ?.getPlugin<CanvasPointing>('selection')
+            ?.resolveTarget(point, primary) ?? null),
+    resolveClickTarget: (point, primary, additive) =>
+      this.destroyed || this.presentationResetting
+        ? null
+        : (this.context
+            ?.getPlugin<CanvasPointing>('selection')
+            ?.resolveClickTarget(point, primary, additive) ?? null),
+    cancelClickSequence: () => {
+      this.context
+        ?.getPlugin<CanvasPointing>('selection')
+        ?.cancelClickSequence();
+    },
+    hover: (point, primary) => {
+      if (this.destroyed || this.presentationResetting) return;
+      this.context?.getPlugin<CanvasPointing>('selection')?.hover(point, primary);
+    },
+    select: (point, additive, primary) => {
+      if (this.destroyed || this.presentationResetting) return;
+      this.context
+        ?.getPlugin<CanvasPointing>('selection')
+        ?.select(point, additive, primary);
+    },
+    clear: () => {
+      if (this.destroyed || this.presentationResetting) return;
+      this.context?.getPlugin<CanvasPointing>('selection')?.clear();
+    },
+  };
+
   get canvasAnimations() {
     return this.graphBinding.canvasAnimations;
   }
@@ -235,6 +269,9 @@ export class RenderCoreCanvasEngine {
   }
   get containerLabels() {
     return this.graphBinding.containerLabels;
+  }
+  hideComponentSetOutlines(): () => void {
+    return this.graphBinding.hideComponentSetOutlines();
   }
   private context: SharedEngineContext | null = null;
   private dirtyTracker: DirtyTracker | null = null;

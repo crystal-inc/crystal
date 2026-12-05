@@ -287,16 +287,24 @@ export const AgentEditorContextSchema = z
   .object({
     pageId: NodeIdSchema.nullable(),
     selectedIds: z.array(NodeIdSchema).max(AGENT_MAX_SELECTED_IDS),
+    mode: z.enum(['design', 'code']).optional(),
     space: AgentSpaceContextSchema.optional(),
   })
   .strict();
 export type AgentEditorContext = z.infer<typeof AgentEditorContextSchema>;
+
+/** Presentation only: the message remains in model input and durable history. */
+export const AgentMessagePresentationSchema = z.literal('hidden');
+export type AgentMessagePresentation = z.infer<
+  typeof AgentMessagePresentationSchema
+>;
 
 export const AgentSendMessageInputSchema = z
   .object({
     sessionId: AgentSessionIdSchema,
     model: AgentSessionModelChoiceSchema.optional(),
     text: z.string().trim().min(1).refine(messageTextFits),
+    presentation: AgentMessagePresentationSchema.optional(),
     attachmentIds: z
       .array(AgentAttachmentIdSchema)
       .max(AGENT_MAX_ATTACHMENTS)
@@ -353,6 +361,7 @@ export const AgentSessionEventPayloadSchema = z
         editorContext: AgentEditorContextSchema.optional(),
         ordinal: z.number().int().min(1),
         text: z.string().refine(messageTextFits),
+        presentation: AgentMessagePresentationSchema.optional(),
         fileMentions: z
           .array(AgentFileMentionSchema)
           .max(8)
@@ -373,6 +382,7 @@ export const AgentSessionEventPayloadSchema = z
         pending: z.literal(true).optional(),
         messageId: AgentTurnIdSchema,
         text: z.string().refine(messageTextFits),
+        presentation: AgentMessagePresentationSchema.optional(),
         fileMentions: z
           .array(AgentFileMentionSchema)
           .max(8)
@@ -678,6 +688,8 @@ export const AgentLookImageSchema = z
   .strict();
 export type AgentLookImage = z.infer<typeof AgentLookImageSchema>;
 
+export type AgentSessionPurpose = 'project-preview';
+
 export const agentContract = {
   ...agentAttachmentProcedures,
   createSession: oc
@@ -686,6 +698,7 @@ export const agentContract = {
         .object({
           documentId: DocumentIdSchema,
           model: AgentSessionModelChoiceSchema.optional(),
+          purpose: z.literal('project-preview').optional(),
         })
         .strict(),
     )

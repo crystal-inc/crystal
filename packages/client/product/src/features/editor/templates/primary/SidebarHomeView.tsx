@@ -7,15 +7,23 @@ import {
   useSceneRootIds,
 } from '@/features/editor/core/hooks';
 import {
+  editorStorage,
   EDITOR_STORAGE_KEYS,
   editorPanelPersistence,
 } from '@/features/editor/core/storage/editorStorage';
 import { TooltipSizeProvider } from '@repo/ui-kit/overlays';
 import { CardSectionHeading } from './CardSectionHeading';
-import { SharedLayers, SharedLayersTitle } from './SharedLayers';
+import {
+  CodeSyncLayersFilter,
+  SharedLayers,
+  SharedLayersTitle,
+} from './SharedLayers';
+import type { CodeSyncLayerFilter } from '../../core/code-mode/useCodeSyncLayerMatches';
 import { MainTokensUnavailable } from './MainTokensUnavailable';
 import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
 import { useSharedLayers } from '../../core/hooks/useSharedLayers';
+import { useOptionalEditorTabsOwner } from '../../core/hooks/useEditorTabs';
+import { useWorkspaceViewIdentity } from '../../core/workspace/workspaceViewIdentity';
 import { Layers } from '@/features/editor/ui/layers';
 import { AiNotices } from '@/features/editor/ui/ai';
 import {
@@ -73,19 +81,21 @@ const LAYERS_SEED_HEIGHT = TOKENS_MAX_HEIGHT;
 const noLayersSubscription = () => () => {};
 const defaultLayersOpen = () => true;
 
+type SidebarMode = 'page' | 'space' | 'code';
+
 export function SidebarHomeView({
   mode = 'page',
 }: {
-  mode?: 'page' | 'space';
+  mode?: SidebarMode;
 } = {}) {
   return (
     <ReactProfilerBoundary id='sidebar'>
-      <SidebarHomeViewContent onPage={mode === 'page'} />
+      <SidebarHomeViewContent mode={mode} />
     </ReactProfilerBoundary>
   );
 }
 
-function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
+function SidebarHomeViewContent({ mode }: { mode: SidebarMode }) {
   const openAgentSettings = useOpenSettings('agents');
   const workSpace = useWorkSpace();
   const layersWidth = useAppShellLeftPanelController({
@@ -109,7 +119,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
     () => setColumnLayoutVersion((version) => version + 1),
     [],
   );
-  const showLayers = onPage || sharedLayers.showsSide;
+  const showLayers = mode !== 'space' || sharedLayers.showsSide;
   const layersHaveContent = sharedLayers.showsSide
     ? sharedLayers.sideHasLayers
     : rootLayerIds.length > 0;
@@ -134,17 +144,31 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
       animate: canvasTokensShown,
     });
   }
-  const [pageLayersOpen, setPageLayersOpen] = useState(true);
-  const canvasLayers = sharedLayers.canvasLayers;
+  const owner = useOptionalEditorTabsOwner();
+  const { key: workspaceKey } = useWorkspaceViewIdentity();
+  const layersKey = `${EDITOR_STORAGE_KEYS.layersDisclosure}:${encodeURIComponent(owner?.ownerId ?? '')}:${encodeURIComponent(workspaceKey)}`;
+  const [layers, setLayers] = useState(() => ({
+    design: editorStorage.get<unknown>(`${layersKey}:design`, true) !== false,
+    code: editorStorage.get<unknown>(`${layersKey}:code`, false) === true,
+  }));
+  const layersMode = mode === 'code' ? 'code' : 'design';
+  const canvasLayers = mode === 'code' ? undefined : sharedLayers.canvasLayers;
   const spaceLayersOpen = useSyncExternalStore(
     canvasLayers?.subscribe ?? noLayersSubscription,
     canvasLayers?.get ?? defaultLayersOpen,
   );
-  const layersOpen = canvasLayers ? spaceLayersOpen : pageLayersOpen;
+  const layersOpen = canvasLayers ? spaceLayersOpen : layers[layersMode];
   const layersExpanded = layersOpen && layersHaveContent;
+  const [codeLayerFilter, setCodeLayerFilter] =
+    useState<CodeSyncLayerFilter>('all');
+  const layerFilter = mode === 'code' ? codeLayerFilter : undefined;
   const toggleLayers = () => {
-    if (canvasLayers) canvasLayers.set(!canvasLayers.get());
-    else setPageLayersOpen((open) => !open);
+    if (canvasLayers) {
+      canvasLayers.set(!canvasLayers.get());
+      return;
+    }
+    editorStorage.set(`${layersKey}:${layersMode}`, !layersOpen);
+    setLayers({ ...layers, [layersMode]: !layersOpen });
   };
 
   // What the Tokens module has to show, asked here as well as inside the module
@@ -331,7 +355,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
           gap: CONTROL_ROW_INSET,
         }}
       >
-        {onPage && workSpace.modelCatalogNotice ? (
+        {mode !== 'space' && workSpace.modelCatalogNotice ? (
           <AiNotices
             scope='workspace-actions-notice'
             className='pointer-events-auto w-72 max-w-full shrink-0 rounded-[10px] bg-app-surface py-2 shadow-sm'
@@ -385,18 +409,32 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
                   ? ' shrink-0'
                   : ''
               }`}
-              style={{ height: layersHeight.height ?? undefined }}
+              style={{
+                height: layersExpanded
+                  ? (layersHeight.height ?? undefined)
+                  : undefined,
+              }}
             >
-              <CardSectionHeading
-                id='sidebar-layers-heading'
-                elementRef={layersHeadingRef}
-                open={layersOpen}
-                fullWidth
-                compact={!layersExpanded}
-                onToggle={toggleLayers}
-              >
-                <SharedLayersTitle />
-              </CardSectionHeading>
+              <div className='relative z-[51] flex shrink-0 items-center'>
+                <div className='min-w-0 flex-1'>
+                  <CardSectionHeading
+                    id='sidebar-layers-heading'
+                    elementRef={layersHeadingRef}
+                    open={layersOpen}
+                    fullWidth
+                    compact={!layersExpanded}
+                    onToggle={toggleLayers}
+                  >
+                    <SharedLayersTitle />
+                  </CardSectionHeading>
+                </div>
+                {layerFilter && layersExpanded ? (
+                  <CodeSyncLayersFilter
+                    value={layerFilter}
+                    onChange={setCodeLayerFilter}
+                  />
+                ) : null}
+              </div>
               {/* The virtualized tree owns its scroll container. */}
               {layersExpanded ? (
                 <div
@@ -404,7 +442,10 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
                   style={{ paddingBottom: LAYERS_CONTENT_BOTTOM_PADDING }}
                 >
                   <TooltipSizeProvider size='compact'>
-                    <SharedLayers contentRef={layersTreeRef} />
+                    <SharedLayers
+                      contentRef={layersTreeRef}
+                      filter={layerFilter}
+                    />
                   </TooltipSizeProvider>
                 </div>
               ) : null}

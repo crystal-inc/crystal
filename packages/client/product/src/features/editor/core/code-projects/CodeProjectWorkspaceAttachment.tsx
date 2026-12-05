@@ -2,17 +2,24 @@ import { useMountEffect } from '@repo/shared/react';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useOptionalAuthServices } from '@/features/auth/core/authServices';
 import { getClientHost } from '@/platform';
+import { browserMatchesAddress } from '../browser/browserContent';
+import {
+  codeProjectPreviewReference,
+  sameCodeProjectPreview,
+} from './codeProjectPreviews';
 import { getCurrentDoc } from '../engine/currentDoc';
-import { useEditorTabActions } from '../hooks/useEditorTabActions';
 import {
   useEditorTabsOwner,
   useOptionalEditorTabsOwner,
 } from '../hooks/useEditorTabs';
-import { useEditorSpace } from '../workspace/EditorSpaceContext';
+import {
+  useEditorSpace,
+  type EditorPaneContent,
+} from '../workspace/EditorSpaceContext';
 import { assertWorkspaceCanEdit } from '../workspace/workspaceEditAuthority';
 import { useWorkspaceViewIdentity } from '../workspace/workspaceViewIdentity';
 
-/** The current workspace owns preview openings for both native agent and MCP calls. */
+/** The current workspace owns preview openings for in-app agents. */
 export function CodeProjectWorkspaceAttachment({
   document,
 }: {
@@ -29,7 +36,7 @@ export function CodeProjectWorkspaceAttachment({
 
 function BoundAttachment({ document }: { document: WorkspaceDoc }) {
   const auth = useOptionalAuthServices();
-  const actions = useEditorTabActions();
+  const editor = useEditorSpace()!;
   const owner = useEditorTabsOwner();
   const identity = useWorkspaceViewIdentity();
   useMountEffect(() => {
@@ -39,7 +46,7 @@ function BoundAttachment({ document }: { document: WorkspaceDoc }) {
     return getClientHost().localAi?.registerCodeProjectWorkspace?.(
       document.id,
       principalId,
-      (project, signal) => {
+      async (project, signal) => {
         signal.throwIfAborted();
         const current = auth?.session.getSnapshot();
         const workspace = owner.controller.getSnapshot();
@@ -53,13 +60,44 @@ function BoundAttachment({ document }: { document: WorkspaceDoc }) {
         )
           throw new Error('workspace-unavailable: preview workspace changed');
         assertWorkspaceCanEdit(document);
-        const ref = {
-          id: project.id,
-          name: project.name,
-          workspaceId: document.id,
-        };
-        if (!actions.openCodeProject(ref))
-          throw new Error('The project preview could not be opened.');
+        const ref = codeProjectPreviewReference(project, document.id);
+        const matches = (content: EditorPaneContent | null) =>
+          content !== null &&
+          !content.adapter.signal.aborted &&
+          content.adapter.browser?.workspaceId === ref.workspaceId &&
+          sameCodeProjectPreview(content.adapter.browser.codeProject, ref);
+        const code = editor.isCodePresentationActive();
+        const contents = editor.getContents(identity.key);
+        const existingProjectPreview = code
+          ? editor.getCodeProjectPreview(ref)
+          : contents.find(matches);
+        if (code) {
+          if (
+            !existingProjectPreview &&
+            !(await editor.openCodeProjectPreview(
+              ref,
+              project.connected === true,
+              true,
+              signal,
+            ))
+          )
+            throw new Error('The project preview could not be opened.');
+        } else if (!existingProjectPreview) {
+          // Repair an already-open Design browser without navigating the editor.
+          const url =
+            project.runtime?.phase === 'ready' ? project.runtime.url : null;
+          const browser =
+            url &&
+            contents.find(
+              ({ adapter }) =>
+                !adapter.signal.aborted &&
+                adapter.browser?.workspaceId === ref.workspaceId &&
+                browserMatchesAddress(adapter, url),
+            );
+          if (browser) await browser.adapter.browser?.getSession()?.reload();
+          return;
+        }
+        signal.throwIfAborted();
         owner.previews.entry(ref).opened(project);
       },
     );

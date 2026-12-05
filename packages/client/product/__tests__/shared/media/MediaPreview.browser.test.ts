@@ -57,7 +57,7 @@ it('fits and zooms original media, controls real video playback, and keeps the o
   const image = () =>
     document.querySelector<HTMLImageElement>('[role="dialog"] img')!;
   const browserRegions = () =>
-    browserOverlayRegions(new DOMRect(0, 0, 1280, 900), () => {});
+    browserOverlayRegions(host, new DOMRect(0, 0, 1280, 900), () => {});
   try {
     show(1600, 900);
     await page.getByRole('button', { name: 'Open image: Test image' }).click();

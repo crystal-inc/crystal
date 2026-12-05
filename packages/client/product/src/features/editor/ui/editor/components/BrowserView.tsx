@@ -83,6 +83,11 @@ function LiveBrowserView({
     const unregister = space?.register(request.adapter);
     request.start((url) => {
       if (request.signal.aborted) return;
+      const isCodeBrowser =
+        request.descriptor.paneId === 'presentation' ||
+        editor?.getPresentedContent()?.adapter.descriptor.viewId ===
+          request.descriptor.viewId;
+      if (isCodeBrowser && !editor?.isCodePresentationActive()) return;
       const pane = editor
         ?.getPanes()
         .find((pane) =>
@@ -97,16 +102,22 @@ function LiveBrowserView({
         pane.anchor !== editor?.getAnchor()
       )
         return;
+      const openInCode = editor?.isCodePresentationActive() === true;
+      if (openInCode) {
+        void request.navigate(url);
+        return;
+      }
       const content = createBrowserContent(
         getClientHost().browser,
         (next) => <BrowserView request={next} />,
         url,
         {
           workspaceId: request.workspaceId,
-          ...(pane && isPanelSpacePane(pane.id) ? { paneId: pane.id } : {}),
+          paneId: pane && isPanelSpacePane(pane.id) ? pane.id : undefined,
         },
       );
-      if (content) editor?.open(content);
+      if (!content) return;
+      editor?.open(content);
     });
     let focused = false;
     const nativeFocus = () => {
@@ -268,7 +279,7 @@ function BrowserControls({
       {/* The header: the toolbar, and beside it — in a split — the tile
           switching or closing this half, ruled off from the page below. */}
       <div
-        className='flex shrink-0 items-start gap-1.5 border-b border-[var(--panel-separator)]'
+        className='editor-browser-chrome flex shrink-0 items-start gap-1.5 border-b border-[var(--panel-separator)]'
         style={{
           paddingInline: WORK_SURFACE_GUTTER,
           paddingTop: CONTROL_ROW_INSET,
@@ -454,7 +465,7 @@ function BrowserControls({
         </BrowserBanner>
       ) : null}
       {state.url && !state.profilePersistent ? (
-        <BrowserBanner role='status'>
+        <BrowserBanner role='status' className='editor-browser-chrome'>
           Browser data is kept for this session only.
         </BrowserBanner>
       ) : null}
@@ -526,10 +537,12 @@ function AddressIcon({
 function BrowserBanner({
   role,
   tone = 'info',
+  className,
   children,
 }: {
   role: 'alert' | 'status';
   tone?: 'info' | 'error';
+  className?: string;
   children: ReactNode;
 }) {
   return (
@@ -538,6 +551,7 @@ function BrowserBanner({
       className={cn(
         'flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-1.5 text-caption',
         tone === 'error' ? 'text-foreground' : 'text-foreground-secondary',
+        className,
       )}
     >
       {tone === 'error' ? (

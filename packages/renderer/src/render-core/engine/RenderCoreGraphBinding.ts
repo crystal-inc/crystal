@@ -111,6 +111,7 @@ export class RenderCoreGraphBinding {
   /** The render-core the current `textLayoutMetrics` provider measures through. */
   private textLayoutMetricsCore: RenderCoreHost | null = null;
   private chromeProducer: ChromeProducer | null = null;
+  private readonly componentSetOutlineHides = new Set<object>();
   private reveals: readonly (SceneReveal & {
     growthStartedAt?: number;
     growthElapsedAtSend?: number;
@@ -157,13 +158,47 @@ export class RenderCoreGraphBinding {
   private requestComposition(): void {
     if (!this.resolvingChrome) this.host.requestComposition();
   }
+  hideComponentSetOutlines(): () => void {
+    const owner = {};
+    this.componentSetOutlineHides.add(owner);
+    if (this.chromeProducer?.setComponentSetOutlinesVisible(false))
+      this.requestComposition();
+    return () => {
+      if (
+        this.componentSetOutlineHides.delete(owner) &&
+        this.componentSetOutlineHides.size === 0 &&
+        this.chromeProducer?.setComponentSetOutlinesVisible(true)
+      )
+        this.requestComposition();
+    };
+  }
   private readonly labelListeners = new Set<() => void>();
+  private readonly labelLayoutListeners = new Set<() => void>();
   readonly containerLabels: ContainerLabelSource = {
     read: (id) => this.chromeProducer?.readContainerLabel(id) ?? null,
     readWorkingIndicator: (id) =>
       this.chromeProducer?.readWorkingIndicator(id) ?? null,
     setWorkingFrames: (ids) => {
       if (this.chromeProducer?.setWorkingFrames(ids)) this.requestComposition();
+    },
+    setLabelControls: (persistentStatusIds, statusIds, workingStatusIds) => {
+      if (
+        this.chromeProducer?.setLabelControls(
+          persistentStatusIds,
+          statusIds,
+          workingStatusIds,
+        )
+      )
+        this.requestComposition();
+    },
+    setExcludedLabels: (ids) => {
+      if (this.chromeProducer?.setExcludedLabels(ids))
+        this.requestComposition();
+    },
+    readStatus: (id) => this.chromeProducer?.readLabelStatus(id) ?? null,
+    subscribeLayout: (listener) => {
+      this.labelLayoutListeners.add(listener);
+      return () => this.labelLayoutListeners.delete(listener);
     },
     subscribe: (listener) => {
       this.labelListeners.add(listener);
@@ -393,6 +428,9 @@ export class RenderCoreGraphBinding {
     this.context = context;
     this.localScene = context.localScene;
     this.chromeProducer = new ChromeProducer(context);
+    this.chromeProducer.setComponentSetOutlinesVisible(
+      this.componentSetOutlineHides.size === 0,
+    );
     this.bindGraph(graph);
   }
 
@@ -509,7 +547,10 @@ export class RenderCoreGraphBinding {
     // binding's font ids, so the measurements cached against it survive a page
     // switch; cleared in `destroy` beside the read-back source.
     const metricsCore = this.host.getCore();
-    if (this.textLayoutMetrics === null || metricsCore !== this.textLayoutMetricsCore) {
+    if (
+      this.textLayoutMetrics === null ||
+      metricsCore !== this.textLayoutMetricsCore
+    ) {
       this.textLayoutMetricsCore = metricsCore;
       this.textLayoutMetrics = installTextLayoutMetricsProvider(
         metricsCore,
@@ -662,10 +703,13 @@ export class RenderCoreGraphBinding {
   serializeChrome(dirty?: DirtyFlags): Uint8Array | null {
     const started = getDevTraceStore() ? performance.now() : undefined;
     let encoded = 0;
+    const version = this.chromeProducer?.labelLayoutVersion;
     const chrome =
       this.chromeProducer?.serialize(dirty, () => {
         this.resolvingChrome = true;
         try {
+          if (this.chromeProducer?.labelLayoutVersion !== version)
+            for (const listener of this.labelLayoutListeners) listener();
           for (const listener of this.labelListeners) listener();
           const sceneReveals = this.reveals.flatMap((reveal) => {
             const id = this.serializer?.internedId(reveal.nodeId);
@@ -876,6 +920,8 @@ export class RenderCoreGraphBinding {
     this.chromeProducer = null;
     for (const listener of this.labelListeners) listener();
     this.labelListeners.clear();
+    for (const listener of this.labelLayoutListeners) listener();
+    this.labelLayoutListeners.clear();
     this.graph = null;
     this.localScene = null;
     this.assetRegistry.dispose();

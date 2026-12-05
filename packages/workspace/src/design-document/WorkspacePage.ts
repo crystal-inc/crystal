@@ -65,6 +65,7 @@ export type WorkspacePageGraphSource =
 export class WorkspacePage {
   readonly id: string;
   private graph: SceneGraph | null = null;
+  private readonly graphLoaded = new Set<() => void>();
   private readonly graphSource: WorkspacePageGraphSource;
   private readonly record: WorkspacePageRecord;
   private readonly registerAtomicRollback: (callback: () => void) => void;
@@ -153,12 +154,23 @@ export class WorkspacePage {
     const source = this.graphSource as Exclude<WorkspacePageGraphSource, SceneGraph>;
     this.attachGraph(source.load());
     source.onLoaded?.(this);
+    for (const listener of this.graphLoaded) listener();
+    this.graphLoaded.clear();
     return this.graph!;
   }
 
   /** Whether the graph exists yet (always, except for a lazy page). */
   get isSceneGraphLoaded(): boolean {
     return this.graph !== null;
+  }
+
+  onSceneGraphLoaded(listener: () => void): () => void {
+    if (this.graph) {
+      listener();
+      return () => {};
+    }
+    this.graphLoaded.add(listener);
+    return () => this.graphLoaded.delete(listener);
   }
 
   private attachGraph(graph: SceneGraph): void {
@@ -214,6 +226,7 @@ export class WorkspacePage {
    *  when the page is removed or the doc itself is destroyed. */
   destroy(): void {
     this.destroyed = true;
+    this.graphLoaded.clear();
     this.stopObservingNodes?.();
     this.stopObservingNodes = null;
     this.graph?.destroy();

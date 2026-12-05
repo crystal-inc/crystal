@@ -37,6 +37,7 @@ function fixture({
   let accessAllowed = true;
   let nextGuestStartsLoading = false;
   const panes: EditorPane[] = [];
+  let codePip: EditorPaneContent | undefined;
   const screenshots: unknown[] = [];
   const guests: {
     state: BrowserState;
@@ -154,12 +155,31 @@ function fixture({
     editor: {
       tabsOwned: managed,
       getWorkspaceKey: () => currentWorkspaceKey,
-      getPaneWorkspaceKey: (pane: EditorPane) =>
-        paneWorkspaceKeys.get(pane.anchor),
       getPanes: () => panes,
+      getContents: (requestedWorkspaceKey?: string) =>
+        panes
+          .filter(
+            (pane) =>
+              !managed ||
+              !requestedWorkspaceKey ||
+              paneWorkspaceKeys.get(pane.anchor) === requestedWorkspaceKey,
+          )
+          .flatMap((pane) => pane.tabs)
+          .concat(codePip ? [codePip] : []),
+      getVisibleContents: () =>
+        panes.flatMap((pane) =>
+          !pane.hidden &&
+          (pane.anchor === null ||
+            pane.anchor ===
+              (pane.id === 'main' ? (mainAnchor ?? anchor) : anchor)) &&
+          (maximizedPaneId === null || maximizedPaneId === pane.id)
+            ? pane.tabs.filter(
+                (tab) => tab.adapter.descriptor.viewId === pane.activeViewId,
+              )
+            : [],
+        ),
       getAnchor: () => anchor,
       getMainAnchor: () => mainAnchor ?? anchor,
-      getMaximizedPaneId: () => maximizedPaneId,
       getFocusedViewId: () => focusedViewId,
       open,
       getBrowserOpenTarget() {
@@ -193,19 +213,26 @@ function fixture({
       if (!accessAllowed) throw new Error('access-denied');
     },
   };
+  const captureScreenshot = vi.fn(async () => ({ ok: true as const, image }));
   const execute = createBrowserToolExecution({
     ...dependencies,
+    captureScreenshot,
     ...(placeOnCanvas ? { placeOnCanvas } : {}),
     create: (url, id) => create(url, id),
   });
   return {
     execute,
+    captureScreenshot,
     screenshots,
     panes,
     guests,
     requests,
     create,
     open,
+    tuckInCodePip(tab: EditorPaneContent) {
+      codePip = tab;
+      requests.get(tab.adapter.descriptor.viewId)!.start(() => {});
+    },
     holdNextLoad() {
       nextGuestStartsLoading = true;
     },
@@ -233,6 +260,22 @@ function fixture({
     },
   };
 }
+
+it('captures a URL without creating an editor guest or publishing a view id', async () => {
+  const f = fixture({ managed: true });
+  const url = 'http://127.0.0.1:5219/';
+  const viewport = { width: 390, height: 844 };
+  await expect(
+    f.execute({ action: 'screenshot_url', url, viewport }, 'hidden'),
+  ).resolves.toEqual({ result: { url, visible: false }, image });
+  expect(f.captureScreenshot).toHaveBeenCalledExactlyOnceWith({
+    url,
+    viewport: { ...viewport, pixelRatio: 1 },
+    signal: expect.any(AbortSignal),
+  });
+  expect(f.guests).toHaveLength(0);
+  expect(f.panes).toHaveLength(0);
+});
 
 it('captures a hidden managed tab without revealing it and returns to it only on an explicit retry', async () => {
   const f = fixture({ managed: true });
@@ -539,6 +582,77 @@ it('captures an opened split preview and reports visibility, selection and focus
   });
 });
 
+it('reloads a hidden browser without revealing its space or changing the selected tab', async () => {
+  const f = fixture({ managed: true });
+  await f.execute({ action: 'open', url: 'http://localhost:5173/' }, 'hidden');
+  const pane = { ...f.panes[0]!, hidden: true, activeViewId: 'another-tab' };
+  f.panes[0] = pane;
+  f.setAnchor('split:another-space');
+  f.focus('another-tab');
+
+  const work = f.execute(
+    { action: 'reload', viewId: 'browser:hidden' },
+    'reload-hidden',
+  );
+  const result = expect(work).resolves.toMatchObject({
+    result: {
+      title: 'Reloaded',
+      selected: false,
+      visible: false,
+      focused: false,
+    },
+    image,
+  });
+  await vi.waitFor(() =>
+    expect(f.guests[0]!.finishReload).toBeTypeOf('function'),
+  );
+  f.guests[0]!.finishReload!();
+  await result;
+  expect(f.panes[0]).toBe(pane);
+  expect(f.guests).toHaveLength(1);
+});
+
+it('leaves an unloaded background tab alone when asked to reload', async () => {
+  const f = fixture({ managed: true });
+  await f.execute({ action: 'open', url: 'http://localhost:5173/' }, 'active');
+  const unloaded = f.create('http://localhost:5173/settings', 'unloaded')!;
+  const active = f.panes[0]!;
+  const pane = { ...active, tabs: [...active.tabs, unloaded] };
+  f.panes[0] = pane;
+
+  await expect(
+    f.execute({ action: 'reload', viewId: 'unloaded' }, 'reload-unloaded'),
+  ).rejects.toThrow('the browser tab has not loaded yet');
+  expect(f.panes[0]).toBe(pane);
+  expect(f.guests).toHaveLength(1);
+});
+
+it('reloads the live browser in a tucked Code PiP without selecting it', async () => {
+  const f = fixture({ managed: true });
+  const tab = f.create('http://localhost:5173/', 'project-preview')!;
+  f.tuckInCodePip(tab);
+  const work = f.execute(
+    { action: 'reload', viewId: 'project-preview' },
+    'reload-preview',
+  );
+  const result = expect(work).resolves.toMatchObject({
+    result: {
+      viewId: 'project-preview',
+      title: 'Reloaded',
+      visible: false,
+      focused: false,
+    },
+    image,
+  });
+  await vi.waitFor(() =>
+    expect(f.guests[0]!.finishReload).toBeTypeOf('function'),
+  );
+  f.guests[0]!.finishReload!();
+  await result;
+  expect(f.panes).toHaveLength(0);
+  expect(f.guests).toHaveLength(1);
+});
+
 it('uses a background tab without selecting it, and requires capture capability before navigating', async () => {
   const f = fixture({ managed: true });
   const url = 'http://localhost:5173/';
@@ -673,6 +787,21 @@ it('allows the current owned main browser while denying foreign, closed and revo
   expect(
     await f.execute({ action: 'screenshot', viewId: 'own' }, 'capture'),
   ).toMatchObject({ result: { viewId: 'own', visible: true }, image });
+  expect(
+    await f.execute(
+      { action: 'open', viewId: 'own', url: 'http://localhost:5173/settings' },
+      'navigate-project',
+    ),
+  ).toMatchObject({
+    result: {
+      viewId: 'own',
+      url: 'http://localhost:5173/settings',
+      codeProject,
+    },
+    image,
+  });
+  expect(f.panes).toHaveLength(1);
+  expect(f.guests).toHaveLength(1);
   f.open(f.create('http://localhost:7000/', 'foreign', 'other-workspace')!);
   f.setAnchor('browser:foreign');
   await expect(f.execute({ action: 'list' }, 'foreign')).rejects.toThrow(

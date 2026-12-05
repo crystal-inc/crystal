@@ -1,4 +1,5 @@
 import { use, type ReactNode, type Ref } from 'react';
+import { Select } from '@repo/ui-kit/inputs/Select';
 import { LayersContext } from '../../ui/layers/context/LayersContext';
 import { Layers } from '../../ui/layers';
 import {
@@ -7,17 +8,83 @@ import {
 } from '../../core/workspace/CanvasSessionContext';
 import { WorkspaceDocProvider } from '../../core/workspace/WorkspaceDocContext';
 import { useSharedLayers } from '../../core/hooks/useSharedLayers';
+import { useCodeCanvasReadyScope } from '../../core/code-mode/CodeCanvasReadyScope';
 import { usePages } from '../../core/hooks/usePage';
 import type { CanvasSession } from '../../core/workspace/canvasSession';
+import {
+  useCodeSyncLayerMatches,
+  type CodeSyncLayerFilter,
+} from '../../core/code-mode/useCodeSyncLayerMatches';
 
 interface LayersContentProps {
   contentRef?: Ref<HTMLDivElement>;
+  filter?: CodeSyncLayerFilter;
+}
+
+const syncStatusOptions = [
+  { value: 'all', label: 'All layers' },
+  { value: 'in_sync', label: 'In sync' },
+  { value: 'out_of_sync', label: 'Out of sync' },
+  { value: 'working', label: 'Working' },
+] satisfies { value: CodeSyncLayerFilter; label: string }[];
+
+export function CodeSyncLayersFilter({
+  value,
+  onChange,
+}: {
+  value: CodeSyncLayerFilter;
+  onChange: (filter: CodeSyncLayerFilter) => void;
+}) {
+  return (
+    <Select
+      aria-label='Filter layers by code sync status'
+      value={value}
+      onChange={(next) => {
+        const option = syncStatusOptions.find(({ value }) => value === next);
+        if (option) onChange(option.value);
+      }}
+      options={syncStatusOptions}
+      appearance='plain'
+      menuSurface='floating'
+      menuMinWidth={120}
+      className='mr-4 h-7 max-w-[50%] shrink-0 text-section-label'
+    />
+  );
+}
+
+function CodeSyncLayersTree({
+  filter,
+  label,
+  contentRef,
+}: LayersContentProps & { filter: CodeSyncLayerFilter; label?: string }) {
+  const matchingNodeIds = useCodeSyncLayerMatches(filter);
+  const branchFilter = useCodeCanvasReadyScope() ?? undefined;
+  return (
+    <Layers.Tree
+      label={label}
+      contentRef={contentRef}
+      matchingNodeIds={matchingNodeIds}
+      branchFilter={branchFilter}
+    />
+  );
+}
+
+function SharedLayerTree({
+  filter,
+  ...props
+}: LayersContentProps & { label?: string }) {
+  return filter === undefined ? (
+    <Layers.Tree {...props} />
+  ) : (
+    <CodeSyncLayersTree filter={filter} {...props} />
+  );
 }
 
 function CanvasLayers({
   label,
   focus,
   contentRef,
+  filter,
 }: LayersContentProps & {
   label: string;
   focus: () => void;
@@ -28,7 +95,11 @@ function CanvasLayers({
       onPointerDownCapture={focus}
       onFocusCapture={focus}
     >
-      <Layers.Tree label={`${label} layers`} contentRef={contentRef} />
+      <SharedLayerTree
+        label={`${label} layers`}
+        contentRef={contentRef}
+        filter={filter}
+      />
     </section>
   );
 }
@@ -78,7 +149,7 @@ function MainLayersOwner({ children }: { children: ReactNode }) {
   return existing ? children : <Layers.Provider>{children}</Layers.Provider>;
 }
 /** One tree, for whichever canvas has the focus, reusing the same Layers compound. */
-export function SharedLayers({ contentRef }: LayersContentProps) {
+export function SharedLayers({ contentRef, filter }: LayersContentProps) {
   const main = useOptionalCanvasSession();
   const layers = useSharedLayers();
   return (
@@ -88,6 +159,7 @@ export function SharedLayers({ contentRef }: LayersContentProps) {
           <Layers.Provider>
             <CanvasLayers
               contentRef={contentRef}
+              filter={filter}
               label='Side'
               focus={() => layers.focus(layers.side!.descriptor.viewId)}
             />
@@ -97,12 +169,13 @@ export function SharedLayers({ contentRef }: LayersContentProps) {
         <ScopedLayers session={main}>
           <CanvasLayers
             contentRef={contentRef}
+            filter={filter}
             label='Main'
             focus={() => layers.focus(main.descriptor.viewId)}
           />
         </ScopedLayers>
       ) : (
-        <Layers.Tree contentRef={contentRef} />
+        <SharedLayerTree contentRef={contentRef} filter={filter} />
       )}
     </MainLayersOwner>
   );

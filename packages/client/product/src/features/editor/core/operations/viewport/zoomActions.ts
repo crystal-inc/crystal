@@ -9,6 +9,7 @@ import {
 import { mainCanvasSession } from '../../workspace/currentMainCanvasSession';
 import type { CanvasSession } from '../../workspace/canvasSession';
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
+import { getCanvasViewPresentation } from '../../engine/canvasViewPresentation';
 
 function zoomTo(targetScale: number, binding?: CanvasStateBinding): void {
   if (binding && !binding.isCurrent()) return;
@@ -67,8 +68,10 @@ export function fitSelection(
 ): void {
   if (session && !session.binding.isCurrent()) return;
   const ports = session?.binding.state ?? mainCanvasViewState;
+  const selection =
+    getCanvasViewPresentation(ports.selection)?.selection ?? ports.selection;
   focusNodes(
-    [...sceneSelectionNodeIds(ports.selection.getState().selection)],
+    [...sceneSelectionNodeIds(selection.getState().selection)],
     ports,
     session,
   );

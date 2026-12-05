@@ -36,7 +36,7 @@ export function AgentChatMessage({
       }
       switch (artifact.kind) {
         case 'ui':
-          return null; // The turn owns action cards below its reply.
+          return null; // The turn renders action cards from their published events.
         case 'file':
           return renderFile?.(artifact.file, alt) ?? null;
         case 'image':

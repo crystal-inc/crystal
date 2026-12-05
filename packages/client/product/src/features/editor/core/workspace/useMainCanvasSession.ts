@@ -66,7 +66,7 @@ export function useMainCanvasSession() {
     ) {
       if (!restoringBrowser)
         session.binding.state.page.getState().setActivePageId(initial.pageId);
-      session.binding.state.viewport.getState().setViewport(initial.camera);
+      session.binding.state.viewport.getState().restoreViewport(initial.camera);
       // Restoring view UI does not choose a new source for creation properties.
       session.binding.state.selection.getState().restoreSelection({
         ...initial.selection,

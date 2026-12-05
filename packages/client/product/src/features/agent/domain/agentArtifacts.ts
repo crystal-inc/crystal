@@ -1,15 +1,21 @@
 import {
   agentArtifactUri,
   type AgentArtifact,
-  type AgentChatComponent,
+  type AgentChatAction,
 } from '@repo/api-contracts';
 
 /** Current document-independent artifacts after persisted event admission. */
-export type CurrentChatComponentArtifact = Extract<
-  AgentArtifact,
-  { kind: 'ui' }
-> &
-  AgentChatComponent;
+type StoredChatComponentArtifact = Extract<AgentArtifact, { kind: 'ui' }>;
+
+export type CurrentChatComponentArtifact = Omit<
+  StoredChatComponentArtifact,
+  'action'
+> & {
+  action: Extract<
+    StoredChatComponentArtifact['action'],
+    { type: AgentChatAction['type'] }
+  >;
+};
 export type CurrentAgentArtifact =
   | Exclude<AgentArtifact, { kind: 'ui' }>
   | CurrentChatComponentArtifact;

@@ -28,6 +28,7 @@ import { localAgentEditorWork } from './localAgentEditorWork';
 import { renderLocalLook } from './renderLocalLook';
 import { captureLocalPage } from './captureLocalPage';
 import { compileLocalPrograms } from './compileLocalPrograms';
+import { setLocalReadyForDev } from './setLocalReadyForDev';
 import type { BrowserHost, ClientHost } from '@/platform';
 
 export type LocalAgentEditorRequestHandler = (
@@ -53,7 +54,8 @@ export interface LocalAgentEditorRequestDeps {
 /**
  * Answers one thing the on-device agent asks of the editor. The request names an open local
  * document (an unknown one is `unavailable`). What is measured or drawn is the design text the
- * request carries, or the open canvas when its document is at the request's `revision`.
+ * request carries, or the open canvas when its document is at the request's `revision`; Ready for
+ * dev resolves its targets against the open document.
  *
  * The work stops when `signal` aborts (the subscription ended) or once the helper's own budget
  * for the op has passed: the helper answers the agent `timeout` then and ignores a late answer,
@@ -72,7 +74,9 @@ export async function handleLocalAgentEditorRequest(
         ? LOCAL_AGENT_EDITOR_TIMEOUTS.captureMs
         : request.op === 'compile-programs'
           ? LOCAL_AGENT_EDITOR_TIMEOUTS.compileProgramsMs
-          : LOCAL_AGENT_EDITOR_TIMEOUTS.renderMs;
+          : request.op === 'ready-for-dev'
+            ? LOCAL_AGENT_EDITOR_TIMEOUTS.readyForDevMs
+            : LOCAL_AGENT_EDITOR_TIMEOUTS.renderMs;
   const deadline = new AbortController();
   const timer = setTimeout(
     () =>
@@ -132,6 +136,8 @@ async function answer(
       'the document is not open in the editor',
     );
   signal.throwIfAborted();
+  if (request.op === 'ready-for-dev')
+    return setLocalReadyForDev(doc, request, signal);
   if (request.op === 'capture-page') {
     if (!deps.browser)
       throw new LocalAgentEditorRequestError(

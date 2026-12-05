@@ -942,3 +942,186 @@ describe('activity phase continuity', () => {
     ).toBeNull();
   });
 });
+
+function projectToolStarted(
+  seq: number,
+  toolCallId: string,
+  subject: string | null,
+) {
+  return event(seq, {
+    kind: 'tool.started',
+    step: seq,
+    toolCallId,
+    name: 'code_project',
+    subject,
+    count: 0,
+  });
+}
+
+function projectToolCompleted(
+  seq: number,
+  toolCallId: string,
+  subject: string | null,
+) {
+  return event(seq, {
+    kind: 'tool.completed',
+    toolCallId,
+    name: 'code_project',
+    subject,
+    count: 0,
+    changedIds: [],
+    lint: null,
+  });
+}
+
+it('keeps preview progress visible across status checks and only confirms the matching attempt', () => {
+  const opening = [started, projectToolStarted(2, 'preview', 'open_preview')];
+  expect(view(opening).current?.label).toBe('Opening preview');
+  const waiting = [
+    ...opening,
+    projectToolCompleted(3, 'preview', 'open_preview:waiting:attempt-a'),
+    projectToolStarted(4, 'other-project', 'get'),
+    projectToolCompleted(5, 'other-project', 'get:ready:attempt-b'),
+    projectToolStarted(6, 'project', 'get'),
+  ];
+  expect(view(waiting).current).toEqual({
+    key: 'tool:preview',
+    label: 'Waiting for preview',
+  });
+  const ready = view([
+    ...waiting,
+    projectToolCompleted(7, 'project', 'get:ready:attempt-a'),
+  ]);
+  expect(ready.current).toEqual({
+    key: 'tool:preview',
+    label: 'Preview ready',
+  });
+  expect(
+    workItems(ready).map((item) => ('label' in item ? item.label : null)),
+  ).toEqual(['Preview ready', 'Checked project', 'Checked project']);
+  expect(
+    view([started, projectToolStarted(2, 'legacy', null)]).current?.label,
+  ).toBe('Project activity');
+  expect(
+    view([started, projectToolStarted(2, 'projects', 'list')]).current?.label,
+  ).toBe('Thinking…');
+});
+
+it('keeps code mapping reads and recorded results in the tool list', () => {
+  const checking = [started, projectToolStarted(2, 'mapping', 'get_sync')];
+  expect(view(checking).current?.label).toBe('Thinking…');
+  expect(workItems(view(checking))).toMatchObject([
+    { kind: 'tool', label: 'Checking code mappings' },
+  ]);
+
+  const activity = view([
+    ...checking,
+    projectToolCompleted(3, 'mapping', 'get_sync'),
+    projectToolStarted(4, 'save', 'save_sync'),
+    projectToolCompleted(5, 'save', 'save_sync:in_sync'),
+    projectToolStarted(6, 'remove', 'remove_sync'),
+    projectToolCompleted(7, 'remove', 'remove_sync:unmapped'),
+  ]);
+  expect(activity.current?.label).toBe('Thinking…');
+  expect(activity.work).toMatchObject([
+    {
+      kind: 'activity-group',
+      items: [
+        { kind: 'tool', label: 'Checked code mappings' },
+        { kind: 'tool', label: 'Code is in sync' },
+        { kind: 'tool', label: 'No code mapping' },
+      ],
+    },
+  ]);
+});
+
+it('keeps code work and ready for dev actions in the existing tool list', () => {
+  const activity = view([
+    started,
+    event(2, {
+      kind: 'tool.started',
+      toolCallId: 'begin',
+      step: 0,
+      name: 'begin_work',
+      subject: 'code',
+      count: 0,
+    }),
+    event(3, {
+      kind: 'tool.completed',
+      toolCallId: 'begin',
+      name: 'begin_work',
+      subject: 'code:ready',
+      count: 1,
+      changedIds: [],
+      lint: null,
+    }),
+    event(4, {
+      kind: 'tool.started',
+      toolCallId: 'mark',
+      step: 1,
+      name: 'set_ready_for_dev',
+      subject: 'ready',
+      count: 2,
+    }),
+    event(5, {
+      kind: 'tool.completed',
+      toolCallId: 'mark',
+      name: 'set_ready_for_dev',
+      subject: 'ready',
+      count: 1,
+      changedIds: ['hero'],
+      lint: null,
+    }),
+  ]);
+  expect(activity.work).toMatchObject([
+    {
+      kind: 'activity-group',
+      items: [
+        {
+          kind: 'tool',
+          label: 'Started code work · Marked 1 layer as ready for dev',
+        },
+        { kind: 'tool', label: 'Marked 1 layer as ready for dev' },
+      ],
+    },
+  ]);
+});
+
+it.each([
+  ['create', 'create', 'Creating project', 'Created project'],
+  ['create', 'create:preparing', 'Creating project', 'Project setup started'],
+  [
+    'set_preview_command',
+    'set_preview_command',
+    'Configuring preview',
+    'Saved preview settings',
+  ],
+  [
+    'register_preview_process',
+    'register_preview_process',
+    'Connecting to preview',
+    'Connected to preview',
+  ],
+  [
+    'refresh_repository',
+    'refresh_repository',
+    'Checking repository link',
+    'Checked repository link',
+  ],
+  [
+    'open_preview',
+    'open_preview:failed:attempt-a',
+    'Opening preview',
+    'Preview couldn’t start',
+  ],
+  ['open_preview', 'open_preview', 'Opening preview', 'Preview requested'],
+])(
+  'labels %s as %s in project activity',
+  (action, subject, running, completed) => {
+    const events = [started, projectToolStarted(2, 'project', action)];
+    expect(workItems(view(events))).toMatchObject([{ label: running }]);
+    expect(
+      workItems(view([...events, projectToolCompleted(3, 'project', subject)])),
+    ).toMatchObject([{ label: completed }]);
+  },
+);

@@ -30,7 +30,8 @@ const navigation = vi.hoisted(() => ({
   forward: vi.fn(),
 }));
 
-vi.mock('@/navigation/RouterProvider', () => ({
+vi.mock('@/navigation/RouterProvider', async (load) => ({
+  ...(await load<typeof import('@/navigation/RouterProvider')>()),
   RouterProvider: ({ children }: { children: React.ReactNode }) => children,
   useNavigation: () => navigation,
   useOptionalNavigation: () => navigation,
@@ -229,17 +230,14 @@ describe('primary editor top-bar chrome', () => {
     ).toBe(true);
   });
 
-  it('keeps the tab bounded from 94 to 118 pixels throughout inline rename', async () => {
+  it('keeps the responsive tab slot throughout inline rename', async () => {
     const { user, doc } = await renderTopBar();
     const pageTab = screen.getByRole('tab', { name: 'Page 1' });
     const tabSlot = pageTab.parentElement?.parentElement;
     if (!(tabSlot instanceof HTMLElement))
       throw new Error('Tab slot is missing');
     const expectBoundedTab = () => {
-      expect(tabSlot.classList.contains('w-[118px]')).toBe(true);
-      expect(tabSlot.classList.contains('min-w-[94px]')).toBe(true);
-      expect(tabSlot.classList.contains('max-w-[118px]')).toBe(true);
-      expect(tabSlot.classList.contains('flex-[1_1_118px]')).toBe(true);
+      expect(tabSlot.classList.contains('editor-tab-slot')).toBe(true);
       expect(tabSlot.style.width).toBe('');
       expect(tabSlot.style.flexBasis).toBe('');
     };

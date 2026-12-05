@@ -82,6 +82,12 @@ export interface LocalAiHost {
       signal: AbortSignal,
     ) => void | Promise<void>,
   ): () => void;
+  bindCodeProjectScope?(
+    documentId: string,
+    ownerId: string,
+    binding: import('@repo/api-contracts').CodeProjectScopeBinding,
+    signal: AbortSignal,
+  ): Promise<void>;
   registerBrowserWorkspace?(
     workspaceId: string,
     principalId: string,
@@ -106,7 +112,10 @@ export interface LocalAiHost {
     input: import('@repo/api-contracts').CodeProjectLocalInput,
     operationId: string,
     signal?: AbortSignal,
-  ): Promise<import('@repo/api-contracts').CodeProjectResult>;
+    expectedScope?: import('@repo/api-contracts').CodeProjectScopeBinding,
+  ): Promise<import('@repo/api-contracts').CodeProjectLocalResult>;
+  /** Local project catalogue changed for this account; preview status is separate. */
+  onCodeProjectsChanged?(listener: (ownerId: string) => void): () => void;
   /** Verified provider installations are ready; refresh account/model readiness. */
   onProviderToolsReady?(listener: () => void): Promise<() => void>;
   /** The current setup issues at once, then every change; resolves to the unsubscribe. */
@@ -193,6 +202,10 @@ export type PickFilesResult =
       readonly retryable: boolean;
     };
 
+export type PickDirectoryResult =
+  | { readonly status: 'selected'; readonly directory: string }
+  | Extract<PickFilesResult, { status: 'cancelled' | 'failed' }>;
+
 export interface LocalFileReference {
   readonly path: string;
   readonly name: string;
@@ -243,6 +256,7 @@ export interface FileHost {
     mimeType: string,
   ): Promise<SaveResult>;
   pickFiles(request: PickFilesRequest): Promise<PickFilesResult>;
+  pickDirectory?(): Promise<PickDirectoryResult>;
   readClipboardFiles?(): Promise<readonly PickedFile[]>;
   readonly exposesLocalFileReferences?: true;
   subscribeLocalFileDrag?(
@@ -446,6 +460,8 @@ export interface NativeRenderCoreHost extends RenderCoreHost {
     viewportWidth: number;
     /** Keep the previous native frame stationary while its opening resizes. */
     contentAnchor?: 'left' | 'right';
+    /** Present a fixed-resolution drawable through a scaled CSS wrapper. */
+    contentSizing?: 'scale';
     /** Visible opening in webview CSS pixels, independent of backing size. */
     clip?: { x: number; y: number; width: number; height: number };
   }): void;

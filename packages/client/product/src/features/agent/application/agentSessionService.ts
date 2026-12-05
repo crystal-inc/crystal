@@ -96,6 +96,7 @@ export interface AgentOutgoingMessage {
 
 export interface AgentSessionService {
   readonly queries: ReturnType<typeof createAgentMetadataQueries>;
+  readonly lifetimeSignal?: AbortSignal;
   /** One original document/request acquisition for session creation and its first send. */
   captureLaunch(documentId: string): AgentChatLaunch;
   /** Capture a foreground document reader before subscribing to existing history. */
@@ -111,13 +112,17 @@ export interface AgentSessionService {
   /** Whether a message for this document may carry attachments (the on-device agent takes none). */
   attachmentsAvailable?(documentId: string): boolean;
   createSession(
-    input: Readonly<{ documentId: string; model: AgentSessionModelOption }>,
+    input: Readonly<{
+      documentId: string;
+      model: AgentSessionModelOption;
+    }>,
   ): Promise<AgentSessionSummary>;
   sendMessage(
     input: Readonly<{
       documentId: string;
       sessionId: string;
       text: string;
+      presentation?: import('@repo/api-contracts').AgentMessagePresentation;
       model?: AgentSessionModelOption;
       /** Finish this paused turn before sending a replacement in the same chat. */
       replacePausedTurnId?: string;
@@ -908,6 +913,7 @@ export function createAgentSessionService(
       documentId,
       sessionId,
       text,
+      presentation,
       model,
       replacePausedTurnId,
       editorContext,
@@ -1130,19 +1136,25 @@ export function createAgentSessionService(
           replaceTurnId,
           { signal, stopOnConnectionLost: true },
         );
-        if (end.kind !== 'ended') throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
-        if (end.turn.phase !== 'cancelled') throw new Error('AGENT_TURN_ACTIVE');
+        if (end.kind !== 'ended')
+          throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
+        if (end.turn.phase !== 'cancelled')
+          throw new Error('AGENT_TURN_ACTIVE');
         assertMutation(request);
       }
+      // On-device requests share this client's helper. Hosted servers use the released context shape.
+      const { mode, ...releasedContext } = editorContext;
       const { turnId } = await request.api.agent.sendMessage({
         sessionId,
         text,
+        ...(presentation ? { presentation } : {}),
         ...(choice ? { model: choice } : {}),
         attachmentIds: [...attachmentIds],
         ...(fileMentions.length ? { fileMentions } : {}),
         ...(localFiles.length ? { localFiles } : {}),
         editorContext: {
-          ...editorContext,
+          ...releasedContext,
+          ...(request.onDevice && mode ? { mode } : {}),
           selectedIds: [...editorContext.selectedIds],
         },
       });
@@ -1160,6 +1172,7 @@ export function createAgentSessionService(
         timelines.notePending(sessionId, {
           turnId,
           text,
+          ...(presentation ? { presentation } : {}),
           ...(fileMentions.length ? { fileMentions } : {}),
           ...(localFiles.length ? { localFiles } : {}),
           ...(attachmentIds.length ? { attachmentIds } : {}),
@@ -1491,6 +1504,7 @@ export function createAgentSessionService(
       timelines.reset(sessionId);
     },
     queries,
+    lifetimeSignal: serviceLifetime.signal,
     async listModels(documentId) {
       const request = capture(documentId);
       return queries.models(

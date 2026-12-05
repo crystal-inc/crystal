@@ -1,3 +1,19 @@
+vi.mock('@/features/editor/core/hooks/useEditorLinkNavigation', () => ({
+  useEditorLinkNavigation: () => vi.fn(),
+}));
+vi.mock(
+  '@/features/editor/core/workspace/CanvasSessionContext',
+  async (load) => ({
+    ...(await load<
+      typeof import('@/features/editor/core/workspace/CanvasSessionContext')
+    >()),
+    useCanvasSession: () => ({
+      document: { id: 'workspace-1' },
+      binding: { state: mainCanvasViewState, isCurrent: () => true },
+    }),
+  }),
+);
+import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
 import { WorkspaceDocumentsProvider } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
 import { createWorkspaceDocumentService } from '@/features/workspace-runtime/workspaceDocumentService';
 import { signedInProductAuth } from '@test/features/auth/_testProductRuntime';

@@ -69,6 +69,7 @@ export type AgentChatItemView =
       changedIds: readonly string[];
       lookAssetRefs: readonly string[];
       name: string;
+      projectActivity?: 'check' | 'detail' | 'preview' | 'action';
       photoAttribution: Readonly<{ credit: string; pageUrl: string }> | null;
       photoAttributions?: readonly Readonly<AgentPhotoAttribution>[];
       subagents: readonly Extract<AgentChatItemView, { kind: 'child' }>[];
@@ -95,6 +96,7 @@ export type AgentChatItemView =
 
 export interface AgentChatTurnView {
   readonly turnId: string;
+  readonly queuedAtMs?: number | null;
   readonly userText: string | null;
   readonly attachmentCount: number;
   readonly fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
@@ -184,6 +186,59 @@ const HIDDEN_AGENT_CHAT_TOOLS: ReadonlySet<string> = new Set([
   'show_in_chat',
 ]);
 
+type TimelineTool = Extract<AgentTimelineItem, { kind: 'tool' }>;
+
+export function isProjectToolDetail(
+  item: Extract<AgentChatItemView, { kind: 'tool' }>,
+): boolean {
+  return item.projectActivity === 'check' || item.projectActivity === 'detail';
+}
+
+function projectPreviewOutcomes(items: readonly AgentTimelineItem[]) {
+  const outcomes = new Map<string, string>();
+  for (const item of items) {
+    if (
+      item.kind !== 'tool' ||
+      item.name !== 'code_project' ||
+      item.status !== 'completed'
+    )
+      continue;
+    const [action, outcome, attempt] = item.subject?.split(':') ?? [];
+    if (
+      action === 'get' &&
+      attempt &&
+      (outcome === 'ready' || outcome === 'failed' || outcome === 'stopped') &&
+      !outcomes.has(attempt)
+    )
+      outcomes.set(attempt, outcome);
+  }
+  return outcomes;
+}
+
+function codeProjectChatTool(
+  item: TimelineTool,
+  outcomes: ReadonlyMap<string, string>,
+) {
+  const [action, outcome, attempt] = item.subject?.split(':') ?? [];
+  if (action === 'get' || action === 'list')
+    return { projectActivity: 'check' as const };
+  if (
+    action === 'set_preview_command' ||
+    action === 'register_preview_process' ||
+    action === 'get_sync' ||
+    action === 'save_sync' ||
+    action === 'remove_sync'
+  )
+    return { projectActivity: 'detail' as const };
+  if (action !== 'open_preview') return { projectActivity: 'action' as const };
+  const settled =
+    outcome === 'waiting' && attempt ? outcomes.get(attempt) : undefined;
+  return {
+    projectActivity: 'preview' as const,
+    ...(settled ? { subject: `open_preview:${settled}:${attempt}` } : {}),
+  };
+}
+
 /**
  * A failed tool is usually one the agent recovers from on its own, so a live
  * turn keeps it out of view; an ended turn shows it in its archived work.
@@ -201,6 +256,7 @@ function itemViews(
       ((showFailedTools || item.status !== 'failed') &&
         !HIDDEN_AGENT_CHAT_TOOLS.has(item.name)),
   );
+  const previewOutcomes = projectPreviewOutcomes(visibleItems);
   const childPositions = new Map(
     visibleItems
       .filter((item) => item.kind === 'child')
@@ -267,6 +323,7 @@ function itemViews(
           },
         ];
       case 'user-message':
+        if (item.presentation === 'hidden') return [];
         return [
           {
             kind: 'user-message',
@@ -293,12 +350,22 @@ function itemViews(
           },
         ];
       case 'tool': {
+        const project =
+          item.name === 'code_project'
+            ? codeProjectChatTool(item, previewOutcomes)
+            : undefined;
         return [
           {
             kind: 'tool',
             key: `${prefix}${agentTimelineItemKey(item)}`,
             label: agentToolCardLabel({
-              ...item,
+              name: item.name,
+              subject:
+                (project?.projectActivity === 'preview'
+                  ? project.subject
+                  : undefined) ?? item.subject,
+              count: item.count,
+              status: item.status,
               hasPreview: item.lookAssetRefs.length > 0,
             }),
             statusLabel: AGENT_TOOL_STATUS_LABELS[item.status],
@@ -308,6 +375,7 @@ function itemViews(
             changedIds: item.changedIds,
             lookAssetRefs: item.lookAssetRefs,
             name: item.name,
+            ...(project ? { projectActivity: project.projectActivity } : {}),
             photoAttribution: item.photoAttribution,
             ...(item.photoAttributions.length
               ? { photoAttributions: item.photoAttributions }
@@ -424,6 +492,7 @@ export function buildAgentChatView(
     pending: readonly Readonly<{
       turnId: string;
       text: string;
+      presentation?: import('@repo/api-contracts').AgentMessagePresentation;
       attachmentIds?: readonly string[];
       fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
       localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
@@ -436,10 +505,12 @@ export function buildAgentChatView(
     input.pending.map((turn) => [turn.turnId, turn]),
   );
   const logged = input.timeline.turns.map((turn): AgentChatTurnView => {
-    const userText =
-      turn.userText ?? pendingTurns.get(turn.turnId)?.text ?? null;
     const pending =
       turn.userText === null ? pendingTurns.get(turn.turnId) : undefined;
+    const userText =
+      (turn.presentation ?? pending?.presentation) === 'hidden'
+        ? null
+        : (turn.userText ?? pending?.text ?? null);
     const fileMentions = pending?.fileMentions ?? turn.fileMentions;
     const localFiles = pending?.localFiles ?? turn.localFiles;
     const cached = turnViews.get(turn);
@@ -466,6 +537,7 @@ export function buildAgentChatView(
     );
     const view: AgentChatTurnView = {
       turnId: turn.turnId,
+      queuedAtMs: turn.queuedAtMs,
       userText,
       attachmentCount,
       ...(fileMentions?.length ? { fileMentions } : {}),
@@ -507,7 +579,7 @@ export function buildAgentChatView(
     .map(
       (turn): AgentChatTurnView => ({
         turnId: turn.turnId,
-        userText: turn.text,
+        userText: turn.presentation === 'hidden' ? null : turn.text,
         attachmentCount: turn.attachmentIds?.length ?? 0,
         ...(turn.fileMentions?.length
           ? { fileMentions: turn.fileMentions }

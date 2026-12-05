@@ -1,4 +1,3 @@
-import type { AgentChatAction } from '@repo/api-contracts';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -11,13 +10,24 @@ afterEach(cleanup);
 
 const actionCards: ReadonlyArray<{
   title: string;
-  action: AgentChatAction;
+  action: ChatComponentArtifact['action'];
   label: string;
+  destination?: string;
 }> = [
   {
     title: 'Connect source',
     action: { type: 'connect-project', directory: '/projects/site' },
     label: 'Connect',
+    destination: '/projects/site',
+  },
+  {
+    title: 'Connect repository',
+    action: {
+      type: 'connect-project',
+      repositoryUrl: 'https://github.com/acme/website',
+    },
+    label: 'Use in chat',
+    destination: 'acme/website',
   },
   {
     title: 'Preview site',
@@ -28,7 +38,7 @@ const actionCards: ReadonlyArray<{
 
 it.each(actionCards)(
   'renders $title from the component catalog and executes only when clicked',
-  async ({ title, action, label }) => {
+  async ({ title, action, label, destination }) => {
     const user = userEvent.setup();
     const execute = vi.fn(async () => undefined);
     const artifact: ChatComponentArtifact = {
@@ -44,7 +54,7 @@ it.each(actionCards)(
     render(<AgentChatComponent artifact={artifact} onAction={execute} />);
 
     expect(screen.getByText(title)).toBeTruthy();
-    expect(screen.getByText('Ready when you are.')).toBeTruthy();
+    expect(screen.getByText(destination ?? 'Ready when you are.')).toBeTruthy();
     expect(execute).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: label }));
     expect(execute).toHaveBeenCalledExactlyOnceWith(action);
@@ -70,6 +80,27 @@ it('keeps catalog cards readable without an action dispatcher', () => {
     screen
       .getAllByRole('button')
       .every((button) => button.hasAttribute('disabled')),
+  ).toBe(true);
+});
+
+it('keeps an older card without a project target readable and inactive', () => {
+  const execute = vi.fn(async () => undefined);
+  render(
+    <AgentChatComponent
+      artifact={{
+        kind: 'ui',
+        component: 'action-card',
+        id: 'ui:old',
+        title: 'Connect project',
+        action: { type: 'connect-project' },
+        references: [],
+      }}
+      onAction={execute}
+    />,
+  );
+  expect(screen.getByText('Choose a project from the chat menu')).toBeTruthy();
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Connect' }).disabled,
   ).toBe(true);
 });
 

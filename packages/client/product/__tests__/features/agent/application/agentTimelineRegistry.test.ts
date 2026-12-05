@@ -142,7 +142,7 @@ it('keeps canvas observers on the replacement reader and releases them with the 
   }
 });
 
-it('normalizes retired cards at log admission while retaining child text, references and reconnect progress', async () => {
+it('hides retired Focus cards while replaying child text, references and legacy project cards', async () => {
   const record = (
     seq: number,
     payload: AgentSessionEvent['payload'],
@@ -157,7 +157,7 @@ it('normalizes retired cards at log admission while retaining child text, refere
     });
   const image = `sha256:${'a'.repeat(64)}`;
   const text =
-    'Keep the result: ![Old](artifact:old) ![Preview](artifact:browser) ![Image](/tmp/result.png)';
+    'Keep the result: ![Old](artifact:old) ![Preview](artifact:browser) ![Repository](artifact:repository) ![Image](/tmp/result.png)';
   const records = [
     record(1, { kind: 'turn.started', ordinal: 1 }),
     record(2, {
@@ -217,7 +217,26 @@ it('normalizes retired cards at log admission while retaining child text, refere
       },
       true,
     ),
-    record(6, { kind: 'message.completed', step: 1, text }, true),
+    record(
+      6,
+      {
+        kind: 'artifact.available',
+        toolCallId: 'repository-card',
+        artifact: {
+          kind: 'ui',
+          id: 'repository',
+          component: 'action-card',
+          title: 'Connect repository',
+          action: {
+            type: 'connect-project',
+            repositoryUrl: 'https://github.com/acme/site',
+          },
+          references: [],
+        },
+      },
+      true,
+    ),
+    record(7, { kind: 'message.completed', step: 1, text }, true),
   ];
   const before = structuredClone(records);
   const cursors: number[] = [];
@@ -241,13 +260,14 @@ it('normalizes retired cards at log admission while retaining child text, refere
   const stop = registry.subscribeEvents('s1', (event) => seen.push(event.seq));
   try {
     await vi.waitFor(() =>
-      expect(registry.getSnapshot('s1').timeline.lastSeq).toBe(6),
+      expect(registry.getSnapshot('s1').timeline.lastSeq).toBe(7),
     );
     const timeline = registry.getSnapshot('s1').timeline;
     expect(cursors).toEqual([0, 3]);
     expect(timeline.artifacts?.map((entry) => entry.artifact.id)).toEqual([
       'browser',
       image,
+      'repository',
     ]);
     const child = timeline.turns[0]?.items.find(
       (item) => item.kind === 'child',
@@ -256,6 +276,9 @@ it('normalizes retired cards at log admission while retaining child text, refere
       expect.objectContaining({
         artifact: expect.objectContaining({ id: 'browser' }),
       }),
+      expect.objectContaining({
+        artifact: expect.objectContaining({ id: 'repository' }),
+      }),
     ]);
     expect(child?.items).toContainEqual(
       expect.objectContaining({ kind: 'text', text }),
@@ -263,11 +286,17 @@ it('normalizes retired cards at log admission while retaining child text, refere
     const resolve = createAgentArtifactResolver(timeline.artifacts ?? []);
     expect(resolve('artifact:old')).toBeUndefined();
     expect(resolve('artifact:browser')).toMatchObject({ id: 'browser' });
+    expect(resolve('artifact:repository')).toMatchObject({
+      action: {
+        type: 'connect-project',
+        repositoryUrl: 'https://github.com/acme/site',
+      },
+    });
     expect(resolve('/tmp/result.png')).toMatchObject({
       kind: 'image',
       assetRef: image,
     });
-    expect(seen).toEqual([1, 2, 4, 5, 6]);
+    expect(seen).toEqual([1, 2, 4, 5, 6, 7]);
     expect(records).toEqual(before);
   } finally {
     stop();

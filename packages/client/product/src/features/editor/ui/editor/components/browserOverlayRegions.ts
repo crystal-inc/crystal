@@ -2,7 +2,8 @@ import { createCacheScope } from '@repo/shared';
 import type { BrowserViewOcclusion } from '@/platform/BrowserHost';
 
 const OVERLAYS =
-  '[role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], [data-popover-content], [data-context-menu-portal], [data-browser-overlay], [data-browser-animated-overlay]';
+  '[role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], [data-popover-content], [data-context-menu-portal], [data-browser-overlay], [data-browser-animated-overlay], [data-canvas-pip], [data-app-pip], [data-pip-restore-handle]';
+const PIP = '[data-canvas-pip], [data-app-pip]';
 // Module-owned: computed CSS color strings are immutable parse results.
 // At most 32 entries survive; CSS/theme changes use their new computed string.
 const colors = createCacheScope().boundedMap<
@@ -55,12 +56,18 @@ function overlayBounds(
  * Full-screen modal backdrops are not opaque holes: only their actual panel
  * cuts through the guest. The native backdrop preserves the live page beneath. */
 export function browserOverlayRegions(
+  browserSurface: HTMLElement,
   browser: DOMRect,
   observe: (element: HTMLElement) => void,
 ): BrowserViewOcclusion[] {
   const regions: BrowserViewOcclusion[] = [];
   const surfaces = new Set<HTMLElement>();
-  const add = (element: HTMLElement, kind: 'cutout' | 'backdrop') => {
+  const browserPip = browserSurface.closest(PIP);
+  const add = (
+    element: HTMLElement,
+    kind: 'cutout' | 'backdrop',
+    transparent = false,
+  ) => {
     observe(element);
     const style = getComputedStyle(element);
     if (style.visibility === 'hidden' || style.display === 'none') return;
@@ -80,6 +87,36 @@ export function browserOverlayRegions(
         getComputedStyle(element.firstElementChild ?? element).borderRadius,
       ) ||
       0;
+    const shadows =
+      kind === 'cutout' && element.matches(PIP)
+        ? [
+            {
+              blur: 2,
+              color: backdropColor(
+                style
+                  .getPropertyValue('--app-work-surface-shadow-tight')
+                  .trim(),
+              ),
+            },
+            {
+              blur: 16,
+              color: backdropColor(
+                style
+                  .getPropertyValue('--app-work-surface-shadow-ambient')
+                  .trim(),
+              ),
+            },
+          ].filter((shadow) => shadow.color[3] > 0)
+        : [];
+    let border: BrowserViewOcclusion['border'];
+    if (transparent) {
+      const edge = getComputedStyle(element, '::after');
+      const width = Number.parseFloat(edge.borderTopWidth) || 0;
+      if (width > 0) {
+        const color = backdropColor(edge.borderTopColor);
+        if (color[3] > 0) border = { width, color };
+      }
+    }
     regions.push({
       kind,
       interactive: kind === 'backdrop' || style.pointerEvents !== 'none',
@@ -88,8 +125,14 @@ export function browserOverlayRegions(
       width: bounds.width,
       height: bounds.height,
       radius,
+      ...(border ? { border } : {}),
+      ...(shadows.length ? { shadows } : {}),
       ...(kind === 'backdrop'
-        ? { color: backdropColor(style.backgroundColor) }
+        ? {
+            color: transparent
+              ? ([0, 0, 0, 0] as const)
+              : backdropColor(style.backgroundColor),
+          }
         : {}),
     });
   };
@@ -102,6 +145,10 @@ export function browserOverlayRegions(
       // A transparent stage can mark its painted elements individually.
       if (panel && !panel.querySelector('[data-browser-overlay-content]'))
         surfaces.add(panel);
+    } else if (overlay === browserPip) {
+      // Keep the guest painted inside the read-only miniature. Input goes to
+      // its swap surface, while browsers underneath use the frame as a cutout.
+      add(overlay, 'backdrop', true);
     } else surfaces.add(overlay);
   }
   // A listbox inside a dialog is already covered by its panel. Deduplication

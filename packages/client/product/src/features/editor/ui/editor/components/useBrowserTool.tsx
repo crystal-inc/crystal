@@ -39,10 +39,11 @@ export function useBrowserTool(document: WorkspaceDoc) {
       workspaceKey,
       editor: {
         ...editor,
-        getMaximizedPaneId: () =>
-          editor.layoutOwner.getSnapshot().maximizedPaneId,
         getFocusedViewId: () => editor.space.getFocusedViewId(),
+        revealSpaceView: (viewId) =>
+          editor.selectCodeBrowser(viewId) || editor.revealSpaceView(viewId),
       },
+      captureScreenshot: browserHost.captureScreenshot?.bind(browserHost),
       assertAccess,
       // The page lands on this workspace's main canvas, exactly as Insert page lands it.
       placeOnCanvas: ({ state, capturer, element }, signal) =>
@@ -73,35 +74,18 @@ export function useBrowserTool(document: WorkspaceDoc) {
           },
         ),
     });
-    const host = browserHost;
-    const space = editor;
     const inspect = async (
       rawUrl: string,
       operationId: string,
       signal?: AbortSignal,
     ) => {
-      const assertCurrent = () => {
-        signal?.throwIfAborted();
-        assertAccess();
-        if (space.getWorkspaceKey() !== workspaceKey)
-          throw new Error(
-            'workspace-unavailable: open this workspace before using browser',
-          );
-      };
-      assertCurrent();
-      if (!host.captureScreenshot)
-        throw new Error(
-          'capture-unavailable: this browser cannot inspect a hidden page',
-        );
       const url = normalizeBrowserUrl(rawUrl);
-      const screenshot = await host.captureScreenshot({
-        url,
-        viewport: { width: 1440, height: 900, pixelRatio: 1 },
-        ...(signal ? { signal } : {}),
-      });
-      assertCurrent();
-      if (!screenshot.ok)
-        throw new Error(`${screenshot.error}: ${screenshot.message}`);
+      const screenshot = await execute(
+        { action: 'screenshot_url', url },
+        operationId,
+        signal,
+        'background',
+      );
       return {
         result: {
           viewId: operationId,
@@ -115,11 +99,15 @@ export function useBrowserTool(document: WorkspaceDoc) {
       };
     };
     return {
-      // With Spaces off there is no tab to open: a new page is loaded in a
+      // With Spaces off there is no tab to open — unless Code mode is shown,
+      // whose browsers are its own tabs: otherwise a new page is loaded in a
       // hidden capture session and only its screenshot comes back.
       execute: (...args: Parameters<typeof execute>) => {
         const [input, operationId, signal] = args;
-        return !SPACES_ENABLED && input.action === 'open' && !input.viewId
+        return !SPACES_ENABLED &&
+          !editor.isCodePresentationActive() &&
+          input.action === 'open' &&
+          !input.viewId
           ? inspect(input.url, operationId, signal)
           : execute(...args);
       },

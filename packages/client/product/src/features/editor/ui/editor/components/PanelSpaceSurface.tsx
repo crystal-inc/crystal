@@ -7,8 +7,7 @@ import {
   resolveWorkSurfaceColor,
 } from '@/shared/work-surface';
 import { useMountEffect } from '@repo/shared/react';
-import { Plus } from '@repo/ui-kit/icons';
-import { DragProvider, useDraggable } from '@repo/ui-kit/list/drag';
+import { DragProvider } from '@repo/ui-kit/list/drag';
 import {
   isPanelSpacePane,
   nextPanelSpacePane,
@@ -21,7 +20,6 @@ import {
 import type { PaneRect } from '@/features/editor/core/editor-space/workSurfacePanes';
 import type {
   EditorPane,
-  EditorPaneContent,
   useEditorSpace,
   WorkArea,
 } from '@/features/editor/core/workspace/EditorSpaceContext';
@@ -35,7 +33,7 @@ import { PanelSpaceTools } from './PanelSpaceTools';
 import { usePanelSpaceTabDrag } from '@/features/editor/core/hooks/usePanelSpaceTabDrag';
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
 import { SpaceDockPreview } from './SpaceDockPreview';
-import { PaneTab, PaneTabs, paneTabActionClassName } from './PaneTabs';
+import { PaneTabs, paneTabActionClassName } from './PaneTabs';
 
 type Editor = NonNullable<ReturnType<typeof useEditorSpace>>;
 const inset = WORK_SURFACE_PANE_INSET;
@@ -43,9 +41,11 @@ const inset = WORK_SURFACE_PANE_INSET;
 export function PanelSpaceSurface({
   editor,
   area,
+  embedded = false,
 }: {
   editor: Editor;
   area: WorkArea;
+  embedded?: boolean;
 }) {
   useMountEffect(editor.initializeSpace);
   const { closeSpaceTab } = useEditorTabActions();
@@ -82,8 +82,8 @@ export function PanelSpaceSurface({
       <div
         className='pointer-events-none absolute z-0'
         style={{
-          left: area.x,
-          top: area.y,
+          left: embedded ? 0 : area.x,
+          top: embedded ? 0 : area.y,
           width: area.width,
           height: area.height,
         }}
@@ -249,71 +249,51 @@ function SpacePane({
       }}
     >
       <PaneTabs
-        space
+        kind='space'
         label={`Pane ${index + 1} tabs`}
+        tabs={pane.tabs.map((tab) => {
+          const id = tab.adapter.descriptor.viewId;
+          return {
+            id,
+            tab,
+            panelId,
+            active: id === pane.activeViewId,
+            onSelect: () => select(id),
+            onClose: () => close(id),
+          };
+        })}
+        add={{ label: 'Add tab', onClick: () => editor.addSpaceTab(paneId) }}
         actions={
-          <>
-            <Tooltip label='Add tab'>
+          canSplit ? (
+            <Tooltip
+              description={
+                single ? 'Add panel on the right' : 'Add panel below right'
+              }
+            >
               <button
                 type='button'
-                aria-label='Add tab'
-                className={paneTabActionClassName}
-                onClick={() => editor.addSpaceTab(paneId)}
+                aria-label='Split'
+                className={`ml-auto ${paneTabActionClassName} pr-2 text-label`}
+                onClick={editor.addSpacePane}
               >
-                <Plus size={13} aria-hidden='true' />
+                <span
+                  aria-hidden='true'
+                  className='grid h-3 w-4 grid-cols-2 grid-rows-2 gap-0.5'
+                >
+                  <span className='row-span-2 rounded-[2px] border border-current' />
+                  <span
+                    className={`rounded-[2px] border border-current ${single ? 'row-span-2' : ''}`}
+                  />
+                  {single ? null : (
+                    <span className='rounded-[2px] border border-current' />
+                  )}
+                </span>
+                Split
               </button>
             </Tooltip>
-            {canSplit ? (
-              <Tooltip
-                description={
-                  single ? 'Add panel on the right' : 'Add panel below right'
-                }
-              >
-                <button
-                  type='button'
-                  aria-label='Split'
-                  className={`ml-auto ${paneTabActionClassName} pr-2 text-label`}
-                  onClick={editor.addSpacePane}
-                >
-                  <span
-                    aria-hidden='true'
-                    className='grid h-3 w-4 grid-cols-2 grid-rows-2 gap-0.5'
-                  >
-                    <span className='row-span-2 rounded-[2px] border border-current' />
-                    <span
-                      className={`rounded-[2px] border border-current ${single ? 'row-span-2' : ''}`}
-                    />
-                    {single ? null : (
-                      <span className='rounded-[2px] border border-current' />
-                    )}
-                  </span>
-                  Split
-                </button>
-              </Tooltip>
-            ) : null}
-          </>
+          ) : null
         }
-      >
-        {pane.tabs.map((tab) => {
-          const id = tab.adapter.descriptor.viewId;
-          return (
-            <SpaceTab
-              key={id}
-              tab={tab}
-              panelId={panelId}
-              active={id === pane.activeViewId}
-              onSelect={() => select(id)}
-              onClose={() => close(id)}
-            />
-          );
-        })}
-        <span
-          data-panel-space-tab-slot
-          aria-hidden='true'
-          hidden
-          className='invisible h-[22px] max-w-44 shrink-0 truncate px-[26px] text-label font-[420]'
-        />
-      </PaneTabs>
+      />
       <div
         id={panelId}
         role='tabpanel'
@@ -355,33 +335,5 @@ function SpacePane({
         ) : null}
       </div>
     </section>
-  );
-}
-
-function SpaceTab({
-  tab,
-  panelId,
-  active,
-  onSelect,
-  onClose,
-}: {
-  tab: EditorPaneContent;
-  panelId: string;
-  active: boolean;
-  onSelect(): void;
-  onClose(): void;
-}) {
-  const { viewId } = tab.adapter.descriptor;
-  const { ref } = useDraggable(viewId);
-  return (
-    <PaneTab
-      id={viewId}
-      tab={tab}
-      panelId={panelId}
-      active={active}
-      dragRef={ref}
-      onSelect={onSelect}
-      onClose={onClose}
-    />
   );
 }

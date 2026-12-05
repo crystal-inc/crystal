@@ -1,5 +1,10 @@
 import { expect, it } from 'vitest';
 import {
+  AgentCodeProjectInputSchema,
+  CodeProjectInputSchema,
+  CodeProjectResultSchema,
+} from './code-project';
+import {
   LOCAL_AI_LIMITS,
   LocalAiDeviceFrameSchema,
   LocalAiEnvelopeSchema,
@@ -74,12 +79,118 @@ it.each([
   expect(LocalAiDeviceFrameSchema.safeParse(payload).success).toBe(false);
 });
 
+it.each([
+  {
+    kind: 'code-project',
+    workspaceId: 'workspace',
+    operationId: 'operation',
+    input: {
+      action: 'reserve',
+      leaseId: 'b4ab4df6-a567-4f38-a564-b1a889f6cda8',
+    },
+  },
+  {
+    kind: 'code-project',
+    workspaceId: 'workspace',
+    operationId: 'operation',
+    input: {
+      action: 'release',
+      leaseId: 'b4ab4df6-a567-4f38-a564-b1a889f6cda8',
+    },
+  },
+  {
+    kind: 'code-project-result',
+    result: {
+      reservation: {
+        project: null,
+        leaseId: 'b4ab4df6-a567-4f38-a564-b1a889f6cda8',
+      },
+    },
+  },
+  { kind: 'code-project-result', result: { released: true, retained: false } },
+])(
+  'keeps project pool controls confined to local helper transport: $kind',
+  (payload) => {
+    const frame = { version: 1, requestId: 'pool', sequence: 0, payload };
+    expect(LocalAiHelperEnvelopeSchema.safeParse(frame).success).toBe(true);
+    expect(LocalAiEnvelopeSchema.safeParse(frame).success).toBe(false);
+    expect(LocalAiDeviceFrameSchema.safeParse(payload).success).toBe(false);
+  },
+);
+
+it('accepts explicit folder connections only on the local helper', () => {
+  const input = { action: 'connect_folder', directory: '/projects/site' };
+  const workspaceId = 'document';
+  const operationId = 'connect';
+  expect(
+    LocalAiHelperEnvelopeSchema.safeParse({
+      version: 1,
+      requestId: operationId,
+      sequence: 0,
+      payload: { kind: 'code-project', workspaceId, operationId, input },
+    }).success,
+  ).toBe(true);
+  expect(CodeProjectInputSchema.safeParse(input).success).toBe(false);
+  const legacy = { ...input, action: 'attach' };
+  expect(CodeProjectInputSchema.safeParse(legacy).success).toBe(true);
+  expect(AgentCodeProjectInputSchema.safeParse(legacy).success).toBe(false);
+  expect(
+    CodeProjectInputSchema.safeParse({
+      action: 'refresh_repository',
+      projectId: 'project',
+    }).success,
+  ).toBe(true);
+  expect(
+    CodeProjectResultSchema.safeParse({
+      projects: [
+        {
+          id: 'project',
+          name: 'Site',
+          directory: '/projects/site',
+          repositoryUrl: 'https://github.com/example/site',
+        },
+      ],
+    }).success,
+  ).toBe(true);
+});
+
+it('accepts project import names only when the optional list is nonempty', () => {
+  const projects = { projects: [] };
+  expect(CodeProjectResultSchema.parse(projects)).toEqual(projects);
+  expect(
+    CodeProjectResultSchema.parse({
+      ...projects,
+      importingProjects: ['crystal-landing'],
+    }),
+  ).toEqual({ ...projects, importingProjects: ['crystal-landing'] });
+  expect(
+    CodeProjectResultSchema.safeParse({ ...projects, importingProjects: [] })
+      .success,
+  ).toBe(false);
+});
+
 const b64 = (bytes: number) => Buffer.alloc(bytes, 7).toString('base64');
 
 it.each([
-  { kind: 'agent-rpc', method: 'POST', path: '/agent/listSessions', headers: { 'content-type': 'application/json' }, body: b64(16) },
-  { kind: 'agent-rpc', method: 'GET', path: '/agent/events?data=%7B%7D', headers: {}, body: '' },
-  { kind: 'agent-rpc-head', status: 200, headers: { 'content-type': 'text/event-stream' } },
+  {
+    kind: 'agent-rpc',
+    method: 'POST',
+    path: '/agent/listSessions',
+    headers: { 'content-type': 'application/json' },
+    body: b64(16),
+  },
+  {
+    kind: 'agent-rpc',
+    method: 'GET',
+    path: '/agent/events?data=%7B%7D',
+    headers: {},
+    body: '',
+  },
+  {
+    kind: 'agent-rpc-head',
+    status: 200,
+    headers: { 'content-type': 'text/event-stream' },
+  },
   { kind: 'agent-rpc-chunk', data: b64(1024) },
   { kind: 'agent-rpc-end' },
   { kind: 'agent-rpc-cancel', requestId: 'rpc-1' },
@@ -92,8 +203,18 @@ it.each([
   { kind: 'document-resync-required', documentId: 'doc-1' },
   { kind: 'error', code: 'TOO_LARGE' },
   { kind: 'error', code: 'NOT_OPEN' },
-  { kind: 'document-update', documentId: 'doc-1', update: b64(8), part: { id: 'u-1', index: 1, count: 3 } },
-  { kind: 'document-agent-update', documentId: 'doc-1', update: b64(8), part: { id: 'a-1', index: 0, count: 2 } },
+  {
+    kind: 'document-update',
+    documentId: 'doc-1',
+    update: b64(8),
+    part: { id: 'u-1', index: 1, count: 3 },
+  },
+  {
+    kind: 'document-agent-update',
+    documentId: 'doc-1',
+    update: b64(8),
+    part: { id: 'a-1', index: 0, count: 2 },
+  },
   { kind: 'document-sync', documentId: 'doc-1', stateVector: b64(12) },
   { kind: 'document-sync-result', stateVector: b64(12) },
 ])('round-trips the local agent payload $kind', (payload) => {
@@ -105,18 +226,50 @@ it.each([
 });
 
 it.each([
-  { kind: 'agent-rpc', method: 'POST', path: 'agent/listSessions', headers: {}, body: '' },
-  { kind: 'agent-rpc', method: 'TRACE', path: '/agent/listSessions', headers: {}, body: '' },
-  { kind: 'agent-rpc', method: 'POST', path: '/agent', headers: {}, body: 'not base64!' },
+  {
+    kind: 'agent-rpc',
+    method: 'POST',
+    path: 'agent/listSessions',
+    headers: {},
+    body: '',
+  },
+  {
+    kind: 'agent-rpc',
+    method: 'TRACE',
+    path: '/agent/listSessions',
+    headers: {},
+    body: '',
+  },
+  {
+    kind: 'agent-rpc',
+    method: 'POST',
+    path: '/agent',
+    headers: {},
+    body: 'not base64!',
+  },
   { kind: 'document-open', documentId: 'doc-1', snapshot: '' },
   { kind: 'document-update', documentId: 'doc-1', update: 'abc' },
   { kind: 'document-close', documentId: '' },
   { kind: 'agent-rpc-chunk', data: b64(LOCAL_AGENT_LIMITS.chunkBytes + 1) },
   { kind: 'document-subscribe', extra: true },
-  { kind: 'document-update', documentId: 'doc-1', update: b64(8), part: { id: 'u', index: 3, count: 3 } },
-  { kind: 'document-update', documentId: 'doc-1', update: b64(8), part: { id: 'u', index: 0, count: 1 } },
+  {
+    kind: 'document-update',
+    documentId: 'doc-1',
+    update: b64(8),
+    part: { id: 'u', index: 3, count: 3 },
+  },
+  {
+    kind: 'document-update',
+    documentId: 'doc-1',
+    update: b64(8),
+    part: { id: 'u', index: 0, count: 1 },
+  },
   { kind: 'document-sync', documentId: 'doc-1', stateVector: '' },
-  { kind: 'document-sync', documentId: 'doc-1', stateVector: b64(LOCAL_AGENT_LIMITS.stateVectorBytes + 3) },
+  {
+    kind: 'document-sync',
+    documentId: 'doc-1',
+    stateVector: b64(LOCAL_AGENT_LIMITS.stateVectorBytes + 3),
+  },
 ])('rejects a malformed local agent payload %#', (payload) => {
   const frame = { version: 1, requestId: 'agent', sequence: 0, payload };
   expect(LocalAiHelperEnvelopeSchema.safeParse(frame).success).toBe(false);
@@ -146,8 +299,12 @@ it('admits document frames beyond the execution envelope so the helper can answe
   expect(LocalAiHelperEnvelopeSchema.safeParse(update).success).toBe(true);
   expect(exceedsLocalAgentLimit(update.payload as never)).toBe(true);
   // Every other kind keeps the execution envelope.
-  expect(localAiHelperFrameBytes('document-update')).toBe(LOCAL_AGENT_LIMITS.frameBytes);
-  expect(localAiHelperFrameBytes('code-project')).toBe(LOCAL_AI_LIMITS.envelopeBytes);
+  expect(localAiHelperFrameBytes('document-update')).toBe(
+    LOCAL_AGENT_LIMITS.frameBytes,
+  );
+  expect(localAiHelperFrameBytes('code-project')).toBe(
+    LOCAL_AI_LIMITS.envelopeBytes,
+  );
 });
 
 it('splits an update into parts no larger than the part size, and reassembles them in order', () => {
@@ -163,12 +320,38 @@ it('splits an update into parts no larger than the part size, and reassembles th
 
 it('drops a partial update another one supersedes, and refuses parts out of order', () => {
   const assembler = createLocalAgentUpdateAssembler();
-  expect(assembler.accept('d', { id: 'old', index: 0, count: 2 }, new Uint8Array([1]))).toBeNull();
+  expect(
+    assembler.accept(
+      'd',
+      { id: 'old', index: 0, count: 2 },
+      new Uint8Array([1]),
+    ),
+  ).toBeNull();
   // A new update for the document replaces the unfinished one.
-  expect(assembler.accept('d', { id: 'new', index: 0, count: 2 }, new Uint8Array([2]))).toBeNull();
-  expect(() => assembler.accept('d', { id: 'old', index: 1, count: 2 }, new Uint8Array([3]))).toThrow('LOCAL_AGENT_UPDATE_PART_ORDER');
-  expect(() => assembler.accept('e', { id: 'z', index: 1, count: 2 }, new Uint8Array([3]))).toThrow('LOCAL_AGENT_UPDATE_PART_ORDER');
-  expect([...assembler.accept('d', { id: 'new', index: 1, count: 2 }, new Uint8Array([4]))!]).toEqual([2, 4]);
+  expect(
+    assembler.accept(
+      'd',
+      { id: 'new', index: 0, count: 2 },
+      new Uint8Array([2]),
+    ),
+  ).toBeNull();
+  expect(() =>
+    assembler.accept(
+      'd',
+      { id: 'old', index: 1, count: 2 },
+      new Uint8Array([3]),
+    ),
+  ).toThrow('LOCAL_AGENT_UPDATE_PART_ORDER');
+  expect(() =>
+    assembler.accept('e', { id: 'z', index: 1, count: 2 }, new Uint8Array([3])),
+  ).toThrow('LOCAL_AGENT_UPDATE_PART_ORDER');
+  expect([
+    ...assembler.accept(
+      'd',
+      { id: 'new', index: 1, count: 2 },
+      new Uint8Array([4]),
+    )!,
+  ]).toEqual([2, 4]);
   assembler.forget('d');
 });
 
@@ -208,26 +391,76 @@ const renderOk = {
 } as const;
 
 it('accepts editor requests and responses on the helper transport', () => {
-  const frame = (payload: unknown) => LocalAiHelperEnvelopeSchema.safeParse({ ...editorHeader, payload });
+  const frame = (payload: unknown) =>
+    LocalAiHelperEnvelopeSchema.safeParse({ ...editorHeader, payload });
   expect(
     frame({
       kind: 'editor-request',
       requestToken: editorToken,
-      request: { op: 'geometry', documentId: 'd', crystal: '<Page/>', rootIds: ['a'] },
+      request: {
+        op: 'geometry',
+        documentId: 'd',
+        crystal: '<Page/>',
+        rootIds: ['a'],
+      },
     }).success,
   ).toBe(true);
-  expect(frame({ kind: 'editor-request', requestToken: editorToken, request: renderRequest }).success).toBe(true);
-  expect(frame({ kind: 'editor-request', requestToken: editorToken, ownerId: 'raw-turn-id', request: renderRequest }).success).toBe(true);
-  expect(frame({ kind: 'editor-response', requestToken: editorToken, result: null, error: { code: 'busy', detail: 'too many requests for this agent' } }).success).toBe(true);
-  for (const code of ['image-search-unavailable', 'image-search-rate-limited', 'image-search-failed'])
-    expect(frame({ kind: 'editor-response', requestToken: editorToken, result: null, error: { code, detail: 'Photo search is unavailable.' } }).success).toBe(true);
+  expect(
+    frame({
+      kind: 'editor-request',
+      requestToken: editorToken,
+      request: renderRequest,
+    }).success,
+  ).toBe(true);
+  expect(
+    frame({
+      kind: 'editor-request',
+      requestToken: editorToken,
+      ownerId: 'raw-turn-id',
+      request: renderRequest,
+    }).success,
+  ).toBe(true);
+  expect(
+    frame({
+      kind: 'editor-response',
+      requestToken: editorToken,
+      result: null,
+      error: { code: 'busy', detail: 'too many requests for this agent' },
+    }).success,
+  ).toBe(true);
+  for (const code of [
+    'image-search-unavailable',
+    'image-search-rate-limited',
+    'image-search-failed',
+  ])
+    expect(
+      frame({
+        kind: 'editor-response',
+        requestToken: editorToken,
+        result: null,
+        error: { code, detail: 'Photo search is unavailable.' },
+      }).success,
+    ).toBe(true);
   expect(
     frame({
       kind: 'editor-response',
       requestToken: editorToken,
       result: {
         op: 'geometry',
-        boxes: [['a', { x: 0, y: 0, width: 1, height: 1, rotation: 0, skew: 0, flipHorizontal: false }]],
+        boxes: [
+          [
+            'a',
+            {
+              x: 0,
+              y: 0,
+              width: 1,
+              height: 1,
+              rotation: 0,
+              skew: 0,
+              flipHorizontal: false,
+            },
+          ],
+        ],
         textExtents: [['t', { width: 1, height: 2 }]],
         substitutedFontIds: [],
         diagnostics: [],
@@ -235,7 +468,14 @@ it('accepts editor requests and responses on the helper transport', () => {
       error: null,
     }).success,
   ).toBe(true);
-  expect(frame({ kind: 'editor-response', requestToken: editorToken, result: renderOk, error: null }).success).toBe(true);
+  expect(
+    frame({
+      kind: 'editor-response',
+      requestToken: editorToken,
+      result: renderOk,
+      error: null,
+    }).success,
+  ).toBe(true);
   expect(
     frame({
       kind: 'editor-response',
@@ -245,8 +485,12 @@ it('accepts editor requests and responses on the helper transport', () => {
     }).success,
   ).toBe(true);
   expect(
-    frame({ kind: 'editor-response', requestToken: editorToken, result: null, error: { code: 'timeout', detail: 'x' } })
-      .success,
+    frame({
+      kind: 'editor-response',
+      requestToken: editorToken,
+      result: null,
+      error: { code: 'timeout', detail: 'x' },
+    }).success,
   ).toBe(true);
 });
 
@@ -262,23 +506,50 @@ it('accepts geometry and look requests with or without the replica revision', ()
 });
 
 it('rejects out-of-range editor requests and ambiguous responses', () => {
-  const frame = (payload: unknown) => LocalAiHelperEnvelopeSchema.safeParse({ ...editorHeader, payload });
-  const request = (r: object) => frame({ kind: 'editor-request', requestToken: editorToken, request: r });
+  const frame = (payload: unknown) =>
+    LocalAiHelperEnvelopeSchema.safeParse({ ...editorHeader, payload });
+  const request = (r: object) =>
+    frame({ kind: 'editor-request', requestToken: editorToken, request: r });
   expect(request({ ...renderRequest, maxEdgePx: 5000 }).success).toBe(false);
   expect(request({ ...renderRequest, maxEdgePx: 63 }).success).toBe(false);
   expect(request({ ...renderRequest, maxScale: 0 }).success).toBe(false);
   expect(request({ ...renderRequest, maxScale: 5 }).success).toBe(false);
   expect(request({ ...renderRequest, background: 'red' }).success).toBe(false);
-  expect(request({ op: 'geometry', documentId: 'd', crystal: '', rootIds: Array(2001).fill('a') }).success).toBe(false);
+  expect(
+    request({
+      op: 'geometry',
+      documentId: 'd',
+      crystal: '',
+      rootIds: Array(2001).fill('a'),
+    }).success,
+  ).toBe(false);
   const error = { code: 'failed', detail: 'x' };
-  expect(frame({ kind: 'editor-response', requestToken: editorToken, result: renderOk, error }).success).toBe(false);
-  expect(frame({ kind: 'editor-response', requestToken: editorToken, result: null, error: null }).success).toBe(false);
+  expect(
+    frame({
+      kind: 'editor-response',
+      requestToken: editorToken,
+      result: renderOk,
+      error,
+    }).success,
+  ).toBe(false);
+  expect(
+    frame({
+      kind: 'editor-response',
+      requestToken: editorToken,
+      result: null,
+      error: null,
+    }).success,
+  ).toBe(false);
 });
 
 it('bounds an editor response by editorResponseBytes and a request by documentBytes', () => {
   expect(LOCAL_AGENT_LIMITS.editorResponseBytes).toBe(24 * 1024 * 1024);
-  expect(localAiHelperFrameBytes('editor-request')).toBe(LOCAL_AGENT_LIMITS.frameBytes);
-  expect(localAiHelperFrameBytes('editor-response')).toBe(LOCAL_AGENT_LIMITS.frameBytes);
+  expect(localAiHelperFrameBytes('editor-request')).toBe(
+    LOCAL_AGENT_LIMITS.frameBytes,
+  );
+  expect(localAiHelperFrameBytes('editor-response')).toBe(
+    LOCAL_AGENT_LIMITS.frameBytes,
+  );
   const big = (bytes: number) => 'A'.repeat(Math.ceil(bytes / 3) * 4);
   const response = (pngBase64: string) =>
     LocalAiHelperEnvelopeSchema.safeParse({
@@ -431,10 +702,45 @@ it('validates local browser and project preview editor requests and results stri
   ).toBe(false);
 });
 
+it('accepts only scoped Ready for dev writes and explicit confirmations', () => {
+  const input = {
+    pageId: 'page',
+    nodeIds: ['hero'],
+    readyForDev: true,
+  };
+  const request = {
+    op: 'ready-for-dev',
+    documentId: 'doc',
+    libraryId: 'library',
+    input,
+  };
+  expect(LocalAgentEditorRequestSchema.parse(request)).toEqual(request);
+  expect(
+    LocalAgentEditorRequestSchema.safeParse({
+      ...request,
+      input: { ...input, nodeIds: [] },
+    }).success,
+  ).toBe(false);
+  const result = {
+    op: 'ready-for-dev',
+    pageId: 'page',
+    frames: [
+      { nodeId: 'hero', name: 'Hero', readyForDev: true, changed: false },
+    ],
+  };
+  expect(LocalAgentEditorResultSchema.parse(result)).toEqual(result);
+  expect(
+    LocalAgentEditorResultSchema.safeParse({ ...result, frames: ['hero'] })
+      .success,
+  ).toBe(false);
+});
+
 it('carries the programs a render could not draw, bounded', () => {
   const parse = (programsNotDrawn?: unknown) =>
     LocalAgentEditorResultSchema.safeParse(
-      programsNotDrawn === undefined ? renderOk : { ...renderOk, programsNotDrawn },
+      programsNotDrawn === undefined
+        ? renderOk
+        : { ...renderOk, programsNotDrawn },
     ).success;
   expect(parse()).toBe(true);
   expect(parse([{ programId: 'wave', reason: 'error: 1: oops' }])).toBe(true);

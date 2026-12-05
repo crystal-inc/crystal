@@ -56,7 +56,7 @@ it('keeps live canvas selection out of the local copy until the user edits the d
   const pill = canvasReference({ label: 'Hero', nodeIds: ['hero'] });
   draft.canvasReferenceState.provisional = { offsetFromEnd: 2, baseText: 'Use ' };
   draft.setText('Use ' + pill);
-  draft.restoreFailedPrompt('Earlier request');
+  draft.prependText('Earlier request');
   expect(draft.store.getState().text).toBe('Earlier request\nUse ' + pill);
 
   const otherInstance = createAgentComposerDrafts('account');
@@ -65,7 +65,8 @@ it('keeps live canvas selection out of the local copy until the user edits the d
   );
   otherInstance.clear();
 
-  draft.canvasReferenceState.provisional = null;
+  draft.discardProvisionalCanvasReference();
+  expect(draft.store.getState().text).toBe('Earlier request\nUse ');
   const pinnedText = 'Use ' + pill + ' please';
   draft.setText(pinnedText);
   drafts.clear();

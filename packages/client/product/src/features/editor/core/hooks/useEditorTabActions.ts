@@ -1,3 +1,4 @@
+import { useNavigateCodePage } from '../code-mode/useCodeModeDockActions';
 import { runWorkspaceAction } from '../workspace/workspaceActions';
 import { nextPageName } from '../operations/pages/nextPageName';
 import { useNavigation } from '@/navigation/RouterProvider';
@@ -27,6 +28,10 @@ import {
 import type { CanvasResourceDescriptor } from '../editor-space/editorSpace';
 import type { RecentEditorView } from '../editor-tabs/recentEditorViews';
 import { getClientHost } from '@/platform';
+import {
+  codeProjectPreviewFromStatus,
+  sameCodeProjectPreview,
+} from '../code-projects/codeProjectPreviews';
 import { normalizeBrowserUrl } from '@/platform/BrowserHost';
 import { browserMatchesAddress } from '../browser/browserContent';
 import {
@@ -84,6 +89,7 @@ export function useEditorTabActions() {
   const navigation = useNavigation();
   const pages = usePageActions();
   const captureNavigation = useEditorNavigationIntent();
+  const navigateCodePage = useNavigateCodePage();
   const documents = useOptionalWorkspaceDocumentService();
   const catalog = useOptionalWorkspaceCatalog();
   const identity = useWorkspaceViewIdentity();
@@ -110,6 +116,12 @@ export function useEditorTabActions() {
         (content) => content.adapter.descriptor.resource.kind !== 'tools',
       );
   const activate = (tab: EditorTab) => {
+    if (
+      tab.resource.kind === 'canvas' &&
+      editorTabWorkspaceKey(tab.resource) === identity.key &&
+      navigateCodePage(tab.resource.pageId)
+    )
+      return;
     // A split activates as the view it shows in Main.
     const main = mainViewResource(tab);
     let destination;
@@ -198,14 +210,19 @@ export function useEditorTabActions() {
     )
       activate(next);
   };
+  const lastCanvasPage = () => {
+    const previousPageId =
+      controller.getSnapshot().lastPageByWorkspace?.[identity.key];
+    return (
+      (previousPageId ? doc.getPage(previousPageId) : undefined) ??
+      doc.getUserPages()[0]
+    );
+  };
   const closeSpaceTab = (viewId?: string) => {
     const emptySpaceId = editor?.closeSpacePaneTab(viewId);
     if (!emptySpaceId) return;
     const snapshot = controller.getSnapshot();
-    const previousPageId = snapshot.lastPageByWorkspace?.[identity.key];
-    const page =
-      (previousPageId ? doc.getPage(previousPageId) : undefined) ??
-      doc.getUserPages()[0];
+    const page = lastCanvasPage();
     const preferred =
       page &&
       snapshot.tabs.find(
@@ -383,8 +400,10 @@ export function useEditorTabActions() {
       pageId,
       reference: referenceFor(doc.id),
     };
-    if (target === 'main') activate(controller.open(resource, page.name));
-    else {
+    if (target === 'main') {
+      if (!navigateCodePage(page.id))
+        activate(controller.open(resource, page.name));
+    } else {
       const updated = controller.updateSplit(target.split.id, {
         primary: resource,
         title: page.name,
@@ -426,14 +445,11 @@ export function useEditorTabActions() {
   };
   const openBrowserPreview = (url: string) => {
     const address = normalizeBrowserUrl(url);
-    return openBrowser('main', address, undefined, () => {
+    const focusProject = () => {
       if (!editor) return false;
-      // Older preview cards only stored the address. A unique live match can
-      // reveal the existing project tab without treating it as an ordinary URL tab.
+      // Older cards only stored a URL. Reuse a project only when it is an unambiguous live match.
       const matches = editor
-        .getPanes()
-        .filter((pane) => editor.getPaneWorkspaceKey(pane) === identity.key)
-        .flatMap((pane) => pane.tabs)
+        .getContents(identity.key)
         .filter(
           ({ adapter: { browser, signal } }) =>
             !signal.aborted &&
@@ -442,20 +458,76 @@ export function useEditorTabActions() {
             browser.getSnapshot().url === address,
         );
       const view = matches.length === 1 ? matches[0] : undefined;
-      return !!view && editor.revealSpaceView(view.adapter.descriptor.viewId);
-    });
+      if (!view) return false;
+      const { viewId } = view.adapter.descriptor;
+      return editor.isCodePresentationActive()
+        ? editor.selectCodeBrowser(viewId)
+        : editor.revealSpaceView(viewId);
+    };
+    return editor?.isCodePresentationActive()
+      ? editor.openCodeBrowserAddress(address, focusProject)
+      : openBrowser('main', address, undefined, focusProject);
   };
-  const openCodeProject = (
-    project: { id: string; name: string; workspaceId: string },
+  const openCodeProject = async (
+    selected: { id: string; workspaceId: string },
     target?: SpaceTabTarget,
+    assertAdmission?: () => void,
   ) => {
-    if (!getClientHost().browser || !editor) return false;
+    const { browser, localAi } = getClientHost();
+    if (!browser || !localAi?.codeProject || !editor) return false;
+    const isCurrent = controller.captureIntent();
+    const codeActivation = editor.getCodeActivationRevision();
+    assertAdmission?.();
+    const result = await localAi
+      .codeProject(
+        selected.workspaceId,
+        {
+          action: 'preview_status',
+          projectId: selected.id,
+          includeRecipe: true,
+        },
+        crypto.randomUUID(),
+      )
+      .catch(() => undefined);
+    assertAdmission?.();
+    if (
+      !result ||
+      !('project' in result) ||
+      !isCurrent() ||
+      editor.getCodeActivationRevision() !== codeActivation
+    )
+      return false;
+    const resolved = result.project;
+    const runtime = resolved.runtime;
+    const ready =
+      runtime?.phase === 'ready' && !!runtime.url && !!runtime.attemptId;
+    if (
+      resolved.id !== selected.id ||
+      resolved.workspaceId !== selected.workspaceId ||
+      resolved.status !== 'ready' ||
+      (!ready && !resolved.preview)
+    )
+      return false;
+    const project = codeProjectPreviewFromStatus(result, selected.workspaceId);
+    if (!target && editor.isCodePresentationActive())
+      return editor.openCodeProjectPreview(
+        project,
+        resolved.connected === true,
+        true,
+        undefined,
+        assertAdmission
+          ? async () => {
+              assertAdmission();
+              return true;
+            }
+          : undefined,
+      );
     const existing =
       !target &&
       editor.focusBrowserSpace(
         ({ browser }) =>
           browser?.workspaceId === project.workspaceId &&
-          browser.codeProject?.id === project.id,
+          sameCodeProjectPreview(browser.codeProject, project),
       );
     if (!existing) {
       const content = owner.createBrowser(
@@ -472,7 +544,6 @@ export function useEditorTabActions() {
         return false;
       }
     }
-    owner.previews.entry(project).open();
     return true;
   };
   const openRecentView = (target: SpaceTabTarget, view: RecentEditorView) => {
@@ -486,7 +557,7 @@ export function useEditorTabActions() {
       );
     if (view.kind === 'web') return openBrowser(target, view.url);
     return openCodeProject(
-      { id: view.projectId, name: view.title, workspaceId: view.workspaceId },
+      { id: view.projectId, workspaceId: view.workspaceId },
       target,
     );
   };
@@ -530,13 +601,34 @@ export function useEditorTabActions() {
       suppliedReference?: StoredWorkspaceRef,
     ) => {
       const reference = referenceFor(workspaceId, suppliedReference);
+      const resource = {
+        kind: 'canvas' as const,
+        workspaceId,
+        pageId,
+        reference,
+      };
+      if (
+        editorTabWorkspaceKey(resource) === identity.key &&
+        navigateCodePage(pageId)
+      )
+        return;
+      activate(controller.open(resource, title, workspaceName));
+    },
+    openLastCanvasPage() {
+      const page = lastCanvasPage();
+      if (!page) return false;
       activate(
         controller.open(
-          { kind: 'canvas', workspaceId, pageId, reference },
-          title,
-          workspaceName,
+          {
+            kind: 'canvas',
+            workspaceId: doc.id,
+            pageId: page.id,
+            reference: referenceFor(doc.id),
+          },
+          page.name,
         ),
       );
+      return true;
     },
     createPage,
     openBrowser,

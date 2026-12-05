@@ -2,6 +2,7 @@ import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import type { BrowserContentRequest } from '@/features/editor/core/browser/browserContent';
 import { useEditorTabsOwner } from '@/features/editor/core/hooks/useEditorTabs';
+import { normalizeBrowserUrl } from '@/platform/BrowserHost';
 import { ProjectPreviewStatus } from './ProjectPreviewStatus';
 
 /** Project state outlives its outlet; changing a tab never restarts its process. */
@@ -15,26 +16,47 @@ export function ProjectBrowserPreview({
   const owner = useEditorTabsOwner();
   const [preview] = useState(() =>
     owner.previews.entry({
-      id: request.codeProject!.id,
-      name: request.codeProject!.name,
+      ...request.codeProject!,
       workspaceId: request.workspaceId!,
     }),
   );
   const state = useSyncExternalStore(preview.subscribe, preview.getSnapshot);
   useMountEffect(() => {
-    let target: string | null = null;
+    let target: { signature: string; revision: number } | null = null;
     const navigate = () => {
-      const { runtime } = preview.getSnapshot();
-      const navigation = JSON.stringify([runtime.attemptId, runtime.url]);
+      const { runtime, refreshRevision } = preview.getSnapshot();
+      const signature = JSON.stringify([
+        runtime.attemptId,
+        runtime.url,
+        refreshRevision,
+      ]);
       if (
         runtime.phase === 'ready' &&
         runtime.url &&
-        navigation !== target &&
+        signature !== target?.signature &&
         !request.signal.aborted
       ) {
+        const previous = target;
+        const navigation = { signature, revision: refreshRevision };
+        // Navigation publishes synchronously before issuing the native command.
         target = navigation;
-        void request.navigate(runtime.url).catch(() => {
-          target = null;
+        const url = runtime.url;
+        const session = request.getRuntimeSnapshot().session;
+        void (async () => {
+          const currentUrl = session?.getSnapshot().url;
+          if (
+            previous &&
+            refreshRevision !== previous.revision &&
+            session &&
+            currentUrl &&
+            normalizeBrowserUrl(currentUrl) === normalizeBrowserUrl(url)
+          ) {
+            await session.reload();
+          } else if (!(await request.navigate(url))) {
+            throw new Error('The preview address could not be opened.');
+          }
+        })().catch(() => {
+          if (target === navigation) target = previous;
         });
       }
     };
@@ -54,12 +76,8 @@ export function ProjectBrowserPreview({
         phase={runtime.phase}
         step={runtime.step}
         error={runtime.error}
-        recovery={state.recovery}
-        onCancel={() => void preview.cancel()}
-        onRetry={() => void preview.retry()}
-        {...(state.recoverySessionId
-          ? { onOpenAgent: preview.openRecovery }
-          : {})}
+        onCancel={runtime.attemptId ? () => void preview.cancel() : undefined}
+        onRetry={state.canStart ? () => void preview.retry() : undefined}
       />
     ),
   );

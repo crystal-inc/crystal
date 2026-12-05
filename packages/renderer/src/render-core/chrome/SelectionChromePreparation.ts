@@ -502,7 +502,12 @@ export class SelectionChromePreparation {
     if (this.disposed || this.scope.disposed)
       throw new Error('Disposed selected chrome owner');
     const ctx = this.context;
-    if (ctx.state.getSelection().targets.size === 0) return null;
+    const targetCount = ctx.state.getSelection().targets.size;
+    if (
+      targetCount === 0 ||
+      (targetCount > 1 && ctx.state.isMultiSelectionBoxVisible?.() === false)
+    )
+      return null;
     if (ctx.presence.getLocalPresence() !== null || !ctx.localScene.isEmpty())
       return undefined;
     if (SceneGraph.readNativeRevision(ctx.state.getGraph())?.complete !== true)

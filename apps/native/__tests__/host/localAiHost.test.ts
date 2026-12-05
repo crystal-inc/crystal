@@ -482,6 +482,44 @@ it.each(['codex', 'claude'] as const)(
   },
 );
 
+it('leaves code view import to the product editor request handler', async () => {
+  const host = createNativeLocalAiHost(
+    vi.fn(async () => null),
+    (onmessage) => ({ onmessage }),
+  );
+  await host.bindPrincipal('user-1');
+  const executeBrowser = vi.fn();
+  const release = host.registerBrowserWorkspace!(
+    'workspace',
+    'user-1',
+    executeBrowser,
+  );
+  try {
+    await expect(
+      host.executeBrowserWorkspace!(
+        'workspace',
+        'user-1',
+        {
+          action: 'import_views',
+          views: [
+            {
+              name: 'Order',
+              url: 'http://localhost:5173/orders/42',
+              expect: { selector: 'main > h1' },
+            },
+          ],
+        },
+        'call',
+      ),
+    ).rejects.toThrow(
+      'workspace-unavailable: import views in the design editor',
+    );
+    expect(executeBrowser).not.toHaveBeenCalled();
+  } finally {
+    release();
+  }
+});
+
 it.each([
   'https://claude.ai/new-sign-in?fixture=true',
   'https://claude.com/cai/oauth/authorize?fixture=true',
@@ -617,8 +655,18 @@ it('forwards verified tool readiness and cleans up a subscription that resolves 
 
 it.each([
   { action: 'list' as const },
+  {
+    url: 'http://localhost:5173/',
+    placement: 'right-bottom' as const,
+    action: 'open' as const,
+  },
   { url: 'http://localhost:5173/', action: 'open' as const },
   { url: 'http://localhost:5173/', action: 'inspect' as const },
+  {
+    url: 'http://localhost:5173/',
+    action: 'screenshot_url' as const,
+    viewport: { width: 390, height: 844 },
+  },
   { viewId: 'v1', action: 'reload' as const },
   { viewId: 'v1', action: 'screenshot' as const },
   {
@@ -937,6 +985,11 @@ it.each([
     action: 'open' as const,
     url: 'http://localhost:5173/',
     viewId: 'another-tab',
+  },
+  {
+    action: 'open' as const,
+    url: 'http://localhost:5173/',
+    placement: 'right-bottom' as const,
   },
   { action: 'list' as const },
 ])(

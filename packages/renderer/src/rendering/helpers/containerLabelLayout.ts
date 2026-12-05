@@ -37,10 +37,12 @@ import {
 } from './componentAccent';
 import { graphemeBoundaries } from '../../shapes/text/graphemeBoundaries';
 import {
+  CONTAINER_LABEL_STATUS_CONTROL_SIZE_PX,
   CONTAINER_WORKING_INDICATOR_GAP_PX,
   CONTAINER_WORKING_INDICATOR_SIZE_PX,
   containerLabelAccessoryPlacement,
   type ContainerWorkingIndicator,
+  type ContainerLabelStatus,
 } from './containerLabelPresentation';
 
 interface GraphShim {
@@ -207,6 +209,7 @@ export interface LaidOutContainerLabel {
   selected: boolean;
   hovered: boolean;
   workingIndicator?: ContainerWorkingIndicator;
+  statusControl?: ContainerLabelStatus;
 }
 
 export interface LayoutContainerLabelsInputs {
@@ -217,6 +220,11 @@ export interface LayoutContainerLabelsInputs {
   selectedIds: ReadonlySet<string>;
   hoveredId: string | null;
   workingFrameIds?: ReadonlySet<string>;
+  statusIds?: ReadonlySet<string>;
+  /** These controls keep the trailing slot even when the name needs all its space. */
+  persistentStatusIds?: ReadonlySet<string>;
+  workingStatusIds?: ReadonlySet<string>;
+  excludedIds?: ReadonlySet<string>;
   colors: ContainerLabelColors;
   /** The theme's tag for containers whose name is drawn as a pill. */
   pill: ContainerLabelPillTheme;
@@ -302,6 +310,7 @@ function windowCandidates(
   ordered: readonly PreparedContainerLabel[],
   inputs: LayoutContainerLabelsInputs,
   window: Bounds,
+  workingIds: ReadonlySet<string> | undefined,
 ): PreparedContainerLabel[] {
   const padding = Math.SQRT2 * GRAB_HIT_PADDING;
   let left = window.x - padding;
@@ -323,7 +332,8 @@ function windowCandidates(
     let yMax = Math.max(anchor.y, endY) + LABEL_WINDOW_SLACK_PX;
     if (xMax < left || xMin > right || yMax < top || yMin > bottom) continue;
     if (
-      !inputs.workingFrameIds?.has(label.id) &&
+      !workingIds?.has(label.id) &&
+      !inputs.statusIds?.has(label.id) &&
       (xMin < left || xMax > right || yMin < top || yMax > bottom)
     ) {
       // An ordinary name has the same footprint whichever other names were
@@ -474,7 +484,18 @@ export function layoutPreparedContainerLabels(
   pending: readonly PreparedContainerLabel[],
   inputs: LayoutContainerLabelsInputs,
 ): LaidOutContainerLabel[] {
-  const { viewport, measure, window, selectedIds, workingFrameIds } = inputs;
+  const {
+    graph,
+    viewport,
+    measure,
+    window,
+    selectedIds,
+    workingFrameIds,
+    statusIds,
+    persistentStatusIds,
+    workingStatusIds,
+    excludedIds,
+  } = inputs;
   const pillTheme = inputs.pill;
   // Phase 2: per label, resolve color + truncate + collision-check.
   //
@@ -495,13 +516,24 @@ export function layoutPreparedContainerLabels(
   const placedAABBs = new Map<string, Bounds>();
   const out: LaidOutContainerLabel[] = [];
 
+  let workingIds = workingFrameIds;
+  if (workingStatusIds?.size) {
+    const resolvedWorkingIds = new Set(workingFrameIds);
+    // An explicitly targeted object owns the animation for its branch.
+    for (const id of workingStatusIds) {
+      for (const ancestor of graph.getAncestors(id))
+        resolvedWorkingIds.delete(ancestor.id);
+    }
+    for (const id of workingStatusIds) resolvedWorkingIds.add(id);
+    workingIds = resolvedWorkingIds;
+  }
   let ordered = pending;
-  if (workingFrameIds?.size || selectedIds.size) {
+  if (workingIds?.size || selectedIds.size) {
     const working: PreparedContainerLabel[] = [];
     const selected: PreparedContainerLabel[] = [];
     const idle: PreparedContainerLabel[] = [];
     for (const label of pending) {
-      const group = workingFrameIds?.has(label.id)
+      const group = workingIds?.has(label.id)
         ? working
         : selectedIds.has(label.id)
           ? selected
@@ -522,9 +554,10 @@ export function layoutPreparedContainerLabels(
   };
 
   const candidates = window
-    ? windowCandidates(ordered, inputs, window)
+    ? windowCandidates(ordered, inputs, window, workingIds)
     : ordered;
   for (const { id, node, placement } of candidates) {
+    if (excludedIds?.has(id)) continue;
     const screen = projectBoxLabelPlacement(placement, viewport);
     const display = getDisplayConfig(node);
     const fontSize = display.containerLabelFontSizePx;
@@ -538,35 +571,44 @@ export function layoutPreparedContainerLabels(
             radiusPx: SECTION_LABEL_PILL_RADIUS_PX,
           }
         : null;
-    const canPlaceIndicator =
-      workingFrameIds?.has(id) &&
-      screen.edgeLengthPx >= CONTAINER_WORKING_INDICATOR_SIZE_PX;
+    const working = workingIds?.has(id) ?? false;
+    const name = node.name.trim() ? node.name : '';
+    const ellipsisWidth = name ? measure(LABEL_ELLIPSIS, fontSize).width : 0;
+    const nameBudget = screen.edgeLengthPx - (pill ? 2 * pill.padXPx : 0);
+    const statusSize = CONTAINER_LABEL_STATUS_CONTROL_SIZE_PX;
+    const hasStatusControl =
+      statusIds?.has(id) &&
+      screen.edgeLengthPx >= statusSize &&
+      (persistentStatusIds?.has(id) ||
+        working ||
+        !name ||
+        nameBudget - statusSize - CONTAINER_WORKING_INDICATOR_GAP_PX >=
+          ellipsisWidth);
+    const accessorySize = hasStatusControl
+      ? statusSize
+      : CONTAINER_WORKING_INDICATOR_SIZE_PX;
     const lineHeight = pill
       ? fontSize * CONTAINER_LABEL_LINE_BOX_EM + 2 * pill.padYPx
       : fontSize;
-    const candidateIndicator = canPlaceIndicator
-      ? containerLabelAccessoryPlacement(
-          {
-            placement: screen,
-            worldPlacement: placement,
-            bounds: boxLabelBounds(screen, { width: 0, height: lineHeight }),
-            opacity: 1,
-          },
-          CONTAINER_WORKING_INDICATOR_SIZE_PX,
-        )
-      : undefined;
-    const workingIndicator =
-      candidateIndicator && !overlaps(candidateIndicator.bounds.aabb)
-        ? candidateIndicator
+    const candidateAccessory =
+      (working || hasStatusControl) && screen.edgeLengthPx >= accessorySize
+        ? containerLabelAccessoryPlacement(
+            {
+              placement: screen,
+              worldPlacement: placement,
+              bounds: boxLabelBounds(screen, { width: 0, height: lineHeight }),
+              opacity: 1,
+            },
+            accessorySize,
+          )
         : undefined;
-    // Reserve edge space for the marker only when it can actually be placed.
+    const accessory =
+      candidateAccessory && !overlaps(candidateAccessory.bounds.aabb)
+        ? candidateAccessory
+        : undefined;
     const textBudget =
-      screen.edgeLengthPx -
-      (pill ? 2 * pill.padXPx : 0) -
-      (workingIndicator
-        ? CONTAINER_WORKING_INDICATOR_SIZE_PX +
-          CONTAINER_WORKING_INDICATOR_GAP_PX
-        : 0);
+      nameBudget -
+      (accessory ? accessorySize + CONTAINER_WORKING_INDICATOR_GAP_PX : 0);
 
     // A name is drawn whenever its edge can hold at least an ellipsis, and
     // TRUNCATED to that edge otherwise. It is never hidden for being short.
@@ -580,8 +622,8 @@ export function layoutPreparedContainerLabels(
     // canvas route to renaming one too; a frame that cannot be named from the
     // canvas because of its rotation is a frame that has lost a control.
     //
-    let text = fitLabelToEdge(node.name, fontSize, textBudget, measure);
-    if (!text && !workingIndicator) continue;
+    let text = fitLabelToEdge(name, fontSize, textBudget, measure);
+    if (!text && !accessory) continue;
     const final = text
       ? measure(text, fontSize)
       : { width: 0, height: fontSize };
@@ -603,14 +645,14 @@ export function layoutPreparedContainerLabels(
     // Only PLACED labels are in the index, so a name already dropped cannot go
     // on to drop a third.
     if (text && overlaps(bounds.aabb)) text = '';
-    if (!text && !workingIndicator) continue;
+    if (!text && !accessory) continue;
     const {
       selected: isSelected,
       hovered: isHovered,
       color,
     } = labelInteraction(id, node, pill !== null, inputs);
     if (text) reserve(`name:${id}`, bounds.aabb);
-    if (workingIndicator) reserve(`work:${id}`, workingIndicator.bounds.aabb);
+    if (accessory) reserve(`accessory:${id}`, accessory.bounds.aabb);
 
     out.push({
       nodeId: id,
@@ -622,12 +664,15 @@ export function layoutPreparedContainerLabels(
       pill,
       selected: isSelected,
       hovered: isHovered,
-      ...(workingIndicator && {
-        workingIndicator:
-          isHovered && !isSelected
-            ? { ...workingIndicator, opacity: CONTAINER_LABEL_HOVER_ALPHA }
-            : workingIndicator,
-      }),
+      ...(accessory &&
+        (hasStatusControl
+          ? { statusControl: { ...accessory, working } }
+          : {
+              workingIndicator:
+                isHovered && !isSelected
+                  ? { ...accessory, opacity: CONTAINER_LABEL_HOVER_ALPHA }
+                  : accessory,
+            })),
     });
   }
 

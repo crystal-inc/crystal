@@ -11,6 +11,7 @@ import {
   agentCanvasWorldPlacement,
   agentCanvasTintAlpha,
 } from '@/features/agent/ui/agentCanvasAnimations';
+import { canvasLabelGlyphCatalog } from '@/features/editor/ui/editor/components/canvasLabelGlyphs';
 
 const quad = [
   { x: 1, y: 2 },
@@ -74,10 +75,22 @@ describe('agent canvas animation lease', () => {
     for (const clip of agentCanvasAnimationCatalog.clips) {
       expect(() =>
         encodeAnimationClip(clip, (id) => ({
-          ...agentCanvasAnimationCatalog.images.find((image) => image.id === id)!,
+          ...agentCanvasAnimationCatalog.images.find(
+            (image) => image.id === id,
+          )!,
           assetId: 1,
         })),
       ).not.toThrow();
+    }
+  });
+  it('encodes the editor label controls as screen-space vectors through the renderer', () => {
+    for (const clip of canvasLabelGlyphCatalog.clips) {
+      expect(clip.space).toBe('screen');
+      expect(
+        encodeAnimationClip(clip, () => {
+          throw new Error('Label controls require no images');
+        }).byteLength,
+      ).toBeGreaterThan(0);
     }
   });
   it('replaces the renderer lease while catching up independent stable instance clocks', () => {

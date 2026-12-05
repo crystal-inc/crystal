@@ -260,7 +260,9 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     !sending &&
     latest !== null &&
     (latest.phase === 'failed' || latest.phase === 'cancelled') &&
-    latest.userText !== null
+    snapshot.timeline.turns.some(
+      (turn) => turn.turnId === latest.turnId && turn.userText !== null,
+    )
       ? latest.turnId
       : null;
 
@@ -311,6 +313,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     existingLocalFiles: readonly import('@repo/api-contracts').AgentLocalFile[] = [],
     fileMentions: readonly import('@repo/api-contracts').AgentFileMention[] = [],
     context: AgentEditorContext = editorContext(text),
+    presentation?: import('@repo/api-contracts').AgentMessagePresentation,
   ): Promise<boolean> => {
     const trimmed = text.trim();
     if (trimmed.length === 0 || sendingRef.current || (paused && stopping))
@@ -339,6 +342,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
             documentId: input.documentId,
             model,
             text: trimmed,
+            ...(presentation ? { presentation } : {}),
             editorContext: context,
             ...(selectedAttachments.length
               ? { attachments: selectedAttachments }
@@ -372,6 +376,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           documentId: input.documentId,
           sessionId: input.sessionId,
           text: trimmed,
+          ...(presentation ? { presentation } : {}),
           ...(model ? { model } : {}),
           ...(paused && activeTurn
             ? { replacePausedTurnId: activeTurn.turnId }
@@ -644,6 +649,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           turn.localFiles ?? [],
           turn.fileMentions ?? [],
           turn.editorContext,
+          turn.presentation,
         );
       },
       selectModel(modelId) {

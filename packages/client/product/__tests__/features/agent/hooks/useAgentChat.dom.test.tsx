@@ -14,9 +14,24 @@ const editorSelection = vi.hoisted<{ selectedIds: readonly string[] }>(() => ({
   selectedIds: [],
 }));
 
+vi.mock('@/features/editor/core/hooks/useCanvasState', async (importOriginal) => {
+  const { createSceneSelection } = await import('@/features/editor/core/selection/sceneSelection');
+  const ports = {
+    page: { getState: () => ({ activePageId: 'page-1' }) },
+    selection: {
+      getState: () => ({
+        selection: createSceneSelection(
+          editorSelection.selectedIds.map((nodeId) => ({ kind: 'node', nodeId })),
+        ),
+      }),
+    },
+  };
+  return {
+    ...await importOriginal<typeof import('@/features/editor/core/hooks/useCanvasState')>(),
+    useCanvasPorts: () => ports,
+  };
+});
 vi.mock('@/features/editor/core/hooks', () => ({
-  usePages: () => ({ activePageId: 'page-1' }),
-  useSelectedIds: () => editorSelection.selectedIds,
   useSceneGraph: () => null,
   useSelectionActions: () => ({ setSelection: vi.fn() }),
 }));
@@ -97,7 +112,7 @@ describe('useAgentChat durable Undo', () => {
       documentId: 'doc-1',
       sessionId: 's1',
       text,
-      editorContext: { pageId: 'page-1', selectedIds: [] },
+      editorContext: { mode: 'design', pageId: 'page-1', selectedIds: [] },
     });
     h.fake.service.dispose();
   });

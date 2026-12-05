@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { createNode } from '@repo/engine/nodes';
 import type { ProgramDefinition } from '@repo/paint';
 import { HostedAgentDocumentProjectionSchema } from '@repo/api-contracts';
 import type { LocalAgentHost } from '@/platform';
@@ -11,6 +12,10 @@ import { bindWorkspaceEditAuthority, createWorkspaceEditAuthority } from '@/feat
 import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
 import { workspaceHeadRegistry } from '@/features/editor/core/workspace/workspaceHeadRegistry';
 import { bindWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
+import { handleLocalAgentEditorRequest } from '@/features/agent/local/editor-requests/handleLocalAgentEditorRequest';
+import { isReadyForDev } from '@/features/editor/core/code-mode/readyForDev';
+import { awaitWorkspaceActionsIdle, runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { noFonts } from './editor-requests/_fixtures';
 
 function fakeHost() {
   let replica: Y.Doc | null = null;
@@ -266,6 +271,70 @@ it('answers the agent’s editor requests once per host while any of its documen
   closeSecond();
   expect(released).toHaveBeenCalledTimes(1);
   expect(work.held).toBe(0);
+});
+
+it('requires the exact library and cancels a queued Ready for dev write when the last editor closes', async () => {
+  const documents = createLocalAgentDocuments({
+    editorRequestHandler: (findDocument) => (request, signal) =>
+      handleLocalAgentEditorRequest(request, signal, {
+        findDocument,
+        provider: () => null,
+        rasterizer: () => {
+          throw new Error('Unexpected renderer use');
+        },
+        fonts: noFonts,
+      }),
+  });
+  const host = fakeHost();
+  const closeEditor = retain(documents, doc);
+  const unregister = documents.register(bindLocalAgentTestDocument(doc), host);
+  const [handler] = host.handleEditorRequests.mock.calls[0]!;
+  const page = doc.getPages()[0]!;
+  const frame = createNode('frame');
+  page.sceneGraph.addNode(frame);
+  const request = {
+    op: 'ready-for-dev' as const,
+    documentId: doc.id,
+    libraryId: 'library',
+    input: { pageId: page.id, nodeIds: [frame.id], readyForDev: true },
+  };
+  const signal = new AbortController().signal;
+  await expect(
+    handler({ ...request, libraryId: 'other-library' }, signal),
+  ).rejects.toMatchObject({ code: 'NOT_OPEN' });
+
+  let release!: () => void;
+  const blocked = {
+    promise: new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+    resolve: () => release(),
+  };
+  const action = runWorkspaceAction(
+    doc,
+    'Pending authoring action',
+    () => blocked.promise,
+  );
+  try {
+    const stale = handler(request, signal);
+    closeEditor();
+    retain(documents, doc);
+    await expect(stale).rejects.toMatchObject({ name: 'AbortError' });
+    blocked.resolve();
+    await action;
+    await awaitWorkspaceActionsIdle(doc);
+    expect(isReadyForDev(doc, frame.id)).toBe(false);
+
+    const [fresh] = host.handleEditorRequests.mock.calls[1]!;
+    await expect(fresh(request, signal)).resolves.toMatchObject({
+      op: 'ready-for-dev',
+      frames: [{ nodeId: frame.id, changed: true }],
+    });
+    expect(isReadyForDev(doc, frame.id)).toBe(true);
+  } finally {
+    blocked.resolve();
+    await unregister();
+  }
 });
 
 it('host teardown waits for an already retiring generation and rejects late resources', async () => {

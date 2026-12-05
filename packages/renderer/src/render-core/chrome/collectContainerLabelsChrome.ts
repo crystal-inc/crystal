@@ -59,6 +59,10 @@ export interface CollectContainerLabelsChromeInputs {
   hoveredId: string | null;
   theme: 'light' | 'dark';
   workingFrameIds?: ReadonlySet<string>;
+  statusIds?: ReadonlySet<string>;
+  persistentStatusIds?: ReadonlySet<string>;
+  workingStatusIds?: ReadonlySet<string>;
+  excludedIds?: ReadonlySet<string>;
   /**
    * Measure rendered text extent. Injected so the host can supply a real canvas
    * `measureText`; tests pass a deterministic
@@ -154,6 +158,10 @@ export function laidOutContainerLabels(
     selectedIds: inputs.selectedIds,
     hoveredId: inputs.hoveredId,
     workingFrameIds: inputs.workingFrameIds,
+    statusIds: inputs.statusIds,
+    persistentStatusIds: inputs.persistentStatusIds,
+    workingStatusIds: inputs.workingStatusIds,
+    excludedIds: inputs.excludedIds,
     colors,
     pill:
       inputs.theme === 'dark'

@@ -129,6 +129,20 @@ describe('native browser session', () => {
       visible: true,
     });
   });
+  it('passes the Space preview scale to the native browser', async () => {
+    const native = transport();
+    const session = native.host.create({ id: 'space' });
+    await session.readiness;
+    const rect = { x: 0, y: 50, width: 200, height: 150 };
+    await session.updateView({ ...rect, contentScale: 0.25 }, true);
+    expect(native.invoke).toHaveBeenCalledWith('browser_update_view', {
+      id: 'space',
+      occlusions: [],
+      rect,
+      visible: true,
+      pageZoom: 0.25,
+    });
+  });
   it('hands valid popup addresses and the address shortcut to its owner while rejecting invalid native events', async () => {
     const native = transport();
     const opened = vi.fn();
@@ -602,6 +616,141 @@ describe('native page capture', () => {
   const capture = vi.mocked(capturePage);
   beforeEach(() => {
     capture.mockReset();
+  });
+
+  const importView = {
+    url: 'http://127.0.0.1:5173/orders/42',
+    name: 'Order 42 · Return',
+    viewport: { width: 390, height: 840 },
+    steps: [{ action: 'click' as const, selector: '#return' }],
+    expect: { selector: '[role="dialog"]', text: 'Return request' },
+  };
+  const expectedDocument = { href: importView.url, timeOrigin: 123 };
+  const importedCapture = {
+    layerTree: {
+      root: {
+        kind: 'frame' as const,
+        name: 'Order',
+        rect: { x: 0, y: 0, width: 390, height: 840 },
+        opacity: 1,
+        fills: [],
+        cornerRadius: 0,
+        children: [],
+      },
+      assets: [],
+    },
+    warnings: [],
+    metrics: {
+      layerNodes: 1,
+      assets: 0,
+      fonts: 0,
+      pageHeight: 840,
+      elapsedMs: 0,
+    },
+  };
+
+  it('replays and verifies in the same isolated session used to extract the editable view', async () => {
+    const native = captureTransport();
+    const actions: string[] = [];
+    native.invoke.mockImplementation(async (command, args) => {
+      if (command === 'capture_session_open') return 's1';
+      if (command === 'capture_session_evaluate') {
+        expect(args?.sessionId).toBe('s1');
+        const argument = JSON.parse(String(args?.argJson));
+        if (argument?.step) {
+          expect(argument.origin).toBe('http://127.0.0.1:5173');
+          actions.push(argument.step.action);
+          return JSON.stringify(expectedDocument);
+        }
+        actions.push('extract');
+        return 'null';
+      }
+    });
+    capture.mockImplementationOnce(async (host) => {
+      await host.evaluate(() => null, null);
+      return importedCapture;
+    });
+    await expect(
+      native.host.captureImportView!(importView),
+    ).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(native.invoke).toHaveBeenNthCalledWith(1, 'capture_session_open', {
+      url: importView.url,
+      width: 390,
+      height: 840,
+      pixelRatio: 1,
+      isolatedImport: true,
+    });
+    expect(actions).toEqual(['click', 'expect', 'extract', 'expect']);
+    expect(capture.mock.calls[0]?.[1].viewport.fullHeight).toBe(false);
+    expect(native.closed()).toEqual(['s1']);
+  });
+
+  it('uses the full page only for a view explicitly requesting that area', async () => {
+    const native = captureTransport();
+    native.invoke.mockImplementation(async (command, args) => {
+      if (command === 'capture_session_open') return 's1';
+      if (command === 'capture_session_evaluate') {
+        expect(JSON.parse(String(args?.argJson)).viewportOnly).toBe(false);
+        return JSON.stringify(expectedDocument);
+      }
+    });
+    capture.mockResolvedValueOnce(importedCapture);
+    await expect(
+      native.host.captureImportView!({
+        ...importView,
+        area: 'page',
+        steps: [],
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(capture.mock.calls[0]?.[1].viewport.fullHeight).toBe(true);
+    expect(native.closed()).toEqual(['s1']);
+  });
+
+  it('reports a missing expected state without importing and releases the session', async () => {
+    const native = captureTransport();
+    native.invoke.mockImplementation(async (command) => {
+      if (command === 'capture_session_open') return 's1';
+      if (command === 'capture_session_evaluate') return '"not-found"';
+    });
+    await expect(
+      native.host.captureImportView!({ ...importView, steps: [] }),
+    ).resolves.toMatchObject({
+      ok: false,
+      message: 'The expected view did not appear (not-found).',
+    });
+    expect(capture).not.toHaveBeenCalled();
+    expect(native.closed()).toEqual(['s1']);
+  });
+
+  it('discards a capture if the document was replaced during extraction', async () => {
+    const native = captureTransport();
+    let timeOrigin = expectedDocument.timeOrigin;
+    native.invoke.mockImplementation(async (command) => {
+      if (command === 'capture_session_open') return 's1';
+      if (command === 'capture_session_evaluate')
+        return JSON.stringify({
+          ...expectedDocument,
+          timeOrigin: timeOrigin++,
+        });
+    });
+    capture.mockResolvedValueOnce(importedCapture);
+    await expect(
+      native.host.captureImportView!({ ...importView, steps: [] }),
+    ).resolves.toMatchObject({
+      ok: false,
+      message: 'The expected view changed during capture.',
+    });
+    expect(native.closed()).toEqual(['s1']);
+  });
+
+  it('refuses a nonlocal project URL before opening an isolated browser', async () => {
+    const native = captureTransport();
+    await expect(
+      native.host.captureImportView!({ ...importView, url: REQUEST.url }),
+    ).resolves.toMatchObject({ ok: false });
+    expect(native.invoke).not.toHaveBeenCalled();
   });
 
   it('captures localhost pixels and closes the hidden session without importing the page', async () => {
@@ -1281,6 +1430,41 @@ it('sends screenshot options to native and cancels the same capture on abort', a
     id: 'capture-options',
     captureId: capture!.captureId,
   });
+});
+
+it('screenshots a URL in a disposable hidden viewport without creating a browser tab', async () => {
+  const native = captureTransport();
+  native.invoke.mockImplementation(async (command) => {
+    if (command === 'capture_session_open') return 'hidden';
+    if (command === 'capture_session_snapshot')
+      return 'data:image/png;base64,aGVsbG8=';
+    return undefined;
+  });
+  await expect(
+    native.host.captureScreenshot!({
+      url: 'http://127.0.0.1:5219/',
+      viewport: { width: 390, height: 844, pixelRatio: 1 },
+    }),
+  ).resolves.toEqual({
+    ok: true,
+    image: { mediaType: 'image/png', base64: 'aGVsbG8=' },
+  });
+  expect(native.invoke.mock.calls.map(([name]) => name)).toEqual([
+    'capture_session_open',
+    'capture_session_snapshot',
+    'capture_session_close',
+  ]);
+  expect(native.invoke).toHaveBeenCalledWith('capture_session_open', {
+    url: 'http://127.0.0.1:5219/',
+    width: 390,
+    height: 844,
+    pixelRatio: 1,
+  });
+  expect(native.invoke).toHaveBeenCalledWith('capture_session_snapshot', {
+    sessionId: 'hidden',
+    rect: { x: 0, y: 0, width: 390, height: 844 },
+  });
+  expect(native.closed()).toEqual(['hidden']);
 });
 
 it('takes a diagnostic top screenshot in the hidden session before closing it', async () => {

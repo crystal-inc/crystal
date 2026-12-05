@@ -230,6 +230,53 @@ function layoutInputs(
 const PILL = { background: 0xffffffff, border: 0x00000026, ink: 0x1f1f1f };
 
 describe('layoutContainerLabels', () => {
+  it('uses the regular frame name and trailing slot for a Code work status', () => {
+    const frame = lframe('f', 'Project', { x: 10, y: 100, width: 300 });
+    const inputs = layoutInputs({
+      graph: lgraph({ f: frame }),
+      statusIds: new Set(['f']),
+    });
+    const [idle] = layoutContainerLabels(inputs);
+    const [working] = layoutContainerLabels({
+      ...inputs,
+      workingStatusIds: new Set(['f']),
+    });
+    expect(idle?.pill).toBeNull();
+    expect(idle?.statusControl?.worldAnchor).toEqual({ x: 310, y: 100 });
+    expect(working).toEqual({
+      ...idle,
+      statusControl: { ...idle?.statusControl, working: true },
+    });
+    expect(working?.workingIndicator).toBeUndefined();
+  });
+
+  it('preserves the name and the original working indicator on narrow Design frames', () => {
+    const idle = lframe('idle', 'Narrow frame', { width: 26 });
+    const working = lframe('working', 'Working frame', { x: 100, width: 16 });
+    const labels = layoutContainerLabels(
+      layoutInputs({
+        graph: lgraph({ idle, working }),
+        statusIds: new Set(['idle', 'working']),
+        workingFrameIds: new Set(['working']),
+      }),
+    );
+    const idleLabel = labels.find((label) => label.nodeId === 'idle');
+    const workingLabel = labels.find((label) => label.nodeId === 'working');
+    expect(idleLabel?.text).toBe('Na…');
+    expect(idleLabel?.statusControl).toBeUndefined();
+    const codeLabel = layoutContainerLabels(
+      layoutInputs({
+        graph: lgraph({ idle }),
+        statusIds: new Set(['idle']),
+        persistentStatusIds: new Set(['idle']),
+      }),
+    )[0];
+    expect(codeLabel?.statusControl).toBeDefined();
+    expect(codeLabel?.pill).toBeNull();
+    expect(workingLabel?.workingIndicator).toBeDefined();
+    expect(workingLabel?.statusControl).toBeUndefined();
+  });
+
   it('projects an upright name, a quarter-turned name and a section pill in one layout', () => {
     const section = {
       ...lframe('section', 'Section 5', {
@@ -331,9 +378,7 @@ describe('layoutContainerLabels', () => {
     const whole = layoutContainerLabels(layoutInputs({ graph }));
     expect(whole.map((label) => label.nodeId).sort()).toEqual(['far', 'near']);
     // The near label is the same either way.
-    expect(windowed[0]).toEqual(
-      whole.find((label) => label.nodeId === 'near'),
-    );
+    expect(windowed[0]).toEqual(whole.find((label) => label.nodeId === 'near'));
   });
 
   it('fits the name against the visual edge and skips ineligible boxes', () => {
@@ -491,21 +536,29 @@ describe('layoutContainerLabels', () => {
   });
 
   it('measures only the visible name across a page with ten thousand distant frames', () => {
-    const frames = Object.fromEntries(Array.from({ length: 10_000 }, (_, index) => [
-      String(index), lframe(String(index), 'Frame ' + index, {
-        x: index * 1_000, y: 50, width: 200, height: 100,
-      }),
-    ]));
+    const frames = Object.fromEntries(
+      Array.from({ length: 10_000 }, (_, index) => [
+        String(index),
+        lframe(String(index), 'Frame ' + index, {
+          x: index * 1_000,
+          y: 50,
+          width: 200,
+          height: 100,
+        }),
+      ]),
+    );
     const graph = lgraph(frames);
     const measured = new Set<string>();
-    const laid = layoutContainerLabels(layoutInputs({
-      graph,
-      window: { x: 0, y: 0, width: 100, height: 100 },
-      measure(text, size) {
-        measured.add(text);
-        return lmeasure(text, size);
-      },
-    }));
+    const laid = layoutContainerLabels(
+      layoutInputs({
+        graph,
+        window: { x: 0, y: 0, width: 100, height: 100 },
+        measure(text, size) {
+          measured.add(text);
+          return lmeasure(text, size);
+        },
+      }),
+    );
     expect(laid.map(({ text }) => text)).toEqual(['Frame 0']);
     expect(measured).toEqual(new Set(['…', 'Frame 0']));
   });
@@ -513,36 +566,57 @@ describe('layoutContainerLabels', () => {
   it('keeps text measurement local for a continuous row of edge-adjacent frames', () => {
     // The reverse priority walk encounters these from the visible end first.
     // The frame edges touch, while the short drawn names are far apart.
-    const frames = Object.fromEntries(Array.from({ length: 500 }, (_, index) => [
-      'id-' + index, lframe('id-' + index, 'F' + index, {
-        x: index * 200, y: 50, width: 200, height: 100 + index,
-      }),
-    ]));
+    const frames = Object.fromEntries(
+      Array.from({ length: 500 }, (_, index) => [
+        'id-' + index,
+        lframe('id-' + index, 'F' + index, {
+          x: index * 200,
+          y: 50,
+          width: 200,
+          height: 100 + index,
+        }),
+      ]),
+    );
     const measured = new Set<string>();
-    const laid = layoutContainerLabels(layoutInputs({
-      graph: lgraph(frames),
-      window: { x: 0, y: 0, width: 100, height: 100 },
-      measure(text, size) {
-        measured.add(text);
-        return lmeasure(text, size);
-      },
-    }));
+    const laid = layoutContainerLabels(
+      layoutInputs({
+        graph: lgraph(frames),
+        window: { x: 0, y: 0, width: 100, height: 100 },
+        measure(text, size) {
+          measured.add(text);
+          return lmeasure(text, size);
+        },
+      }),
+    );
     expect(laid[0]?.text).toBe('F0');
     expect(measured.size).toBeLessThan(5);
   });
 
   it('preserves the visible winners of a collision chain that starts outside the window', () => {
-    const graph = lgraph(Object.fromEntries(
-      Array.from({ length: 25 }, (_, i) => [
-        String(i), lframe(String(i), 'AA', { x: -210 + i * 10, y: 50, width: 20, height: 100 - i }),
-      ]),
-    ));
+    const graph = lgraph(
+      Object.fromEntries(
+        Array.from({ length: 25 }, (_, i) => [
+          String(i),
+          lframe(String(i), 'AA', {
+            x: -210 + i * 10,
+            y: 50,
+            width: 20,
+            height: 100 - i,
+          }),
+        ]),
+      ),
+    );
     const visible = (labels: ReturnType<typeof layoutContainerLabels>) =>
-      labels.filter(({ bounds }) => bounds.aabb.x >= 0).map(({ nodeId }) => nodeId);
+      labels
+        .filter(({ bounds }) => bounds.aabb.x >= 0)
+        .map(({ nodeId }) => nodeId);
     const whole = layoutContainerLabels(layoutInputs({ graph }));
-    const windowed = layoutContainerLabels(layoutInputs({
-      graph, window: { x: 0, y: 0, width: 100, height: 100 },
-    }));
+    const windowed = layoutContainerLabels(
+      layoutInputs({
+        graph,
+        window: { x: 0, y: 0, width: 100, height: 100 },
+      }),
+    );
     expect(visible(windowed)).toEqual(visible(whole));
   });
 

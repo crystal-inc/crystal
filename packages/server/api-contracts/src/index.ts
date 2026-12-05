@@ -6,7 +6,10 @@ import { sharingContract } from './sharing/contract';
 import { notificationsContract } from './notifications/contract';
 import { captureContract } from './capture/contract';
 import { agentContract } from './agent/contract';
-import { hostedAgentDocumentContract, hostedExternalDocumentContract } from './agent/hosted-document';
+import {
+  hostedAgentDocumentContract,
+  hostedExternalDocumentContract,
+} from './agent/hosted-document';
 import { localAiContract } from './local-ai/contract';
 import { canvasAutocompleteContract } from './canvas-autocomplete/contract';
 import { profileContract } from './profile/contract';
@@ -20,6 +23,7 @@ export * from './web-import/layer-tree';
 export * from './capture/diagnostics';
 export * from './capture/contract';
 export * from './agent/contract';
+export * from './agent/code-work';
 export * from './agent/hosted-document';
 export * from './agent/context-compaction';
 export * from './agent/device-recovery';

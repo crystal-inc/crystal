@@ -38,7 +38,7 @@ export function useBrowserSurface(session: BrowserSession) {
         if (closed) return;
         const rect = element.getBoundingClientRect();
         let movingOverlay = false;
-        const occlusions = browserOverlayRegions(rect, (overlay) => {
+        const occlusions = browserOverlayRegions(element, rect, (overlay) => {
           movingOverlay ||= overlay.hasAttribute(
             'data-browser-animated-overlay',
           );
@@ -56,40 +56,45 @@ export function useBrowserSurface(session: BrowserSession) {
         // The surface's own rounding is the single statement of the pane's
         // shape; the native guest copies it rather than knowing about panes.
         const style = getComputedStyle(element);
+        const scaled = element.closest('[data-scaled-browser-layout]');
+        const contentScale =
+          scaled && rect.width > 0 && element.offsetWidth > 0
+            ? Math.min(1, rect.width / element.offsetWidth)
+            : 1;
         const bottomCornerRadius =
-          Number.parseFloat(style.borderBottomLeftRadius) || 0;
+          (Number.parseFloat(style.borderBottomLeftRadius) || 0) * contentScale;
         const bounds = {
           x: rect.x,
           y: rect.y,
           width: rect.width,
           height: rect.height,
           bottomCornerRadius,
+          ...(contentScale === 1 ? {} : { contentScale }),
         };
         const state = session.getSnapshot();
-        const visible =
-          (!!state.url || state.previewTitle !== undefined) &&
-          !state.error &&
+        const shown =
           rect.width > 0 &&
           rect.height > 0 &&
           element.isConnected &&
           style.visibility !== 'hidden';
-        const key = `${rect.x}:${rect.y}:${rect.width}:${rect.height}:${bottomCornerRadius}:${visible}:${JSON.stringify(occlusions)}`;
+        const visible =
+          shown &&
+          (!!state.url || state.previewTitle !== undefined) &&
+          !state.error;
+        const key = `${rect.x}:${rect.y}:${rect.width}:${rect.height}:${bottomCornerRadius}:${contentScale}:${visible}:${JSON.stringify(occlusions)}`;
         if (key !== previous) {
           previous = key;
           void session.updateView(bounds, visible, occlusions);
         }
-        const shown =
-          element.isConnected &&
-          rect.width > 0 &&
-          rect.height > 0 &&
-          style.visibility !== 'hidden';
         const pixelRatio = window.devicePixelRatio || 1;
-        const viewKey = `${rect.width}:${rect.height}:${pixelRatio}:${shown}`;
+        const width = rect.width / contentScale;
+        const height = rect.height / contentScale;
+        const viewKey = `${width}:${height}:${pixelRatio}:${shown}`;
         if (viewKey !== previousView) {
           previousView = viewKey;
           views.publish({
-            width: rect.width,
-            height: rect.height,
+            width,
+            height,
             pixelRatio,
             shown,
           });
@@ -129,13 +134,20 @@ export function useBrowserSurface(session: BrowserSession) {
         subtree: true,
         childList: true,
         attributes: true,
-        attributeFilter: ['style', 'class', 'hidden', 'aria-hidden'],
+        attributeFilter: [
+          'style',
+          'class',
+          'hidden',
+          'aria-hidden',
+          'data-scaled-browser-layout',
+        ],
       });
       mutation.observe(document.documentElement, {
         attributes: true,
         attributeFilter: ['style', 'class'],
       });
       const overlayAnimationChanged = (event: AnimationEvent) => {
+        // An overlay can become visible through CSS without a DOM mutation.
         if (event.target instanceof Element && overlays.has(event.target))
           schedule();
       };

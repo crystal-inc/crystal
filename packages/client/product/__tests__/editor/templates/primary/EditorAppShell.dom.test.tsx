@@ -1,3 +1,4 @@
+import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
 import { FullProductAccess } from '@test/features/product-access/_fullProductAccess';
 vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
   useAvailableAgentModels: () => ({ data: { models: [], diagnostics: [] } }),
@@ -21,6 +22,22 @@ import { APP_SHELL_STORAGE_KEYS } from '@/shared/app-shell';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { createFakeAgentSessionService } from '../../../features/agent/_fakeAgentSessionService';
+
+vi.mock(
+  '@/features/editor/core/workspace/CanvasSessionContext',
+  async (load) => ({
+    ...(await load<
+      typeof import('@/features/editor/core/workspace/CanvasSessionContext')
+    >()),
+    useCanvasSession: () => ({
+      document: {
+        id: 'workspace-1',
+        pluginData: { subscribe: () => () => {} },
+      },
+      binding: { state: mainCanvasViewState, isCurrent: () => true },
+    }),
+  }),
+);
 
 // Account authentication is covered by ProductApp; these fixtures exercise editor chrome.
 vi.mock('@/features/auth/account-menu/AccountMenu', () => ({
@@ -54,9 +71,6 @@ vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
 }));
 
 // Shell tests use a minimal document fixture and do not exercise suggestions.
-vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({
-  CanvasAutocomplete: () => null,
-}));
 
 vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({
   // This file is about where the shell puts its chrome. The Tokens module reads
@@ -99,7 +113,6 @@ vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({
     children,
 }));
 
-const inspectorVisibility = vi.hoisted(() => ({ current: true }));
 const inspectorContent = vi.hoisted(() => ({
   current: 'selection' as 'path' | 'frame-presets' | 'selection' | 'default',
 }));
@@ -107,7 +120,6 @@ const inspectorContent = vi.hoisted(() => ({
 vi.mock('@/features/editor/core/hooks', () => ({
   useDisableBrowserZoom: () => undefined,
   useZoomKeyboard: () => undefined,
-  useInspectorVisible: () => inspectorVisibility.current,
   useInspectorContent: () => inspectorContent.current,
   usePages: () => ({ pages: [], activePageId: null }),
   // No page is open, so the canvas shows the reader's default background.
@@ -161,6 +173,10 @@ vi.mock('@/features/tokens/panel', () => ({
   TokensTitlebarActions: () => null,
 }));
 
+vi.mock('@/features/editor/core/hooks/useEditorTabActions', () => ({
+  useEditorTabActions: () => ({ openLastCanvasPage: () => false }),
+}));
+
 vi.mock('@/features/editor/templates/primary/TopBarPages', () => ({
   TopBarPages: () => null,
 }));
@@ -205,7 +221,6 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.clearAllMocks();
   useViewportStore.getState().resetViewport();
-  inspectorVisibility.current = true;
   inspectorContent.current = 'selection';
   bootstrap.current = {
     state: 'ready',
@@ -250,22 +265,20 @@ describe('primary editor AppShell composition', () => {
     expect(shell.style.getPropertyValue('--app-shell-bg')).toBe('');
   });
 
-  it('paints the pages titlebar and keeps workspace actions inside the canvas surface', () => {
-    const { container } = render(<PrimaryLayout workspaceId='workspace-1' />);
+  it('paints the pages titlebar and places the panel actions on it', () => {
+    render(<PrimaryLayout workspaceId='workspace-1' />);
 
     const pagesTitlebar = screen.getByRole('banner', {
       name: 'Editor titlebar',
     });
-    const canvasSurface = container.querySelector<HTMLElement>(
-      '[data-work-surface-frame-surface]',
-    );
-    const workspaceActions = screen.getByRole('group', {
-      name: 'Workspace actions',
-    });
-
     expect(pagesTitlebar.style.height).toBe('42px');
     expect(pagesTitlebar.classList.contains('bg-app-shell')).toBe(true);
-    expect(canvasSurface?.contains(workspaceActions)).toBe(true);
+    expect(
+      within(pagesTitlebar).getByRole('button', { name: 'Tokens' }),
+    ).toBeTruthy();
+    expect(
+      within(pagesTitlebar).getByRole('button', { name: 'Components' }),
+    ).toBeTruthy();
   });
 
   it('fills the rounded canvas masks with the shell around the white card', () => {
@@ -402,7 +415,9 @@ describe('primary editor AppShell composition', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
     const back = screen.getByRole('button', { name: 'Go to dashboard' });
-    expect(back.parentElement?.style.marginLeft).toBe('89px');
+    expect(back.parentElement?.style.marginLeft).toBe(
+      'calc(12px + var(--window-controls-reserve, 77px))',
+    );
 
     await user.click(back);
 
@@ -471,16 +486,11 @@ describe('primary editor AppShell composition', () => {
     expect(surface).not.toBeNull();
     const canvasPane = screen.getByRole('region', { name: 'Main canvas pane' });
     expect(canvasLayer.dataset.canvasSurface).toBe('window');
-    expect(canvasLayer.parentElement).toBe(canvasPane);
-    expect(canvasPane.parentElement).toBe(shell);
+    expect(canvasPane.contains(canvasLayer)).toBe(true);
+    expect(shell.contains(canvasPane)).toBe(true);
     expect(main.contains(canvas)).toBe(false);
     expect(content.contains(canvas)).toBe(false);
     expect(frame?.contains(canvas)).toBe(false);
-
-    const workspaceActions = screen.getByRole('group', {
-      name: 'Workspace actions',
-    });
-    expect(surface?.contains(workspaceActions)).toBe(true);
 
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
     expect(screen.getByRole('button', { name: 'Close Tokens' })).toBeTruthy();
@@ -536,9 +546,7 @@ describe('primary editor AppShell composition', () => {
     expect(
       screen.getByRole('complementary', { name: 'Inspector' }),
     ).toBeTruthy();
-    expect(
-      screen.queryByRole('button', { name: /view options/ }),
-    ).toBeNull();
+    expect(screen.queryByRole('button', { name: /view options/ })).toBeNull();
     expect(
       screen.queryByRole('region', { name: 'View and zoom options' }),
     ).toBeNull();
@@ -624,7 +632,8 @@ describe('primary editor AppShell composition', () => {
     expect(document.body.style.userSelect).toBe('');
   });
 
-  it('keeps inspector resize state when the selection is cleared and restored', () => {
+  it('keeps inspector width through selection changes and hides it in Code', async () => {
+    const user = userEvent.setup();
     const view = render(<PrimaryLayout workspaceId='workspace-1' />);
     const inspector = screen.getByRole('complementary', {
       name: 'Inspector',
@@ -661,9 +670,24 @@ describe('primary editor AppShell composition', () => {
         .getByRole('separator', { name: 'Resize panel' })
         .getAttribute('aria-valuenow'),
     ).toBe('324');
+
+    const code = screen.getByRole('switch', { name: 'Code mode' });
+    await user.click(code);
+    expect(code.getAttribute('aria-checked')).toBe('true');
+    expect(
+      screen.queryByRole('complementary', { name: 'Inspector' }),
+    ).toBeNull();
+    expect(screen.queryByText('Inspector content')).toBeNull();
+
+    await user.click(screen.getByRole('switch', { name: 'Code mode' }));
+    expect(
+      within(screen.getByRole('complementary', { name: 'Inspector' }))
+        .getByRole('separator', { name: 'Resize panel' })
+        .getAttribute('aria-valuenow'),
+    ).toBe('324');
   });
 
-  it('leaves visibility unpersisted when Tokens close or the selection clears', async () => {
+  it('persists Tokens visibility for this document without changing global shell preferences', async () => {
     const user = userEvent.setup();
     const view = render(<PrimaryLayout workspaceId='workspace-1' />);
 
@@ -673,6 +697,11 @@ describe('primary editor AppShell composition', () => {
     view.rerender(<PrimaryLayout workspaceId='workspace-1' />);
 
     expect(localStorage.getItem('editor:panel:workSpace:collapsed')).toBeNull();
+    expect(
+      localStorage.getItem(
+        `editor:${EDITOR_STORAGE_KEYS.tokensPanelCollapsed}:workspace-1`,
+      ),
+    ).toBe('true');
     expect(
       localStorage.getItem(`editor:${EDITOR_STORAGE_KEYS.inspectorCollapsed}`),
     ).toBeNull();
@@ -699,9 +728,7 @@ describe('the editor chrome entrance', () => {
     bootstrap.current = { state: 'loading' };
     const view = render(<PrimaryLayout workspaceId='workspace-1' />);
     // While loading there is no chrome to enter.
-    expect(
-      screen.queryByRole('button', { name: 'Tokens' }),
-    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Tokens' })).toBeNull();
 
     bootstrap.current = { state: 'ready', doc: {}, surface: {} };
     view.rerender(<PrimaryLayout workspaceId='workspace-1' />);
@@ -713,12 +740,10 @@ describe('the editor chrome entrance', () => {
       element
         .closest('[data-editor-chrome-enter]')
         ?.getAttribute('data-editor-chrome-enter');
+    expect(edgeOf(screen.getByRole('button', { name: 'Tokens' }))).toBe('top');
     expect(
-      edgeOf(screen.getByRole('button', { name: 'Tokens' })),
-    ).toBe('top');
-    expect(edgeOf(screen.getByRole('button', { name: /Open view options/ }))).toBe(
-      'right',
-    );
+      edgeOf(screen.getByRole('button', { name: /Open view options/ })),
+    ).toBe('right');
     expect(edgeOf(screen.getByText('Editor toolbar'))).toBe('bottom');
     // …and the canvas pane is not part of it: it never moves.
     expect(
@@ -755,8 +780,6 @@ describe('the editor chrome entrance', () => {
         .getByRole('region', { name: 'Editor shell' })
         .hasAttribute('data-editor-chrome-entrance'),
     ).toBe(false);
-    expect(
-      screen.getByRole('group', { name: 'Workspace actions' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Tokens' })).toBeTruthy();
   });
 });

@@ -1,4 +1,6 @@
 import { createRef, useState } from 'react';
+import { useStore } from 'zustand';
+import { canvasReference } from '@repo/api-contracts';
 import {
   act,
   cleanup,
@@ -13,6 +15,7 @@ import { AiChatInput } from '@/features/editor/ui/ai/AiChatInput';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
 import { attachmentFromPickedFile } from '@/features/agent/domain/agentAttachments';
+import { createAgentComposerDrafts } from '@/features/agent/application/agentComposerDrafts';
 import { getClientHost, type PickedFile } from '@/platform';
 
 const image: AiAttachmentRef = {
@@ -23,6 +26,50 @@ const image: AiAttachmentRef = {
 };
 const reference = '[[attachment:photo]]';
 afterEach(cleanup);
+
+it('clears only the live canvas reference and keeps it editable after adding the code draft', () => {
+  const drafts = createAgentComposerDrafts();
+  const pinned = { label: 'Pinned', nodeIds: ['pinned'] };
+  const live = { label: 'Current selection', nodeIds: ['live'] };
+  const original = `Keep ${canvasReference(pinned)}`;
+  const draft = drafts.get('document', 'chat', original);
+  const editorRef = createRef<AiPromptEditorHandle>();
+  function Composer() {
+    const { text } = useStore(draft.store);
+    return (
+      <AiChatInput
+        id='composer'
+        value={text}
+        onValueChange={draft.setText}
+        onSubmit={vi.fn()}
+        editorRef={editorRef}
+        canvasReferenceState={draft.canvasReferenceState}
+      />
+    );
+  }
+  render(<Composer />);
+  try {
+    act(() => editorRef.current?.updateCanvasReference(live, true));
+    expect(draft.store.getState().text).toContain(canvasReference(live));
+    act(() => editorRef.current?.updateCanvasReference(null));
+    expect(draft.store.getState().text).toBe(original);
+
+    const selectedInCode = { label: 'Ready for dev', nodeIds: ['ready'] };
+    act(() => editorRef.current?.updateCanvasReference(selectedInCode, true));
+    act(() =>
+      draft.prependText('Implement the selected canvas elements in code.'),
+    );
+    expect(draft.store.getState().text).toContain(
+      canvasReference(selectedInCode),
+    );
+    act(() => editorRef.current?.updateCanvasReference(null));
+    expect(draft.store.getState().text).toBe(
+      `Implement the selected canvas elements in code.\n${original}`,
+    );
+  } finally {
+    drafts.clear();
+  }
+});
 
 function stubClipboardFiles(read: () => Promise<readonly PickedFile[]>) {
   const host = getClientHost().files;
@@ -296,7 +343,10 @@ it('keeps ordinary text pastes in order when the native clipboard reads finish o
 it('replaces the original selection and preserves text inserted at its edge during the native read', async () => {
   let finish!: (files: readonly PickedFile[]) => void;
   const restore = stubClipboardFiles(
-    () => new Promise((resolve) => { finish = resolve; }),
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
   );
   const onValueChange = vi.fn();
   const composer = (value: string) => (

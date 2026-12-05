@@ -1,3 +1,5 @@
+import { useCodeModeOwner } from '../code-mode/CodeModeContext';
+import { codeModeCanvasVisibility } from '../code-mode/codeModeCanvas';
 import { devTrace } from '@repo/shared';
 import { createSharedResourceBudget } from '@repo/renderer';
 import { wireCanvasResourceBudget } from '../engine/hosts/wireCanvasResourceBudget';
@@ -50,10 +52,7 @@ import {
   type CanvasEngineResetPort,
 } from '@/features/editor/core/engine/currentCanvasEngine';
 import { publishEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
-import {
-  CANVAS_PLACEMENT_CHANGE,
-  observeOpeningPlacement,
-} from '@/features/editor/core/workspace/observeOpeningPlacement';
+import { observeOpeningPlacement } from '@/features/editor/core/workspace/observeOpeningPlacement';
 import { wireCanvasActive } from '@/features/editor/core/engine/hosts/wireCanvasActive';
 import {
   loadRenderCore,
@@ -96,11 +95,13 @@ import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasP
  */
 interface LiveEngine {
   readonly sceneReveal: RenderCoreCanvasEngine['sceneReveal'];
+  readonly pointing?: RenderCoreCanvasEngine['pointing'];
   readonly landings?: RenderCoreCanvasEngine['landings'];
   readonly canvasAnimations?: RenderCoreCanvasEngine['canvasAnimations'];
   waitForImageAsset?: RenderCoreCanvasEngine['waitForImageAsset'];
   getLoadedImageBytes?: RenderCoreCanvasEngine['getLoadedImageBytes'];
   readonly containerLabels?: RenderCoreCanvasEngine['containerLabels'];
+  hideComponentSetOutlines?: RenderCoreCanvasEngine['hideComponentSetOutlines'];
   readonly interactions?: RenderCoreCanvasEngine['interactions'];
   getTextLayoutSource(): ReturnType<
     RenderCoreCanvasEngine['getTextLayoutSource']
@@ -131,6 +132,7 @@ export function useCanvasEngine(
   session?: CanvasSession,
 ): void {
   const editorSpace = useEditorSpace();
+  const codeMode = useCodeModeOwner();
   const layoutOwner = editorSpace?.layoutOwner;
   useMountEffect(() => {
     const signal = session?.signal ?? workspaceSignal;
@@ -143,34 +145,44 @@ export function useCanvasEngine(
     const opening = container.closest<HTMLElement>('[data-canvas-opening]');
     const panel = () =>
       opening?.closest<HTMLElement>('[data-panel-space-pane]') ?? null;
+    const codeGroup = () =>
+      opening?.closest<HTMLElement>('[data-code-canvas-group]')?.dataset
+        .codeCanvasGroup;
     const canvasCover = (
       container.closest<HTMLElement>('[data-native-canvas-cover]') ?? container
     ).style;
     const renderer = getClientHost().renderer;
     const resourceBudgets =
       editorSpace?.resourceBudgets ?? createSharedResourceBudget();
-    const budgetVisibility = layoutOwner
-      ? {
-          isVisible: () => {
-            const maximized = layoutOwner.getSnapshot().maximizedPaneId;
-            return (
-              maximized === null ||
-              maximized ===
-                (panel()?.dataset.panelSpacePane ??
-                  session?.descriptor.paneId ??
-                  'main')
-            );
-          },
-          subscribe: (publish: () => void) => {
-            const unsubscribe = layoutOwner.subscribe(publish);
-            opening?.addEventListener(CANVAS_PLACEMENT_CHANGE, publish);
-            return () => {
-              unsubscribe();
-              opening?.removeEventListener(CANVAS_PLACEMENT_CHANGE, publish);
-            };
-          },
-        }
+    const standardVisibility = layoutOwner
+      ? codeModeCanvasVisibility(
+          layoutOwner,
+          session?.descriptor.paneId ?? 'main',
+          codeMode,
+        )
       : undefined;
+    const budgetVisibility =
+      layoutOwner && standardVisibility
+        ? {
+            isVisible: () => {
+              if (codeGroup() === 'tucked') return false;
+              const paneId = panel()?.dataset.panelSpacePane;
+              if (!paneId) return standardVisibility.isVisible();
+              const maximized = layoutOwner.getSnapshot().maximizedPaneId;
+              return maximized === null || maximized === paneId;
+            },
+            subscribe: (publish: () => void) => {
+              const stopVisibility = standardVisibility.subscribe(publish);
+              const stopPlacement = opening
+                ? observeOpeningPlacement(opening, publish)
+                : undefined;
+              return () => {
+                stopVisibility();
+                stopPlacement?.();
+              };
+            },
+          }
+        : undefined;
     let releaseResourceBudget: (() => void) | null = null;
     const attachResourceBudget = (
       host: LoadedRenderCore | NativeRenderCoreHost,
@@ -238,12 +250,29 @@ export function useCanvasEngine(
 
     const publishGeometry = createCanvasGeometryPublisher(state, !main);
     let previousPanel = panel();
+    let previousCodePresentation = false;
     let previousCenter: { x: number; y: number } | undefined;
     const publishOrigin = (): void => {
-      if (!container.isConnected) return;
-      const rect = container.getBoundingClientRect();
+      if (!container.isConnected || codeGroup() === 'tucked') return;
       const nextPanel = panel();
-      if (main) {
+      const grouped = codeGroup() === 'code';
+      const presentation =
+        main && !nextPanel && codeMode?.getMode() === 'code'
+          ? codeMode.getCanvasViewportRect()
+          : null;
+      const codePresentation = grouped || presentation !== null;
+      const box = presentation ?? container.getBoundingClientRect();
+      // Compositing may scale the native output or DOM canvas, while the
+      // renderer continues to use its untransformed local coordinate system.
+      const rect = codePresentation
+        ? {
+            x: box.x,
+            y: box.y,
+            width: container.clientWidth,
+            height: container.clientHeight,
+          }
+        : box;
+      if (main && !codePresentation) {
         const visible = (opening ?? container).getBoundingClientRect();
         const center = {
           x: visible.x - rect.x + visible.width / 2,
@@ -257,13 +286,20 @@ export function useCanvasEngine(
               center.y - previousCenter.y,
             );
         previousCenter = center;
-        if (nextPanel) {
-          const bounds = { x: 0, y: 0, width: rect.width, height: rect.height };
-          state.viewportSize.getState().setVisible(bounds, bounds);
-        }
       }
-      publishGeometry(rect, !main && previousPanel === nextPanel);
+      if (main && nextPanel) {
+        const bounds = { x: 0, y: 0, width: rect.width, height: rect.height };
+        state.viewportSize.getState().setVisible(bounds, bounds);
+      }
+      publishGeometry(
+        rect,
+        !main &&
+          previousPanel === nextPanel &&
+          !codePresentation &&
+          !previousCodePresentation,
+      );
       previousPanel = nextPanel;
+      previousCodePresentation = codePresentation;
     };
     const resizeObserver = new ResizeObserver(([entry]) => {
       if (!entry || !canPublish()) return;
@@ -521,6 +557,8 @@ export function useCanvasEngine(
         id: `canvas-engine-${nextCanvasEngineId++}`,
         autoLayoutPreview: live.autoLayoutPreview,
         containerLabels: live.containerLabels,
+        hideComponentSetOutlines: live.hideComponentSetOutlines?.bind(live),
+        pointing: live.pointing,
         sceneReveal: live.sceneReveal,
         landings: live.landings,
         canvasAnimations: live.canvasAnimations,
@@ -810,6 +848,10 @@ export function useCanvasEngine(
             viewportHeight: window.innerHeight,
             viewportWidth: window.innerWidth,
             contentAnchor: main ? 'left' : 'right',
+            contentSizing:
+              codeGroup() === 'code' || (main && codeMode?.getMode() === 'code')
+                ? 'scale'
+                : undefined,
             clip:
               clipped && openingRect
                 ? {
@@ -862,12 +904,13 @@ export function useCanvasEngine(
       }
     }
 
-    // The parent workspace unmounts before its canvas child. Stop every
-    // document consumer while the scene and current doc are still published.
     const stopWebPlacement =
       renderer.kind !== 'native' && opening
         ? observeOpeningPlacement(opening, publishOrigin)
         : undefined;
+
+    // The parent workspace unmounts before its canvas child. Stop every
+    // document consumer while the scene and current doc are still published.
     const dispose = (): void => {
       if (cancelled) return;
       cancelled = true;

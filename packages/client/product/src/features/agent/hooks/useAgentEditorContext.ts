@@ -4,8 +4,9 @@ import {
   type AgentSpaceContext,
 } from '@repo/api-contracts';
 import { screenToWorld } from '@repo/engine/geometry';
+import { getCanvasViewPresentation } from '@/features/editor/core/engine/canvasViewPresentation';
 import { useCallback } from 'react';
-import { usePages, useSelectedIds } from '@/features/editor/core/hooks';
+import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
 import { canvasPageResource } from '@/features/editor/core/editor-space/editorSpace';
 import { panelSpacePanePositions } from '@/features/editor/core/editor-space/panelSpacePanes';
 import type { CanvasViewStatePorts } from '@/features/editor/core/engine/canvasStateBinding';
@@ -65,10 +66,14 @@ function visibleView(pane: EditorPane): SpacePane['view'] {
     pageId,
     title,
     selectedIds: state
-      ? [...sceneSelectionNodeIds(state.selection.getState().selection)].slice(
-          0,
-          AGENT_MAX_SELECTED_IDS,
-        )
+      ? [
+          ...sceneSelectionNodeIds(
+            (
+              getCanvasViewPresentation(state.selection)?.selection ??
+              state.selection
+            ).getState().selection,
+          ),
+        ].slice(0, AGENT_MAX_SELECTED_IDS)
       : [],
     ...(viewport ? { viewport } : {}),
   };
@@ -77,13 +82,16 @@ function visibleView(pane: EditorPane): SpacePane['view'] {
 /** Capture the visible editor views at send time, independently of the chat session. */
 export function useAgentEditorContext(): () => AgentEditorContext {
   const editor = useEditorSpace();
-  const { activePageId } = usePages();
-  const selectedIds = useSelectedIds();
+  const { page, selection } = useCanvasPorts();
   return useCallback(() => {
+    const mode = editor?.isCodePresentationActive() ? 'code' : 'design';
     if (!editor?.panelSpace || editor.anchor === null)
       return {
-        pageId: activePageId ?? null,
-        selectedIds: [...selectedIds].slice(0, AGENT_MAX_SELECTED_IDS),
+        pageId: page.getState().activePageId,
+        selectedIds: [
+          ...sceneSelectionNodeIds(selection.getState().selection),
+        ].slice(0, AGENT_MAX_SELECTED_IDS),
+        mode,
       };
 
     const panes = editor.panelSpace;
@@ -92,6 +100,7 @@ export function useAgentEditorContext(): () => AgentEditorContext {
     return {
       pageId: null,
       selectedIds: [],
+      mode,
       space: {
         id: editor.anchor,
         panes: panes.flatMap((pane, index) =>
@@ -108,5 +117,5 @@ export function useAgentEditorContext(): () => AgentEditorContext {
         ),
       },
     };
-  }, [activePageId, editor, selectedIds]);
+  }, [editor, page, selection]);
 }

@@ -20,6 +20,7 @@ import {
   type LocalAiAssignmentFence,
   CodeProjectLocalInputSchema,
   CodeProjectResultSchema,
+  CodeProjectLocalResultSchema,
   LocalAiAssignmentSchema,
   LocalAiAssignmentStatusSchema,
   LocalAiIdSchema,
@@ -71,6 +72,12 @@ function sameBrowserInput(
   if (left.action !== right.action) return false;
   if (left.action === 'inspect' && right.action === 'inspect')
     return left.url === right.url;
+  if (left.action === 'screenshot_url' && right.action === 'screenshot_url')
+    return (
+      left.url === right.url &&
+      left.viewport?.width === right.viewport?.width &&
+      left.viewport?.height === right.viewport?.height
+    );
   if (left.action === 'open' && right.action === 'open')
     return (
       left.url === right.url &&
@@ -120,6 +127,8 @@ export function createNativeLocalAiHost(
 ): LocalAiHost {
   let disposed = false;
   let principal: string | null = null;
+  let principalBinding = Promise.resolve();
+  let projectScopeBindings = Promise.resolve();
   let identityLifetime = new AbortController();
   const browsers = new Map<
     string,
@@ -131,6 +140,11 @@ export function createNativeLocalAiHost(
     }
   >();
   const projectWorkspaces = new Map<string, CodeProjectWorkspace>();
+  const projectListeners = new Set<(ownerId: string) => void>();
+  const projectChanged = (ownerId: string | null) => {
+    if (disposed || ownerId === null || principal !== ownerId) return;
+    for (const listener of projectListeners) listener(ownerId);
+  };
   const available = () => {
     if (disposed) throw nativeError('DISPOSED');
   };
@@ -159,6 +173,10 @@ export function createNativeLocalAiHost(
       );
     LocalAiIdSchema.parse(operationId);
     const checked = BrowserWorkspaceInputSchema.parse(input);
+    if (checked.action === 'import_views')
+      throw new Error(
+        'workspace-unavailable: import views in the design editor',
+      );
     const active = AbortSignal.any([
       identityLifetime.signal,
       entry.lifetime.signal,
@@ -223,8 +241,28 @@ export function createNativeLocalAiHost(
     available();
   };
 
-  return {
+  const host: LocalAiHost = {
     executeBrowserWorkspace,
+    async bindCodeProjectScope(documentId, ownerId, binding, signal) {
+      available();
+      const identitySignal = identityLifetime.signal;
+      if (ownerId !== principal) throw nativeError('UNAUTHORIZED');
+      const registration = projectScopeBindings.then(async () => {
+        await principalBinding;
+        signal.throwIfAborted();
+        identitySignal.throwIfAborted();
+        const result = await host.codeProject!(
+          documentId,
+          { action: 'bind_scope', ownerId, ...binding },
+          crypto.randomUUID(),
+          signal,
+        );
+        if (!('scopeBound' in result))
+          throw nativeError('INVALID_PROJECT_RESULT');
+      });
+      projectScopeBindings = registration.catch(() => undefined);
+      return registration;
+    },
     async openCodeProjectPreview(workspaceId, principalId, project, signal) {
       await openProjectPreview(
         workspaceId,
@@ -447,18 +485,26 @@ export function createNativeLocalAiHost(
       });
       await invoke('local_ai_prepare_provider', { provider, channel: events });
     },
-    async codeProject(workspaceId, input, operationId, signal) {
+    onCodeProjectsChanged(listener) {
+      available();
+      projectListeners.add(listener);
+      return () => {
+        projectListeners.delete(listener);
+      };
+    },
+    async codeProject(workspaceId, input, operationId, signal, expectedScope) {
       available();
       signal?.throwIfAborted();
       const ownerId = principal;
       const identitySignal = identityLifetime.signal;
       const entry = projectWorkspaces.get(workspaceId);
       const request = CodeProjectLocalInputSchema.parse(input);
-      const result = CodeProjectResultSchema.parse(
+      const result = CodeProjectLocalResultSchema.parse(
         await invoke('local_code_project', {
           workspaceId,
           input: request,
           operationId,
+          ...(expectedScope && { expectedScope }),
         }).catch((error: unknown) => {
           throw error instanceof Error
             ? error
@@ -469,13 +515,32 @@ export function createNativeLocalAiHost(
               );
         }),
       );
-      signal?.throwIfAborted();
+      identitySignal.throwIfAborted();
       available();
-      if (request.action === 'open_preview')
+      // A successful mutation may have committed even if its caller stopped waiting.
+      // Retire the catalogue before rejecting that caller's cancelled result.
+      if (
+        ((request.action === 'create' ||
+          request.action === 'attach' ||
+          request.action === 'connect_folder' ||
+          request.action === 'set_main' ||
+          request.action === 'refresh_repository') &&
+          'project' in result) ||
+        (request.action === 'detach' && 'projects' in result) ||
+        (request.action === 'reserve' &&
+          'reservation' in result &&
+          result.reservation.project !== null) ||
+        (request.action === 'release' &&
+          'released' in result &&
+          result.released)
+      )
+        projectChanged(ownerId);
+      signal?.throwIfAborted();
+      if (request.action === 'open_preview' && request.show !== false)
         await openProjectPreview(
           workspaceId,
           request.projectId,
-          result,
+          CodeProjectResultSchema.parse(result),
           ownerId,
           identitySignal,
           entry,
@@ -506,7 +571,10 @@ export function createNativeLocalAiHost(
           }
         principal = principalId;
       }
-      await invoke('local_ai_bind_principal', { principalId });
+      principalBinding = invoke('local_ai_bind_principal', {
+        principalId,
+      }).then(() => undefined);
+      await principalBinding;
     },
     async deviceId() {
       available();
@@ -689,6 +757,7 @@ export function createNativeLocalAiHost(
             if (
               assignment.command.kind === 'project.execute' &&
               assignment.command.input.action === 'open_preview' &&
+              assignment.command.input.show !== false &&
               publication.event.kind === 'project-result'
             )
               await openProjectPreview(
@@ -703,6 +772,17 @@ export function createNativeLocalAiHost(
                 // Local navigation cannot suppress the helper's durable receipt.
                 signal.throwIfAborted();
               });
+            if (
+              !signal.aborted &&
+              !identitySignal.aborted &&
+              assignment.command.kind === 'project.execute' &&
+              (assignment.command.input.action === 'create' ||
+                assignment.command.input.action === 'attach' ||
+                assignment.command.input.action === 'refresh_repository') &&
+              publication.event.kind === 'project-result' &&
+              'project' in publication.event.result
+            )
+              projectChanged(assignment.principalId);
             yield publication;
             // Resuming the reader confirms the consumer finished publication/ACK.
             // Merely receiving a terminal frame cannot release the helper's waiter.
@@ -739,7 +819,9 @@ export function createNativeLocalAiHost(
       browsers.clear();
       for (const entry of projectWorkspaces.values()) entry.lifetime.abort();
       projectWorkspaces.clear();
+      projectListeners.clear();
       await invoke('local_ai_dispose');
     },
   };
+  return host;
 }

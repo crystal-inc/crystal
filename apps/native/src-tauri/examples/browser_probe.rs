@@ -648,6 +648,7 @@ fn main() {
             value
         };
         let config = |idle: Duration| SessionConfig {
+            isolated_import: false,
             assets: asset_fetch::AssetPolicy::exempting(vec![asset_address]),
             idle,
             load_timeout: Duration::from_secs(10),

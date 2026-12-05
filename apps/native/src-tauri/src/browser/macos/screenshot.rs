@@ -63,6 +63,7 @@ pub(super) struct Capture {
     delegate: objc2::rc::Weak<BrowserDelegate>,
     document: u64,
     viewport: CGSize,
+    pub(super) display_zoom: Cell<f64>,
     options: BrowserScreenshotOptions,
     surface: CaptureSurface,
     scroll: Cell<Option<(f64, f64)>>,
@@ -94,11 +95,15 @@ pub(super) fn start(
     if guest.delegate.ivars().capture.borrow().is_some() {
         return Err("screenshot-busy: this tab is already being captured".into());
     }
+    let display_zoom = unsafe { guest.view.pageZoom() };
     let viewport = match &options.viewport {
         Some(ScreenshotViewport::Named(_)) if !guest.has_pane_viewport.get() => {
             return Err("screenshot-unavailable: the tab has no pane bounds; choose a screenshot size or use the default viewport".into());
         }
-        Some(ScreenshotViewport::Named(_)) => guest.container.bounds().size,
+        Some(ScreenshotViewport::Named(_)) => {
+            let size = guest.container.bounds().size;
+            CGSize::new(size.width / display_zoom, size.height / display_zoom)
+        }
         Some(ScreenshotViewport::Size { width, height }) => {
             CGSize::new(*width as f64, *height as f64)
         }
@@ -157,6 +162,7 @@ pub(super) fn start(
         delegate: objc2::rc::Weak::from_retained(&guest.delegate),
         document: guest.delegate.ivars().document_id.get(),
         viewport,
+        display_zoom: Cell::new(display_zoom),
         options,
         surface,
         scroll: Cell::new(None),
@@ -219,6 +225,7 @@ impl Capture {
     }
     fn resize(self: &Rc<Self>) {
         self.resized.set(true);
+        unsafe { self.view.setPageZoom(1.) };
         self.resize_surface(self.viewport);
         self.presentation(|this| this.measure());
     }
@@ -421,6 +428,7 @@ return JSON.stringify({{x,y,width:Math.ceil(r.x+r.width)-x,height:Math.ceil(r.y+
             return;
         }
         self.restore_layout();
+        unsafe { self.view.setPageZoom(self.display_zoom.get()) };
         self.view.setFrame(self.container.bounds());
         self.after(Duration::from_secs(2), |this| {
             *this.result.borrow_mut() = Some(Err(
@@ -456,6 +464,7 @@ return JSON.stringify({{x,y,width:Math.ceil(r.x+r.width)-x,height:Math.ceil(r.y+
         }
         self.view.setFrame(self.container.bounds());
         unsafe {
+            self.view.setPageZoom(self.display_zoom.get());
             let _: () = msg_send![&*self.view, _setWindowOcclusionDetectionEnabled: true];
         }
         if let CaptureSurface::Shield { view, responder } = &self.surface {

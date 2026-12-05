@@ -1,3 +1,4 @@
+import type { AgentChatModeChange } from '@/features/agent/application/agentChatModeHistory';
 import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import {
@@ -39,13 +40,15 @@ import {
   AGENT_ZOOM_FRAME_LABEL,
   AI_NOTICE_ACTION_LABELS,
   agentToolGroupLabel,
+  PROJECT_ACTIVITY_LABEL,
 } from '@/features/ai-agent/domain/aiNotices';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
-import type {
-  AgentChatItemView,
-  AgentChatMeta,
-  AgentChatTurnView,
-  AgentChatValue,
+import {
+  isProjectToolDetail,
+  type AgentChatItemView,
+  type AgentChatMeta,
+  type AgentChatTurnView,
+  type AgentChatValue,
 } from '@/features/agent/domain/agentChatView';
 import {
   AiChatInput,
@@ -92,6 +95,7 @@ import { useOpenSettingsIfRouted } from '@/features/settings/useOpenSettings';
 export interface AgentChatContextValue extends Omit<AgentChatValue, 'meta'> {
   readonly meta: AgentChatMeta & {
     resolveAttachmentPreview?: ResolveAttachmentPreview;
+    modeChanges?: readonly AgentChatModeChange[];
     renderFileMention?(
       mention: import('@repo/api-contracts').AgentFileMention,
       localFiles: readonly import('@repo/api-contracts').AgentLocalFile[],
@@ -103,6 +107,7 @@ export interface AgentChatContextValue extends Omit<AgentChatValue, 'meta'> {
     renderLookImage(assetRef: string, alt?: string): ReactNode;
     renderComponent?(artifact: ChatComponentArtifact): ReactNode;
     projects?: ReturnType<typeof useWorkspaceProjects>;
+    onConnectProject?(): void;
     renderImageInspection?(
       sources: readonly AgentInspectionImage[],
       render: (preview: ReactNode, loading?: boolean) => ReactNode,
@@ -148,6 +153,44 @@ function Provider({
 
 const TIMELINE_FADE_MASK = edgeFadeMask('to bottom', '0px', '24px');
 
+function modeChangesByTurn(
+  changes: readonly AgentChatModeChange[] | undefined,
+  turns: AgentChatContextValue['state']['turns'],
+) {
+  const grouped = new Map<string | null, AgentChatModeChange[]>();
+  if (!changes?.length) return grouped;
+  const turnIds = new Set(turns.map((turn) => turn.turnId));
+  for (const change of changes) {
+    // A switch can happen before replay finishes. Its time still places it
+    // between the existing requests once their history becomes available.
+    const anchor =
+      change.afterTurnId && turnIds.has(change.afterTurnId)
+        ? change.afterTurnId
+        : (turns.findLast(
+            (turn) =>
+              (turn.queuedAtMs ?? turn.timing?.startedAtMs ?? Infinity) <=
+              change.createdAtMs,
+          )?.turnId ?? null);
+    const group = grouped.get(anchor) ?? [];
+    group.push(change);
+    grouped.set(anchor, group);
+  }
+  return grouped;
+}
+
+function ModeChangeRow({ change }: { change: AgentChatModeChange }) {
+  return (
+    <AgentChatToolRow
+      label={
+        change.mode === 'code' ? 'Entering Code mode' : 'Entering Design mode'
+      }
+      active={false}
+      current={false}
+      presentation='flat'
+    />
+  );
+}
+
 function Timeline() {
   const { state, meta } = useAgentChatContext();
   const [history, setHistory] = useState(() => ({
@@ -164,6 +207,12 @@ function Timeline() {
       ready: !state.loading,
       ids: new Set(state.turns.map((turn) => turn.turnId)),
     });
+  const modeChanges = useMemo(
+    () =>
+      modeChangesByTurn(state.loading ? undefined : meta.modeChanges, state.turns),
+    [meta.modeChanges, state.loading, state.turns],
+  );
+  const leadingModeChanges = modeChanges.get(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   useMountEffect(() => {
@@ -225,11 +274,19 @@ function Timeline() {
         aria-live='polite'
         className='flex flex-col gap-7 pl-[18px] pr-3 pb-6 pt-7'
       >
+        {leadingModeChanges ? (
+          <li className='flex min-w-0 flex-col gap-1.5'>
+            {leadingModeChanges.map((change) => (
+              <ModeChangeRow key={change.id} change={change} />
+            ))}
+          </li>
+        ) : null}
         {state.turns.map((turn) => (
           <li key={turn.turnId}>
             <Turn
               turn={turn}
               initialSnapshot={!history.ready || history.ids.has(turn.turnId)}
+              modeChanges={modeChanges.get(turn.turnId)}
             />
           </li>
         ))}
@@ -274,9 +331,11 @@ function messageReveals(
 function Turn({
   turn,
   initialSnapshot = true,
+  modeChanges,
 }: {
   turn: AgentChatTurnView;
   initialSnapshot?: boolean;
+  modeChanges?: readonly AgentChatModeChange[];
 }) {
   const { state } = useAgentChatContext();
   const [messages, setMessages] = useState(() => ({
@@ -394,6 +453,9 @@ function Turn({
           <TurnActions turn={turn} />
           {turn.pendingMessages?.map((item) => (
             <Item key={item.key} item={item} showRunning={false} />
+          ))}
+          {modeChanges?.map((change) => (
+            <ModeChangeRow key={change.id} change={change} />
           ))}
         </div>
       </article>
@@ -550,7 +612,7 @@ function WorkBlock({
 }) {
   const grouped = groupConsecutiveAgentTools(block.items);
   const onlyItem = grouped.length === 1 ? grouped[0] : undefined;
-  if (onlyItem?.kind === 'tool') {
+  if (onlyItem?.kind === 'tool' && !isProjectToolDetail(onlyItem)) {
     const isCurrent = heldLabel
       ? heldLabel === activityLabel(onlyItem)
       : current?.key === onlyItem.key && current.label === onlyItem.label;
@@ -589,9 +651,14 @@ function WorkBlock({
       </>
     );
   }
-  const last = block.items.at(-1)!;
-  const label =
-    last.kind === 'notice' ? last.notice.message : activityLabel(last);
+  const last = block.items.findLast(
+    (item) => item.kind !== 'tool' || !isProjectToolDetail(item),
+  );
+  const label = last
+    ? last.kind === 'notice'
+      ? last.notice.message
+      : activityLabel(last)
+    : PROJECT_ACTIVITY_LABEL;
   const liveLabel =
     heldLabel ??
     (current && findAgentChatItem(block.items, current.key)
@@ -1191,13 +1258,15 @@ function Composer() {
       />
       <AgentChatProjects
         projects={projects?.projects ?? []}
+        importing={projects?.importing ?? []}
         pending={projects?.pending ?? false}
         error={projects?.error ?? null}
-        onDetach={(id) => {
-          void projects?.detach(id).catch(() => undefined);
+        onConnect={meta.onConnectProject}
+        onSelect={(id) => {
+          void projects?.selectMain(id).catch(() => undefined);
         }}
-        onConnect={() => {
-          void projects?.pickProject().catch(() => undefined);
+        onRemove={(id) => {
+          void projects?.detach(id).catch(() => undefined);
         }}
       />
       <AiChatInput
@@ -1230,13 +1299,7 @@ function Composer() {
         attachmentActions={
           <AgentChatAttachmentMenu
             onFiles={attachable ? () => addFiles() : undefined}
-            onProject={
-              projects?.available
-                ? () => {
-                    void projects?.pickProject().catch(() => undefined);
-                  }
-                : undefined
-            }
+            onProject={meta.onConnectProject}
           />
         }
         onRemoveAttachment={actions.removeAttachment}

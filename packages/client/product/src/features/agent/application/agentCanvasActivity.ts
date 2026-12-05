@@ -1,8 +1,10 @@
-import type {
-  AgentSessionEvent,
-  AgentCanvasActivity,
+import {
+  isCodeWorkActivityId,
+  type AgentSessionEvent,
+  type AgentCanvasActivity,
 } from '@repo/api-contracts';
 import type { Point } from '@repo/engine/geometry';
+import type { AgentTimelineEvent } from '../domain/agentTimeline';
 import { createCacheScope } from '@repo/shared';
 
 export interface CanvasCommitReceipt {
@@ -26,6 +28,8 @@ export interface CanvasRunOptions {
   readonly taskSessionId?: string;
   /** An established canvas scope, rather than selection/context at turn start. */
   readonly frameWork?: boolean;
+  /** A Code turn with an explicit canvas target, including filesystem-only work. */
+  readonly codeWork?: boolean;
 }
 export interface AgentCanvasRun {
   readonly taskSessionId?: string;
@@ -35,6 +39,8 @@ export interface AgentCanvasRun {
   /** A worker's full assignment, retained across writes to individual frames. */
   readonly assignedFrameIds?: readonly string[];
   readonly frameWork?: boolean;
+  readonly codeWork?: boolean;
+  readonly codeWorkTargets?: readonly { pageId: string; nodeId: string }[];
   readonly pageIds: readonly string[];
   readonly frameTargets?: readonly { pageId: string; nodeId: string }[];
 }
@@ -61,7 +67,7 @@ export interface AgentCanvasActivityStore {
   subscribe(listener: () => void): () => void;
   receive(
     sessionId: string,
-    event: AgentSessionEvent,
+    event: AgentSessionEvent | AgentTimelineEvent,
     delivery: 'history' | 'live',
   ): void;
   ready(sessionId: string): void;
@@ -101,6 +107,7 @@ const CANVAS_LIFECYCLE_KINDS = new Set<AgentSessionEvent['payload']['kind']>([
 /** Document-owned live work, independent of chat visibility. No design or history writes. */
 export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
   const runs = new Map<string, AgentCanvasRun>();
+  const pausedCodeRuns = new Map<string, AgentCanvasRun>();
   // Turn-owned delegation facts survive late receipt joins and reconnects.
   const delegatedFrames = new Map<string, Set<string>>();
   const activities = new Map<string, CanvasActivity>();
@@ -194,10 +201,14 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
     const frameTargets = run.frameTargets?.filter(
       (target) => !delegated.has(target.nodeId),
     );
+    const codeWorkTargets = run.codeWorkTargets?.filter(
+      (target) => !delegated.has(target.nodeId),
+    );
     runs.set(run.key, {
       ...run,
       frameIds,
       frameTargets,
+      codeWorkTargets,
       assignedFrameIds: run.assignedFrameIds?.filter(
         (id) => !delegated.has(id),
       ),
@@ -239,6 +250,7 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
         key: `${s}:${turnId}`,
         taskSessionId: options?.taskSessionId ?? s,
         frameWork: options?.frameWork || runs.get(`${s}:${turnId}`)?.frameWork,
+        ...(options?.codeWork && { codeWork: true }),
         turnId,
         frameIds,
         pageIds: pageId ? [pageId] : [],
@@ -266,16 +278,20 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
         payload.kind === 'turn.started' ||
         payload.kind === 'turn.resumed'
       ) {
+        const previous = runs.get(owner) ?? pausedCodeRuns.get(owner);
+        if (payload.kind === 'turn.resumed') pausedCodeRuns.delete(owner);
         if (!terminal.has(owner))
           setRun({
             key: owner,
-            taskSessionId: runs.get(owner)?.taskSessionId ?? s,
+            taskSessionId: previous?.taskSessionId ?? s,
             turnId: event.turnId ?? '',
-            frameIds: runs.get(owner)?.frameIds ?? [],
-            assignedFrameIds: runs.get(owner)?.assignedFrameIds,
-            pageIds: runs.get(owner)?.pageIds ?? [],
-            frameTargets: runs.get(owner)?.frameTargets,
-            frameWork: runs.get(owner)?.frameWork,
+            frameIds: previous?.frameIds ?? [],
+            assignedFrameIds: previous?.assignedFrameIds,
+            pageIds: previous?.pageIds ?? [],
+            frameTargets: previous?.frameTargets,
+            frameWork: previous?.frameWork,
+            ...(previous?.codeWork && { codeWork: true }),
+            codeWorkTargets: previous?.codeWorkTargets,
           });
       } else if (
         payload.kind === 'turn.completed' ||
@@ -283,6 +299,13 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
         payload.kind === 'turn.cancelled' ||
         payload.kind === 'turn.paused'
       ) {
+        const run = runs.get(owner);
+        if (payload.kind === 'turn.paused') {
+          if (run?.codeWork) {
+            pausedCodeRuns.set(owner, run);
+            cap(pausedCodeRuns);
+          }
+        } else pausedCodeRuns.delete(owner);
         runs.delete(owner);
         delegatedFrames.delete(owner);
         locallyPending.delete(owner);
@@ -310,12 +333,13 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
         if (fresh) acceptedTurns.add(childOwner);
         setRun({
           key: childOwner,
-          taskSessionId: runs.get(owner)?.taskSessionId ?? s,
+          taskSessionId: parent?.taskSessionId ?? s,
           turnId: payload.childTurnId,
           frameIds,
           assignedFrameIds: frameIds,
           frameWork: frameIds.length > 0,
-          pageIds: runs.get(owner)?.pageIds ?? [],
+          pageIds: parent?.pageIds ?? [],
+          ...(parent?.codeWork && { codeWork: true }),
         });
       } else if (payload.kind === 'agent.completed') {
         const childOwner = `${s}:${payload.childTurnId}`;
@@ -333,6 +357,20 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
         retireWorking(owner, payload.toolCallId);
       } else if (payload.kind === 'canvas.activity') {
         const run = runs.get(owner);
+        if (isCodeWorkActivityId(payload.activityId)) {
+          const pageId = payload.pageId;
+          if (run && payload.phase === 'started') {
+            setRun({
+              ...run,
+              codeWork: true,
+              codeWorkTargets: pageId
+                ? payload.nodeIds.map((nodeId) => ({ pageId, nodeId }))
+                : [],
+            });
+            publish();
+          }
+          return;
+        }
         const establishesWork =
           payload.operation !== 'read' && payload.phase !== 'completed';
         if (establishesWork && payload.operation === 'edit') {
@@ -506,6 +544,7 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
       if (disposed) return;
       consumed.clear();
       runs.clear();
+      pausedCodeRuns.clear();
       activities.clear();
       pending.clear();
       connected.clear();
@@ -523,6 +562,7 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
       consumed.clear();
       listeners.clear();
       runs.clear();
+      pausedCodeRuns.clear();
       delegatedFrames.clear();
       activities.clear();
       pending.clear();

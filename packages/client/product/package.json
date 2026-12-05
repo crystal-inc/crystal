@@ -89,6 +89,7 @@
     "react": "catalog:react-19",
     "react-easy-crop": "6.2.3",
     "react-markdown": "^10.1.0",
+    "react-rnd": "10.5.3",
     "remark-parse": "11.0.0",
     "remark-rehype": "11.1.2",
     "streamdown": "2.7.1",

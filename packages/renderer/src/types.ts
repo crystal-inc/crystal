@@ -104,7 +104,27 @@ export interface SelectionInteractionCompletion {
   isCurrent?(): boolean;
 }
 
+/** Native pointing and selection in viewport-local CSS pixels. Never edits scene data. */
+export interface CanvasPointing {
+  resolveTarget(point: Point, primary?: boolean): SceneTarget | null;
+  /** Record a completed click, including native one-level double-click entry. */
+  resolveClickTarget(
+    point: Point,
+    primary?: boolean,
+    additive?: boolean,
+  ): SceneTarget | null;
+  /** Movement, cancellation and presentation changes break the completed-click sequence. */
+  cancelClickSequence(): void;
+  /** Publish native hover without creating an editing gesture. */
+  hover(point: Point | null, primary?: boolean): void;
+  /** Select a completed read-only click using native entry and selection rules. */
+  select(point: Point, additive: boolean, primary?: boolean): void;
+  clear(): void;
+}
+
 export interface CanvasStateProvider {
+  /** Reject a target before a press can arm a selection or edit gesture. */
+  canSelectTarget?(target: SceneTarget): boolean;
   /** Current host permission; read-only navigation and remote updates remain available. */
   isEditable(): boolean;
   /** Editor command ownership; pointer events remain local to the canvas. */
@@ -124,6 +144,8 @@ export interface CanvasStateProvider {
 
   // Selection reads
   getSelection(): RendererSceneSelection;
+  /** Whether to draw and hit-test the shared box for multiple selected targets. */
+  isMultiSelectionBoxVisible?(): boolean;
   getComponentIndex(): ComponentIndexReader;
   /**
    * The open document's program definitions. Omitted (or `null`) by a host

@@ -73,7 +73,7 @@ vi.mock('@/platform', async (importOriginal) => {
 });
 
 type TabActions = ReturnType<typeof useEditorTabActions>;
-const openCodeProject = vi.fn<TabActions['openCodeProject']>(() => true);
+const openCodeProject = vi.fn<TabActions['openCodeProject']>(async () => true);
 const onClose = vi.fn();
 const actions: TabActions = {
   activate: vi.fn(),
@@ -81,6 +81,7 @@ const actions: TabActions = {
   openSpacePage: vi.fn(),
   openRecentView: vi.fn(),
   openPage: vi.fn(),
+  openLastCanvasPage: vi.fn(),
   createPage: vi.fn(async () => {}),
   openBrowser: vi.fn(() => true),
   openBrowserPreview: vi.fn(() => true),
@@ -143,7 +144,7 @@ function ProjectPalette() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  openCodeProject.mockReturnValue(true);
+  openCodeProject.mockResolvedValue(true);
   data.projects = [
     { id: 'remote-alpha', name: 'Alpha app', workspaceId: 'remote' },
     { id: 'current-zeta', name: 'Zeta app', workspaceId: 'current' },
@@ -200,7 +201,6 @@ describe('local projects in the tab palette', () => {
       await user.click(screen.getByRole('button', { name: 'Alpha app' }));
       expect(openCodeProject).toHaveBeenCalledExactlyOnceWith({
         id: 'remote-alpha',
-        name: 'Alpha app',
         workspaceId: 'remote',
       });
       expect(onClose).toHaveBeenCalledOnce();
@@ -210,14 +210,13 @@ describe('local projects in the tab palette', () => {
   it.skipIf(!SPACES_ENABLED)(
     'keeps the palette open when the project could not be opened',
     async () => {
-      openCodeProject.mockReturnValue(false);
+      openCodeProject.mockResolvedValue(false);
       const { user } = await renderWithDoc(<ProjectPalette />, {
         workspaceId: 'current',
       });
       await user.click(screen.getByRole('button', { name: 'Beta app' }));
       expect(openCodeProject).toHaveBeenCalledExactlyOnceWith({
         id: 'current-beta',
-        name: 'Beta app',
         workspaceId: 'current',
       });
       expect(onClose).not.toHaveBeenCalled();

@@ -58,7 +58,13 @@ function Chat() {
     { style: { display: 'flex', width: 900, height: 600 } },
     createElement('div', { style: { flex: 1 } }, 'Canvas'),
     // eslint-disable-next-line react-hooks/refs -- createElement passes the ref to the child without reading it.
-    createElement(AgentsChatColumn, { chatPanel, reveal, editorRef }),
+    createElement(AgentsChatColumn, {
+      chatPanel,
+      reveal,
+      editorRef,
+      onOpenCodeMode() {},
+      onOpenDesignMode() {},
+    }),
   );
 }
 

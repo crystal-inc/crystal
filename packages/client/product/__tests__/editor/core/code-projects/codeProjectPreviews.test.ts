@@ -1,3 +1,4 @@
+import { sha256 } from '@repo/shared';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createCodeProjectPreviews } from '@/features/editor/core/code-projects/codeProjectPreviews';
 import type {
@@ -6,7 +7,13 @@ import type {
   CodeProjectPreviewState,
 } from '@repo/api-contracts';
 
-const ref = { id: 'app', name: 'My app', workspaceId: 'canvas' };
+const ref = {
+  id: 'app',
+  name: 'My app',
+  workspaceId: 'canvas',
+  previewRecipe: sha256('npm run dev'),
+};
+const legacy = { id: ref.id, name: ref.name, workspaceId: ref.workspaceId };
 const idle = (): CodeProjectPreviewState => ({
   phase: 'idle',
   attemptId: null,
@@ -20,7 +27,7 @@ const idle = (): CodeProjectPreviewState => ({
 });
 function fixture() {
   let runtime = idle();
-  let configured = true;
+  let command: string | undefined = 'npm run dev';
   const commands: CodeProjectLocalInput[] = [];
   const client = createCodeProjectPreviews(
     async (_workspace, input, _operation, signal) => {
@@ -34,10 +41,10 @@ function fixture() {
         ...ref,
         directory: '/local/project',
         status: 'ready',
-        ...(configured ? { preview: { command: 'npm run dev' } } : {}),
+        ...(command ? { preview: { command } } : {}),
         runtime,
       };
-      return { project };
+      return { project, activePreviewRecipe: ref.previewRecipe };
     },
   );
   const entry = client.entry(ref);
@@ -49,20 +56,23 @@ function fixture() {
       runtime = next;
     },
     setConfigured: (value: boolean) => {
-      configured = value;
+      command = value ? 'npm run dev' : undefined;
+    },
+    setCommand: (value: string) => {
+      command = value;
     },
   };
 }
 afterEach(() => vi.useRealTimers());
 
-it('starts once for two tabs, discovers the live address and never restarts a process the agent stopped', async () => {
+it('observes one live process from two tabs and never restarts a process the agent stopped', async () => {
   vi.useFakeTimers();
   const f = fixture();
   const releaseA = f.entry.acquire(),
     releaseB = f.entry.acquire();
   await vi.advanceTimersByTimeAsync(0);
   expect(f.commands.filter((x) => x.action === 'start_preview')).toHaveLength(
-    1,
+    0,
   );
   f.setRuntime({
     ...idle(),
@@ -79,159 +89,47 @@ it('starts once for two tabs, discovers the live address and never restarts a pr
   await vi.advanceTimersByTimeAsync(4000);
   expect(f.entry.getSnapshot().runtime.phase).toBe('stopped');
   expect(f.commands.filter((x) => x.action === 'start_preview')).toHaveLength(
-    1,
+    0,
   );
   releaseA();
   releaseB();
   f.client.dispose();
 });
 
-it('keeps a slow start pending and cancellation does not request agent recovery', async () => {
+it('keeps a slow start pending until the user cancels it', async () => {
   vi.useFakeTimers();
   const f = fixture();
-  const recover = vi.fn(async () => 'session');
-  f.client.bindRecovery(ref.workspaceId, { start: recover, open() {} });
   const release = f.entry.acquire();
+  await f.entry.retry();
   await vi.advanceTimersByTimeAsync(90_000);
   expect(f.entry.getSnapshot().runtime.phase).toBe('starting');
   await f.entry.cancel();
   expect(f.entry.getSnapshot().runtime.phase).toBe('stopped');
-  expect(recover).not.toHaveBeenCalled();
   release();
   f.client.dispose();
 });
 
-it.each(['cancel', 'retry', 'replacement'] as const)(
-  'does not submit delayed recovery after %s invalidates the failed attempt',
-  async (change) => {
-    vi.useFakeTimers();
-    const f = fixture();
-    f.setConfigured(false);
-    let ready!: () => void;
-    const readiness = new Promise<void>((resolve) => {
-      ready = resolve;
-    });
-    const submitted: string[] = [];
-    const signals: AbortSignal[] = [];
-    f.client.bindRecovery(ref.workspaceId, {
-      async start(_ref, snapshot, signal) {
-        signals.push(signal);
-        await readiness;
-        if (signal.aborted) return null;
-        submitted.push(snapshot.runtime.attemptId!);
-        return 'obsolete-session';
-      },
-      open() {},
-    });
-    const release = f.entry.acquire();
-    try {
-      await vi.advanceTimersByTimeAsync(0);
-      expect(f.entry.getSnapshot().recovery).toBe('pending');
-      expect(signals).toHaveLength(1);
-      if (change === 'cancel') await f.entry.cancel();
-      else {
-        f.setConfigured(true);
-        if (change === 'retry') await f.entry.retry();
-        f.setRuntime({
-          ...idle(),
-          phase: 'ready',
-          attemptId: 'new-attempt',
-          url: 'http://localhost:54321',
-        });
-      }
-      await vi.advanceTimersByTimeAsync(700);
-      ready();
-      await vi.advanceTimersByTimeAsync(0);
-      expect(submitted).toEqual([]);
-      expect(signals[0]!.aborted).toBe(true);
-      expect(f.entry.getSnapshot()).toMatchObject({
-        recovery: undefined,
-        recoverySessionId: null,
-      });
-    } finally {
-      release();
-      f.client.dispose();
-    }
-  },
-);
-
-it.each(['resolve', 'reject'] as const)(
-  'ignores an obsolete recovery %s without consuming or overwriting the new recovery',
-  async (settlement) => {
-    vi.useFakeTimers();
-    const f = fixture();
-    f.setConfigured(false);
-    const pending: {
-      signal: AbortSignal;
-      resolve(sessionId: string | null): void;
-      reject(error: Error): void;
-    }[] = [];
-    f.client.bindRecovery(ref.workspaceId, {
-      start: (_ref, _snapshot, signal) =>
-        new Promise<string | null>((resolve, reject) => {
-          pending.push({ signal, resolve, reject });
-        }),
-      open() {},
-    });
-    const release = f.entry.acquire();
-    try {
-      await vi.advanceTimersByTimeAsync(0);
-      expect(pending).toHaveLength(1);
-      await f.entry.retry();
-      await vi.advanceTimersByTimeAsync(0);
-      expect(pending).toHaveLength(2);
-      expect(pending[0]!.signal.aborted).toBe(true);
-      expect(pending[1]!.signal.aborted).toBe(false);
-      if (settlement === 'resolve') pending[0]!.resolve('obsolete-session');
-      else pending[0]!.reject(new Error('Obsolete failure'));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(f.entry.getSnapshot()).toMatchObject({
-        recovery: 'pending',
-        recoverySessionId: null,
-      });
-      pending[1]!.resolve('current-session');
-      await vi.advanceTimersByTimeAsync(2100);
-      expect(f.entry.getSnapshot()).toMatchObject({
-        recovery: 'running',
-        recoverySessionId: 'current-session',
-      });
-      expect(pending).toHaveLength(2);
-    } finally {
-      release();
-      f.client.dispose();
-    }
-  },
-);
-
-it('hands an initial failure to one chat and follows the replacement runtime reported by the agent', async () => {
+it('reports a missing startup command and observes a preview started separately', async () => {
   vi.useFakeTimers();
   const f = fixture();
   f.setConfigured(false);
-  const recover = vi.fn(async () => 'session');
-  const open = vi.fn();
-  f.client.bindRecovery(ref.workspaceId, { start: recover, open });
   const release = f.entry.acquire();
-  await vi.advanceTimersByTimeAsync(0);
-  expect(f.entry.getSnapshot().runtime.phase).toBe('failed');
-  await vi.advanceTimersByTimeAsync(3500);
-  expect(f.entry.getSnapshot().runtime.phase).toBe('failed');
-  expect(recover).toHaveBeenCalledTimes(1);
-  f.entry.openRecovery();
-  expect(open).toHaveBeenCalledWith('session');
+  await vi.advanceTimersByTimeAsync(2100);
+  expect(f.entry.getSnapshot().runtime).toMatchObject({
+    phase: 'failed',
+    error: 'No preview startup command has been saved for this project.',
+  });
+  expect(f.commands.every(({ action }) => action === 'preview_status')).toBe(
+    true,
+  );
   f.setRuntime({
     ...idle(),
     phase: 'ready',
     url: 'http://localhost:54444',
-    attemptId: 'agent-attempt',
-    pid: 456,
-    processGroupId: 456,
-    logFile: '/local/agent.log',
+    attemptId: 'external-attempt',
   });
   await vi.advanceTimersByTimeAsync(700);
   expect(f.entry.getSnapshot().runtime.url).toBe('http://localhost:54444');
-  expect(f.commands.filter((x) => x.action === 'start_preview')).toHaveLength(
-    0,
-  );
   release();
   f.client.dispose();
 });
@@ -261,38 +159,8 @@ it('fences pending work when the account owner is disposed', async () => {
   await Promise.resolve();
   await Promise.resolve();
   await Promise.resolve();
-  expect(actions).toEqual(['get']);
+  expect(actions).toEqual(['preview_status']);
   expect(entry.getSnapshot().runtime.phase).toBe('idle');
-});
-
-it('defers recovery until the preview is eligible without consuming its one chat or flickering pending', async () => {
-  vi.useFakeTimers();
-  const f = fixture();
-  f.setConfigured(false);
-  let eligible = false;
-  const recover = vi.fn(async () => (eligible ? 'admitted-session' : null));
-  const recoveryStates: (string | undefined)[] = [];
-  const unsubscribe = f.entry.subscribe(() =>
-    recoveryStates.push(f.entry.getSnapshot().recovery),
-  );
-  f.client.bindRecovery(ref.workspaceId, { start: recover, open() {} });
-  const release = f.entry.acquire();
-  await vi.advanceTimersByTimeAsync(2100);
-  expect(f.entry.getSnapshot().recovery).toBe('unavailable');
-  expect(recover.mock.calls.length).toBeGreaterThan(1);
-  expect(recoveryStates.filter((state) => state === 'pending')).toHaveLength(1);
-  eligible = true;
-  await vi.advanceTimersByTimeAsync(700);
-  expect(f.entry.getSnapshot()).toMatchObject({
-    recovery: 'running',
-    recoverySessionId: 'admitted-session',
-  });
-  const admittedCalls = recover.mock.calls.length;
-  await vi.advanceTimersByTimeAsync(2100);
-  expect(recover).toHaveBeenCalledTimes(admittedCalls);
-  unsubscribe();
-  release();
-  f.client.dispose();
 });
 
 it('cancels a hung refresh immediately and ignores its late response even when the bridge ignores abort', async () => {
@@ -321,12 +189,20 @@ it('cancels a hung refresh immediately and ignores its late response even when t
     },
   );
   const entry = client.entry(ref);
+  entry.opened({
+    ...project,
+    runtime: { ...idle(), phase: 'starting', attemptId: 'cancellable' },
+  });
   const release = entry.acquire();
   const cancelling = entry.cancel();
   expect(entry.getSnapshot().runtime.phase).toBe('stopped');
   expect(firstSignal?.aborted).toBe(true);
+  expect(commands.at(1)).toMatchObject({
+    expectedAttemptId: 'cancellable',
+    expectedRecipe: ref.previewRecipe,
+  });
   expect(commands.map((input) => input.action)).toEqual([
-    'get',
+    'preview_status',
     'stop_preview',
   ]);
   await cancelling;
@@ -372,7 +248,10 @@ it('retries without waiting for stale work and keeps the new refresh owned until
   const entry = client.entry(ref);
   const release = entry.acquire();
   void entry.retry();
-  expect(commands.map((input) => input.action)).toEqual(['get', 'get']);
+  expect(commands.map((input) => input.action)).toEqual([
+    'preview_status',
+    'preview_status',
+  ]);
   finishFirst({
     project: {
       ...project,
@@ -384,12 +263,15 @@ it('retries without waiting for stale work and keeps the new refresh owned until
     phase: 'starting',
     url: null,
   });
-  expect(commands.map((input) => input.action)).toEqual(['get', 'get']);
+  expect(commands.map((input) => input.action)).toEqual([
+    'preview_status',
+    'preview_status',
+  ]);
   finishSecond({ project });
   await vi.advanceTimersByTimeAsync(0);
   expect(commands.map((input) => input.action)).toEqual([
-    'get',
-    'get',
+    'preview_status',
+    'preview_status',
     'start_preview',
   ]);
   expect(entry.getSnapshot().runtime).toMatchObject({
@@ -400,7 +282,7 @@ it('retries without waiting for stale work and keeps the new refresh owned until
   client.dispose();
 });
 
-it('adopts the attempt opened by the public tool without retrying a fast failure', async () => {
+it('shows the tool attempt failure until the user retries', async () => {
   vi.useFakeTimers();
   const f = fixture();
   const failed: CodeProjectPreviewState = {
@@ -410,8 +292,6 @@ it('adopts the attempt opened by the public tool without retrying a fast failure
     error: 'Command not found',
   };
   f.setRuntime(failed);
-  const recover = vi.fn(async () => 'session');
-  f.client.bindRecovery(ref.workspaceId, { start: recover, open() {} });
   f.entry.opened({
     ...ref,
     directory: '/local/project',
@@ -426,12 +306,17 @@ it('adopts the attempt opened by the public tool without retrying a fast failure
   expect(
     f.commands.filter((input) => input.action === 'start_preview'),
   ).toHaveLength(0);
-  expect(recover).toHaveBeenCalledOnce();
+  await f.entry.retry();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.entry.getSnapshot().runtime.phase).toBe('starting');
+  expect(
+    f.commands.filter((input) => input.action === 'start_preview'),
+  ).toHaveLength(1);
   release();
   f.client.dispose();
 });
 
-it('starts a stopped preview only when its existing tab is explicitly opened again', async () => {
+it('starts a stopped preview only after an explicit restart request', async () => {
   vi.useFakeTimers();
   const f = fixture();
   const release = f.entry.acquire();
@@ -447,12 +332,141 @@ it('starts a stopped preview only when its existing tab is explicitly opened aga
   await vi.advanceTimersByTimeAsync(2000);
   expect(
     f.commands.filter((input) => input.action === 'start_preview'),
-  ).toHaveLength(1);
-  f.entry.open();
+  ).toHaveLength(0);
+  await f.entry.retry();
   await vi.advanceTimersByTimeAsync(0);
   expect(
     f.commands.filter((input) => input.action === 'start_preview'),
-  ).toHaveLength(2);
+  ).toHaveLength(1);
   release();
   f.client.dispose();
 });
+
+it('starts a restored project preview only after the user requests the observed startup command', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  const entry = f.client.entry(legacy);
+  entry.open();
+  const release = entry.acquire();
+  await vi.advanceTimersByTimeAsync(2100);
+  expect(entry.getSnapshot()).toMatchObject({
+    canStart: true,
+    runtime: { phase: 'stopped' },
+  });
+  expect(f.commands.every((command) => command.action === 'get')).toBe(true);
+
+  await entry.retry();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.commands.filter(({ action }) => action === 'start_preview')).toEqual(
+    [
+      {
+        action: 'start_preview',
+        projectId: legacy.id,
+        expectedRecipe: ref.previewRecipe,
+      },
+    ],
+  );
+  expect(entry.getSnapshot().runtime.phase).toBe('starting');
+  release();
+  f.client.dispose();
+});
+
+it('never starts a different recipe when the restored preview command changes before a click is handled', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  const entry = f.client.entry(legacy);
+  const release = entry.acquire();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(entry.getSnapshot().canStart).toBe(true);
+
+  f.setCommand('npm run alternate');
+  await entry.retry();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(entry.getSnapshot().runtime).toMatchObject({
+    phase: 'failed',
+    error: 'The startup command for this preview tab has changed.',
+  });
+  expect(f.commands.some(({ action }) => action === 'start_preview')).toBe(
+    false,
+  );
+  release();
+  f.client.dispose();
+});
+
+it('never restarts a stopped adopted attempt or a restored project without a startup command', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  for (const [target, configured] of [
+    [legacy, false],
+    [{ ...legacy, previewAttemptId: 'adopted-a' }, true],
+  ] as const) {
+    const entry = f.client.entry(target);
+    f.setConfigured(configured);
+    f.setRuntime({ ...idle(), phase: 'stopped', attemptId: 'adopted-a' });
+    const release = entry.acquire();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(entry.getSnapshot().canStart).toBe(false);
+    await entry.retry();
+    await vi.advanceTimersByTimeAsync(0);
+    release();
+  }
+  expect(f.commands.every((command) => command.action === 'get')).toBe(true);
+  f.client.dispose();
+});
+
+it('does not display a same-recipe replacement that appeared before the card tab first observed its attempt', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  f.entry.expectReadyAttempt('card-attempt');
+  f.setRuntime({
+    ...idle(),
+    phase: 'ready',
+    attemptId: 'replacement-attempt',
+    url: 'http://localhost:54444',
+  });
+  const release = f.entry.acquire();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.entry.getSnapshot().runtime).toMatchObject({
+    phase: 'failed',
+    url: null,
+  });
+  expect(f.commands.every(({ action }) => action === 'preview_status')).toBe(
+    true,
+  );
+  release();
+  f.client.dispose();
+});
+
+it.each(['idle', 'stopped'] as const)(
+  'keeps the card attempt guard through an initially %s observation',
+  async (phase) => {
+    vi.useFakeTimers();
+    const f = fixture();
+    f.entry.expectReadyAttempt('card-attempt');
+    f.setRuntime({
+      ...idle(),
+      phase,
+      attemptId: phase === 'stopped' ? 'card-attempt' : null,
+    });
+    const release = f.entry.acquire();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.entry.getSnapshot().runtime.phase).toBe('stopped');
+
+    f.setRuntime({
+      ...idle(),
+      phase: 'ready',
+      attemptId: 'replacement-attempt',
+      url: 'http://localhost:54444',
+    });
+    await vi.advanceTimersByTimeAsync(700);
+    expect(f.entry.getSnapshot().runtime).toMatchObject({
+      phase: 'failed',
+      url: null,
+    });
+    expect(f.commands.every(({ action }) => action === 'preview_status')).toBe(
+      true,
+    );
+    release();
+    f.client.dispose();
+  },
+);

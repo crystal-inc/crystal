@@ -1,5 +1,5 @@
 import {
-  AgentChatComponentSchema,
+  AgentArtifactSchema,
   type AgentSessionEvent,
 } from '@repo/api-contracts';
 import type { AgentTimelineEvent } from '../domain/agentTimeline';
@@ -13,14 +13,15 @@ export function normalizeAgentTimelineEvent(
   const artifact = payload.artifact;
   if (artifact.kind !== 'ui')
     return { ...event, payload: { ...payload, artifact } };
-  const { kind, id, references, ...component } = artifact;
-  const current = AgentChatComponentSchema.safeParse(component);
-  if (!current.success) return null;
+  const parsed = AgentArtifactSchema.safeParse(artifact);
+  if (!parsed.success || parsed.data.kind !== 'ui') return null;
+  const { action } = parsed.data;
+  if (action.type === 'open-focus') return null;
   return {
     ...event,
     payload: {
       ...payload,
-      artifact: { kind, id, references, ...current.data },
+      artifact: { ...parsed.data, action },
     },
   };
 }

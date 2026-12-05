@@ -726,14 +726,18 @@ pub(super) fn create_on_view(
     Ok(())
 }
 pub fn update_view(id: &str, rect: BrowserRect, visible: bool) -> Result<(), String> {
-    update_view_with_occlusions(id, rect, visible, &[])
+    update_view_with_occlusions(id, rect, visible, &[], 1.)
 }
 pub fn update_view_with_occlusions(
     id: &str,
     rect: BrowserRect,
     visible: bool,
     occlusions: &[BrowserOcclusion],
+    page_zoom: f64,
 ) -> Result<(), String> {
+    if !page_zoom.is_finite() || page_zoom <= 0. || page_zoom > 1. {
+        return Err("Invalid browser page zoom".into());
+    }
     if occlusions.len() > 32
         || occlusions.iter().any(|clip| {
             [clip.x, clip.y, clip.width, clip.height, clip.radius]
@@ -742,6 +746,17 @@ pub fn update_view_with_occlusions(
                 || clip.width < 0.
                 || clip.height < 0.
                 || clip.radius < 0.
+                || clip.border.as_ref().is_some_and(|border| {
+                    !border.width.is_finite()
+                        || border.width < 0.
+                        || border.width > 32.
+                        || border.color.iter().any(|n| !n.is_finite() || *n < 0. || *n > 1.)
+                })
+                || clip.shadows.len() > 4
+                || clip.shadows.iter().any(|shadow| {
+                    !shadow.blur.is_finite() || shadow.blur < 0. || shadow.blur > 128.
+                        || shadow.color.iter().any(|n| !n.is_finite() || *n < 0. || *n > 1.)
+                })
                 || clip
                     .color
                     .iter()
@@ -781,17 +796,28 @@ pub fn update_view_with_occlusions(
         );
         let parent = unsafe { main.superview() }.ok_or("Main webview has no parent")?;
         let frame = main.convertRect_toView(local, Some(&parent));
-        guest.has_pane_viewport.set(rect.width > 0. && rect.height > 0.);
-        let changed = guest.container.frame() != frame || guest.container.isHidden() == visible;
-        guest.container.setFrame(frame);
-        if let Some(capture) = guest.delegate.ivars().capture.borrow().as_ref() { capture.update_shield(); }
-        round_bottom_corners(&guest.container, rect.bottom_corner_radius);
+        guest
+            .has_pane_viewport
+            .set(rect.width > 0. && rect.height > 0.);
         let capture = guest.delegate.ivars().capture.borrow().clone();
-        if capture.is_none() { view.setFrame(guest.container.bounds()); }
-        if changed {
-            if let Some(capture) = capture {
+        let previous_zoom = capture
+            .as_ref()
+            .map(|capture| capture.display_zoom.replace(page_zoom))
+            .unwrap_or_else(|| unsafe { view.pageZoom() });
+        let changed = guest.container.frame() != frame
+            || guest.container.isHidden() == visible
+            || previous_zoom != page_zoom;
+        guest.container.setFrame(frame);
+        round_bottom_corners(&guest.container, rect.bottom_corner_radius);
+        if let Some(capture) = capture {
+            capture.update_shield();
+            if changed {
                 capture.cancel("screenshot-cancelled: browser pane changed", false);
-                view.setFrame(guest.container.bounds());
+            }
+        } else {
+            view.setFrame(guest.container.bounds());
+            if previous_zoom != page_zoom {
+                unsafe { view.setPageZoom(page_zoom) };
             }
         }
         for backdrop in guest.delegate.ivars().backdrops.borrow_mut().drain(..) {
@@ -848,7 +874,7 @@ fn cut_out_overlays(
                 width: clip.width,
                 height: clip.height,
                 radius,
-                ..*clip
+                ..clip.clone()
             });
         }
 
@@ -887,7 +913,60 @@ fn cut_out_overlays(
                 layer.addSublayer(&shade);
                 backdrops.push(shade);
             }
+            if let Some(border) = clip
+                .border
+                .as_ref()
+                .filter(|border| border.width > 0. && border.color[3] > 0.)
+            {
+                let width = border.width.min(clip.width).min(clip.height);
+                let inset = width / 2.;
+                let edge = CGRect::new(
+                    CGPoint::new(hole.origin.x + inset, hole.origin.y + inset),
+                    CGSize::new(hole.size.width - width, hole.size.height - width),
+                );
+                let path = CGMutablePath::new();
+                unsafe {
+                    CGMutablePath::add_rounded_rect(
+                        Some(&path),
+                        std::ptr::null(),
+                        edge,
+                        (radius - inset).max(0.),
+                        (radius - inset).max(0.),
+                    );
+                }
+                let stroke = CAShapeLayer::layer();
+                stroke.setFrame(bounds);
+                stroke.setPath(Some(&path));
+                stroke.setFillColor(None);
+                let [r, g, b, a] = border.color;
+                let color = CGColor::new_srgb(r, g, b, a);
+                stroke.setStrokeColor(Some(&color));
+                stroke.setLineWidth(width);
+                stroke.setZPosition(1_000_000.);
+                layer.addSublayer(&stroke);
+                backdrops.push(stroke);
+            }
             continue;
+        }
+        // Use only a shadow path. A filled shape bleeds through the
+        // antialiased edge of the container mask.
+        for shadow in &clip.shadows {
+            let path = CGMutablePath::new();
+            unsafe {
+                CGMutablePath::add_rounded_rect(Some(&path), std::ptr::null(), hole, radius, radius);
+            }
+            let shade = CAShapeLayer::layer();
+            shade.setFrame(bounds);
+            let [r, g, b, a] = shadow.color;
+            let color = CGColor::new_srgb(r, g, b, 1.);
+            shade.setShadowColor(Some(&color));
+            shade.setShadowOpacity(a as f32);
+            shade.setShadowRadius(shadow.blur / 2.);
+            shade.setShadowOffset(CGSize::new(0., 0.));
+            shade.setShadowPath(Some(&path));
+            shade.setZPosition(1_000_000.);
+            layer.addSublayer(&shade);
+            backdrops.push(shade);
         }
         let path = CGMutablePath::new();
         unsafe {

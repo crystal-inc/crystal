@@ -380,6 +380,58 @@ function makeCanvas(): HTMLCanvasElement {
   return c;
 }
 
+describe('native canvas pointing port', () => {
+  it('uses the registered native selection handler and retires with its engine', () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = createNode('rect', {
+      transform: { x: 50, y: 60, width: 100, height: 80, rotation: 0 },
+    });
+    graph.addNode(rect);
+    const sp = makeStateProvider(graph);
+    const { core } = recordingCore();
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    const point = { x: 100, y: 100 };
+    expect(engine.pointing.resolveTarget(point)).toBeNull();
+    expect(engine.pointing.resolveClickTarget(point)).toBeNull();
+    engine.pointing.cancelClickSequence();
+    engine.pointing.hover(point);
+    engine.pointing.select(point, false);
+    engine.pointing.clear();
+    engine.systems.register(new SpatialIndexSystem());
+    engine.interactions.register(new SelectionHandler());
+    engine.init(document.createElement('div'), sp.provider, makePresence());
+    flushFrames(4);
+    expect(engine.pointing.resolveTarget(point)).toEqual({
+      kind: 'node',
+      nodeId: rect.id,
+    });
+    expect(sp.provider.getSelection().targets.size).toBe(0);
+    expect(sp.provider.getSelection().hoveredTarget).toBeNull();
+    engine.pointing.hover(point);
+    expect(sp.provider.setHovered).toHaveBeenCalledWith({
+      kind: 'node',
+      nodeId: rect.id,
+    });
+    engine.pointing.select(point, false);
+    expect(sp.provider.select).toHaveBeenCalledWith([
+      { kind: 'node', nodeId: rect.id },
+    ]);
+    engine.pointing.clear();
+    expect(sp.provider.clearSelection).toHaveBeenCalledOnce();
+    engine.destroy();
+    expect(engine.pointing.resolveTarget(point)).toBeNull();
+    expect(engine.pointing.resolveClickTarget(point)).toBeNull();
+    engine.pointing.cancelClickSequence();
+    engine.pointing.hover(point);
+    engine.pointing.select(point, false);
+    engine.pointing.clear();
+    expect(sp.provider.select).toHaveBeenCalledOnce();
+    expect(sp.provider.setHovered).toHaveBeenCalledOnce();
+    expect(sp.provider.clearSelection).toHaveBeenCalledOnce();
+    graph.destroy();
+  });
+});
+
 describe('viewport LOD transitions', () => {
   it('updates label and agent indicator visibility without scheduling document work', () => {
     const { core, calls } = recordingCore();

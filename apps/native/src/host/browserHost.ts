@@ -1,7 +1,9 @@
 import { LocalAgentCaptureImageSchema } from '@repo/api-contracts/local-ai/helper';
 import {
   BrowserImageSchema,
+  BrowserImportViewSchema,
   BrowserScreenshotOptionsSchema,
+  type BrowserImportView,
 } from '@repo/api-contracts';
 import {
   normalizeBrowserUrl,
@@ -33,6 +35,7 @@ import {
   type PickedElement,
 } from '@repo/web-capture/bridge/protocol';
 import { createAppFontNormalizer } from './fontNormalizerHost';
+import { performImportViewAction } from './browserImportView';
 import {
   CaptureTooLargeError,
   createWebViewCaptureHost,
@@ -125,6 +128,10 @@ function captureFailure(
   error: keyof typeof CAPTURE_MESSAGES,
 ): BrowserCaptureFailure {
   return { ok: false, error, message: CAPTURE_MESSAGES[error] };
+}
+
+function importViewFailure(message: string): BrowserCaptureFailure {
+  return { ok: false, error: 'capture-failed', message };
 }
 
 /** Hidden capture sessions native allows at once (`MAX_SESSIONS` in `capture_session.rs`). */
@@ -275,6 +282,12 @@ function browserBounds(rect: BrowserViewRect): BrowserViewRect {
   return rect;
 }
 
+function browserPageZoom(value: number): number {
+  if (!Number.isFinite(value) || value <= 0 || value > 1)
+    throw new Error('Invalid browser page zoom.');
+  return value;
+}
+
 export interface NativeBrowserHostOptions {
   readonly externalBrowsers?: ExternalBrowserHost;
   /** Font normalization for page captures; defaults to a Web Worker running the wasm. */
@@ -320,6 +333,7 @@ export function createNativeBrowserHost(
     requestUrl: string,
     requestViewport: BrowserCaptureRequest['viewport'],
     signal: AbortSignal | undefined,
+    isolatedImport = false,
   ): Promise<
     | {
         ok: true;
@@ -359,9 +373,17 @@ export function createNativeBrowserHost(
     };
     let sessionId: unknown;
     try {
-      sessionId = await invoke('capture_session_open', { url, ...viewport });
+      sessionId = await invoke('capture_session_open', {
+        url,
+        ...viewport,
+        ...(isolatedImport ? { isolatedImport } : {}),
+      });
     } catch (cause) {
       free();
+      if (cause === 'navigation-failed:redirect')
+        return importViewFailure(
+          'The local preview redirected to a different site.',
+        );
       return captureFailure(
         (typeof cause === 'string' && OPEN_FAILURES[cause]) || 'capture-failed',
       );
@@ -394,6 +416,93 @@ export function createNativeBrowserHost(
       await openExternal(normalizeBrowserUrl(url));
     },
     maxCaptureSessions: MAX_CAPTURE_SESSIONS,
+    async captureImportView(view: BrowserImportView, signal?: AbortSignal) {
+      const checked = BrowserImportViewSchema.safeParse(view);
+      if (!checked.success)
+        return importViewFailure(
+          'The local preview or its view instructions are invalid.',
+        );
+      const { url, viewport: size, area, steps = [], expect } = checked.data;
+      const opened = await openSession(
+        url,
+        { ...(size ?? { width: 1440, height: 900 }), pixelRatio: 1 },
+        signal,
+        true,
+      );
+      if (!opened.ok) return opened;
+      const { sessionId, viewport, release } = opened;
+      const host = captureHost(sessionId);
+      const deadline = Date.now() + CAPTURE_LIMITS.maxEvaluateMs;
+      const origin = new URL(url).origin;
+      const fullHeight = area === 'page';
+      const run = async (
+        step: Parameters<typeof performImportViewAction>[0]['step'],
+        timeoutMs: number,
+      ) => {
+        signal?.throwIfAborted();
+        return untilCaptureAborted(
+          host.evaluate(performImportViewAction, {
+            origin,
+            timeoutMs,
+            viewportOnly: !fullHeight,
+            step,
+          }),
+          signal,
+        );
+      };
+      try {
+        for (const [index, step] of steps.entries()) {
+          const remaining = deadline - Date.now();
+          if (remaining <= 0) return captureFailure('capture-timeout');
+          const status = await run(step, remaining);
+          if (typeof status === 'string')
+            return importViewFailure(
+              `Could not ${step.action} the element in step ${index + 1} (${status}).`,
+            );
+        }
+        const expectation = { action: 'expect', ...expect } as const;
+        const ready = await run(
+          expectation,
+          Math.max(0, deadline - Date.now()),
+        );
+        if (typeof ready === 'string')
+          return importViewFailure(
+            `The expected view did not appear (${ready}).`,
+          );
+        const result = await untilCaptureAborted(
+          capturePage(
+            {
+              ...host,
+              captureVisualRegion: async () => null,
+              createVisualRegionSession: () => ({
+                capture: async () => null,
+                dispose: async () => {},
+              }),
+            },
+            {
+              viewport: { ...viewport, fullHeight },
+              limits: CAPTURE_LIMITS,
+              ...(signal ? { signal } : {}),
+            },
+          ),
+          signal,
+        );
+        // A navigation or state change during extraction can otherwise return
+        // a structurally valid frame for a different view.
+        const final = await run(expectation, 0);
+        if (
+          typeof final === 'string' ||
+          final.href !== ready.href ||
+          final.timeOrigin !== ready.timeOrigin
+        )
+          return importViewFailure('The expected view changed during capture.');
+        return capturedResult(result);
+      } catch (error) {
+        return pageCaptureFailure(error, signal);
+      } finally {
+        await release();
+      }
+    },
     async resolvePageHost(url) {
       // Native bounds the lookup itself; a refusal or an odd answer tells nothing.
       const answer: unknown = await invoke('browser_resolve_host', {
@@ -832,9 +941,12 @@ export function createNativeBrowserHost(
         stop: () => command('browser_stop'),
         focus: () => command('browser_focus'),
         updateView: (rect, visible, occlusions = []) => {
-          const bounds = { ...rect };
+          const { contentScale: pageZoom, ...bounds } = rect;
           return command('browser_update_view', () => ({
             rect: browserBounds(bounds),
+            ...(pageZoom === undefined
+              ? {}
+              : { pageZoom: browserPageZoom(pageZoom) }),
             visible,
             occlusions: occlusions.map((clip) => {
               browserBounds(clip);

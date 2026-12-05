@@ -1,7 +1,7 @@
 import { LayoutLiveEditSession } from '../../src/systems/SceneGeometryProjection';
 import * as flexLayout from '@repo/engine/layout';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, componentLayerId } from '@repo/engine/scene';
 /**
  * Unit tests for `SelectionHandler.updateHover` — the hover routing logic
  * driven by `onPointerMove`. Three paths feed into hover state:
@@ -33,9 +33,11 @@ import {
   up,
 } from './_selectionHarness';
 import { boxGesturePresence, dragPresence } from '../_gesturePresence';
+import { targetSelection } from '../_sceneSelection';
 import {
   createStandaloneSceneGraph,
   createTestNode,
+  createTestComponentIndex,
 } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 
@@ -44,6 +46,219 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
 
   beforeEach(() => {
     handler = new SelectionHandler();
+  });
+
+  it('resolves viewport points through native hierarchy and labels without changing selection or hover', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 400 },
+    });
+    const nested = createTestNode('frame', {
+      transform: { x: 20, y: 20, width: 200, height: 200 },
+    });
+    const child = createTestNode('rect', {
+      transform: { x: 20, y: 20, width: 80, height: 80 },
+    });
+    graph.addNode(frame);
+    graph.addNode(nested, frame.id);
+    graph.addNode(child, nested.id);
+    const h = makeHarness(graph);
+    h.ctx.state.isEditable = () => false;
+    h.ctx.state.getViewport = () => ({ x: 100, y: 50, scale: 2 });
+    handler.init(h.ctx);
+    const point = { x: 240, y: 190 };
+    try {
+      expect(handler.resolveTarget(point)).toEqual({
+        kind: 'node',
+        nodeId: nested.id,
+      });
+      expect(handler.resolveTarget(point, true)).toEqual({
+        kind: 'node',
+        nodeId: child.id,
+      });
+      expect(h.ctx.state.setHovered).not.toHaveBeenCalled();
+      expect(h.ctx.state.select).not.toHaveBeenCalled();
+      handler.onPointerMove(move(point.x, point.y), makeCanvas());
+      expect(h.selection.hoveredId).toBe(nested.id);
+      // A label yields to content drawn under the pointer, so point at the
+      // name band above the frame (world 20, -10).
+      const labelPoint = { x: 140, y: 30 };
+      h.setLabelHit(frame.id);
+      expect(handler.resolveTarget(labelPoint, true)).toEqual({
+        kind: 'node',
+        nodeId: frame.id,
+      });
+      handler.onPointerMove(move(labelPoint.x, labelPoint.y), makeCanvas());
+      expect(h.selection.hoveredId).toBe(frame.id);
+    } finally {
+      handler.destroy();
+      graph.destroy();
+    }
+    expect(handler.resolveTarget(point)).toBeNull();
+  });
+
+  it('uses native completed-click entry without editing, and navigation breaks the pair', () => {
+    const graph = createStandaloneSceneGraph();
+    const root = {
+      ...createTestNode('frame', { transform: { width: 400, height: 400 } }),
+      id: 'root',
+    };
+    const group = {
+      ...createTestNode('group', {
+        transform: { x: 20, y: 20, width: 200, height: 200 },
+      }),
+      id: 'group',
+    };
+    const child = {
+      ...createTestNode('text', {
+        transform: { x: 20, y: 20, width: 80, height: 60 },
+      }),
+      id: 'child',
+    };
+    graph.addNode(root);
+    graph.addNode(group, root.id);
+    graph.addNode(child, group.id);
+    const h = makeHarness(graph);
+    h.ctx.state.isEditable = () => false;
+    handler.init(h.ctx);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    const point = { x: 60, y: 60 };
+    const groupTarget = { kind: 'node', nodeId: 'group' } as const;
+    const childTarget = { kind: 'node', nodeId: 'child' } as const;
+    try {
+      expect(handler.resolveClickTarget(point)).toEqual(groupTarget);
+      h.ctx.state.select([groupTarget], 'preview');
+      expect(handler.resolveTarget(point)).toEqual(groupTarget);
+      handler.cancelClickSequence();
+      expect(handler.resolveClickTarget(point)).toEqual(groupTarget);
+      expect(handler.resolveClickTarget(point)).toEqual(childTarget);
+      // Selection is returned to the host; this port cannot edit text or scene data.
+      expect(h.ctx.state.select).toHaveBeenCalledTimes(1);
+      expect(h.ctx.state.setEditingPathId).not.toHaveBeenCalled();
+      expect(h.ctx.state.getEditingState().nodeId).toBeNull();
+      handler.cancelClickSequence();
+      expect(handler.resolveClickTarget(point, false, true)).toEqual(
+        groupTarget,
+      );
+      expect(handler.resolveClickTarget(point, false, true)).toEqual(
+        groupTarget,
+      );
+      handler.cancelClickSequence();
+      expect(handler.resolveClickTarget(point, true)).toEqual(childTarget);
+      // A label yields to content under the pointer: click its name band.
+      const labelPoint = { x: 20, y: -10 };
+      h.setLabelHit('root');
+      expect(handler.resolveClickTarget(labelPoint)).toEqual({
+        kind: 'node',
+        nodeId: 'root',
+      });
+      expect(handler.resolveClickTarget(labelPoint)).toEqual({
+        kind: 'node',
+        nodeId: 'root',
+      });
+    } finally {
+      clock.mockRestore();
+      handler.destroy();
+      graph.destroy();
+    }
+    expect(handler.resolveClickTarget(point)).toBeNull();
+  });
+
+  it('resolves native instance layers for an entered instance and primary pointing', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      transform: { x: 1000, y: 0, width: 200, height: 100 },
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    const variant = {
+      ...createTestNode('frame', {
+        transform: { width: 200, height: 100 },
+        componentVariant: { coordinates: {} },
+      }),
+      id: 'variant',
+    };
+    const layerId = componentLayerId('body');
+    const child = createTestNode('rect', {
+      transform: { x: 20, y: 20, width: 80, height: 60 },
+      componentLayer: { id: layerId },
+    });
+    const instance = createTestNode('frame', {
+      transform: { x: 300, y: 100, width: 200, height: 100 },
+      instance: { componentSetId: set.id, variantId: variant.id },
+    });
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(child, variant.id);
+    graph.addNode(instance);
+    const h = makeHarness(graph);
+    h.ctx.state.isEditable = () => false;
+    h.ctx.state.getComponentIndex = () =>
+      createTestComponentIndex(graph, 'page');
+    handler.init(h.ctx);
+    try {
+      const point = { x: 350, y: 150 };
+      const target = {
+        kind: 'instance-layer',
+        instanceId: instance.id,
+        layerPath: [layerId],
+      } as const;
+      expect(handler.resolveTarget(point)).toEqual({
+        kind: 'node',
+        nodeId: instance.id,
+      });
+      expect(handler.resolveTarget(point, true)).toEqual(target);
+      expect(handler.resolveClickTarget(point)).toEqual({
+        kind: 'node',
+        nodeId: instance.id,
+      });
+      h.selection.selectedIds.add(instance.id);
+      expect(handler.resolveClickTarget(point)).toEqual(target);
+      expect(handler.resolveTarget(point)).toEqual({
+        kind: 'node',
+        nodeId: instance.id,
+      });
+      h.ctx.state.getSelection = () => targetSelection([target]);
+      expect(handler.resolveTarget(point)).toEqual(target);
+      handler.onPointerMove(move(point.x, point.y), makeCanvas());
+      expect(h.ctx.state.setHovered).toHaveBeenLastCalledWith(target);
+    } finally {
+      handler.destroy();
+      graph.destroy();
+    }
+  });
+
+  it('resolves live geometry and vacates the committed footprint without writing selection', () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = createTestNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100 },
+    });
+    graph.addNode(rect);
+    const h = makeHarness(graph);
+    h.ctx.state.isEditable = () => false;
+    handler.init(h.ctx);
+    const preview = h.ctx.localScene.forOwner('pointing-preview');
+    try {
+      preview.overrideNode(rect.id, { transform: { x: 300 } });
+      expect(handler.resolveTarget({ x: 50, y: 50 })).toBeNull();
+      expect(handler.resolveTarget({ x: 350, y: 50 })).toEqual({
+        kind: 'node',
+        nodeId: rect.id,
+      });
+      handler.onPointerMove(move(350, 50), makeCanvas());
+      expect(h.selection.hoveredId).toBe(rect.id);
+      expect(graph.getNode(rect.id)?.components.transform.x).toBe(0);
+      expect(h.ctx.state.select).not.toHaveBeenCalled();
+      preview.clear();
+      expect(handler.resolveTarget({ x: 350, y: 50 })).toBeNull();
+      expect(handler.resolveTarget({ x: 50, y: 50 })).toEqual({
+        kind: 'node',
+        nodeId: rect.id,
+      });
+    } finally {
+      preview.clear();
+      handler.destroy();
+      graph.destroy();
+    }
   });
 
   it('hovers a rectangle in Move and releases that hover when switching to Frame', () => {

@@ -53,6 +53,17 @@ const schema = z
         .optional(),
     }),
     mainViews: z.array(z.object({ key: id, viewState: z.unknown() })),
+    focusedSpacePanes: z.record(id, id).optional().catch(undefined),
+    codeBrowsers: z
+      .array(
+        z.object({
+          workspaceKey: id,
+          tabs: z.array(tab),
+          activeViewId: id.nullable(),
+        }),
+      )
+      .optional()
+      .catch(undefined),
   })
   .superRefine((value, context) => {
     const panes = new Set<string>();

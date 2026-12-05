@@ -195,7 +195,7 @@ fn main() {
     };
     native::update_view("live", pane, false).unwrap();
     assert_eq!(
-        decode(capture_raw(user_viewport).unwrap()).size(),
+        decode(capture_raw(user_viewport.clone()).unwrap()).size(),
         CGSize::new(800., 600.),
         "the user viewport is available in a hidden tab with pane bounds"
     );
@@ -263,6 +263,30 @@ fn main() {
         let value = result.lock().unwrap().take().unwrap();
         value
     };
+    let miniature = BrowserRect {
+        x: 10.,
+        y: 10.,
+        width: 200.,
+        height: 150.,
+        bottom_corner_radius: 0.,
+    };
+    native::update_view_with_occlusions("live", miniature, true, &[], 0.25).unwrap();
+    assert_eq!(
+        evaluate("return [innerWidth,innerHeight,matchMedia('(min-width: 700px)').matches]"),
+        serde_json::json!([800, 600, true]),
+        "a scaled Space browser keeps its full-size viewport and media queries"
+    );
+    assert_eq!(
+        decode(capture_raw(user_viewport).unwrap()).size(),
+        CGSize::new(800., 600.),
+        "the user screenshot viewport uses the pane's unscaled CSS size"
+    );
+    assert_eq!(unsafe { guest.pageZoom() }, 0.25);
+    native::update_view(
+        "live",
+        BrowserRect { width: 800., height: 600., ..miniature },
+        true,
+    ).unwrap();
     evaluate(
         r#"document.body.innerHTML='<div id=unique></div><i class=match></i><i class=match></i>';document.head.insertAdjacentHTML('beforeend','<style>html,body{margin:0;height:2400px;background:blue}#unique{position:absolute;top:1000px;left:0;width:100%;height:600px;background:lime}</style>');window.captureState=89;scrollTo({top:860,behavior:"instant"});return true;"#,
     );

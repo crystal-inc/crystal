@@ -1,3 +1,8 @@
+import {
+  readChatModeChanges,
+  saveChatModeChange,
+  type AgentChatModeChange,
+} from '@/features/agent/application/agentChatModeHistory';
 import { useAgentDocumentKey } from '@/features/agent/hooks/useAgentDocumentKey';
 import { observeFeature } from '@/features/product-analytics/core/observe';
 import { useAgentEditorContext } from '@/features/agent/hooks/useAgentEditorContext';
@@ -23,6 +28,14 @@ import {
   captureAgentChatLaunch,
   startAgentChat,
 } from '@/features/agent/application/startAgentChat';
+import {
+  createWorkSpacePresentation,
+  restoreWorkSpaceView,
+  restoreAgentsPanels,
+  type WorkSpacePresentation,
+  type WorkSpaceView,
+} from '@/features/editor/core/workspace/workSpacePresentation';
+export type { WorkSpaceView } from '@/features/editor/core/workspace/workSpacePresentation';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { WorkspaceEditDeniedError } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
@@ -36,16 +49,8 @@ import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/D
 import { agentMessageText } from '@/features/agent/domain/agentDraft';
 import { agentSessionDisplayTitle } from '@/features/agent/domain/agentSessionTitle';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
+import type { AgentEditorContext } from '@repo/api-contracts';
 import { notify } from '@repo/ui-kit/feedback/notify';
-
-import {
-  createWorkSpacePresentation,
-  restoreAgentsPanels,
-  restoreWorkSpaceView,
-  type WorkSpacePresentation,
-  type WorkSpaceView,
-} from '@/features/editor/core/workspace/workSpacePresentation';
-export type { WorkSpaceView } from '@/features/editor/core/workspace/workSpacePresentation';
 
 export interface WorkSpaceSessionItem {
   readonly id: string;
@@ -74,13 +79,19 @@ export interface WorkSpaceValue {
   readonly agentsOpen: boolean;
   readonly view: WorkSpaceView;
   readonly documentId: string;
+  readonly chatModeChanges: readonly AgentChatModeChange[];
+  recordChatModeChange(mode: NonNullable<AgentEditorContext['mode']>): void;
   /** This document's agent sessions (server state), newest first as the server lists them. */
   readonly sessions: readonly WorkSpaceSessionItem[];
   readonly canCreateChat: boolean;
+  readonly canCreateDeviceChat: boolean;
+  readonly hasChatComposer: boolean;
   readonly modelCatalogNotice: AiNotice | null;
   reloadModels(): void;
   /** Show the chat column on the chat it last showed. */
   openChat(): void;
+  prepareChatDraft(text: string): void;
+  discardLiveChatReference(): void;
   /** The titlebar's Agents: close whatever of the panel is open, else show the list. */
   toggleAgents(): void;
   toggleList(): void;
@@ -111,6 +122,13 @@ export interface WorkSpaceValue {
 
 export interface StartChatOptions {
   readonly attachments?: readonly AiAttachmentRef[];
+  readonly requiresLocalFolder?: true;
+  readonly editorContext?: AgentEditorContext;
+  readonly onSessionCreated?: (sessionId: string) => void;
+  readonly onTurnStarted?: (started: {
+    sessionId: string;
+    turnId: string;
+  }) => void;
 }
 
 /** Shown when a chat starts without the files picked for it (the on-device agent takes none). */
@@ -121,7 +139,7 @@ export const IMAGES_NOT_VISIBLE_NOTICE =
   'This model cannot view images; it can only see their attachment names.';
 
 interface WorkSpacePanelControls {
-  /** The Tokens panel's open state and toggle. */
+  /** The left panel's open state and toggle. */
   readonly open: boolean;
   toggle(): void;
   readonly documentId: string;
@@ -152,7 +170,7 @@ export function useWorkSpaceValue({
   // so pending requests cannot replace the reader's newer presentation.
   const [presentationOwner] = useState(() =>
     createWorkSpacePresentation({
-      ...restoreAgentsPanels(documentKey, service !== null),
+      ...restoreAgentsPanels(documentKey),
       documentId,
       documentKey,
       ...(service && initialSessionId ? { chatOpen: true } : {}),
@@ -170,7 +188,7 @@ export function useWorkSpaceValue({
   const presentation = useMemo<WorkSpacePresentation>(() => {
     if (snapshot.documentKey !== documentKey)
       return {
-        ...restoreAgentsPanels(documentKey, service !== null),
+        ...restoreAgentsPanels(documentKey),
         documentId,
         documentKey,
         view: restoreWorkSpaceView(documentKey),
@@ -178,15 +196,29 @@ export function useWorkSpaceValue({
     return snapshot.documentId !== documentId
       ? { ...snapshot, documentId }
       : snapshot;
-  }, [snapshot, documentKey, documentId, service]);
+  }, [snapshot, documentKey, documentId]);
   useLayoutEffect(() => {
     setPresentation(presentation);
   }, [presentation, setPresentation]);
   const view = presentation.view;
+  const chatSessionId = view.kind === 'chat' ? view.sessionId : null;
+  const [modeHistory, setModeHistory] = useState<{
+    documentKey: string;
+    sessionId: string;
+    changes: readonly AgentChatModeChange[];
+  } | null>(null);
+  const chatModeChanges = useMemo(
+    () =>
+      modeHistory?.documentKey === documentKey &&
+      modeHistory.sessionId === chatSessionId
+        ? modeHistory.changes
+        : readChatModeChanges(documentKey, chatSessionId),
+    [documentKey, chatSessionId, modeHistory],
+  );
   useLayoutEffect(() => {
     if (!service || view.kind !== 'new-chat' || !view.draft) return;
     // Only the published recovery can restore a failed canvas prompt.
-    service.drafts.get(documentKey, null).restoreFailedPrompt(view.draft);
+    service.drafts.get(documentKey, null).prependText(view.draft);
   }, [documentKey, service, view]);
   /** Show `view` in the chat column, opening it. */
   const setView = useCallback(
@@ -218,6 +250,10 @@ export function useWorkSpaceValue({
       ? 'ready'
       : settledStatus;
     const available = modelPickerChoices(models);
+    const deviceChoices = available.filter(
+      (candidate) => candidate.executionLocation === 'device',
+    );
+    const attachable = service?.attachmentsAvailable?.(documentId) !== false;
     const sessions = (listed ?? []).map((session) => ({
       id: session.sessionId,
       title: session.title
@@ -228,6 +264,116 @@ export function useWorkSpaceValue({
         ACTIVE_STATUSES.has(session.lastTurn.status),
       paused: session.lastTurn?.status === 'paused',
     }));
+    const launchChat = (
+      content: string,
+      modelId?: string,
+      options?: StartChatOptions,
+    ) => {
+      const choices = options?.requiresLocalFolder ? deviceChoices : available;
+      const model =
+        choices.find((candidate) => candidate.id === modelId) ?? choices[0];
+      const picked = options?.attachments ?? [];
+      if (
+        options?.requiresLocalFolder &&
+        (!model ||
+          !attachable ||
+          !picked.some((file) => file.kind === 'folder' && file.path))
+      ) {
+        notify(
+          'The import requires an available on-device agent and a local folder.',
+          { severity: 'error' },
+        );
+        return null;
+      }
+      const attachments = attachable ? picked : [];
+      const text = agentMessageText(content, attachments).trim();
+      if (!service || !model || (!text && attachments.length === 0)) {
+        if (service && model && picked.length > 0)
+          notify(ATTACHMENTS_NOT_SENT_NOTICE, { severity: 'warning' });
+        return null;
+      }
+      if (attachments.length < picked.length)
+        notify(ATTACHMENTS_NOT_SENT_NOTICE, { severity: 'warning' });
+      else if (
+        model.vision === false &&
+        attachments.some((attachment) => attachment.kind === 'image')
+      )
+        notify(IMAGES_NOT_VISIBLE_NOTICE);
+      const admission: WorkSpacePresentation = {
+        listOpen,
+        chatOpen: true,
+        documentId,
+        documentKey,
+        view: { kind: 'new-chat', modelId: model.id },
+      };
+      setPresentation(admission);
+      const editorContext = options?.editorContext ?? captureEditorContext();
+      let createdSessionId: string | undefined;
+      return (async () => {
+        const doc = getCurrentDoc();
+        const launch = captureAgentChatLaunch(service, documentId);
+        await documentSync?.waitForReady(documentId);
+        if (getCurrentDoc() !== doc) throw new WorkspaceEditDeniedError();
+        return startAgentChat(
+          service,
+          {
+            documentId,
+            model,
+            text,
+            editorContext,
+            onSessionCreated(sessionId) {
+              createdSessionId = sessionId;
+              options?.onSessionCreated?.(sessionId);
+            },
+            ...(attachments.length ? { attachments } : {}),
+          },
+          launch,
+        );
+      })().then(
+        (started) => {
+          void queryCache.refreshSessions(documentId);
+          publishView(admission, {
+            kind: 'chat',
+            sessionId: started.sessionId,
+          });
+          return started;
+        },
+        (error: unknown) => {
+          if (createdSessionId) {
+            const draft = service.drafts.get(documentKey, createdSessionId);
+            if (attachments.length) {
+              draft.setAttachments(attachments);
+              attachments.forEach(draft.loadPreview);
+            }
+            draft.prependText(
+              attachments.length < picked.length ? text : content,
+            );
+            publishView(admission, {
+              kind: 'chat',
+              sessionId: createdSessionId,
+            });
+            void queryCache.refreshSessions(documentId);
+            notify(agentFailureMessage(error, GENERIC_DELIVERY_FAILURE), {
+              severity: 'error',
+            });
+            throw error;
+          }
+          if (attachments.length > 0) {
+            const draft = service.drafts.get(documentKey, null);
+            draft.setText(content);
+            draft.setAttachments(attachments);
+            attachments.forEach(draft.loadPreview);
+          }
+          publishView(admission, {
+            kind: 'new-chat',
+            modelId: model.id,
+            draft: attachments.length < picked.length ? text : content,
+            error: agentFailureMessage(error, GENERIC_DELIVERY_FAILURE),
+          });
+          throw error;
+        },
+      );
+    };
     return {
       leftOpen: open,
       tokensOpen: open && leftView === 'tokens',
@@ -238,8 +384,29 @@ export function useWorkSpaceValue({
       agentsOpen: (listOpen || chatOpen) && !!service,
       view,
       documentId,
+      chatModeChanges,
+      recordChatModeChange(mode) {
+        const current = presentationOwner.getSnapshot();
+        if (
+          !service ||
+          current.documentKey !== documentKey ||
+          current.view.kind !== 'chat'
+        )
+          return;
+        const { sessionId } = current.view;
+        const { pending, timeline } = service.timelines.getSnapshot(sessionId);
+        const afterTurnId =
+          pending.at(-1)?.turnId ?? timeline.turns.at(-1)?.turnId ?? null;
+        const changes = saveChatModeChange(documentKey, sessionId, mode, {
+          afterTurnId,
+          afterSeq: timeline.lastSeq,
+        });
+        setModeHistory({ documentKey, sessionId, changes });
+      },
       sessions,
       canCreateChat: available.length > 0,
+      canCreateDeviceChat: attachable && deviceChoices.length > 0,
+      hasChatComposer: !!service,
       modelCatalogNotice: service
         ? modelCatalogNotice({
             status: catalogStatus,
@@ -253,6 +420,20 @@ export function useWorkSpaceValue({
       openChat() {
         if (!service) return;
         setPresentation((current) => ({ ...current, chatOpen: true }));
+      },
+      prepareChatDraft(text) {
+        if (!service) return;
+        const sessionId = view.kind === 'chat' ? view.sessionId : null;
+        service.drafts.get(documentKey, sessionId).prependText(text);
+        setPresentation((current) =>
+          current.chatOpen ? current : { ...current, chatOpen: true },
+        );
+      },
+      discardLiveChatReference() {
+        const sessionId = view.kind === 'chat' ? view.sessionId : null;
+        service?.drafts
+          .get(documentKey, sessionId)
+          .discardProvisionalCanvasReference();
       },
       toggleAgents() {
         if (!service) return;
@@ -294,80 +475,17 @@ export function useWorkSpaceValue({
         setView({ kind: 'chat', sessionId });
       },
       startChat(content, modelId, onSettled, options) {
-        const model =
-          available.find((candidate) => candidate.id === modelId) ??
-          available[0];
-        const picked = options?.attachments ?? [];
-        const attachable =
-          service?.attachmentsAvailable?.(documentId) !== false;
-        const attachments = attachable ? picked : [];
-        const text = agentMessageText(content, attachments).trim();
-        if (
-          !service ||
-          !model ||
-          (text.length === 0 && attachments.length === 0)
-        ) {
-          if (service && model && picked.length > 0)
-            notify(ATTACHMENTS_NOT_SENT_NOTICE, { severity: 'warning' });
+        const started = launchChat(content, modelId, options);
+        if (!started) {
           onSettled?.(null);
           return false;
         }
-        if (attachments.length < picked.length)
-          notify(ATTACHMENTS_NOT_SENT_NOTICE, { severity: 'warning' });
-        else if (
-          model.vision === false &&
-          attachments.some((attachment) => attachment.kind === 'image')
-        )
-          notify(IMAGES_NOT_VISIBLE_NOTICE);
-        // Admission includes the opening requested by this command. That initial
-        // false -> true transition is valid; later close/reopen changes the owner.
-        const admission: WorkSpacePresentation = {
-          listOpen,
-          chatOpen: true,
-          documentId,
-          documentKey,
-          view: { kind: 'new-chat', modelId: model.id },
-        };
-        setPresentation(admission);
-        const editorContext = captureEditorContext();
-        void (async () => {
-          const doc = getCurrentDoc();
-          const launch = captureAgentChatLaunch(service, documentId);
-          await documentSync?.waitForReady(documentId);
-          if (getCurrentDoc() !== doc) throw new WorkspaceEditDeniedError();
-          return startAgentChat(
-            service,
-            {
-              documentId,
-              model,
-              text,
-              editorContext,
-              ...(attachments.length ? { attachments } : {}),
-            },
-            launch,
-          );
-        })().then(
-          ({ sessionId }) => {
-            void queryCache.refreshSessions(documentId);
-            publishView(admission, { kind: 'chat', sessionId });
-            onSettled?.(sessionId);
+        void started.then(
+          (result) => {
+            options?.onTurnStarted?.(result);
+            onSettled?.(result.sessionId);
           },
-          (error: unknown) => {
-            // The draft keeps its files, so a retry from the composer sends them again.
-            if (attachments.length > 0) {
-              const draft = service.drafts.get(documentKey, null);
-              draft.setText(content);
-              draft.setAttachments(attachments);
-              attachments.forEach(draft.loadPreview);
-            }
-            publishView(admission, {
-              kind: 'new-chat',
-              modelId: model.id,
-              draft: attachments.length < picked.length ? text : content,
-              error: agentFailureMessage(error, GENERIC_DELIVERY_FAILURE),
-            });
-            onSettled?.(null);
-          },
+          () => onSettled?.(null),
         );
         return true;
       },
@@ -395,6 +513,8 @@ export function useWorkSpaceValue({
     };
   }, [
     documentKey,
+    chatModeChanges,
+    presentationOwner,
     open,
     toggle,
     leftView,

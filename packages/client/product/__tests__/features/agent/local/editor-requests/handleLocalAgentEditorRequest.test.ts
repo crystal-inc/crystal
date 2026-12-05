@@ -1,11 +1,24 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LOCAL_AGENT_EDITOR_TIMEOUTS } from '@repo/api-contracts/local-ai/helper';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  LOCAL_AGENT_EDITOR_TIMEOUTS,
+  LocalAgentEditorResultSchema,
+} from '@repo/api-contracts/local-ai/helper';
+import { createNode } from '@repo/engine/nodes';
+import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { LocalAgentEditorRequestError } from '@/platform';
 import {
   handleLocalAgentEditorRequest,
   type LocalAgentEditorRequestDeps,
 } from '@/features/agent/local/editor-requests/handleLocalAgentEditorRequest';
+import {
+  isReadyForDev,
+  toggleReadyForDev,
+} from '@/features/editor/core/code-mode/readyForDev';
+import {
+  bindWorkspaceEditAuthority,
+  createWorkspaceEditAuthority,
+} from '@/features/editor/core/workspace/workspaceEditAuthority';
 import {
   crystalPage,
   fakeRasterizer,
@@ -463,4 +476,175 @@ describe('compile-programs', () => {
   it('has its own budget', () => {
     expect(LOCAL_AGENT_EDITOR_TIMEOUTS.compileProgramsMs).toBe(15_000);
   });
+});
+
+describe.each(['yjs', 'compact'] as const)('Ready for dev on %s', (backend) => {
+  let doc: WorkspaceDoc;
+  let pageId: string;
+  let otherPageId: string;
+  const longName = `🎨${'a'.repeat(197)}`;
+
+  beforeEach(async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: 'doc', backend });
+    const page = doc.getPages()[0]!;
+    pageId = page.id;
+    otherPageId = doc.addPage('Other');
+    await doc.atomic('Set up frames', () => {
+      page.sceneGraph.addNode({
+        ...createNode('frame'),
+        id: 'hero',
+        name: 'Hero',
+      });
+      page.sceneGraph.addNode({
+        ...createNode('section'),
+        id: 'section',
+        name: 'Checkout',
+      });
+      page.sceneGraph.addNode(
+        { ...createNode('frame'), id: 'nested', name: `${longName}🎨` },
+        'section',
+      );
+      page.sceneGraph.addNode({ ...createNode('frame'), id: 'child' }, 'hero');
+      page.sceneGraph.addNode({
+        ...createNode('section', { appearance: { visible: false } }),
+        id: 'hidden',
+      });
+      page.sceneGraph.addNode(
+        { ...createNode('frame'), id: 'under-hidden' },
+        'hidden',
+      );
+      page.sceneGraph.addNode({ ...createNode('rect'), id: 'rect' });
+      doc
+        .getPage(otherPageId)!
+        .sceneGraph.addNode({ ...createNode('frame'), id: 'other' });
+    });
+  });
+
+  afterEach(async () => doc.destroy());
+
+  function request(
+    nodeIds: string[],
+    readyForDev: boolean,
+    targetPage = pageId,
+    signal = new AbortController().signal,
+  ) {
+    return handleLocalAgentEditorRequest(
+      {
+        op: 'ready-for-dev',
+        documentId: doc.id,
+        input: { pageId: targetPage, nodeIds, readyForDev },
+      },
+      signal,
+      deps((id) => (id === doc.id ? doc : undefined)),
+    );
+  }
+
+  it('sets each eligible target once and reports settled state for repeats', async () => {
+    const onChange = vi.fn();
+    const unsubscribe = doc.pluginData.subscribe(onChange);
+    const before = doc.undo.undoStackLength;
+    const frames = [
+      { nodeId: 'hero', name: 'Hero', readyForDev: true, changed: true },
+      { nodeId: 'section', name: 'Checkout', readyForDev: true, changed: true },
+      { nodeId: 'nested', name: longName, readyForDev: true, changed: true },
+    ];
+    try {
+      const result = await request(['hero', 'section', 'nested', 'hero'], true);
+      expect(LocalAgentEditorResultSchema.parse(result)).toEqual({
+        op: 'ready-for-dev',
+        pageId,
+        frames,
+      });
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(doc.undo.undoStackLength).toBe(before + 1);
+      expect(frames.every(({ nodeId }) => isReadyForDev(doc, nodeId))).toBe(
+        true,
+      );
+
+      await expect(
+        request(['hero', 'section', 'nested'], true),
+      ).resolves.toEqual({
+        op: 'ready-for-dev',
+        pageId,
+        frames: frames.map((frame) => ({ ...frame, changed: false })),
+      });
+      expect(doc.undo.undoStackLength).toBe(before + 1);
+      expect(onChange).toHaveBeenCalledTimes(1);
+
+      doc.undo.undo();
+      expect(frames.every(({ nodeId }) => !isReadyForDev(doc, nodeId))).toBe(
+        true,
+      );
+      await request(['hero'], false);
+      doc.undo.redo();
+      expect(frames.every(({ nodeId }) => isReadyForDev(doc, nodeId))).toBe(
+        true,
+      );
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('clears the same status used by the manual editor action', async () => {
+    toggleReadyForDev(doc, 'hero');
+    await expect(request(['hero'], false)).resolves.toMatchObject({
+      frames: [{ nodeId: 'hero', readyForDev: false, changed: true }],
+    });
+    expect(isReadyForDev(doc, 'hero')).toBe(false);
+    expect(
+      doc.pluginData.readPrivate('hero', 'crystal.design', 'ready-for-dev'),
+    ).toBe('');
+  });
+
+  it.each(['child', 'hidden', 'under-hidden', 'rect', 'other', 'missing'])(
+    'rejects a batch containing the ineligible target %s before changing any mark',
+    async (target) => {
+      const before = doc.getRevision();
+      await expect(request(['hero', target], true)).rejects.toMatchObject({
+        code: 'document-write-rejected',
+      });
+      expect(doc.getRevision()).toBe(before);
+    },
+  );
+
+  it('rejects a removed page and refuses writes after edit access is revoked', async () => {
+    doc.removePage(otherPageId);
+    await expect(request(['other'], true, otherPageId)).rejects.toMatchObject({
+      code: 'document-write-rejected',
+    });
+
+    bindWorkspaceEditAuthority(
+      doc,
+      createWorkspaceEditAuthority({
+        authorizationVersion: 'v1',
+        capabilities: { canView: true, canEdit: false },
+      }),
+    );
+    const before = doc.getRevision();
+    await expect(request(['hero'], true)).rejects.toMatchObject({
+      code: 'document-access-denied',
+    });
+    expect(doc.getRevision()).toBe(before);
+  });
+
+  it('does not alter a mark when the request is already cancelled', async () => {
+    const signal = AbortSignal.abort();
+    await expect(request(['hero'], true, pageId, signal)).rejects.toBe(
+      signal.reason,
+    );
+    expect(isReadyForDev(doc, 'hero')).toBe(false);
+  });
+
+  it.runIf(backend === 'yjs')(
+    'refuses node IDs reused across pages in legacy documents',
+    async () => {
+      doc
+        .getPage(otherPageId)!
+        .sceneGraph.addNode({ ...createNode('frame'), id: 'hero' });
+      await expect(request(['hero'], true)).rejects.toMatchObject({
+        code: 'document-write-rejected',
+      });
+      expect(isReadyForDev(doc, 'hero')).toBe(false);
+    },
+  );
 });

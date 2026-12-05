@@ -132,6 +132,7 @@ interface Plugins {
 
 interface ContextOptions {
   editable?: boolean;
+  multiSelectionBoxVisible?: boolean;
   graph?: SceneGraph;
   componentIndex?: ComponentIndexReader;
   selectedIds?: Set<string>;
@@ -177,6 +178,7 @@ function makeContext(
 
   const state = {
     isEditable: () => opts.editable ?? true,
+    isMultiSelectionBoxVisible: () => opts.multiSelectionBoxVisible ?? true,
     getGraph: () => graph,
     getActivePageId: () => 'page',
     getComponentIndex: () => opts.componentIndex ?? EMPTY_COMPONENT_INDEX,
@@ -1624,6 +1626,35 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
     }
   });
 
+  it('can hide the shared multi-selection box while keeping member outlines and single selections', () => {
+    const { graph, id } = selectedRect();
+    const second = addRect(graph, { x: 120, y: 20, width: 80, height: 40 });
+    const opts: ContextOptions = { graph, selectedIds: new Set([id, second]) };
+    const context = makeContext({}, opts);
+    const producer = new ChromeProducer(context);
+    try {
+      expect(producer.build().selection).toHaveLength(3);
+      opts.multiSelectionBoxVisible = false;
+      const hidden = producer.build();
+      expect(hidden.selection.map((record) => record.isPrimary)).toEqual([
+        false,
+        false,
+      ]);
+      expect(sizeBadges(hidden)).toEqual([]);
+      expect(context.readSelectionWorldSummary?.()).toBeNull();
+
+      opts.selectedIds = new Set([id]);
+      expect(producer.build().selection[0]?.isPrimary).toBe(true);
+
+      opts.selectedIds = new Set([id, second]);
+      opts.multiSelectionBoxVisible = true;
+      expect(producer.build().selection).toHaveLength(3);
+    } finally {
+      producer.dispose();
+      graph.destroy();
+    }
+  });
+
   it.each(['rect', 'frame'] as const)(
     'keeps the selected %s outline stable during a repeat click and only hides it after movement',
     async (type) => {
@@ -2065,6 +2096,27 @@ describe('ChromeProducer — persistent Component Set outlines', () => {
     ).toEqual([]);
   });
 
+  it('hides the wrapper and rebuilds it at its current position when shown', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = addComponentSet(graph, 2);
+    const producer = new ChromeProducer(makeContext({}, { graph }));
+    try {
+      expect(producer.build(emptyDirty()).componentSetOutlines).toEqual([
+        { x: 10, y: 20, w: 300, h: 180 },
+      ]);
+      producer.setComponentSetOutlinesVisible(false);
+      graph.updateComponent(set.id, 'transform', { x: 45 });
+      expect(producer.build().componentSetOutlines).toEqual([]);
+
+      producer.setComponentSetOutlinesVisible(true);
+      expect(producer.build(emptyDirty()).componentSetOutlines).toEqual([
+        { x: 45, y: 20, w: 300, h: 180 },
+      ]);
+    } finally {
+      producer.dispose();
+    }
+  });
+
   it('projects a Component Set wrapper through its live transform override', () => {
     const graph = createStandaloneSceneGraph();
     const set = addComponentSet(graph, 2);
@@ -2502,6 +2554,67 @@ describe('ChromeProducer — container labels (frame names)', () => {
     expect(producer.readWorkingIndicator(working)).not.toBeNull();
   });
 
+  it('uses the targeted child status instead of the inferred parent loader', () => {
+    const graph = createStandaloneSceneGraph();
+    const outer = addFrame(graph, 'Screen', {
+      x: 0,
+      y: 100,
+      width: 320,
+      height: 220,
+    });
+    const nested = createTestNode('frame', {
+      transform: { x: 100, y: 50, width: 180, height: 100, rotation: 0 },
+    });
+    graph.addNode({ ...nested, name: 'Modal' }, outer);
+    const another = addFrame(graph, 'Another screen', {
+      x: 400,
+      y: 100,
+      width: 200,
+      height: 200,
+    });
+    const producer = new ChromeProducer(makeContext({}, { graph }));
+    try {
+      producer.setLabelControls([], [outer]);
+      const designLabel = producer
+        .build()
+        .labels.find(({ text }) => text === 'Screen');
+      const designStatus = producer.readLabelStatus(outer);
+      expect(designLabel).toBeDefined();
+      expect(designStatus).not.toBeNull();
+
+      producer.setLabelControls([outer], [outer]);
+      const codeLabel = producer
+        .build()
+        .labels.find(({ text }) => text === 'Screen');
+      expect(codeLabel).toEqual(designLabel);
+      expect(producer.readLabelStatus(outer)).toEqual(designStatus);
+
+      producer.setLabelControls([], []);
+      producer.setWorkingFrames([outer, another]);
+      producer.build();
+      expect(producer.readWorkingIndicator(outer)).not.toBeNull();
+
+      producer.setLabelControls(
+        [outer, nested.id],
+        [outer, nested.id],
+        [nested.id],
+      );
+      producer.build();
+      expect(producer.readLabelStatus(outer)?.working).toBe(false);
+      expect(producer.readLabelStatus(nested.id)?.working).toBe(true);
+      expect(producer.readWorkingIndicator(outer)).toBeNull();
+      expect(producer.readWorkingIndicator(nested.id)).toBeNull();
+      expect(producer.readWorkingIndicator(another)).not.toBeNull();
+
+      producer.setLabelControls([], []);
+      producer.build();
+      expect(producer.readWorkingIndicator(outer)).not.toBeNull();
+    } finally {
+      producer.dispose();
+      graph.destroy();
+    }
+  });
+
   it('uses the rotated indicator quad for hover', () => {
     const graph = createStandaloneSceneGraph();
     const id = addFrame(graph, 'Rotated', {
@@ -2695,25 +2808,37 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
     }
   });
 
-  it('keeps fitting names hittable while zoom detail is reduced', () => {
+  it('draws fitting names and keeps them readable and hittable while zoom detail is reduced', () => {
     const graph = createStandaloneSceneGraph();
     const id = addFrame(graph, 'Frame 1', {
-      x: 10,
-      y: 20,
-      width: 300,
-      height: 150,
+      x: 100,
+      y: 200,
+      width: 3000,
+      height: 1500,
     });
     const producer = new ChromeProducer(
       makeContext(
         {},
-        { graph, lodFlags: { ...FULL_DETAIL, showContainerLabels: false } },
+        {
+          graph,
+          getViewport: () => ({ x: 0, y: 0, scale: 0.1 }),
+          lodFlags: { ...FULL_DETAIL, showContainerLabels: false },
+        },
       ),
       hitMeasure,
     );
-    const { aabb } = labelBounds(graph, id);
-    expect(producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height / 2)).toBe(
-      id,
-    );
+    try {
+      expect(
+        producer.build(emptyDirty()).labels.map(({ text }) => text),
+      ).toEqual(['Frame 1']);
+      const label = producer.readContainerLabel(id);
+      expect(label).not.toBeNull();
+      const { x, y, width, height } = label!.bounds.aabb;
+      expect(producer.hitTestLabel(x + width / 2, y + height / 2)).toBe(id);
+    } finally {
+      producer.dispose();
+      graph.destroy();
+    }
   });
 
   /**

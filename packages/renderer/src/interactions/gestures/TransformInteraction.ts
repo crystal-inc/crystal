@@ -595,6 +595,11 @@ export class TransformInteraction implements CanvasInteraction {
     screenY: number,
   ): { hit: SelectionHit; geometry: SelectionHitGeometry } {
     const selection = this.context.state.getSelection();
+    if (
+      selection.targets.size > 1 &&
+      this.context.state.isMultiSelectionBoxVisible?.() === false
+    )
+      return { hit: null, geometry: EMPTY_HIT_GEOMETRY };
     const selectedIds = new Set(selectedNodeIds(selection));
     const hoveredId = hoveredNodeId(selection);
     if (selectedIds.size === 0)

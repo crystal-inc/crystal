@@ -2080,6 +2080,28 @@ export class WorkspaceDoc {
     return this.editingSession.subscribe(cb);
   }
 
+  /** A document operation's receipt survives reopening and ordinary canvas Undo. */
+  readOperationReceipt(key: string): unknown {
+    return this.requireRoots().candidateCommits.get(key);
+  }
+
+  /** Persist the receipt in the same action as its document changes. */
+  stageOperationReceiptForAtomic(key: string, receipt: JsonValue): void {
+    const ledger = this.requireRoots().candidateCommits;
+    const previous = ledger.get(key);
+    const registered = this.registerAtomicRollback(() => {
+      transact(this.ydoc, this.resourceWriteOrigin(), () => {
+        if (previous === undefined) ledger.delete(key);
+        else ledger.set(key, previous);
+      });
+    });
+    if (!registered)
+      throw new Error('Operation receipts require an active atomic action');
+    transact(this.ydoc, this.resourceWriteOrigin(), () =>
+      ledger.set(key, receipt),
+    );
+  }
+
   // --- Image registry (content-hash → bytes) ---
 
   /**

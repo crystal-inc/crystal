@@ -1,7 +1,4 @@
-import {
-  readCodeProjectPreviewReference,
-  type AgentChatAction,
-} from '@repo/api-contracts';
+import { readCodeProjectPreviewReference } from '@repo/api-contracts';
 import type { CurrentChatComponentArtifact } from '@/features/agent/domain/agentArtifacts';
 import type { ExternalBrowserHost } from '@/platform';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
@@ -20,28 +17,36 @@ export function AgentChatActionCard({
   onAction,
   resolveBrowserUrl,
   externalBrowsers,
+  connected,
   pending,
   run,
 }: Readonly<{
   artifact: ChatActionArtifact;
-  onAction?: (action: AgentChatAction) => Promise<void>;
+  onAction?: (action: ChatActionArtifact['action']) => Promise<void>;
   resolveBrowserUrl?: () => Promise<string>;
   externalBrowsers?: ExternalBrowserHost;
+  connected?: boolean;
   pending: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }>) {
   const action = artifact.action;
   const presentation = ACTION_PRESENTATION[action.type];
   const Icon = presentation.icon;
+  const isConnection = action.type === 'connect-project';
+  const repositoryLink = isConnection && 'repositoryUrl' in action;
+  const missingTarget =
+    isConnection && !('directory' in action) && !('repositoryUrl' in action);
   const projectPreview =
     action.type === 'open-browser' &&
     readCodeProjectPreviewReference(artifact.references) !== undefined;
-  const description =
-    artifact.description ||
-    (projectPreview ? undefined : actionDestination(action));
-  const disabled = !onAction || pending;
+  const destination = projectPreview ? undefined : actionDestination(action);
+  const description = isConnection
+    ? destination
+    : artifact.description || destination;
+  const disabled = !onAction || pending || connected || missingTarget;
   const openCard = () => {
-    if (onAction) void run(() => onAction(action));
+    if (!onAction || missingTarget) return;
+    void run(() => onAction(action));
   };
   return (
     <div className='flex min-h-[50px] items-center gap-3'>
@@ -68,7 +73,13 @@ export function AgentChatActionCard({
           className='flex h-[31px] items-center justify-center bg-app-inverted px-2.5 text-label text-app-inverted-foreground hover:brightness-110 disabled:cursor-default disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-foreground'
           onClick={openCard}
         >
-          {pending ? presentation.pendingLabel : presentation.label}
+          {connected
+            ? 'Connected'
+            : repositoryLink
+              ? 'Use in chat'
+              : pending
+                ? presentation.pendingLabel
+                : presentation.label}
         </button>
         {artifact.action.type === 'open-browser' ? (
           <AgentChatBrowserMenu

@@ -15,7 +15,7 @@ import { renderWithDoc } from '../../_test-utils';
 const TEST_COLLAPSED_KEY = 'panel:testWorkSpace:collapsed';
 
 // The real editor adapter, with a caller-owned collapse key proving the shared
-// controller still supports persistence even though editor workspaces opt out.
+// controller supports persistence with an editor-owned key namespace.
 const persistence = editorPanelPersistence({
   sizeKey: EDITOR_STORAGE_KEYS.workSpaceWidth,
   collapsedKey: TEST_COLLAPSED_KEY,

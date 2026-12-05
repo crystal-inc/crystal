@@ -8,14 +8,15 @@ import {
   type ReactNode,
 } from 'react';
 import { useDeferredAutoFocus, useDraftEditor } from '@repo/ui-kit/hooks';
-import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
-import { Popover } from '@repo/ui-kit/containers/Popover';
-import { Command, MoreHorizontal, X } from '@repo/ui-kit/icons';
+import { Command, X } from '@repo/ui-kit/icons';
 import { useDraggable } from '@repo/ui-kit/list/drag';
 import { Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 import type { EditorPaneContent } from '@/features/editor/core/workspace/EditorSpaceContext';
-import { APP_SHELL_FOREGROUND_Z_INDEX } from '@/shared/app-shell/metrics';
+import {
+  TabOptionsMenu,
+  type TabOption,
+} from '@/features/editor/ui/editor/components/TabOptionsMenu';
 import { ConnectedPageTabSurface } from './ConnectedPageTabSurface';
 import { PageTabLabel } from './PageTabLabel';
 import { usePageTabWorkSurfaceCandidate } from './PageTabWorkSurfaceBridge';
@@ -28,12 +29,6 @@ import {
 
 const TRAILING_CONTROL_CLASS_NAME =
   'page-tab-trailing-control shrink-0 items-center justify-center';
-
-export interface PageTabMenuItem {
-  readonly label: string;
-  readonly onSelect: () => void;
-  readonly disabled?: boolean;
-}
 
 interface PageTabProps {
   id: string;
@@ -60,7 +55,7 @@ interface PageTabProps {
    * control: a page's tab stays in the strip, and is renamed or deleted from
    * here instead.
    */
-  menu?: readonly PageTabMenuItem[];
+  menu?: readonly TabOption[];
   onActivate: (event: MouseEvent<HTMLButtonElement>) => void;
   onStartRename: () => void;
   onRename: (next: string) => void;
@@ -165,11 +160,16 @@ export function PageTab({
     ) : null;
   const closeLabel = `Close ${name}`;
   const closeButton = !closable ? null : hasMenu ? (
-    <PageTabMenu
+    <TabOptionsMenu
       name={name}
       items={menu}
       open={menuOpen}
       onOpenChange={setMenuOpen}
+      triggerClassName={cn(
+        TRAILING_CONTROL_CLASS_NAME,
+        'page-tab-close pointer-events-auto z-30 rounded-md text-[var(--page-tab-resource-icon)] transition-[color,background-color]',
+        PAGE_STRIP_FOCUS_RING_CLASS_NAME,
+      )}
     />
   ) : (
     <Tooltip label={closeLabel}>
@@ -290,79 +290,6 @@ export function PageTab({
       )}
       {content}
     </span>
-  );
-}
-
-function PageTabMenu({
-  name,
-  items,
-  open,
-  onOpenChange,
-}: {
-  name: string;
-  items: readonly PageTabMenuItem[];
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
-  return (
-    <>
-      <Tooltip text={open ? '' : 'Options'}>
-        <button
-          ref={setTrigger}
-          type='button'
-          aria-label={`${name} options`}
-          aria-haspopup='menu'
-          aria-expanded={open}
-          onClick={(event) => {
-            event.stopPropagation();
-            onOpenChange(!open);
-          }}
-          className={cn(
-            TRAILING_CONTROL_CLASS_NAME,
-            'page-tab-close pointer-events-auto z-30 rounded-md text-[var(--page-tab-resource-icon)] transition-[color,background-color]',
-            PAGE_STRIP_FOCUS_RING_CLASS_NAME,
-          )}
-        >
-          <MoreHorizontal aria-hidden='true' size={12} strokeWidth={1.75} />
-        </button>
-      </Tooltip>
-      {open && trigger ? (
-        <Popover
-          anchor={trigger}
-          onClose={() => onOpenChange(false)}
-          placement='bottom-start'
-          gap={6}
-          surface='bare'
-          // The tab strip stacks above the shell's foreground (its tabs cover the tray's
-          // shadow), so the menu goes above the strip rather than under its own tab.
-          zIndex={APP_SHELL_FOREGROUND_Z_INDEX + 2}
-        >
-          <FloatingContainer
-            role='menu'
-            aria-label={`${name} options`}
-            tone='inverted'
-            className='w-[160px] p-1.5'
-          >
-            {items.map((item) => (
-              <button
-                key={item.label}
-                type='button'
-                role='menuitem'
-                disabled={item.disabled}
-                onClick={() => {
-                  onOpenChange(false);
-                  item.onSelect();
-                }}
-                className='flex h-8 w-full items-center rounded-lg px-2.5 text-left text-section-label font-medium text-app-inverted-foreground transition-colors hover:bg-app-inverted-foreground/10 focus-visible:ring-2 focus-visible:ring-app-inverted-foreground/30 disabled:cursor-not-allowed disabled:opacity-40'
-              >
-                {item.label}
-              </button>
-            ))}
-          </FloatingContainer>
-        </Popover>
-      ) : null}
-    </>
   );
 }
 

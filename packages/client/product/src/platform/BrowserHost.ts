@@ -1,8 +1,11 @@
 import type {
   BrowserImage,
+  BrowserImportView,
   BrowserScreenshotOptions,
 } from '@repo/api-contracts';
 import type { PickedElement } from '@repo/web-capture/bridge/protocol';
+
+export type { BrowserImage };
 
 export interface BrowserHtmlDocument {
   readonly html: string;
@@ -128,6 +131,16 @@ export interface BrowserViewOcclusion {
   readonly width: number;
   readonly height: number;
   readonly radius: number;
+  /** Reproduce an overlay's inner edge above its own live native guest. */
+  readonly border?: {
+    readonly width: number;
+    readonly color: readonly [number, number, number, number];
+  };
+  /** Native composition keeps these shadows above the live guest, outside the cutout. */
+  readonly shadows?: readonly {
+    readonly blur: number;
+    readonly color: readonly [number, number, number, number];
+  }[];
 }
 
 /** Content bounds in the main webview's CSS pixels, below browser controls. */
@@ -142,6 +155,8 @@ export interface BrowserViewRect {
    * native guest draws above the DOM, so nothing in the page can clip it.
    */
   readonly bottomCornerRadius?: number;
+  /** Keeps the guest's CSS viewport at its logical size in a scaled pane. */
+  readonly contentScale?: number;
 }
 
 /** What the picker's in-page action pill asks the editor to do with the selection. */
@@ -159,10 +174,7 @@ export interface BrowserSession {
   screenshot?(
     options?: BrowserScreenshotOptions,
     signal?: AbortSignal,
-  ): Promise<{
-    readonly mediaType: 'image/png' | 'image/jpeg';
-    readonly base64: string;
-  }>;
+  ): Promise<BrowserImage>;
   back(): Promise<void>;
   forward(): Promise<void>;
   reload(): Promise<void>;
@@ -238,6 +250,11 @@ export interface BrowserHost {
    * already running as many captures as it allows.
    */
   capturePage?(request: BrowserCaptureRequest): Promise<BrowserCaptureResult>;
+  /** Reproduces and captures a verified view in one isolated local preview session. */
+  captureImportView?(
+    view: BrowserImportView,
+    signal?: AbortSignal,
+  ): Promise<BrowserCaptureResult>;
   /** Loads a hidden viewport and captures pixels without importing the page. */
   captureScreenshot?(
     request: BrowserPrepareRequest,

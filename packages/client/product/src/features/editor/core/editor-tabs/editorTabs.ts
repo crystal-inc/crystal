@@ -54,6 +54,7 @@ export interface EditorTabsSnapshot {
   readonly activeTabId: string | null;
   readonly contextWorkspaceId: string | null;
   readonly contextWorkspaceKey?: string | null;
+  readonly lastTabByWorkspace?: Readonly<Record<string, string>>;
   readonly tabActivationHistory?: readonly string[];
   readonly lastPageByWorkspace?: Readonly<Record<string, string>>;
   readonly recentViews?: Readonly<Record<string, readonly RecentEditorView[]>>;
@@ -205,6 +206,16 @@ export function createEditorTabs(
       const leaving = snapshot.tabs.find(
         (tab) => tab.id === snapshot.activeTabId,
       );
+      const key =
+        leaving &&
+        (leaving.resource.kind === 'canvas'
+          ? editorTabWorkspaceKey(leaving.resource)
+          : tabOwnerWorkspaceKey(leaving));
+      if (key && leaving)
+        next = {
+          ...next,
+          lastTabByWorkspace: { ...next.lastTabByWorkspace, [key]: leaving.id },
+        };
       if (leaving?.resource.kind === 'canvas')
         next = {
           ...next,

@@ -96,7 +96,7 @@ describe('editor sidebar', () => {
   });
 
   it.each(['page', 'space'] as const)(
-    'keeps task sessions out of the %s layers',
+    'keeps task history out of the canvas sidebar (%s)',
     async (mode) => {
       const { doc, fake, queryClient } = await renderView({
         layers: true,
@@ -133,6 +133,11 @@ describe('editor sidebar', () => {
       useActivePageStore.setState({ activePageId: doc.getPages()[0]!.id }),
     );
     expect(await screen.findByRole('heading', { name: 'Layers' })).toBeTruthy();
+    expect(
+      screen.queryByRole('combobox', {
+        name: 'Filter layers by code sync status',
+      }),
+    ).toBeNull();
     useActivePageStore.setState({ activePageId: null });
   });
 });

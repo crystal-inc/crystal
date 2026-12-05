@@ -1,14 +1,11 @@
 import type { ReactNode } from 'react';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { modKeySymbol } from '@/shared/utils/keyboard';
-// import { useCanvasSelectionStore } from '@/features/editor/core/hooks/useCanvasState';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
-// import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { CanvasColorControl } from '@/features/editor/ui/values/color/CanvasColorControl';
 import {
   fitCanvas,
-  // fitSelection,
   zoomIn,
   zoomOut,
   zoomTo100,
@@ -25,7 +22,6 @@ interface ZoomActionButtonProps {
   label: string;
   shortcut?: ReactNode;
   onClick: () => void;
-  disabled?: boolean;
 }
 
 const VIEW_OPTION_ROW =
@@ -40,19 +36,9 @@ function ViewOptionSeparator() {
   );
 }
 
-function ZoomActionButton({
-  label,
-  shortcut,
-  onClick,
-  disabled = false,
-}: ZoomActionButtonProps) {
+function ZoomActionButton({ label, shortcut, onClick }: ZoomActionButtonProps) {
   return (
-    <button
-      type='button'
-      disabled={disabled}
-      onClick={onClick}
-      className={`${VIEW_OPTION_ROW} disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:active:bg-transparent`}
-    >
+    <button type='button' onClick={onClick} className={VIEW_OPTION_ROW}>
       <span>{label}</span>
       {shortcut !== undefined && (
         <span aria-hidden='true' className='text-foreground-subtle'>
@@ -68,9 +54,6 @@ function ZoomActionButton({
 export function ZoomPanel() {
   const doc = useOptionalWorkspaceDoc();
   const canvas = useOptionalCanvasSession() ?? undefined;
-  // const hasSelection = useCanvasSelectionStore(
-  //   ({ selection }) => sceneSelectionNodeIds(selection).size > 0,
-  // );
 
   return (
     <FloatingContainer
@@ -96,12 +79,6 @@ export function ZoomPanel() {
       />
       <ViewOptionSeparator />
       <ZoomActionButton label='Fit canvas' onClick={() => fitCanvas(canvas)} />
-      {/* The zoom control is hidden while a layer is selected.
-      <ZoomActionButton
-        label='Fit selection'
-        onClick={() => fitSelection(canvas)}
-        disabled={!hasSelection}
-      /> */}
       {doc ? (
         <>
           <ViewOptionSeparator />

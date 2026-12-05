@@ -57,6 +57,7 @@ export interface AgentUserMessageItem {
   readonly kind: 'user-message';
   readonly messageId: string;
   readonly text: string;
+  readonly presentation?: import('@repo/api-contracts').AgentMessagePresentation;
   readonly attachmentIds: readonly string[];
   readonly fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
   readonly localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
@@ -114,7 +115,9 @@ export type AgentTimelineItem =
 export interface AgentTimelineTurn {
   readonly turnId: string;
   readonly ordinal: number | null;
+  readonly queuedAtMs?: number | null;
   readonly userText: string | null;
+  readonly presentation?: import('@repo/api-contracts').AgentMessagePresentation;
   readonly editorContext?: AgentEditorContext;
   readonly fileDeviceId?: string;
   readonly attachmentIds: readonly string[];
@@ -206,6 +209,7 @@ function userMessage(
     kind: 'user-message',
     messageId: payload.messageId,
     text: payload.text,
+    ...(payload.presentation ? { presentation: payload.presentation } : {}),
     attachmentIds: payload.attachmentIds,
     ...(payload.fileMentions?.length ? { fileMentions: payload.fileMentions } : {}),
     ...(payload.localFiles?.length ? { localFiles: payload.localFiles } : {}),
@@ -637,7 +641,9 @@ function applyToTurn(
       return {
         ...turn,
         ordinal: payload.ordinal,
+        queuedAtMs: turn.queuedAtMs ?? eventTimeMs(createdAt),
         userText: payload.text,
+        ...(payload.presentation ? { presentation: payload.presentation } : {}),
         ...(payload.editorContext
           ? { editorContext: payload.editorContext }
           : {}),
@@ -665,7 +671,7 @@ function applyToTurn(
         recovering: false,
         items: settleItems(turn.items),
       };
-    case 'turn.resumed':
+    case 'turn.resumed': {
       if (turn.phase !== 'paused') return turn;
       const resumedAtMs = eventTimeMs(createdAt);
       const pauseDuration = turn.startedAtMs !== null &&
@@ -679,6 +685,7 @@ function applyToTurn(
         pausedAtMs: null,
         pausedDurationMs: (turn.pausedDurationMs ?? 0) + pauseDuration,
       };
+    }
     case 'turn.completed':
       return {
         ...turn,
@@ -775,8 +782,13 @@ export function foldAgentEvent(
       event.payload.kind === 'device.recovery')
   )
     return { ...timeline, lastSeq: event.seq };
+  // User-facing cards follow publication order in the visible turn, even
+  // when a child session produced them.
+  const publishesCard =
+    event.payload.kind === 'artifact.available' &&
+    event.payload.artifact.kind === 'ui';
   const projected =
-    event.sessionPath.length === 0
+    event.sessionPath.length === 0 || publishesCard
       ? applyToTurn(
           current,
           event.payload,

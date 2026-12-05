@@ -36,12 +36,20 @@ export function restoreWorkSpaceView(documentKey: string): WorkSpaceView {
   return result.success ? result.data : { kind: 'new-chat', modelId: null };
 }
 
-export function restoreAgentsPanels(documentKey: string, available: boolean) {
-  if (!available) return { listOpen: false, chatOpen: false };
-  const result = storedPanels.safeParse(
-    editorStorage.get<unknown>(panelKey(documentKey), null),
-  );
-  return result.success ? result.data : { listOpen: false, chatOpen: false };
+export function restoreAgentsPanels(documentKey: string) {
+  // Legacy entries have no timestamps. Prefer the prior Design preference
+  // when both modes saved one, and keep the Code preference if it is alone.
+  for (const key of [
+    panelKey(documentKey),
+    panelKey(`design:${documentKey}`),
+    panelKey(`code:${documentKey}`),
+  ]) {
+    const result = storedPanels.safeParse(
+      editorStorage.get<unknown>(key, null),
+    );
+    if (result.success) return result.data;
+  }
+  return { listOpen: false, chatOpen: false };
 }
 
 /** Publish and persist one generation; abandoned launches cannot replace a newer panel choice. */

@@ -18,11 +18,10 @@ export interface CanvasViewSnapshot {
 export function captureCanvasViewSnapshot(
   session: CanvasSession,
 ): CanvasViewSnapshot {
-  const camera = session.binding.state.viewport.getState();
   return {
     workspaceId: session.document.id,
     pageId: session.binding.state.page.getState().activePageId ?? '',
-    camera: { x: camera.x, y: camera.y, scale: camera.scale },
+    camera: session.binding.state.viewport.getState().captureViewport(),
     selection: captureSceneSelection(
       session.binding.state.selection.getState().selection,
     ),

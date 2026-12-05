@@ -177,8 +177,9 @@ it('binds both native identities for a Free local browser call', async () => {
         editor: {
           tabsOwned: true,
           getWorkspaceKey: () => workspaceKey,
-          getPaneWorkspaceKey: () => workspaceKey,
           getPanes: () => [],
+          getContents: () => [],
+          getVisibleContents: () => [],
           getAnchor: () => mainAnchor,
           getMainAnchor: () => mainAnchor,
           open() {},

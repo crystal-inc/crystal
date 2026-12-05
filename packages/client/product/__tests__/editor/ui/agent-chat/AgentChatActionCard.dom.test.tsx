@@ -41,6 +41,37 @@ it('prevents duplicate pending clicks and allows another attempt after an action
   expect(execute).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole('alert')).toBeNull();
 });
+it('offers the source chooser after a named folder fails to connect', async () => {
+  const user = userEvent.setup();
+  const onChooseProject = vi.fn();
+  render(
+    <AgentChatComponent
+      artifact={{
+        ...card,
+        title: 'Connect the website folder',
+        action: { type: 'connect-project', directory: '/missing/site' },
+      }}
+      onAction={async () => {
+        throw new Error('The selected folder no longer exists.');
+      }}
+      errorAction={{ label: 'Choose another source', onClick: onChooseProject }}
+    />,
+  );
+
+  expect(screen.getByText('Connect the website folder')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Connect' }));
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'no longer exists',
+  );
+  expect(onChooseProject).not.toHaveBeenCalled();
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Connect' }).disabled,
+  ).toBe(false);
+  await user.click(
+    screen.getByRole('button', { name: 'Choose another source' }),
+  );
+  expect(onChooseProject).toHaveBeenCalledOnce();
+});
 it('leaves a card readable when its originating workspace is unavailable', () => {
   render(<AgentChatComponent artifact={card} />);
   expect(screen.getByText('Connect source')).toBeTruthy();

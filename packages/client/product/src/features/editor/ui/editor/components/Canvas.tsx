@@ -5,19 +5,33 @@ import { EditorImagePlacer } from '../canvas/EditorImagePlacer';
 import { CanvasContextMenu } from '../canvas/canvas-context-menu';
 import { TextEditorOverlay } from '@/features/text-editor/TextEditorOverlay';
 import type { ReactNode } from 'react';
+import { useCodeModeCanvasEditable } from '@/features/editor/core/code-mode/CodeModeContext';
 import { CommentLayer } from '@/features/comments/ui/CommentLayer';
+import { CanvasReadyForDev } from './CanvasReadyForDev';
 
 /** Full canvas experience — root + image placer + canvas context menu. */
-export function EditorCanvas({ children }: { children?: ReactNode }) {
+export function EditorCanvas({
+  children,
+  codeCanvas,
+}: {
+  children?: ReactNode;
+  codeCanvas?: ReactNode;
+}) {
+  const editable = useCodeModeCanvasEditable();
   return (
     <CanvasContextMenu.Root>
       <CanvasContextMenu.Trigger>
         <EditorCanvasRoot>
-          <EditorImagePlacer />
-          <TextEditorOverlay />
+          {editable ? (
+            <>
+              <EditorImagePlacer />
+              <TextEditorOverlay />
+            </>
+          ) : null}
           <AgentCanvasOverlay />
           <ImportSkeletonOverlay />
           <CommentLayer />
+          {codeCanvas ?? (editable ? <CanvasReadyForDev /> : null)}
           {children}
         </EditorCanvasRoot>
       </CanvasContextMenu.Trigger>

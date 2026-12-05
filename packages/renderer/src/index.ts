@@ -1,15 +1,18 @@
 // packages/renderer/src/index.ts
 export {
   containerLabelAccessoryPlacement,
+  CONTAINER_LABEL_STATUS_CONTROL_SIZE_PX,
   CONTAINER_WORKING_INDICATOR_SIZE_PX,
   type ContainerWorkingIndicator,
   type ContainerLabelPresentation,
+  type ContainerLabelStatus,
   type ContainerLabelSource,
 } from './rendering/helpers/containerLabelPresentation';
 export { nodeUsesComponentAccent } from './rendering/helpers/componentAccent';
 // Types
 export type {
   CanvasStateProvider,
+  CanvasPointing,
   SelectionInteractionCompletion,
   DirtyFlags,
   InteractionMode,

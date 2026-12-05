@@ -1,5 +1,6 @@
 import type {
   AutoLayoutSizingPreviewPort,
+  CanvasPointing,
   ContainerLabelSource,
   SceneRevealPort,
   CanvasAnimationPort,
@@ -15,6 +16,7 @@ export interface CanvasEyedropperPort {
 
 export interface CanvasEngineResetPort {
   readonly id: string;
+  readonly pointing?: CanvasPointing;
   readonly sceneReveal?: SceneRevealPort;
   /** Large arrivals prepared off the canvas and revealed at once. */
   readonly landings?: LandingPort;
@@ -22,6 +24,7 @@ export interface CanvasEngineResetPort {
   waitForImageAsset?(src: string): Promise<boolean> | null;
   getLoadedImageBytes?(src: string): Uint8Array | undefined;
   readonly containerLabels?: ContainerLabelSource;
+  hideComponentSetOutlines?(): () => void;
   readonly eyedropper?: CanvasEyedropperPort;
   readonly dropFiles?: ClipboardHandler['dropFiles'];
   readonly autoLayoutPreview?: AutoLayoutSizingPreviewPort;

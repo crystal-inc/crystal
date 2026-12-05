@@ -1,3 +1,7 @@
+import {
+  getCanvasViewPresentation,
+  subscribeCanvasViewPresentation,
+} from './canvasViewPresentation';
 import { readCanvasSelectionToken } from './canvasStyles';
 import { captureCanvasCommandSelection } from './captureCanvasCommandSelection';
 import {
@@ -188,6 +192,8 @@ export function createStateProvider(
           })()
         : undefined;
   const state = binding?.state ?? mainCanvasViewState;
+  const viewSelection = () =>
+    getCanvasViewPresentation(state.selection)?.selection ?? state.selection;
   const getDocument = () =>
     binding?.document ??
     (owner && !('state' in owner) ? owner.document : getCurrentDoc());
@@ -229,7 +235,9 @@ export function createStateProvider(
   const providerId = devTraceId('state-provider');
   devTrace('state-provider.created', () => ({ providerId }));
   const provider: AppCanvasStateProvider = {
-    isEditable: () => isWorkspaceEditable(getDocument()),
+    isEditable: () =>
+      !getCanvasViewPresentation(state.selection) &&
+      isWorkspaceEditable(getDocument()),
     acceptsCommands: options.acceptsCommands,
     captureOperationState: (options) => {
       if (binding && !binding.isCurrent()) return null;
@@ -299,8 +307,12 @@ export function createStateProvider(
     },
 
     // Selection reads
+    isMultiSelectionBoxVisible: () =>
+      state.selection.getState().multiSelectionBoxVisible,
+    canSelectTarget: (target) =>
+      viewSelection().getState().acceptsTarget(target),
     getSelection: () => {
-      const s = state.selection.getState();
+      const s = viewSelection().getState();
       return {
         targets: s.selection.targets,
         hoveredTarget: s.hoveredTarget,
@@ -315,6 +327,8 @@ export function createStateProvider(
     },
 
     getActiveTool: () => {
+      if (getCanvasViewPresentation(state.selection))
+        return { activeTool: 'move', activeSubTool: '' };
       const t = useToolStore.getState();
       const activeSubTool = t.activeSubTools[t.activeTool] ?? '';
       return {
@@ -368,7 +382,10 @@ export function createStateProvider(
       return cachedThemeResult.current;
     },
 
-    getEditingPathId: () => state.selection.getState().editingPathId,
+    getEditingPathId: () =>
+      getCanvasViewPresentation(state.selection)
+        ? null
+        : state.selection.getState().editingPathId,
 
     getLocks: () => ({
       isEscapeLocked: (nodeId, frameId) =>
@@ -497,7 +514,7 @@ export function createStateProvider(
     beginSelectionInteraction: () => {
       if (!ownsView())
         return Object.assign(() => {}, { isCurrent: () => false });
-      const finish = state.selection.getState().beginSelectionInteraction();
+      const finish = viewSelection().getState().beginSelectionInteraction();
       return Object.assign(
         (committed: boolean) => finish(committed && ownsView()),
         {
@@ -507,20 +524,20 @@ export function createStateProvider(
     },
     select: (targets, presentation) =>
       updateView(() =>
-        state.selection.getState().setSelection(targets, presentation),
+        viewSelection().getState().setSelection(targets, presentation),
       ),
     deselect: (target, presentation) =>
       updateView(() =>
-        state.selection.getState().deselect(target, presentation),
+        viewSelection().getState().deselect(target, presentation),
       ),
     toggleSelect: (target, presentation) =>
       updateView(() =>
-        state.selection.getState().toggleSelect(target, presentation),
+        viewSelection().getState().toggleSelect(target, presentation),
       ),
     clearSelection: (presentation) =>
-      updateView(() => state.selection.getState().clearSelection(presentation)),
+      updateView(() => viewSelection().getState().clearSelection(presentation)),
     setHovered: (target) =>
-      updateView(() => state.selection.getState().setHovered(target)),
+      updateView(() => viewSelection().getState().setHovered(target)),
 
     setDropTargetFrame: (id) =>
       updateView(() => state.selection.getState().setDropTargetFrame(id)),
@@ -683,12 +700,15 @@ export function createStateProvider(
         ? getWorkspaceEditAuthority(getDocument()!)
         : undefined;
       const unsubs = [
+        subscribeCanvasViewPresentation(state.selection, notify),
         ...(authority ? [authority.subscribe(notify)] : []),
         state.scene.subscribe(notify),
         state.selection.subscribe((state, previous) => {
           // Layers-only completion is not a canvas selection/hover mutation.
           if (
             state.selection !== previous.selection ||
+            state.multiSelectionBoxVisible !==
+              previous.multiSelectionBoxVisible ||
             state.hoveredTarget !== previous.hoveredTarget ||
             state.dropTargetFrameId !== previous.dropTargetFrameId ||
             state.editingPathId !== previous.editingPathId

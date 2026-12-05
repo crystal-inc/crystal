@@ -1,34 +1,77 @@
+import { sha256 } from '@repo/shared';
 import type {
   CodeProject,
   CodeProjectLocalInput,
   CodeProjectPreviewState,
-  CodeProjectResult,
+  CodeProjectLocalResult,
 } from '@repo/api-contracts';
 
-export interface CodeProjectReference {
+export interface CodeProjectBrowserReference {
   readonly id: string;
   readonly name: string;
+  readonly previewRecipe?: string;
+  readonly previewAttemptId?: string;
+}
+export interface CodeProjectReference extends CodeProjectBrowserReference {
   readonly workspaceId: string;
 }
-export interface CodePreviewSnapshot {
-  readonly project: CodeProject | null;
-  readonly runtime: CodeProjectPreviewState;
-  readonly recoverySessionId: string | null;
-  readonly recovery:
-    | 'pending'
-    | 'running'
-    | 'unavailable'
-    | 'failed'
-    | undefined;
+
+export function codeProjectPreviewReference(
+  project: CodeProject,
+  workspaceId: string,
+): CodeProjectReference {
+  return {
+    id: project.id,
+    name: project.name,
+    workspaceId,
+    ...(project.preview
+      ? { previewRecipe: sha256(project.preview.command) }
+      : project.runtime?.attemptId
+        ? { previewAttemptId: project.runtime.attemptId }
+        : {}),
+  };
 }
-export type PreviewRecoveryStart = (
-  project: CodeProjectReference,
-  snapshot: CodePreviewSnapshot,
-  signal: AbortSignal,
-) => Promise<string | null>;
-export interface PreviewRecovery {
-  start: PreviewRecoveryStart;
-  open(sessionId: string): void;
+
+export function codeProjectPreviewFromStatus(
+  result: Extract<CodeProjectLocalResult, { project: CodeProject }>,
+  workspaceId: string,
+): CodeProjectReference {
+  const reference = codeProjectPreviewReference(result.project, workspaceId);
+  const runtime = result.project.runtime;
+  if (runtime?.phase !== 'ready' || !runtime.attemptId || !runtime.url)
+    return reference;
+  return {
+    id: reference.id,
+    name: reference.name,
+    workspaceId,
+    ...('activePreviewRecipe' in result && result.activePreviewRecipe
+      ? { previewRecipe: result.activePreviewRecipe }
+      : { previewAttemptId: runtime.attemptId }),
+  };
+}
+
+export function sameCodeProjectPreview(
+  left: CodeProjectBrowserReference | undefined,
+  right: CodeProjectBrowserReference,
+) {
+  return (
+    left?.id === right.id &&
+    left.previewRecipe === right.previewRecipe &&
+    left.previewAttemptId === right.previewAttemptId
+  );
+}
+export const codeProjectPreviewKey = (ref: CodeProjectReference) =>
+  JSON.stringify([
+    ref.workspaceId,
+    ref.id,
+    ref.previewRecipe ?? null,
+    ref.previewAttemptId ?? null,
+  ]);
+
+interface CodePreviewSnapshot {
+  readonly runtime: CodeProjectPreviewState;
+  readonly refreshRevision: number;
+  readonly canStart: boolean;
 }
 const idle = (): CodeProjectPreviewState => ({
   phase: 'idle',
@@ -42,27 +85,25 @@ const idle = (): CodeProjectPreviewState => ({
   logFile: null,
 });
 
-/** Account-owned live preview observations. Only leased tabs retain entries; processes live in the helper. */
+/** Account-owned live preview observations. Leased tabs retain entries; processes live in the helper. */
 export function createCodeProjectPreviews(
   execute?: (
     workspaceId: string,
     input: CodeProjectLocalInput,
     operationId: string,
     signal?: AbortSignal,
-  ) => Promise<CodeProjectResult>,
+  ) => Promise<CodeProjectLocalResult>,
 ) {
   const lifetime = new AbortController();
   const entries = new Map<string, ReturnType<typeof createEntry>>();
-  const recoveries = new Map<string, PreviewRecovery>();
   function createEntry(ref: CodeProjectReference) {
     const controller = new AbortController();
     const signal = AbortSignal.any([lifetime.signal, controller.signal]);
     const listeners = new Set<() => void>();
     let state: CodePreviewSnapshot = {
-      project: null,
       runtime: idle(),
-      recovery: undefined,
-      recoverySessionId: null,
+      refreshRevision: 0,
+      canStart: false,
     };
     let leases = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -92,31 +133,26 @@ export function createCodeProjectPreviews(
       work?.controller.abort();
       work = undefined;
     };
-    let recovery: AbortController | undefined;
-    const cancelRecovery = () => {
-      const pending = recovery;
-      recovery = undefined;
-      pending?.abort();
-    };
-    let recoveryClaimed = false;
-    let initialStart = true;
+    let pendingStartRecipe: string | undefined;
+    // Restored tabs without a saved target can explicitly start the observed command.
+    let legacyStartRecipe: string | undefined;
     let cancelled = false;
+    let expectedReadyAttempt: string | undefined;
+    const releaseIfUnused = () => {
+      if (signal.aborted || leases > 0) return;
+      fenceWork();
+      controller.abort();
+      listeners.clear();
+      entries.delete(codeProjectPreviewKey(ref));
+    };
     const publish = (next: CodePreviewSnapshot) => {
       if (signal.aborted) return;
-      if (
-        next.runtime.phase !== 'failed' ||
-        next.runtime.attemptId !== state.runtime.attemptId
-      ) {
-        cancelRecovery();
-        if (!recoveryClaimed)
-          next = { ...next, recovery: undefined, recoverySessionId: null };
-      }
       state = next;
       for (const listener of listeners) listener();
     };
     const request = async (
       input: CodeProjectLocalInput,
-      active: AbortSignal = signal,
+      active: AbortSignal,
     ) => {
       active.throwIfAborted();
       if (!execute) throw new Error('Local project previews are unavailable.');
@@ -129,84 +165,119 @@ export function createCodeProjectPreviews(
       active.throwIfAborted();
       if (!('project' in result))
         throw new Error('Project response is unavailable.');
-      return result.project;
-    };
-    const recover = async () => {
-      const handler = recoveries.get(ref.workspaceId);
-      if (
-        recovery ||
-        recoveryClaimed ||
-        cancelled ||
-        !handler ||
-        leases === 0 ||
-        signal.aborted ||
-        state.runtime.phase !== 'failed'
-      )
-        return;
-      const current = new AbortController();
-      const active = AbortSignal.any([signal, current.signal]);
-      const attemptId = state.runtime.attemptId;
-      recovery = current;
-      const isCurrentRecovery = () =>
-        recovery === current &&
-        !active.aborted &&
-        state.runtime.attemptId === attemptId &&
-        state.runtime.phase === 'failed';
-      if (state.recovery === undefined)
-        publish({ ...state, recovery: 'pending' });
-      try {
-        active.throwIfAborted();
-        const sessionId = await handler.start(ref, state, active);
-        if (!isCurrentRecovery()) return;
-        if (sessionId) recoveryClaimed = true;
-        if (sessionId || state.recovery !== 'unavailable')
-          publish({
-            ...state,
-            recovery: sessionId ? 'running' : 'unavailable',
-            recoverySessionId: sessionId,
-          });
-      } catch {
-        if (!isCurrentRecovery()) return;
-        recoveryClaimed = true;
-        publish({ ...state, recovery: 'failed' });
-      } finally {
-        if (recovery === current) recovery = undefined;
-      }
+      return result;
     };
     const refresh = async (active: AbortSignal) => {
       try {
-        let project = await request(
-          { action: 'get', projectId: ref.id },
+        const targetRecipe = ref.previewRecipe ?? pendingStartRecipe;
+        const observed = await request(
+          targetRecipe
+            ? {
+                action: 'preview_status',
+                projectId: ref.id,
+                includeRecipe: true,
+              }
+            : { action: 'get', projectId: ref.id },
           active,
         );
+        let { project } = observed;
         let runtime = project.runtime ?? idle();
-        publish({ ...state, project });
-        if (initialStart && project.status !== 'preparing' && !cancelled) {
-          initialStart = false;
-          if (!['starting', 'waiting', 'ready'].includes(runtime.phase)) {
-            if (!project.preview)
+        const configuredRecipe = project.preview
+          ? sha256(project.preview.command)
+          : undefined;
+        const recipeAvailable = targetRecipe
+          ? configuredRecipe === targetRecipe ||
+            (!!ref.previewRecipe &&
+              'activePreviewRecipe' in observed &&
+              observed.restartPreviewRecipe === targetRecipe)
+          : configuredRecipe !== undefined;
+        const running = ['starting', 'waiting', 'ready'].includes(
+          runtime.phase,
+        );
+        if (expectedReadyAttempt) {
+          if (running && runtime.attemptId !== expectedReadyAttempt) {
+            legacyStartRecipe = undefined;
+            publish({
+              ...state,
+              canStart: false,
+              runtime: {
+                ...idle(),
+                phase: 'failed',
+                error: 'This preview attempt is no longer running.',
+              },
+            });
+            return;
+          }
+        }
+        const otherTarget =
+          running &&
+          ((targetRecipe &&
+            (!('activePreviewRecipe' in observed) ||
+              observed.activePreviewRecipe !== targetRecipe)) ||
+            (ref.previewAttemptId &&
+              ref.previewAttemptId !== runtime.attemptId));
+        const canStart =
+          recipeAvailable && !ref.previewAttemptId && !otherTarget;
+        if (
+          otherTarget ||
+          (!running && targetRecipe && project.preview && !recipeAvailable)
+        ) {
+          pendingStartRecipe = undefined;
+          legacyStartRecipe = undefined;
+          publish({
+            ...state,
+            canStart: false,
+            runtime: {
+              ...idle(),
+              phase: 'failed',
+              error: 'The startup command for this preview tab has changed.',
+            },
+          });
+          return;
+        }
+        if (runtime.phase === 'ready' && runtime.url)
+          expectedReadyAttempt = undefined;
+        if (
+          pendingStartRecipe &&
+          project.status !== 'preparing' &&
+          !cancelled
+        ) {
+          const expectedRecipe = pendingStartRecipe;
+          pendingStartRecipe = undefined;
+          if (!running) {
+            if (!canStart)
               throw new Error(
                 'No preview startup command has been saved for this project.',
               );
-            project = await request(
+            ({ project } = await request(
               {
                 action: 'start_preview',
                 projectId: ref.id,
+                expectedRecipe,
               },
               active,
-            );
+            ));
             runtime = project.runtime ?? idle();
           }
         }
-        if (
-          runtime.phase === 'idle' &&
-          state.runtime.phase === 'failed' &&
-          !initialStart
-        )
-          runtime = state.runtime;
+        if (runtime.phase === 'idle' && project.status === 'ready') {
+          if (state.runtime.phase === 'failed' && state.runtime.attemptId)
+            runtime = state.runtime;
+          else if (project.preview || recipeAvailable)
+            runtime = { ...runtime, phase: 'stopped' };
+          else
+            runtime = {
+              ...runtime,
+              phase: 'failed',
+              error:
+                'No preview startup command has been saved for this project.',
+            };
+        }
+        legacyStartRecipe =
+          !ref.previewRecipe && canStart ? configuredRecipe : undefined;
         publish({
           ...state,
-          project,
+          canStart,
           runtime:
             project.status === 'preparing'
               ? {
@@ -217,9 +288,11 @@ export function createCodeProjectPreviews(
               : runtime,
         });
       } catch (error) {
-        if (!active.aborted && !cancelled)
+        if (!active.aborted && !cancelled) {
+          legacyStartRecipe = undefined;
           publish({
             ...state,
+            canStart: false,
             runtime: {
               ...state.runtime,
               phase: 'failed',
@@ -230,8 +303,8 @@ export function createCodeProjectPreviews(
                   : 'Project could not start.',
             },
           });
+        }
       }
-      if (!active.aborted) void recover();
     };
     const poll = () => {
       if (work || signal.aborted || leases === 0) return;
@@ -257,22 +330,39 @@ export function createCodeProjectPreviews(
       },
       /** Explicit opening may start a stopped project; background observations never do. */
       open() {
-        if (signal.aborted) return;
-        cancelRecovery();
+        if (signal.aborted || !ref.previewRecipe || ref.previewAttemptId)
+          return;
         fenceWork();
-        initialStart = true;
+        pendingStartRecipe = ref.previewRecipe;
         cancelled = false;
+        expectedReadyAttempt = undefined;
+        poll();
+      },
+      /** Validate the first live observation before navigating a card's preview. */
+      expectReadyAttempt(attemptId: string) {
+        if (signal.aborted) return;
+        fenceWork();
+        pendingStartRecipe = undefined;
+        legacyStartRecipe = undefined;
+        cancelled = false;
+        expectedReadyAttempt = attemptId;
+        publish({ ...state, runtime: idle(), canStart: false });
         poll();
       },
       /** The public tool already launched this attempt before asking the UI to open it. */
       opened(project: CodeProject) {
         if (signal.aborted || !project.runtime?.attemptId) return;
         fenceWork();
-        initialStart = false;
+        pendingStartRecipe = undefined;
+        legacyStartRecipe = undefined;
         cancelled = false;
-        publish({ ...state, project, runtime: project.runtime });
+        expectedReadyAttempt = undefined;
+        publish({
+          runtime: project.runtime,
+          refreshRevision: state.refreshRevision + 1,
+          canStart: ref.previewRecipe !== undefined && !ref.previewAttemptId,
+        });
         poll();
-        void recover();
       },
       acquire() {
         signal.throwIfAborted();
@@ -285,34 +375,25 @@ export function createCodeProjectPreviews(
           leases--;
           if (leases === 0) {
             clearTimeout(timer);
-            queueMicrotask(() => {
-              if (leases > 0) return;
-              controller.abort();
-              listeners.clear();
-              entries.delete(JSON.stringify([ref.workspaceId, ref.id]));
-            });
+            queueMicrotask(releaseIfUnused);
           }
         };
       },
-      recover,
-      openRecovery() {
-        const handler = recoveries.get(ref.workspaceId);
-        if (handler && state.recoverySessionId)
-          handler.open(state.recoverySessionId);
-      },
       async retry() {
-        if (signal.aborted) return;
+        const expectedRecipe = ref.previewRecipe ?? legacyStartRecipe;
+        if (signal.aborted || !expectedRecipe || ref.previewAttemptId) return;
         cancelled = false;
-        initialStart = true;
-        // One recovery chat per opened project. Agent-controlled retries stay in that chat.
+        expectedReadyAttempt = undefined;
+        pendingStartRecipe = expectedRecipe;
         fenceWork();
         publish({ ...state, runtime: { ...idle(), phase: 'starting' } });
         poll();
       },
       async cancel() {
-        if (signal.aborted) return;
+        const attemptId = state.runtime.attemptId;
+        if (signal.aborted || !attemptId) return;
         cancelled = true;
-        initialStart = false;
+        pendingStartRecipe = undefined;
         fenceWork();
         const current = beginWork();
         publish({
@@ -325,16 +406,20 @@ export function createCodeProjectPreviews(
           },
         });
         try {
-          const project = await request(
+          const { project } = await request(
             {
               action: 'stop_preview',
               projectId: ref.id,
+              expectedAttemptId: attemptId,
+              ...(ref.previewRecipe
+                ? { expectedRecipe: ref.previewRecipe }
+                : {}),
             },
             current.signal,
           );
+          if (!isCurrent(current)) return;
           publish({
             ...state,
-            project,
             runtime: project.runtime ?? { ...state.runtime, phase: 'stopped' },
           });
         } catch (error) {
@@ -366,7 +451,7 @@ export function createCodeProjectPreviews(
   }
   return {
     entry(ref: CodeProjectReference) {
-      const key = JSON.stringify([ref.workspaceId, ref.id]);
+      const key = codeProjectPreviewKey(ref);
       let entry = entries.get(key);
       if (!entry) {
         entry = createEntry(ref);
@@ -374,24 +459,10 @@ export function createCodeProjectPreviews(
       }
       return entry;
     },
-    bindRecovery(workspaceId: string, handler: PreviewRecovery) {
-      recoveries.set(workspaceId, handler);
-      for (const entry of entries.values())
-        if (entry.ref.workspaceId === workspaceId) void entry.recover();
-      return () => {
-        if (recoveries.get(workspaceId) === handler)
-          recoveries.delete(workspaceId);
-      };
-    },
-    retryRecovery(workspaceId: string) {
-      for (const entry of entries.values())
-        if (entry.ref.workspaceId === workspaceId) void entry.recover();
-    },
     dispose() {
       lifetime.abort();
       for (const entry of entries.values()) entry.dispose();
       entries.clear();
-      recoveries.clear();
     },
   };
 }

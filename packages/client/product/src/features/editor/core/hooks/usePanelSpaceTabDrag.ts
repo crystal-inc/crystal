@@ -11,7 +11,7 @@ import {
   findSpaceCanvasTab,
   spaceDockCards,
   spaceDockCardScale,
-  SpaceTabStripDrag,
+  PaneTabStripDrag,
   type ClientRect,
   type SpaceDockCard,
   type SpaceDockTab,
@@ -35,7 +35,7 @@ interface PanelTabDrag {
   startX: number;
   startY: number;
   detached: boolean;
-  strip: SpaceTabStripDrag;
+  strip: PaneTabStripDrag;
   target: SpaceTabDrop | null;
   title: string;
   browser: boolean;
@@ -92,7 +92,7 @@ export function usePanelSpaceTabDrag(editor: Editor, area: ClientRect) {
         : undefined;
     source.style.translate = '';
     const page = canvasPageResource(content.adapter.descriptor.resource);
-    const snap = strip.move(x, y, {
+    const snap = strip.moveToSpace(x, y, {
       id: source.dataset.panelSpaceTab!,
       title,
       width: origin.width,
@@ -174,7 +174,7 @@ export function usePanelSpaceTabDrag(editor: Editor, area: ClientRect) {
         startX: initialX,
         startY: initialY,
         detached: false,
-        strip: new SpaceTabStripDrag(),
+        strip: new PaneTabStripDrag(),
         target: null,
         title: content.adapter.getMetadata?.().title || content.title || 'View',
         browser: kind === 'browser',

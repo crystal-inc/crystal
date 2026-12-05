@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type {
-  AgentCanvasActivity,
-  AgentSessionEvent,
-  AgentSessionEventPayload,
+import {
+  codeWorkActivityId,
+  type AgentCanvasActivity,
+  type AgentSessionEvent,
+  type AgentSessionEventPayload,
 } from '@repo/api-contracts';
 import { createAgentCanvasActivityStore } from '@/features/agent/application/agentCanvasActivity';
 
@@ -37,6 +38,93 @@ const scope = (
 });
 
 describe('document agent canvas activity', () => {
+  it('uses the acknowledged code targets even when the turn began in Design', () => {
+    const store = createAgentCanvasActivityStore();
+    store.ready('s1');
+    store.notePending('s1', 't1', ['selection'], 'design-page');
+    expect(store.getSnapshot().runs[0]?.codeWork).toBeUndefined();
+
+    store.receive(
+      's1',
+      event(1, {
+        ...scope('started'),
+        activityId: codeWorkActivityId('begin'),
+        pageId: 'code-page',
+        nodeIds: ['hero'],
+      }),
+      'live',
+    );
+    expect(store.getSnapshot().runs[0]).toMatchObject({
+      codeWork: true,
+      codeWorkTargets: [{ pageId: 'code-page', nodeId: 'hero' }],
+    });
+    expect(store.getSnapshot().activities).toEqual([]);
+
+    store.receive('s1', event(2, scope('started')), 'live');
+    expect(store.getSnapshot().runs[0]).toMatchObject({
+      frameTargets: [{ pageId: 'p1', nodeId: 'n1' }],
+      codeWorkTargets: [{ pageId: 'code-page', nodeId: 'hero' }],
+    });
+
+    store.receive('s1', event(3, { kind: 'turn.paused' }), 'live');
+    expect(store.getSnapshot().runs).toEqual([]);
+    store.receive('s1', event(4, { kind: 'turn.resumed' }), 'live');
+    expect(store.getSnapshot().runs[0]?.codeWorkTargets).toEqual([
+      { pageId: 'code-page', nodeId: 'hero' },
+    ]);
+    store.receive('s1', event(5, { kind: 'turn.cancelled' }), 'live');
+    expect(store.getSnapshot().runs).toEqual([]);
+    store.dispose();
+  });
+
+  it('preserves the selected Code scope when a paused turn resumes', () => {
+    const store = createAgentCanvasActivityStore();
+    store.ready('s1');
+    store.notePending('s1', 't1', ['modal'], 'p1', { codeWork: true });
+    expect(store.getSnapshot().runs).toHaveLength(1);
+    store.receive('s1', event(1, { kind: 'turn.paused' }), 'live');
+    expect(store.getSnapshot().runs).toEqual([]);
+    store.receive('s1', event(2, { kind: 'turn.resumed' }), 'live');
+    expect(store.getSnapshot().runs[0]).toMatchObject({
+      codeWork: true,
+      frameIds: ['modal'],
+      pageIds: ['p1'],
+    });
+    store.receive('s1', event(3, { kind: 'turn.completed' }), 'live');
+    expect(store.getSnapshot().runs).toEqual([]);
+    store.dispose();
+  });
+
+  it('keeps a delegated Code target in the working scope', () => {
+    const store = createAgentCanvasActivityStore();
+    store.ready('s1');
+    store.notePending('s1', 't1', ['modal'], 'p1', { codeWork: true });
+    store.receive(
+      's1',
+      event(1, {
+        kind: 'agent.spawned',
+        childSessionId: 'cs1',
+        childTurnId: 'ct1',
+        toolCallId: 'spawn-1',
+        index: 0,
+        frameId: 'modal',
+        name: null,
+        brief: 'Implement the modal.',
+        modelId: 'device-model',
+      }),
+      'live',
+    );
+    const child = store
+      .getSnapshot()
+      .runs.find(({ turnId }) => turnId === 'ct1');
+    expect(child).toMatchObject({
+      codeWork: true,
+      assignedFrameIds: ['modal'],
+      pageIds: ['p1'],
+    });
+    store.dispose();
+  });
+
   it('retains explicit and legacy worker frame assignments until their own completion', () => {
     const inputs = [
       {

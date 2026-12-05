@@ -24,6 +24,17 @@ export function observeOpeningPlacement(
       '[data-panel-space-pane], [data-canvas-opening]',
     );
     if (pane) observer.observe(pane, options);
+    const group = opening.closest('[data-code-canvas-group]');
+    if (group) {
+      observer.observe(group, {
+        attributes: true,
+        attributeFilter: ['style', 'data-code-canvas-group'],
+      });
+      const groupOpening = group.parentElement?.closest(
+        '[data-canvas-opening]',
+      );
+      if (groupOpening) observer.observe(groupOpening, options);
+    }
   };
   const placed = () => {
     observe();

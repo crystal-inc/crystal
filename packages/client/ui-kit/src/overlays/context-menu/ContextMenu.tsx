@@ -37,6 +37,7 @@ import {
 import { overlayMiddleware } from '../overlayMiddleware';
 import { useOverlayInteractions } from '../useOverlayInteractions';
 import { FloatingContainer } from '../../containers/FloatingContainer';
+import { OverflowFadeText } from '../../layout/OverflowFadeText';
 import { menuItemClassName } from '../menuItemClassName';
 import {
   MENU_SURFACE_PADDING_CLASS_NAME,
@@ -396,25 +397,23 @@ function arrowFocusEnd(key: string): MenuItemFocusEnd | null {
 
 function Trigger({
   children,
-  className,
-  style,
-}: {
-  children: ReactNode;
-  className?: string;
-  style?: CSSProperties;
-}): JSX.Element {
+  ...props
+}: React.ComponentPropsWithoutRef<'div'>): JSX.Element {
   const level = useMenuLevel();
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    props.onKeyDown?.(event);
     const end = arrowFocusEnd(event.key);
-    if (!level.open || !end) return;
+    if (event.defaultPrevented || !level.open || !end) return;
     if (focusAvailableItem(level, end)) event.preventDefault();
   };
 
   return (
     <div
-      className={className}
-      style={style}
-      onContextMenu={level.openAt}
+      {...props}
+      onContextMenu={(event) => {
+        props.onContextMenu?.(event);
+        if (!event.defaultPrevented) level.openAt?.(event);
+      }}
       onKeyDown={handleKeyDown}
     >
       {children}
@@ -722,6 +721,9 @@ interface ItemProps {
   onSelect: () => void;
   destructive?: boolean;
   disabled?: boolean;
+  className?: string;
+  /** Fade a clipped text label while retaining the full label for typeahead. */
+  fadeLabel?: boolean;
   /**
    * A keyboard-shortcut hint painted at the trailing edge of the row. Purely
    * decorative: it is hidden from the accessibility tree so the row keeps being
@@ -738,6 +740,8 @@ function Item({
   onSelect,
   destructive,
   disabled,
+  className,
+  fadeLabel,
   shortcut,
   icon,
 }: ItemProps): JSX.Element {
@@ -753,7 +757,10 @@ function Item({
       ref={ref}
       role="menuitem"
       {...disabledRowProps(disabled)}
-      className={menuRowClass({ disabled, destructive, highlighted: isActive, appearance })}
+      className={cn(
+        menuRowClass({ disabled, destructive, highlighted: isActive, appearance }),
+        className,
+      )}
       tabIndex={isActive ? 0 : -1}
       {...level.getItemProps({
         onClick: () => {
@@ -770,16 +777,21 @@ function Item({
           {icon}
         </span>
       )}
-      {children}
+      {fadeLabel && typeof children === 'string' ? (
+        <OverflowFadeText>{children}</OverflowFadeText>
+      ) : (
+        children
+      )}
       {shortcut !== undefined && (
         <span
-          className={
+          className={cn(
             appearance === 'toolbar'
               ? 'ml-auto'
               : appearance === 'inverted'
                 ? 'ml-auto pl-6 text-app-inverted-foreground/50'
-                : 'ml-auto pl-6 text-foreground-muted'
-          }
+                : 'ml-auto pl-6 text-foreground-muted',
+            fadeLabel && 'shrink-0 whitespace-nowrap',
+          )}
           aria-hidden
         >
           {shortcut}

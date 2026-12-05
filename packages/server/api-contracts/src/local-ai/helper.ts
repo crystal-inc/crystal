@@ -1,18 +1,32 @@
 import { z } from 'zod';
+import { z as z4 } from 'zod/v4';
 import {
   MAX_PROGRAM_COMPILE_MESSAGE_CHARS,
   validateProgramDefinition,
   type ProgramDefinition,
 } from '@repo/paint';
 import { AgentCanvasCommitReceiptSchema } from '../agent/canvas-commit';
+import {
+  ReadyForDevInputSchema,
+  ReadyForDevResultSchema,
+  type ReadyForDevInput,
+  type ReadyForDevResult,
+} from '../agent/code-work';
 import { RealtimeAuthorSchema } from '../workspace-realtime/author';
-import { HostedAgentDocumentHeadSchema, HostedAgentDocumentProjectionSchema, HostedDocumentRequestSchema, HostedAgentDocumentResultSchema } from '../agent/hosted-document';
+import {
+  HostedAgentDocumentHeadSchema,
+  HostedAgentDocumentProjectionSchema,
+  HostedDocumentRequestSchema,
+  HostedAgentDocumentResultSchema,
+} from '../agent/hosted-document';
 import { StockImageWireSchema } from '../image-search/contract';
 import { AgentLocalFileSchema, LocalFileRequestSchema } from './files';
 import { BrowserCallSchema, BrowserExecutionWireSchema } from './browser-wire';
 import { LocalAiAssignmentFenceSchema } from './execution';
-import { CodeProjectWireResultSchema } from './code-project-wire';
+import { CodeProjectLocalWireResultSchema } from './code-project-wire';
 import {
+  CodeProjectScopeBindingSchema,
+  type CodeProjectScopeBinding,
   CodeProjectLocalInputSchema,
   CodeProjectSchema,
   type CodeProject,
@@ -81,10 +95,13 @@ const UpdatePartSchema = z
   .strict()
   .refine((part) => part.index < part.count, 'Part index out of range');
 // Present on the last frame of a live commit, absent for catch-up deltas.
-export const LocalAgentDocumentCommitSchema = AgentCanvasCommitReceiptSchema.extend({
-  author: RealtimeAuthorSchema,
-});
-export type LocalAgentDocumentCommit = z.infer<typeof LocalAgentDocumentCommitSchema>;
+export const LocalAgentDocumentCommitSchema =
+  AgentCanvasCommitReceiptSchema.extend({
+    author: RealtimeAuthorSchema,
+  });
+export type LocalAgentDocumentCommit = z.infer<
+  typeof LocalAgentDocumentCommitSchema
+>;
 
 export type LocalAgentUpdatePart = z.infer<typeof UpdatePartSchema>;
 
@@ -276,7 +293,9 @@ export const LOCAL_AGENT_EDITOR_TIMEOUTS = {
   renderMs: 60_000,
   captureMs: 120_000,
   browserMs: 35_000,
+  importCodeViewsMs: 180_000,
   projectPreviewMs: 35_000,
+  readyForDevMs: 10_000,
   imageSearchMs: 20_000,
   compileProgramsMs: 15_000,
 } as const;
@@ -350,29 +369,37 @@ const DocumentStateRevisionSchema = z.string().min(1).max(128);
 
 /** What the helper asks of the editor on the `document-subscribe` stream. */
 export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
-  z.object({
-    op: z.literal('hosted-snapshot'),
-    documentId: LocalAiIdSchema,
-    libraryId: LocalAiIdSchema.optional(),
-    knownRevision: z.string().max(128).optional(),
-  }).strict(),
-  z.object({
-    op: z.literal('hosted-document'),
-    documentId: LocalAiIdSchema,
-    libraryId: LocalAiIdSchema.optional(),
-    request: HostedDocumentRequestSchema,
-  }).strict(),
-  z.object({
-    op: z.literal('hosted-access'),
-    documentId: LocalAiIdSchema,
-    libraryId: LocalAiIdSchema.optional(),
-  }).strict(),
-  z.object({
-    op: z.literal('hosted-image'),
-    documentId: LocalAiIdSchema,
-    libraryId: LocalAiIdSchema.optional(),
-    hash: z.string().min(1).max(512),
-  }).strict(),
+  z
+    .object({
+      op: z.literal('hosted-snapshot'),
+      documentId: LocalAiIdSchema,
+      libraryId: LocalAiIdSchema.optional(),
+      knownRevision: z.string().max(128).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('hosted-document'),
+      documentId: LocalAiIdSchema,
+      libraryId: LocalAiIdSchema.optional(),
+      request: HostedDocumentRequestSchema,
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('hosted-access'),
+      documentId: LocalAiIdSchema,
+      libraryId: LocalAiIdSchema.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('hosted-image'),
+      documentId: LocalAiIdSchema,
+      libraryId: LocalAiIdSchema.optional(),
+      hash: z.string().min(1).max(512),
+    })
+    .strict(),
   z
     .object({
       op: z.literal('image-search'),
@@ -390,6 +417,14 @@ export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
       operationId: BrowserCallSchema.shape.operationId,
     })
     .strict(),
+  z.strictObject({
+    op: z.literal('ready-for-dev'),
+    documentId: LocalAiIdSchema,
+    libraryId: LocalAiIdSchema.optional(),
+    input: z.custom<ReadyForDevInput>(
+      (value) => ReadyForDevInputSchema.safeParse(value).success,
+    ),
+  }),
   z
     .object({
       op: z.literal('project-preview'),
@@ -420,7 +455,11 @@ export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
         .max(LOCAL_AGENT_COMPILE_PROGRAMS_LIMITS.programs)
         .superRefine((programs, context) => {
           const ids = programs.map((program) => program.id);
-          if (new Set(ids).size !== ids.length) context.addIssue({ code: 'custom', message: 'program ids must be unique' });
+          if (new Set(ids).size !== ids.length)
+            context.addIssue({
+              code: 'custom',
+              message: 'program ids must be unique',
+            });
         }),
     })
     .strict(),
@@ -643,7 +682,10 @@ export const LocalAgentCompileProgramsResultSchema = z
         z
           .object({
             programId: EditorIdSchema,
-            message: z.string().min(1).max(LOCAL_AGENT_COMPILE_PROGRAMS_LIMITS.messageChars),
+            message: z
+              .string()
+              .min(1)
+              .max(LOCAL_AGENT_COMPILE_PROGRAMS_LIMITS.messageChars),
           })
           .strict(),
       )
@@ -654,22 +696,43 @@ export type LocalAgentCompileProgramsResult = z.infer<
   typeof LocalAgentCompileProgramsResultSchema
 >;
 
+const readyForDevEditorResult = ReadyForDevResultSchema.extend({
+  op: z4.literal('ready-for-dev'),
+});
+
 export const LocalAgentEditorResultSchema = z.union([
-  z.object({
-    op: z.literal('hosted-snapshot'),
-    revision: z.string().max(128),
-    head: HostedAgentDocumentHeadSchema.nullable(),
-    document: HostedAgentDocumentProjectionSchema.nullable(),
-  }).strict(),
-  z.object({ op: z.literal('hosted-document'), result: HostedAgentDocumentResultSchema }).strict(),
-  z.object({ op: z.literal('hosted-access'), role: z.enum(['viewer', 'editor']).nullable() }).strict(),
-  z.object({
-    op: z.literal('hosted-image'),
-    bytesBase64: base64(LOCAL_AGENT_LIMITS.editorResponseBytes).nullable(),
-  }).strict(),
+  z
+    .object({
+      op: z.literal('hosted-snapshot'),
+      revision: z.string().max(128),
+      head: HostedAgentDocumentHeadSchema.nullable(),
+      document: HostedAgentDocumentProjectionSchema.nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('hosted-document'),
+      result: HostedAgentDocumentResultSchema,
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('hosted-access'),
+      role: z.enum(['viewer', 'editor']).nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('hosted-image'),
+      bytesBase64: base64(LOCAL_AGENT_LIMITS.editorResponseBytes).nullable(),
+    })
+    .strict(),
   LocalAgentImageSearchResultSchema,
   LocalAgentBrowserResultSchema,
   LocalAgentProjectPreviewResultSchema,
+  z.custom<ReadyForDevResult & { op: 'ready-for-dev' }>(
+    (value) => readyForDevEditorResult.safeParse(value).success,
+  ),
   LocalAgentGeometryResultSchema,
   LocalAgentRenderResultSchema,
   LocalAgentCaptureResultSchema,
@@ -702,6 +765,10 @@ export const LocalAgentEditorErrorSchema = z
   })
   .strict();
 export type LocalAgentEditorError = z.infer<typeof LocalAgentEditorErrorSchema>;
+
+const CodeProjectScopeBindingWireSchema = z.custom<CodeProjectScopeBinding>(
+  (value) => CodeProjectScopeBindingSchema.safeParse(value).success,
+);
 
 /** Local webview/Rust/helper IPC only. Never mount this schema on a server route. */
 const ProviderControlEnvelopeSchema = z
@@ -740,6 +807,8 @@ const ProviderControlEnvelopeSchema = z
           kind: z.literal('code-project'),
           workspaceId: z.string().min(1).max(512),
           operationId: LocalAiIdSchema,
+          expectedScope: CodeProjectScopeBindingWireSchema.optional(),
+          requireScope: z.literal(true).optional(),
           input: z.custom<CodeProjectLocalInput>(
             (value) => CodeProjectLocalInputSchema.safeParse(value).success,
           ),
@@ -748,7 +817,21 @@ const ProviderControlEnvelopeSchema = z
       z
         .object({
           kind: z.literal('code-project-result'),
-          result: CodeProjectWireResultSchema,
+          result: CodeProjectLocalWireResultSchema,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('restore-project-scopes'),
+          ownerId: LocalAiIdSchema,
+          scopes: z.array(
+            z
+              .object({
+                documentId: z.string().min(1).max(512),
+                binding: CodeProjectScopeBindingWireSchema,
+              })
+              .strict(),
+          ),
         })
         .strict(),
       z
@@ -946,7 +1029,8 @@ const ProviderControlEnvelopeSchema = z
     'At least one verified provider binding is required',
   )
   .refine(
-    ({ payload }) => payload.kind !== 'document-open' ||
+    ({ payload }) =>
+      payload.kind !== 'document-open' ||
       (payload.hosted ? payload.snapshot === '' : payload.snapshot.length > 0),
     'Local documents need a snapshot and Hosted documents use the live authority.',
   )
@@ -971,9 +1055,21 @@ export type LocalAiHelperEnvelope = z.infer<typeof LocalAiHelperEnvelopeSchema>;
 
 /** Payload-free observations scoped to one editor request; never change its lifetime. */
 export type LocalAgentEditorWorkStage =
-  | 'geometry' | 'parse' | 'build' | 'fonts' | 'images' | 'snapshot'
-  | 'live-capture' | 'resources' | 'export' | 'png' | 'disposal'
-  | 'preflight' | 'session' | 'apply' | 'settle';
+  | 'geometry'
+  | 'parse'
+  | 'build'
+  | 'fonts'
+  | 'images'
+  | 'snapshot'
+  | 'live-capture'
+  | 'resources'
+  | 'export'
+  | 'png'
+  | 'disposal'
+  | 'preflight'
+  | 'session'
+  | 'apply'
+  | 'settle';
 export type LocalAgentEditorWorkObservation = {
   stage: LocalAgentEditorWorkStage;
   state: 'started' | 'progress' | 'completed' | 'failed' | 'cancelled';
@@ -989,4 +1085,6 @@ export type LocalAgentEditorWorkObservation = {
   invocationMs?: number;
   awaitedMs?: number;
 };
-export type LocalAgentEditorWorkObserver = (event: LocalAgentEditorWorkObservation) => void;
+export type LocalAgentEditorWorkObserver = (
+  event: LocalAgentEditorWorkObservation,
+) => void;

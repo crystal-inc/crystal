@@ -46,9 +46,24 @@ vi.mock(
     useDocumentSync: () => documentSync.current,
   }),
 );
+vi.mock('@/features/editor/core/hooks/useCanvasState', async (importOriginal) => {
+  const { createSceneSelection } = await import('@/features/editor/core/selection/sceneSelection');
+  const ports = {
+    page: { getState: () => ({ activePageId: editor.activePageId }) },
+    selection: {
+      getState: () => ({
+        selection: createSceneSelection(
+          editor.selectedIds.map((nodeId) => ({ kind: 'node', nodeId })),
+        ),
+      }),
+    },
+  };
+  return {
+    ...await importOriginal<typeof import('@/features/editor/core/hooks/useCanvasState')>(),
+    useCanvasPorts: () => ports,
+  };
+});
 vi.mock('@/features/editor/core/hooks', () => ({
-  usePages: () => ({ activePageId: editor.activePageId }),
-  useSelectedIds: () => editor.selectedIds,
   useSceneGraph: () => ({ getNode: editor.getNode }),
   useSelectionActions: () => ({ setSelection: editor.setSelection }),
 }));
@@ -130,9 +145,10 @@ function setup(
 }
 
 describe('useAgentChatCore', () => {
-  it('sends the inline canvas IDs in order even when another node is selected', async () => {
+  it('does not reinterpret a foreign-workspace reference as the current page selection', async () => {
     const h = setup({ sessionId: 's-existing' });
-    const text = 'Compare [Hero](crystal-node:hero) to [2 nodes](crystal-node:hero,footer)';
+    const text =
+      '[Foreign hero](crystal-node:exists?documentId=foreign-workspace&pageId=foreign-page)';
     await act(async () => {
       expect(await h.result.current.actions.send(text)).toBe(true);
     });
@@ -140,7 +156,27 @@ describe('useAgentChatCore', () => {
       documentId: 'doc-1',
       sessionId: 's-existing',
       text,
-      editorContext: { pageId: 'page-1', selectedIds: ['hero', 'footer'] },
+      editorContext: { pageId: 'page-1', selectedIds: [], mode: 'design' },
+    });
+    h.fake.service.dispose();
+  });
+
+  it('sends the inline canvas IDs in order even when another node is selected', async () => {
+    const h = setup({ sessionId: 's-existing' });
+    const text =
+      'Compare [Hero](crystal-node:hero) to [2 nodes](crystal-node:hero,footer)';
+    await act(async () => {
+      expect(await h.result.current.actions.send(text)).toBe(true);
+    });
+    expect(h.fake.service.sendMessage).toHaveBeenCalledWith({
+      documentId: 'doc-1',
+      sessionId: 's-existing',
+      text,
+      editorContext: {
+        pageId: 'page-1',
+        selectedIds: ['hero', 'footer'],
+        mode: 'design',
+      },
     });
     h.fake.service.dispose();
   });
@@ -293,7 +329,11 @@ describe('useAgentChatCore', () => {
       documentId: 'doc-1',
       sessionId: 's1',
       text: 'Like this page',
-      editorContext: { pageId: 'page-1', selectedIds: ['exists'] },
+      editorContext: {
+        pageId: 'page-1',
+        selectedIds: ['exists'],
+        mode: 'design',
+      },
       attachments: [
         expect.objectContaining({ url: 'https://stripe.com/pricing' }),
       ],
@@ -413,16 +453,22 @@ describe('useAgentChatCore', () => {
       documentId: 'doc-1',
       sessionId: 's1',
       text: 'Make a card',
-      editorContext: { pageId: 'page-1', selectedIds: ['exists'] },
+      editorContext: {
+        pageId: 'page-1',
+        selectedIds: ['exists'],
+        mode: 'design',
+      },
     });
     expect(h.onOpenSession).toHaveBeenCalledWith('s1');
     expect(h.result.current.state.draft).toBe('');
     expect(canvasState.submittedIds).toBeNull();
     expect(
-      h.fake.service.drafts.get('doc-1', 's1').canvasReferenceState.submittedIds,
+      h.fake.service.drafts.get('doc-1', 's1').canvasReferenceState
+        .submittedIds,
     ).toEqual(new Set(['exists']));
     expect(
-      h.fake.service.drafts.get('doc-2', 's1').canvasReferenceState.submittedIds,
+      h.fake.service.drafts.get('doc-2', 's1').canvasReferenceState
+        .submittedIds,
     ).toBeNull();
     h.fake.service.dispose();
   });
@@ -667,8 +713,13 @@ describe('useAgentChatCore', () => {
   });
 
   it('pauses a native turn and resumes the same turn without resending its message', async () => {
-    const model = { ...session('s-existing').model, canPauseTurn: true as const };
-    const h = setup({ sessionId: 's-existing' }, [{ ...session('s-existing'), model }]);
+    const model = {
+      ...session('s-existing').model,
+      canPauseTurn: true as const,
+    };
+    const h = setup({ sessionId: 's-existing' }, [
+      { ...session('s-existing'), model },
+    ]);
     const pauseTurn = vi.fn(async () => 'requested' as const);
     const resumeTurn = vi.fn(async () => 'requested' as const);
     Object.assign(h.fake.service, { pauseTurn, resumeTurn });
@@ -698,7 +749,9 @@ describe('useAgentChatCore', () => {
     h.fake.emit('s-existing', 't-original', { kind: 'turn.resumed' });
     await waitFor(() => expect(h.result.current.state.running).toBe(true));
     expect(h.result.current.state.paused).toBe(false);
-    expect(h.result.current.state.turns.map((turn) => turn.turnId)).toEqual(['t-original']);
+    expect(h.result.current.state.turns.map((turn) => turn.turnId)).toEqual([
+      't-original',
+    ]);
     h.fake.service.dispose();
   });
 
@@ -766,7 +819,7 @@ describe('useAgentChatCore', () => {
       documentId: 'doc-1',
       sessionId: 's-existing',
       text: 'New request',
-      editorContext: { pageId: 'page-1', selectedIds: ['exists'] },
+      editorContext: { mode: 'design', pageId: 'page-1', selectedIds: ['exists'] },
       replacePausedTurnId: 't-original',
     });
     expect(h.result.current.state.draft).toBe('');
@@ -779,7 +832,11 @@ describe('useAgentChatCore', () => {
       kind: 'turn.queued',
       ordinal: 1,
       text: 'make a logo',
-      editorContext: { pageId: 'page-1', selectedIds: ['exists'] },
+      editorContext: {
+        pageId: 'page-1',
+        selectedIds: ['exists'],
+        mode: 'design',
+      },
       attachmentIds: ['attachment-1'],
     });
     await waitFor(() => expect(h.result.current.state.running).toBe(true));
@@ -796,9 +853,43 @@ describe('useAgentChatCore', () => {
       documentId: 'doc-1',
       sessionId: 's-existing',
       text: 'make a logo',
-      editorContext: { pageId: 'page-1', selectedIds: ['exists'] },
+      editorContext: {
+        pageId: 'page-1',
+        selectedIds: ['exists'],
+        mode: 'design',
+      },
       attachmentIds: ['attachment-1'],
     });
+    h.fake.service.dispose();
+  });
+
+  it('keeps a hidden startup prompt hidden when retrying a failed task', async () => {
+    const h = setup({ sessionId: 's-existing' }, [session('s-existing')]);
+    h.fake.emit('s-existing', 'setup', {
+      kind: 'turn.queued',
+      ordinal: 1,
+      text: 'Technical setup prompt',
+      presentation: 'hidden',
+      editorContext: { pageId: 'page-1', selectedIds: [] },
+      attachmentIds: [],
+    });
+    h.fake.emit('s-existing', 'setup', {
+      kind: 'turn.failed',
+      code: 'device-unreachable',
+    });
+    await waitFor(() =>
+      expect(h.result.current.meta.retryableTurnId).toBe('setup'),
+    );
+    expect(h.result.current.state.turns[0]?.userText).toBeNull();
+    await act(async () => {
+      expect(await h.result.current.actions.retryTurn('setup')).toBe(true);
+    });
+    expect(h.fake.service.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: 'Technical setup prompt',
+        presentation: 'hidden',
+      }),
+    );
     h.fake.service.dispose();
   });
 
@@ -920,7 +1011,11 @@ describe('useAgentChatCore', () => {
         kind: 'turn.queued',
         ordinal: 1,
         text: 'Make a logo',
-        editorContext: { pageId: 'page-1', selectedIds: ['exists'] },
+        editorContext: {
+          pageId: 'page-1',
+          selectedIds: ['exists'],
+          mode: 'design',
+        },
         attachmentIds: [],
       },
       { kind: 'turn.failed', code: 'device-unreachable' },
@@ -950,17 +1045,29 @@ describe('useAgentChatCore', () => {
   });
 
   it('sends the new model on the next message in the existing chat', async () => {
-    const nextModel = { ...SCRIPTED_MODEL, id: 'other-model', displayName: 'Other' };
-    const h = setup({ sessionId: 's1' }, [session('s1')], [SCRIPTED_MODEL, nextModel]);
+    const nextModel = {
+      ...SCRIPTED_MODEL,
+      id: 'other-model',
+      displayName: 'Other',
+    };
+    const h = setup(
+      { sessionId: 's1' },
+      [session('s1')],
+      [SCRIPTED_MODEL, nextModel],
+    );
     await waitFor(() => expect(h.result.current.state.models).toHaveLength(2));
     act(() => h.result.current.actions.selectModel(nextModel.id));
     expect(h.result.current.state.selectedModelId).toBe(nextModel.id);
     expect(h.onNewChat).not.toHaveBeenCalled();
-    await act(async () => { expect(await h.result.current.actions.send('Continue here')).toBe(true); });
-    expect(h.fake.service.sendMessage).toHaveBeenCalledWith(expect.objectContaining({
-      sessionId: 's1',
-      model: nextModel,
-    }));
+    await act(async () => {
+      expect(await h.result.current.actions.send('Continue here')).toBe(true);
+    });
+    expect(h.fake.service.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: 's1',
+        model: nextModel,
+      }),
+    );
     h.fake.service.dispose();
   });
 

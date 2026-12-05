@@ -1,0 +1,21 @@
+[data-editor-canvas-titlebar] {
+  container: editor-titlebar / inline-size;
+}
+
+.editor-mode-select {
+  display: none;
+}
+
+.editor-mode-select:not(:where(.dark, .dark *)) {
+  background-color: var(--panel-input-bg);
+}
+
+@container editor-titlebar (width < 760px) {
+  .editor-mode-switch {
+    display: none;
+  }
+
+  .editor-mode-select {
+    display: block;
+  }
+}

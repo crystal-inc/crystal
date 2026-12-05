@@ -1,7 +1,7 @@
 import { PauseSolid, PlaySolid } from '@repo/ui-kit/icons';
 import { Tooltip } from '@repo/ui-kit/overlays';
-import { cn } from '@repo/ui-kit/utils/cn';
 import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
+import { CompactSwitchTrack } from '@/features/editor/ui/shared/CompactSwitchTrack';
 
 /**
  * The canvas mode, at the end of the tools: one compact switch. Live:
@@ -29,26 +29,10 @@ export function LiveModeTool() {
         onClick={() => setProgramAnimation(!live)}
         className='flex h-10 w-11 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-foreground/30 focus-visible:outline-none'
       >
-        <span
-          aria-hidden='true'
-          className={cn(
-            'relative inline-flex h-[18px] w-[30px] shrink-0 items-center rounded-full transition-colors',
-            live
-              ? 'bg-foreground dark:bg-[var(--app-switch-track-on)]'
-              : 'bg-foreground/15 dark:bg-[var(--app-switch-track-off)]',
-          )}
-        >
-          <span
-            className={cn(
-              'absolute left-0.5 flex size-[14px] items-center justify-center rounded-full bg-[var(--white)] text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.2)] transition-transform motion-reduce:transition-none',
-              live
-                ? 'translate-x-3 dark:bg-[var(--app-switch-thumb-on)] dark:text-[var(--app-switch-thumb-off)]'
-                : 'translate-x-0 dark:bg-[var(--app-switch-thumb-off)] dark:text-[var(--app-switch-thumb-on)]',
-            )}
-          >
-            <Icon size={8} />
-          </span>
-        </span>
+        <CompactSwitchTrack
+          position={live ? 'right' : 'left'}
+          icon={<Icon size={8} />}
+        />
       </button>
     </Tooltip>
   );

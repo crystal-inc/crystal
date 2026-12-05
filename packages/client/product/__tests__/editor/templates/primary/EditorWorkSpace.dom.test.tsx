@@ -1,3 +1,12 @@
+import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
+import { nodeSceneTarget } from '@repo/engine/scene';
+import { createTestNode } from '@repo/engine/testing';
+import { clearAllToasts } from '@repo/ui-kit/feedback/notify';
+import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { AuthServicesProvider } from '@/features/auth/core/authServices';
+import * as platform from '@/platform';
+import { signedInProductAuth } from '@test/features/auth/_testProductRuntime';
 import {
   act,
   cleanup,
@@ -7,7 +16,9 @@ import {
   within,
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createBrowserContent } from '@/features/editor/core/browser/browserContent';
 import { EditorTabsProvider } from '@/features/editor/core/hooks/useEditorTabs';
+import { useEditorTabsBinding } from '@/features/editor/core/hooks/useEditorTabsBinding';
 import type { CanvasResourceDescriptor } from '@/features/editor/core/editor-space/editorSpace';
 import type { EditorPane } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
@@ -36,6 +47,11 @@ const pageView = vi.hoisted(() => ({
   },
 }));
 const sceneRootIds = vi.hoisted(() => ({ current: [] as string[] }));
+const canvasSpace = vi.hoisted(() => ({
+  current: null as ReturnType<
+    typeof import('@/features/editor/core/workspace/EditorSpaceContext').useEditorSpace
+  >,
+}));
 const spaceView = vi.hoisted(() => ({
   current: null as { anchor: string; panes: readonly EditorPane[] } | null,
 }));
@@ -52,9 +68,14 @@ vi.mock('@/features/editor/core/workspace/EditorSpaceContext', async (load) => {
     ...actual,
     useEditorSpace: () => {
       const editor = actual.useEditorSpace();
+      if (editor) canvasSpace.current = editor;
       const stage = spaceView.current;
       if (!stage) return editor;
       return {
+        present() {},
+        getVisiblePaneContents: () => [],
+        getMainAnchor: () => 'page:workspace-1:page-1',
+        bindCodeProjectPreview: () => () => undefined,
         ...editor,
         anchor: stage.anchor,
         panelSpace: stage.panes,
@@ -76,29 +97,24 @@ const navigation = vi.hoisted(() => ({
   forward: vi.fn(),
 }));
 
-vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
-  useBootstrapWorkspace: () => ({ state: 'ready', doc: {}, surface: {} }),
-}));
-vi.mock(
-  '@/features/editor/core/workspace/WorkspaceDocContext',
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import('@/features/editor/core/workspace/WorkspaceDocContext')
-    >()),
-    useOptionalWorkspaceDoc: () => null,
-    WorkspaceDocProvider: ({ children }: { children: React.ReactNode }) =>
-      children,
-    useWorkspaceDoc: () => ({ id: 'workspace-1' }),
-  }),
-);
-vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({
-  WorkspaceSurfaceProvider: ({ children }: { children: React.ReactNode }) =>
-    children,
-}));
+vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', async () => {
+  const { useWorkspaceDoc } =
+    await import('@/features/editor/core/workspace/WorkspaceDocContext');
+  const { useWorkspaceSurface } =
+    await import('@/features/editor/core/workspace/useWorkspaceSurface');
+  return {
+    useBootstrapWorkspace: () => ({
+      state: 'ready',
+      doc: useWorkspaceDoc(),
+      surface: useWorkspaceSurface(),
+    }),
+  };
+});
 vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({
   CanvasAutocomplete: () => null,
 }));
-vi.mock('@/features/editor/core/hooks', () => ({
+vi.mock('@/features/editor/core/hooks', async (load) => ({
+  ...(await load<typeof import('@/features/editor/core/hooks')>()),
   useDisableBrowserZoom: () => undefined,
   useZoomKeyboard: () => undefined,
   useInspectorContent: () => 'selection',
@@ -123,6 +139,23 @@ vi.mock('@/navigation/RouterProvider', async (importOriginal) => ({
     ...navigation,
   }),
 }));
+// The canvas renderer is replaced below; keep its real state ports available to the mode switch.
+vi.mock(
+  '@/features/editor/core/workspace/CanvasSessionContext',
+  async (importOriginal) => {
+    const { useWorkspaceDoc } =
+      await import('@/features/editor/core/workspace/WorkspaceDocContext');
+    return {
+      ...(await importOriginal<
+        typeof import('@/features/editor/core/workspace/CanvasSessionContext')
+      >()),
+      useCanvasSession: () => ({
+        document: useWorkspaceDoc(),
+        binding: { state: mainCanvasViewState, isCurrent: () => true },
+      }),
+    };
+  },
+);
 vi.mock('@/features/editor/ui/editor', async () => {
   const { EditorContent } =
     await import('@/features/editor/ui/editor/components/Content');
@@ -184,6 +217,11 @@ vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
   TopBarWorkspace: () => <div data-testid='topbar-workspace'>Workspace</div>,
 }));
 
+function BoundTestEditor() {
+  useEditorTabsBinding();
+  return <PrimaryLayout workspaceId='workspace-1' />;
+}
+
 function TestEditor() {
   return (
     <EditorTabsProvider
@@ -191,7 +229,7 @@ function TestEditor() {
       createBrowser={() => null}
       createCanvas={() => null}
     >
-      <PrimaryLayout workspaceId='workspace-1' />
+      <BoundTestEditor />
     </EditorTabsProvider>
   );
 }
@@ -200,20 +238,650 @@ function renderEditor(fake = createFakeAgentSessionService()) {
   return renderWithProductData(<TestEditor />, {
     agentService: fake.service,
     workspaceId: 'workspace-1',
+    userEventOptions: { delay: null },
+    setup: (doc) => {
+      mainCanvasViewState.page
+        .getState()
+        .setActivePageId(doc.getPages()[0]!.id);
+    },
   }).then((result) => ({ ...result, fake }));
 }
 
+let detachTestScene: (() => void) | undefined;
 afterEach(() => {
   cleanup();
+  detachTestScene?.();
+  detachTestScene = undefined;
   localStorage.clear();
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
   useViewportStore.getState().resetViewport();
   pageView.current.pages[0]!.emptyCanvasIntroPending = false;
   sceneRootIds.current = [];
+  mainCanvasViewState.selection.getState().clearSelection();
+  mainCanvasViewState.page.getState().setActivePageId(null);
+  canvasSpace.current = null;
   spaceView.current = null;
 });
 
+async function openNewChat(
+  user: Awaited<ReturnType<typeof renderEditor>>['user'],
+) {
+  const chat = screen.queryByRole('region', { name: 'Chat' });
+  if (chat && !screen.queryByRole('navigation', { name: 'Chats' }))
+    await user.click(screen.getByRole('button', { name: 'Show chats' }));
+  if (!screen.queryByRole('navigation', { name: 'Chats' }))
+    await user.click(screen.getByRole('button', { name: 'Agents' }));
+  await user.click(
+    within(screen.getByRole('navigation', { name: 'Chats' })).getByRole(
+      'button',
+      { name: 'New chat' },
+    ),
+  );
+}
+
 describe('editor work space', () => {
+  it('shares the chat width and visibility across modes and restores the width after remounting', async () => {
+    const mounted = await renderEditor();
+    const { user } = mounted;
+    await openNewChat(user);
+    const width = () =>
+      within(screen.getByRole('region', { name: 'Chat' }))
+        .getByRole('separator')
+        .getAttribute('aria-valuenow');
+    const resize = async (keys: string) => {
+      const handle = within(
+        screen.getByRole('region', { name: 'Chat' }),
+      ).getByRole('separator');
+      handle.focus();
+      await user.keyboard(keys);
+    };
+    await resize('[ArrowLeft]');
+    expect(width()).toBe('428');
+    await user.click(
+      screen.getByRole('switch', { name: 'Code mode', checked: false }),
+    );
+    expect(width()).toBe('428');
+    await resize('[ArrowLeft][ArrowLeft]');
+    expect(width()).toBe('444');
+    await user.click(screen.getByRole('button', { name: 'Hide chat' }));
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+    await user.click(
+      screen.getByRole('switch', { name: 'Code mode', checked: true }),
+    );
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+    await user.keyboard('{Meta>}e{/Meta}');
+    expect(width()).toBe('444');
+    await user.click(screen.getByRole('button', { name: 'Hide chat' }));
+    mounted.unmount();
+    const next = await renderEditor();
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+    await openNewChat(next.user);
+    expect(width()).toBe('444');
+  });
+
+  it('preserves Design selection and saved maximize state when the mode switch enters and exits Code', async () => {
+    const { user, doc } = await renderWithProductData(
+      <EditorTabsProvider
+        ownerId='test'
+        createBrowser={() => null}
+        createCanvas={() => null}
+      >
+        <EditorSpaceProvider>
+          <PrimaryLayout workspaceId='workspace-1' />
+        </EditorSpaceProvider>
+      </EditorTabsProvider>,
+      {
+        workspaceId: 'workspace-1',
+        agentService: createFakeAgentSessionService().service,
+      },
+    );
+    const selection = mainCanvasViewState.selection;
+    act(() => {
+      const page = doc.getPages()[0]!;
+      page.sceneGraph.addNode({
+        ...createTestNode('frame'),
+        id: 'selected-design-node',
+      });
+      detachTestScene = attachSceneGraph(page.sceneGraph);
+      selection.getState().select(nodeSceneTarget('selected-design-node'));
+      canvasSpace.current!.layoutOwner.maximize('main');
+    });
+    const designSelection = selection.getState().selection;
+    const designLayout = canvasSpace.current!.layoutOwner.getSnapshot();
+    expect(designSelection.targets.size).toBe(1);
+    expect(designLayout.maximizedPaneId).toBe('main');
+    await user.click(
+      screen.getByRole('switch', { name: 'Code mode', checked: false }),
+    );
+    expect(selection.getState().selection).toEqual(designSelection);
+    expect(canvasSpace.current!.layoutOwner.getSnapshot()).toBe(designLayout);
+    await user.click(
+      screen.getByRole('switch', { name: 'Code mode', checked: true }),
+    );
+    expect(selection.getState().selection).toEqual(designSelection);
+    expect(canvasSpace.current!.layoutOwner.getSnapshot()).toBe(designLayout);
+  });
+
+  it('leaves chat closed when entering Code and offers a blank composer on request', async () => {
+    vi.stubEnv('DEV', false);
+    const { user, fake } = await renderEditor();
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+    await user.click(screen.getByRole('switch', { name: 'Code mode' }));
+    expect(
+      screen.getByRole('switch', { name: 'Code mode', checked: true }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+    await openNewChat(user);
+    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
+    expect(fake.service.createSession).not.toHaveBeenCalled();
+    expect(fake.service.sendMessage).not.toHaveBeenCalled();
+    expect(screen.queryByRole('region', { name: 'App preview' })).toBeNull();
+    expect(
+      screen.getByRole('region', { name: 'Main canvas pane' }),
+    ).toBeTruthy();
+  });
+
+  it('keeps the same conversation available after hiding chat and entering Code', async () => {
+    const { user, fake } = await renderEditor();
+    await user.click(
+      screen.getByRole('button', { name: 'Send canvas prompt' }),
+    );
+    await waitFor(() =>
+      expect(fake.service.createSession).toHaveBeenCalledOnce(),
+    );
+    const send = vi.mocked(fake.service.sendMessage);
+    await waitFor(() => expect(send).toHaveBeenCalledOnce());
+    const [{ sessionId, text }] = send.mock.lastCall!;
+    const { turnId } = await send.mock.results[0]!.value;
+    await user.click(screen.getByRole('button', { name: 'Hide chat' }));
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+    await user.click(screen.getByRole('switch', { name: 'Code mode' }));
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+    await user.keyboard('{Meta>}e{/Meta}');
+    const chat = screen.getByRole('region', { name: 'Chat' });
+    act(() =>
+      fake.emit(
+        sessionId,
+        turnId,
+        { kind: 'turn.queued', ordinal: 1, text, attachmentIds: [] },
+        {
+          kind: 'message.completed',
+          step: 0,
+          text: 'The original task is complete.',
+        },
+        { kind: 'turn.completed' },
+      ),
+    );
+    await waitFor(() =>
+      expect(within(chat).getByRole('log').textContent).toContain(
+        'The original task is complete.',
+      ),
+    );
+    expect(fake.service.createSession).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    {
+      from: 'Design',
+      to: 'Code',
+      action: {
+        type: 'open-code-mode' as const,
+        projectId: 'historic-project',
+      },
+    },
+    {
+      from: 'Code',
+      to: 'Design',
+      action: { type: 'open-design-mode' as const },
+    },
+  ])(
+    'enters $to from a chat action only when clicked and keeps the same conversation',
+    async ({ from, to, action }) => {
+      const { user, fake } = await renderEditor();
+      await user.click(
+        screen.getByRole('button', { name: 'Send canvas prompt' }),
+      );
+      const send = vi.mocked(fake.service.sendMessage);
+      await waitFor(() => expect(send).toHaveBeenCalledOnce());
+      const [{ sessionId, text }] = send.mock.lastCall!;
+      const { turnId } = await send.mock.results[0]!.value;
+      if (from === 'Code')
+        await user.click(screen.getByRole('switch', { name: 'Code mode' }));
+      act(() =>
+        fake.emit(
+          sessionId,
+          turnId,
+          { kind: 'turn.queued', ordinal: 1, text, attachmentIds: [] },
+          {
+            kind: 'artifact.available',
+            toolCallId: 'show-code-mode',
+            artifact: {
+              kind: 'ui',
+              component: 'action-card',
+              id: 'ui:code-mode',
+              title: `Open ${to} mode`,
+              action,
+              references: [],
+            },
+          },
+          { kind: 'turn.completed' },
+        ),
+      );
+      await screen.findByRole('button', { name: 'Open' });
+      expect(
+        screen
+          .getByRole('switch', { name: 'Code mode' })
+          .getAttribute('aria-checked'),
+      ).toBe(String(from === 'Code'));
+
+      // The chat log may replace its initial card as the streamed turn settles.
+      await user.click(screen.getByRole('button', { name: 'Open' }));
+
+      await waitFor(() => {
+        expect(screen.queryByRole('alert')?.textContent).toBeUndefined();
+        expect(
+          screen
+            .getByRole('switch', { name: 'Code mode' })
+            .getAttribute('aria-checked'),
+        ).toBe(String(to === 'Code'));
+      });
+      expect(
+        within(screen.getByRole('region', { name: 'Chat' })).getByText(
+          `Open ${to} mode`,
+        ),
+      ).toBeTruthy();
+      expect(fake.service.createSession).toHaveBeenCalledOnce();
+      expect(send).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('opens a chat browser card in the Code preview without creating a Space', async () => {
+    const url = 'https://example.com/preview';
+    const host = platform.getClientHost();
+    const browser: platform.BrowserHost = {
+      create() {
+        throw new Error(
+          'This test exercises tab ownership without a native guest.',
+        );
+      },
+      openExternal: async () => {},
+    };
+    const getHost = vi.spyOn(platform, 'getClientHost').mockReturnValue({
+      ...host,
+      browser,
+    });
+    const fake = createFakeAgentSessionService();
+    try {
+      const { user } = await renderWithProductData(
+        <EditorTabsProvider
+          ownerId='test'
+          createBrowser={(paneId, address, workspaceId) =>
+            createBrowserContent(
+              browser,
+              () => <div>Card preview</div>,
+              address,
+              {
+                paneId,
+                workspaceId,
+              },
+            )
+          }
+          createCanvas={() => null}
+        >
+          <EditorSpaceProvider>
+            <BoundTestEditor />
+          </EditorSpaceProvider>
+        </EditorTabsProvider>,
+        {
+          agentService: fake.service,
+          workspaceId: 'workspace-1',
+          userEventOptions: { delay: null },
+          setup: (doc) => {
+            mainCanvasViewState.page
+              .getState()
+              .setActivePageId(doc.getPages()[0]!.id);
+          },
+        },
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Send canvas prompt' }),
+      );
+      const send = vi.mocked(fake.service.sendMessage);
+      await waitFor(() => expect(send).toHaveBeenCalledOnce());
+      const [{ sessionId, text }] = send.mock.lastCall!;
+      const { turnId } = await send.mock.results[0]!.value;
+      await user.click(screen.getByRole('switch', { name: 'Code mode' }));
+      act(() =>
+        fake.emit(
+          sessionId,
+          turnId,
+          { kind: 'turn.queued', ordinal: 1, text, attachmentIds: [] },
+          {
+            kind: 'artifact.available',
+            toolCallId: 'show-browser',
+            artifact: {
+              kind: 'ui',
+              component: 'action-card',
+              id: 'ui:preview',
+              title: 'View preview',
+              action: { type: 'open-browser', url },
+              references: [],
+            },
+          },
+          { kind: 'turn.completed' },
+        ),
+      );
+
+      await screen.findByRole('button', { name: 'Show preview' });
+      await user.click(screen.getByRole('button', { name: 'Show preview' }));
+
+      await waitFor(() => {
+        expect(screen.queryByRole('alert')?.textContent).toBeUndefined();
+        const editor = canvasSpace.current!;
+        expect(
+          editor.selectedCodeBrowser?.adapter.captureViewState?.(),
+        ).toMatchObject({
+          url,
+          workspaceId: 'workspace-1',
+        });
+        expect(editor.codeBrowserTabs).toHaveLength(1);
+        expect(editor.panelSpace).toBeNull();
+      });
+    } finally {
+      getHost.mockRestore();
+    }
+  });
+
+  it('opens the project dialog manually and connects exact chat card targets in one click', async () => {
+    const project = {
+      id: 'site',
+      name: 'Site',
+      directory: '/projects/site',
+      workspaceId: 'workspace-1',
+      status: 'ready' as const,
+      connected: true as const,
+    };
+    const folderFromCard = {
+      ...project,
+      id: 'agent-folder',
+      name: 'Agent folder',
+      directory: '/projects/canonical',
+    };
+    let catalogue: import('@repo/api-contracts').CodeProject[] = [];
+    const pickFiles = vi.fn<platform.FileHost['pickFiles']>(async () => ({
+      status: 'selected',
+      files: [
+        {
+          kind: 'directory',
+          name: 'Site',
+          localReference: { name: 'Site', path: project.directory },
+          toFile: async () => {
+            throw new Error('Unexpected file read');
+          },
+        },
+        {
+          kind: 'directory',
+          name: 'Unused folder',
+          localReference: { name: 'Unused folder', path: '/projects/unused' },
+          toFile: async () => {
+            throw new Error('Unexpected file read');
+          },
+        },
+      ],
+    }));
+    const codeProject = vi.fn<NonNullable<platform.LocalAiHost['codeProject']>>(
+      async (_workspaceId, input) => {
+        if (input.action === 'connect_folder') {
+          const selected =
+            input.directory === project.directory ? project : folderFromCard;
+          const existing = catalogue.find(({ id }) => id === selected.id);
+          if (existing) return { project: existing };
+          const { connected: _connected, ...secondary } = selected;
+          const entry = catalogue.some(({ connected }) => connected)
+            ? secondary
+            : selected;
+          catalogue = [...catalogue, entry];
+          return { project: entry };
+        }
+        if (input.action === 'set_main') {
+          catalogue = catalogue.map(({ connected: _connected, ...entry }) =>
+            entry.id === input.projectId
+              ? { ...entry, connected: true }
+              : entry,
+          );
+        }
+        if (input.action === 'get' || input.action === 'set_main') {
+          const selected = catalogue.find(({ id }) => id === input.projectId);
+          if (!selected) throw new Error('Unknown project');
+          return { project: selected };
+        }
+        if (input.action === 'detach')
+          catalogue = catalogue.filter(({ id }) => id !== input.projectId);
+        return {
+          projects: catalogue.map(({ status, ...entry }) =>
+            status === 'preparing' ? { ...entry, status } : entry,
+          ),
+        };
+      },
+    );
+    const host = platform.getClientHost();
+    const getHost = vi.spyOn(platform, 'getClientHost').mockReturnValue({
+      ...host,
+      files: { ...host.files, pickFiles },
+      localAi: {
+        bindPrincipal: async () => {},
+        deviceId: async () => 'device',
+        publicKey: async () => 'key',
+        signDeviceChallenge: async () => 'signature',
+        discover: async () => ({ models: [], diagnostics: [] }),
+        async *execute() {},
+        acknowledge: async () => {},
+        status: async () => null,
+        dispose: async () => {},
+        codeProject,
+      },
+    });
+    const previewHost: platform.BrowserHost = {
+      create() {
+        throw new Error('The test renders only the project presentation.');
+      },
+      openExternal: async () => {},
+    };
+    const fake = createFakeAgentSessionService();
+    try {
+      const { user } = await renderWithProductData(
+        <AuthServicesProvider {...signedInProductAuth()}>
+          <EditorTabsProvider
+            ownerId='test'
+            createBrowser={(paneId, url, workspaceId, codeProject) =>
+              createBrowserContent(
+                previewHost,
+                (request) => <div>Preview for {request.codeProject?.name}</div>,
+                url,
+                { paneId, workspaceId, codeProject },
+              )
+            }
+            createCanvas={() => null}
+          >
+            <EditorSpaceProvider>
+              <BoundTestEditor />
+            </EditorSpaceProvider>
+          </EditorTabsProvider>
+        </AuthServicesProvider>,
+        {
+          agentService: fake.service,
+          workspaceId: 'workspace-1',
+          setup: (doc) => {
+            mainCanvasViewState.page
+              .getState()
+              .setActivePageId(doc.getPages()[0]!.id);
+          },
+        },
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Send canvas prompt' }),
+      );
+      const send = vi.mocked(fake.service.sendMessage);
+      await waitFor(() => expect(send).toHaveBeenCalledOnce());
+      const [{ sessionId, text }] = send.mock.lastCall!;
+      const { turnId } = await send.mock.results[0]!.value;
+      await user.click(screen.getByRole('button', { name: 'Add' }));
+      await user.click(
+        screen.getByRole('menuitem', { name: 'Connect project' }),
+      );
+      const sources = screen.getByRole('dialog', { name: 'Connect project' });
+      expect(
+        within(sources).getByRole('button', { name: 'Close' }),
+      ).toBeTruthy();
+      expect(
+        within(sources).queryByRole('button', { name: 'Cancel' }),
+      ).toBeNull();
+      expect(pickFiles).not.toHaveBeenCalled();
+      expect(
+        within(sources).queryByRole('button', { name: 'Add repository' }),
+      ).toBeNull();
+      await user.click(
+        within(sources).getByRole('button', { name: 'Add folder' }),
+      );
+      await user.click(
+        await within(sources).findByRole('button', {
+          name: 'Remove Unused folder',
+        }),
+      );
+      expect(pickFiles).toHaveBeenCalledWith({
+        kind: 'directory',
+        selection: 'multiple',
+      });
+      expect(
+        codeProject.mock.calls.some(
+          ([, input]) => input.action === 'connect_folder',
+        ),
+      ).toBe(false);
+      await user.click(
+        within(sources).getByRole('button', { name: 'Connect project' }),
+      );
+      await waitFor(() =>
+        expect(codeProject).toHaveBeenCalledWith(
+          'workspace-1',
+          { action: 'connect_folder', directory: project.directory, add: true },
+          expect.any(String),
+          expect.any(AbortSignal),
+        ),
+      );
+      expect(screen.queryByText('Preview for Site')).toBeNull();
+      await user.click(screen.getByRole('switch', { name: 'Code mode' }));
+      expect(screen.queryByText('Preview for Site')).toBeNull();
+      expect(screen.queryByRole('region', { name: 'App preview' })).toBeNull();
+
+      act(() =>
+        fake.emit(
+          sessionId,
+          turnId,
+          { kind: 'turn.queued', ordinal: 1, text, attachmentIds: [] },
+          {
+            kind: 'artifact.available',
+            toolCallId: 'connect-project',
+            artifact: {
+              kind: 'ui',
+              component: 'action-card',
+              id: 'ui:connect-project',
+              title: 'Connect this folder',
+              action: {
+                type: 'connect-project',
+                directory: '/projects/from-agent',
+              },
+              references: [],
+            },
+          },
+          {
+            kind: 'artifact.available',
+            toolCallId: 'connect-repository',
+            artifact: {
+              kind: 'ui',
+              component: 'action-card',
+              id: 'ui:connect-repository',
+              title: 'Connect this repository',
+              action: {
+                type: 'connect-project',
+                repositoryUrl: 'https://github.com/Acme/website.git',
+              },
+              references: [],
+            },
+          },
+          { kind: 'turn.completed' },
+        ),
+      );
+      await screen.findByRole('button', { name: 'Connect' });
+      await user.click(screen.getByRole('button', { name: 'Connect' }));
+      await waitFor(() =>
+        expect(codeProject).toHaveBeenCalledWith(
+          'workspace-1',
+          {
+            action: 'connect_folder',
+            directory: '/projects/from-agent',
+            add: true,
+          },
+          expect.any(String),
+        ),
+      );
+      await screen.findByRole('button', { name: 'Connected' });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(pickFiles).toHaveBeenCalledOnce();
+      expect(screen.queryByText('Preview for Site')).toBeNull();
+      expect(screen.queryByText('Preview for Agent folder')).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: 'Use in chat' }));
+      expect(
+        screen.getByText(
+          'Connect this repository: https://github.com/Acme/website.git',
+        ),
+      ).toBeTruthy();
+
+      const selector = await screen.findByRole('button', {
+        name: 'Main project: Site',
+      });
+      expect(selector.textContent).toBe('Site, Agent folder');
+      await user.click(selector);
+      expect(screen.getByRole('menuitem', { name: 'Site' }).textContent).toBe(
+        'SiteMain',
+      );
+      await user.click(screen.getByRole('menuitem', { name: 'Agent folder' }));
+      expect(screen.queryByText('Preview for Agent folder')).toBeNull();
+      expect(screen.queryByText('Preview for Site')).toBeNull();
+      expect(codeProject).toHaveBeenCalledWith(
+        'workspace-1',
+        { action: 'set_main', projectId: folderFromCard.id },
+        expect.any(String),
+      );
+
+      await user.click(
+        screen.getByRole('button', { name: 'Main project: Agent folder' }),
+      );
+      await user.click(
+        screen.getByRole('menuitem', { name: 'Add another project' }),
+      );
+      const connected = within(
+        screen.getByRole('list', { name: 'Connected projects' }),
+      );
+      expect(connected.getByText('Site')).toBeTruthy();
+      expect(connected.getByText('Agent folder')).toBeTruthy();
+      expect(connected.getByText('Main')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Add folder' })).toBeTruthy();
+      expect(
+        codeProject.mock.calls.every(
+          ([, input]) =>
+            input.action !== 'start_preview' && input.action !== 'open_preview',
+        ),
+      ).toBe(true);
+      expect(send).toHaveBeenCalledOnce();
+    } finally {
+      clearAllToasts();
+      cleanup();
+      getHost.mockRestore();
+    }
+  }, 60_000);
+
   it('opens Tokens in the work row under its titlebar and closes it', async () => {
     const { user } = await renderEditor();
     await user.click(screen.getByRole('button', { name: 'Tokens' }));

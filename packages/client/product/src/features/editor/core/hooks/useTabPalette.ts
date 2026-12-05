@@ -307,14 +307,15 @@ export function useTabPalette({
     if (item.disabled) return;
     setError(null);
     if (item.kind === 'code-project' && item.projectId && item.workspaceId) {
-      if (
-        actions.openCodeProject({
+      void actions
+        .openCodeProject({
           id: item.projectId,
-          name: item.title,
           workspaceId: item.workspaceId,
         })
-      )
-        onClose();
+        .then((opened) => {
+          if (opened) onClose();
+          else setError('No web preview is available for this project.');
+        });
       return;
     }
     if (item.kind === 'more-code-projects') {

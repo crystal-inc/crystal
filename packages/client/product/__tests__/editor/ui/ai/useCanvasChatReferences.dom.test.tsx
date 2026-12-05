@@ -15,6 +15,8 @@ import * as Y from 'yjs';
 import { createEditorSpace } from '@/features/editor/core/editor-space/editorSpace';
 import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
+import { presentCanvasView } from '@/features/editor/core/engine/canvasViewPresentation';
+import { createSelectionStore } from '@/features/editor/core/stores/selection';
 import { useCanvasChatReferences } from '@/features/editor/ui/ai/composer/useCanvasChatReferences';
 import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
 import { AiChatInput } from '@/features/editor/ui/ai/AiChatInput';
@@ -264,33 +266,47 @@ it('removes a deleted context without inserting an unfinished selection preview'
   expect(input.textContent).toBe('Help Footer');
 });
 
-it('follows a late Space canvas beside a browser and waits for the completed selection', async () => {
-  const space = createEditorSpace();
-  disposals.push(browser(space));
-  const { update } = mount(space);
-  const view = await canvas(crypto.randomUUID(), 'space-canvas', 'Hero');
-  const selection = view.selection;
-  act(() => {
-    disposals.push(space.register(view.session.content));
-    space.focus('space-canvas');
-  });
-  update.mockClear();
-  let finish!: (commit: boolean) => void;
-  act(() => {
-    finish = selection.getState().beginSelectionInteraction();
-    selection.getState().setSelection(nodeSceneTargets(['Hero']), 'preview');
-  });
-  expect(update).not.toHaveBeenCalled();
-  act(() => finish(true));
-  expect(update).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      label: 'Hero',
-      nodeIds: ['Hero'],
-      source: { documentId: view.doc.id, pageId: view.page.id },
-    }),
-    false,
-  );
-});
+it.each(['design', 'code'] as const)(
+  'follows a late Space canvas beside a browser in %s mode and waits for the completed selection',
+  async (mode) => {
+    const space = createEditorSpace();
+    disposals.push(browser(space));
+    const { update } = mount(space);
+    const view = await canvas(crypto.randomUUID(), 'space-canvas', 'Hero');
+    const selection =
+      mode === 'code'
+        ? createSelectionStore(
+            () => view.page.sceneGraph,
+            () => {},
+            view.session.binding.state.scene,
+          )
+        : view.selection;
+    if (mode === 'code')
+      disposals.push(presentCanvasView(view.selection, selection));
+    act(() => {
+      disposals.push(space.register(view.session.content));
+      space.focus('space-canvas');
+    });
+    update.mockClear();
+    let finish!: (commit: boolean) => void;
+    act(() => {
+      finish = selection.getState().beginSelectionInteraction();
+      selection.getState().setSelection(nodeSceneTargets(['Hero']), 'preview');
+    });
+    expect(update).not.toHaveBeenCalled();
+    act(() => finish(true));
+    expect(update).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        label: 'Hero',
+        nodeIds: ['Hero'],
+        source: { documentId: view.doc.id, pageId: view.page.id },
+      }),
+      false,
+    );
+    if (mode === 'code')
+      expect(view.selection.getState().selection.targets.size).toBe(0);
+  },
+);
 
 it('restores a Space selection on opening chat and stops observing a closed canvas', async () => {
   const view = await canvas(crypto.randomUUID(), 'space-canvas', 'Hero');

@@ -90,10 +90,11 @@ export function groupConsecutiveAgentTools<
   let run: { kind: 'tool-group'; key: string; items: Tool[] } | undefined;
   for (const item of items) {
     const previous = groups.at(-1);
-    if (item.kind === 'tool' && run?.items[0]!.name === item.name) {
+    const groupable = item.kind === 'tool' && item.name !== 'code_project';
+    if (groupable && run?.items[0]!.name === item.name) {
       run.items.push(item);
     } else if (
-      item.kind === 'tool' &&
+      groupable &&
       previous?.kind === 'tool' &&
       previous.name === item.name
     ) {

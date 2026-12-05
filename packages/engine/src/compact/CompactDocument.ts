@@ -1216,4 +1216,3 @@ function emptyOverlay(): Record<EntityKind, Map<string, OverlayEntity>> {
     program: new Map(),
   };
 }
-

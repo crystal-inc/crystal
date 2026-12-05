@@ -1,5 +1,8 @@
 import { getClientHost } from '@/platform';
-import { createCodeProjectPreviews } from '../code-projects/codeProjectPreviews';
+import {
+  createCodeProjectPreviews,
+  type CodeProjectBrowserReference,
+} from '../code-projects/codeProjectPreviews';
 import { useMountEffect } from '@repo/shared/react';
 import {
   createContext,
@@ -31,7 +34,7 @@ interface EditorTabsValue {
     paneId: string,
     url: string | null,
     workspaceId: string,
-    codeProject?: { id: string; name: string },
+    codeProject?: CodeProjectBrowserReference,
   ) => EditorPaneContent | null;
 }
 const Context = createContext<EditorTabsValue | null>(null);

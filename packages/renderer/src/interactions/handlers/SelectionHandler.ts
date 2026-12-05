@@ -58,7 +58,10 @@ import {
   findInstanceLayerHit,
   resolveInstanceClickTarget,
 } from '../helpers/hitTestInstanceTree';
-import { resolvePointingBodyTarget } from '../helpers/parentEntryGuard';
+import {
+  resolvePointingBodyTarget,
+  type GuardedBodyTarget,
+} from '../helpers/parentEntryGuard';
 import {
   hitTestSelectionScopeBoxes,
   selectionScopeBoxes,
@@ -848,6 +851,7 @@ export class SelectionHandler extends BaseInputHandler {
     //    Shift-label-click defers to pointerup for the toggle path.
     if (labelHitId) {
       const labelTarget = nodeSceneTarget(labelHitId);
+      if (this.context.state.canSelectTarget?.(labelTarget) === false) return;
       if (event.shiftKey) {
         this.pendingShiftToggleTarget = labelTarget;
         this.pendingShiftStartPoint = worldPoint;
@@ -934,25 +938,20 @@ export class SelectionHandler extends BaseInputHandler {
             drawnSceneRead(this.context),
             this.context.state.getSelection().targets,
           );
-    const pendingChild = guarded?.guardedChild ?? null;
+    const child = guarded?.guardedChild ?? null;
+    const pendingChild =
+      child && this.context.state.canSelectTarget?.(child) !== false
+        ? child
+        : null;
     const hitTarget = guarded?.target ?? null;
+    if (hitTarget && this.context.state.canSelectTarget?.(hitTarget) === false)
+      return;
     const hitNodeId = hitTarget?.kind === 'node' ? hitTarget.nodeId : null;
     const hitKey = hitTarget === null ? null : sceneTargetKey(hitTarget);
 
     // Track click count for double/triple click on the effective hit.
-    const now = Date.now();
     const previousPressAt = this.lastPointerDownTime;
-    if (
-      hitKey &&
-      hitKey === this.lastPointerDownTargetKey &&
-      now - previousPressAt < DOUBLE_CLICK_THRESHOLD
-    ) {
-      this.clickCount++;
-    } else {
-      this.clickCount = 1;
-    }
-    this.lastPointerDownTime = now;
-    this.lastPointerDownTargetKey = hitKey;
+    this.recordClick(hitTarget);
 
     // The primary modifier bypasses the drill gate and selects the raw hit. It
     // must also arm the move on it, or holding the modifier turns every drag
@@ -1050,7 +1049,7 @@ export class SelectionHandler extends BaseInputHandler {
       this.tryGrabSelectionBox(
         worldPoint,
         modifiers,
-        { target: doubleClickTarget, doubleClickAt: now },
+        { target: doubleClickTarget, doubleClickAt: this.lastPointerDownTime },
         rawHitId === hitNodeId,
       )
     ) {
@@ -1168,13 +1167,15 @@ export class SelectionHandler extends BaseInputHandler {
           pointingScopeIds(state.getSelection()),
         );
     if (nodeId === null) return false;
+    const target = nodeSceneTarget(nodeId);
+    if (state.canSelectTarget?.(target) === false) return true;
 
     // Shift only reaches here for a hit the guarded branch above left unclaimed
     // (it returns for every `hitTarget`), and it keeps its toggle meaning.
     if (modifiers.axisLock) {
-      state.toggleSelect(nodeSceneTarget(nodeId), 'preview');
+      state.toggleSelect(target, 'preview');
     } else if (!selectedIds.has(nodeId)) {
-      state.select([nodeSceneTarget(nodeId)], 'preview');
+      state.select([target], 'preview');
     }
 
     if (!graph.getNode(nodeId)) return false;
@@ -1218,6 +1219,11 @@ export class SelectionHandler extends BaseInputHandler {
     if (this.context.state.getActiveTool().activeTool !== 'move') return false;
 
     const selection = this.context.state.getSelection();
+    if (
+      selection.targets.size > 1 &&
+      this.context.state.isMultiSelectionBoxVisible?.() === false
+    )
+      return false;
     const selectedIds = selectedNodeIds(selection);
     if (selectedIds.size === 0) return false;
     const selectedTargetId =
@@ -1400,21 +1406,129 @@ export class SelectionHandler extends BaseInputHandler {
       return;
     }
 
+    const indicatorId = this.context
+      .getPlugin<{
+        hitTestWorkingIndicator?(x: number, y: number): string | null;
+      }>('containerLabels')
+      ?.hitTestWorkingIndicator?.(canvasX, canvasY);
+    this.setHoverTarget(
+      indicatorId
+        ? nodeSceneTarget(indicatorId)
+        : this.resolvePointingTarget(canvasX, canvasY, worldPoint, primary),
+    );
+  }
+
+  /** Resolve native pointing without publishing hover, selection or edit state. */
+  resolveTarget(point: Point, primary = false): SceneTarget | null {
+    if (this.disposed || !this.context) return null;
+    return (
+      this.resolvePointingHit(
+        point.x,
+        point.y,
+        screenToWorld(point.x, point.y, this.context.state.getViewport()),
+        primary,
+      )?.target ?? null
+    );
+  }
+
+  /** Completed read-only clicks use the same entry guard and clock as canvas presses. */
+  resolveClickTarget(
+    point: Point,
+    primary = false,
+    additive = false,
+  ): SceneTarget | null {
+    if (this.disposed || !this.context) return null;
+    const hit = this.resolvePointingHit(
+      point.x,
+      point.y,
+      screenToWorld(point.x, point.y, this.context.state.getViewport()),
+      primary,
+    );
+    const target = hit?.target ?? null;
+    this.recordClick(target);
+    if (
+      !primary &&
+      !additive &&
+      this.clickCount >= 2 &&
+      hit?.guardedChild &&
+      target &&
+      this.context.state.getSelection().targets.has(sceneTargetKey(target))
+    )
+      return hit.guardedChild;
+    return target;
+  }
+
+  cancelClickSequence(): void {
+    this.clickCount = 0;
+    this.lastPointerDownTargetKey = null;
+    this.lastPointerDownTime = 0;
+  }
+
+  /** Read-only presentations publish through the same native hover owner. */
+  hover(point: Point | null, primary = false): void {
+    if (this.disposed || !this.context) return;
+    this.setHoverTarget(point ? this.resolveTarget(point, primary) : null);
+  }
+
+  /** A completed click may select/enter a child, but cannot start an edit. */
+  select(point: Point, additive: boolean, primary = false): void {
+    if (this.disposed || !this.context) return;
+    const target = this.resolveClickTarget(point, primary, additive);
+    const state = this.context.state;
+    if (target) {
+      if (additive) state.toggleSelect(target);
+      else state.select([target]);
+    } else if (!additive) state.clearSelection();
+  }
+
+  clear(): void {
+    this.cancelClickSequence();
+    if (this.disposed || !this.context) return;
+    this.context.state.clearSelection();
+    this.setHoverTarget(null);
+  }
+
+  private recordClick(target: SceneTarget | null): void {
+    const key = target ? sceneTargetKey(target) : null;
+    const now = Date.now();
+    this.clickCount =
+      key &&
+      key === this.lastPointerDownTargetKey &&
+      now - this.lastPointerDownTime < DOUBLE_CLICK_THRESHOLD
+        ? this.clickCount + 1
+        : 1;
+    this.lastPointerDownTime = now;
+    this.lastPointerDownTargetKey = key;
+  }
+
+  private resolvePointingTarget(
+    canvasX: number,
+    canvasY: number,
+    worldPoint: Point,
+    primary: boolean,
+  ): SceneTarget | null {
+    return (
+      this.resolvePointingHit(canvasX, canvasY, worldPoint, primary)?.target ??
+      null
+    );
+  }
+
+  private resolvePointingHit(
+    canvasX: number,
+    canvasY: number,
+    worldPoint: Point,
+    primary: boolean,
+  ): GuardedBodyTarget | null {
+    const state = this.context.state;
     // The scene as DRAWN — see `pointingScene`. Hover is the reason it exists:
     // the outline is built from the live gesture, so the question of what is
     // under the pointer has to be asked of the same picture.
     const { graph, unindexed } = this.pointingScene();
 
-    // 1. The name and working indicator both highlight their owning frame.
+    // 1. The name is a pointing target before the frame body.
     const labels = this.context.getPlugin<{
       hitTestLabel(x: number, y: number): string | null;
-      hitTestWorkingIndicator?(x: number, y: number): string | null;
     }>('containerLabels');
-    const indicatorId = labels?.hitTestWorkingIndicator?.(canvasX, canvasY);
-    if (indicatorId) {
-      this.setHoverTarget(nodeSceneTarget(indicatorId));
-      return;
-    }
     // Engine hit-test (world-space, deepest visible): the label yields to it.
     const selectedIds = selectedNodeIds(state.getSelection());
     const rawId = hitTestGrab(
@@ -1435,7 +1549,7 @@ export class SelectionHandler extends BaseInputHandler {
     // A control owns its full hit allowance, not only the painted handle.
     // Reuse press arbitration so labels and overlapping AL bodies keep priority.
     const spacing =
-      state.isEditable() && this.autoLayoutPointerRelevant
+      state.isEditable() && this.isAutoLayoutPointerRelevant()
         ? this.spacingPressAt(worldPoint, { x: canvasX, y: canvasY }, rawId, {
             graph,
             unindexed,
@@ -1449,27 +1563,18 @@ export class SelectionHandler extends BaseInputHandler {
           (this.cornerInteraction.hitDistance(canvasX, canvasY) !== null ||
             this.transformInteraction.hitDistance(canvasX, canvasY) !== null))
     ) {
-      this.setHoverTarget(null);
-      return;
+      return null;
     }
-    if (labelId) {
-      const target = nodeSceneTarget(labelId);
-      const current = state.getSelection().hoveredTarget;
-      if (
-        current === null ||
-        sceneTargetKey(current) !== sceneTargetKey(target)
-      ) {
-        state.setHovered(target);
-      }
-      return;
-    }
+    if (labelId)
+      return { target: nodeSceneTarget(labelId), guardedChild: null };
 
     // 2. Step-by-step drill from the engine hit. Hover follows what would
     //    actually be selected by a single click: walk up to the first ancestor
     //    whose parent is "open" (selected, or a top-level frame/section).
-    const ordinaryId = rawId
-      ? findClickTarget(graph, rawId, pointingScopeIds(state.getSelection()))
+    const ordinary = rawId
+      ? resolveClickTarget(graph, rawId, pointingScopeIds(state.getSelection()))
       : null;
+    const ordinaryId = ordinary?.target ?? null;
     const instanceHit =
       rawId !== null &&
       (primary || selectedIds.has(rawId) || ordinaryId === rawId)
@@ -1477,8 +1582,7 @@ export class SelectionHandler extends BaseInputHandler {
         : null;
     // The primary modifier skips the drill and the guard, exactly as its press does.
     if (primary && rawId !== null) {
-      this.setHoverTarget(primaryTarget(rawId, instanceHit));
-      return;
+      return { target: primaryTarget(rawId, instanceHit), guardedChild: null };
     }
     const drilled =
       instanceHit?.target ??
@@ -1493,11 +1597,18 @@ export class SelectionHandler extends BaseInputHandler {
       drilled === null
         ? null
         : resolvePointingBodyTarget(
-            { target: drilled, childEntry: null },
+            {
+              target: drilled,
+              childEntry:
+                instanceHit?.childEntry ??
+                (ordinary?.childEntry
+                  ? nodeSceneTarget(ordinary.childEntry)
+                  : null),
+            },
             drawnSceneRead(this.context),
             state.getSelection().targets,
-          ).target;
-    this.setHoverTarget(next);
+          );
+    return next;
   }
 
   /** Publish a hover target only when it differs from the current one. */
@@ -1665,9 +1776,7 @@ export class SelectionHandler extends BaseInputHandler {
       // A moved node is a drag, even if its next press arrives within the
       // double-click window. Keep the clock anchored to completed clicks only;
       // otherwise a fast second drag can drill into one selected member.
-      this.clickCount = 0;
-      this.lastPointerDownTargetKey = null;
-      this.lastPointerDownTime = 0;
+      this.cancelClickSequence();
     }
     // A later explicit selection (including paste) retires this gesture.
     // Its delayed empty-box click must not overwrite that newer intent.

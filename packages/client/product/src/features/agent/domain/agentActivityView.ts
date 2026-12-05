@@ -1,4 +1,8 @@
-import type { AgentChatItemView, AgentChatTurnView } from './agentChatView';
+import {
+  isProjectToolDetail,
+  type AgentChatItemView,
+  type AgentChatTurnView,
+} from './agentChatView';
 import { placeAgentComponents } from './agentComponentPlacement';
 import { isTerminalPhase } from './agentTimeline';
 import {
@@ -28,9 +32,18 @@ export const THINKING_PRIORITY_TOOLS: readonly string[] = [
   'native:codex:apply_patch',
 ];
 
+type Tool = Extract<AgentChatItemView, { kind: 'tool' }>;
+
+function isPriorityTool(item: Tool): boolean {
+  return (
+    THINKING_PRIORITY_TOOLS.includes(item.name) ||
+    (item.projectActivity !== undefined && !isProjectToolDetail(item))
+  );
+}
+
 function activeItem(
   items: readonly AgentChatItemView[],
-  toolNames?: readonly string[],
+  priorityOnly = false,
 ): Exclude<
   AgentChatItemView,
   { kind: 'text' | 'user-message' | 'notice' | 'activity' | 'ui' }
@@ -38,18 +51,19 @@ function activeItem(
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index]!;
     if (item.kind === 'tool') {
-      const child = activeItem(item.subagents, toolNames);
+      const child = activeItem(item.subagents, priorityOnly);
       if (child) return child;
       if (
         item.status === 'running' &&
-        (!toolNames || toolNames.includes(item.name))
+        !isProjectToolDetail(item) &&
+        (!priorityOnly || isPriorityTool(item))
       )
         return item;
     }
     if (item.kind === 'child' && !item.done) {
-      const child = activeItem(item.items, toolNames);
+      const child = activeItem(item.items, priorityOnly);
       if (child) return child;
-      if (!toolNames) return item;
+      if (!priorityOnly) return item;
     }
   }
   return null;
@@ -69,7 +83,7 @@ function currentActivity(
     return turn.items.at(-1)?.kind === 'user-message'
       ? { key: `activity:${turn.turnId}:response`, label: 'Thinking…' }
       : null;
-  // Standalone entries seal previous work, including tools still running in parallel.
+  // Standalone activities and cards seal previous work, including tools still running in parallel.
   const boundary = turn.items.findLastIndex(
     (item) => item.kind === 'activity' || item.kind === 'ui',
   );
@@ -77,16 +91,28 @@ function currentActivity(
   // Writing is still ongoing work, represented by the same Thinking indicator.
   if (current?.kind === 'status' && current.status === 'writing')
     return { key: current.key, label: 'Thinking…' };
-  const priority = activeItem(items, THINKING_PRIORITY_TOOLS);
+  const priority = activeItem(items, true);
   if (priority) return { key: priority.key, label: priority.label };
-  if (current?.kind === 'status')
-    return { key: current.key, label: 'Thinking…' };
   const recorded =
     current?.kind === 'item' ? findAgentChatItem(items, current.key) : null;
+  const last = items.at(-1);
+  if (last?.kind === 'tool' && last.projectActivity === 'check') {
+    const previous = items.findLast(
+      (item) => item.kind !== 'tool' || item.projectActivity !== 'check',
+    );
+    if (
+      previous?.kind === 'tool' &&
+      previous.projectActivity === 'preview' &&
+      previous.status === 'completed'
+    )
+      return { key: previous.key, label: previous.label };
+  }
+  if (current?.kind === 'status')
+    return { key: current.key, label: 'Thinking…' };
   if (
     recorded?.kind === 'tool' &&
     recorded.status === 'completed' &&
-    THINKING_PRIORITY_TOOLS.includes(recorded.name)
+    isPriorityTool(recorded)
   )
     return { key: recorded.key, label: recorded.label };
   const active =

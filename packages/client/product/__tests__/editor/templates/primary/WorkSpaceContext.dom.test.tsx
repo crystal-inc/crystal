@@ -7,7 +7,7 @@ import {
 } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { AgentSessionSummary } from '@repo/api-contracts';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { renderWithProductData } from '../../../_test-utils';
 import {
   createFakeAgentSessionService,
@@ -17,6 +17,13 @@ import { WorkSpaceHarness, WorkSpaceProbe } from './_workSpaceHarness';
 import { useWorkSpace } from '@/features/editor/templates/primary/WorkSpaceContext';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useAgentChatCore } from '@/features/agent/hooks/useAgentChatCore';
+import {
+  CodeModeProvider,
+  useCodeModeOwner,
+  useEditorMode,
+} from '@/features/editor/core/code-mode/CodeModeContext';
+import { CanvasSessionProvider } from '@/features/editor/core/workspace/CanvasSessionContext';
+import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 
 const documentSync = vi.hoisted(() => ({
   current: null as null | { waitForReady(documentId: string): Promise<void> },
@@ -93,6 +100,159 @@ async function render(
 }
 
 describe('work space value', () => {
+  it('replaces switches until the selected chat advances and persists the resulting history', async () => {
+    function ModeHistoryProbe() {
+      const workSpace = useWorkSpace();
+      return (
+        <>
+          <button onClick={() => workSpace.showSession('existing')}>
+            Select existing chat
+          </button>
+          <button onClick={() => workSpace.showSession('other')}>
+            Select other chat
+          </button>
+          <button onClick={() => workSpace.recordChatModeChange('code')}>
+            Record Code mode
+          </button>
+          <button onClick={() => workSpace.recordChatModeChange('design')}>
+            Record Design mode
+          </button>
+          <output aria-label='Switch history'>
+            {workSpace.chatModeChanges.map(({ mode }) => mode).join(', ')}
+          </output>
+        </>
+      );
+    }
+    const fake = createFakeAgentSessionService();
+    const content = (key: string) => (
+      <WorkSpaceHarness key={key}>
+        <ModeHistoryProbe />
+      </WorkSpaceHarness>
+    );
+    const { user, rerender } = await renderWithProductData(content('initial'), {
+      agentService: fake.service,
+    });
+    const click = (name: string) =>
+      user.click(screen.getByRole('button', { name }));
+    const history = () =>
+      screen.getByRole('status', { name: 'Switch history' }).textContent;
+
+    await click('Record Code mode');
+    expect(history()).toBe('');
+    await click('Select existing chat');
+    const timelines = fake.service.timelines;
+    onTestFinished(timelines.subscribe('existing', () => {}));
+    fake.emit('existing', 'turn', {
+      kind: 'turn.queued',
+      ordinal: 1,
+      text: 'Update the hero',
+      attachmentIds: [],
+    });
+    await waitFor(() =>
+      expect(timelines.getSnapshot('existing').timeline.lastSeq).toBe(1),
+    );
+
+    await click('Record Code mode');
+    expect(history()).toBe('code');
+    await click('Record Design mode');
+    expect(history()).toBe('design');
+
+    fake.emit('existing', 'turn', {
+      kind: 'message.completed',
+      step: 0,
+      text: 'The hero was updated.',
+    });
+    await waitFor(() =>
+      expect(timelines.getSnapshot('existing').timeline.lastSeq).toBe(2),
+    );
+    await click('Record Code mode');
+    expect(history()).toBe('design, code');
+
+    await click('Select other chat');
+    expect(history()).toBe('');
+    await click('Select existing chat');
+    rerender(content('restored'));
+    expect(history()).toBe('design, code');
+    expect(fake.service.createSession).not.toHaveBeenCalled();
+    expect(fake.service.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('keeps the selected chat and both Agents columns open or closed across editor modes', async () => {
+    function ModeProbe() {
+      const owner = useCodeModeOwner()!;
+      const mode = useEditorMode();
+      const workSpace = useWorkSpace();
+      return (
+        <>
+          <output aria-label='Editor mode'>{mode}</output>
+          <output aria-label='Agents list open'>
+            {String(workSpace.listOpen)}
+          </output>
+          <button
+            onClick={() => owner.setMode(mode === 'code' ? 'design' : 'code')}
+          >
+            Switch editor mode
+          </button>
+          <button onClick={workSpace.toggleList}>Toggle Agents list</button>
+          <button onClick={() => workSpace.showSession('existing')}>
+            Open existing chat
+          </button>
+        </>
+      );
+    }
+    const { doc, user, rerender, unmount } = await renderWithProductData(<></>);
+    const canvas = createPageCanvasSession(
+      doc,
+      doc.getPages()[0]!,
+      {
+        viewId: 'main-canvas',
+        paneId: 'main',
+        resource: { kind: 'canvas', key: doc.id },
+      },
+      () => true,
+    );
+    try {
+      rerender(
+        <CanvasSessionProvider value={canvas.session}>
+          <CodeModeProvider>
+            <WorkSpaceHarness>
+              <ModeProbe />
+              <WorkSpaceProbe />
+            </WorkSpaceHarness>
+          </CodeModeProvider>
+        </CanvasSessionProvider>,
+      );
+      const switchMode = () =>
+        user.click(screen.getByRole('button', { name: 'Switch editor mode' }));
+      const toggleList = () =>
+        user.click(screen.getByRole('button', { name: 'Toggle Agents list' }));
+      const state = () =>
+        ['Editor mode', 'Panel open', 'Agents list open'].map(
+          (name) => screen.getByRole('status', { name }).textContent,
+        );
+
+      await switchMode();
+      expect(state()).toEqual(['code', 'false', 'false']);
+      await user.click(
+        screen.getByRole('button', { name: 'Open existing chat' }),
+      );
+      await toggleList();
+      await switchMode();
+      expect(state()).toEqual(['design', 'true', 'true']);
+      expect(view()).toBe('chat:existing');
+      await user.click(
+        screen.getByRole('button', { name: 'Probe toggle panel' }),
+      );
+      await toggleList();
+      await switchMode();
+      expect(state()).toEqual(['code', 'false', 'false']);
+      expect(view()).toBe('chat:existing');
+    } finally {
+      unmount();
+      canvas.close();
+    }
+  });
+
   it('shows Tokens or Components in the one left panel, and closes it from the open one', async () => {
     const { user } = await render();
     const state = () => [
@@ -148,6 +308,93 @@ describe('work space value', () => {
         text: 'Build a pricing page',
       }),
     );
+  });
+
+  it('adds the code request to the same draft and waits for the user to send', async () => {
+    const fake = createFakeAgentSessionService();
+    function Bring() {
+      const workspace = useWorkSpace();
+      const chat = useAgentChatCore({
+        documentId: workspace.documentId,
+        sessionId: 'previous',
+        draftModelId: null,
+        onOpenSession: workspace.openSession,
+        onNewChat: workspace.newChat,
+      });
+      return (
+        <>
+          <button
+            type='button'
+            onClick={() =>
+              workspace.prepareChatDraft(
+                'Implement the selected canvas elements in code.',
+              )
+            }
+          >
+            Bring to code
+          </button>
+          <textarea
+            aria-label='Current draft'
+            value={chat.state.draft}
+            onChange={(event) => chat.actions.setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter')
+                void chat.actions.send(chat.state.draft);
+            }}
+          />
+        </>
+      );
+    }
+    const { user } = await renderWithProductData(
+      <WorkSpaceHarness initialSessionId='previous'>
+        <WorkSpaceProbe />
+        <Bring />
+      </WorkSpaceHarness>,
+      {
+        agentService: fake.service,
+        setup: (doc) =>
+          fake.setSessions([
+            {
+              sessionId: 'previous',
+              documentId: doc.id,
+              model: SCRIPTED_MODEL,
+              title: 'Original design',
+              createdAt: new Date(0).toISOString(),
+              lastTurn: null,
+            },
+          ]),
+      },
+    );
+    const draft = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Current draft',
+    });
+    await user.type(draft, 'Keep the existing navigation.');
+    await user.click(
+      screen.getByRole('button', { name: 'Probe toggle panel' }),
+    );
+    const bring = screen.getByRole('button', { name: 'Bring to code' });
+    await user.click(bring);
+    await user.click(bring);
+    expect(view()).toBe('chat:previous');
+    expect(screen.getByRole('status', { name: 'Panel open' }).textContent).toBe(
+      'true',
+    );
+    expect(draft.value).toBe(
+      'Implement the selected canvas elements in code.\nKeep the existing navigation.',
+    );
+    expect(fake.service.createSession).not.toHaveBeenCalled();
+    expect(fake.service.sendMessage).not.toHaveBeenCalled();
+    await user.click(draft);
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(fake.service.sendMessage).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          sessionId: 'previous',
+          text: 'Implement the selected canvas elements in code.\nKeep the existing navigation.',
+        }),
+      ),
+    );
+    expect(fake.service.createSession).not.toHaveBeenCalled();
   });
 
   it('holds a canvas prompt until the document sync has finished', async () => {

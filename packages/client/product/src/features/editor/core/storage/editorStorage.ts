@@ -17,8 +17,12 @@ export const EDITOR_STORAGE_KEYS = {
   /** Versioned cards, view UI and pane layout, qualified by signed-in owner. */
   editorSpace: 'editorSpace',
   editorTabs: 'editorTabs',
+  codePresentation: 'codePresentation',
+  codeCanvasDeselections: 'codeCanvasDeselections',
+  layersDisclosure: 'layersDisclosure',
   canvasAccessibility: 'canvasAccessibility',
   chatRecovery: 'chatRecovery',
+  agentChatModeHistory: 'agentChatModeHistory',
   designApprovalMode: 'designApprovalMode',
   designAuthoringMode: 'designAuthoringMode',
   sidebarView: 'sidebarView',
@@ -30,6 +34,7 @@ export const EDITOR_STORAGE_KEYS = {
   sidebarCollapsed: 'panelsCollapsed',
   inspectorWidth: 'panel:inspector:width',
   inspectorCollapsed: 'panel:inspector:collapsed',
+  /** The original combined-panel width remains the Tokens width. */
   workSpaceWidth: 'panel:workSpace:width',
   tokensPanelCollapsed: 'panel:tokens:collapsed',
   workSpaceView: 'panel:workSpace:view',

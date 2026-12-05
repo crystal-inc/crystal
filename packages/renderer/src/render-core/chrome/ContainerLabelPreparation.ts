@@ -62,6 +62,8 @@ interface Topology {
   readonly candidates: Candidate[];
   readonly forest: ReadonlyMap<string, Dependency>;
   readonly componentSources: ReadonlyMap<string, ComponentNodeAddress>;
+  /** Ids whose label stays regardless of type; a different set rebuilds. */
+  readonly persistentStatusIds: ReadonlySet<string> | undefined;
 }
 /**
  * The committed ids that can carry a label or a component source, in page
@@ -133,6 +135,31 @@ function labelSourceNode(node: BaseNode): boolean {
   return labelCapableType(node) || hasComponent(node, 'instance');
 }
 
+/**
+ * The label node a candidate resolves to, or `null` when it carries none. A
+ * persistent status keeps its label whatever its type, while it and its
+ * ancestors stay visible.
+ */
+function labelCandidate(
+  concrete: BaseNode,
+  effective: SceneGraphLike,
+  graph: SceneGraphLike,
+  persistentStatus: boolean,
+): BaseNode | null {
+  if (!persistentStatus && !structurallyEligibleForLabel(concrete, effective))
+    return null;
+  const node = graph.getNode(concrete.id);
+  if (!node) return null;
+  if (persistentStatus)
+    return node.components.appearance.visible &&
+      !graph
+        .getAncestors(concrete.id)
+        .some((parent) => !parent.components.appearance.visible)
+      ? node
+      : null;
+  return eligibleForLabel(node, graph) ? node : null;
+}
+
 /** Source topology and live transform pose have separate validity domains. */
 export class ContainerLabelPreparation {
   // One latest source + pose; O(Nlabels + unique label ancestry nodes/edges),
@@ -159,7 +186,7 @@ export class ContainerLabelPreparation {
       if (this.localFeed) this.localFeed.all = true;
     });
   }
-  read(): LabelSource {
+  read(persistentStatusIds?: ReadonlySet<string>): LabelSource {
     if (this.disposed || this.scope.disposed)
       throw new Error('Disposed label owner');
     const ctx = this.ctx,
@@ -190,15 +217,28 @@ export class ContainerLabelPreparation {
       topology.tokenVersion !== tokenVersion ||
       topology.componentRevision !== componentRevision ||
       topology.stagingRevision !== (ctx.staging?.revision ?? 0) ||
+      topology.persistentStatusIds !== persistentStatusIds ||
       (!this.sources.notifyingComponents && topology.hasInstances) ||
       local ||
       changed === null
     ) {
-      topology = this.buildTopology(sources, version, tokens, tokenVersion);
+      topology = this.buildTopology(
+        sources,
+        version,
+        tokens,
+        tokenVersion,
+        persistentStatusIds,
+      );
     } else if (topology.version !== version || overlayChanged) {
       topology =
         this.patchTopology(topology, version, changedIds, fullUpdates) ??
-        this.buildTopology(sources, version, tokens, tokenVersion);
+        this.buildTopology(
+          sources,
+          version,
+          tokens,
+          tokenVersion,
+          persistentStatusIds,
+        );
     }
     return this.readPose(topology, components, page);
   }
@@ -270,6 +310,7 @@ export class ContainerLabelPreparation {
     version: number,
     tokens: unknown,
     tokenVersion: number | null,
+    persistentStatusIds: ReadonlySet<string> | undefined,
   ): Topology {
     const ctx = this.ctx,
       committed = sources.committed,
@@ -312,8 +353,21 @@ export class ContainerLabelPreparation {
       for (const id of overridden)
         if (!sources.ids.has(id) && committed.getNode(id)) yield id;
       // A ghost may replace a committed node of another type under its id.
+      const yieldedGhosts = persistentStatusIds ? new Set<string>() : null;
       for (const id of ghosts)
-        if (!sources.ids.has(id) && !overridden.has(id)) yield id;
+        if (!sources.ids.has(id) && !overridden.has(id)) {
+          yieldedGhosts?.add(id);
+          yield id;
+        }
+      // A persistent status labels a node whatever its type.
+      if (persistentStatusIds)
+        for (const id of persistentStatusIds)
+          if (
+            !sources.ids.has(id) &&
+            !overridden.has(id) &&
+            !yieldedGhosts!.has(id)
+          )
+            yield id;
     };
     for (const id of examined()) {
       const concrete = effective.getNode(id);
@@ -335,10 +389,14 @@ export class ContainerLabelPreparation {
       }
       // Resolving an instance root keeps its type and parent: only a node
       // its type admits is worth resolving (most instances sit in a frame).
-      if (!structurallyEligibleForLabel(concrete, effective)) continue;
       if (ctx.staging?.isStaged(id)) continue;
-      const node = graph.getNode(id);
-      if (node === undefined || !eligibleForLabel(node, graph)) continue;
+      const node = labelCandidate(
+        concrete,
+        effective,
+        graph,
+        persistentStatusIds?.has(id) ?? false,
+      );
+      if (node === null) continue;
       const ordinal = candidates.length;
       candidates.push({ id, node, ordinal });
       // Keep collapsed/nonfinite candidates: a future pose may give them an edge.
@@ -363,6 +421,7 @@ export class ContainerLabelPreparation {
       candidates,
       forest,
       componentSources,
+      persistentStatusIds,
     };
     this.topology.current = topology;
     this.pose.current = null;
@@ -382,6 +441,9 @@ export class ContainerLabelPreparation {
     changedIds: ReadonlySet<string>,
     fullUpdates: ReadonlySet<string>,
   ): Topology | null {
+    // A persistent status label reads its ancestors' visibility, which a
+    // patch does not track: rebuild while any is shown.
+    if (topology.persistentStatusIds?.size) return null;
     const ctx = this.ctx;
     const effective = effectiveSceneGraph(topology.committed, ctx.localScene);
     const graph = effectiveInstanceRootGraph({
@@ -390,10 +452,8 @@ export class ContainerLabelPreparation {
       components: ctx.state.getComponentIndex(),
     });
     const isCandidate = (id: string, concrete: BaseNode): BaseNode | null => {
-      if (!structurallyEligibleForLabel(concrete, effective)) return null;
       if (ctx.staging?.isStaged(id)) return null;
-      const node = graph.getNode(id);
-      return node !== undefined && eligibleForLabel(node, graph) ? node : null;
+      return labelCandidate(concrete, effective, graph, false);
     };
     const replaced: Candidate[] = [];
     const stale: string[] = [];

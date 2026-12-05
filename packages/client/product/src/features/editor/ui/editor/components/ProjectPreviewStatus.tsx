@@ -4,7 +4,6 @@ import {
   AlertCircle,
   Check,
   Globe,
-  MessageCircle,
   RotateCw,
   Square,
 } from '@repo/ui-kit/icons';
@@ -17,10 +16,8 @@ export interface ProjectPreviewStatusProps {
   /** A short, user-facing description, never a shell command. */
   readonly step?: string | null;
   readonly error?: string | null;
-  readonly recovery?: 'pending' | 'running' | 'unavailable' | 'failed';
   readonly onCancel?: () => void;
-  readonly onRetry: () => void;
-  readonly onOpenAgent?: () => void;
+  readonly onRetry?: () => void;
 }
 
 const PHASE_TITLES = {
@@ -39,13 +36,6 @@ const PHASE_DESCRIPTIONS = {
   stopped: 'You can start the preview again whenever you’re ready.',
 } satisfies Record<ProjectPreviewStatusProps['phase'], string>;
 
-const RECOVERY_DESCRIPTIONS = {
-  pending: 'Waiting for the agent to check what went wrong.',
-  running: 'The agent is checking what went wrong.',
-  unavailable: 'Try again, or ask the agent for help.',
-  failed: 'The agent couldn’t resolve the startup problem. You can try again.',
-} satisfies Record<NonNullable<ProjectPreviewStatusProps['recovery']>, string>;
-
 const STAGES = ['Start project', 'Open preview'] as const;
 
 /** A view of startup state; the runtime and its lifetime belong to the caller. */
@@ -54,10 +44,8 @@ export function ProjectPreviewStatus({
   phase,
   step,
   error,
-  recovery,
   onCancel,
   onRetry,
-  onOpenAgent,
 }: ProjectPreviewStatusProps) {
   const isTerminal = phase === 'failed' || phase === 'stopped';
   const activeStage = phase === 'waiting' ? 1 : 0;
@@ -105,12 +93,6 @@ export function ProjectPreviewStatus({
             <p className='project-preview-status__description'>
               {(!isTerminal && step) || PHASE_DESCRIPTIONS[phase]}
             </p>
-            {phase === 'failed' && recovery && (
-              <p className='project-preview-status__recovery'>
-                <MessageCircle size={14} aria-hidden='true' />
-                <span>{RECOVERY_DESCRIPTIONS[recovery]}</span>
-              </p>
-            )}
           </div>
         </div>
 
@@ -151,17 +133,14 @@ export function ProjectPreviewStatus({
         <div className='project-preview-status__actions'>
           {isTerminal ? (
             <>
-              <Button
-                onClick={onRetry}
-                icon={<RotateCw size={14} aria-hidden='true' />}
-              >
-                Try again
-              </Button>
-              {phase === 'failed' && onOpenAgent && (
-                <Button variant='ghost' onClick={onOpenAgent}>
-                  Open agent
+              {onRetry ? (
+                <Button
+                  onClick={onRetry}
+                  icon={<RotateCw size={14} aria-hidden='true' />}
+                >
+                  {phase === 'stopped' ? 'Start preview' : 'Try again'}
                 </Button>
-              )}
+              ) : null}
             </>
           ) : (
             <>

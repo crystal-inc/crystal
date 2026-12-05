@@ -3,6 +3,7 @@ import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import {
   nodeSceneTarget,
   InstanceLayerKeyPath,
+  resolveEffectiveInstanceRoot,
   resolveInstanceTreeResult,
   sceneTargetKey,
   type ComponentIndexChange,
@@ -37,6 +38,23 @@ export interface LayerTreeProjectionStats {
   readonly rowsProjected: number;
   readonly instancesResolved: number;
   readonly slicesBuilt: number;
+}
+
+export interface BuildMatchingLayerTreeProjectionInput {
+  readonly pageId: string;
+  readonly graph: SceneGraphLike;
+  readonly components: ComponentIndexReader;
+  readonly rootIds: readonly string[];
+  readonly matches: ReadonlySet<string>;
+}
+
+/**
+ * Branches a Layers view leaves out: a hidden branch drops its whole subtree;
+ * a supporting section drops only its own row, its children taking its depth.
+ */
+export interface LayerTreeBranchFilter {
+  readonly hiddenBranches: ReadonlySet<string>;
+  readonly supportingSections: ReadonlySet<string>;
 }
 
 /** The live component-index capability the projector follows. */
@@ -81,6 +99,8 @@ interface InstanceProjection {
 interface Frame {
   readonly node: BaseNode;
   readonly depth: number;
+  /** Depth of the child rows: one deeper, or the same for a supporting section. */
+  readonly childDepth: number;
   readonly childIds: readonly string[] | null;
   /** Children to visit, in emission (reverse authored) order. */
   readonly children: readonly BaseNode[];
@@ -139,6 +159,7 @@ export class LayerTreeProjector {
   private slicesBuilt = 0;
   private collapsedKeys: ReadonlySet<SceneTargetKey> = new Set();
   private collapsedLengths: Set<number> | undefined;
+  private branchFilter: LayerTreeBranchFilter | undefined;
 
   private readonly pageId: string;
   private readonly graph: LayerTreeGraph;
@@ -235,7 +256,15 @@ export class LayerTreeProjector {
   project(
     rootIds: readonly string[],
     collapsedKeys: ReadonlySet<SceneTargetKey>,
+    branchFilter?: LayerTreeBranchFilter,
   ): LayerTreeItem[] {
+    // Every cached slice was shaped by the filter it was built under.
+    if (
+      branchFilter?.hiddenBranches !== this.branchFilter?.hiddenBranches ||
+      branchFilter?.supportingSections !== this.branchFilter?.supportingSections
+    )
+      this.scope.clear();
+    this.branchFilter = branchFilter;
     this.applyCollapseChanges(collapsedKeys);
     this.collapsedKeys = collapsedKeys;
     this.collapsedLengths = undefined;
@@ -245,6 +274,7 @@ export class LayerTreeProjector {
     const result: LayerTreeItem[] = [];
     // Topmost layer first: roots and siblings are listed in reverse order.
     for (let i = rootIds.length - 1; i >= 0; i--) {
+      if (branchFilter?.hiddenBranches.has(rootIds[i]!)) continue;
       const root = this.graph.getNode(rootIds[i]!);
       if (root) flatten(result, this.slice(root, 0));
     }
@@ -336,9 +366,9 @@ export class LayerTreeProjector {
       const frame = stack[stack.length - 1]!;
       if (frame.next < frame.children.length) {
         const child = frame.children[frame.next++]!;
-        const reused = this.reusable(child, frame.depth + 1);
+        const reused = this.reusable(child, frame.childDepth);
         if (reused) frame.slices.push(reused);
-        else stack.push(this.open(child, frame.depth + 1));
+        else stack.push(this.open(child, frame.childDepth));
         continue;
       }
       stack.pop();
@@ -360,10 +390,29 @@ export class LayerTreeProjector {
   private open(node: BaseNode, depth: number): Frame {
     const target = nodeSceneTarget(node.id);
     const key = sceneTargetKey(target);
-    const collapsed = this.isCollapsed(key, false);
     const childIds = this.childIdsOf(node);
     const head: LayerTreeItem[] = [];
     let children: BaseNode[] = [];
+    const hidden = this.branchFilter?.hiddenBranches;
+    if (this.branchFilter?.supportingSections.has(node.id)) {
+      // A supporting section emits no row; its children take its place.
+      for (const id of childIds ?? []) {
+        if (hidden?.has(id)) continue;
+        const child = this.graph.getNode(id);
+        if (child) children.push(child);
+      }
+      return {
+        node,
+        depth,
+        childDepth: depth,
+        childIds,
+        children: children.reverse(),
+        head,
+        slices: [],
+        next: 0,
+      };
+    }
+    const collapsed = this.isCollapsed(key, false);
     if (hasComponent(node, 'instance')) {
       const instance = this.instance(node);
       const projectedNode = instance.tree?.root.node ?? node;
@@ -373,6 +422,7 @@ export class LayerTreeProjector {
         this.logicalRows(head, node.id, instance.groups, depth + 1);
     } else {
       for (const id of childIds ?? []) {
+        if (hidden?.has(id)) continue;
         const child = this.graph.getNode(id);
         if (child) children.push(child);
       }
@@ -380,7 +430,16 @@ export class LayerTreeProjector {
       children = collapsed ? [] : children.reverse();
     }
     this.rowOwners.set(key, node.id);
-    return { node, depth, childIds, children, head, slices: [], next: 0 };
+    return {
+      node,
+      depth,
+      childDepth: depth + 1,
+      childIds,
+      children,
+      head,
+      slices: [],
+      next: 0,
+    };
   }
 
   private instance(node: BaseNode): InstanceProjection {
@@ -450,4 +509,53 @@ export class LayerTreeProjector {
       draggable: target.kind === 'node',
     };
   }
+}
+
+/** Matching authored nodes keep their tree order, including inside collapsed branches. */
+export function buildMatchingLayerTreeProjection({
+  pageId,
+  graph,
+  components,
+  rootIds,
+  matches,
+}: BuildMatchingLayerTreeProjectionInput): LayerTreeItem[] {
+  if (matches.size === 0) return [];
+  const branches = new Set(matches);
+  for (const id of matches) {
+    let parentId = graph.getNode(id)?.parentId;
+    while (parentId && !branches.has(parentId)) {
+      branches.add(parentId);
+      parentId = graph.getNode(parentId)?.parentId;
+    }
+  }
+
+  const result: LayerTreeItem[] = [];
+  const stack = rootIds.filter((id) => branches.has(id));
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (matches.has(id)) {
+      const node = graph.getNode(id);
+      if (node) {
+        const target = nodeSceneTarget(id);
+        result.push({
+          target,
+          key: sceneTargetKey(target),
+          node: hasComponent(node, 'instance')
+            ? resolveEffectiveInstanceRoot({
+                pageId,
+                components,
+                rootInstance: node,
+              }).node
+            : node,
+          depth: 0,
+          hasChildren: false,
+          draggable: false,
+        });
+      }
+    }
+    for (const childId of graph.getChildIds(id)) {
+      if (branches.has(childId)) stack.push(childId);
+    }
+  }
+  return result;
 }

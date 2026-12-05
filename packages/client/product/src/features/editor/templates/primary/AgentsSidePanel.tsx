@@ -35,9 +35,6 @@ import { AgentChatPanel } from './AgentChatPanel';
 import { useWorkSpace } from './WorkSpaceContext';
 
 export const AGENTS_LIST_WIDTH = SIDEBAR_WIDTH;
-export const AGENTS_CHAT_MIN_WIDTH = 320;
-export const AGENTS_CHAT_DEFAULT_WIDTH = 420;
-export const AGENTS_CHAT_MAX_WIDTH = 900;
 
 /** Both headers sit on the canvas controls' line: the pane inset, then the row's own inset. */
 const HEADER_TOP = WORK_SURFACE_PANE_INSET + CONTROL_ROW_INSET;
@@ -197,8 +194,12 @@ function AgentsListContent() {
 export function AgentsChatColumn({
   chatPanel,
   editorRef,
+  onOpenCodeMode,
+  onOpenDesignMode,
   reveal,
 }: {
+  onOpenCodeMode(): void;
+  onOpenDesignMode(): void;
   chatPanel: PanelContextValue;
   editorRef: RefObject<AiPromptEditorHandle | null>;
   reveal: PanelRevealMotion;
@@ -213,7 +214,11 @@ export function AgentsChatColumn({
         reveal={reveal}
         handle={<Panel.ResizeHandle />}
       >
-        <AgentsChat editorRef={editorRef} />
+        <AgentsChat
+          editorRef={editorRef}
+          onOpenCodeMode={onOpenCodeMode}
+          onOpenDesignMode={onOpenDesignMode}
+        />
       </PanelReveal>
     </Panel.Provider>
   );
@@ -221,7 +226,11 @@ export function AgentsChatColumn({
 
 function AgentsChat({
   editorRef,
+  onOpenCodeMode,
+  onOpenDesignMode,
 }: {
+  onOpenCodeMode(): void;
+  onOpenDesignMode(): void;
   editorRef: RefObject<AiPromptEditorHandle | null>;
 }) {
   const workSpace = useWorkSpace();
@@ -260,8 +269,6 @@ function AgentsChat({
               <X aria-hidden='true' size={16} strokeWidth={1.5} />
             </button>
           </Tooltip>
-          {/* is optical: the lowercase that fills the line sits a
-              pixel below the icons' centre without it. */}
           <h2 className='min-w-0 text-label font-[420] text-app-label-muted'>
             <OverflowFadeText title={title}>{title}</OverflowFadeText>
           </h2>
@@ -279,6 +286,8 @@ function AgentsChat({
         : {})}
       onOpenSession={workSpace.openSession}
       onNewChat={workSpace.newChat}
+      onOpenCodeMode={onOpenCodeMode}
+      onOpenDesignMode={onOpenDesignMode}
     />
   );
 }

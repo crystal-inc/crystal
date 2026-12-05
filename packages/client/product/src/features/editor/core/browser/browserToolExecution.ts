@@ -18,6 +18,7 @@ import { pageEditorSpaceAnchor } from '../workspace/usePageEditorSpaceAnchor';
 import {
   normalizeBrowserUrl,
   type BrowserSession,
+  type BrowserHost,
   type BrowserState,
 } from '@/platform/BrowserHost';
 import type { BrowserPagePlacement } from './placeBrowserPageOnCanvas';
@@ -26,14 +27,15 @@ import type { BrowserTabCapturer } from '../editor-space/editorSpace';
 interface BrowserEditor {
   readonly tabsOwned: boolean;
   getWorkspaceKey(): string | undefined;
-  getPaneWorkspaceKey(pane: EditorPane): string | undefined;
   getPanes(): readonly EditorPane[];
+  getContents(workspaceKey?: string): readonly EditorPaneContent[];
+  getVisibleContents(): readonly EditorPaneContent[];
+  getPresentedContent?(): EditorPaneContent | null;
   getAnchor(): string | null;
   getMainAnchor(): string | null;
-  getMaximizedPaneId?(): string | null;
   getFocusedViewId?(): string | null;
   open(content: EditorPaneContent): void;
-  getBrowserOpenTarget(placement: BrowserOpenPlacement): {
+  getBrowserOpenTarget(placement?: BrowserOpenPlacement): {
     paneId: string;
     open(content: EditorPaneContent): boolean;
   };
@@ -42,13 +44,14 @@ interface BrowserEditor {
   select(viewId: string): void;
 }
 
-/** Operates on canonical editor tabs; the platform only captures the guest already owned by a tab. */
+/** Operates on acquired editor content; the platform captures its existing browser guest. */
 export function createBrowserToolExecution(deps: {
   workspaceId: string;
-  workspaceKey: string;
+  workspaceKey?: string;
   editor: BrowserEditor;
   create(url: string, viewId: string, paneId: string): EditorPaneContent | null;
   assertAccess(): void;
+  captureScreenshot?: BrowserHost['captureScreenshot'];
   /** Places a page on the workspace's canvas; a `null` capturer means a fresh hidden load. */
   placeOnCanvas?(
     page: {
@@ -60,22 +63,16 @@ export function createBrowserToolExecution(deps: {
     signal: AbortSignal,
   ): Promise<BrowserPagePlacement>;
 }) {
-  const { editor, workspaceId, workspaceKey } = deps;
+  const { editor, workspaceId } = deps;
+  const workspaceKey = deps.workspaceKey ?? workspaceId;
   const pagePrefix = pageEditorSpaceAnchor(workspaceKey, '');
   const tabs = () =>
     editor
-      .getPanes()
+      .getContents(editor.tabsOwned ? workspaceKey : undefined)
       .filter(
-        (pane) =>
-          !editor.tabsOwned ||
-          editor.getPaneWorkspaceKey(pane) === workspaceKey,
-      )
-      .flatMap((pane) =>
-        pane.tabs.filter(
-          (tab) =>
-            tab.adapter.browser?.workspaceId === workspaceId &&
-            !tab.adapter.signal.aborted,
-        ),
+        (tab) =>
+          tab.adapter.browser?.workspaceId === workspaceId &&
+          !tab.adapter.signal.aborted,
       );
   const paneFor = (tab: EditorPaneContent) =>
     editor.getPanes().find((pane) => pane.tabs.includes(tab));
@@ -101,14 +98,11 @@ export function createBrowserToolExecution(deps: {
         position: panelSpacePanePositions(panes.length)[panes.indexOf(pane)],
       };
     }
-    const selected = pane?.activeViewId === viewId;
-    const maximizedPaneId = editor.getMaximizedPaneId?.() ?? null;
-    const visible =
-      !!pane &&
-      selected &&
-      !pane.hidden &&
-      isCurrentPane(pane) &&
-      (maximizedPaneId === null || maximizedPaneId === pane.id);
+    const visible = editor.getVisibleContents().includes(tab);
+    const selected =
+      visible ||
+      editor.getPresentedContent?.() === tab ||
+      pane?.activeViewId === viewId;
     return {
       viewId: tab.adapter.descriptor.viewId,
       url: state.url,
@@ -158,6 +152,28 @@ export function createBrowserToolExecution(deps: {
     };
     guard();
     if (input.action === 'list') return { result: { views: tabs().map(page) } };
+    if (input.action === 'screenshot_url') {
+      if (!deps.captureScreenshot)
+        throw new Error(
+          'screenshot-unavailable: hidden browser capture is unavailable',
+        );
+      const url = normalizeBrowserUrl(input.url);
+      const screenshot = await deps.captureScreenshot({
+        url,
+        viewport: {
+          ...(input.viewport ?? { width: 1440, height: 900 }),
+          pixelRatio: 1,
+        },
+        signal: bounded,
+      });
+      guard();
+      if (!screenshot.ok)
+        throw new Error(`${screenshot.error}: ${screenshot.message}`);
+      return BrowserExecutionSchema.parse({
+        result: { url, visible: false },
+        image: screenshot.image,
+      });
+    }
     if (input.action === 'place_on_canvas') {
       const place = deps.placeOnCanvas;
       if (!place)
@@ -255,7 +271,7 @@ export function createBrowserToolExecution(deps: {
     let created = false;
     if (input.action === 'open' && !input.viewId && !tab) {
       const target = editor.tabsOwned
-        ? editor.getBrowserOpenTarget(input.placement ?? 'right')
+        ? editor.getBrowserOpenTarget(input.placement)
         : undefined;
       tab = deps.create(url!, id, target?.paneId ?? 'side') ?? undefined;
       if (!tab)
@@ -324,18 +340,22 @@ export function createBrowserToolExecution(deps: {
           }, maxWaitMs);
         done();
       });
-    const canCaptureInPlace =
-      input.action === 'screenshot' && browser.getSession() !== null;
+    const hasSession = browser.getSession() !== null;
+    const shown =
+      editor.getPresentedContent?.() === owned ||
+      editor.getVisibleContents().includes(owned);
     const initialScreenshot =
       presentation === 'background' &&
       input.action === 'screenshot' &&
-      !canCaptureInPlace &&
+      !hasSession &&
       Boolean(browser.getSnapshot().url ?? browser.getSnapshot().previewTitle);
     const reveal =
       (created && editor.tabsOwned) ||
-      (!canCaptureInPlace && !page(owned).visible);
+      (!shown &&
+        input.action !== 'reload' &&
+        !(input.action === 'screenshot' && hasSession));
     if (presentation === 'background') {
-      if (!browser.getSession()) {
+      if (!hasSession) {
         if (
           browser.codeProject &&
           !browser.getSnapshot().url &&
@@ -350,6 +370,10 @@ export function createBrowserToolExecution(deps: {
             'browser-unavailable: the tab could not start in the background',
           );
       }
+    } else if (input.action === 'reload' && !hasSession && !shown) {
+      throw new Error(
+        'browser-unavailable: the browser tab has not loaded yet',
+      );
     } else if (reveal && !editor.revealSpaceView(id)) {
       const pane = paneFor(owned);
       if (!pane || !isCurrentPane(pane))

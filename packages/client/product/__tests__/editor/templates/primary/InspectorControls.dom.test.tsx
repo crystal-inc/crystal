@@ -92,6 +92,7 @@ describe('EditorZoomControl', () => {
   });
 
   it('exposes and toggles the floating view menu', async () => {
+    useViewportStore.getState().setViewport({ scale: 1.25 });
     const user = userEvent.setup();
     useViewportStore.getState().setViewport({ scale: 1.25 });
     renderControls();

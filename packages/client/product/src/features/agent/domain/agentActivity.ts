@@ -1,5 +1,8 @@
-import type { AgentSessionEventPayload } from '@repo/api-contracts';
-import type { AgentTimelineItem, AgentTimelineTurn } from './agentTimeline';
+import type {
+  AgentTimelineEventPayload,
+  AgentTimelineItem,
+  AgentTimelineTurn,
+} from './agentTimeline';
 import { agentTimelineItemKey } from './agentTimelineItemKey';
 
 export type AgentActivityEntry =
@@ -65,7 +68,7 @@ function scopeItems(
 export function projectAgentActivity(
   previous: AgentTimelineTurn,
   turn: AgentTimelineTurn,
-  payload: AgentSessionEventPayload,
+  payload: AgentTimelineEventPayload,
   seq: number,
   sessionPath: readonly string[],
 ): AgentActivityTrace | undefined {

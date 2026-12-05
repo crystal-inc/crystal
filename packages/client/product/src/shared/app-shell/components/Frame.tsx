@@ -1,4 +1,4 @@
-import type { ComponentPropsWithoutRef, CSSProperties } from 'react';
+import type { ComponentPropsWithRef, CSSProperties } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { APP_SHELL_BAR_HEIGHT } from '../metrics';
 
@@ -11,7 +11,7 @@ export function AppShellFrame({
   className,
   style,
   ...props
-}: ComponentPropsWithoutRef<'section'>) {
+}: ComponentPropsWithRef<'section'>) {
   const frameStyle: AppShellFrameStyle = {
     ...style,
     gridTemplateColumns: 'auto minmax(0, 1fr) auto',

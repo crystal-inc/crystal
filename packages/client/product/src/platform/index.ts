@@ -37,6 +37,7 @@ export type {
   NativeInvokeTimingSample,
   NativeQueueAdmission,
   PerformanceDiagnosticsHost,
+  PickDirectoryResult,
   PickedFile,
   PickFilesRequest,
   PickFilesResult,

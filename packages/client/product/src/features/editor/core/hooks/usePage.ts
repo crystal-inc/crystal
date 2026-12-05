@@ -19,6 +19,7 @@ import { runWorkspaceAction } from '../workspace/workspaceActions';
 import { nextPageName } from '../operations/pages/nextPageName';
 import { neighborPageId } from '../operations/pages/neighborPageId';
 import { useCanvasPageStore, useCanvasPorts } from './useCanvasState';
+import { useNavigateCodePage } from '../code-mode/useCodeModeDockActions';
 import { useEditorNavigationIntent } from './useEditorNavigationIntent';
 import { useOptionalEditorTabsOwner } from './useEditorTabs';
 import { isWorkspacePage } from '../editor-tabs/editorTabs';
@@ -47,16 +48,24 @@ export function usePageActions() {
   const doc = useWorkspaceDoc();
   const setActivePageId = useCanvasPageStore((s) => s.setActivePageId);
 
+  const navigateCodePage = useNavigateCodePage();
+  const setActivePage = useCallback(
+    (id: string) => {
+      if (!navigateCodePage(id)) setActivePageId(id);
+    },
+    [navigateCodePage, setActivePageId],
+  );
+
   const addPage = useCallback(
     async (name?: string): Promise<string> => {
       const stillCurrent = captureNavigation();
       const id = await runWorkspaceAction(doc, 'Add page', () =>
         doc.addPage(name ?? nextPageName(doc.getUserPages())),
       );
-      if (stillCurrent()) setActivePageId(id);
+      if (stillCurrent()) setActivePage(id);
       return id;
     },
-    [doc, setActivePageId, captureNavigation],
+    [doc, setActivePage, captureNavigation],
   );
 
   /**
@@ -134,15 +143,10 @@ export function usePageActions() {
       const newId = await runWorkspaceAction(doc, 'Duplicate page', () =>
         doc.duplicatePageInSlices(id, MAIN_THREAD_WRITE_SLICES),
       );
-      if (stillCurrent()) setActivePageId(newId);
+      if (stillCurrent()) setActivePage(newId);
       return newId;
     },
-    [doc, setActivePageId, captureNavigation],
-  );
-
-  const setActivePage = useCallback(
-    (id: string) => setActivePageId(id),
-    [setActivePageId],
+    [doc, setActivePage, captureNavigation],
   );
 
   const getPages = useCallback(

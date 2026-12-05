@@ -31,7 +31,9 @@ function createComposerDraft(initialText: string, storageKey?: string) {
     text: saved?.text ?? initialText,
     attachments: [],
   }));
-  const canvasReferenceState: CanvasReferenceDraftState = { submittedIds: null };
+  const canvasReferenceState: CanvasReferenceDraftState = {
+    submittedIds: null,
+  };
   const previews = new Map<string, string>();
   const pendingPreviews = new Map<string, Promise<void>>();
   let retired = false;
@@ -48,13 +50,16 @@ function createComposerDraft(initialText: string, storageKey?: string) {
     store.setState({ attachments });
   };
   const scheduleExpiry = (expiresAt: number) => {
-    expiry = setTimeout(() => {
-      for (const id of previews.keys()) releasePreview(id);
-      canvasReferenceState.submittedIds = null;
-      canvasReferenceState.provisional = null;
-      store.setState({ text: '', attachments: [] });
-      if (storageKey) readSavedAgentDraft(storageKey);
-    }, Math.max(0, expiresAt - Date.now()));
+    expiry = setTimeout(
+      () => {
+        for (const id of previews.keys()) releasePreview(id);
+        canvasReferenceState.submittedIds = null;
+        canvasReferenceState.provisional = null;
+        store.setState({ text: '', attachments: [] });
+        if (storageKey) readSavedAgentDraft(storageKey);
+      },
+      Math.max(0, expiresAt - Date.now()),
+    );
   };
   if (saved) scheduleExpiry(saved.expiresAt);
 
@@ -80,7 +85,7 @@ function createComposerDraft(initialText: string, storageKey?: string) {
       if (text !== current) store.setState({ text });
     },
     setAttachments,
-    restoreFailedPrompt(text: string) {
+    prependText(text: string) {
       const current = store.getState().text;
       const prefix = text + '\n';
       if (current === text || current.startsWith(prefix)) {
@@ -90,6 +95,12 @@ function createComposerDraft(initialText: string, storageKey?: string) {
       const { provisional } = canvasReferenceState;
       if (provisional) provisional.baseText = prefix + provisional.baseText;
       this.setText(current ? prefix + current : text);
+    },
+    discardProvisionalCanvasReference() {
+      const provisional = canvasReferenceState.provisional;
+      if (!provisional) return;
+      canvasReferenceState.provisional = null;
+      this.setText(provisional.baseText);
     },
     /**
      * Empty the composer the moment a draft is submitted, before the server has
@@ -134,7 +145,7 @@ function createComposerDraft(initialText: string, storageKey?: string) {
             store.setState({ text: before.text, attachments: before.attachments });
             return;
           }
-          this.restoreFailedPrompt(before.text);
+          this.prependText(before.text);
           const present = new Set(current.attachments.map((file) => file.id));
           store.setState({
             attachments: [

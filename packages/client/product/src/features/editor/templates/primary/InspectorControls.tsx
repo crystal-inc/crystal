@@ -4,9 +4,13 @@ import { SlidersHorizontal } from '@repo/ui-kit/icons';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
+import { useEditorMode } from '@/features/editor/core/code-mode/CodeModeContext';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useSharedInspectorSession } from '@/features/editor/core/hooks/useSharedInspectorSession';
-import { CanvasSessionProvider } from '@/features/editor/core/workspace/CanvasSessionContext';
+import {
+  CanvasSessionProvider,
+  useOptionalCanvasSession,
+} from '@/features/editor/core/workspace/CanvasSessionContext';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { ZoomPanel } from './ZoomPanel';
 import {
@@ -16,7 +20,10 @@ import {
 } from '@/shared/app-shell';
 export function EditorZoomControl() {
   const editor = useEditorSpace();
-  const session = useSharedInspectorSession();
+  const sharedSession = useSharedInspectorSession();
+  const localSession = useOptionalCanvasSession();
+  const code = useEditorMode() === 'code';
+  const session = code && !editor?.panelSpace ? localSession : sharedSession;
   if (editor?.panelSpace && !session) return null;
   const control = <CanvasZoomControl key={session?.descriptor.viewId} />;
   return session ? (

@@ -493,3 +493,245 @@ it('still honours caller cancellation during the local UI callback', async () =>
     unregister();
   }
 });
+
+it('passes reservation and release controls through without opening a tool preview', async () => {
+  const leaseId = 'b4ab4df6-a567-4f38-a564-b1a889f6cda8';
+  const invoke = vi.fn(
+    async (command: string, args?: Record<string, unknown>) => {
+      if (command !== 'local_code_project') return null;
+      const input = args?.input as CodeProjectLocalInput;
+      return input.action === 'reserve'
+        ? { reservation: { project, leaseId } }
+        : { released: true, retained: false };
+    },
+  );
+  const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
+  await host.bindPrincipal('user-1');
+  const open = vi.fn();
+  const unregister = host.registerCodeProjectWorkspace!(
+    'workspace',
+    'user-1',
+    open,
+  );
+  try {
+    expect(
+      await host.codeProject!(
+        'workspace',
+        { action: 'reserve', leaseId },
+        'reserve',
+      ),
+    ).toEqual({ reservation: { project, leaseId } });
+    expect(
+      await host.codeProject!(
+        'workspace',
+        { action: 'release', leaseId, projectId: project.id },
+        'release',
+      ),
+    ).toEqual({ released: true, retained: false });
+    expect(open).not.toHaveBeenCalled();
+  } finally {
+    unregister();
+  }
+});
+
+it('publishes account catalogue changes for project mutations, excluding reads and preview polling', async () => {
+  const host = createNativeLocalAiHost(
+    async (command, args) => {
+      if (command !== 'local_code_project') return null;
+      const input = args?.input as CodeProjectLocalInput;
+      if (input.action === 'list')
+        return {
+          projects: [
+            {
+              id: project.id,
+              name: project.name,
+              directory: project.directory,
+              workspaceId: project.workspaceId,
+            },
+          ],
+        };
+      if (input.action === 'detach') return { projects: [] };
+      if (input.action === 'release')
+        return { released: true, retained: false };
+      if (input.action === 'reserve')
+        return { reservation: { project, leaseId: input.leaseId } };
+      return { project };
+    },
+    (onmessage) => ({ onmessage }),
+  );
+  await host.bindPrincipal('user-1');
+  const listener = vi.fn();
+  const stop = host.onCodeProjectsChanged!(listener);
+  for (const input of [
+    { action: 'list', allWorkspaces: true },
+    { action: 'get', projectId: project.id },
+    { action: 'preview_status', projectId: project.id },
+    { action: 'start_preview', projectId: project.id },
+    { action: 'stop_preview', projectId: project.id },
+  ] satisfies CodeProjectLocalInput[])
+    await host.codeProject!('workspace', input, crypto.randomUUID());
+  expect(listener).not.toHaveBeenCalled();
+  for (const input of [
+    { action: 'create', name: 'Created' },
+    { action: 'attach', directory: project.directory },
+    { action: 'connect_folder', directory: project.directory },
+    { action: 'set_main', projectId: project.id },
+    { action: 'refresh_repository', projectId: project.id },
+    { action: 'detach', projectId: project.id },
+    { action: 'reserve', leaseId: crypto.randomUUID() },
+    { action: 'release', leaseId: crypto.randomUUID(), projectId: project.id },
+  ] satisfies CodeProjectLocalInput[])
+    await host.codeProject!('workspace', input, crypto.randomUUID());
+  expect(listener.mock.calls).toEqual(
+    Array.from({ length: 8 }, () => ['user-1']),
+  );
+  stop();
+  await host.codeProject!(
+    'workspace',
+    { action: 'attach', directory: project.directory },
+    'after-unsubscribe',
+  );
+  expect(listener).toHaveBeenCalledTimes(8);
+  host.onCodeProjectsChanged!(listener);
+  await host.dispose();
+  expect(() => host.onCodeProjectsChanged!(listener)).toThrow('DISPOSED');
+});
+
+it('invalidates metadata after an agent project mutation receipt, but not agent reads', async () => {
+  const host = createNativeLocalAiHost(
+    async (command, args) => {
+      if (command === 'local_ai_execute') publish(args);
+      return null;
+    },
+    (onmessage) => ({ onmessage }),
+  );
+  await host.bindPrincipal('user-1');
+  const changed = vi.fn();
+  host.onCodeProjectsChanged!(changed);
+  for (const input of [
+    { action: 'get', projectId: project.id },
+    { action: 'refresh_repository', projectId: project.id },
+  ] satisfies CodeProjectInput[]) {
+    await drain(host, {
+      ...assignment,
+      command: {
+        kind: 'project.execute',
+        workspaceId: 'workspace',
+        operationId: 'mutation',
+        input,
+      },
+    });
+  }
+  expect(changed).toHaveBeenCalledExactlyOnceWith('user-1');
+});
+
+it.each(['account', 'dispose', 'failure'] as const)(
+  'does not publish a late metadata mutation after %s',
+  async (reason) => {
+    let finish!: (result: unknown) => void;
+    let fail!: (reason: unknown) => void;
+    const host = createNativeLocalAiHost(
+      async (command) =>
+        command === 'local_code_project'
+          ? new Promise((resolve, reject) => {
+              finish = resolve;
+              fail = reject;
+            })
+          : null,
+      (onmessage) => ({ onmessage }),
+    );
+    await host.bindPrincipal('user-1');
+    const changed = vi.fn();
+    host.onCodeProjectsChanged!(changed);
+    const controller = new AbortController();
+    const work = host.codeProject!(
+      'workspace',
+      { action: 'attach', directory: project.directory },
+      'mutation',
+      controller.signal,
+    );
+    const rejected = expect(work).rejects.toThrow();
+    if (reason === 'account') await host.bindPrincipal('user-2');
+    if (reason === 'dispose') await host.dispose();
+    if (reason === 'failure') fail(new Error('failed'));
+    else finish({ project });
+    await rejected;
+    expect(changed).not.toHaveBeenCalled();
+  },
+);
+
+it('invalidates a committed mutation even when its caller stopped waiting', async () => {
+  let finish!: (result: unknown) => void;
+  const host = createNativeLocalAiHost(
+    async (command) =>
+      command === 'local_code_project'
+        ? new Promise((resolve) => {
+            finish = resolve;
+          })
+        : null,
+    (onmessage) => ({ onmessage }),
+  );
+  await host.bindPrincipal('user-1');
+  const changed = vi.fn();
+  host.onCodeProjectsChanged!(changed);
+  const controller = new AbortController();
+  const work = host.codeProject!(
+    'workspace',
+    { action: 'attach', directory: project.directory },
+    'mutation',
+    controller.signal,
+  );
+  const rejected = expect(work).rejects.toThrow();
+  controller.abort();
+  finish({ project });
+  await rejected;
+  expect(changed).toHaveBeenCalledExactlyOnceWith('user-1');
+});
+
+it('passes scoped mapping edits and the corresponding status through the local desktop helper', async () => {
+  const result = {
+    status: 'in_sync',
+    targets: [
+      {
+        targetId: 'web',
+        location: 'Home',
+        files: ['Home.tsx'],
+        verification: 'matches',
+      },
+    ],
+  } as const;
+  const request = {
+    action: 'save_sync',
+    projectId: project.id,
+    design: { kind: 'node', pageId: 'page', nodeId: 'node' },
+    designFingerprint: 'a'.repeat(64),
+    targetId: 'web',
+    location: 'Home',
+    files: ['Home.tsx'],
+    verification: 'matches',
+  } satisfies CodeProjectLocalInput;
+  const expectedScope = {
+    origin: 'library',
+    scope: { origin: 'library', teamId: 'team', projectId: 'crystal-project' },
+  };
+  const invoke = vi.fn(async (command: string) =>
+    command === 'local_code_project' ? result : null,
+  );
+  const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
+  await host.bindPrincipal('user-1');
+  await expect(
+    host.codeProject!(
+      'workspace',
+      request,
+      'sync-operation',
+      undefined,
+      expectedScope,
+    ),
+  ).resolves.toEqual(result);
+  expect(invoke).toHaveBeenCalledWith('local_code_project', {
+    workspaceId: 'workspace',
+    input: request,
+    operationId: 'sync-operation',
+    expectedScope,
+  });
+});

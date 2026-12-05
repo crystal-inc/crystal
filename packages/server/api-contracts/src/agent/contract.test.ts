@@ -18,6 +18,50 @@ import {
 
 const asset = `sha256:${'a'.repeat(64)}`;
 
+it('preserves optional message presentation in accepted input and replayed events', () => {
+  const message = {
+    text: 'Start preview',
+    presentation: 'hidden',
+    attachmentIds: [],
+  };
+  expect(
+    AgentSendMessageInputSchema.parse({
+      ...message,
+      sessionId: 'session',
+      editorContext: { pageId: null, selectedIds: [] },
+    }),
+  ).toMatchObject(message);
+  expect(
+    AgentSessionEventPayloadSchema.parse({
+      ...message,
+      kind: 'turn.queued',
+      ordinal: 1,
+    }),
+  ).toMatchObject(message);
+  expect(
+    AgentSessionEventPayloadSchema.parse({
+      ...message,
+      kind: 'message.received',
+      messageId: 'message',
+    }),
+  ).toMatchObject(message);
+  expect(
+    AgentSendMessageInputSchema.parse({
+      sessionId: 'session',
+      text: 'Hello',
+      editorContext: { pageId: null, selectedIds: [] },
+    }),
+  ).not.toHaveProperty('presentation');
+  expect(
+    AgentSendMessageInputSchema.safeParse({
+      ...message,
+      presentation: 'unknown',
+      sessionId: 'session',
+      editorContext: { pageId: null, selectedIds: [] },
+    }).success,
+  ).toBe(false);
+});
+
 it('accepts the visible views of a Space without requiring a focused pane', () => {
   const input = {
     pageId: null,

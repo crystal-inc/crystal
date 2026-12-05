@@ -1,8 +1,9 @@
+import { useState } from 'react';
 import { getClientHost } from '@/platform';
 import { normalizeBrowserUrl } from '@/platform/BrowserHost';
 import {
+  readCodeProjectPreviewAttemptReference,
   readCodeProjectPreviewReference,
-  type AgentChatAction,
 } from '@repo/api-contracts';
 import {
   useOptionalWorkspaceDoc,
@@ -12,42 +13,83 @@ import {
   useEditorTabsOwner,
   useOptionalEditorTabsOwner,
 } from '@/features/editor/core/hooks/useEditorTabs';
+import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
-import { useWorkspaceProjects } from '@/features/editor/core/code-projects/useWorkspaceProjects';
+import type { WorkspaceProject } from '@/features/editor/core/code-projects/useWorkspaceProjects';
+import {
+  codeProjectPreviewFromStatus,
+  sameCodeProjectPreview,
+} from '@/features/editor/core/code-projects/codeProjectPreviews';
+import { repositoryKey } from '@/features/editor/core/code-projects/workspaceProjectSource';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useWorkspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import { useOptionalAuthServices } from '@/features/auth/core/authServices';
-import type { CurrentChatComponentArtifact } from '@/features/agent/domain/agentArtifacts';
 import {
   AgentChatComponent,
   type ChatComponentArtifact,
 } from '../AgentChatComponent';
 
+type WorkspaceActionHandlers = {
+  onOpenCodeMode?: () => void;
+  onOpenDesignMode?: () => void;
+  onChooseProject?: () => void;
+  connectedProjects?: readonly WorkspaceProject[];
+  onConnectProject?: (
+    directory: string,
+  ) => Promise<WorkspaceProject | undefined>;
+  onRepositoryLink?: (repositoryUrl: string) => void;
+};
+
 /** A historic card is bound to its document, never whichever workspace is now foreground. */
 export function AgentChatWorkspaceComponent({
   artifact,
   documentId,
-}: Readonly<{ artifact: ChatComponentArtifact; documentId: string }>) {
+  ...handlers
+}: Readonly<
+  {
+    artifact: ChatComponentArtifact;
+    documentId: string;
+  } & WorkspaceActionHandlers
+>) {
   const document = useOptionalWorkspaceDoc();
   const owner = useOptionalEditorTabsOwner();
-  if (!document || document.id !== documentId || !owner)
+  const action = artifact.action;
+  if (
+    !document ||
+    document.id !== documentId ||
+    !owner ||
+    (action.type === 'open-code-mode' && !handlers.onOpenCodeMode) ||
+    (action.type === 'open-design-mode' && !handlers.onOpenDesignMode) ||
+    ('directory' in action && !handlers.onConnectProject) ||
+    ('repositoryUrl' in action && !handlers.onRepositoryLink)
+  )
     return <AgentChatComponent artifact={artifact} />;
-  return <WorkspaceAction artifact={artifact} />;
+  return <WorkspaceAction artifact={artifact} {...handlers} />;
 }
 
 function WorkspaceAction({
   artifact,
-}: Readonly<{ artifact: CurrentChatComponentArtifact }>) {
+  onOpenCodeMode,
+  onOpenDesignMode,
+  onConnectProject,
+  onRepositoryLink,
+  onChooseProject,
+  connectedProjects = [],
+}: Readonly<{ artifact: ChatComponentArtifact } & WorkspaceActionHandlers>) {
   const document = useWorkspaceDoc();
   const identity = useWorkspaceViewIdentity();
   const owner = useEditorTabsOwner();
+  const editor = useEditorSpace();
+  const [connectedProjectId, setConnectedProjectId] = useState<string>();
   const auth = useOptionalAuthServices();
-  const projects = useWorkspaceProjects(document.id);
   const tabs = useEditorTabActions();
   const projectId =
     artifact.action.type === 'open-browser'
       ? readCodeProjectPreviewReference(artifact.references)
       : undefined;
+  const previewAttemptId = projectId
+    ? readCodeProjectPreviewAttemptReference(artifact.references)
+    : undefined;
   const assertCurrentDocument = () => {
     const workspace = owner.controller.getSnapshot();
     if (
@@ -67,6 +109,11 @@ function WorkspaceAction({
       throw new Error('This account is no longer active.');
     return session.principal.sessionId;
   };
+  const assertProjectSession = (session: string | undefined) => {
+    assertCurrentDocument();
+    if (currentProjectSession() !== session)
+      throw new Error('This account is no longer active.');
+  };
   const resolveProject = async (id: string) => {
     assertCurrentDocument();
     const session = currentProjectSession();
@@ -75,9 +122,7 @@ function WorkspaceAction({
       { action: 'get', projectId: id },
       crypto.randomUUID(),
     );
-    assertCurrentDocument();
-    if (currentProjectSession() !== session)
-      throw new Error('This account is no longer active.');
+    assertProjectSession(session);
     const project = result && 'project' in result ? result.project : undefined;
     if (project?.id !== id || project.workspaceId !== document.id)
       throw new Error('This project preview is unavailable on this device.');
@@ -88,39 +133,149 @@ function WorkspaceAction({
         const { runtime } = await resolveProject(projectId);
         if (runtime?.phase !== 'ready' || !runtime.url)
           throw new Error('Open the project preview in Crystal first.');
+        if (previewAttemptId && runtime.attemptId !== previewAttemptId)
+          throw new Error('This preview attempt is no longer running.');
         return normalizeBrowserUrl(runtime.url);
       }
     : undefined;
-  const execute = async (action: AgentChatAction): Promise<void> => {
+  const openProjectPreview = async (
+    projectId: string,
+    previewAttemptId?: string,
+  ) => {
+    const session = currentProjectSession();
+    if (!previewAttemptId) {
+      const opened = await tabs.openCodeProject(
+        { id: projectId, workspaceId: document.id },
+        undefined,
+        () => assertProjectSession(session),
+      );
+      if (!opened) throw new Error('The project preview could not be opened.');
+      return;
+    }
+    if (!editor?.isCodePresentationActive())
+      throw new Error('Open Code mode to view this project preview.');
+    const host = getClientHost().localAi;
+    if (!host?.codeProject)
+      throw new Error('This project preview is unavailable on this device.');
+    const activation = editor.getCodeActivationRevision();
+    const isCurrent = () =>
+      getCurrentDoc() === document &&
+      editor.isCodePresentationActive() &&
+      editor.getCodeActivationRevision() === activation;
+    const readReadyAttempt = async () => {
+      const result = await host.codeProject!(
+        document.id,
+        { action: 'preview_status', projectId, includeRecipe: true },
+        crypto.randomUUID(),
+      ).catch(() => undefined);
+      assertProjectSession(session);
+      if (!result || !('project' in result)) return undefined;
+      const { project } = result;
+      if (
+        project.id !== projectId ||
+        project.workspaceId !== document.id ||
+        project.status !== 'ready' ||
+        project.runtime?.phase !== 'ready' ||
+        project.runtime.attemptId !== previewAttemptId ||
+        !project.runtime.url
+      )
+        return undefined;
+      return {
+        project,
+        reference: codeProjectPreviewFromStatus(result, document.id),
+      };
+    };
+    const ready = await readReadyAttempt();
+    if (!isCurrent()) return;
+    const opened =
+      ready &&
+      (await editor.openCodeProjectPreview(
+        ready.reference,
+        ready.project.connected === true,
+        true,
+        undefined,
+        async () => {
+          const latest = await readReadyAttempt();
+          if (
+            !isCurrent() ||
+            !latest ||
+            !sameCodeProjectPreview(latest.reference, ready.reference)
+          )
+            return false;
+          owner.previews
+            .entry(ready.reference)
+            .expectReadyAttempt(previewAttemptId);
+          return true;
+        },
+      ));
+    if (!opened && isCurrent())
+      throw new Error('This preview attempt is no longer running.');
+  };
+  const execute = async (
+    action: ChatComponentArtifact['action'],
+  ): Promise<void> => {
     assertCurrentDocument();
     switch (action.type) {
-      case 'connect-project':
-        await projects.attach(action.directory);
+      case 'open-code-mode':
+        if (action.projectId && action.previewAttemptId)
+          await openProjectPreview(action.projectId, action.previewAttemptId);
+        else onOpenCodeMode?.();
         return;
-      case 'open-browser':
-        if (projectId) {
-          const project = await resolveProject(projectId);
-          if (
-            !tabs.openCodeProject({
-              id: project.id,
-              name: project.name,
-              workspaceId: document.id,
-            })
-          )
-            throw new Error('The project preview could not be opened.');
-          return;
+      case 'open-design-mode':
+        onOpenDesignMode?.();
+        return;
+      case 'connect-project': {
+        if ('directory' in action) {
+          const project = await onConnectProject?.(action.directory);
+          if (project) setConnectedProjectId(project.id);
+        } else if ('repositoryUrl' in action) {
+          onRepositoryLink?.(action.repositoryUrl);
         }
-        if (!tabs.openBrowserPreview(action.url))
-          throw new Error('The browser is unavailable.');
         return;
+      }
+      case 'open-browser': {
+        if (projectId) {
+          await openProjectPreview(projectId, previewAttemptId);
+        } else if (!tabs.openBrowserPreview(action.url)) {
+          throw new Error('The browser is unavailable.');
+        }
+        return;
+      }
     }
   };
   return (
     <AgentChatComponent
       artifact={artifact}
       onAction={execute}
+      connected={connectedProjects.some(
+        (project) =>
+          project.id === connectedProjectId ||
+          matchesConnection(artifact.action, project),
+      )}
+      errorAction={
+        artifact.action.type === 'connect-project' &&
+        'directory' in artifact.action &&
+        onChooseProject
+          ? { label: 'Choose folder', onClick: onChooseProject }
+          : undefined
+      }
       resolveBrowserUrl={resolveBrowserUrl}
       externalBrowsers={getClientHost().browser?.externalBrowsers}
     />
   );
+}
+
+function matchesConnection(
+  action: ChatComponentArtifact['action'],
+  project: WorkspaceProject,
+) {
+  if (action.type !== 'connect-project') return false;
+  if ('directory' in action) return action.directory === project.directory;
+  if ('repositoryUrl' in action && project.repositoryUrl) {
+    return (
+      repositoryKey(action.repositoryUrl) ===
+      repositoryKey(project.repositoryUrl)
+    );
+  }
+  return false;
 }

@@ -25,7 +25,7 @@ it('restores chat and Agents visibility for the same document without leaking to
     chatOpen: true,
     view: { kind: 'chat', sessionId: 'selected' },
   }));
-  expect(restoreAgentsPanels('library-a:doc', true)).toEqual({
+  expect(restoreAgentsPanels('library-a:doc')).toEqual({
     listOpen: true,
     chatOpen: true,
   });
@@ -37,11 +37,7 @@ it('restores chat and Agents visibility for the same document without leaking to
     kind: 'new-chat',
     modelId: null,
   });
-  expect(restoreAgentsPanels('library-b:doc', true)).toEqual({
-    listOpen: false,
-    chatOpen: false,
-  });
-  expect(restoreAgentsPanels('library-a:doc', false)).toEqual({
+  expect(restoreAgentsPanels('library-b:doc')).toEqual({
     listOpen: false,
     chatOpen: false,
   });
@@ -75,14 +71,14 @@ it('falls back safely when stored preferences are invalid', () => {
     kind: 'chat',
     sessionId: '',
   });
-  editorStorage.set(`${EDITOR_STORAGE_KEYS.workSpaceView}:agents:doc`, {
+  editorStorage.set(`${EDITOR_STORAGE_KEYS.workSpaceView}:agents:design:doc`, {
     chatOpen: 'yes',
   });
   expect(restoreWorkSpaceView('doc')).toEqual({
     kind: 'new-chat',
     modelId: null,
   });
-  expect(restoreAgentsPanels('doc', true)).toEqual({
+  expect(restoreAgentsPanels('doc')).toEqual({
     listOpen: false,
     chatOpen: false,
   });

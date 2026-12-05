@@ -39,28 +39,23 @@ describe('ProjectPreviewStatus', () => {
 
     expect(screen.getByRole('status').textContent).toContain('Preview stopped');
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await user.click(screen.getByRole('button', { name: 'Start preview' }));
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
-  it('keeps error details closed and offers the active recovery conversation', async () => {
+  it('shows the startup failure and offers a manual retry', async () => {
     const user = userEvent.setup();
-    const onOpenAgent = vi.fn();
+    const onRetry = vi.fn();
     render(
       <ProjectPreviewStatus
         name='Studio website'
         phase='failed'
         error='Website service exited before it was ready.'
-        recovery='running'
-        onRetry={vi.fn()}
-        onOpenAgent={onOpenAgent}
+        onRetry={onRetry}
       />,
     );
 
-    expect(screen.getByRole('status').textContent).toContain(
-      'The agent is checking what went wrong.',
-    );
-    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    screen.getByRole('heading', { name: 'Preview couldn’t start' });
     const details = screen.getByText('Error details').closest('details');
     expect(details?.open).toBe(false);
     await user.click(screen.getByText('Error details'));
@@ -68,7 +63,7 @@ describe('ProjectPreviewStatus', () => {
     expect(details?.textContent).toContain(
       'Website service exited before it was ready.',
     );
-    await user.click(screen.getByRole('button', { name: 'Open agent' }));
-    expect(onOpenAgent).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 });

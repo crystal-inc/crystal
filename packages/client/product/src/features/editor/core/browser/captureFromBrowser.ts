@@ -3,6 +3,7 @@ import { prepareBackgroundTasks } from '@/shared/background/runBackgroundTask';
 import type { CaptureTarget } from '@repo/web-capture/bridge/protocol';
 import type {
   BrowserCaptureRequest,
+  BrowserCaptureResult,
   BrowserHost,
   BrowserState,
 } from '@/platform/BrowserHost';
@@ -79,7 +80,15 @@ export async function captureFromBrowser(
         ? { notFound: true as const }
         : {}),
     };
-  const name = captureName(state, target);
+  return decodeBrowserCapture(result, captureName(state, target), signal);
+}
+
+/** Lower an already captured browser view to editable nodes with its assets. */
+export async function decodeBrowserCapture(
+  result: Extract<BrowserCaptureResult, { ok: true }>,
+  name: string,
+  signal?: AbortSignal,
+): Promise<BrowserCaptureOutcome> {
   const converted = await convertCapturedPageInBackground(
     {
       source: {

@@ -2,6 +2,7 @@ import {
   resolveSceneTarget,
   type ResolveSceneTargetInput,
   type SceneGraphLike,
+  type SceneTarget,
 } from '@repo/engine/scene';
 import { createCacheScope } from '@repo/shared';
 import { projectedSceneGraph } from '@repo/renderer/rendering/helpers/projectedSceneGraph';
@@ -32,11 +33,20 @@ export function readAgentCanvasGeometry(
   });
 }
 
+/** A node target is visible only when it and every ancestor are visible. */
 function visibleTargetCorners(
-  input: ResolveSceneTargetInput,
+  input: ResolveSceneTargetInput & {
+    readonly target: Extract<SceneTarget, { kind: 'node' }>;
+  },
 ): CanvasQuad | null {
   const resolved = resolveSceneTarget(input);
-  if (!resolved?.node.components.appearance.visible) return null;
+  if (
+    !resolved?.node.components.appearance.visible ||
+    input.graph
+      .getAncestors(input.target.nodeId)
+      .some((node) => !node.components.appearance.visible)
+  )
+    return null;
   const corners = resolvedTargetWorldCorners(resolved);
   return corners.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y))
     ? corners
