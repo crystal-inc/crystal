@@ -1323,42 +1323,54 @@ function hoverAnchors(chrome: FlatChromeState): Point[] {
  * anyway; a re-introduced gate would most naturally land at this call site.
  */
 describe('ChromeProducer — hover outline over a selected element', () => {
-  it.each([
-    { count: 2000, selectedHover: true, visible: true },
-    { count: 2001, selectedHover: true, visible: false },
-    { count: 2001, selectedHover: false, visible: true },
-  ])(
-    '$count members, selectedHover=$selectedHover: hover follows the aggregate outline policy',
-    ({ count, selectedHover, visible }) => {
-      const graph = createStandaloneSceneGraph();
-      const ids: string[] = [];
-      graph.batchUpdate(() => {
-        for (let index = 0; index < count; index++) {
-          ids.push(
-            addRect(graph, { x: index * 20, y: 0, width: 12, height: 12 }),
-          );
-        }
-      });
-      const other = addRect(graph, { x: 0, y: 100, width: 12, height: 12 });
+  it('outlines a selected hover up to 2,000 members and an unrelated hover above it', () => {
+    const graph = createStandaloneSceneGraph();
+    const ids: string[] = [];
+    graph.batchUpdate(() => {
+      for (let index = 0; index < 2_000; index++) {
+        ids.push(addRect(graph, { x: index * 20, y: 0, width: 12, height: 12 }));
+      }
+    });
+    const other = addRect(graph, { x: 0, y: 100, width: 12, height: 12 });
+    const build = (hoveredId: string) => {
       const producer = new ChromeProducer(
-        makeContext(
-          {},
-          {
-            graph,
-            selectedIds: new Set(ids),
-            hoveredId: selectedHover ? ids[0]! : other,
-          },
-        ),
+        makeContext({}, { graph, selectedIds: new Set(ids), hoveredId }),
       );
       try {
-        const chrome = producer.build();
-        expect(chrome.hover !== null).toBe(visible);
-        if (count > 2000) expect(chrome.selection).toHaveLength(1);
+        return producer.build();
       } finally {
         producer.dispose();
       }
-    },
-  );
+    };
+    try {
+      expect(hoverAnchors(build(ids[0]!))).toEqual([
+        { x: 0, y: 0 },
+        { x: 12, y: 0 },
+        { x: 12, y: 12 },
+        { x: 0, y: 12 },
+      ]);
+
+      const extra = createTestNode('rect', {
+        transform: { x: 40_000, y: 0, width: 12, height: 12, rotation: 0 },
+      });
+      graph.addNode(extra, null, ids.length);
+      ids.push(extra.id);
+      const selectedHover = build(ids[0]!);
+      expect(selectedHover.hover).toBeNull();
+      expect(selectedHover.selection).toHaveLength(1);
+
+      const unrelatedHover = build(other);
+      expect(unrelatedHover.selection).toHaveLength(1);
+      expect(hoverAnchors(unrelatedHover)).toEqual([
+        { x: 0, y: 100 },
+        { x: 12, y: 100 },
+        { x: 12, y: 112 },
+        { x: 0, y: 112 },
+      ]);
+    } finally {
+      graph.destroy();
+    }
+  });
 
   it('outlines a selected element the pointer is still resting on', () => {
     const graph = createStandaloneSceneGraph();
