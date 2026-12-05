@@ -17,58 +17,32 @@ afterEach(() => {
 });
 
 describe('MacDownloadOptions', () => {
-  it.each([
-    ['arm', 'Apple Silicon', '/arm.dmg', 'Intel'],
-    ['x86', 'Intel', '/intel.dmg', 'Apple Silicon'],
-  ])(
-    'recommends the installer matching %s',
-    async (architecture, chip, href, other) => {
-      const getHighEntropyValues = vi.fn().mockResolvedValue({ architecture });
-      vi.stubGlobal('navigator', {
-        userAgent: macUserAgent,
-        userAgentData: { platform: 'macOS', getHighEntropyValues },
-        maxTouchPoints: 0,
-      });
-      render(<MacDownloadOptions {...release} />);
-      const disclosure = (await screen.findByText('Other version')).closest(
-        'details',
-      );
-      const link = screen.getByRole('link', {
-        name: `Download for ${chip}`,
-      });
-      expect(link.getAttribute('href')).toBe(href);
-      expect(link.closest('details')).toBeNull();
-      expect(getHighEntropyValues).toHaveBeenCalledWith(['architecture']);
-      expect(disclosure?.open).toBe(false);
-      expect(
-        screen
-          .getByRole('link', { name: 'Download for ' + other })
-          .closest('details'),
-      ).toBe(disclosure);
-      disclosure!.open = true;
-      expect(
-        screen.getByRole('link', { name: 'Download for ' + other }),
-      ).toBeTruthy();
-    },
-  );
-
-  it('offers both links under a chooser when Safari leaves the Mac chip unknown', async () => {
-    vi.stubGlobal('navigator', { userAgent: macUserAgent, maxTouchPoints: 0 });
+  it('recommends the installer matching x86', async () => {
+    const getHighEntropyValues = vi.fn().mockResolvedValue({
+      architecture: 'x86',
+    });
+    vi.stubGlobal('navigator', {
+      userAgent: macUserAgent,
+      userAgentData: { platform: 'macOS', getHighEntropyValues },
+      maxTouchPoints: 0,
+    });
     render(<MacDownloadOptions {...release} />);
-    const disclosure = screen
-      .getByText('Choose your Mac version')
-      .closest('details');
+    const disclosure = (await screen.findByText('Other version')).closest(
+      'details',
+    );
+    const link = screen.getByRole('link', { name: 'Download for Intel' });
+    expect(link.getAttribute('href')).toBe('/intel.dmg');
+    expect(link.closest('details')).toBeNull();
+    expect(getHighEntropyValues).toHaveBeenCalledWith(['architecture']);
     expect(disclosure?.open).toBe(false);
-    expect(
-      screen
-        .getAllByRole('link')
-        .every((link) => link.closest('details:not([open])')),
-    ).toBe(true);
+    const alternate = screen.getByRole('link', {
+      name: 'Download for Apple Silicon',
+    });
+    expect(alternate.closest('details')).toBe(disclosure);
     disclosure!.open = true;
     expect(
-      screen.getAllByRole('link').map((link) => link.getAttribute('href')),
-    ).toEqual(['/arm.dmg', '/intel.dmg']);
-    expect(screen.queryByText('Only macOS is supported')).toBeNull();
+      screen.getByRole('link', { name: 'Download for Apple Silicon' }),
+    ).toBe(alternate);
   });
 
   it.each([
@@ -112,12 +86,12 @@ describe('MacDownloadOptions', () => {
       .spyOn(document, 'visibilityState', 'get')
       .mockReturnValue('hidden');
     window.history.replaceState(null, '', `/download#${receipt}`);
+    const getHighEntropyValues = vi.fn().mockResolvedValue({
+      architecture: 'arm',
+    });
     vi.stubGlobal('navigator', {
       userAgent: macUserAgent,
-      userAgentData: {
-        platform: 'macOS',
-        getHighEntropyValues: async () => ({ architecture: 'arm' }),
-      },
+      userAgentData: { platform: 'macOS', getHighEntropyValues },
       maxTouchPoints: 0,
     });
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
@@ -155,10 +129,17 @@ describe('MacDownloadOptions', () => {
     ]);
     const pageId = capture[0].pageId;
 
+    const disclosure = otherVersion.closest('details');
     expect(primary.getAttribute('href')).toBe('/arm.dmg');
+    expect(primary.closest('details')).toBeNull();
+    expect(getHighEntropyValues).toHaveBeenCalledWith(['architecture']);
+    expect(disclosure?.open).toBe(false);
+    const intel = screen.getByRole('link', { name: 'Download for Intel' });
+    expect(intel.closest('details')).toBe(disclosure);
     await user.click(primary);
     await user.click(otherVersion);
-    const intel = screen.getByRole('link', { name: 'Download for Intel' });
+    expect(disclosure?.open).toBe(true);
+    expect(screen.getByRole('link', { name: 'Download for Intel' })).toBe(intel);
     expect(intel.getAttribute('href')).toBe('/intel.dmg');
     await user.click(intel);
     expect(
@@ -181,7 +162,20 @@ describe('MacDownloadOptions', () => {
     vi.stubGlobal('fetch', fetchMock);
     const user = userEvent.setup();
     render(<MacDownloadOptions {...release} />);
-    await user.click(screen.getByText('Choose your Mac version'));
+    const chooser = screen.getByText('Choose your Mac version');
+    const disclosure = chooser.closest('details');
+    expect(disclosure?.open).toBe(false);
+    expect(
+      screen
+        .getAllByRole('link')
+        .every((link) => link.closest('details:not([open])')),
+    ).toBe(true);
+    await user.click(chooser);
+    expect(disclosure?.open).toBe(true);
+    expect(
+      screen.getAllByRole('link').map((link) => link.getAttribute('href')),
+    ).toEqual(['/arm.dmg', '/intel.dmg']);
+    expect(screen.queryByText('Only macOS is supported')).toBeNull();
     await user.click(screen.getByRole('link', { name: 'Download for Intel' }));
     expect(JSON.parse(String(fetchMock.mock.lastCall?.[1]?.body))).toEqual({
       event: 'download_clicked',
