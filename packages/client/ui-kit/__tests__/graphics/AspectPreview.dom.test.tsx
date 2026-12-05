@@ -8,47 +8,27 @@ import {
 afterEach(() => cleanup());
 
 describe('aspectPreviewShape', () => {
-  it('makes a landscape size wider than it is tall', () => {
-    const shape = aspectPreviewShape(1920, 1080, 20, 3);
+  it('fits landscape, portrait and square shapes inside the inset box', () => {
+    const landscape = aspectPreviewShape(1920, 1080, 20, 3)!;
+    const portrait = aspectPreviewShape(393, 852, 20, 3)!;
+    const square = aspectPreviewShape(1080, 1080, 20, 3)!;
+    expect(landscape.width).toBeGreaterThan(landscape.height);
+    expect(portrait.height).toBeGreaterThan(portrait.width);
+    expect(square.width).toBe(square.height);
 
-    expect(shape).not.toBeNull();
-    expect(shape!.width).toBeGreaterThan(shape!.height);
-  });
-
-  it('makes a portrait size taller than it is wide', () => {
-    const shape = aspectPreviewShape(393, 852, 20, 3);
-
-    expect(shape!.height).toBeGreaterThan(shape!.width);
-  });
-
-  it('makes a square size equal on both sides', () => {
-    const shape = aspectPreviewShape(1080, 1080, 20, 3);
-
-    expect(shape!.width).toBe(shape!.height);
-  });
-
-  it('keeps every side inside the box, insets included', () => {
-    for (const [w, h] of [
+    for (const [width, height] of [
       [2560, 1440],
       [1584, 396],
       [136, 170],
     ] as const) {
-      const shape = aspectPreviewShape(w, h, 20, 3);
-
-      expect(shape!.width).toBeLessThanOrEqual(16);
-      expect(shape!.height).toBeLessThanOrEqual(16);
+      const shape = aspectPreviewShape(width, height, 20, 3)!;
+      expect(shape.width).toBeLessThanOrEqual(16);
+      expect(shape.height).toBeLessThanOrEqual(16);
     }
   });
 
-  it('floors an extreme ratio at minSide instead of rounding it to nothing', () => {
-    // No built-in preset is this extreme — the widest is the 1584 × 396
-    // LinkedIn banner at 4:1 — so the floor exists for user-entered sizes.
-    const shape = aspectPreviewShape(1000, 10, 20, 3);
-
-    expect(shape!.height).toBe(3);
-  });
-
-  it('honours a non-default box and minSide rather than merely accepting them', () => {
+  it('keeps thin shapes visible at default and custom sizes', () => {
+    expect(aspectPreviewShape(1000, 10, 20, 3)?.height).toBe(3);
     // Deliberately off the defaults (box 20, minSide 3): at the defaults an
     // assertion cannot tell "parameter honoured" from "parameter ignored", so
     // do not simplify these values back down.
@@ -71,28 +51,20 @@ describe('aspectPreviewShape', () => {
 });
 
 describe('AspectPreview', () => {
-  it('renders a box-sized container holding the proportional shape', () => {
-    const { container } = render(<AspectPreview width={393} height={852} />);
-
+  it('renders a decorative proportional shape and removes it for unusable sizes', () => {
+    const { container, rerender } = render(
+      <AspectPreview width={393} height={852} />,
+    );
     const box = container.firstElementChild as HTMLElement;
+    expect(box.getAttribute('aria-hidden')).toBe('true');
     expect(box.style.width).toBe('20px');
     expect(box.style.height).toBe('20px');
 
     const shape = box.firstElementChild as HTMLElement;
     expect(shape.style.width).toBe('7px');
     expect(shape.style.height).toBe('16px');
-  });
 
-  it('renders an empty box rather than NaN sizes for unusable input', () => {
-    const { container } = render(<AspectPreview width={0} height={0} />);
-
-    const box = container.firstElementChild as HTMLElement;
-    expect(box.children).toHaveLength(0);
-  });
-
-  it('hides itself from assistive tech, since the row states its name and size', () => {
-    const { container } = render(<AspectPreview width={393} height={852} />);
-
-    expect(container.firstElementChild!.getAttribute('aria-hidden')).toBe('true');
+    rerender(<AspectPreview width={0} height={0} />);
+    expect(container.firstElementChild?.children).toHaveLength(0);
   });
 });

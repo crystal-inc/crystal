@@ -270,12 +270,13 @@ describe('useScrub ownership', () => {
     ).toBe('10');
   });
 
-  it('follows cursor distance before pointer lock is granted', async () => {
+  it('uses CSS cursor distance before pointer lock and relative motion after the grant', async () => {
     HTMLElement.prototype.requestPointerLock = vi.fn();
     render(<InputHarness onChange={() => {}} />);
+    const label = screen.getByText('Width');
     const user = userEvent.setup();
     await user.pointer({
-      target: screen.getByText('Width'),
+      target: label,
       keys: '[MouseLeft>]',
       coords: { clientX: 100, clientY: 100 },
     });
@@ -308,6 +309,16 @@ describe('useScrub ownership', () => {
       ),
     );
     expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('11');
+
+    Object.defineProperty(document, 'pointerLockElement', {
+      configurable: true,
+      writable: true,
+      value: label,
+    });
+    await user.pointer({ target: label, coords: { clientX: 105 } });
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('11');
+    fireEvent.mouseMove(window, { clientX: 101, movementX: 2 });
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('13');
     await user.pointer('[/MouseLeft]');
   });
 
@@ -452,30 +463,6 @@ describe('useScrub ownership', () => {
       coords: { clientX: 100 },
     });
     await user.pointer({ target: document.body, coords: { clientX: 105 } });
-    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('15');
-    await user.pointer('[/MouseLeft]');
-  });
-
-  it('switches to relative motion when the cursor becomes locked', async () => {
-    HTMLElement.prototype.requestPointerLock = vi.fn();
-    render(<InputHarness onChange={() => {}} />);
-    const label = screen.getByText('Width');
-    const user = userEvent.setup();
-    await user.pointer({
-      target: label,
-      keys: '[MouseLeft>]',
-      coords: { clientX: 100 },
-    });
-    await user.pointer({ target: label, coords: { clientX: 103 } });
-    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('13');
-    Object.defineProperty(document, 'pointerLockElement', {
-      configurable: true,
-      writable: true,
-      value: label,
-    });
-    await user.pointer({ target: label, coords: { clientX: 105 } });
-    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('13');
-    fireEvent.mouseMove(window, { clientX: 103, movementX: 2 });
     expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('15');
     await user.pointer('[/MouseLeft]');
   });

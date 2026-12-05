@@ -86,19 +86,22 @@ describe('<Input.Value> editing commit lifecycle', () => {
     expect(document.activeElement).toBe(elsewhere);
   });
 
-  it('commits exactly once on Enter (no double-commit from the cleanup)', async () => {
+  it('releases focus on Enter and commits once through teardown', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
-    renderInput(onChange);
+    const { unmount } = renderInput(onChange);
 
     await user.click(screen.getByLabelText('X')); // read-only → editing
     const input = screen.getByLabelText('X');
+    expect(document.activeElement).toBe(input);
     await user.clear(input);
     await user.type(input, '50');
     await user.keyboard('{Enter}');
 
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onChange).toHaveBeenCalledWith(50);
+    expect(document.activeElement).not.toBe(screen.getByLabelText('X'));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(50);
+    unmount();
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(50);
   });
 
   it('commits the live draft when the input unmounts while editing', async () => {
@@ -126,20 +129,17 @@ describe('<Input.Value> editing commit lifecycle', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it.each(['{Enter}', '{Escape}'])(
-    'releases focus when %s leaves editing, so canvas shortcuts work again',
-    async (key) => {
-      const user = userEvent.setup();
-      const onChange = vi.fn();
-      renderInput(onChange);
-      const input = screen.getByLabelText<HTMLInputElement>('X');
-      await user.click(input);
-      expect(document.activeElement).toBe(input);
-      await user.keyboard(`7${key}`);
-      expect(document.activeElement).not.toBe(
-        screen.getByLabelText<HTMLInputElement>('X'),
-      );
-      expect(onChange).toHaveBeenCalledTimes(key === '{Enter}' ? 1 : 0);
-    },
-  );
+  it('releases focus and abandons the draft on Escape so canvas shortcuts work again', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const { unmount } = renderInput(onChange);
+    const input = screen.getByLabelText('X');
+    await user.click(input);
+    expect(document.activeElement).toBe(input);
+    await user.keyboard('7{Escape}');
+    expect(document.activeElement).not.toBe(screen.getByLabelText('X'));
+    expect(onChange).not.toHaveBeenCalled();
+    unmount();
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });
