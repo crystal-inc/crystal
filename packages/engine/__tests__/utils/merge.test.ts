@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { deepAssign } from '../../src/utils/merge';
 
 describe('deepAssign', () => {
-  it('replaces primitives at the top level', () => {
+  it('replaces top-level primitives on the same target', () => {
     const target = { a: 1, b: 2 };
-    deepAssign(target, { a: 99 });
+    expect(deepAssign(target, { a: 99 })).toBe(target);
     expect(target).toEqual({ a: 99, b: 2 });
   });
 
@@ -24,11 +24,5 @@ describe('deepAssign', () => {
     const target = { items: [1, 2, 3] };
     deepAssign(target, { items: [9] });
     expect(target).toEqual({ items: [9] });
-  });
-
-  it('returns the same target reference', () => {
-    const target = { a: 1 };
-    const result = deepAssign(target, { a: 2 });
-    expect(result).toBe(target);
   });
 });

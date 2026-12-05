@@ -31,10 +31,12 @@ describe('assertNumber', () => {
   // range check downstream is NaN-permeable (all NaN comparisons are false). It
   // must therefore enforce finiteness itself rather than inherit it from the
   // canonicalization pass a caller happens to run first.
-  it.each(NON_FINITE)('rejects the non-finite value %p', (value) => {
-    expect(() => assertNumber(value, 'value')).toThrow(
-      /value must be a finite number/,
-    );
+  it('rejects all non-finite values', () => {
+    for (const value of NON_FINITE) {
+      expect(() => assertNumber(value, 'value')).toThrow(
+        /value must be a finite number/,
+      );
+    }
   });
 });
 
@@ -49,9 +51,11 @@ describe('validateRgba', () => {
     );
   });
 
-  it.each(NON_FINITE)('rejects the non-finite channel value %p', (value) => {
-    expect(() => validateRgba({ r: value, g: 0, b: 0, a: 1 }, 'color')).toThrow(
-      /color\.r must be a finite number/,
-    );
+  it('rejects every non-finite channel value', () => {
+    for (const value of NON_FINITE) {
+      expect(() => validateRgba({ r: value, g: 0, b: 0, a: 1 }, 'color')).toThrow(
+        /color\.r must be a finite number/,
+      );
+    }
   });
 });

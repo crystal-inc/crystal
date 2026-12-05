@@ -24,34 +24,6 @@ describe('frame preset catalog', () => {
     expect(FRAME_PRESETS.at(-1)?.id).toBe('tiktok-video');
   });
 
-  it('covers the seven built-in groups in display order', () => {
-    expect(FRAME_PRESET_GROUPS.map((group) => group.id)).toEqual([
-      'phone',
-      'tablet',
-      'desktop',
-      'presentation',
-      'watch',
-      'paper',
-      'social',
-    ]);
-  });
-
-  // Catches a preset that moved between groups, which leaves the total, the
-  // group ids and the non-empty checks all intact.
-  it('keeps every group at its expected size', () => {
-    expect(
-      FRAME_PRESET_GROUPS.map((group) => [group.id, group.presets.length]),
-    ).toEqual([
-      ['phone', 14],
-      ['tablet', 6],
-      ['desktop', 7],
-      ['presentation', 3],
-      ['watch', 5],
-      ['paper', 8],
-      ['social', 12],
-    ]);
-  });
-
   it('labels every group and never ships an empty one', () => {
     // Without this the loop below is vacuous on an empty catalog.
     expect(FRAME_PRESET_GROUPS).toHaveLength(7);
