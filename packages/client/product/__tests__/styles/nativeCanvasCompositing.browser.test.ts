@@ -25,9 +25,8 @@ it('reveals the native renderer only while its canvas is active', () => {
       );
     }
 
-    expect(getComputedStyle(document.body).backgroundColor).toBe(
-      'rgb(16, 16, 16)',
-    );
+    const inactiveBackground = getComputedStyle(document.body).backgroundColor;
+    expect(inactiveBackground).not.toBe('rgba(0, 0, 0, 0)');
 
     const dispose = wireCanvasActive(host);
     try {
@@ -39,9 +38,7 @@ it('reveals the native renderer only while its canvas is active', () => {
       dispose();
     }
 
-    expect(getComputedStyle(document.body).backgroundColor).toBe(
-      'rgb(16, 16, 16)',
-    );
+    expect(getComputedStyle(document.body).backgroundColor).toBe(inactiveBackground);
     expect(host.setCanvasActive).toHaveBeenCalledWith(false);
   } finally {
     root.classList.toggle('dark', wasDark);

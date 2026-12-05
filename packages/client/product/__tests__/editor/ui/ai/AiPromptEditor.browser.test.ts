@@ -12,6 +12,7 @@ import utilitiesCss from 'tailwindcss/utilities.css?raw';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { documentFixture } from '@test/shared/media/documentFixtures';
 import { AiChatInput } from '@/features/editor/ui/ai/AiChatInput';
+import { previewBytesQueryOptions } from '@/shared/file-preview/filePreviewCache';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
 
@@ -362,6 +363,7 @@ it.each(['text', 'xlsx'] as const)(
           }),
     );
     const name = kind === 'xlsx' ? 'workbook.xlsx' : 'notes.txt';
+    const previewBytesKey = previewBytesQueryOptions(src).queryKey;
     const painted = vi.spyOn(CanvasRenderingContext2D.prototype, 'fillText');
     const contentVisible = () =>
       kind === 'xlsx'
@@ -400,9 +402,8 @@ it.each(['text', 'xlsx'] as const)(
         .getByRole('button', { name: `Open document: ${name}` })
         .click();
       await expect.poll(contentVisible, { timeout: 10000 }).toBe(true);
-      expect(client.getQueryData(['file-preview-bytes', src])).toBeInstanceOf(
-        ArrayBuffer,
-      );
+      const inlinePreview = client.getQueryData(previewBytesKey);
+      expect(inlinePreview?.bytes).toBeInstanceOf(ArrayBuffer);
       await page
         .getByRole('button', { name: 'Close document preview' })
         .click();
@@ -415,9 +416,9 @@ it.each(['text', 'xlsx'] as const)(
         .getByRole('button', { name: `Open document: ${name}` })
         .click();
       await expect.poll(contentVisible, { timeout: 10000 }).toBe(true);
-      expect(client.getQueryData(['file-preview-bytes', src])).toBeInstanceOf(
-        ArrayBuffer,
-      );
+      const trayPreview = client.getQueryData(previewBytesKey);
+      expect(trayPreview?.bytes).toBeInstanceOf(ArrayBuffer);
+      expect(trayPreview?.contentKey).toBe(inlinePreview?.contentKey);
     } finally {
       flushSync(() => root.unmount());
       client.clear();
