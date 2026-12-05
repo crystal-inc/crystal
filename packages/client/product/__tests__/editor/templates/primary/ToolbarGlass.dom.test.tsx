@@ -67,18 +67,49 @@ function rect(x: number, y: number, width: number, height: number): DOMRect {
 }
 
 describe('native toolbar glass geometry', () => {
-  it('measures the root when it is a native toolbar glass surface', () => {
+  it('measures the root and uses the last visible surface for a repeated role', () => {
     const root = document.createElement('div');
     root.dataset.nativeToolbarGlass = 'bar';
     root.getBoundingClientRect = () => rect(120, 640, 80, 40);
-
     expect(measureNativeToolbarGlassRects(root)).toEqual([
       { role: 'bar', x: 120, y: 640, width: 80, height: 40, cornerRadius: 20 },
     ]);
+
+    root.dataset.nativeToolbarGlass = 'auxiliary';
+    root.getBoundingClientRect = () => rect(10, 10, 40, 40);
+    const earlier = document.createElement('div');
+    earlier.dataset.nativeToolbarGlass = 'auxiliary';
+    earlier.getBoundingClientRect = () => rect(10, 20, 100, 40);
+    const latest = document.createElement('div');
+    latest.dataset.nativeToolbarGlass = 'auxiliary';
+    latest.getBoundingClientRect = () => rect(20, 20, 80, 20);
+    const collapsed = document.createElement('div');
+    collapsed.dataset.nativeToolbarGlass = 'auxiliary';
+    collapsed.getBoundingClientRect = () => rect(0, 0, 0, 40);
+    root.append(earlier, latest, collapsed);
+    expect(measureNativeToolbarGlassRects(root)).toEqual([
+      {
+        role: 'auxiliary',
+        x: 20,
+        y: 20,
+        width: 80,
+        height: 20,
+        cornerRadius: 10,
+      },
+    ]);
   });
 
-  it('measures native-surface descendants in stable role order', () => {
+  it('ignores inactive markers and measures native surfaces in stable role order', () => {
     const root = document.createElement('div');
+    const content = document.createElement('div');
+    content.dataset.nativeToolbarGlass = 'content';
+    content.getBoundingClientRect = () => rect(10, 10, 10, 10);
+    const collapsed = document.createElement('div');
+    collapsed.dataset.nativeToolbarGlass = 'selection';
+    collapsed.getBoundingClientRect = () => rect(0, 0, 0, 40);
+    root.append(content, collapsed);
+    expect(measureNativeToolbarGlassRects(root)).toEqual([]);
+
     const auxiliary = document.createElement('div');
     auxiliary.dataset.nativeToolbarGlass = 'auxiliary';
     auxiliary.getBoundingClientRect = () => rect(280, 640, 80, 40);
@@ -119,48 +150,6 @@ describe('native toolbar glass geometry', () => {
         height: 10,
         cornerRadius: 0,
       },
-    ]);
-  });
-
-  it('keeps the last positive-size candidate for each native role', () => {
-    const root = document.createElement('div');
-    const first = document.createElement('div');
-    first.dataset.nativeToolbarGlass = 'bar';
-    first.getBoundingClientRect = () => rect(10, 20, 100, 40);
-    const last = document.createElement('div');
-    last.dataset.nativeToolbarGlass = 'bar';
-    last.getBoundingClientRect = () => rect(30, 40, 60, 20);
-    root.append(first, last);
-
-    expect(measureNativeToolbarGlassRects(root)).toEqual([
-      { role: 'bar', x: 30, y: 40, width: 60, height: 20, cornerRadius: 10 },
-    ]);
-  });
-
-  it('excludes content markers and zero-size native surfaces', () => {
-    const root = document.createElement('div');
-    const content = document.createElement('div');
-    content.dataset.nativeToolbarGlass = 'content';
-    content.getBoundingClientRect = () => rect(10, 10, 10, 10);
-    const collapsed = document.createElement('div');
-    collapsed.dataset.nativeToolbarGlass = 'selection';
-    collapsed.getBoundingClientRect = () => rect(0, 0, 0, 40);
-    root.append(content, collapsed);
-
-    expect(measureNativeToolbarGlassRects(root)).toEqual([]);
-  });
-
-  it('replaces an earlier root candidate with a later matching descendant', () => {
-    const root = document.createElement('div');
-    root.dataset.nativeToolbarGlass = 'auxiliary';
-    root.getBoundingClientRect = () => rect(10, 10, 40, 40);
-    const descendant = document.createElement('div');
-    descendant.dataset.nativeToolbarGlass = 'auxiliary';
-    descendant.getBoundingClientRect = () => rect(20, 20, 80, 20);
-    root.append(descendant);
-
-    expect(measureNativeToolbarGlassRects(root)).toEqual([
-      { role: 'auxiliary', x: 20, y: 20, width: 80, height: 20, cornerRadius: 10 },
     ]);
   });
 

@@ -10,7 +10,6 @@ import {
   editorPanelPersistence,
   EDITOR_STORAGE_KEYS,
 } from '@/features/editor/core/storage/editorStorage';
-import { renderWithDoc } from '../../_test-utils';
 
 const TEST_COLLAPSED_KEY = 'panel:testWorkSpace:collapsed';
 
@@ -48,44 +47,39 @@ afterEach(() => {
 });
 
 describe('useAppShellWorkSpaceController', () => {
-  it('starts closed at the default width', () => {
-    render(<Harness />);
-
-    const readout = screen.getByText('true');
-    expect(readout.getAttribute('data-width')).toBe(
-      String(WORK_SPACE_DEFAULT_WIDTH),
-    );
-  });
-
-  it('opens on toggle and persists the open state', async () => {
+  it('clamps, opens, and restores a mounted panel and its preferences', async () => {
     const user = userEvent.setup();
     render(<Harness />);
 
+    expect(screen.getByText('true').getAttribute('data-width')).toBe(
+      String(WORK_SPACE_DEFAULT_WIDTH),
+    );
     await user.click(screen.getByRole('button', { name: 'Toggle' }));
-
-    expect(screen.getByText('false')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Overgrow' }));
+    expect(screen.getByText('false').getAttribute('data-width')).toBe(
+      String(WORK_SPACE_MAX_WIDTH),
+    );
     expect(localStorage.getItem('editor:panel:testWorkSpace:collapsed')).toBe(
       'false',
     );
-  });
-
-  it('starts open for a route-selected conversation despite collapsed persistence', async () => {
-    localStorage.setItem('editor:panel:testWorkSpace:collapsed', 'true');
-
-    await renderWithDoc(<Harness openInitially />);
-
-    expect(screen.getByText('false')).toBeTruthy();
-  });
-
-  it('clamps a resize to the maximum width', async () => {
-    const user = userEvent.setup();
-    render(<Harness />);
-
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.getByText('true').getAttribute('data-width')).toBe(
+      String(WORK_SPACE_DEFAULT_WIDTH),
+    );
+    expect(localStorage.getItem('editor:panel:testWorkSpace:collapsed')).toBe(
+      'true',
+    );
+    expect(localStorage.getItem('editor:panel:workSpace:width')).toBe('340');
     await user.click(screen.getByRole('button', { name: 'Overgrow' }));
-
     expect(screen.getByText('true').getAttribute('data-width')).toBe(
       String(WORK_SPACE_MAX_WIDTH),
     );
+  });
+
+  it('starts open for a route-selected conversation despite collapsed persistence', () => {
+    localStorage.setItem('editor:panel:testWorkSpace:collapsed', 'true');
+    render(<Harness openInitially />);
+    expect(screen.getByText('false')).toBeTruthy();
   });
 
   it('clamps a saved width from the previous resize range', () => {
@@ -96,21 +90,4 @@ describe('useAppShellWorkSpaceController', () => {
     expect(screen.getByText('true').getAttribute('data-width')).toBe('420');
   });
 
-  it('restores the mounted panel to its closed default-width baseline', async () => {
-    const user = userEvent.setup();
-    render(<Harness />);
-
-    await user.click(screen.getByRole('button', { name: 'Toggle' }));
-    await user.click(screen.getByRole('button', { name: 'Overgrow' }));
-    await user.click(screen.getByRole('button', { name: 'Reset' }));
-
-    const readout = screen.getByText('true');
-    expect(readout.getAttribute('data-width')).toBe(
-      String(WORK_SPACE_DEFAULT_WIDTH),
-    );
-    expect(localStorage.getItem('editor:panel:testWorkSpace:collapsed')).toBe(
-      'true',
-    );
-    expect(localStorage.getItem('editor:panel:workSpace:width')).toBe('340');
-  });
 });

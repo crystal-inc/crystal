@@ -21,26 +21,6 @@ const renderPages = () =>
   });
 
 describe('tabs are the open views', () => {
-  it('closes a foreign page space without deleting pages from the current document', async () => {
-    const { user, doc, tabs } = await renderPages();
-    act(() => {
-      tabs().open(
-        { kind: 'canvas', workspaceId: 'other', pageId: 'other-home' },
-        'Home',
-        'Other',
-      );
-    });
-    await user.click(
-      screen.getByRole('button', { name: 'Close Other / Home' }),
-    );
-    expect(tabNames()).toEqual(['Page 1', 'Home', 'About']);
-    expect(doc.getPages().map((page) => page.name)).toEqual([
-      'Page 1',
-      'Home',
-      'About',
-    ]);
-  });
-
   it('closes a space with a middle click, but never a page', async () => {
     const { user, doc, tabs } = await renderPages();
     act(() => {
@@ -66,7 +46,7 @@ describe('tabs are the open views', () => {
   });
 
   it('activates the neighbouring tab when the active space closes', async () => {
-    const { user, tabs } = await renderPages();
+    const { user, tabs, doc } = await renderPages();
     act(() => {
       tabs().open(
         { kind: 'canvas', workspaceId: 'other', pageId: 'other-home' },
@@ -86,6 +66,12 @@ describe('tabs are the open views', () => {
     expect(
       within(strip()).getByRole('tab', { name: 'About', selected: true }),
     ).toBeTruthy();
+    expect(tabNames()).toEqual(['Page 1', 'Home', 'About']);
+    expect(doc.getPages().map((page) => page.name)).toEqual([
+      'Page 1',
+      'Home',
+      'About',
+    ]);
   });
 
   it('keeps the final document page open and disables deleting it', async () => {
@@ -114,21 +100,24 @@ describe('tabs are the open views', () => {
       within(strip()).getByRole('tab', { name: 'Home', selected: true }),
     ).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: 'Pages' })).toBeNull();
-  });
 
-  it('activates an already open page without duplicating its tab', async () => {
-    const { user } = await renderPages();
-    const dialog = await openDocumentPages(user);
-    await user.click(within(dialog).getByRole('button', { name: 'About' }));
+    const reopenedDialog = await openDocumentPages(user);
+    await user.click(within(reopenedDialog).getByRole('button', { name: 'About' }));
     expect(tabNames()).toEqual(['Page 1', 'Home', 'About']);
     expect(
       within(strip()).getByRole('tab', { name: 'About', selected: true }),
     ).toBeTruthy();
   });
 
-  it('deletes a page through the pages dialog and moves to its neighbour', async () => {
+  it('deletes a page through the pages dialog and returns to the last visited surviving page', async () => {
     const { user, doc } = await renderPages();
-    await user.click(within(strip()).getByRole('tab', { name: 'Home' }));
+    const activate = async (name: string) => {
+      await user.click(within(strip()).getByRole('tab', { name }));
+      await within(strip()).findByRole('tab', { name, selected: true });
+    };
+    await activate('About');
+    await activate('Page 1');
+    await activate('Home');
     const dialog = await openDocumentPages(user);
     await user.pointer({
       keys: '[MouseRight]',
@@ -144,7 +133,10 @@ describe('tabs are the open views', () => {
       ]),
     );
     expect(
-      within(strip()).getByRole('tab', { name: 'About', selected: true }),
+      await within(strip()).findByRole('tab', {
+        name: 'Page 1',
+        selected: true,
+      }),
     ).toBeTruthy();
     expect(within(strip()).queryByRole('tab', { name: 'Home' })).toBeNull();
   });

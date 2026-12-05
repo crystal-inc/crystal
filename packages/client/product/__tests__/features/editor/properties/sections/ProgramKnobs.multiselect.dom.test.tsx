@@ -131,24 +131,6 @@ const effectInputs = (doc: WorkspaceDoc, id: string) => {
 };
 
 describe('program knobs across a selection — fills', () => {
-  it('shows Mixed for a differing knob and the value for a common one', async () => {
-    const { user } = await renderFills({
-      a: programFill('noise', { amount: 30, on: true }),
-      b: programFill('noise', { amount: 60, on: true }),
-    });
-    expect(screen.queryByRole('button', { name: 'Replace mixed fills' })).toBe(
-      null,
-    );
-    await user.click(screen.getByRole('button', { name: 'Noise knobs' }));
-    const amount = screen.getByLabelText('Amount') as HTMLInputElement;
-    expect(amount.value).toBe('');
-    expect(amount.placeholder).toBe('Mixed');
-    expect(
-      (screen.getByRole('checkbox', { name: 'Enabled' }) as HTMLInputElement)
-        .checked,
-    ).toBe(true);
-  });
-
   it('compares values after clamping to the spec', async () => {
     const { user } = await renderFills({
       a: programFill('noise', { amount: 100 }),
@@ -180,7 +162,17 @@ describe('program knobs across a selection — fills', () => {
       a: programFill('noise', { amount: 30, on: true }),
       b: programFill('noise', { amount: 60, on: true }),
     });
+    expect(screen.queryByRole('button', { name: 'Replace mixed fills' })).toBe(
+      null,
+    );
     await user.click(screen.getByRole('button', { name: 'Noise knobs' }));
+    const amount = screen.getByLabelText('Amount') as HTMLInputElement;
+    expect(amount.value).toBe('');
+    expect(amount.placeholder).toBe('Mixed');
+    expect(
+      (screen.getByRole('checkbox', { name: 'Enabled' }) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
     doc.undo.stopCapturing();
     const depth = doc.undo.undoStackLength;
     await user.click(screen.getByRole('checkbox', { name: 'Enabled' }));
@@ -248,21 +240,6 @@ describe('program knobs across a selection — fills', () => {
 });
 
 describe('program knobs across a selection — effects', () => {
-  it('shows Mixed for a differing knob and the value for a common one', async () => {
-    const { user } = await renderEffects({
-      a: programEffect('glow', { amount: 30, on: true }),
-      b: programEffect('glow', { amount: 60, on: true }),
-    });
-    await user.click(screen.getByRole('button', { name: 'Glow knobs' }));
-    const amount = screen.getByLabelText('Amount') as HTMLInputElement;
-    expect(amount.value).toBe('');
-    expect(amount.placeholder).toBe('Mixed');
-    expect(
-      (screen.getByRole('checkbox', { name: 'Enabled' }) as HTMLInputElement)
-        .checked,
-    ).toBe(true);
-  });
-
   it('editing the Mixed knob writes the value to every layer', async () => {
     const { user, doc } = await renderEffects({
       a: programEffect('glow', { amount: 30, on: true }),
@@ -284,6 +261,13 @@ describe('program knobs across a selection — effects', () => {
       b: programEffect('glow', { amount: 60, on: true }),
     });
     await user.click(screen.getByRole('button', { name: 'Glow knobs' }));
+    const amount = screen.getByLabelText('Amount') as HTMLInputElement;
+    expect(amount.value).toBe('');
+    expect(amount.placeholder).toBe('Mixed');
+    expect(
+      (screen.getByRole('checkbox', { name: 'Enabled' }) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
     doc.undo.stopCapturing();
     const depth = doc.undo.undoStackLength;
     await user.click(screen.getByRole('checkbox', { name: 'Enabled' }));

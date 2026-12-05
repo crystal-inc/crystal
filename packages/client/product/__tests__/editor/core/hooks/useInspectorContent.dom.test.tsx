@@ -118,52 +118,24 @@ describe('useInspectorContent', () => {
     rendered.unmount();
   });
 
-  it('shows frame presets while the frame tool is active even with a selection', () => {
+  it('uses the settled selection for Move and Slice and gives path editing priority', () => {
     useSelectionStore.getState().select(nodeSceneTarget('node-1'));
-    setFrameSubTool('frame');
-
-    const { result } = renderHook(() => useInspectorContent());
-
-    expect(result.current).toBe('frame-presets');
-  });
-
-  it('shows the selection inspector for the slice sub-tool with a selection', () => {
-    useSelectionStore.getState().select(nodeSceneTarget('node-1'));
-    setFrameSubTool('slice');
-
     const { result } = renderHook(() => useInspectorContent());
 
     expect(result.current).toBe('selection');
-  });
-
-  it('falls back to the document view for the slice sub-tool with nothing selected', () => {
-    setFrameSubTool('slice');
-
-    const { result } = renderHook(() => useInspectorContent());
-
+    act(() => useSelectionStore.getState().clearSelection());
     expect(result.current).toBe('default');
-  });
 
-  it('keeps the path editor ahead of the frame tool', () => {
-    useSelectionStore.setState({ editingPathId: 'path-1' });
-    setFrameSubTool('frame');
+    act(() => setFrameSubTool('slice'));
+    expect(result.current).toBe('default');
+    act(() => useSelectionStore.getState().select(nodeSceneTarget('node-1')));
+    expect(result.current).toBe('selection');
 
-    const { result } = renderHook(() => useInspectorContent());
-
+    act(() => {
+      useSelectionStore.getState().clearSelection();
+      useSelectionStore.setState({ editingPathId: 'path-1' });
+      setFrameSubTool('frame');
+    });
     expect(result.current).toBe('path');
-  });
-
-  it('shows the selection inspector for a selection under the move tool', () => {
-    useSelectionStore.getState().select(nodeSceneTarget('node-1'));
-
-    const { result } = renderHook(() => useInspectorContent());
-
-    expect(result.current).toBe('selection');
-  });
-
-  it('falls back to the document view with nothing selected', () => {
-    const { result } = renderHook(() => useInspectorContent());
-
-    expect(result.current).toBe('default');
   });
 });

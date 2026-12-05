@@ -193,8 +193,18 @@ afterEach(() => {
 });
 
 describe('useBootstrapWorkspace', () => {
-  it('attaches the renderer to a provider-owned document without opening or destroying another copy', async () => {
+  it('boots the provider-owned document after local font registration and releases only its own renderer', async () => {
+    const local = deferred<void>();
+    const network = deferred<{ scanned: []; failed: [] }>();
+    vi.mocked(startDocumentFontLoad).mockReturnValueOnce({
+      local: local.promise,
+      done: network.promise,
+    });
     const document = new FakeDoc('provider-owned');
+    const page = document.getPages()[0]!;
+    const getAllNodes = vi.fn(() => new Map());
+    page.sceneGraph.getAllNodes = getAllNodes;
+    document.getPages = () => [page];
     const { result, unmount } = renderHook(() =>
       useBootstrapWorkspace(
         'provider-owned',
@@ -202,138 +212,66 @@ describe('useBootstrapWorkspace', () => {
       ),
     );
 
-    await act(async () => {
-      await flushMicrotasks();
-      await flushMicrotasks();
-    });
+    try {
+      await act(async () => {
+        await flushMicrotasks();
+        await flushMicrotasks();
+      });
+      expect(result.current.state).not.toBe('ready');
+      expect(openCalls).toHaveLength(0);
+      expect(getAllNodes).toHaveBeenCalledTimes(1);
+      const handed = vi.mocked(createDocObserverHandle).mock.calls[0]?.[3];
+      expect(handed).toBeDefined();
+      expect(vi.mocked(startDocumentFontLoad).mock.calls[0]?.[4]).toBe(handed);
 
-    expect(result.current.state).toBe('ready');
-    expect(openCalls).toHaveLength(0);
-    expect(createWorkspaceSurface).toHaveBeenCalledWith(
-      document,
-      documentPresence,
-      expect.any(AbortSignal),
-    );
-    expect(getCurrentDoc()).toBe(document);
+      await act(async () => {
+        local.resolve();
+        await flushMicrotasks();
+        await flushMicrotasks();
+      });
+      expect(result.current.state).toBe('ready');
+      expect(getAllNodes).toHaveBeenCalledTimes(1);
+      expect(createWorkspaceSurface).toHaveBeenCalledWith(
+        document,
+        documentPresence,
+        expect.any(AbortSignal),
+      );
+      expect(getCurrentDoc()).toBe(document);
+      expect(openCalls).toHaveLength(0);
+    } finally {
+      local.resolve();
+      network.resolve({ scanned: [], failed: [] });
+    }
 
     unmount();
     expect(getCurrentDoc()).toBeNull();
     expect(document.destroyed).toBe(false);
   });
 
-  it('removes document-bound dev helpers when the editor unmounts', async () => {
-    const { unmount } = renderHook(() =>
-      useBootstrapWorkspace('ws-debug-cleanup'),
+  it('publishes the opened document and clears its document and dev helpers on unmount', async () => {
+    const { result, unmount } = renderHook(() =>
+      useBootstrapWorkspace('ws-happy'),
     );
-    const doc = new FakeDoc('debug-cleanup');
-
+    expect(result.current.state).toBe('loading');
+    expect(openCalls).toHaveLength(1);
+    const doc = new FakeDoc('A');
     await act(async () => {
-      openCalls[0]!.resolve({ workspaceId: 'ws-debug-cleanup', doc });
+      openCalls[0]!.resolve({ workspaceId: 'ws-happy', doc });
       await flushMicrotasks();
       await flushMicrotasks();
     });
-
+    expect(result.current.state).toBe('ready');
+    expect(getCurrentDoc()).toBe(doc);
     expect(window.__seed).toBeTypeOf('function');
     expect(window.__seedTokens).toBeTypeOf('function');
     expect(window.__designerDebug).toBeDefined();
 
     unmount();
-
+    expect(getCurrentDoc()).toBeNull();
     expect(window.__seed).toBeUndefined();
     expect(window.__seedTokens).toBeUndefined();
     expect(window.__designerDebug).toBeUndefined();
     expect(doc.destroyed).toBe(true);
-  });
-
-  it("scans the first page's text once for both the font observer and the warm-up", async () => {
-    // Each scan reads every text document of the page (~0.2-0.5 s on
-    // modern-100k). The observer's attach-time probe and the warm-up ask the
-    // same question of the same scene, so they share one answer.
-    const document = new FakeDoc('one-font-scan');
-    const page = document.getPages()[0]!;
-    const getAllNodes = vi.fn(() => new Map());
-    page.sceneGraph.getAllNodes = getAllNodes;
-    document.getPages = () => [page];
-    renderHook(() =>
-      useBootstrapWorkspace(
-        'one-font-scan',
-        document as unknown as WorkspaceDoc,
-      ),
-    );
-    await act(async () => {
-      await flushMicrotasks();
-      await flushMicrotasks();
-    });
-
-    expect(getAllNodes).toHaveBeenCalledTimes(1);
-    const handed = vi.mocked(createDocObserverHandle).mock.calls[0]?.[3];
-    expect(handed).toBeDefined();
-    expect(vi.mocked(startDocumentFontLoad).mock.calls[0]?.[4]).toBe(handed);
-  });
-
-  it("is ready only once the document's own faces are registered, not its network ones", async () => {
-    // A face arriving after the canvas's first projection sends every text
-    // using it through measurement and layout again.
-    const local = deferred<void>();
-    const network = deferred<{ scanned: []; failed: [] }>();
-    vi.mocked(startDocumentFontLoad).mockReturnValueOnce({
-      local: local.promise,
-      done: network.promise,
-    });
-    const document = new FakeDoc('local-faces');
-    const { result } = renderHook(() =>
-      useBootstrapWorkspace('local-faces', document as unknown as WorkspaceDoc),
-    );
-    await act(async () => {
-      await flushMicrotasks();
-      await flushMicrotasks();
-    });
-    expect(result.current.state).not.toBe('ready');
-
-    await act(async () => {
-      local.resolve();
-      await flushMicrotasks();
-      await flushMicrotasks();
-    });
-    expect(result.current.state).toBe('ready');
-    network.resolve({ scanned: [], failed: [] });
-  });
-
-  it('publishes the doc to currentDoc once bootstrap resolves', async () => {
-    const { result } = renderHook(() => useBootstrapWorkspace('ws-happy'));
-    expect(result.current.state).toBe('loading');
-
-    // Resolve the first (and only, outside StrictMode) WorkspaceDoc.open
-    await act(async () => {
-      openCalls[0]!.resolve({ workspaceId: 'ws-happy', doc: new FakeDoc('A') });
-      await flushMicrotasks();
-      await flushMicrotasks();
-    });
-
-    expect(result.current.state).toBe('ready');
-    const published = getCurrentDoc();
-    expect(published).not.toBeNull();
-    expect((published as unknown as FakeDoc).id).toBe('A');
-  });
-
-  it('clears currentDoc back to null when the hook unmounts after a successful boot', async () => {
-    const { result, unmount } = renderHook(() =>
-      useBootstrapWorkspace('ws-unmount'),
-    );
-
-    await act(async () => {
-      openCalls[0]!.resolve({
-        workspaceId: 'ws-unmount',
-        doc: new FakeDoc('A'),
-      });
-      await flushMicrotasks();
-      await flushMicrotasks();
-    });
-    expect(result.current.state).toBe('ready');
-    expect(getCurrentDoc()).not.toBeNull();
-
-    unmount();
-    expect(getCurrentDoc()).toBeNull();
   });
 
   it('does NOT publish to currentDoc for a cancelled bootstrap (loser resolves FIRST)', async () => {
@@ -381,7 +319,7 @@ describe('useBootstrapWorkspace', () => {
     expect(docB.destroyed).toBe(false);
   });
 
-  it('preserves currentDoc when loser resolves AFTER winner (reverse race order — the historical bug)', async () => {
+  it('preserves the published document, page and dev helpers when the cancelled bootstrap finishes last', async () => {
     // The historically-broken scenario. Order of events that used to corrupt
     // the global:
     //   1. mount A → starts bootstrap A
@@ -411,6 +349,7 @@ describe('useBootstrapWorkspace', () => {
     });
 
     expect((getCurrentDoc() as unknown as FakeDoc | null)?.id).toBe('B');
+    expect(activePageState.activePageId).toBe('B/page1');
     const winnerHelpers = {
       seed: window.__seed,
       seedTokens: window.__seedTokens,
@@ -433,46 +372,9 @@ describe('useBootstrapWorkspace', () => {
     expect(window.__seed).toBe(winnerHelpers.seed);
     expect(window.__seedTokens).toBe(winnerHelpers.seedTokens);
     expect(window.__designerDebug).toBe(winnerHelpers.debug);
-  });
-
-  it('preserves activePageId when loser resolves AFTER winner (StrictMode race vs shared store)', async () => {
-    // Same reverse-order race as the historical bug above, but for
-    // `useActivePageStore.activePageId`. Without the dispose split, loser
-    // bootstrap's `bootContext.dispose` would call `setActivePageId(null)`
-    // unconditionally — wiping the page id the winner published, even though
-    // both bootstraps set the SAME firstPage.id (no identity check possible).
-    // Fix: split `bootContext.dispose` into `disposeOwnedOnly` (no shared
-    // module state) and `dispose` (full reset). Loser uses owned-only.
-    const hookA = renderHook(() => useBootstrapWorkspace('ws-page-race'));
-    hookA.unmount();
-    renderHook(() => useBootstrapWorkspace('ws-page-race'));
-
-    const docA = new FakeDoc('A');
-    const docB = new FakeDoc('B');
-
-    // Winner B resolves first → activePageId = 'B/page1'.
-    await act(async () => {
-      openCalls[1]!.resolve({ workspaceId: 'ws-page-race', doc: docB });
-      await flushMicrotasks();
-      await flushMicrotasks();
-    });
     expect(activePageState.activePageId).toBe('B/page1');
-
-    // Loser A resolves second → its dispose runs. Must NOT null out the
-    // winner's activePageId.
-    await act(async () => {
-      openCalls[0]!.resolve({ workspaceId: 'ws-page-race', doc: docA });
-      await flushMicrotasks();
-      await flushMicrotasks();
-    });
-
-    // The critical assertion: B's published activePageId survived A's late dispose.
-    expect(activePageState.activePageId).toBe('B/page1');
-    // Sanity: loser never wrote null. (It only wrote 'A/page1' inside its own
-    // bootstrapWorkspace which the winner immediately overwrote with 'B/page1'.)
-    const nullWrites = setActivePageIdMock.mock.calls.filter(
-      ([id]) => id === null,
-    );
-    expect(nullWrites).toEqual([]);
+    expect(
+      setActivePageIdMock.mock.calls.filter(([id]) => id === null),
+    ).toEqual([]);
   });
 });

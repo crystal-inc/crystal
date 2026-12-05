@@ -91,16 +91,12 @@ async function openCreateFromValue(user: User) {
 }
 
 describe('TextInputs — Typography style', () => {
-  it('keeps glyph paint in Fill rather than exposing a second text color control', async () => {
-    await renderText();
+  it('the header Style slot binds a Typography Token; its fields show they come from it', async () => {
+    const { user } = await renderText();
     expect(screen.queryByRole('button', { name: 'Text color' })).toBeNull();
     expect(
       screen.queryByRole('textbox', { name: 'Text color opacity' }),
     ).toBeNull();
-  });
-
-  it('the header Style slot binds a Typography Token; its fields show they come from it', async () => {
-    const { user } = await renderText();
     expect(styleSlot().getAttribute('value')).toBe('unbound');
     // Unbound, the slot is the Token glyph alone.
     expect(styleSlot().querySelector('svg')).toBeTruthy();

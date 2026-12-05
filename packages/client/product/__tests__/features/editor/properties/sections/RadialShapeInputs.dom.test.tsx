@@ -75,30 +75,21 @@ async function commit(user: UserEvent, input: HTMLInputElement, text: string) {
 describe('RadialShapeInputs — Count', () => {
   afterEach(() => cleanup());
 
-  it('typing "8" then Enter persists radialShape.pointCount = 8', async () => {
+  it('persists an edited count and clamps both limits without changing the polygon type', async () => {
     const { doc, user, ids } = await setup(polygon(3));
-    expect(radial(doc, ids[0]!)?.pointCount).toBe(3);
+    const id = ids[0]!;
+    expect(radial(doc, id)?.pointCount).toBe(3);
 
-    const input = screen.getByLabelText('Count') as HTMLInputElement;
-    await commit(user, input, '8');
-
-    await waitFor(() => expect(radial(doc, ids[0]!)?.pointCount).toBe(8));
-    // Conversion-free: editing the count NEVER rewrites the node type.
-    expect(nodeType(doc, ids[0]!)).toBe('polygon');
-  });
-
-  it('clamps above the max — typing "100" lands 60', async () => {
-    const { doc, user, ids } = await setup(polygon(3));
-    const input = screen.getByLabelText('Count') as HTMLInputElement;
-    await commit(user, input, '100');
-    await waitFor(() => expect(radial(doc, ids[0]!)?.pointCount).toBe(60));
-  });
-
-  it('clamps below the min — typing "2" lands 3', async () => {
-    const { doc, user, ids } = await setup(polygon(5));
-    const input = screen.getByLabelText('Count') as HTMLInputElement;
-    await commit(user, input, '2');
-    await waitFor(() => expect(radial(doc, ids[0]!)?.pointCount).toBe(3));
+    for (const [typed, expected] of [
+      ['8', 8],
+      ['100', 60],
+      ['2', 3],
+    ] as const) {
+      const input = screen.getByLabelText('Count') as HTMLInputElement;
+      await commit(user, input, typed);
+      await waitFor(() => expect(radial(doc, id)?.pointCount).toBe(expected));
+      expect(nodeType(doc, id)).toBe('polygon');
+    }
   });
 });
 
@@ -111,38 +102,22 @@ describe('RadialShapeInputs — Star ratio', () => {
     expect(screen.getByLabelText('Count')).toBeTruthy();
   });
 
-  it('is shown for a star', async () => {
-    await setup(star());
-    expect(screen.getByLabelText('Star ratio')).toBeTruthy();
-  });
-
-  it('typing "50" (%) persists innerRatio = 0.5', async () => {
+  it('displays the star ratio, converts a percent, and clamps both limits', async () => {
     const { doc, user, ids } = await setup(star(5, 0.382));
-    const input = screen.getByLabelText('Star ratio') as HTMLInputElement;
-    await commit(user, input, '50');
-    await waitFor(() =>
-      expect(radial(doc, ids[0]!)?.innerRatio).toBeCloseTo(0.5, 5),
-    );
-    // Editing the ratio keeps it a star.
-    expect(nodeType(doc, ids[0]!)).toBe('star');
-  });
+    const id = ids[0]!;
 
-  it('clamps the ratio to the 100% ceiling — typing "200" lands 1', async () => {
-    const { doc, user, ids } = await setup(star(5, 0.382));
-    const input = screen.getByLabelText('Star ratio') as HTMLInputElement;
-    await commit(user, input, '200');
-    await waitFor(() =>
-      expect(radial(doc, ids[0]!)?.innerRatio).toBeCloseTo(1, 5),
-    );
-  });
-
-  it('clamps the ratio to the 0.1% floor — typing "0" lands 0.001', async () => {
-    const { doc, user, ids } = await setup(star(5, 0.382));
-    const input = screen.getByLabelText('Star ratio') as HTMLInputElement;
-    await commit(user, input, '0');
-    await waitFor(() =>
-      expect(radial(doc, ids[0]!)?.innerRatio).toBeCloseTo(0.001, 6),
-    );
+    for (const [typed, expected, precision] of [
+      ['50', 0.5, 5],
+      ['200', 1, 5],
+      ['0', 0.001, 6],
+    ] as const) {
+      const input = screen.getByLabelText('Star ratio') as HTMLInputElement;
+      await commit(user, input, typed);
+      await waitFor(() =>
+        expect(radial(doc, id)?.innerRatio).toBeCloseTo(expected, precision),
+      );
+      expect(nodeType(doc, id)).toBe('star');
+    }
   });
 });
 

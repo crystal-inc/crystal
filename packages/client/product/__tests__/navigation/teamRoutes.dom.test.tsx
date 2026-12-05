@@ -14,6 +14,7 @@ import {
   act,
   cleanup,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
@@ -522,9 +523,8 @@ it.each([
   );
   if (path.startsWith('/workspace')) {
     await screen.findByTestId('realtime');
-    expect(
-      JSON.parse(screen.getByLabelText('route').textContent!),
-    ).toMatchObject({
+    const route = await screen.findByLabelText('route');
+    expect(JSON.parse(route.textContent!)).toMatchObject({
       screen: 'editor',
       workspaceId: 'guest-file',
       linkId: 'share-proof',
@@ -650,38 +650,49 @@ it('renders independent team context and keeps personal selection after a full p
   );
   expect(f.fake.catalog.setCurrentTeam).toHaveBeenCalledTimes(2);
 });
-it.each([
-  ['/shared-with-me', 'Shared with me'],
-  ['/favorites', 'Favorites'],
-  ['/trash', 'Personal trash'],
-])(
-  'renders the authenticated personal entry %s without team membership',
-  async (path, title) => {
-    window.history.replaceState(null, '', path);
-    const f = hostedFixture();
-    render(<ProductApp composition={f.composition} />);
-    if (path === '/trash') {
-      const trash = await screen.findByRole('region', {
-        name: 'Personal trash',
-      });
-      expect(within(trash).getByRole('heading', { name: title })).toBeDefined();
-    } else await screen.findByRole('heading', { name: title });
-    expect(f.fake.catalog.setCurrentTeam).not.toHaveBeenCalled();
-    if (path === '/trash')
-      await waitFor(() =>
-        expect(f.calls.some((call) => call.url.endsWith('/trash/list'))).toBe(
-          true,
-        ),
-      );
-    else
-      await waitFor(() =>
-        expect(f.fake.catalog.listWorkspaces).toHaveBeenCalledWith({
-          kind: path.slice(1),
-          userId: f.fake.identity.userId,
-        }),
-      );
-  },
-);
+it('loads personal shared, favorites and trash entries without a team', async () => {
+  window.history.replaceState(null, '', '/shared-with-me');
+  const f = hostedFixture();
+  render(<ProductApp composition={f.composition} />);
+
+  await screen.findByRole('heading', { name: 'Shared with me' });
+  await waitFor(() =>
+    expect(f.fake.catalog.listWorkspaces).toHaveBeenCalledWith({
+      kind: 'shared-with-me',
+      userId: f.fake.identity.userId,
+    }),
+  );
+  const sidebar = screen.getByRole('navigation', {
+    name: 'Dashboard navigation',
+  });
+  act(() => {
+    window.history.pushState(null, '', '/favorites');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await screen.findByRole('heading', { name: 'Favorites' });
+  await waitFor(() =>
+    expect(f.fake.catalog.listWorkspaces).toHaveBeenCalledWith({
+      kind: 'favorites',
+      userId: f.fake.identity.userId,
+    }),
+  );
+
+  act(() => {
+    window.history.pushState(null, '', '/trash');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  const trash = await screen.findByRole('region', { name: 'Personal trash' });
+  expect(
+    within(trash).getByRole('heading', { name: 'Personal trash' }),
+  ).toBeDefined();
+  await waitFor(() =>
+    expect(f.calls.some((call) => call.url.endsWith('/trash/list'))).toBe(true),
+  );
+  expect(screen.getByRole('navigation', { name: 'Dashboard navigation' })).toBe(
+    sidebar,
+  );
+  expect(f.fake.catalog.setCurrentTeam).not.toHaveBeenCalled();
+});
 
 it('keeps the legacy project collection and creation when a hosted runtime selects capability 1', async () => {
   window.history.replaceState(null, '', '/projects/legacy-project');
@@ -1106,64 +1117,65 @@ it.each(['newer personal selection', 'leave and return'] as const)(
   },
 );
 
-it.each([
-  'push',
-  'back',
-  'forward',
-  'resume',
-  'unmount',
-  'newer intent',
-] as const)(
-  'retires captured navigation after %s without moving the newer destination',
-  async (action) => {
-    window.history.replaceState(null, '', '/drafts');
-    let complete: (() => void) | undefined;
-    let isCurrent: (() => boolean) | undefined;
-    function Probe() {
-      const router = useNavigation();
-      return (
-        <>
-          <button
-            onClick={() => {
-              const navigate = router.captureNavigation();
-              isCurrent = navigate.isCurrent;
-              complete = () =>
-                navigate({ screen: 'team', teamId: 'obsolete' as TeamId });
-            }}
-          >
-            Capture
-          </button>
-          <button onClick={() => router.navigate({ screen: 'sign-in' })}>
-            Sign in
-          </button>
-          <button
-            onClick={() => {
-              if (action === 'push') router.navigate({ screen: 'favorites' });
-              if (action === 'back') router.back();
-              if (action === 'forward') router.forward();
-              if (action === 'resume') router.resumeAfterSignIn();
-              if (action === 'newer intent') router.captureNavigation();
-            }}
-          >
-            Advance
-          </button>
-        </>
-      );
-    }
-    const mounted = render(
-      <RouterProvider>
-        <Probe />
-      </RouterProvider>,
-    );
-    if (action === 'resume')
-      await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Capture' }));
-    expect(isCurrent?.()).toBe(true);
-    if (action === 'unmount') mounted.unmount();
-    else await userEvent.click(screen.getByRole('button', { name: 'Advance' }));
-    expect(isCurrent?.()).toBe(false);
+it('rejects stale navigation after each history operation and after the router leaves', async () => {
+  window.history.replaceState(null, '', '/drafts');
+  const { result, unmount } = renderHook(useNavigation, {
+    wrapper: RouterProvider,
+  });
+
+  async function expectRetired(
+    operation: string,
+    move: () => void,
+    pathname: string,
+    destination?: 'drafts' | 'favorites',
+  ) {
+    const previous = result.current.captureNavigation();
+    expect(previous.isCurrent(), operation).toBe(true);
+    act(() => move());
+    expect(previous.isCurrent(), operation).toBe(false);
+    await waitFor(() => {
+      expect(window.location.pathname, operation).toBe(pathname);
+      if (destination)
+        expect(result.current.route, operation).toEqual({
+          screen: destination,
+        });
+    });
     const current = window.location.href;
-    await act(async () => complete?.());
-    expect(window.location.href).toBe(current);
-  },
-);
+    await act(async () =>
+      previous({ screen: 'team', teamId: 'obsolete' as TeamId }),
+    );
+    expect(window.location.href, operation).toBe(current);
+    if (destination)
+      expect(result.current.route, operation).toEqual({ screen: destination });
+  }
+
+  await expectRetired(
+    'push',
+    () => result.current.navigate({ screen: 'favorites' }),
+    '/favorites',
+    'favorites',
+  );
+  await expectRetired('back', () => result.current.back(), '/drafts', 'drafts');
+  await expectRetired(
+    'forward',
+    () => result.current.forward(),
+    '/favorites',
+    'favorites',
+  );
+  act(() => result.current.navigate({ screen: 'sign-in' }));
+  await expectRetired(
+    'resume',
+    () => result.current.resumeAfterSignIn(),
+    '/favorites',
+    'favorites',
+  );
+  await expectRetired(
+    'newer intent',
+    () => {
+      result.current.captureNavigation();
+    },
+    '/favorites',
+    'favorites',
+  );
+  await expectRetired('unmount', unmount, '/favorites');
+});

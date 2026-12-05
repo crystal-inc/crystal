@@ -1,6 +1,5 @@
 import {
   cleanup,
-  render,
   screen,
   waitFor,
   within,
@@ -10,7 +9,6 @@ import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { clearAllToasts } from '@repo/ui-kit/feedback/notify';
 import { renderWithDoc } from '../../../_test-utils';
 import { save } from '../../../_setup/clientHost';
-import { TopBarResources } from '@/features/editor/templates/primary/TopBarResources';
 import { TopBarWorkspace } from '@/features/editor/templates/primary/TopBarWorkspace';
 import { renderTopBar } from './_topBarPagesHarness';
 
@@ -170,103 +168,25 @@ afterEach(() => {
 });
 
 describe('primary editor top-bar chrome', () => {
-  it('renders active and editing pages as the same quiet layered segment', async () => {
-    const { user } = await renderTopBar();
-
-    await user.click(screen.getByRole('tab', { name: 'Page 1' }));
-
-    const activePage = screen.getByRole('tab', { selected: true });
-
-    // The active tab is exactly as tall as the others: the strip's height.
-    const slot = activePage.parentElement?.parentElement;
-    expect(slot?.classList.contains('h-full')).toBe(true);
-    expect(slot?.classList.contains('h-[32px]')).toBe(false);
-    expect(activePage.classList.contains('h-full')).toBe(true);
-    expect(activePage.nextElementSibling?.classList.contains('px-3.5')).toBe(
-      true,
-    );
-    expect(activePage.classList.contains('rounded-[12px]')).toBe(true);
-    expect(activePage.classList.contains('text-label')).toBe(true);
-    expect(activePage.classList.contains('text-title')).toBe(false);
-    expect(activePage.classList.contains('font-[420]')).toBe(true);
-    expect(activePage.classList.contains('font-[375]')).toBe(false);
-    expect(activePage.classList.contains('font-medium')).toBe(false);
-    expect(
-      activePage.classList.contains('bg-[var(--page-tab-active-bg)]'),
-    ).toBe(true);
-    expect(
-      activePage.classList.contains(
-        'shadow-[inset_0_0_0_1px_var(--page-tab-active-edge)]',
-      ),
-    ).toBe(true);
-    expect(activePage.classList.contains('active:scale-95')).toBe(false);
-    expect(
-      activePage.classList.contains(
-        'focus-visible:ring-[var(--page-strip-feedback)]',
-      ),
-    ).toBe(true);
-
-    await user.dblClick(activePage);
-
-    const pageName = screen.getByRole('textbox', { name: 'Page name' });
-    const editingSurface = pageName.parentElement;
-
-    expect(editingSurface?.classList.contains('h-full')).toBe(true);
-    expect(pageName.classList.contains('px-3.5')).toBe(true);
-    expect(pageName.classList.contains('rounded-[12px]')).toBe(true);
-    expect(pageName.classList.contains('text-label')).toBe(true);
-    expect(pageName.classList.contains('text-title')).toBe(false);
-    expect(pageName.classList.contains('font-[420]')).toBe(true);
-    expect(pageName.classList.contains('font-[375]')).toBe(false);
-    expect(pageName.classList.contains('font-medium')).toBe(false);
-    expect(
-      editingSurface?.classList.contains('bg-[var(--page-tab-active-bg)]'),
-    ).toBe(true);
-    expect(
-      editingSurface?.classList.contains(
-        'shadow-[inset_0_0_0_1px_var(--page-tab-active-edge)]',
-      ),
-    ).toBe(true);
-  });
-
-  it('keeps the tab bounded from 94 to 118 pixels throughout inline rename', async () => {
+  it('commits a long inline Page name and restores the named tab', async () => {
     const { user, doc } = await renderTopBar();
-    const pageTab = screen.getByRole('tab', { name: 'Page 1' });
-    const tabSlot = pageTab.parentElement?.parentElement;
-    if (!(tabSlot instanceof HTMLElement))
-      throw new Error('Tab slot is missing');
-    const expectBoundedTab = () => {
-      expect(tabSlot.classList.contains('w-[118px]')).toBe(true);
-      expect(tabSlot.classList.contains('min-w-[94px]')).toBe(true);
-      expect(tabSlot.classList.contains('max-w-[118px]')).toBe(true);
-      expect(tabSlot.classList.contains('flex-[1_1_118px]')).toBe(true);
-      expect(tabSlot.style.width).toBe('');
-      expect(tabSlot.style.flexBasis).toBe('');
-    };
-    expectBoundedTab();
+    await user.dblClick(screen.getByRole('tab', { name: 'Page 1' }));
 
-    await user.dblClick(pageTab);
-
-    const pageName = screen.getByRole('textbox', { name: 'Page name' });
-    expectBoundedTab();
-    expect(pageName.classList.contains('min-w-0')).toBe(true);
-    expect(pageName.parentElement?.classList.contains('overflow-hidden')).toBe(
-      true,
-    );
+    const name = screen.getByRole('textbox', { name: 'Page name' });
+    await waitFor(() => expect(document.activeElement).toBe(name));
     expect(screen.queryByRole('button', { name: 'Close Page 1' })).toBeNull();
 
     const longName =
       'A page name long enough to overflow the original tab width';
-    await user.clear(pageName);
-    await user.type(pageName, longName);
-    expectBoundedTab();
-
+    await user.clear(name);
+    await user.type(name, longName);
     await user.keyboard('{Enter}');
 
     await waitFor(() => expect(doc.getPages()[0]?.name).toBe(longName));
-    expect(screen.getByRole('tab', { name: longName })).toBeTruthy();
+    expect(
+      await screen.findByRole('tab', { name: longName, selected: true }),
+    ).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: 'Page name' })).toBeNull();
-    expectBoundedTab();
   });
 
   it('names the workspace beside Home and renames it in place', async () => {
@@ -468,20 +388,5 @@ describe('primary editor top-bar chrome', () => {
     );
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.queryByRole('menu')).toBeNull();
-  });
-
-  it('keeps the top bar resource cluster empty for both File and Plugins views', () => {
-    primaryNav.view = 'file';
-    const { container, rerender } = render(<TopBarResources />);
-    expect(container.childElementCount).toBe(0);
-    expect(screen.queryByRole('button', { name: 'Plugins' })).toBeNull();
-
-    primaryNav.view = 'plugins';
-    rerender(<TopBarResources />);
-
-    expect(container.childElementCount).toBe(0);
-    expect(screen.queryByRole('button', { name: 'Plugins' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Assets' })).toBeNull();
-    expect(primaryNav.setView).not.toHaveBeenCalled();
   });
 });

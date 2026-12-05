@@ -46,49 +46,52 @@ describe('Command tab hints', () => {
     expect(hints.getSnapshot()).toBe(false);
   });
 
-  it('appears the moment Command is pressed and disappears when it is released', () => {
+  it('shows Command immediately and clears it on keyup, modifiers, blur and document hiding', () => {
     pressCommand();
     expect(hints.getSnapshot()).toBe(true);
     window.dispatchEvent(new KeyboardEvent('keyup', { metaKey: false }));
     expect(hints.getSnapshot()).toBe(false);
-  });
 
-  it('accepts the modifier reported while a native browser owns keyboard focus', () => {
-    reportCommandModifier(true);
-    vi.advanceTimersByTime(500);
-    expect(hints.getSnapshot()).toBe(true);
-    reportCommandModifier(false);
-    expect(hints.getSnapshot()).toBe(false);
-  });
-
-  it.each(['altKey', 'ctrlKey', 'shiftKey'] as const)(
-    'does not reveal hints with %s also held',
-    (modifier) => {
+    for (const modifier of ['altKey', 'ctrlKey', 'shiftKey'] as const) {
       pressCommand({ [modifier]: true });
       vi.advanceTimersByTime(500);
-      expect(hints.getSnapshot()).toBe(false);
-    },
-  );
+      expect(hints.getSnapshot(), modifier).toBe(false);
 
-  it('cancels a pending hold on blur and hides visible hints when the document is hidden', () => {
+      pressCommand();
+      expect(hints.getSnapshot(), modifier).toBe(true);
+      pressCommand({ [modifier]: true });
+      vi.advanceTimersByTime(500);
+      expect(hints.getSnapshot(), modifier).toBe(false);
+    }
+
     pressCommand();
+    expect(hints.getSnapshot()).toBe(true);
     window.dispatchEvent(new Event('blur'));
     vi.advanceTimersByTime(500);
     expect(hints.getSnapshot()).toBe(false);
+
     pressCommand();
-    vi.advanceTimersByTime(500);
     expect(hints.getSnapshot()).toBe(true);
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
     document.dispatchEvent(new Event('visibilitychange'));
     expect(hints.getSnapshot()).toBe(false);
   });
 
-  it('retires pending work and listeners while allowing a fresh attachment', () => {
+  it('tracks native keyboard focus, retires listeners, and allows reattachment', () => {
+    reportCommandModifier(true);
+    vi.advanceTimersByTime(500);
+    expect(hints.getSnapshot()).toBe(true);
+    reportCommandModifier(false);
+    expect(hints.getSnapshot()).toBe(false);
+
     pressCommand();
+    expect(hints.getSnapshot()).toBe(true);
     detach();
+    expect(hints.getSnapshot()).toBe(false);
     reportCommandModifier(true);
     vi.advanceTimersByTime(500);
     expect(hints.getSnapshot()).toBe(false);
+
     detach = hints.attach();
     reportCommandModifier(true);
     vi.advanceTimersByTime(500);

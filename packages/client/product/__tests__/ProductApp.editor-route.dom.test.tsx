@@ -139,12 +139,19 @@ function renderWithCatalog() {
   return { ...renderEditorRoute(async () => fake.catalog), ...fake };
 }
 
+function captureExpectedEditorFailure() {
+  // The real boundary reports caught errors and forwards them as uncaught only in dev.
+  vi.stubEnv('DEV', false);
+  return vi.spyOn(console, 'error').mockImplementation(() => {});
+}
+
 afterEach(() => {
   cleanup();
   window.history.replaceState(null, '', '/');
   vi.clearAllMocks();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   editorAuthority.readAccess = undefined;
   editorAuthority.subscribeAccessChanges = undefined;
   editorAuthority.failure = undefined;
@@ -169,7 +176,7 @@ describe('ProductApp editor route composition', () => {
     const error = new Error(
       'Unexpected editor failure with private document details',
     );
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const reported = captureExpectedEditorFailure();
     const fake = createFakeWorkspaceCatalog();
     renderEditorRoute(async () => fake.catalog, {
       editor: () => {
@@ -179,6 +186,11 @@ describe('ProductApp editor route composition', () => {
 
     expect(await screen.findByText('Canvas unavailable')).toBeTruthy();
     expect(screen.queryByText(error.message)).toBeNull();
+    expect(
+      reported.mock.calls.find(
+        ([message]) => message === 'Editor failed to render',
+      )?.[1],
+    ).toBe(error);
     await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
     await waitFor(() => expect(window.location.pathname).toBe('/'));
     await waitFor(() =>
@@ -188,11 +200,12 @@ describe('ProductApp editor route composition', () => {
 
   it('keeps the exit available when an already open editor fails on a later render', async () => {
     const user = userEvent.setup();
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const error = new Error('Unexpected failure after opening');
+    const reported = captureExpectedEditorFailure();
     const fake = createFakeWorkspaceCatalog();
     function Editor() {
       const [failed, setFailed] = useState(false);
-      if (failed) throw new Error('Unexpected failure after opening');
+      if (failed) throw error;
       return <button onClick={() => setFailed(true)}>Change selection</button>;
     }
     renderEditorRoute(async () => fake.catalog, { editor: Editor });
@@ -201,12 +214,19 @@ describe('ProductApp editor route composition', () => {
       await screen.findByRole('button', { name: 'Change selection' }),
     );
     expect(await screen.findByText('Canvas unavailable')).toBeTruthy();
+    expect(screen.queryByText(error.message)).toBeNull();
+    expect(
+      reported.mock.calls.find(
+        ([message]) => message === 'Editor failed to render',
+      )?.[1],
+    ).toBe(error);
     await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
     await waitFor(() => expect(window.location.pathname).toBe('/'));
   });
 
-  it('places the square Home control directly after the traffic lights', async () => {
-    renderWithCatalog();
+  it('mounts previews and returns to the dashboard from the titlebar Home control', async () => {
+    const user = userEvent.setup();
+    const { catalog } = renderWithCatalog();
 
     // The editor's own Home, not the loading surface's that precedes it.
     const titlebar = await screen.findByRole('banner', {
@@ -231,29 +251,14 @@ describe('ProductApp editor route composition', () => {
     expect(icon?.getAttribute('height')).toBe('16');
     expect(screen.queryByRole('button', { name: /^Switch team:/ })).toBeNull();
     expect(screen.queryByText('Landing page')).toBeNull();
-  });
-
-  it('returns to the dashboard from the Home control', async () => {
-    const user = userEvent.setup();
-    renderWithCatalog();
-
-    const titlebar = await screen.findByRole('banner', {
-      name: 'Editor titlebar',
-    });
-    await user.click(
-      within(titlebar).getByRole('button', { name: 'Go to dashboard' }),
-    );
-
-    await waitFor(() => expect(window.location.pathname).toBe('/'));
-  });
-
-  it('gives the editor route a preview runtime to bake through', async () => {
-    const { catalog } = renderWithCatalog();
 
     // The preview scheduler is driven by an OPEN document, so the runtime has
     // to exist on this route and not only on the dashboard that displays what
     // it produced.
     await waitFor(() => expect(catalog.previews.subscribe).toHaveBeenCalled());
+
+    await user.click(home);
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
   });
 
   it('keeps the editor open when the catalog cannot be opened at all', async () => {
@@ -284,10 +289,7 @@ const legacyBootstrap = {
   },
   teamAliases: [],
 };
-async function readEditorAccess(
-  inspectStatus: number,
-  bootstrap: () => Response,
-) {
+it('uses fresh hosted access responses independently of catalog storage', async () => {
   vi.stubGlobal(
     'AbortSignal',
     Object.getPrototypeOf(transferableAbortController().signal).constructor,
@@ -300,6 +302,10 @@ async function readEditorAccess(
       }
     },
   );
+  let inspectStatus = 200;
+  let bootstrap: () => Response = () => {
+    throw new Error('Unavailable');
+  };
   vi.stubGlobal(
     'fetch',
     vi.fn(async (request: RequestInfo | URL) => {
@@ -323,77 +329,70 @@ async function readEditorAccess(
     throw new Error('Catalog storage unavailable');
   });
   await screen.findByRole('banner', { name: 'Editor titlebar' });
-  return editorAuthority.readAccess!();
-}
-it('reads permitted V2 access independently of unavailable catalog storage/bootstrap', async () => {
-  await expect(
-    readEditorAccess(200, () => {
-      throw new Error('unavailable');
-    }),
-  ).resolves.toMatchObject({
-    authorizationVersion: 'live',
-    capabilities: { canEdit: true },
-  });
-});
-it('selects cap1 only from a decoded authenticated marker for the same account', async () => {
-  await expect(
-    readEditorAccess(404, () => Response.json(legacyBootstrap)),
-  ).resolves.toEqual({ kind: 'legacy-realtime' });
-});
-it.each([401, 503])(
-  'preserves bootstrap authentication/infrastructure failure %s instead of the earlier inspect404',
-  async (status) => {
-    await expect(
-      readEditorAccess(404, () => new Response(null, { status })),
-    ).rejects.toMatchObject({ status });
-  },
-);
-it.each([
-  {},
-  { capabilities: { catalog: 1 } },
-  {
+
+  const read = (status: number, reply?: () => Response) => {
+    inspectStatus = status;
+    if (reply) bootstrap = reply;
+    return editorAuthority.readAccess!();
+  };
+  const legacy = () => Response.json(legacyBootstrap);
+  const v2 = {
     capabilities: { catalog: 2, teamsEnabled: false },
     userId: 'test-user',
     selectedTeamId: null,
-  },
-  {
-    ...legacyBootstrap,
-    bootstrapIds: { ...legacyBootstrap.bootstrapIds, userId: 'other-account' },
-  },
-])(
-  'never upgrades missing/malformed/v2/other-account bootstrap to cap1 %#',
-  async (bootstrap) => {
-    await expect(
-      readEditorAccess(404, () => Response.json(bootstrap)),
-    ).rejects.toThrow();
-  },
-);
-it('recognizes the registered sharing403 of an authenticated unmigrated cap1 deployment', async () => {
-  await expect(
-    readEditorAccess(403, () => Response.json(legacyBootstrap)),
-  ).resolves.toEqual({ kind: 'legacy-realtime' });
+  };
+  await expect
+    .soft(read(200), 'valid V2 proof without bootstrap')
+    .resolves.toMatchObject({
+      authorizationVersion: 'live',
+      capabilities: { canEdit: true },
+    });
+  for (const status of [404, 403]) {
+    await expect
+      .soft(read(status, legacy), `inspect ${status} with own cap1 proof`)
+      .resolves.toEqual({ kind: 'legacy-realtime' });
+  }
+  for (const status of [401, 503]) {
+    await expect
+      .soft(
+        read(404, () => new Response(null, { status })),
+        `bootstrap ${status} after inspect 404`,
+      )
+      .rejects.toMatchObject({ status });
+    await expect
+      .soft(read(status, legacy), `inspect ${status} cannot select cap1`)
+      .rejects.toMatchObject({ status });
+  }
+  const invalidMarkers = [
+    ['missing', {}],
+    ['malformed', { capabilities: { catalog: 1 } }],
+    ['V2', v2],
+    [
+      'wrong account',
+      {
+        ...legacyBootstrap,
+        bootstrapIds: {
+          ...legacyBootstrap.bootstrapIds,
+          userId: 'other-account',
+        },
+      },
+    ],
+  ] as const;
+  for (const [kind, marker] of invalidMarkers) {
+    await expect
+      .soft(
+        read(404, () => Response.json(marker)),
+        `${kind} bootstrap cannot select cap1`,
+      )
+      .rejects.toThrow();
+  }
+  await expect
+    .soft(
+      read(403, () => Response.json(v2)),
+      'V2 bootstrap preserves inspect 403',
+    )
+    .rejects.toMatchObject({ status: 403 });
 });
-
-it('keeps a registered sharing403 denied when authenticated bootstrap selects V2', async () => {
-  await expect(
-    readEditorAccess(403, () =>
-      Response.json({
-        capabilities: { catalog: 2, teamsEnabled: false },
-        userId: 'test-user',
-        selectedTeamId: null,
-      }),
-    ),
-  ).rejects.toMatchObject({ status: 403 });
-});
-
-it.each([401, 503])(
-  'never selects cap1 after an inspect authentication/infrastructure failure %s',
-  async (status) => {
-    await expect(
-      readEditorAccess(status, () => Response.json(legacyBootstrap)),
-    ).rejects.toMatchObject({ status });
-  },
-);
 
 describe('ProductApp sanitized editor access failures', () => {
   it.each([

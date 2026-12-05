@@ -69,27 +69,38 @@ async function setup() {
       },
     },
   );
-  await result.user.click(screen.getByRole('button', { name: 'Edit color' }));
-  await waitFor(() =>
-    expect(document.activeElement).toBe(screen.getByLabelText('Name')),
-  );
-  return { ...result, onCanvasClick };
+  async function open(field: 'Color value' | 'Hex color') {
+    onCanvasClick.mockClear();
+    expect(screen.queryByRole('dialog', { name: 'Edit Token' })).toBeNull();
+    expect(getTestToken(result.doc.tokenStore, 'core', 'color')?.value).toEqual(
+      {
+        type: 'color',
+        source: '#ff0000ff',
+      },
+    );
+    await result.user.click(screen.getByRole('button', { name: 'Edit color' }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByLabelText('Name')),
+    );
+    if (field === 'Hex color')
+      await result.user.click(
+        screen.getByRole('button', { name: 'Edit token color' }),
+      );
+    return screen.findByRole('textbox', { name: field });
+  }
+  return { ...result, open, onCanvasClick };
 }
 
 describe('token color drafts on overlay dismissal', () => {
-  it.each([
-    ['Color value', 'Canvas surface'],
-    ['Hex color', 'Canvas surface'],
-    ['Hex color', 'Outside control'],
-  ] as const)(
-    'commits a valid %s draft before dismissal through %s',
-    async (field, outside) => {
-      const { user, doc, onCanvasClick } = await setup();
-      if (field === 'Hex color')
-        await user.click(
-          screen.getByRole('button', { name: 'Edit token color' }),
-        );
-      const input = await screen.findByRole('textbox', { name: field });
+  it('commits each valid draft on dismissal, then undoes the exact authored value', async () => {
+    const { user, doc, onCanvasClick, open } = await setup();
+    for (const [field, outside] of [
+      ['Color value', 'Canvas surface'],
+      ['Hex color', 'Canvas surface'],
+      ['Hex color', 'Outside control'],
+    ] as const) {
+      const input = await open(field);
+      doc.undo.stopCapturing();
       await user.clear(input);
       await user.type(input, '#112233');
       await user.click(screen.getByRole('button', { name: outside }));
@@ -112,23 +123,25 @@ describe('token color drafts on overlay dismissal', () => {
         type: 'color',
         source: '#ff0000ff',
       });
-    },
-  );
-  it.each(['Color value', 'Hex color'] as const)(
-    'Escape discards the pending %s draft',
-    async (field) => {
-      const { user, doc } = await setup();
+    }
+  });
+
+  it('discards escaped drafts and an invalid canvas-dismissed draft without history', async () => {
+    const { user, doc, open } = await setup();
+    for (const field of ['Color value', 'Hex color', 'invalid'] as const) {
+      const input = await open(field === 'invalid' ? 'Color value' : field);
+      const editor = screen.getByRole('dialog', { name: 'Edit Token' });
       const undoDepth = doc.undo.undoStackLength;
-      if (field === 'Hex color')
-        await user.click(
-          screen.getByRole('button', { name: 'Edit token color' }),
-        );
-      const input = await screen.findByRole('textbox', { name: field });
       await user.clear(input);
-      await user.type(input, '#112233');
-      await user.keyboard('{Escape}');
+      await user.type(input, field === 'invalid' ? 'invalid color' : '#112233');
+      if (field !== 'invalid') await user.keyboard('{Escape}');
       if (field === 'Hex color') {
-        expect(screen.getByRole('dialog', { name: 'Edit Token' })).toBeTruthy();
+        await waitFor(() =>
+          expect(screen.queryByRole('textbox', { name: 'Hex color' })).toBeNull(),
+        );
+        expect(screen.getByRole('dialog', { name: 'Edit Token' })).toBe(editor);
+      }
+      if (field !== 'Color value') {
         await user.click(
           screen.getByRole('button', { name: 'Canvas surface' }),
         );
@@ -141,23 +154,6 @@ describe('token color drafts on overlay dismissal', () => {
         source: '#ff0000ff',
       });
       expect(doc.undo.undoStackLength).toBe(undoDepth);
-    },
-  );
-
-  it('discards an invalid color draft on canvas dismissal', async () => {
-    const { user, doc } = await setup();
-    const undoDepth = doc.undo.undoStackLength;
-    const input = screen.getByRole('textbox', { name: 'Color value' });
-    await user.clear(input);
-    await user.type(input, 'invalid color');
-    await user.click(screen.getByRole('button', { name: 'Canvas surface' }));
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Edit Token' })).toBeNull(),
-    );
-    expect(getTestToken(doc.tokenStore, 'core', 'color')?.value).toEqual({
-      type: 'color',
-      source: '#ff0000ff',
-    });
-    expect(doc.undo.undoStackLength).toBe(undoDepth);
+    }
   });
 });

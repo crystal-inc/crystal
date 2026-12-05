@@ -1,8 +1,13 @@
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNode, hasComponent } from '@repo/engine/nodes';
-import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
+import {
+  isChildVisibleInInstance,
+  LocalScene,
+  nodeSceneTarget,
+} from '@repo/engine/scene';
 import { renderWithDoc } from '../../../_test-utils';
+import { resolveTestSceneTarget } from '../../../_sceneTargetTestUtils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -73,8 +78,15 @@ describe('boolean property — the whole user scenario in the full panel', () =>
           .components.componentPropertyDefs?.definitions.map((d) => d.name),
       ).toEqual(['Ikona']),
     );
-    const defs =
-      graph.getNode(setId)!.components.componentPropertyDefs!.definitions;
+    const definitions = () =>
+      graph.getNode(setId)!.components.componentPropertyDefs?.definitions ??
+      [];
+    const definition = definitions()[0]!;
+    expect(definition).toMatchObject({
+      name: 'Ikona',
+      type: 'boolean',
+      defaultValue: true,
+    });
 
     // 4. bind the icon
     select('icon');
@@ -85,7 +97,7 @@ describe('boolean property — the whole user scenario in the full panel', () =>
     await waitFor(() =>
       expect(
         graph.getNode('icon')!.components.componentPropertyRefs?.visible,
-      ).toBe(defs[0]!.id),
+      ).toBe(definition.id),
     );
 
     // 5. two instances
@@ -103,6 +115,7 @@ describe('boolean property — the whole user scenario in the full panel', () =>
     // 6. hide on one
     select(aId);
     const toggle = await screen.findByRole('checkbox', { name: 'Ikona' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
     await user.click(toggle);
 
     // The switch shows what was chosen, on this instance only.
@@ -122,5 +135,34 @@ describe('boolean property — the whole user scenario in the full panel', () =>
       ).toBe('true'),
     );
     expect(hasComponent(graph.getNode(aId)!, 'instance')).toBe(true);
+
+    const instance = (id: string) =>
+      resolveTestSceneTarget(doc, nodeSceneTarget(id)).node;
+    expect(
+      instance(aId).components.componentProperties?.values[definition.id],
+    ).toBe(false);
+    const icon = graph.getNode('icon')!;
+    expect(isChildVisibleInInstance(icon, instance(aId), definitions())).toBe(
+      false,
+    );
+    expect(isChildVisibleInInstance(icon, instance(bId), definitions())).toBe(
+      true,
+    );
+
+    select(setId);
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete Ikona' }),
+    );
+    await waitFor(() =>
+      expect(definitions().some((entry) => entry.id === definition.id)).toBe(
+        false,
+      ),
+    );
+    expect(
+      graph.getNode('icon')!.components.componentPropertyRefs?.visible,
+    ).toBeUndefined();
+    expect(
+      instance(aId).components.componentProperties?.values[definition.id],
+    ).toBeUndefined();
   });
 });

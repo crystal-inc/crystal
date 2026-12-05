@@ -233,30 +233,43 @@ describe('canonical selection spatial fold at actual product provider', () => {
       unsubscribe();
     }
   });
-  it('waits for full selected membership; partial coverage keeps the ordinary collector', async () => {
+  it('uses the ordinary collector for a partial index or a later non-position edit', async () => {
     const f = await fixture();
+    const last = f.ids.at(-1)!;
     f.hold();
     await f.move();
     f.dirty(f.ids.slice(0, -1));
     f.live.presence = null;
-    const expected = f.oracle();
+    const before = f.oracle();
     const matrix = vi.spyOn(geometry, 'transformAffine');
-    expect(f.owner.read().selectionChrome).toEqual(expected);
+    expect(f.owner.read().selectionChrome).toEqual(before);
     expect(matrix.mock.calls.length).toBeGreaterThan(0);
-  });
-  it('drops the policy on a non-position edit, preserving fresh capability resolution', async () => {
-    const f = await fixture();
+    matrix.mockRestore();
+
+    f.dirty([last]);
+    f.owner.read();
     f.hold();
     await f.move();
+    const eligible = beginCanonicalSelectionSpatialFold(
+      f.ctx,
+      f.graph,
+      f.state.getActivePageId(),
+      f.doc.componentIndex,
+    );
+    expect(eligible).not.toBeNull();
+    eligible!.abort();
     await f.doc.ephemeral(() =>
-      f.graph.updateComponent(f.ids[0]!, 'transform', { width: 98 }),
+      f.graph.updateComponent(last, 'transform', { width: 98 }),
     );
     f.dirty();
     f.live.presence = null;
-    const expected = f.oracle();
-    const matrix = vi.spyOn(geometry, 'transformAffine');
-    expect(f.owner.read().selectionChrome).toEqual(expected);
-    expect(matrix.mock.calls.length).toBeGreaterThan(0);
+    const after = f.oracle();
+    expect(after.selection.find((record) => record.isPrimary)!.bbox.w).toBeGreaterThan(
+      before.selection.find((record) => record.isPrimary)!.bbox.w,
+    );
+    const updatedMatrix = vi.spyOn(geometry, 'transformAffine');
+    expect(f.owner.read().selectionChrome).toEqual(after);
+    expect(updatedMatrix.mock.calls.length).toBeGreaterThan(0);
   });
   it('rejects reflected roots and still derives exact original geometry', async () => {
     const f = await fixture();
@@ -285,12 +298,22 @@ describe('canonical selection spatial fold at actual product provider', () => {
     expect([...actual.selectedIds]).toEqual(f.ids.slice(0, 2));
     expect(matrix.mock.calls.length).toBeGreaterThan(0);
   });
-  it('revokes on the supported empty LocalScene rebind', async () => {
+  it('rejects a foreign LocalScene base and a disconnected or disposed bridge owner', async () => {
     const f = await fixture();
+    const begin = () =>
+      beginCanonicalSelectionSpatialFold(
+        f.ctx,
+        f.graph,
+        f.state.getActivePageId(),
+        f.doc.componentIndex,
+      );
     f.hold();
     await f.move();
     f.dirty();
     f.live.presence = null;
+    const original = begin();
+    expect(original).not.toBeNull();
+    original!.abort();
     const doc = await WorkspaceDoc.createEphemeral({
       workspaceId: 'fold-other',
       workspaceName: 'other',
@@ -298,18 +321,20 @@ describe('canonical selection spatial fold at actual product provider', () => {
     });
     try {
       f.localScene.rebind(doc.getPages()[0]!.sceneGraph);
-      expect(
-        beginCanonicalSelectionSpatialFold(
-          f.ctx,
-          f.graph,
-          f.state.getActivePageId(),
-          f.doc.componentIndex,
-        ),
-      ).toBeNull();
+      expect(begin()).toBeNull();
     } finally {
       f.localScene.rebind(f.graph);
       await doc.destroy();
     }
+
+    expect(f.owner.read().selectionChrome).toEqual(f.oracle());
+    const rebound = begin();
+    expect(rebound).not.toBeNull();
+    rebound!.abort();
+    f.disconnect();
+    expect(begin()).toBeNull();
+    f.owner.dispose();
+    expect(() => f.owner.readWorldSummary()).toThrow('Disposed');
   });
   it('never publishes an aborted or later-stale projection', async () => {
     const f = await fixture();
@@ -405,7 +430,7 @@ describe('canonical selection spatial fold at actual product provider', () => {
     f.dirty();
     expect(f.owner.read().selectionChrome).toEqual(f.oracle());
   });
-  it('declines child receiver before any selected-node sweep using the initial original scopes', async () => {
+  it('declines child receivers and requalifies their next canonical root publication', async () => {
     const f = await fixture();
     await f.doc.ephemeral(() =>
       f.graph.batchUpdate(() => {
@@ -423,20 +448,12 @@ describe('canonical selection spatial fold at actual product provider', () => {
         f.state.getActivePageId(),
         f.doc.componentIndex,
       ),
-    ).toBeNull(); // predecessor-red: old receiver starts then discardsK
+    ).toBeNull();
     f.dirty();
     f.live.presence = null;
-    expect(f.owner.read().selectionChrome).toEqual(f.oracle());
-  });
-  it('requalifies canonical reparenting; false child policy cannot survive parent-to-root publication', async () => {
-    const f = await fixture();
-    await f.doc.ephemeral(() =>
-      f.graph.batchUpdate(() => {
-        f.graph.addNode({ ...createNode('frame'), id: 'parent' }, null);
-        for (const id of f.ids) f.graph.moveNode(id, 'parent');
-      }),
-    );
-    f.owner.read();
+    const childChrome = f.oracle();
+    expect(f.owner.read().selectionChrome).toEqual(childChrome);
+
     await f.doc.ephemeral(() =>
       f.graph.batchUpdate(() => {
         for (const id of f.ids) f.graph.moveNode(id, null);
@@ -455,76 +472,64 @@ describe('canonical selection spatial fold at actual product provider', () => {
     fold!.abort();
     f.dirty();
     f.live.presence = null;
-    const expected = f.oracle();
+    const rootChrome = f.oracle();
+    expect(rootChrome).not.toEqual(childChrome);
     const matrix = vi.spyOn(geometry, 'transformAffine');
-    expect(f.owner.read().selectionChrome).toEqual(expected);
+    expect(f.owner.read().selectionChrome).toEqual(rootChrome);
     expect(matrix.mock.calls.length).toBe(0);
   });
-  it('initial metadata accessors decline with no additional original getter calls', async () => {
+  it('preserves initial metadata getter reads and the exact thrown error without publishing a fold', async () => {
     const f = await fixture();
-    f.state.clearSelection();
-    f.state.select(f.ids.map(nodeSceneTarget));
     const t = f.graph.getNode(f.ids[0]!)!.components.transform;
+    const descriptor = Object.getOwnPropertyDescriptor(t, 'width')!;
     const width = t.width;
-    let reads = 0;
-    Object.defineProperty(t, 'width', {
-      configurable: true,
-      enumerable: true,
-      get() {
-        reads++;
-        return width;
-      },
-    });
-    reads = 0;
-    const expected = f.oracle(),
-      originalReads = reads;
-    reads = 0;
-    expect(f.owner.read().selectionChrome).toEqual(expected);
-    expect(reads).toBe(originalReads);
-    expect(
-      beginCanonicalSelectionSpatialFold(
-        f.ctx,
-        f.graph,
-        f.state.getActivePageId(),
-        f.doc.componentIndex,
-      ),
-    ).toBeNull();
-    Object.defineProperty(t, 'width', {
-      configurable: true,
-      enumerable: true,
-      writable: true,
-      value: width,
-    });
-  });
-  it('initial throwing metadata getter retains exact legacy error identity and count', async () => {
-    const f = await fixture();
-    f.state.clearSelection();
-    f.state.select(f.ids.map(nodeSceneTarget));
-    const t = f.graph.getNode(f.ids[0]!)!.components.transform;
-    const error = new Error('initial-width'),
-      width = t.width;
-    let reads = 0;
-    Object.defineProperty(t, 'width', {
-      configurable: true,
-      enumerable: true,
-      get() {
-        reads++;
-        throw error;
-      },
-    });
-    try {
-      expect(() => f.oracle()).toThrow(error);
-      const originalReads = reads;
-      reads = 0;
-      expect(() => f.owner.read()).toThrow(error);
-      expect(reads).toBe(originalReads);
-    } finally {
+    const error = new Error('initial-width');
+    const errorFrom = (read: () => unknown) => {
+      try {
+        read();
+      } catch (caught) {
+        return caught;
+      }
+    };
+
+    for (const throws of [false, true]) {
+      f.state.clearSelection();
+      f.state.select(f.ids.map(nodeSceneTarget));
+      let reads = 0;
       Object.defineProperty(t, 'width', {
         configurable: true,
         enumerable: true,
-        writable: true,
-        value: width,
+        get() {
+          reads++;
+          if (throws) throw error;
+          return width;
+        },
       });
+      try {
+        if (throws) {
+          expect(errorFrom(f.oracle)).toBe(error);
+          const originalReads = reads;
+          reads = 0;
+          expect(errorFrom(() => f.owner.read())).toBe(error);
+          expect(reads).toBe(originalReads);
+        } else {
+          const expected = f.oracle();
+          const originalReads = reads;
+          reads = 0;
+          expect(f.owner.read().selectionChrome).toEqual(expected);
+          expect(reads).toBe(originalReads);
+          expect(
+            beginCanonicalSelectionSpatialFold(
+              f.ctx,
+              f.graph,
+              f.state.getActivePageId(),
+              f.doc.componentIndex,
+            ),
+          ).toBeNull();
+        }
+      } finally {
+        Object.defineProperty(t, 'width', descriptor);
+      }
     }
   });
   it('current XY accessor retains generic spatial reads and cannot publish a fold', async () => {
@@ -572,20 +577,6 @@ describe('canonical selection spatial fold at actual product provider', () => {
     const matrix = vi.spyOn(geometry, 'transformAffine');
     expect(f.owner.read().selectionChrome).toEqual(expected);
     expect(matrix.mock.calls.length).toBeGreaterThan(0);
-  });
-  it('disposed/replaced bridge owners cannot publish a saved summary', async () => {
-    const f = await fixture();
-    f.disconnect();
-    expect(
-      beginCanonicalSelectionSpatialFold(
-        f.ctx,
-        f.graph,
-        f.state.getActivePageId(),
-        f.doc.componentIndex,
-      ),
-    ).toBeNull();
-    f.owner.dispose();
-    expect(() => f.owner.readWorldSummary()).toThrow('Disposed');
   });
 });
 

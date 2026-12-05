@@ -19,9 +19,14 @@ afterEach(() => {
 
 describe('SignInScreen', () => {
   it('signs a known account in through the one session path', async () => {
-    const server = createFakeAuthServer();
+    const server = createFakeAuthServer({ providers: [] });
     server.addAccount('ada@crystal.test', 'correct horse battery');
     const { user, session } = renderAuthScreen(<SignInScreen />, server);
+
+    await waitFor(() => expect(server.received).toContain('GET /auth/providers'));
+    expect(screen.queryByRole('link', { name: /google/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /google/i })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
 
     await user.type(screen.getByLabelText('Email'), 'ada@crystal.test');
     await user.type(screen.getByLabelText('Password'), 'correct horse battery');
@@ -56,17 +61,6 @@ describe('SignInScreen', () => {
       expect(screen.getByRole('alert').textContent).toBe(wrongPassword),
     );
     expect(session.getSnapshot().status).not.toBe('authenticated');
-  });
-
-  it('offers no provider button when the server publishes none', async () => {
-    const server = createFakeAuthServer({ providers: [] });
-    renderAuthScreen(<SignInScreen />, server);
-
-    await waitFor(() =>
-      expect(server.received).toContain('GET /auth/providers'),
-    );
-    expect(screen.queryByRole('link', { name: /google/i })).toBeNull();
-    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('starts a published provider on the API and returns to the app', async () => {

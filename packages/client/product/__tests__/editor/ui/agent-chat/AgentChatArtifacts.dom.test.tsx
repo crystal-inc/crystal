@@ -18,27 +18,7 @@ const resolveArtifact = createAgentArtifactResolver(
 );
 
 describe('agent result presentation', () => {
-  it('binds a directly published native file to the device that produced the answer', () => {
-    const renderFile = vi.fn((file: { path: string; deviceId?: string }) => (
-      <span>{file.path}</span>
-    ));
-    render(
-      <AgentChatMessage
-        content='![Video](/workspace/movie.mp4)'
-        streaming={false}
-        resolveArtifact={createAgentArtifactResolver([])}
-        renderImage={() => null}
-        renderFile={renderFile}
-        fileDeviceId='original-mac'
-      />,
-    );
-    expect(renderFile).toHaveBeenCalledWith(
-      { path: '/workspace/movie.mp4', deviceId: 'original-mac' },
-      'Video',
-    );
-  });
-
-  it('keeps twenty observed images out of prose and renders only the selected result', () => {
+  it('renders only selected or resolvable images out of twenty observed results', () => {
     const renderImage = vi.fn((assetRef: string, alt?: string) => (
       <img src={`data:image/png;base64,${assetRef}`} alt={alt} />
     ));
@@ -66,13 +46,8 @@ describe('agent result presentation', () => {
       screen.getByRole('img', { name: 'Final' }).getAttribute('src'),
     ).toContain(artifacts[19]!.assetRef);
     expect(renderImage).toHaveBeenCalledWith(artifacts[19]!.assetRef, 'Final');
-  });
 
-  it('resolves observed native image paths while unknown references remain plain text', () => {
-    const renderImage = (assetRef: string, alt?: string) => (
-      <img src={`data:image/png;base64,${assetRef}`} alt={alt} />
-    );
-    render(
+    view.rerender(
       <AgentChatMessage
         content='![Native](/tmp/preview-2.png) ![Unknown](/tmp/secret.png) ![Remote](https://example.com/x.png)'
         streaming={false}
@@ -82,13 +57,16 @@ describe('agent result presentation', () => {
       />,
     );
     expect(screen.getAllByRole('img')).toHaveLength(1);
-    expect(screen.getByRole('img', { name: 'Native' })).toBeTruthy();
+    expect(screen.queryByRole('img', { name: 'Final' })).toBeNull();
+    expect(
+      screen.getByRole('img', { name: 'Native' }).getAttribute('src'),
+    ).toBe(`data:image/png;base64,${artifacts[2]!.assetRef}`);
     expect(screen.getByText(/Unknown/)).toBeTruthy();
     expect(screen.getByText(/Remote/)).toBeTruthy();
   });
 });
 
-it('keeps registered action cards out of prose so the turn renders them once', () => {
+it('shows direct native files from their original device while keeping registered action cards out of prose', () => {
   const card: AgentArtifact = {
     kind: 'ui',
     component: 'action-card',
@@ -98,17 +76,29 @@ it('keeps registered action cards out of prose so the turn renders them once', (
     action: { type: 'connect-project', directory: '/projects/studio' },
     references: [],
   };
+  const renderFile = vi.fn((file: { path: string; deviceId?: string }) => (
+    <span>{file.path}</span>
+  ));
   render(
     <AgentChatMessage
-      content='![Connect](artifact:action:connect)'
+      content={
+        '![Video](/workspace/movie.mp4)\n\n![Connect](artifact:action:connect)'
+      }
       streaming={false}
       artifactSeq={1}
       resolveArtifact={createAgentArtifactResolver([
         { seq: 1, artifact: card },
       ])}
       renderImage={() => null}
+      renderFile={renderFile}
+      fileDeviceId='original-mac'
     />,
   );
+  expect(renderFile).toHaveBeenCalledWith(
+    { path: '/workspace/movie.mp4', deviceId: 'original-mac' },
+    'Video',
+  );
+  expect(screen.getByText('/workspace/movie.mp4')).toBeTruthy();
   expect(screen.queryByText('Use this project')).toBeNull();
   expect(screen.queryByRole('button')).toBeNull();
 });

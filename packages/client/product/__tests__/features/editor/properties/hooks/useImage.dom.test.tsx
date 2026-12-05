@@ -43,23 +43,7 @@ async function setup(): Promise<{
 // engine singletons after each so no gesture / doc / overlay leaks into the next.
 
 describe('useImage', () => {
-  it('returns single image src for 1-id selection', async () => {
-    const { doc, wrapper } = await setup();
-    const page = doc.getPages()[0];
-    page.sceneGraph.addNode({
-      ...createTestNode('image', { image: { src: 'data:a', fit: 'fill' } }),
-      id: 'a',
-    });
-
-    const { result } = renderHook(
-      () => useImage(useResolvedNodeTargets(['a'])),
-      { wrapper },
-    );
-    expect(result.current.exists).toBe(true);
-    expect(result.current.src).toBe('data:a');
-  });
-
-  it('returns MIXED when srcs differ', async () => {
+  it('reads live image selection and edits every selected image in one undo entry', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
@@ -71,33 +55,26 @@ describe('useImage', () => {
       id: 'b',
     });
 
-    const { result } = renderHook(
-      () => useImage(useResolvedNodeTargets(['a', 'b'])),
-      { wrapper },
-    );
-    expect(result.current.src).toBe(MIXED);
-  });
-
-  it('multi-id setter fans out to all ids in one undo entry', async () => {
-    const { doc, wrapper } = await setup();
-    const page = doc.getPages()[0];
-    page.sceneGraph.addNode({
-      ...createTestNode('image', { image: { src: 'data:a', fit: 'fill' } }),
-      id: 'a',
-    });
-    page.sceneGraph.addNode({
-      ...createTestNode('image', { image: { src: 'data:b', fit: 'fill' } }),
-      id: 'b',
-    });
+    page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'rect' });
 
     // Fresh discrete action after the seed (the >500ms gap a real user leaves);
     // the fan-out is now a synchronous, undo-tracked `graph.batchUpdate`.
     doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(
-      () => useImage(useResolvedNodeTargets(['a', 'b'])),
-      { wrapper },
+    const { result, rerender } = renderHook(
+      (ids: readonly string[]) => useImage(useResolvedNodeTargets(ids)),
+      { wrapper, initialProps: ['a'] },
     );
+    expect(result.current.exists).toBe(true);
+    expect(result.current.src).toBe('data:a');
+
+    rerender(['a', 'rect']);
+    expect(result.current.exists).toBe(false);
+
+    rerender(['a', 'b']);
+    expect(result.current.exists).toBe(true);
+    expect(result.current.src).toBe(MIXED);
+
     await act(async () => {
       result.current.setImage('data:NEW');
       await Promise.resolve();
@@ -117,22 +94,6 @@ describe('useImage', () => {
     });
     expect(page.sceneGraph.getNode('a')?.components.image?.src).toBe('data:a');
     expect(page.sceneGraph.getNode('b')?.components.image?.src).toBe('data:b');
-  });
-
-  it('exists is false when any node is not an image', async () => {
-    const { doc, wrapper } = await setup();
-    const page = doc.getPages()[0];
-    page.sceneGraph.addNode({
-      ...createTestNode('image', { image: { src: 'x', fit: 'fill' } }),
-      id: 'a',
-    });
-    page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b' });
-
-    const { result } = renderHook(
-      () => useImage(useResolvedNodeTargets(['a', 'b'])),
-      { wrapper },
-    );
-    expect(result.current.exists).toBe(false);
   });
 
   it('setTileScale SCRUB previews on LocalScene (graph pristine) and batches to ONE undo entry', async () => {

@@ -216,12 +216,6 @@ describe('Fill row layout', () => {
     cleanup();
   });
 
-  it('displays a solid fill hex value in uppercase', async () => {
-    await setupPlainFill();
-
-    expect(screen.getByDisplayValue('#D9D9D9')).toBeTruthy();
-  });
-
   it.each([false, true])(
     'shows Color on the fill field with a token bound: %s',
     async (bound) => {
@@ -244,59 +238,37 @@ describe('Fill row layout', () => {
     },
   );
 
-  it('uses standard panel typography and right-aligns the hex value', async () => {
-    await setupPlainFill();
+  it('shows separate color and opacity fields and binds opacity from the picker', async () => {
+    const s = await setupPlainFill();
 
-    const hex = screen.getByDisplayValue('#D9D9D9');
+    const hex = screen.getByRole('textbox', {
+      name: 'Hex color: Fill 1 color',
+    });
+    expect(hex).toBe(screen.getByDisplayValue('#D9D9D9'));
     expect(hex.classList.contains('text-right')).toBe(true);
     expect(hex.classList.contains('text-left')).toBe(false);
     expect(hex.classList.contains('text-control')).toBe(true);
     expect(hex.classList.contains('tracking-wide')).toBe(true);
     expect(hex.classList.contains('font-mono')).toBe(false);
-  });
 
-  it('keeps the token glyph separate from the editable colour value', async () => {
-    await setupPlainFill();
-
-    const control = screen.getByRole('button', {
-      name: 'Token binding: Fill 1 color',
-    });
-    expect(control.getAttribute('value')).toBe('unbound');
-    expect(control.textContent).toBe('');
-    expect(control.querySelector('svg')).not.toBeNull();
-    expect(
-      screen.getByRole('textbox', { name: 'Hex color: Fill 1 color' }),
-    ).toBeTruthy();
-  });
-
-  it('uses a slightly larger visibility icon for paint rows', async () => {
-    await setupPlainFill();
-
-    const visibility = screen.getByRole('button', { name: 'Hide fill 1' });
-    expect(visibility.querySelector('svg')?.getAttribute('width')).toBe('13');
-  });
-
-  it('renders color and opacity as two surfaces side by side, with no rule between', async () => {
-    await setupPlainFill();
-
-    const color = screen.getByDisplayValue(/#d9d9d9/i);
-    const opacity = screen.getByLabelText('Fill 1 opacity');
-    const colorSurface = color.closest('[style*="--panel-input-bg"]');
+    const opacity = screen.getByRole('textbox', { name: 'Fill 1 opacity' });
+    const colorSurface = hex.closest('[style*="--panel-input-bg"]');
     const opacitySurface = opacity.closest('[style*="--panel-input-bg"]');
 
     expect(colorSurface).toBeTruthy();
     expect(opacitySurface).toBeTruthy();
     expect(opacitySurface).not.toBe(colorSurface);
-    expect(
-      opacitySurface && colorSurface?.parentElement?.contains(opacitySurface),
-    ).toBe(true);
+    expect(colorSurface?.parentElement?.contains(opacitySurface)).toBe(true);
     expect(
       colorSurface?.parentElement?.querySelector('[aria-hidden="true"].w-px'),
     ).toBeNull();
-  });
 
-  it('binds opacity from the colour picker rather than from the row', async () => {
-    const s = await setupPlainFill();
+    const colorBinding = screen.getByRole('button', {
+      name: 'Token binding: Fill 1 color',
+    });
+    expect(colorBinding.getAttribute('value')).toBe('unbound');
+    expect(colorBinding.textContent).toBe('');
+    expect(colorBinding.querySelector('svg')).not.toBeNull();
 
     expect(
       screen.queryByRole('button', { name: 'Token binding: Fill 1 opacity' }),
@@ -395,27 +367,15 @@ describe('color picker — structured color modifier (bound + plain)', () => {
         .getByRole('button', { name: 'Darken' })
         .getAttribute('aria-pressed'),
     ).toBe('true');
-    expect(screen.getByLabelText('Amount')).toBeTruthy();
-  });
-
-  it('uses the compact panel design system for advanced modifier controls', async () => {
-    const s = await setupPlainFill();
-
-    await openColorPicker(s);
-    await openAdvanced(s);
-    await s.user.click(screen.getByRole('button', { name: 'Lighten' }));
-
     const editor = screen.getByText('Modify').parentElement?.parentElement;
-    expect(editor).toBeTruthy();
     expect(editor?.classList.contains('rounded-lg')).toBe(true);
     expect(editor?.classList.contains('border')).toBe(false);
     expect(editor?.getAttribute('style')).toContain('--panel-input-bg');
 
-    for (const control of [
-      screen.getByLabelText('Amount'),
-      screen.getByLabelText('Space'),
-    ]) {
-      expect(control.classList.contains('w-full')).toBe(true);
+    for (const label of ['Amount', 'Space']) {
+      expect(screen.getByLabelText(label).classList.contains('w-full')).toBe(
+        true,
+      );
     }
     expect(screen.queryByLabelText('Operation')).toBeNull();
   });

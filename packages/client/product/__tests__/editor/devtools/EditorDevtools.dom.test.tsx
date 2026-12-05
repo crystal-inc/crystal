@@ -187,7 +187,7 @@ describe('EditorDevtools', () => {
     ).toBe(true);
   });
 
-  it('defaults to the Performance tab with connected tab semantics', () => {
+  it('connects the tab semantics and switches visible panels on click', () => {
     render(<EditorDevtools />);
     openDevtools();
 
@@ -214,24 +214,14 @@ describe('EditorDevtools', () => {
     );
     expect(logsTab.getAttribute('aria-controls')).toBe(logsPanel.id);
     expect(logsPanel.hidden).toBe(true);
-  });
 
-  it('selects the Logs tab by click and displays its real empty tabpanel', () => {
-    render(<EditorDevtools />);
-    openDevtools();
-
-    const performanceTab = screen.getByRole('tab', { name: 'Performance' });
-    const logsTab = screen.getByRole('tab', { name: 'Logs' });
     fireEvent.click(logsTab);
 
     expect(performanceTab.getAttribute('aria-selected')).toBe('false');
     expect(logsTab.getAttribute('aria-selected')).toBe('true');
-    const performancePanel = document.getElementById(
-      performanceTab.getAttribute('aria-controls')!,
-    )!;
-    expect(performancePanel.getAttribute('role')).toBe('tabpanel');
     expect(performancePanel.hidden).toBe(true);
-    expect(screen.getByRole('tabpanel', { name: 'Logs' }).hidden).toBe(false);
+    expect(screen.getByRole('tabpanel', { name: 'Logs' })).toBe(logsPanel);
+    expect(logsPanel.hidden).toBe(false);
   });
 
   it('selects and focuses tabs with ArrowLeft, ArrowRight, Home, and End', () => {
@@ -321,22 +311,6 @@ describe('EditorDevtools', () => {
     expect(
       screen.getByRole('button', { name: 'Read' }).hasAttribute('disabled'),
     ).toBe(true);
-  });
-
-  it('moves the dialog when the header is dragged', () => {
-    render(<EditorDevtools />);
-    openDevtools();
-
-    const dialog = screen.getByRole('dialog', { name: 'Editor devtools' });
-    const header = screen.getByLabelText('Editor devtools drag handle');
-    const startLeft = dialog.style.left;
-
-    fireEvent.pointerDown(header, { clientX: 700, clientY: 100, pointerId: 1 });
-    fireEvent.pointerMove(header, { clientX: 500, clientY: 180, pointerId: 1 });
-    fireEvent.pointerUp(header, { clientX: 500, clientY: 180, pointerId: 1 });
-
-    expect(dialog.style.left).not.toBe(startLeft);
-    expect(dialog.style.top).toBeTruthy();
   });
 
   it('drags the panel from its clamped position and retains that position between tabs', async () => {

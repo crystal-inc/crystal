@@ -70,35 +70,23 @@ describe('EditorZoomControl', () => {
     useViewportStore.getState().resetViewport();
   });
 
-  it('updates the visible and accessible rounded zoom percentage after render', () => {
+  it('updates the displayed zoom and toggles its accessible view menu', async () => {
+    const user = userEvent.setup();
     useViewportStore.getState().setViewport({ scale: 1 });
     renderControls();
 
     expect(
-      screen.getByRole('button', {
-        name: 'Open view options, 100%',
-      }).textContent,
+      screen.getByRole('button', { name: 'Open view options, 100%' })
+        .textContent,
     ).toContain('100%');
-
     act(() => {
       useViewportStore.getState().setViewport({ scale: 1.247 });
     });
 
-    expect(
-      screen.getByRole('button', {
-        name: 'Open view options, 125%',
-      }).textContent,
-    ).toContain('125%');
-  });
-
-  it('exposes and toggles the floating view menu', async () => {
-    const user = userEvent.setup();
-    useViewportStore.getState().setViewport({ scale: 1.25 });
-    renderControls();
-
     const closedCapsule = screen.getByRole('button', {
       name: 'Open view options, 125%',
     });
+    expect(closedCapsule.textContent).toContain('125%');
     expect(closedCapsule.getAttribute('aria-expanded')).toBe('false');
     expect(closedCapsule.getAttribute('aria-controls')).toBe('zoom-panel');
 

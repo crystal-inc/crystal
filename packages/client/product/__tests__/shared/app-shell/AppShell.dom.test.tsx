@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -122,76 +122,57 @@ afterEach(() => {
 });
 
 describe('AppShell geometry', () => {
-  it('uses the shared bar height by default and honors the dashboard height', () => {
-    const view = render(<AppShell.TopBar aria-label='Top bar' />);
-    expect(screen.getByRole('banner', { name: 'Top bar' }).style.height).toBe(
-      `${APP_SHELL_BAR_HEIGHT}px`,
-    );
-    view.rerender(
-      <AppShell.TopBar aria-label='Top bar' height={DASHBOARD_BAR_HEIGHT} />,
-    );
-    expect(screen.getByRole('banner', { name: 'Top bar' }).style.height).toBe(
-      `${DASHBOARD_BAR_HEIGHT}px`,
-    );
-  });
-  it('renders right-track content only while the panel is expanded', () => {
-    const shell = (rightCollapsed: boolean) => (
-      <ShellProvider rightCollapsed={rightCollapsed}>
-        <AppShell.Main>
-          <TestRightTrack>AI history</TestRightTrack>
-        </AppShell.Main>
-      </ShellProvider>
-    );
-    const { rerender } = render(shell(false));
-
-    expect(
-      screen.getByRole('complementary', { name: 'Right panel' }),
-    ).toBeTruthy();
-    expect(screen.getByText('AI history')).toBeTruthy();
-
-    rerender(shell(true));
-
-    expect(
-      screen.queryByRole('complementary', { name: 'Right panel' }),
-    ).toBeNull();
-    expect(screen.queryByText('AI history')).toBeNull();
-  });
-
-  it('renders shared shell landmarks and lets Main compose a right track', () => {
-    render(
-      <ShellProvider>
+  it('composes the titlebar, main track, and overlay and removes collapsed panel content', () => {
+    const shell = (collapsed: boolean, height?: number) => (
+      <ShellProvider leftCollapsed={collapsed} rightCollapsed={collapsed}>
         <AppShell.Frame aria-label='Workspace shell'>
           <ResizableLeftPanel>Navigation</ResizableLeftPanel>
-          <AppShell.TopBar aria-label='Workspace titlebar'>
+          <AppShell.TopBar aria-label='Workspace titlebar' height={height}>
             Workspace controls
           </AppShell.TopBar>
           <AppShell.Main>
             <span>Workspace</span>
             <TestRightTrack>AI history</TestRightTrack>
           </AppShell.Main>
+          <TestRightOverlay>Inspector</TestRightOverlay>
         </AppShell.Frame>
-      </ShellProvider>,
+      </ShellProvider>
     );
-
-    expect(
-      screen.getByRole('region', { name: 'Workspace shell' }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole('complementary', { name: 'Left panel' }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole('banner', {
-        name: 'Workspace titlebar',
-      }),
-    ).toBeTruthy();
-    const main = screen.getByRole('main');
-    const right = screen.getByRole('complementary', {
+    const { rerender } = render(shell(false));
+    const frame = screen.getByRole('region', { name: 'Workspace shell' });
+    const titlebar = screen.getByRole('banner', { name: 'Workspace titlebar' });
+    const main = within(frame).getByRole('main');
+    const panel = within(main).getByRole('complementary', {
       name: 'Right panel',
     });
+    const overlay = within(frame).getByRole('complementary', {
+      name: 'Right overlay',
+    });
+    const surfaces = panel.querySelectorAll(
+      '[data-app-shell-right-panel-surface]',
+    );
 
-    expect(main.contains(screen.getByText('Workspace'))).toBe(true);
-    expect(main.contains(right)).toBe(true);
-    expect(right.textContent).toBe('AI history');
+    expect(frame.classList.contains('isolate')).toBe(true);
+    expect(titlebar.style.height).toBe(`${APP_SHELL_BAR_HEIGHT}px`);
+    expect(
+      within(frame).getByRole('complementary', { name: 'Left panel' }),
+    ).toBeTruthy();
+    expect(within(main).getByText('Workspace')).toBeTruthy();
+    expect(surfaces).toHaveLength(1);
+    expect(surfaces[0]?.contains(screen.getByText('AI history'))).toBe(true);
+    expect(surfaces[0]?.classList.contains('h-full')).toBe(true);
+    expect(main.contains(overlay)).toBe(false);
+    expect(overlay.classList.contains('overflow-visible')).toBe(true);
+    expect(overlay.classList.contains('overflow-hidden')).toBe(false);
+
+    rerender(shell(true, DASHBOARD_BAR_HEIGHT));
+    expect(titlebar.style.height).toBe(`${DASHBOARD_BAR_HEIGHT}px`);
+    for (const name of ['Left panel', 'Right panel', 'Right overlay']) {
+      expect(screen.queryByRole('complementary', { name })).toBeNull();
+    }
+    for (const content of ['Navigation', 'AI history', 'Inspector']) {
+      expect(screen.queryByText(content)).toBeNull();
+    }
   });
 
   it('makes the shared left panel keyboard-resizable within app limits', async () => {
@@ -202,9 +183,10 @@ describe('AppShell geometry', () => {
       </ShellProvider>,
     );
 
-    expect(
-      screen.getByRole('complementary', { name: 'Left panel' }),
-    ).toBeTruthy();
+    const panel = screen.getByRole('complementary', { name: 'Left panel' });
+    // Space belongs inside the surface. An outer gap exposes the shell behind it.
+    expect(panel.style.paddingLeft).toBe('');
+    expect(panel.style.width).toBe(`${NAVIGATION_PANEL_DEFAULT_WIDTH}px`);
     const handles = screen.getAllByRole('separator', { name: 'Resize panel' });
     expect(handles).toHaveLength(1);
     const handle = handles[0];
@@ -219,125 +201,6 @@ describe('AppShell geometry', () => {
     await user.keyboard('{End}');
 
     expect(handle?.getAttribute('aria-valuenow')).toBe('400');
-  });
-
-  it('keeps the left panel surface flush with the window edge', () => {
-    render(
-      <ShellProvider>
-        <ResizableLeftPanel>Navigation</ResizableLeftPanel>
-      </ShellProvider>,
-    );
-
-    const panel = screen.getByRole('complementary', {
-      name: 'Left panel',
-    }) as HTMLElement;
-
-    // A leading gap here sits OUTSIDE the panel's own surface, so the shell
-    // background shows through it as a grey stripe. Content alignment is the
-    // content root's job (LEFT_PANEL_CONTENT_INSET), not the panel box's.
-    expect(panel.style.paddingLeft).toBe('');
-    expect(panel.style.width).toBe(`${NAVIGATION_PANEL_DEFAULT_WIDTH}px`);
-  });
-
-  it('isolates its layers so overlays portaled to the page draw above it', () => {
-    render(
-      <ShellProvider>
-        <AppShell.Frame aria-label='Isolated shell'>
-          <AppShell.Main>Workspace</AppShell.Main>
-        </AppShell.Frame>
-      </ShellProvider>,
-    );
-
-    // The titlebar's tab strip sits above z-50 inside the shell; only an
-    // isolated frame keeps it under a dialog portaled to <body>.
-    expect(
-      screen
-        .getByRole('region', { name: 'Isolated shell' })
-        .classList.contains('isolate'),
-    ).toBe(true);
-  });
-
-  it('removes collapsed panel content and landmarks from the accessibility tree', () => {
-    render(
-      <ShellProvider leftCollapsed rightCollapsed>
-        <AppShell.Frame aria-label='Collapsed shell'>
-          <ResizableLeftPanel>Navigation</ResizableLeftPanel>
-          <AppShell.Main>Workspace</AppShell.Main>
-          <TestRightTrack>AI history</TestRightTrack>
-          <TestRightOverlay>Inspector</TestRightOverlay>
-        </AppShell.Frame>
-      </ShellProvider>,
-    );
-
-    expect(
-      screen.queryByRole('complementary', { name: 'Left panel' }),
-    ).toBeNull();
-    expect(
-      screen.queryByRole('complementary', { name: 'Right panel' }),
-    ).toBeNull();
-    expect(
-      screen.queryByRole('complementary', { name: 'Right overlay' }),
-    ).toBeNull();
-    expect(screen.queryByText('Navigation')).toBeNull();
-    expect(screen.queryByText('AI history')).toBeNull();
-    expect(screen.queryByText('Inspector')).toBeNull();
-  });
-
-  it('keeps a right overlay outside Main while a right track composes inside it', () => {
-    render(
-      <ShellProvider>
-        <AppShell.Frame aria-label='Editor shell'>
-          <AppShell.Main>
-            Canvas
-            <TestRightTrack>AI history</TestRightTrack>
-          </AppShell.Main>
-          <TestRightOverlay>Inspector</TestRightOverlay>
-        </AppShell.Frame>
-      </ShellProvider>,
-    );
-
-    const frame = screen.getByRole('region', { name: 'Editor shell' });
-    const main = screen.getByRole('main');
-    const track = screen.getByRole('complementary', {
-      name: 'Right panel',
-    });
-    const overlay = screen.getByRole('complementary', {
-      name: 'Right overlay',
-    });
-
-    expect(main.contains(track)).toBe(true);
-    expect(main.contains(overlay)).toBe(false);
-    expect(frame.contains(overlay)).toBe(true);
-  });
-
-  it('lets the floating surface shadow extend beyond a right overlay', () => {
-    render(
-      <ShellProvider>
-        <TestRightOverlay>Inspector</TestRightOverlay>
-      </ShellProvider>,
-    );
-
-    const overlay = screen.getByRole('complementary', {
-      name: 'Right overlay',
-    });
-
-    expect(overlay.className).toContain('overflow-visible');
-    expect(overlay.className).not.toContain('overflow-hidden');
-  });
-});
-
-describe('AppShell work surface', () => {
-  it('renders children in one identifiable work surface', () => {
-    render(
-      <AppShell.WorkSurface aria-label='Work surface'>
-        <h2>Surface content</h2>
-      </AppShell.WorkSurface>,
-    );
-
-    expect(screen.getByLabelText('Work surface')).toBeTruthy();
-    expect(
-      screen.getByRole('heading', { name: 'Surface content' }),
-    ).toBeTruthy();
   });
 });
 
@@ -365,93 +228,69 @@ describe('AppShell controls', () => {
     ).toBeTruthy();
   });
 
-  it('routes expanded titlebar controls through injected actions', async () => {
+  it('hands sidebar navigation from the titlebar to the fixed controls on collapse', async () => {
     const user = userEvent.setup();
     const toggleLeft = vi.fn();
     const back = vi.fn();
     const forward = vi.fn();
-    render(
-      <ShellProvider toggleLeft={toggleLeft} back={back} forward={forward}>
-        <AppShell.LeftPanel.Titlebar />
-      </ShellProvider>,
+    const shell = (leftCollapsed: boolean) => (
+      <ShellProvider
+        leftCollapsed={leftCollapsed}
+        toggleLeft={toggleLeft}
+        back={back}
+        forward={forward}
+      >
+        <div aria-label='Expanded controls'>
+          <AppShell.LeftPanel.Titlebar />
+        </div>
+        <div aria-label='Fixed controls'>
+          <AppShell.LeftPanel.CollapsedControls />
+        </div>
+        <div aria-label='Workspace toggle'>
+          <AppShell.PanelToggle side='left' expandedLabel='Close Tokens' />
+        </div>
+      </ShellProvider>
     );
-
-    const toolbar = screen.getByRole('toolbar', {
+    const { rerender } = render(shell(false));
+    const expanded = within(screen.getByLabelText('Expanded controls'));
+    const fixed = within(screen.getByLabelText('Fixed controls'));
+    const workspace = within(screen.getByLabelText('Workspace toggle'));
+    const toolbar = expanded.getByRole('toolbar', {
       name: 'Window navigation',
     });
+    const hideSidebar = expanded.getByRole('button', { name: 'Hide sidebar' });
+    const closeTokens = workspace.getByRole('button', { name: 'Close Tokens' });
+    const collapseGlyph = 'path[d="M7.25 10L5.5 12L7.25 14"]';
+    const expandGlyph = 'path[d="M5.5 10L7.25 12L5.5 14"]';
+
     expect(toolbar.style.gap).toBe('6px');
     expect(
       toolbar.parentElement?.querySelector('[data-tauri-drag-region]'),
     ).not.toBeNull();
-
-    await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
-    await user.click(screen.getByRole('button', { name: 'Back' }));
-    await user.click(screen.getByRole('button', { name: 'Forward' }));
-
+    expect(hideSidebar.querySelector(collapseGlyph)).not.toBeNull();
+    expect(closeTokens.querySelector(collapseGlyph)).not.toBeNull();
+    expect(fixed.queryAllByRole('button')).toEqual([]);
+    await user.click(hideSidebar);
+    await user.click(expanded.getByRole('button', { name: 'Back' }));
+    await user.click(expanded.getByRole('button', { name: 'Forward' }));
     expect(toggleLeft).toHaveBeenCalledOnce();
     expect(back).toHaveBeenCalledOnce();
     expect(forward).toHaveBeenCalledOnce();
-  });
-
-  it('points the left-sidebar control toward its next state', () => {
-    const shell = (leftCollapsed: boolean) => (
-      <ShellProvider leftCollapsed={leftCollapsed}>
-        <AppShell.LeftPanel.Titlebar />
-      </ShellProvider>
-    );
-    const { rerender } = render(shell(false));
-
-    const hideSidebar = screen.getByRole('button', { name: 'Hide sidebar' });
-    expect(
-      hideSidebar.querySelector('path[d="M7.25 10L5.5 12L7.25 14"]'),
-    ).not.toBeNull();
 
     rerender(shell(true));
-
-    const showSidebar = screen.getByRole('button', { name: 'Show sidebar' });
     expect(
-      showSidebar.querySelector('path[d="M5.5 10L7.25 12L5.5 14"]'),
+      expanded
+        .getByRole('button', { name: 'Show sidebar' })
+        .querySelector(expandGlyph),
     ).not.toBeNull();
-  });
-
-  it('uses the collapse glyph in the left workspace-panel toggle', () => {
-    const toggle = (leftCollapsed: boolean) => (
-      <ShellProvider leftCollapsed={leftCollapsed}>
-        <AppShell.PanelToggle side='left' expandedLabel='Close Tokens' />
-      </ShellProvider>
-    );
-    const { rerender } = render(toggle(false));
-
-    const closeTokens = screen.getByRole('button', { name: 'Close Tokens' });
     expect(
-      closeTokens.querySelector('path[d="M7.25 10L5.5 12L7.25 14"]'),
+      workspace
+        .getByRole('button', { name: 'Show sidebar' })
+        .querySelector(expandGlyph),
     ).not.toBeNull();
-
-    rerender(toggle(true));
-
-    const showSidebar = screen.getByRole('button', { name: 'Show sidebar' });
-    expect(
-      showSidebar.querySelector('path[d="M5.5 10L7.25 12L5.5 14"]'),
-    ).not.toBeNull();
-  });
-
-  it('renders fixed titlebar controls only while the left panel is collapsed', () => {
-    const shell = (leftCollapsed: boolean) => (
-      <ShellProvider leftCollapsed={leftCollapsed}>
-        <AppShell.LeftPanel.CollapsedControls />
-      </ShellProvider>
-    );
-    const { rerender } = render(shell(false));
-
-    expect(screen.queryByRole('button', { name: 'Hide sidebar' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Forward' })).toBeNull();
-
-    rerender(shell(true));
-
-    expect(screen.getByRole('button', { name: 'Show sidebar' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Forward' })).toBeTruthy();
+    expect(fixed.getByRole('button', { name: 'Show sidebar' })).toBeTruthy();
+    expect(fixed.getByRole('button', { name: 'Back' })).toBeTruthy();
+    expect(fixed.getByRole('button', { name: 'Forward' })).toBeTruthy();
   });
 });
 

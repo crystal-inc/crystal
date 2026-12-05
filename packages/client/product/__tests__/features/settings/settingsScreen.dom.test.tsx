@@ -110,7 +110,10 @@ describe('Settings navigation and account menu', () => {
       screen.getByRole('heading', { level: 2, name: 'Appearance' }),
     ).toBeTruthy();
     // Privacy follows Appearance.
-    const appearance = screen.getByRole('heading', { level: 2, name: 'Appearance' });
+    const appearance = screen.getByRole('heading', {
+      level: 2,
+      name: 'Appearance',
+    });
     const privacy = screen.getByRole('heading', { level: 2, name: 'Privacy' });
     expect(
       appearance.compareDocumentPosition(privacy) &
@@ -126,18 +129,10 @@ describe('Settings navigation and account menu', () => {
       }),
     ).toBeTruthy();
     expect(within(agents).queryByRole('button')).toBeNull();
+    expect(within(agents).queryByRole('radio')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
     expect(window.location.pathname).toBe('/editor/workspace-1');
     expect(screen.getByRole('heading', { name: 'editor' })).toBeTruthy();
-  });
-  it('changes appearance immediately with the appearance switch', async () => {
-    const user = renderSettings('/settings/appearance');
-    const light = screen.getByRole('radio', { name: 'Light appearance' });
-    await user.click(light);
-    expect(document.documentElement.classList.contains('dark')).toBe(false);
-    expect(light.getAttribute('aria-checked')).toBe('true');
-    await user.click(screen.getByRole('radio', { name: 'Dark appearance' }));
-    expect(document.documentElement.classList.contains('dark')).toBe(true);
   });
   it('updates the account identity after saving the name', async () => {
     const user = renderSettings();
@@ -345,8 +340,14 @@ describe('Settings navigation and account menu', () => {
     act(() => window.dispatchEvent(new Event('focus')));
     expect(await screen.findByText('confirmed@example.com')).toBeTruthy();
   });
-  it('returns to the dashboard from a cold settings URL', async () => {
-    const user = renderSettings();
+  it('applies appearance from a cold settings URL and returns to the dashboard', async () => {
+    const user = renderSettings('/settings/appearance');
+    const light = screen.getByRole('radio', { name: 'Light appearance' });
+    await user.click(light);
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    expect(light.getAttribute('aria-checked')).toBe('true');
+    await user.click(screen.getByRole('radio', { name: 'Dark appearance' }));
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
     expect(window.location.pathname).toBe('/');
   });

@@ -10,17 +10,10 @@ afterEach(() => {
 });
 
 describe('SignUpScreen', () => {
-  it('asks for no password: the owner of the mailbox sets it from the link', () => {
-    renderAuthScreen(<SignUpScreen />);
-
-    expect(screen.getByLabelText('Email')).toBeTruthy();
-    expect(screen.getByLabelText('Full name')).toBeTruthy();
-    expect(screen.queryByLabelText(/password/i)).toBeNull();
-  });
-
   it('registers exactly an address and a name, then sends the visitor to their inbox', async () => {
     const server = createFakeAuthServer();
     const { user } = renderAuthScreen(<SignUpScreen />, server);
+    expect(screen.queryByLabelText(/password/i)).toBeNull();
 
     await user.type(screen.getByLabelText('Full name'), 'Ada');
     await user.type(screen.getByLabelText('Email'), 'ada@crystal.test');

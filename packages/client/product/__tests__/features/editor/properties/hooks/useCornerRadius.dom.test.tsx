@@ -44,71 +44,43 @@ async function setup(): Promise<{
 // engine singletons after each so no gesture / doc / overlay leaks into the next.
 
 describe('useCornerRadius', () => {
-  it('returns uniform value for 1-id selection', async () => {
+  it('reads uniform and mixed radii and edits every selected radius in one undo entry', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
+    page.sceneGraph.addNode({
+      ...createTestNode('rect', {
+        cornerRadius: { cornerRadius: uniformValue(4) },
+      }),
+      id: 'a',
+    });
+    page.sceneGraph.addNode({
+      ...createTestNode('rect', {
+        cornerRadius: { cornerRadius: uniformValue(8) },
+      }),
+      id: 'b',
+    });
+
     page.sceneGraph.addNode({
       ...createTestNode('rect', {
         cornerRadius: { cornerRadius: uniformValue(12) },
       }),
-      id: 'a',
-    });
-
-    const { result } = renderHook(
-      () => useCornerRadius(useResolvedNodeTargets(['a'])),
-      { wrapper },
-    );
-    expect(result.current.perCorner).toBe(false);
-    expect(result.current.uniformValue).toBe(12);
-  });
-
-  it('returns MIXED when radii differ', async () => {
-    const { doc, wrapper } = await setup();
-    const page = doc.getPages()[0];
-    page.sceneGraph.addNode({
-      ...createTestNode('rect', {
-        cornerRadius: { cornerRadius: uniformValue(4) },
-      }),
-      id: 'a',
-    });
-    page.sceneGraph.addNode({
-      ...createTestNode('rect', {
-        cornerRadius: { cornerRadius: uniformValue(8) },
-      }),
-      id: 'b',
-    });
-
-    const { result } = renderHook(
-      () => useCornerRadius(useResolvedNodeTargets(['a', 'b'])),
-      { wrapper },
-    );
-    expect(result.current.cornerRadius).toBe(MIXED);
-  });
-
-  it('multi-id setUniform fans out in one undo entry', async () => {
-    const { doc, wrapper } = await setup();
-    const page = doc.getPages()[0];
-    page.sceneGraph.addNode({
-      ...createTestNode('rect', {
-        cornerRadius: { cornerRadius: uniformValue(4) },
-      }),
-      id: 'a',
-    });
-    page.sceneGraph.addNode({
-      ...createTestNode('rect', {
-        cornerRadius: { cornerRadius: uniformValue(8) },
-      }),
-      id: 'b',
+      id: 'single',
     });
 
     // Fresh discrete action after the seed (the >500ms gap a real user leaves);
     // the fan-out is now a synchronous, undo-tracked `graph.batchUpdate`.
     doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(
-      () => useCornerRadius(useResolvedNodeTargets(['a', 'b'])),
-      { wrapper },
+    const { result, rerender } = renderHook(
+      (ids: readonly string[]) => useCornerRadius(useResolvedNodeTargets(ids)),
+      { wrapper, initialProps: ['single'] },
     );
+    expect(result.current.perCorner).toBe(false);
+    expect(result.current.uniformValue).toBe(12);
+
+    rerender(['a', 'b']);
+    expect(result.current.cornerRadius).toBe(MIXED);
+
     await act(async () => {
       result.current.setUniform(16);
       await Promise.resolve();

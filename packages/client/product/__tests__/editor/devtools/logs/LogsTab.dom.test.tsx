@@ -91,7 +91,7 @@ afterEach(() => {
 });
 
 describe('LogsTab', () => {
-  it('checks every registered trace channel by default', () => {
+  it('lets readers select every channel and freezes the fieldset during recording', () => {
     renderLogs();
 
     const checkboxes = screen.getAllByRole('checkbox');
@@ -99,10 +99,8 @@ describe('LogsTab', () => {
     expect(
       checkboxes.every((checkbox) => (checkbox as HTMLInputElement).checked),
     ).toBe(true);
-  });
-
-  it('selects none and all registered trace channels', () => {
-    renderLogs();
+    const fieldset = screen.getByRole('group', { name: 'Trace channels' });
+    expect(fieldset.querySelector('legend')?.parentElement).toBe(fieldset);
 
     fireEvent.click(screen.getByRole('button', { name: 'None' }));
     expect(
@@ -117,17 +115,6 @@ describe('LogsTab', () => {
         .getAllByRole('checkbox')
         .every((checkbox) => (checkbox as HTMLInputElement).checked),
     ).toBe(true);
-  });
-
-  it('keeps the channel legend as a direct fieldset child', () => {
-    renderLogs();
-
-    const fieldset = screen.getByRole('group', { name: 'Trace channels' });
-    expect(fieldset.querySelector('legend')?.parentElement).toBe(fieldset);
-  });
-
-  it('freezes channel controls and changes Start to Stop while recording', () => {
-    renderLogs();
 
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
 
@@ -179,7 +166,7 @@ describe('LogsTab', () => {
     expect(screen.getByText('Recording · 2 events')).toBeTruthy();
   });
 
-  it('adds an exact zero-entry completed row when Stop is pressed', () => {
+  it('records a zero-entry frame and lets the user delete it', () => {
     renderLogs();
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
     act(() => vi.advanceTimersByTime(250));
@@ -190,9 +177,15 @@ describe('LogsTab', () => {
     expect(row.textContent).toContain('0 events');
     expect(row.textContent).toContain('250 ms');
     expect(row.textContent).toContain(`${DEV_TRACE_CHANNELS.length} channels`);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete recording' }));
+
+    expect(
+      screen.queryByRole('listitem', { name: 'Completed recording' }),
+    ).toBeNull();
   });
 
-  it('does not render background entries until history is opened', () => {
+  it('shows background entries only in an explicitly opened and refreshed snapshot', () => {
     act(() => devTrace('creation.pointer-down', { pointerId: 7 }));
     renderLogs();
 
@@ -206,12 +199,6 @@ describe('LogsTab', () => {
       screen.getByRole('region', { name: 'Background trace history' })
         .textContent,
     ).toContain('creation.pointer-down');
-  });
-
-  it('keeps an opened history snapshot fixed until Refresh', () => {
-    act(() => devTrace('creation.first'));
-    renderLogs();
-    fireEvent.click(screen.getByRole('button', { name: 'Open history' }));
 
     act(() => devTrace('creation.second'));
     expect(screen.queryByText('creation.second')).toBeNull();
@@ -397,18 +384,6 @@ describe('LogsTab', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('deletes one completed recording', () => {
-    renderLogs();
-    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Delete recording' }));
-
-    expect(
-      screen.queryByRole('listitem', { name: 'Completed recording' }),
-    ).toBeNull();
-  });
-
   it('clears every completed recording', () => {
     renderLogs();
     for (let index = 0; index < 2; index += 1) {
@@ -434,30 +409,16 @@ describe('LogsTab', () => {
     expect(screen.getByRole('button', { name: 'Start' })).toBeTruthy();
   });
 
-  it('renders a non-throwing off state when no trace store is installed', () => {
+  it('counts live events after tracing is enabled and re-enabled without remounting', () => {
     getDevTraceStore()?.dispose();
-
     expect(() => renderLogs()).not.toThrow();
     expect(screen.getByText('Tracing is off')).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Trace channels' })).toBeNull();
-  });
-
-  it('starts collecting when tracing is turned on from the off state', () => {
-    getDevTraceStore()?.dispose();
-    renderLogs();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Start tracing' }));
-
-    expect(getDevTraceStore()).not.toBeNull();
-    expect(screen.getByRole('group', { name: 'Trace channels' })).toBeTruthy();
-  });
-
-  it('counts live events after tracing is enabled and re-enabled without remounting', () => {
-    getDevTraceStore()?.dispose();
-    renderLogs();
 
     for (let cycle = 0; cycle < 2; cycle += 1) {
       fireEvent.click(screen.getByRole('button', { name: 'Start tracing' }));
+      expect(getDevTraceStore()).not.toBeNull();
+      expect(screen.getByRole('group', { name: 'Trace channels' })).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Start' }));
       act(() => {
         devTrace('design-agent.look-phase', { elapsedMs: 10 });
