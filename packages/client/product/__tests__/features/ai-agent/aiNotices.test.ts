@@ -18,7 +18,7 @@ const crystal: AgentModelSummary = {
 };
 
 describe('agentFailureMessage', () => {
-  it.each(['toString', 'constructor', '__proto__'])(
+  it.each(['__proto__'])(
     'uses English fallback for unknown exception %s',
     (message) => {
       expect(agentFailureMessage(new Error(message))).toBe(

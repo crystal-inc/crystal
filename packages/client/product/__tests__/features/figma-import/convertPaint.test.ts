@@ -82,7 +82,7 @@ describe('Figma paint conversion', () => {
       m11: 0.9,
       m12: 0.1,
     };
-    const [regular, vertical, legacy, noMatrix, sheared] = convertFills([
+    const [regular, vertical, legacy, sheared] = convertFills([
       { type: 'GRADIENT_LINEAR', stops: twoStops, rotation: 90 },
       {
         type: 'GRADIENT_LINEAR',
@@ -91,7 +91,6 @@ describe('Figma paint conversion', () => {
         rotation: 999,
       },
       { type: 'GRADIENT_LINEAR', stops: oneStop, rotation: 45 },
-      { type: 'GRADIENT_LINEAR', stops: oneStop, rotation: 30 },
       { type: 'GRADIENT_LINEAR', stops: twoStops, transform: shear },
     ]).map(({ paint }) => paint);
 
@@ -104,9 +103,12 @@ describe('Figma paint conversion', () => {
       type: 'linear-gradient',
       angle: expect.closeTo(90, 3),
     });
-    expect(legacy).toMatchObject({ type: 'linear-gradient', angle: 45 });
-    expect(noMatrix).toMatchObject({ type: 'linear-gradient', angle: 30 });
-    expect(noMatrix).not.toHaveProperty('transform');
+    expect(legacy).toMatchObject({
+      type: 'linear-gradient',
+      angle: 45,
+      stops: oneStop,
+    });
+    expect(legacy).not.toHaveProperty('transform');
     expect(sheared).toMatchObject({
       type: 'linear-gradient',
       angle: expect.any(Number),
@@ -169,7 +171,6 @@ describe('Figma paint conversion', () => {
       weight: uniformValue(1),
       position: 'center',
     });
-    const [solidStroke] = convertStrokes([solid], 2, 'CENTER');
     const [emptyDash] = convertStrokes(
       [solid],
       2,
@@ -178,7 +179,7 @@ describe('Figma paint conversion', () => {
       [],
       'NONE',
     );
-    for (const stroke of [solidStroke, emptyDash]) {
+    for (const stroke of [inside[0], emptyDash]) {
       expect(stroke).not.toHaveProperty('dashPattern');
       expect(stroke).not.toHaveProperty('dashCap');
     }

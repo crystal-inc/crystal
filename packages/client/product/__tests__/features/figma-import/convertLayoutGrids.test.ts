@@ -44,19 +44,29 @@ describe('convertLayoutGrids', () => {
 
   it('maps a GRID pattern (alignment defaults to stretch, count/gutter/margin default to 0)', () => {
     const out = convertLayoutGrids(nc([{ pattern: 'GRID', sectionSize: 24 }]));
-    expect(out!.grids[0]).toMatchObject({ pattern: 'grid', size: 24, alignment: 'stretch', count: 0 });
+    expect(out?.grids[0]).toEqual({
+      pattern: 'grid',
+      size: 24,
+      alignment: 'stretch',
+      count: 0,
+      gutter: 0,
+      margin: 0,
+      visible: true,
+      color: { r: 1, g: 0, b: 0, a: 0.1 },
+    });
   });
 
   it('maps ROWS + MIN/MAX/CENTER alignments', () => {
-    expect(convertLayoutGrids(nc([{ pattern: 'ROWS', alignment: 'MIN' }]))!.grids[0]!.alignment).toBe('min');
-    expect(convertLayoutGrids(nc([{ pattern: 'ROWS', alignment: 'MAX' }]))!.grids[0]!.alignment).toBe('max');
-    expect(convertLayoutGrids(nc([{ pattern: 'COLUMNS', alignment: 'CENTER' }]))!.grids[0]!.pattern).toBe('columns');
-  });
-
-  it('defaults visible to true and color to red@10% when omitted', () => {
-    const g = convertLayoutGrids(nc([{ pattern: 'COLUMNS' }]))!.grids[0]!;
-    expect(g.visible).toBe(true);
-    expect(g.color).toEqual({ r: 1, g: 0, b: 0, a: 0.1 });
+    const out = convertLayoutGrids(nc([
+      { pattern: 'ROWS', alignment: 'MIN' },
+      { pattern: 'ROWS', alignment: 'MAX' },
+      { pattern: 'COLUMNS', alignment: 'CENTER' },
+    ]));
+    expect(out?.grids.map(({ pattern, alignment }) => [pattern, alignment])).toEqual([
+      ['rows', 'min'],
+      ['rows', 'max'],
+      ['columns', 'center'],
+    ]);
   });
 
   it('honors an explicit visible=false', () => {
