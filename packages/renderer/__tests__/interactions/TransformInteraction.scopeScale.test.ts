@@ -610,7 +610,7 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
     });
   });
 
-  it('normalizes ancestor and child selection, then carries every descendant once', async () => {
+  it('scales both axes without Shift and carries each normalized descendant once', async () => {
     const graph = nestedScene();
     // The product normalizes selection at writes through this engine helper.
     // A selected ancestor owns the gesture even if the child was selected first.
@@ -640,7 +640,8 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
       .sort();
     expect(transformWriteIds).toEqual(['f', 'g', 'r']);
 
-    // Shared width 100 grows by 40: all levels take the same 1.4 factor.
+    // An east-only drag grows the width by 40. Without Shift both axes
+    // take the 1.4 scale, and the untouched axis grows around its centre.
     // Explicitly selecting the child must not scale its subtree a second time.
     expect(getNodeWorldCorners(graph, 'g')).toEqual([
       { x: 100, y: 34 },
@@ -660,31 +661,6 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
       { x: 149, y: 83 },
       { x: 121, y: 83 },
     ]);
-  });
-
-  it('couples both axes without Shift — that is what makes it a scale', async () => {
-    const graph = nestedScene();
-    const selectedIds = new Set(['g']);
-    const { ctx } = makeCtx(graph, selectedIds);
-
-    const grab = handlePoint(graph, ctx, selectedIds, 'e');
-    const interaction = new TransformInteraction(ctx);
-    interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT);
-    const target = { x: grab.x + 100, y: grab.y };
-    interaction.onPointerMove(
-      ptr('pointermove', target.x, target.y),
-      target,
-      RECT,
-    );
-    await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
-
-    // The dragged axis holds its far edge (x stays at 100 and the width
-    // doubles); the axis the handle does not touch has no edge to hold and grows
-    // about its own middle, so the height doubles too and the box rises by 40.
-    // A resize would have left the height at 80 — the coupling is the whole
-    // difference.
-    const box = transformOf(graph, 'g');
-    expect(box).toMatchObject({ x: 100, y: 10, width: 200, height: 160 });
   });
 
   it('uses the closest proportional size for a diagonal drag', async () => {
