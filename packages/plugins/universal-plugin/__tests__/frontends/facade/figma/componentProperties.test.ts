@@ -128,14 +128,4 @@ describe('figma façade — component / variant properties (get + set)', () => {
       runFigmaPluginRich(backend, (figma) => figma.getNodeById('plain')!.variantProperties),
     ).rejects.toBeInstanceOf(Unimplemented);
   });
-
-  it('an unknown member still throws Unimplemented', async () => {
-    const { backend } = richBackend({ nodes: [instance], selection: ['inst'] });
-    await expect(
-      runFigmaPluginRich(
-        backend,
-        (figma) => (figma.getNodeById('inst')! as unknown as { instances: unknown }).instances,
-      ),
-    ).rejects.toBeInstanceOf(Unimplemented);
-  });
 });

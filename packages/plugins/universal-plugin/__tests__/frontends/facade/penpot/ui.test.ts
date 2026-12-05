@@ -16,29 +16,19 @@ function setup() {
 }
 
 describe('penpot.ui.open — url mount', () => {
-  it('maps to runtime.ui.show(url, { kind: "url", title: name, ...opts })', () => {
+  it('maps the URL mount and resize dimensions to the runtime', () => {
     const { fake, penpot } = setup();
     penpot.ui.open('My plugin', 'https://plugin.example/ui', { width: 300, height: 400 });
     expect(fake.shown).toHaveLength(1);
     expect(fake.shown[0]!.source).toBe('https://plugin.example/ui');
     expect(fake.shown[0]!.opts).toEqual({ kind: 'url', title: 'My plugin', width: 300, height: 400 });
+
+    penpot.ui.resize(320, 480);
+    expect(fake.resized).toEqual({ width: 320, height: 480 });
   });
 });
 
 describe('penpot.ui — pass-through messaging (no wrapper)', () => {
-  it('sendMessage passes the payload THROUGH verbatim — no { pluginMessage }', () => {
-    const { fake, penpot } = setup();
-    penpot.ui.sendMessage({ type: 'x', n: 1 });
-    expect(fake.posted).toEqual([{ type: 'x', n: 1 }]);
-  });
-
-  it('onMessage receives the payload THROUGH — no unwrapping', () => {
-    const { fake, penpot } = setup();
-    const seen: unknown[] = [];
-    penpot.ui.onMessage((msg) => seen.push(msg));
-    fake.deliver({ type: 'y' });
-    expect(seen).toEqual([{ type: 'y' }]);
-  });
 
   it('a { pluginMessage } payload is delivered VERBATIM (penpot never unwraps)', () => {
     const { fake, penpot } = setup();
@@ -56,14 +46,6 @@ describe('penpot.ui — pass-through messaging (no wrapper)', () => {
     expect(fake.posted).toEqual([{ hello: 'ui' }]);
     fake.deliver({ hello: 'main' });
     expect(seen).toEqual([{ hello: 'main' }]);
-  });
-});
-
-describe('penpot.ui.resize', () => {
-  it('forwards to runtime.ui.resize', () => {
-    const { fake, penpot } = setup();
-    penpot.ui.resize(320, 480);
-    expect(fake.resized).toEqual({ width: 320, height: 480 });
   });
 });
 

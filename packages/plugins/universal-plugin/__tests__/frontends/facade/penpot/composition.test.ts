@@ -21,11 +21,12 @@ import { createFakeFigma } from '../../../backends/figma/_fakeFigma';
  */
 
 /** A plugin written for Penpot — uses only `penpot.*`. It never knows its host. */
-const penpotPlugin = (penpot: PenpotLike): void => {
+const penpotPlugin = (penpot: PenpotLike) => {
   const r = penpot.createRectangle();
   r.x = 20;
   r.resize(300, 150);
   r.fills = [{ fillColor: '#0000ff', fillOpacity: 1 }];
+  return r.type;
 };
 
 /** A box-normalized penpot RADIAL gradient (valid [0,1] endpoints), red→blue. */
@@ -95,7 +96,8 @@ describe('composition — one penpot plugin runs unchanged on figma + crystal + 
   it('a Penpot plugin, unchanged, produced a shape on penpot (fill round-trips penpot→neutral→penpot)', async () => {
     const { penpot, page } = createFakePenpot();
 
-    await runPenpotPlugin(createPenpotBackend(penpot), penpotPlugin);
+    const type = await runPenpotPlugin(createPenpotBackend(penpot), penpotPlugin);
+    expect(type).toBe('rectangle');
 
     // The blue solid went penpot fill → neutral (inbound) → penpot fill (outbound)
     // and came back the same '#0000ff' — a lossless round-trip.
@@ -103,16 +105,6 @@ describe('composition — one penpot plugin runs unchanged on figma + crystal + 
     const fill = page.children[0]!.fills[0]!;
     expect(fill.fillColor).toBe('#0000ff');
     expect(fill.fillOpacity).toBe(1);
-  });
-
-  it('a freshly created penpot rectangle proxy reports type "rectangle" (penpot Shape.type string)', async () => {
-    const { penpot } = createFakePenpot();
-
-    // The plugin's return value flows straight back out of runPenpotPlugin, so we
-    // read the created proxy's `.type` inside the run and assert it here. Penpot's
-    // REAL Shape.type for a rectangle is 'rectangle', not 'rect'.
-    const type = await runPenpotPlugin(createPenpotBackend(penpot), (p) => p.createRectangle().type);
-    expect(type).toBe('rectangle');
   });
 
   it('a penpot RADIAL gradient lands on crystal but honestly degrades (Unavailable) on figma', async () => {

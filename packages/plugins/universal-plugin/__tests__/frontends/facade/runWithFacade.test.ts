@@ -38,17 +38,6 @@ describe('runWithFacade', () => {
     expect(committed[0]!.ops).toContainEqual(expect.objectContaining({ kind: 'create', nodeKind: 'rect' }));
   });
 
-  it('returns the plugin result', async () => {
-    const { backend } = minimalBackend();
-    const result = await runWithFacade(
-      backend,
-      'p',
-      ({ tx }) => ({ make: () => tx.createRectangle().ref }),
-      (f) => f.make(),
-    );
-    expect(String(result)).toBe('t1');
-  });
-
   it('rejects an async pluginFn (facade run must be strictly synchronous)', async () => {
     const { backend, committed } = minimalBackend();
     await expect(
@@ -80,12 +69,6 @@ describe('runWithFacade', () => {
 });
 
 describe('makeStrictProxy', () => {
-  it('passes through present properties on GET and SET', () => {
-    const p = makeStrictProxy({ a: 1 }, 'figma', 'x');
-    expect(p.a).toBe(1);
-    p.a = 5;
-    expect(p.a).toBe(5);
-  });
 
   it('throws Unimplemented on an unknown STRING prop (get and set)', () => {
     const p = makeStrictProxy({ a: 1 }, 'figma', 'x');

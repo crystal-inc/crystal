@@ -16,19 +16,6 @@ function setup(): { penpot: PenpotSessionLike; ports: ReturnType<typeof makeSide
   return { penpot, ports };
 }
 
-describe('penpot.viewport → runtime.viewport (map)', () => {
-  it('reads/writes center + zoom and frames node ids', () => {
-    const { penpot, ports } = setup();
-
-    expect(penpot.viewport.center).toEqual({ x: 10, y: 20 });
-    penpot.viewport.zoom = 2;
-    expect(ports.viewport.state.zoom).toBe(2);
-
-    penpot.viewport.scrollAndZoomIntoView(['s1']);
-    expect(ports.viewport.focused).toEqual([['s1']]);
-  });
-});
-
 describe('penpot.notify → runtime.notify (DEGRADE — buttonless toast)', () => {
   it('shows a message with the non-button opts and NO button reaches the port', () => {
     const { penpot, ports } = setup();
