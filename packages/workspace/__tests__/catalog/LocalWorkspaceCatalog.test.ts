@@ -172,57 +172,6 @@ describe('LocalWorkspaceCatalog', () => {
     }
   });
 
-  it('seeds one named project and its untitled workspace across a cold reopen', async () => {
-    const dbName = 'designer-workspace-catalog-v1:test:seed-reopen';
-    const generateId = vi
-      .fn<() => string>()
-      .mockReturnValueOnce('seed-user')
-      .mockReturnValueOnce('seed-team')
-      .mockReturnValueOnce('seed-project')
-      .mockReturnValueOnce('seed-workspace')
-      .mockReturnValue('unexpected');
-    let catalog = await createLocalWorkspaceCatalog({ dbName, generateId });
-
-    const verifySeed = async () => {
-      const identity = await catalog.getLocalIdentity();
-      const team = await catalog.getCurrentTeam();
-      if (!team) throw new Error('Fixture requires a bootstrapped team');
-      await expect(catalog.listProjects(team.id)).resolves.toEqual([
-        expect.objectContaining({
-          id: 'seed-project',
-          teamId: team.id,
-          name: "Default's project",
-          createdBy: identity.userId,
-          trashedAt: null,
-        }),
-      ]);
-      const location = {
-        kind: 'project',
-        teamId: team.id,
-        projectId: projectId('seed-project'),
-      } as const;
-      await expect(catalog.listWorkspaces(location)).resolves.toEqual([
-        expect.objectContaining({
-          id: 'seed-workspace',
-          name: 'Untitled',
-          location,
-          trashedAt: null,
-        }),
-      ]);
-    };
-
-    try {
-      await verifySeed();
-      await catalog.destroy();
-      catalog = await createLocalWorkspaceCatalog({ dbName, generateId });
-      await verifySeed();
-      expect(generateId).toHaveBeenCalledTimes(4);
-    } finally {
-      await catalog.destroy();
-      await deleteDatabase(dbName);
-    }
-  });
-
   it('isolates thrown subscriber errors and continues notifying later subscribers', async () => {
     const dbName = 'designer-workspace-catalog-v1:test:listener-errors';
     const catalog = await createLocalWorkspaceCatalog({
@@ -414,7 +363,7 @@ describe('LocalWorkspaceCatalog', () => {
     }
   });
 
-  it('persists canonical generated identity and representative metadata across a real reopen', async () => {
+  it('persists seeded identity and authored catalog records across separate cold opens', async () => {
     const dbName = 'designer-workspace-catalog-v1:test:reopen';
     const generated = [
       'local-user',
@@ -424,11 +373,11 @@ describe('LocalWorkspaceCatalog', () => {
       'unexpected',
     ];
     const generateId = vi.fn(() => generated.shift()!);
-    const first = await createLocalWorkspaceCatalog({ dbName, generateId });
+    let catalog = await createLocalWorkspaceCatalog({ dbName, generateId });
 
     try {
-      const identity = await first.getLocalIdentity();
-      const team = await first.getCurrentTeam();
+      const identity = await catalog.getLocalIdentity();
+      const team = await catalog.getCurrentTeam();
       if (!team) throw new Error('Fixture requires a bootstrapped team');
       expect(identity).toEqual({ userId: userId('local-user') });
       expect(team).toMatchObject({
@@ -436,61 +385,81 @@ describe('LocalWorkspaceCatalog', () => {
         name: 'Default',
         createdBy: identity.userId,
       });
+      const seedLocation = {
+        kind: 'project',
+        teamId: team.id,
+        projectId: projectId('default-project'),
+      } as const;
+      const seedProject = expect.objectContaining({
+        id: seedLocation.projectId,
+        teamId: team.id,
+        name: "Default's project",
+        createdBy: identity.userId,
+        trashedAt: null,
+      });
+      const seedWorkspace = expect.objectContaining({
+        id: 'default-workspace',
+        name: 'Untitled',
+        location: seedLocation,
+        trashedAt: null,
+      });
+      await expect(catalog.listProjects(team.id)).resolves.toEqual([seedProject]);
+      await expect(catalog.listWorkspaces(seedLocation)).resolves.toEqual([
+        seedWorkspace,
+      ]);
 
-      const project = await first.createProject({
+      // Verify that bootstrap rows survive without any later user write.
+      await catalog.destroy();
+      catalog = await createLocalWorkspaceCatalog({ dbName, generateId });
+      await expect(catalog.getLocalIdentity()).resolves.toEqual(identity);
+      await expect(catalog.getCurrentTeam()).resolves.toEqual(team);
+      await expect(catalog.listProjects(team.id)).resolves.toEqual([seedProject]);
+      await expect(catalog.listWorkspaces(seedLocation)).resolves.toEqual([
+        seedWorkspace,
+      ]);
+
+      const project = await catalog.createProject({
         id: projectId('persisted-project'),
         teamId: team.id,
         name: 'Persisted project',
         actorId: identity.userId,
         at: 10,
       });
-      const workspace = await first.createWorkspace({
+      const workspace = await catalog.createWorkspace({
         id: workspaceId('persisted-workspace'),
         name: 'Persisted workspace',
         location: { kind: 'project', teamId: team.id, projectId: project.id },
         actorId: identity.userId,
         at: 11,
       });
-      await first.recordVisit(workspace.id, identity.userId, 12);
-      await first.destroy();
+      await catalog.recordVisit(workspace.id, identity.userId, 12);
 
-      const reopened = await createLocalWorkspaceCatalog({
-        dbName,
-        generateId,
-      });
-      try {
-        await expect(reopened.getLocalIdentity()).resolves.toEqual(identity);
-        await expect(reopened.getCurrentTeam()).resolves.toEqual(team);
-        // The bootstrap's own project is here too, seeded when the catalog
-        // was first created; this pins that the explicit one survives beside it.
-        await expect(reopened.listProjects(team.id)).resolves.toEqual([
-          expect.objectContaining({ id: 'default-project' }),
-          project,
-        ]);
-        await expect(
-          reopened.listWorkspaces({
-            kind: 'recent',
-            teamId: team.id,
-            userId: identity.userId,
-          }),
-        ).resolves.toEqual([
-          expect.objectContaining({
-            id: workspace.id,
-            lastOpenedAt: 12,
-          }),
-        ]);
-        expect(generateId).toHaveBeenCalledTimes(4);
-        expect(generateId.mock.results.map((result) => result.value)).toEqual([
-          'local-user',
-          'default-team',
-          'default-project',
-          'default-workspace',
-        ]);
-      } finally {
-        await reopened.destroy();
-      }
+      await catalog.destroy();
+      catalog = await createLocalWorkspaceCatalog({ dbName, generateId });
+      await expect(catalog.getLocalIdentity()).resolves.toEqual(identity);
+      await expect(catalog.getCurrentTeam()).resolves.toEqual(team);
+      await expect(catalog.listProjects(team.id)).resolves.toEqual([
+        seedProject,
+        project,
+      ]);
+      await expect(
+        catalog.listWorkspaces({
+          kind: 'recent',
+          teamId: team.id,
+          userId: identity.userId,
+        }),
+      ).resolves.toEqual([
+        expect.objectContaining({ id: workspace.id, lastOpenedAt: 12 }),
+      ]);
+      expect(generateId).toHaveBeenCalledTimes(4);
+      expect(generateId.mock.results.map((result) => result.value)).toEqual([
+        'local-user',
+        'default-team',
+        'default-project',
+        'default-workspace',
+      ]);
     } finally {
-      await first.destroy();
+      await catalog.destroy();
       await deleteDatabase(dbName);
     }
   });

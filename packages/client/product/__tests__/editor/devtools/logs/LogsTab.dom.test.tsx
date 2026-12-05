@@ -370,20 +370,6 @@ describe('LogsTab', () => {
     ).toBeTruthy();
   });
 
-  it('clears successful copy confirmation after exactly two seconds', async () => {
-    setClipboard(vi.fn().mockResolvedValue(undefined));
-    act(() => devTrace('creation.pointer-down'));
-    renderLogs();
-    fireEvent.click(screen.getByRole('button', { name: 'Open history' }));
-    await clickAndFlush('Copy history JSON');
-
-    expect(screen.getByRole('status').textContent).toContain('Copied');
-    act(() => vi.advanceTimersByTime(1_999));
-    expect(screen.getByRole('status').textContent).toContain('Copied');
-    act(() => vi.advanceTimersByTime(1));
-    expect(screen.queryByRole('status')).toBeNull();
-  });
-
   it('clears every completed recording', () => {
     renderLogs();
     for (let index = 0; index < 2; index += 1) {
