@@ -1211,46 +1211,34 @@ describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () 
     expect(graph.getChildIds('existing')).toEqual(['c', 'f', 'b']);
   });
 
-  it('appends fresh siblings without searching the previously appended group', () => {
-    const { graph } = freshGraph();
+  it('appends roots in order without rescanning the scene or searching and sorting the growing sibling group', () => {
+    const { graph, yNodes } = freshGraph();
+    const ids = Array.from({ length: 128 }, (_, index) => `append-${index}`);
+    const scans = vi.spyOn(yNodes, Symbol.iterator);
     const searches = vi.spyOn(Array.prototype, 'findIndex');
-    let siblingSearches: number;
+    const sorts = vi.spyOn(Array.prototype, 'sort');
+    const isAppendedSiblingGroup = (group: unknown) =>
+      Array.isArray(group) &&
+      typeof group[0]?.id === 'string' &&
+      group[0].id.startsWith('append-') &&
+      typeof group[0].index === 'string';
+    let work = { sceneScans: 0, siblingSearches: 0, siblingSorts: 0 };
     try {
       graph.batchUpdate(() => {
-        for (let i = 0; i < 128; i++) graph.addNode(makeRect(`append-${i}`));
+        for (const id of ids) graph.addNode(makeRect(id));
+        work = {
+          sceneScans: scans.mock.calls.length,
+          siblingSearches: searches.mock.contexts.filter(isAppendedSiblingGroup).length,
+          siblingSorts: sorts.mock.contexts.filter(isAppendedSiblingGroup).length,
+        };
       });
-      siblingSearches = searches.mock.contexts.filter(
-        group => Array.isArray(group) && group[0]?.sysIndex !== undefined,
-      ).length;
     } finally {
+      sorts.mockRestore();
       searches.mockRestore();
+      scans.mockRestore();
     }
-    expect(siblingSearches).toBe(0);
-    expect(graph.getRootIds()).toHaveLength(128);
-  });
-
-  it('bulk append inside batchUpdate stays near-linear (10k roots well under the quadratic wall)', () => {
-    // The nested-transaction path used to re-scan ALL of yNodes and re-sort the
-    // siblings on EVERY addNode — O(n²·log n) for a batched bulk insert. A 10k
-    // append then took >10s (and the flat-100k bench scene never finished);
-    // with the per-transaction sibling cache it is a sub-second O(n·log n).
-    // Generous 3s gate: an order-of-magnitude below the quadratic wall, an
-    // order above a slow-CI linear run.
-    const graph = createStandaloneSceneGraph();
-    const t0 = performance.now();
-    graph.batchUpdate(() => {
-      for (let i = 0; i < 10_000; i++) {
-        graph.addNode(
-          createNode('rect', {
-            transform: { x: i, y: 0, width: 10, height: 10, rotation: 0 },
-          }),
-          null,
-        );
-      }
-    });
-    const elapsed = performance.now() - t0;
-    expect(graph.getRootIds().length).toBe(10_000);
-    expect(elapsed).toBeLessThan(3_000);
+    expect(work).toEqual({ sceneScans: 0, siblingSearches: 0, siblingSorts: 0 });
+    expect(graph.getRootIds()).toEqual(ids);
   });
 
   it('interleaved positional inserts, moves and removes inside one batch order like the unbatched ops', () => {
