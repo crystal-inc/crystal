@@ -67,19 +67,15 @@ describe('attachTestProgram', () => {
     expect(doc.undo.undoStackLength).toBe(before + 1);
   });
 
-  it('refuses a selection of only text layers and writes nothing', async () => {
+  it('refuses empty and text-only selections without changing the graph or history', async () => {
     const before = doc.undo.undoStackLength;
-    const result = await attachTestProgram({ doc, graph, nodeIds: ['t'] });
-    expect(result.ok).toBe(false);
-    expect(doc.programs.get(TIME_FILL_PROGRAM.id)).toBeUndefined();
-    expect(doc.undo.undoStackLength).toBe(before);
-  });
-
-  it('refuses an empty selection and writes nothing', async () => {
-    const before = doc.undo.undoStackLength;
-    const result = await attachTestProgram({ doc, graph, nodeIds: [] });
-    expect(result.ok).toBe(false);
-    expect(doc.programs.get(TIME_FILL_PROGRAM.id)).toBeUndefined();
-    expect(doc.undo.undoStackLength).toBe(before);
+    const graphVersion = graph.getVersion();
+    for (const nodeIds of [['t'], []]) {
+      const result = await attachTestProgram({ doc, graph, nodeIds });
+      expect(result.ok).toBe(false);
+      expect(doc.programs.get(TIME_FILL_PROGRAM.id)).toBeUndefined();
+      expect(graph.getVersion()).toBe(graphVersion);
+      expect(doc.undo.undoStackLength).toBe(before);
+    }
   });
 });

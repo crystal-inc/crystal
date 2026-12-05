@@ -188,6 +188,7 @@ describe('ClipboardHandler reset boundary', () => {
       graph.addNode(node);
       const stored = graph.getNode(node.id);
       const selectedIds = new Set([node.id]);
+      const clearLock = vi.fn();
       const commitLabels: string[] = [];
       const interactionTasks = new InteractionTaskScope();
       const handler = new ClipboardHandler();
@@ -211,11 +212,12 @@ describe('ClipboardHandler reset boundary', () => {
             commitLabels.push(label);
             await action(graph, createTestSceneGraphsByPage(graph));
           },
-          clearLock: () => undefined,
-          deselect: (
-            target: Parameters<SharedEngineContext['state']['deselect']>[0],
+          clearLock,
+          select: (
+            targets: Parameters<SharedEngineContext['state']['select']>[0],
           ) => {
-            if (target.kind === 'node') selectedIds.delete(target.nodeId);
+            selectedIds.clear();
+            for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id);
           },
         },
       } as unknown as SharedEngineContext);
@@ -224,17 +226,20 @@ describe('ClipboardHandler reset boundary', () => {
       Object.defineProperty(event, 'clipboardData', { value: { setData } });
 
       window.dispatchEvent(event);
+      await interactionTasks.awaitCurrentTasks();
       if (permission !== 'editable') {
-        await interactionTasks.awaitCurrentTasks();
         expect(graph.getNode(node.id)).toEqual(stored);
         expect(selectedIds).toEqual(new Set([node.id]));
         expect(commitLabels).toEqual([]);
+        expect(clearLock).not.toHaveBeenCalled();
         expect(getInternalClipboard()).toEqual([]);
         expect(setData).not.toHaveBeenCalled();
         expect(event.defaultPrevented).toBe(false);
         return;
       }
-      await vi.waitFor(() => expect(graph.getNode(node.id)).toBeUndefined());
+      expect(graph.getNode(node.id)).toBeUndefined();
+      expect(selectedIds.size).toBe(0);
+      expect(clearLock).toHaveBeenCalledExactlyOnceWith(node.id);
 
       expect(event.defaultPrevented).toBe(true);
       expect(setData).toHaveBeenCalledWith('text/plain', '');

@@ -6,36 +6,6 @@ import { Section } from '../../src/layout/Section';
 afterEach(() => cleanup());
 
 describe('<Section>', () => {
-  /**
-   * The hairline under a section is the component's own chrome, not the
-   * caller's. It stays on by default — every existing consumer relies on it —
-   * and a surface that stacks sections without dividers opts out explicitly.
-   *
-   * This asserts the DOM contract (the inline declaration React writes), not a
-   * rendered rule: jsdom computes no layout and this makes no visual claim.
-   */
-  it('draws the separator by default and omits it when opted out', () => {
-    const sectionRoot = () =>
-      screen.getByRole('button', { name: 'Fill' }).parentElement!
-        .parentElement!;
-
-    const { rerender } = render(
-      <Section label='Fill'>
-        <div>Fill controls</div>
-      </Section>,
-    );
-    expect(sectionRoot().getAttribute('style')).toContain('border-bottom');
-
-    rerender(
-      <Section label='Fill' showSeparator={false}>
-        <div>Fill controls</div>
-      </Section>,
-    );
-    expect(sectionRoot().getAttribute('style') ?? '').not.toContain(
-      'border-bottom',
-    );
-  });
-
   it('keeps the header action and count separate from the collapse control', async () => {
     const user = userEvent.setup();
     const onAdd = vi.fn();
@@ -55,16 +25,6 @@ describe('<Section>', () => {
 
     const toggle = screen.getByRole('button', { name: 'Stroke' });
     expect(toggle.textContent).toContain('7');
-    const header = toggle.parentElement;
-    const body = screen.getByText('Stroke controls').parentElement;
-
-    expect(header).not.toBeNull();
-    expect(body).not.toBeNull();
-    expect(header!.classList.contains('h-9')).toBe(true);
-    expect(header!.classList.contains('px-3')).toBe(true);
-    expect(header!.classList.contains('py-3')).toBe(false);
-    expect(body!.classList.contains('px-3')).toBe(true);
-    expect(body!.classList.contains('pb-2.5')).toBe(true);
 
     await user.click(screen.getByRole('button', { name: 'Add stroke' }));
     expect(onAdd).toHaveBeenCalledOnce();

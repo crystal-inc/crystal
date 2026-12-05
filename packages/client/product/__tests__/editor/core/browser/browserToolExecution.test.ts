@@ -277,7 +277,7 @@ it('captures a URL without creating an editor guest or publishing a view id', as
   expect(f.panes).toHaveLength(0);
 });
 
-it('opens in a managed Space and returns to its moved tab when the operation is retried', async () => {
+it('captures a hidden managed tab without revealing it and returns to it only on an explicit retry', async () => {
   const f = fixture({ managed: true });
   const input = { action: 'open' as const, url: 'http://localhost:5173/' };
   const first = await f.execute(input, 'operation');
@@ -285,12 +285,30 @@ it('opens in a managed Space and returns to its moved tab when the operation is 
     id: 'space-1',
     anchor: 'split:browser:operation',
   });
-  f.panes[0] = {
+  const hidden = {
     ...f.panes[0]!,
     id: 'space-2',
     activeViewId: 'another-tab',
     hidden: true,
   };
+  f.panes[0] = hidden;
+  f.focus('another-tab');
+  f.maximize('another-pane');
+  expect(
+    await f.execute(
+      { action: 'screenshot', viewId: 'browser:operation' },
+      'shot',
+    ),
+  ).toMatchObject({
+    result: { selected: false, visible: false, focused: false },
+    image,
+  });
+  expect(f.panes[0]).toBe(hidden);
+  expect(await f.execute({ action: 'list' }, 'list')).toMatchObject({
+    result: { views: [{ selected: false, visible: false, focused: false }] },
+  });
+  expect(f.guests).toHaveLength(1);
+
   f.setAnchor('split:another-space');
   expect(await f.execute(input, 'operation')).toEqual({
     ...first,
@@ -325,7 +343,7 @@ it('rejects browsers and active Spaces owned by another origin with the same wor
   ).rejects.toThrow('unknown-view');
 });
 
-it('opens once for a durable invocation and returns existing manually opened tabs with real images in MCP', async () => {
+it('reuses durable guest tabs and passes options and real screenshot images through app and MCP', async () => {
   const f = fixture();
   const manual = f.create('http://localhost:7000/', 'manual')!;
   f.open(manual);
@@ -351,6 +369,15 @@ it('opens once for a durable invocation and returns existing manually opened tab
   );
   expect(f.panes).toHaveLength(2);
   expect(f.guests[1]!.state.documentId).toBe(1);
+  const options = {
+    viewport: { width: 390, height: 844 },
+    target: { selector: 'main' },
+  };
+  await f.execute(
+    { action: 'screenshot', viewId: 'browser:operation', ...options },
+    'shot',
+  );
+  expect(f.screenshots.at(-1)).toEqual(options);
   const mcp = withBrowserMcpExecution(
     {
       async execute() {
@@ -359,10 +386,28 @@ it('opens once for a durable invocation and returns existing manually opened tab
     },
     f.execute,
   );
+  const connection = {
+    connectionId: 'mcp',
+    signal: new AbortController().signal,
+  };
+  const durable = await mcp.execute(
+    'browser',
+    {
+      action: 'screenshot',
+      viewId: 'browser:operation',
+      viewport: 'user',
+      target: 'page',
+    },
+    connection,
+  );
+  expect(durable.structuredContent).toMatchObject({
+    viewId: 'browser:operation',
+  });
+  expect(f.screenshots.at(-1)).toEqual({ viewport: 'user', target: 'page' });
   const result = await mcp.execute(
     'browser',
     { action: 'screenshot', viewId: 'manual' },
-    { connectionId: 'mcp', signal: new AbortController().signal },
+    connection,
   );
   expect(result.structuredContent).toMatchObject({
     viewId: 'manual',
@@ -395,38 +440,57 @@ it.each([
   );
 });
 
-it('captures the preview after opening it in a split beside the current canvas', async () => {
-  const f = fixture({ splitOnOpen: true });
-  await expect(
-    f.execute({ action: 'open', url: 'http://localhost:5173/' }, 'open'),
-  ).resolves.toMatchObject({ result: { visible: true }, image });
-  await expect(f.execute({ action: 'list' }, 'list')).resolves.toMatchObject({
-    result: { views: [{ viewId: 'browser:open', visible: true }] },
-  });
-});
+it('waits for its own reload, handles cancellation, and reports a still-loading viewport on timeout', async () => {
+  vi.useFakeTimers();
+  try {
+    const f = fixture();
+    await f.execute(
+      { action: 'open', url: 'http://localhost:5173/' },
+      'operation',
+    );
+    const guest = f.guests[0]!;
+    const reload = (id: string, signal?: AbortSignal) =>
+      f.execute({ action: 'reload', viewId: 'browser:operation' }, id, signal);
 
-it('waits for the reload it requested instead of reporting the previous document', async () => {
-  const f = fixture();
-  await f.execute(
-    { action: 'open', url: 'http://localhost:5173/' },
-    'operation',
-  );
-  let finished = false;
-  const work = f
-    .execute({ action: 'reload', viewId: 'browser:operation' }, 'reload')
-    .then((result) => {
+    let finished = false;
+    const completed = reload('reload').then((result) => {
       finished = true;
       return result;
     });
-  await vi.waitFor(() =>
-    expect(f.guests[0]!.finishReload).toBeTypeOf('function'),
-  );
-  expect(finished).toBe(false);
-  f.guests[0]!.finishReload!();
-  expect(await work).toMatchObject({
-    result: { title: 'Reloaded', loading: false },
-    image,
-  });
+    await vi.waitFor(() => expect(guest.finishReload).toBeTypeOf('function'));
+    expect(finished).toBe(false);
+    const firstFinish = guest.finishReload!;
+    firstFinish();
+    await expect(completed).resolves.toMatchObject({
+      result: { title: 'Reloaded', loading: false },
+      image,
+    });
+
+    const abort = new AbortController();
+    const cancelled = reload('cancel', abort.signal);
+    const rejected = expect(cancelled).rejects.toThrow();
+    await vi.waitFor(() => expect(guest.finishReload).not.toBe(firstFinish));
+    expect(guest.state.loading).toBe(true);
+    abort.abort();
+    await rejected;
+    expect(f.panes).toHaveLength(1);
+    expect(f.guests).toHaveLength(1);
+    const cancelledFinish = guest.finishReload!;
+    cancelledFinish();
+
+    const timedOut = reload('timeout');
+    await vi.waitFor(() =>
+      expect(guest.finishReload).not.toBe(cancelledFinish),
+    );
+    expect(guest.state.loading).toBe(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(timedOut).resolves.toMatchObject({
+      result: { loading: true },
+      image,
+    });
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('returns the current screenshot while loading and refuses closed, foreign and invalid targets', async () => {
@@ -459,27 +523,6 @@ it('returns the current screenshot while loading and refuses closed, foreign and
   );
 });
 
-it('ends a pending reload when cancelled and keeps the tab available', async () => {
-  const f = fixture();
-  await f.execute(
-    { action: 'open', url: 'http://localhost:5173/' },
-    'operation',
-  );
-  const abort = new AbortController();
-  const work = f.execute(
-    { action: 'reload', viewId: 'browser:operation' },
-    'reload',
-    abort.signal,
-  );
-  const rejected = expect(work).rejects.toThrow();
-  await vi.waitFor(() =>
-    expect(f.guests[0]!.finishReload).toBeTypeOf('function'),
-  );
-  abort.abort();
-  await rejected;
-  expect(f.panes).toHaveLength(1);
-});
-
 it('keeps a tab in its own workspace when a shared pane is re-anchored', async () => {
   const f = fixture();
   f.open(f.create('http://localhost:7000/', 'foreign', 'other-workspace')!);
@@ -492,63 +535,18 @@ it('keeps a tab in its own workspace when a shared pane is re-anchored', async (
   ).rejects.toThrow('unknown-view');
 });
 
-it('reports a slow reload as still loading with its current viewport', async () => {
-  vi.useFakeTimers();
-  try {
-    const f = fixture();
-    await f.execute({ action: 'open', url: 'http://localhost:5173/' }, 'open');
-    const work = f.execute(
-      { action: 'reload', viewId: 'browser:open' },
-      'reload',
-    );
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(await work).toMatchObject({ result: { loading: true }, image });
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-it('passes screenshot options through app and MCP to the same browser session', async () => {
-  const f = fixture();
-  await f.execute({ action: 'open', url: 'http://localhost:5173/' }, 'open');
-  const options = {
-    viewport: { width: 390, height: 844 },
-    target: { selector: 'main' },
-  };
-  await f.execute(
-    { action: 'screenshot', viewId: 'browser:open', ...options },
-    'shot',
-  );
-  expect(f.screenshots.at(-1)).toEqual(options);
-  const mcp = withBrowserMcpExecution(
-    {
-      async execute() {
-        throw new Error('unexpected canvas request');
-      },
-    },
-    f.execute,
-  );
-  await mcp.execute(
-    'browser',
-    {
-      action: 'screenshot',
-      viewId: 'browser:open',
-      viewport: 'user',
-      target: 'page',
-    },
-    { connectionId: 'mcp', signal: new AbortController().signal },
-  );
-  expect(f.screenshots.at(-1)).toEqual({ viewport: 'user', target: 'page' });
-});
-
-it('reports selected, visible and focused tabs from their live pane layout through app and MCP', async () => {
-  const f = fixture();
-  f.open(f.create('http://localhost:5173/', 'own')!);
-  f.focus('own');
+it('captures an opened split preview and reports visibility, selection and focus through app and MCP', async () => {
+  const f = fixture({ splitOnOpen: true });
+  const viewId = 'browser:open';
+  await expect(
+    f.execute({ action: 'open', url: 'http://localhost:5173/' }, 'open'),
+  ).resolves.toMatchObject({ result: { viewId, visible: true }, image });
+  expect(f.panes[0]?.anchor).toBe('split:preview');
+  f.focus(viewId);
   const list = () => f.execute({ action: 'list' }, 'list');
   expect(await list()).toMatchObject({
     result: {
-      views: [{ viewId: 'own', selected: true, visible: true, focused: true }],
+      views: [{ viewId, selected: true, visible: true, focused: true }],
     },
   });
   const pane = f.panes[0]!;
@@ -580,29 +578,8 @@ it('reports selected, visible and focused tabs from their live pane layout throu
     { connectionId: 'mcp', signal: new AbortController().signal },
   );
   expect(result.structuredContent).toMatchObject({
-    views: [{ viewId: 'own', selected: true, visible: false, focused: false }],
+    views: [{ viewId, selected: true, visible: false, focused: false }],
   });
-});
-
-it('captures an existing hidden Space browser without revealing or focusing its tab', async () => {
-  const f = fixture({ managed: true });
-  await f.execute({ action: 'open', url: 'http://localhost:5173/' }, 'hidden');
-  const pane = { ...f.panes[0]!, hidden: true, activeViewId: 'another-tab' };
-  f.panes[0] = pane;
-  f.focus('another-tab');
-  f.maximize('another-pane');
-
-  expect(
-    await f.execute({ action: 'screenshot', viewId: 'browser:hidden' }, 'shot'),
-  ).toMatchObject({
-    result: { selected: false, visible: false, focused: false },
-    image,
-  });
-  expect(f.panes[0]).toBe(pane);
-  expect(await f.execute({ action: 'list' }, 'list')).toMatchObject({
-    result: { views: [{ selected: false, visible: false, focused: false }] },
-  });
-  expect(f.guests).toHaveLength(1);
 });
 
 it('reloads a hidden browser without revealing its space or changing the selected tab', async () => {
@@ -676,7 +653,7 @@ it('reloads the live browser in a tucked Code PiP without selecting it', async (
   expect(f.guests).toHaveLength(1);
 });
 
-it('starts a cold tab and reloads or navigates it without selecting it for the chat agent', async () => {
+it('uses a background tab without selecting it, and requires capture capability before navigating', async () => {
   const f = fixture({ managed: true });
   const url = 'http://localhost:5173/';
   await f.execute({ action: 'open', url }, 'active');
@@ -726,29 +703,23 @@ it('starts a cold tab and reloads or navigates it without selecting it for the c
   });
   expect(f.panes[0]).toBe(pane);
   expect(f.guests).toHaveLength(2);
-});
 
-it('leaves a hidden tab on its current URL when the host cannot capture it', async () => {
-  const f = fixture({ managed: true });
-  const url = 'http://localhost:5173/';
-  await f.execute({ action: 'open', url }, 'hidden');
-  const pane = { ...f.panes[0]!, hidden: true };
-  f.panes[0] = pane;
-  delete pane.tabs[0]!.adapter.browser!.getSession()!.screenshot;
-
+  const hidden = { ...pane, hidden: true };
+  f.panes[0] = hidden;
+  delete cold.adapter.browser!.getSession()!.screenshot;
   await expect(
     f.execute(
-      { action: 'open', viewId: 'browser:hidden', url: `${url}details` },
-      'navigate',
+      { action: 'open', viewId: 'cold', url: `${url}without-capture` },
+      'navigate-unavailable',
       undefined,
       'background',
     ),
   ).rejects.toThrow('screenshot-unavailable');
-  expect(f.guests[0]!.state.url).toBe(url);
-  expect(f.panes[0]).toBe(pane);
+  expect(guest.state.url).toBe(nextUrl);
+  expect(f.panes[0]).toBe(hidden);
 });
 
-it('rejects a completed capture after its tab leaves the workspace', async () => {
+it('rejects late screenshots and reloads when their tab or workspace is no longer current', async () => {
   const f = fixture();
   const tab = f.create('http://localhost:5173/', 'own')!;
   f.open(tab);
@@ -765,11 +736,23 @@ it('rejects a completed capture after its tab leaves the workspace', async () =>
   session.screenshot = screenshot;
   const pending = f.execute({ action: 'screenshot', viewId: 'own' }, 'shot');
   await vi.waitFor(() => expect(screenshot).toHaveBeenCalledOnce());
+  const pane = f.panes[0]!;
   f.panes.splice(0);
   finish(image);
   await expect(pending).rejects.toThrow(
     'unknown-view: browser tab no longer belongs to this workspace',
   );
+
+  f.setAnchor('browser:own');
+  f.panes.push({ ...pane, id: 'main', anchor: 'browser:own' });
+  const reload = f.execute({ action: 'reload', viewId: 'own' }, 'reload');
+  const rejected = expect(reload).rejects.toThrow('workspace-unavailable');
+  await vi.waitFor(() =>
+    expect(f.guests[0]!.finishReload).toBeTypeOf('function'),
+  );
+  f.changeWorkspace();
+  f.guests[0]!.finishReload!();
+  await rejected;
 });
 
 it('allows the current owned main browser while denying foreign, closed and revoked main browsers', async () => {
@@ -836,21 +819,6 @@ it('allows the current owned main browser while denying foreign, closed and revo
   );
 });
 
-it('rechecks workspace ownership when a reload completes after navigation away', async () => {
-  const f = fixture();
-  f.open(f.create('http://localhost:5173/', 'own')!);
-  f.setAnchor('browser:own');
-  f.panes[0] = { ...f.panes[0]!, id: 'main', anchor: 'browser:own' };
-  const work = f.execute({ action: 'reload', viewId: 'own' }, 'reload');
-  const rejected = expect(work).rejects.toThrow('workspace-unavailable');
-  await vi.waitFor(() =>
-    expect(f.guests[0]!.finishReload).toBeTypeOf('function'),
-  );
-  f.changeWorkspace();
-  f.guests[0]!.finishReload!();
-  await rejected;
-});
-
 it('local native browser list, open and screenshot reuse the registered executor and operation tab', async () => {
   const f = fixture();
   const invoke = vi.fn(async (command: string) => {
@@ -883,45 +851,57 @@ it('local native browser list, open and screenshot reuse the registered executor
 
 const placement = { name: 'Example', pageId: 'page-1', rootIds: ['root-1'] };
 
-it('places a page from an address it loads hidden, returning only ids', async () => {
-  const placeOnCanvas = vi.fn(async () => placement);
-  const { execute } = fixture({ placeOnCanvas });
-  const { result, image } = await execute(
-    { action: 'place_on_canvas', url: 'https://example.com/' },
-    'op-1',
-  );
-  expect(image).toBeUndefined();
-  expect(result).toEqual({
-    placed: { url: 'https://example.com/', ...placement },
-  });
-  expect(placeOnCanvas).toHaveBeenCalledWith(
-    expect.objectContaining({ capturer: null, element: null }),
-    expect.any(AbortSignal),
-  );
-});
-
-it('places the element a selector names, or the one under a point of a tab', async () => {
+it('places a fresh page or a selected element and leaves the canvas unchanged for missing targets', async () => {
   const picked: PickedElement = {
     name: 'Pricing',
     tag: 'section',
     path: 'main > section:nth-of-type(2)',
     rect: { x: 0, y: 300, width: 1200, height: 600 },
   };
-  const elementAt = vi.fn(async () => picked);
+  const elementAt = vi.fn(async (x: number, y: number) =>
+    x === 40 && y === 320 ? picked : null,
+  );
   const placeOnCanvas = vi.fn(async () => placement);
-  const { execute, create, open } = fixture({ placeOnCanvas, elementAt });
-  open(create('https://example.com/', 'view-1')!);
+  const { execute, create, open, panes, guests } = fixture({
+    placeOnCanvas,
+    elementAt,
+  });
+  const url = 'https://example.com/';
+  const { result, image } = await execute(
+    { action: 'place_on_canvas', url },
+    'page',
+  );
+  expect(image).toBeUndefined();
+  expect(result).toEqual({ placed: { url, ...placement } });
+  expect(placeOnCanvas).toHaveBeenCalledWith(
+    expect.objectContaining({ capturer: null, element: null }),
+    expect.any(AbortSignal),
+  );
+  expect(panes).toHaveLength(0);
+  expect(guests).toHaveLength(0);
+
+  open(create(url, 'view-1')!);
   await execute(
-    { action: 'place_on_canvas', viewId: 'view-1', element: { selector: '#pricing' } },
-    'op-1',
+    {
+      action: 'place_on_canvas',
+      viewId: 'view-1',
+      element: { selector: '#pricing' },
+    },
+    'selector',
   );
   expect(placeOnCanvas).toHaveBeenLastCalledWith(
-    expect.objectContaining({ element: { kind: 'selector', selector: '#pricing' } }),
+    expect.objectContaining({
+      element: { kind: 'selector', selector: '#pricing' },
+    }),
     expect.any(AbortSignal),
   );
   await execute(
-    { action: 'place_on_canvas', viewId: 'view-1', element: { point: { x: 40, y: 320 } } },
-    'op-2',
+    {
+      action: 'place_on_canvas',
+      viewId: 'view-1',
+      element: { point: { x: 40, y: 320 } },
+    },
+    'point',
   );
   expect(elementAt).toHaveBeenCalledWith(40, 320);
   expect(placeOnCanvas).toHaveBeenLastCalledWith(
@@ -931,23 +911,20 @@ it('places the element a selector names, or the one under a point of a tab', asy
     }),
     expect.any(AbortSignal),
   );
-});
 
-it('refuses a point with nothing under it and an unknown tab, placing nothing', async () => {
-  const placeOnCanvas = vi.fn(async () => placement);
-  const { execute, create, open } = fixture({
-    placeOnCanvas,
-    elementAt: async () => null,
-  });
-  open(create('https://example.com/', 'view-1')!);
+  placeOnCanvas.mockClear();
   await expect(
     execute(
-      { action: 'place_on_canvas', viewId: 'view-1', element: { point: { x: 1, y: 1 } } },
-      'op-1',
+      {
+        action: 'place_on_canvas',
+        viewId: 'view-1',
+        element: { point: { x: 1, y: 1 } },
+      },
+      'empty-point',
     ),
   ).rejects.toThrow(/^element-not-found/);
   await expect(
-    execute({ action: 'place_on_canvas', viewId: 'missing' }, 'op-2'),
+    execute({ action: 'place_on_canvas', viewId: 'missing' }, 'unknown-tab'),
   ).rejects.toThrow(/^unknown-view/);
   expect(placeOnCanvas).not.toHaveBeenCalled();
 });

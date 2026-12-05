@@ -43,12 +43,6 @@ describe('toggleAutoLayoutFromSelection', () => {
     await resetStores();
   });
 
-  it('empty selection → no-op', async () => {
-    const before = useSceneStore.getState().graph!.getVersion();
-    await toggleAutoLayoutFromSelection();
-    expect(useSceneStore.getState().graph!.getVersion()).toBe(before);
-  });
-
   it('single frame without layout → adds default layout in place (no wrap)', async () => {
     const scene = useSceneStore.getState();
     const frame = createNode('frame', {
@@ -289,13 +283,19 @@ describe('applyAutoLayout (pure ADD)', () => {
     await resetStores();
   });
 
-  it('empty nodeIds → no-op', async () => {
+  it('leaves the graph unchanged for empty selection and empty programmatic input', async () => {
+    const graph = useSceneStore.getState().graph!;
+    const before = graph.getVersion();
+    await toggleAutoLayoutFromSelection();
+    expect(graph.getVersion()).toBe(before);
+
     const r = await applyAutoLayout({ nodeIds: [] });
     expect(r.ok).toBe(true);
     expect(r.data!.frameIds).toHaveLength(0);
+    expect(graph.getVersion()).toBe(before);
   });
 
-  it('frame WITHOUT layout → adds default layout in place', async () => {
+  it('adds default layout in place and leaves it unchanged on a second apply', async () => {
     const scene = useSceneStore.getState();
     const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
@@ -306,7 +306,15 @@ describe('applyAutoLayout (pure ADD)', () => {
     expect(r.ok).toBe(true);
     expect(r.data!.frameIds).toEqual([frame.id]);
     const after = useSceneStore.getState().graph!.getNode(frame.id)!;
-    expect(after.components.children!.flexLayout).toBeTruthy();
+    const layoutBefore = after.components.children!.flexLayout;
+    expect(layoutBefore).toBeTruthy();
+    const reapplied = await applyAutoLayout({ nodeIds: [frame.id] });
+    expect(reapplied.ok).toBe(true);
+    expect(reapplied.data!.frameIds).toEqual([frame.id]);
+    expect(
+      useSceneStore.getState().graph!.getNode(frame.id)!.components.children!
+        .flexLayout,
+    ).toEqual(layoutBefore);
   });
 
   it('wraps instance roots but rejects changing their source-owned layout', async () => {
@@ -456,24 +464,6 @@ describe('applyAutoLayout (pure ADD)', () => {
     );
   });
 
-  it('frame WITH layout → idempotent no-op (does NOT remove)', async () => {
-    const scene = useSceneStore.getState();
-    const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
-    });
-    scene.addNode(frame);
-    await applyAutoLayout({ nodeIds: [frame.id] });
-    const layoutBefore = useSceneStore.getState().graph!.getNode(frame.id)!
-      .components.children!.flexLayout;
-
-    const r = await applyAutoLayout({ nodeIds: [frame.id] });
-    expect(r.ok).toBe(true);
-    expect(r.data!.frameIds).toEqual([frame.id]);
-
-    const after = useSceneStore.getState().graph!.getNode(frame.id)!;
-    expect(after.components.children!.flexLayout).toEqual(layoutBefore);
-  });
-
   it('single primitive → wraps in new auto-layout frame', async () => {
     const scene = useSceneStore.getState();
     const rect = createNode('rect', {
@@ -554,13 +544,14 @@ describe('toggleAutoLayout (dispatcher)', () => {
     await resetStores();
   });
 
-  it('frame WITH layout → removes (toggle off)', async () => {
+  it('toggles a cold frame on and then off through the programmatic operation', async () => {
     const scene = useSceneStore.getState();
     const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
     });
     scene.addNode(frame);
-    await applyAutoLayout({ nodeIds: [frame.id] });
+    const added = await toggleAutoLayout({ nodeIds: [frame.id] });
+    expect(added.ok).toBe(true);
     expect(
       useSceneStore.getState().graph!.getNode(frame.id)!.components.children!
         .flexLayout,
@@ -572,21 +563,6 @@ describe('toggleAutoLayout (dispatcher)', () => {
       useSceneStore.getState().graph!.getNode(frame.id)!.components.children!
         .flexLayout,
     ).toBeUndefined();
-  });
-
-  it('frame WITHOUT layout → adds (toggle on, via applyAutoLayout)', async () => {
-    const scene = useSceneStore.getState();
-    const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
-    });
-    scene.addNode(frame);
-
-    const r = await toggleAutoLayout({ nodeIds: [frame.id] });
-    expect(r.ok).toBe(true);
-    expect(
-      useSceneStore.getState().graph!.getNode(frame.id)!.components.children!
-        .flexLayout,
-    ).toBeTruthy();
   });
 
   it('[AL-PROBE-096] mixed add/remove selection rejects atomically without changing either subgroup', async () => {

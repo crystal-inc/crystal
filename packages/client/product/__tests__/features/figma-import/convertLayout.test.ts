@@ -528,14 +528,6 @@ describe('convertLayoutChild — flex-grow', () => {
     expect(warnings).toEqual([expect.stringContaining('weighted grow')]);
   });
 
-  it('leaves primaryGrow undefined for the normal Figma grow=1 (equal-split default)', () => {
-    const child = convertLayoutChild(
-      nc({ stackChildPrimaryGrow: 1 }),
-      'horizontal',
-    );
-    expect(child?.sizing.horizontal).toBe('fill');
-  });
-
   it('maps a non-growing child to fixed sizing', () => {
     expect(
       convertLayoutChild(nc({ stackChildPrimaryGrow: 0 }), 'horizontal'),

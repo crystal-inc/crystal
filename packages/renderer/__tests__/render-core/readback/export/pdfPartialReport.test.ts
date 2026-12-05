@@ -39,7 +39,8 @@ const terminalCases = [
   ],
 ] as const;
 
-function wasmTransport(status: number): WasmExportTransport {
+function wasmTransport(readStatus: () => number): WasmExportTransport {
+  let nextJob = 0x80000000;
   const heap = new Uint8Array(REPORT_PTR + REPORT_BYTES.length + 8);
   heap.set(REPORT_BYTES, REPORT_PTR);
   const mod: RenderCoreExportExports = {
@@ -52,9 +53,9 @@ function wasmTransport(status: number): WasmExportTransport {
     _export_take_geometry: () => 0,
     _export_take_len: () => 0,
     _export_node_pdf: () => 0,
-    _export_node_pdf_status: () => status,
-    _export_node_pdf_begin: () => 0x80000000,
-    _export_node_pdf_job_status: () => status,
+    _export_node_pdf_status: readStatus,
+    _export_node_pdf_begin: () => nextJob++,
+    _export_node_pdf_job_status: readStatus,
     _export_node_pdf_take: () => 0,
     _export_node_pdf_cancel: () => {},
     _export_node_pdf_len: () => 0,
@@ -63,78 +64,66 @@ function wasmTransport(status: number): WasmExportTransport {
     HEAPU8: heap,
   };
   return new WasmExportTransport(mod, {
-    schedule(step) { queueMicrotask(step); },
+    schedule(step) {
+      queueMicrotask(step);
+    },
     dispose() {},
   });
 }
 
-function nativeTransport(status: number): NativeExportTransport {
-  const frame = Uint8Array.from([
-    status,
-    REPORT_BYTES.length,
-    0,
-    0,
-    0,
-    ...REPORT_BYTES,
-  ]);
+function nativeTransport(readStatus: () => number): NativeExportTransport {
   return new NativeExportTransport({
-    orderedInvoke: vi.fn().mockResolvedValue(frame),
+    orderedInvoke: vi.fn(async () => Uint8Array.from([
+      readStatus(),
+      REPORT_BYTES.length,
+      0,
+      0,
+      0,
+      ...REPORT_BYTES,
+    ])),
     invoke: vi.fn(),
   });
 }
 
-async function exportPdf(transport: WasmExportTransport | NativeExportTransport) {
-  const channel = createExportChannel(transport, () => ({
-    id: 7,
-    generation: 'doc-a',
-  }));
-  return await channel.exportNode('slice', {
-    scale: 1,
-    format: 'pdf',
-    contentsOnly: false,
-  });
-}
-
 describe('PDF partial report on terminal failure', () => {
-  it.each(terminalCases)(
-    'WASM status %i retains earlier degradations in the public ExportResult',
-    async (status, expectedError) => {
-      const result = await exportPdf(wasmTransport(status));
+  it.each([
+    ['WASM', wasmTransport],
+    ['native', nativeTransport],
+  ] as const)(
+    '%s preserves each terminal error and its earlier degradations across consecutive PDF jobs',
+    async (_host, createTransport) => {
+      let status: number = terminalCases[0][0];
+      const transport = createTransport(() => status);
+      const channel = createExportChannel(transport, () => ({
+        id: 7,
+        generation: 'doc-a',
+      }));
+      try {
+        for (const [terminal, expectedError] of terminalCases) {
+          status = terminal;
+          const result = await channel.exportNode('slice', {
+            scale: 1,
+            format: 'pdf',
+            contentsOnly: false,
+          });
 
-      expect(result).toEqual({
-        ok: false,
-        error: expectedError,
-        report: {
-          outcomes: [
-            {
-              kind: 'omitted',
-              nodeId: '41',
-              reason: { code: 'backdrop-unsupported' },
+          expect(result, `terminal status ${terminal}`).toEqual({
+            ok: false,
+            error: expectedError,
+            report: {
+              outcomes: [
+                {
+                  kind: 'omitted',
+                  nodeId: '41',
+                  reason: { code: 'backdrop-unsupported' },
+                },
+              ],
             },
-          ],
-        },
-      });
-    },
-  );
-
-  it.each(terminalCases)(
-    'native status %i retains earlier degradations in the public ExportResult',
-    async (status, expectedError) => {
-      const result = await exportPdf(nativeTransport(status));
-
-      expect(result).toEqual({
-        ok: false,
-        error: expectedError,
-        report: {
-          outcomes: [
-            {
-              kind: 'omitted',
-              nodeId: '41',
-              reason: { code: 'backdrop-unsupported' },
-            },
-          ],
-        },
-      });
+          });
+        }
+      } finally {
+        channel.dispose();
+      }
     },
   );
 });

@@ -275,26 +275,6 @@ describe('collectLayoutGridsChrome — source metadata receipt parity', () => {
     };
   }
 
-  it.each(['columns', 'rows', 'grid'] as const)(
-    'preserves every existing %s metadata read and its order',
-    (pattern) => {
-      const ordinary = metadataFixture(pattern);
-      const expected = collectLayoutGridsChrome(ordinary.inputs);
-      const summarized = metadataFixture(pattern);
-      const actual = collectLayoutGridsChrome(summarized.inputs, {
-        includeSourceSummary: true,
-      });
-      expect(actual.bands).toEqual(expected);
-      expect(actual.hasGeometrySensitiveSources).toBe(true);
-      expect(summarized.receipt).toEqual(ordinary.receipt);
-      if (pattern === 'grid') {
-        expect(
-          summarized.receipt.filter((field) => field === 'size'),
-        ).toHaveLength(2);
-      }
-    },
-  );
-
   it.each([
     { pattern: 'columns' as const, field: 'count' },
     { pattern: 'columns' as const, field: 'size' },

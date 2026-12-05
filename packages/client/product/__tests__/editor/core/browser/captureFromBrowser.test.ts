@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { captureFromBrowser } from '@/features/editor/core/browser/captureFromBrowser';
-import { INSERT_PAGE_VIEWPORT } from '@/shared/web-capture/pageCaptureViewport';
 import type {
   BrowserCaptureRequest,
   BrowserCaptureResult,
@@ -78,12 +77,13 @@ const captured = (layerTree: unknown = TREE): BrowserCaptureResult => ({
 });
 
 describe('captureFromBrowser', () => {
-  it('renames the declared website root and keeps component library names', async () => {
+  it('loads the full insert viewport and keeps the page title, library names and embedded fonts', async () => {
     const layerTree = {
-      ...TREE,
+      ...TREE_WITH_FONT,
       root: {
         ...TREE.root,
         children: [
+          ...TREE_WITH_FONT.root.children,
           {
             ...TREE.root,
             name: 'Pinned story',
@@ -111,14 +111,17 @@ describe('captureFromBrowser', () => {
         ],
       },
     };
-    const out = await captureFromBrowser(
-      host(captured(layerTree)),
-      state(),
-      'page',
-      PANE,
-    );
-    expect(out.ok).toBe(true);
+    const h = host(captured(layerTree));
+    const out = await captureFromBrowser(h, state(), 'page', {
+      ...PANE,
+      pixelRatio: 1.5,
+    });
+    expect(h.capturePage).toHaveBeenCalledExactlyOnceWith({
+      url: 'https://ex.com/p',
+      viewport: { width: 1440, height: 900, pixelRatio: 2 },
+    });
     if (!out.ok) throw new Error(out.message);
+    expect(out.name).toBe('Example');
     const page = out.ir.pages[0]!;
     expect(
       page.nodes.find((node) => page.rootIds.includes(node.id))?.name,
@@ -126,55 +129,10 @@ describe('captureFromBrowser', () => {
     expect(page.nodes.find((node) => node.components.componentSet)?.name).toBe(
       'Pinned story scenes',
     );
+    expect(out.ir.fonts).toHaveLength(1);
+    expect(out.ir.fonts![0]!.family).toContain(SOURCE_FAMILY);
   });
-  it('loads the whole page at the insert viewport and the pane density', async () => {
-    const h = host(captured());
-    const out = await captureFromBrowser(h, state(), 'page', PANE);
-    expect(h.capturePage).toHaveBeenCalledWith({
-      url: 'https://ex.com/p',
-      viewport: { width: 1440, height: 900, pixelRatio: 2 },
-      rootPath: undefined,
-      rootTag: undefined,
-    });
-    expect(INSERT_PAGE_VIEWPORT).toEqual({ width: 1440, height: 900 });
-    expect(out).toMatchObject({ ok: true, name: 'Example' });
-  });
-
-  it('loads a selection at the pane size and roots it at the picked path', async () => {
-    const h = host(captured());
-    const out = await captureFromBrowser(h, state(), 'selection', PANE);
-    expect(h.capturePage).toHaveBeenCalledWith({
-      url: 'https://ex.com/p',
-      viewport: PANE,
-      rootPath: 'main > button',
-      rootTag: 'button',
-    });
-    expect(out).toMatchObject({ ok: true, name: 'Get started' });
-    if (out.ok)
-      expect(
-        out.ir.pages[0]!.nodes.find((n) => n.parentId === null)!.name,
-      ).toBe('Get started');
-  });
-
-  it('captures at the dashboard import density: a fractional display rounds up', async () => {
-    const pane = { width: 812, height: 640, pixelRatio: 1.5 };
-    const page = host(captured());
-    await captureFromBrowser(page, state(), 'page', pane);
-    expect(page.capturePage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        viewport: { width: 1440, height: 900, pixelRatio: 2 },
-      }),
-    );
-    const selection = host(captured());
-    await captureFromBrowser(selection, state(), 'selection', pane);
-    expect(selection.capturePage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        viewport: { width: 812, height: 640, pixelRatio: 2 },
-      }),
-    );
-  });
-
-  it('keeps a picked element as its own rounded root under the element name', async () => {
+  it('loads the picked path at the pane size and keeps it as a rounded, named root', async () => {
     const pill = {
       root: {
         ...TREE.root,
@@ -194,14 +152,19 @@ describe('captureFromBrowser', () => {
       },
       assets: [],
     };
-    const out = await captureFromBrowser(
-      host(captured(pill)),
-      state(),
-      'selection',
-      PANE,
-    );
-    expect(out.ok).toBe(true);
-    if (!out.ok) return;
+    const h = host(captured(pill));
+    const out = await captureFromBrowser(h, state(), 'selection', {
+      ...PANE,
+      pixelRatio: 1.5,
+    });
+    expect(h.capturePage).toHaveBeenCalledExactlyOnceWith({
+      url: 'https://ex.com/p',
+      viewport: PANE,
+      rootPath: 'main > button',
+      rootTag: 'button',
+    });
+    if (!out.ok) throw new Error(out.message);
+    expect(out.name).toBe('Get started');
     const roots = out.ir.pages[0]!.nodes.filter((n) => n.parentId === null);
     expect(roots).toHaveLength(1);
     expect(roots[0]!.name).toBe('Get started');
@@ -224,19 +187,6 @@ describe('captureFromBrowser', () => {
     expect(out).toMatchObject({ ok: true, name: 'ex.com' });
   });
 
-  it('carries the fonts the capture embedded into the IR', async () => {
-    const out = await captureFromBrowser(
-      host(captured(TREE_WITH_FONT)),
-      state(),
-      'page',
-      PANE,
-    );
-    expect(out.ok).toBe(true);
-    if (!out.ok) return;
-    expect(out.ir.fonts).toHaveLength(1);
-    expect(out.ir.fonts![0]!.family).toContain(SOURCE_FAMILY);
-  });
-
   it('rejects a malformed tree without producing an IR', async () => {
     const out = await captureFromBrowser(
       host(captured({ root: 7 })),
@@ -250,59 +200,32 @@ describe('captureFromBrowser', () => {
     });
   });
 
-  it('keeps the selection when the element is not on a fresh load', async () => {
-    const out = await captureFromBrowser(
-      host({
+  it('passes host failures through for a picked element', async () => {
+    const h = host(captured());
+    for (const [error, message] of [
+      ['root-not-found', "This element isn't on a fresh load of the page."],
+      ['busy', 'Another capture is still running.'],
+      ['limit', 'capture exceeded 20000 layer nodes'],
+      ['capture-timeout', 'The page took too long to capture.'],
+    ] as const) {
+      h.capturePage.mockResolvedValueOnce({ ok: false, error, message });
+      await expect(
+        captureFromBrowser(h, state(), 'selection', PANE),
+      ).resolves.toEqual({
         ok: false,
-        error: 'root-not-found',
-        message: "This element isn't on a fresh load of the page.",
-      }),
-      state(),
-      'selection',
-      PANE,
-    );
-    expect(out).toEqual({
-      ok: false,
-      message: "This element isn't on a fresh load of the page.",
-    });
+        message,
+      });
+    }
   });
 
-  it.each([
-    ['busy', 'Another capture is still running.'],
-    ['limit', 'capture exceeded 20000 layer nodes'],
-    ['capture-timeout', 'The page took too long to capture.'],
-  ] as const)(
-    'passes a %s failure through and keeps the selection',
-    async (error, message) => {
-      const out = await captureFromBrowser(
-        host({ ok: false, error, message }),
-        state(),
-        'selection',
-        PANE,
-      );
-      expect(out).toEqual({ ok: false, message });
-    },
-  );
-
-  it('asks for a page first', async () => {
+  it('asks for a page or a picked element before calling the host', async () => {
     const h = host(captured());
-    const out = await captureFromBrowser(h, state({ url: null }), 'page', PANE);
-    expect(out).toEqual({
-      ok: false,
-      message: 'Open a page first.',
-    });
-    expect(h.capturePage).not.toHaveBeenCalled();
-  });
-
-  it('asks for a picked element before capturing a selection', async () => {
-    const h = host(captured());
-    const out = await captureFromBrowser(
-      h,
-      state({ selection: null }),
-      'selection',
-      PANE,
-    );
-    expect(out).toMatchObject({ ok: false });
+    await expect(
+      captureFromBrowser(h, state({ url: null }), 'page', PANE),
+    ).resolves.toEqual({ ok: false, message: 'Open a page first.' });
+    await expect(
+      captureFromBrowser(h, state({ selection: null }), 'selection', PANE),
+    ).resolves.toEqual({ ok: false, message: 'Select an element first.' });
     expect(h.capturePage).not.toHaveBeenCalled();
   });
 

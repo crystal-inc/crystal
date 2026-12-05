@@ -1,6 +1,6 @@
 import { createElement, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from '@vitest/browser/context';
 import '@vitest/browser/providers/playwright';
 import axios from 'axios';
@@ -15,10 +15,17 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import { installClientHost, type NativeRenderCoreHost } from '@/platform';
 import { __resetForMeasurement } from '@/testing';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
+import { useEditorTabsOwner } from '@/features/editor/core/hooks/useEditorTabs';
+import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { RouterProvider } from '@/navigation/RouterProvider';
+import { AppShell } from '@/shared/app-shell';
+import {
+  APP_SHELL_BAR_HEIGHT,
+  WORK_SURFACE_GUTTER,
+} from '@/shared/app-shell/metrics';
 import { Editor } from '@/features/editor/ui/editor';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
@@ -28,6 +35,11 @@ import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
 import { useZoomKeyboard } from '@/features/editor/core/hooks/useZoomKeyboard';
 import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
 import { isApplePlatform } from '@/shared/utils/keyboard';
+
+// Enable the live menu and legacy side canvas for this browser fixture.
+vi.mock('@/features/editor/core/editor-tabs/spacesEnabled', () => ({
+  SPACES_ENABLED: true,
+}));
 
 let doc: WorkspaceDoc | undefined;
 let reactRoot: Root | undefined;
@@ -48,7 +60,43 @@ afterEach(async () => {
   __resetForMeasurement();
 });
 
-function DocumentEditor({ doc }: { doc: WorkspaceDoc }) {
+function OpenLegacySideCanvas({
+  documentId,
+  pageId,
+}: {
+  documentId: string;
+  pageId: string;
+}) {
+  const { createCanvas } = useEditorTabsOwner();
+  const editor = useEditorSpace();
+  return createElement(
+    'button',
+    {
+      type: 'button',
+      className: 'pointer-events-auto shrink-0',
+      onClick: () => {
+        const canvas = createCanvas(
+          documentId,
+          pageId,
+          'Reference',
+          undefined,
+          'side',
+        );
+        if (!editor || !canvas) throw new Error('Missing side canvas owner');
+        editor.open(canvas);
+      },
+    },
+    'Open legacy side canvas',
+  );
+}
+
+function DocumentEditor({
+  doc,
+  sidePageId,
+}: {
+  doc: WorkspaceDoc;
+  sidePageId: string;
+}) {
   useZoomKeyboard();
   const boot = useBootstrapWorkspace(doc.id, doc);
   if (boot.state !== 'ready')
@@ -56,9 +104,26 @@ function DocumentEditor({ doc }: { doc: WorkspaceDoc }) {
   const titlebarProps = {
     canvasColor: '#fff',
     children: createElement(
-      'div',
-      { className: 'flex items-center' },
-      createElement(TopBarPages),
+      AppShell.TopBar,
+      { height: APP_SHELL_BAR_HEIGHT, 'aria-label': 'Editor titlebar' },
+      createElement(
+        'div',
+        {
+          className:
+            'pointer-events-none flex h-full min-w-0 flex-1 items-center',
+          'data-editor-canvas-titlebar': '',
+          style: { paddingLeft: WORK_SURFACE_GUTTER },
+        },
+        createElement(
+          'div',
+          { className: 'pointer-events-auto h-full min-w-0 flex-1' },
+          createElement(TopBarPages),
+        ),
+        createElement(OpenLegacySideCanvas, {
+          documentId: doc.id,
+          pageId: sidePageId,
+        }),
+      ),
     ),
   };
   const content = createElement(
@@ -219,12 +284,18 @@ it('positions actual side PM and clips fresh pointer input to its canvas while k
       dispose: async () => {},
       retryConnection: async () => {},
     }),
-    children: createElement(DocumentEditor, { doc }),
+    children: createElement(DocumentEditor, { doc, sidePageId: side.id }),
   };
   reactRoot.render(createElement(WorkspaceRealtimeProvider, realtimeProps));
   await expect.poll(() => document.querySelectorAll('canvas').length).toBe(1);
   await page.getByRole('tab', { name: 'Reference' }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Open in split' }).click();
+  const splitMenuItem = page.getByRole('menuitem', { name: 'Open in split' });
+  await expect.element(splitMenuItem).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(splitMenuItem).not.toBeInTheDocument();
+  // The current menu opens a Panel Space. This scenario uses the legacy layout
+  // because its original probes exercise a window-pinned Main canvas and divider.
+  await page.getByRole('button', { name: 'Open legacy side canvas' }).click();
   await expect.poll(() => document.querySelectorAll('canvas').length).toBe(2);
   const root = [
     ...document.querySelectorAll<HTMLElement>('[data-canvas-view]'),
@@ -257,10 +328,26 @@ it('positions actual side PM and clips fresh pointer input to its canvas while k
       })),
     }),
   );
+  const host = pm.parentElement!;
+  const beforeZoom = host.getBoundingClientRect();
   await userEvent.keyboard(
     isApplePlatform ? '{Meta>}+{/Meta}' : '{Control>}+{/Control}',
   );
-  const host = pm.parentElement!;
+  // The text editor owns keyboard input. A trackpad pinch still reaches the
+  // canvas interaction surface and changes the camera without moving focus.
+  expect(document.activeElement).toBe(pm);
+  expect(host.getBoundingClientRect().left).toBe(beforeZoom.left);
+  const surface = root.getBoundingClientRect();
+  const pinch = new WheelEvent('wheel', {
+    bubbles: true,
+    cancelable: true,
+    ctrlKey: true,
+    deltaY: -120,
+    clientX: surface.right - 24,
+    clientY: beforeZoom.top + 16,
+  });
+  canvas.dispatchEvent(pinch);
+  expect(pinch.defaultPrevented).toBe(true);
   await expect
     .poll(
       () =>

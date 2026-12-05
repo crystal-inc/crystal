@@ -375,37 +375,41 @@ describe('SelectionHandler — linear segment endpoints', () => {
       );
   }
 
-  it.each([
-    { index: 0, scale: 0.1, flipHorizontal: false },
-    { index: 1, scale: 0.1, flipHorizontal: false },
-    { index: 0, scale: 2, flipHorizontal: true },
-    { index: 1, scale: 2, flipHorizontal: true },
-  ] as const)(
-    'keeps the other end fixed under nested rotation, shear and reflection (end $index, zoom $scale)',
-    async ({ index, scale, flipHorizontal }) => {
-      const s = lineSetup();
-      try {
-        s.graph.addNode({
-          ...createNode('frame', {
-            transform: {
-              x: 100,
-              y: 80,
-              width: 300,
-              height: 300,
-              rotation: 37,
-              skew: 25,
-              flipHorizontal,
-            },
-          }),
-          id: 'parent',
-        });
-        s.graph.moveNode('a', 'parent');
-        s.graph.updateComponent('a', 'transform', { flipHorizontal: true });
-        vi.spyOn(s.state, 'getViewport').mockReturnValue({
-          x: 71,
-          y: 43,
-          scale,
-        });
+  it('keeps each opposite endpoint fixed through nested rotation, shear and reflection at both zooms', async () => {
+    const s = lineSetup();
+    try {
+      s.graph.addNode({
+        ...createNode('frame', {
+          transform: {
+            x: 100,
+            y: 80,
+            width: 300,
+            height: 300,
+            rotation: 37,
+            skew: 25,
+          },
+        }),
+        id: 'parent',
+      });
+      s.graph.moveNode('a', 'parent');
+      const line = s.graph.getNode('a')!;
+      const initialTransform = {
+        ...line.components.transform,
+        flipHorizontal: true,
+      };
+      const initialPoints = structuredClone(line.components.points!);
+      const viewport = vi.spyOn(s.state, 'getViewport');
+      for (const { index, scale, flipHorizontal } of [
+        { index: 0, scale: 0.1, flipHorizontal: false },
+        { index: 1, scale: 0.1, flipHorizontal: false },
+        { index: 0, scale: 2, flipHorizontal: true },
+        { index: 1, scale: 2, flipHorizontal: true },
+      ] as const) {
+        viewport.mockReturnValue({ x: 71, y: 43, scale });
+        s.graph.updateComponent('parent', 'transform', { flipHorizontal });
+        s.graph.updateComponent('a', 'transform', initialTransform);
+        s.graph.updateComponent('a', 'points', initialPoints);
+        s.rec.commits.length = 0;
         reconcileSpatialIndex(
           s.graph,
           s.ctx.spatialIndex,
@@ -425,11 +429,12 @@ describe('SelectionHandler — linear segment endpoints', () => {
         expect(after[1 - index]!.x).toBeCloseTo(before[1 - index]!.x, 5);
         expect(after[1 - index]!.y).toBeCloseTo(before[1 - index]!.y, 5);
         expect(s.rec.commits).toHaveLength(1);
-      } finally {
-        s.handler.destroy();
       }
-    },
-  );
+    } finally {
+      s.handler.destroy();
+      s.graph.destroy();
+    }
+  });
 
   it.each([false, true])(
     'takes width ownership from Fill and restores it on return (return: %s)',
@@ -612,38 +617,41 @@ describe('SelectionHandler — linear segment endpoints', () => {
 });
 
 describe('SelectionHandler — thin object grab', () => {
-  it.each([
-    {
-      selected: false,
-      height: 60,
-      y: 3,
-      expected: { x: 0, y: 10, width: 60, height: 60 },
-    },
-    {
-      selected: true,
-      height: 60,
-      y: 3,
-      expected: { x: 0, y: 10, width: 60, height: 50 },
-    },
-    {
-      selected: true,
-      height: 24,
-      y: 3,
-      expected: { x: 0, y: 10, width: 60, height: 24 },
-    },
-    {
-      selected: true,
-      height: 24,
-      y: 1,
-      expected: { x: 0, y: 10, width: 60, height: 14 },
-    },
-  ])(
-    'uses inward resizing only for a selected element outside its move surface (selected: $selected, height: $height, inset: $y)',
-    async ({ selected, height, y, expected }) => {
-      const s = setup(selected ? ['a'] : []);
-      try {
-        for (const id of ['b', 'c', 'd']) s.graph.removeNode(id);
-        s.graph.updateComponent('a', 'transform', { height });
+  it('uses inward resizing only for a selected element outside its move surface', async () => {
+    const s = setup([]);
+    try {
+      for (const id of ['b', 'c', 'd']) s.graph.removeNode(id);
+      const initial = { ...s.graph.getNode('a')!.components.transform };
+      const probes = [
+        {
+          selected: false,
+          height: 60,
+          y: 3,
+          expected: { x: 0, y: 10, width: 60, height: 60 },
+        },
+        {
+          selected: true,
+          height: 60,
+          y: 3,
+          expected: { x: 0, y: 10, width: 60, height: 50 },
+        },
+        {
+          selected: true,
+          height: 24,
+          y: 3,
+          expected: { x: 0, y: 10, width: 60, height: 24 },
+        },
+        {
+          selected: true,
+          height: 24,
+          y: 1,
+          expected: { x: 0, y: 10, width: 60, height: 14 },
+        },
+      ];
+      for (const { selected, height, y, expected } of probes) {
+        s.selectedIds.clear();
+        if (selected) s.selectedIds.add('a');
+        s.graph.updateComponent('a', 'transform', { ...initial, height });
         reconcileSpatialIndex(
           s.graph,
           s.ctx.spatialIndex,
@@ -654,11 +662,12 @@ describe('SelectionHandler — thin object grab', () => {
         expect(s.graph.getNode('a')!.components.transform).toMatchObject(
           expected,
         );
-      } finally {
-        s.handler.destroy();
       }
-    },
-  );
+    } finally {
+      s.handler.destroy();
+      s.graph.destroy();
+    }
+  });
 
   it('resizes through hidden corners and beyond their effective side hit zones', async () => {
     const probes = [

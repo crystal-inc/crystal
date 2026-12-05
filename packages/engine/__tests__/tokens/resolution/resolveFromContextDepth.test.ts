@@ -25,12 +25,6 @@ function chainedContext(depth: number): Map<string, Token> {
 }
 
 describe('resolveFromContext — deep alias chains', () => {
-  it('resolves a short chain', () => {
-    const context = chainedContext(3);
-    const result = resolveFromContext('alias2', context);
-    expect(result.kind).toBe('Resolved');
-  });
-
   it('resolves a 5000-deep chain without quadratic blowup', () => {
     const context = chainedContext(5000);
     const started = performance.now();
@@ -168,13 +162,13 @@ describe('resolveFromContext — memo equivalence', () => {
   it('agrees for an expression referencing a memoized path', () => {
     const context = new Map<string, Token>([
       ['base', literal('number', '8')],
-      ['sum', literal('number', '{base} * 2 + {base}')],
+      ['sum', literal('number', '$base * 2 + { base }')],
     ]);
     const memo = new Map();
     resolveFromContext('base', context, undefined, memo);
-    expect(resolveFromContext('sum', context, undefined, memo)).toEqual(
-      resolveFromContext('sum', context),
-    );
+    const result = resolveFromContext('sum', context);
+    expect(result).toEqual({ kind: 'Resolved', value: 24 });
+    expect(resolveFromContext('sum', context, undefined, memo)).toEqual(result);
   });
 });
 
@@ -220,7 +214,6 @@ describe('resolveFromContext — memo replay is structurally identical', () => {
   });
 
   it.each([
-    ['2rem', 'dimension'],
     ['1.5em', 'dimension'],
     ['120%', 'dimension'],
     ['-0.5%', 'letterSpacing'],

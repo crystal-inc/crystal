@@ -9,7 +9,12 @@ import { createNode } from '@repo/engine/nodes';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { DecodedPoolV2, applyDeltaV2ToPool } from '../delta/_deltaDecodeV2';
-import { WorldTransformCache } from '@repo/engine/geometry';
+import {
+  getWorldTransform,
+  mapAffinePoint,
+  nodeWorldAffine,
+  WorldTransformCache,
+} from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { EMPTY_MODIFIERS, normalizeCanvasModifiers } from '@repo/shared';
 import type { GesturePresence } from '../../../src/core/PresenceProvider';
@@ -329,4 +334,81 @@ describe('presence modifier resolvers — an Option-drag copy is carried, not le
       vi.useRealTimers();
     }
   });
+});
+
+// Drag targets are world coordinates. The native modifier moves along the
+// parent's local axes, so the complete parent inverse must preserve the world
+// pointer delta, including when either parent axis is reflected.
+it('preserves the world pointer delta through ordinary, rotated and mirrored parents', () => {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode({
+    ...createNode('frame', {
+      transform: { x: 300, y: 200, width: 400, height: 300 },
+    }),
+    id: 'frame',
+  });
+  const child = {
+    ...createNode('rect', {
+      transform: { x: 40, y: 60, width: 120, height: 80 },
+    }),
+    id: 'child',
+  };
+  graph.addNode(child, 'frame');
+  const calls: { tx: number; ty: number }[] = [];
+  const resolvers = createPresenceModifierResolvers(graph, new LocalScene(graph));
+  const bridge = createPresenceModifierBridge(
+    {
+      setModifier: (_id, tx, ty) => calls.push({ tx, ty }),
+      setModifierBox: () => {},
+      setModifierCorner: () => {},
+      cleanModifiers: () => {},
+    },
+    (id) => (id === 'child' ? 1 : undefined),
+    resolvers.baseLocalBox,
+    resolvers.bodyParentOffset,
+    resolvers.baseWorldTransform,
+    resolvers.committedParentOffset,
+  );
+  const delta = { x: 25, y: 40 };
+  const { x, y, width, height } = child.components.transform;
+  const centre = { x: x + width / 2, y: y + height / 2 };
+
+  try {
+    for (const [label, rotation, flipHorizontal] of [
+      ['mirrored vertically', -180, true],
+      ['rotated 30°', 30, false],
+      ['mirrored horizontally', 0, true],
+      ['untransformed', 0, false],
+    ] as const) {
+      graph.updateComponent('frame', 'transform', { rotation, flipHorizontal });
+      const start = getWorldTransform(graph, 'child');
+      bridge.apply({
+        gestureId: 'drag',
+        kind: 'drag',
+        nodeIds: ['child'],
+        overrides: new Map([
+          ['child', {
+            transform: {
+              ...child.components.transform,
+              x: start.x + delta.x,
+              y: start.y + delta.y,
+            },
+          }],
+        ]),
+      });
+
+      expect(calls, label).toHaveLength(1);
+      const { tx, ty } = calls[0]!;
+      const parentWorld = nodeWorldAffine(graph, 'frame');
+      const before = mapAffinePoint(parentWorld, centre);
+      const after = mapAffinePoint(parentWorld, { x: centre.x + tx, y: centre.y + ty });
+      expect(after.x - before.x, label).toBeCloseTo(delta.x, 6);
+      expect(after.y - before.y, label).toBeCloseTo(delta.y, 6);
+      bridge.apply(null);
+      calls.length = 0;
+    }
+  } finally {
+    bridge.apply(null);
+    graph.destroy();
+  }
 });

@@ -16,7 +16,7 @@ import type {
   ComponentIndexChangeSource,
   ComponentIndexChange,
 } from '@repo/engine/scene';
-import { cssToRgb24, type ProgramDefinition } from '@repo/paint';
+import type { ProgramDefinition } from '@repo/paint';
 import * as Y from 'yjs';
 import { YjsProgramRegistry } from '@repo/engine/programs';
 import { encodeProgramDefinition } from '../../src/render-core/channels/programDefinitionCodec';
@@ -800,62 +800,74 @@ describe('text editor presentation frames', () => {
 });
 
 describe('initial render-surface size', () => {
-  it('retries a failed asynchronous resize on the next unchanged size notification', async () => {
+  it('retries cold and warm resize failures and ignores a stale acknowledgement', async () => {
     vi.stubGlobal('devicePixelRatio', 1);
     const { core } = recordingCore();
-    const resize = vi.fn().mockResolvedValueOnce(3).mockResolvedValue(0);
-    core.resizeSurface = resize;
-    const graph = seedGraph();
-    const sp = makeStateProvider(graph);
-    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-    const container = document.createElement('div');
-    Object.defineProperty(container, 'clientWidth', { value: 800 });
-    Object.defineProperty(container, 'clientHeight', { value: 600 });
-    engine.init(container, sp.provider, makePresence());
-    resizeObserverCallback?.([], {} as ResizeObserver);
-    expect(resize).toHaveBeenCalledTimes(1);
-    await Promise.resolve();
-    resizeObserverCallback?.([], {} as ResizeObserver);
-    await Promise.resolve();
-    expect(resize.mock.calls).toEqual([
-      [800, 600],
-      [800, 600],
-    ]);
-    resizeObserverCallback?.([], {} as ResizeObserver);
-    expect(resize).toHaveBeenCalledTimes(2);
-    engine.destroy();
-  });
-
-  it('keeps the latest successful size when an older resize fails late', async () => {
-    vi.stubGlobal('devicePixelRatio', 1);
-    const { core } = recordingCore();
-    let failFirst!: (status: number) => void;
-    const first = new Promise<number>((resolve) => {
-      failFirst = resolve;
+    let failColdRetry!: (status: number) => void;
+    const coldRetry = new Promise<number>((resolve) => {
+      failColdRetry = resolve;
     });
-    const resize = vi.fn().mockReturnValueOnce(first).mockResolvedValue(0);
+    const resize = vi
+      .fn()
+      .mockResolvedValueOnce(3)
+      .mockReturnValueOnce(coldRetry)
+      .mockResolvedValueOnce(0)
+      .mockResolvedValueOnce(3)
+      .mockResolvedValue(0);
     core.resizeSurface = resize;
-    const graph = seedGraph();
-    const sp = makeStateProvider(graph);
+    const sp = makeStateProvider(seedGraph());
     const engine = new RenderCoreCanvasEngine(core, makeCanvas());
     const container = document.createElement('div');
     let width = 800;
     Object.defineProperty(container, 'clientWidth', { get: () => width });
     Object.defineProperty(container, 'clientHeight', { value: 600 });
-    engine.init(container, sp.provider, makePresence());
-    width = 900;
-    resizeObserverCallback?.([], {} as ResizeObserver);
-    await Promise.resolve();
-    failFirst(3);
-    await Promise.resolve();
-    resizeObserverCallback?.([], {} as ResizeObserver);
-    expect(resize.mock.calls).toEqual([
-      [800, 600],
-      [900, 600],
-    ]);
-    engine.destroy();
-  });
+    const observeSize = () => resizeObserverCallback?.([], {} as ResizeObserver);
 
+    try {
+      engine.init(container, sp.provider, makePresence());
+      observeSize();
+      expect(resize.mock.calls).toEqual([[800, 600]]);
+
+      await Promise.resolve();
+      observeSize();
+      observeSize();
+      expect(resize.mock.calls).toEqual([
+        [800, 600],
+        [800, 600],
+      ]);
+
+      width = 900;
+      observeSize();
+      await Promise.resolve();
+      failColdRetry(3);
+      await Promise.resolve();
+      observeSize();
+      expect(resize.mock.calls).toEqual([
+        [800, 600],
+        [800, 600],
+        [900, 600],
+      ]);
+
+      width = 1000;
+      observeSize();
+      observeSize();
+      expect(resize).toHaveBeenCalledTimes(4);
+      await Promise.resolve();
+      observeSize();
+      await Promise.resolve();
+      expect(resize.mock.calls).toEqual([
+        [800, 600],
+        [800, 600],
+        [900, 600],
+        [1000, 600],
+        [1000, 600],
+      ]);
+      observeSize();
+      expect(resize).toHaveBeenCalledTimes(5);
+    } finally {
+      engine.destroy();
+    }
+  });
 });
 
 describe('device-pixel-ratio change without a container resize (monitor move)', () => {
@@ -997,17 +1009,17 @@ describe('RenderCoreCanvasEngine', () => {
     engine.destroy();
   });
 
-  it('drives one frame: apply_deltas (bulk first) + set_viewport + set_chrome + set_background + render', () => {
+  it('drives the first frame in host order and re-seeds a switched page', () => {
     const { core, calls } = recordingCore();
     const graph = seedGraph();
-    const { provider } = makeStateProvider(graph);
+    const sp = makeStateProvider(graph);
     const presence = makePresence();
     const canvas = makeCanvas();
     const engine = new RenderCoreCanvasEngine(core, canvas);
     engine.systems.register(new ViewportManager(engine.viewportSink));
     engine.systems.register(new SpatialIndexSystem());
 
-    engine.init(document.createElement('div'), provider, presence);
+    engine.init(document.createElement('div'), sp.provider, presence);
     flushFrames(1);
 
     const kinds = calls.map((c) => c.kind);
@@ -1027,6 +1039,33 @@ describe('RenderCoreCanvasEngine', () => {
     const renderIdx = kinds.indexOf('render');
     expect(applyIdx).toBeLessThan(renderIdx);
     expect(backgroundIdx).toBeLessThan(renderIdx);
+
+    expect(engine.getExportChannel()).toBeNull();
+
+    calls.length = 0;
+    const previousTextSource = engine.getTextLayoutSource();
+    const invalidated = vi.fn(() => {
+      expect(engine.getTextLayoutSource()).not.toBe(previousTextSource);
+    });
+    const offInvalidation =
+      engine.canvasAnimations.subscribeInvalidation(invalidated);
+
+    // Swap the active graph (page switch): the scene-store shim re-points.
+    const graph2 = createStandaloneSceneGraph();
+    graph2.addNode(
+      createNode('ellipse', {
+        transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 },
+      }),
+      null,
+    );
+    sp.setGraph(graph2);
+    engine.markDirty();
+    flushFrames(1);
+
+    const switchedApply = calls.find((c) => c.kind === 'applyDeltas');
+    expect(switchedApply).toMatchObject({ kind: 'applyDeltas', bulk: true });
+    expect(invalidated).toHaveBeenCalledTimes(1);
+    offInvalidation();
 
     engine.destroy();
   });
@@ -1213,96 +1252,66 @@ describe('RenderCoreCanvasEngine', () => {
     });
   });
 
-  it('a live canvas-background gesture override wins over the committed theme for set_background', () => {
+  it('uses the initial gesture background and wakes for later gesture and theme changes', () => {
     const { core, calls } = recordingCore();
-    const graph = seedGraph();
-    const { provider } = makeStateProvider(graph);
-    // Committed theme is 0xf5f5f5 / dots; the gesture keyed slot (written by a
-    // panel background scrub) overrides it live for the duration of the drag.
+    const sp = makeStateProvider(seedGraph());
+    let theme = sp.provider.getTheme();
+    sp.provider.getTheme = () => theme;
     const presence = makePresence({
       [CANVAS_BACKGROUND_GESTURE_SLOT]: { color: '#ff0000', pattern: 'plain' },
     });
-    const canvas = makeCanvas();
-    const engine = new RenderCoreCanvasEngine(core, canvas);
-    engine.systems.register(new ViewportManager(engine.viewportSink));
-    engine.systems.register(new SpatialIndexSystem());
-
-    engine.init(document.createElement('div'), provider, presence);
-    flushFrames(1);
-
-    const bg = [...calls].reverse().find((c) => c.kind === 'setBackground') as
-      | { kind: 'setBackground'; bg: number; dot: number; pattern: number }
-      | undefined;
-    expect(bg).toBeDefined();
-    expect(bg!.bg).toBe(cssToRgb24('#ff0000')); // the override, NOT committed 0xf5f5f5
-    expect(bg!.pattern).toBe(1); // 'plain'
-    expect(bg!.dot).toBe(0xcccccc); // dot colour stays from the committed theme
-
-    engine.destroy();
-  });
-
-  it('a canvas-background keyed-presence update wakes the sleeping engine and pushes the live color', () => {
-    const { core, calls } = recordingCore();
-    const graph = seedGraph();
-    const { provider } = makeStateProvider(graph);
-    const presence = makePresence();
     const engine = new RenderCoreCanvasEngine(core, makeCanvas());
     engine.systems.register(new ViewportManager(engine.viewportSink));
     engine.systems.register(new SpatialIndexSystem());
+    const assertBackground = (bg: number, pattern: number) => {
+      expect(calls.filter((call) => call.kind === 'setBackground')).toEqual([
+        { kind: 'setBackground', bg, dot: 0xcccccc, pattern },
+      ]);
+    };
+    const settle = () => {
+      flushFrames(4);
+      expect(rafQueue).toHaveLength(0);
+      calls.length = 0;
+    };
 
-    engine.init(document.createElement('div'), provider, presence);
-    flushFrames(1);
-    calls.length = 0;
+    try {
+      engine.init(document.createElement('div'), sp.provider, presence);
+      flushFrames(1);
+      assertBackground(0xff0000, 1);
+      settle();
 
-    presence.setLocalKey(CANVAS_BACKGROUND_GESTURE_SLOT, {
-      color: '#ff0000',
-      pattern: 'plain',
-    });
-    flushFrames(1);
+      presence.setLocalKey(CANVAS_BACKGROUND_GESTURE_SLOT, null);
+      flushFrames(1);
+      assertBackground(0xf5f5f5, 0);
+      settle();
 
-    expect(calls.find((call) => call.kind === 'setBackground')).toEqual({
-      kind: 'setBackground',
-      bg: 0xff0000,
-      dot: 0xcccccc,
-      pattern: 1,
-    });
+      presence.setLocalKey(CANVAS_BACKGROUND_GESTURE_SLOT, {
+        color: '#112233',
+        pattern: 'plain',
+      });
+      expect(rafQueue).toHaveLength(1);
+      flushFrames(1);
+      assertBackground(0x112233, 1);
+      settle();
 
-    engine.destroy();
-  });
+      presence.setLocalKey(CANVAS_BACKGROUND_GESTURE_SLOT, null);
+      flushFrames(1);
+      assertBackground(0xf5f5f5, 0);
+      settle();
 
-  it('a committed canvas-background change wakes the sleeping engine and pushes the new theme', () => {
-    const { core, calls } = recordingCore();
-    const graph = seedGraph();
-    const sp = makeStateProvider(graph);
-    let background = 0xf5f5f5;
-    sp.provider.getTheme = () => ({
-      theme: 'light',
-      dotColor: 0xcccccc,
-      background,
-      selectionColor: 0x0d99ff,
-      backgroundPattern: 'plain',
-      canvasColor: `#${background.toString(16).padStart(6, '0')}`,
-    });
-    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-    engine.systems.register(new ViewportManager(engine.viewportSink));
-    engine.systems.register(new SpatialIndexSystem());
-
-    engine.init(document.createElement('div'), sp.provider, makePresence());
-    flushFrames(1);
-    calls.length = 0;
-
-    background = 0x336699;
-    sp.fire();
-    flushFrames(1);
-
-    expect(calls.find((call) => call.kind === 'setBackground')).toEqual({
-      kind: 'setBackground',
-      bg: 0x336699,
-      dot: 0xcccccc,
-      pattern: 1,
-    });
-
-    engine.destroy();
+      theme = {
+        ...theme,
+        background: 0x336699,
+        backgroundPattern: 'plain',
+        canvasColor: '#336699',
+      };
+      sp.fire();
+      expect(rafQueue).toHaveLength(1);
+      flushFrames(1);
+      assertBackground(0x336699, 1);
+    } finally {
+      engine.destroy();
+    }
   });
 
   it('renders a page with nested Hug/Fill layout and continues updating its viewport', () => {
@@ -1414,68 +1423,6 @@ describe('RenderCoreCanvasEngine', () => {
     }
   });
 
-  it('page-switch handshake: a new graph reference triggers a BULK re-seed', () => {
-    const { core, calls } = recordingCore();
-    const graph1 = seedGraph();
-    const sp = makeStateProvider(graph1);
-    const presence = makePresence();
-    const canvas = makeCanvas();
-    const engine = new RenderCoreCanvasEngine(core, canvas);
-    engine.systems.register(new SpatialIndexSystem());
-
-    engine.init(document.createElement('div'), sp.provider, presence);
-    flushFrames(1); // page-1 bulk
-    calls.length = 0;
-    const previousTextSource = engine.getTextLayoutSource();
-    const invalidated = vi.fn(() => {
-      expect(engine.getTextLayoutSource()).not.toBe(previousTextSource);
-    });
-    const offInvalidation =
-      engine.canvasAnimations.subscribeInvalidation(invalidated);
-
-    // Swap the active graph (page switch): the scene-store shim re-points.
-    const graph2 = createStandaloneSceneGraph();
-    graph2.addNode(
-      createNode('ellipse', {
-        transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 },
-      }),
-      null,
-    );
-    sp.setGraph(graph2);
-    engine.markDirty();
-    flushFrames(1);
-
-    const firstApply = calls.find((c) => c.kind === 'applyDeltas');
-    expect(firstApply).toMatchObject({ kind: 'applyDeltas', bulk: true });
-    expect(invalidated).toHaveBeenCalledTimes(1);
-    offInvalidation();
-
-    engine.destroy();
-  });
-
-  it('skips the whole frame while the WebGL context is lost (no apply/render spin)', () => {
-    const { core, calls, lost } = recordingCore();
-    const graph = seedGraph();
-    const sp = makeStateProvider(graph);
-    const presence = makePresence();
-    const canvas = makeCanvas();
-    const engine = new RenderCoreCanvasEngine(core, canvas);
-    engine.systems.register(new SpatialIndexSystem());
-
-    engine.init(document.createElement('div'), sp.provider, presence);
-    flushFrames(1);
-    calls.length = 0;
-
-    lost.value = true;
-    engine.markDirty();
-    flushFrames(1);
-
-    expect(calls.filter((c) => c.kind === 'render')).toHaveLength(0);
-    expect(calls.filter((c) => c.kind === 'applyDeltas')).toHaveLength(0);
-
-    engine.destroy();
-  });
-
   it('reapplies an unchanged live preview after an internal recovery bulk resets the host', () => {
     const { core, calls } = recordingCore(undefined, [0, -5, 0]);
     const graph = seedGraph();
@@ -1537,33 +1484,41 @@ describe('RenderCoreCanvasEngine', () => {
       return { engine, sp };
     }
 
-    it('a rejected incremental delta logs with full context and performs exactly ONE re-BULK recovery', () => {
-      // codes: [init bulk OK, incremental REJECTED (Truncated), recovery bulk OK].
-      const { core, calls } = recordingCore(undefined, [0, -5, 0]);
+    it('accepts a clean delta once and logs and re-seeds exactly once on rejection', () => {
+      const { core, calls } = recordingCore(undefined, [0, 0, -5, 0]);
       const graph = seedGraph();
       const { engine } = initPastBulk(core, calls, graph);
-
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const reload = vi.fn();
+      engine.setReloadRequiredSink(reload);
+      const applies = () => calls.filter((c) => c.kind === 'applyDeltas');
 
-      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 999 });
-      engine.markDirty();
-      flushFrames(1);
+      try {
+        graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 999 });
+        engine.markDirty();
+        flushFrames(1);
+        expect(applies()).toMatchObject([{ kind: 'applyDeltas', bulk: false }]);
+        expect(errorSpy).not.toHaveBeenCalled();
+        expect(reload).not.toHaveBeenCalled();
+        calls.length = 0;
 
-      const applies = calls.filter((c) => c.kind === 'applyDeltas');
-      expect(applies).toHaveLength(2);
-      expect(applies[0]).toMatchObject({ kind: 'applyDeltas', bulk: false });
-      expect(applies[1]).toMatchObject({ kind: 'applyDeltas', bulk: true });
-
-      // Full-context log: code, variant name, buffer length, BULK-ness.
-      expect(errorSpy).toHaveBeenCalledTimes(1);
-      const message = errorSpy.mock.calls[0]![0] as string;
-      expect(message).toContain('code=-5');
-      expect(message).toContain('Truncated');
-      expect(message).toContain('bufLen=');
-      expect(message).toContain('wasBulk=false');
-
-      errorSpy.mockRestore();
-      engine.destroy();
+        graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 1999 });
+        engine.markDirty();
+        flushFrames(1);
+        expect(applies()).toMatchObject([
+          { kind: 'applyDeltas', bulk: false },
+          { kind: 'applyDeltas', bulk: true },
+        ]);
+        expect(errorSpy).toHaveBeenCalledTimes(1);
+        const message = errorSpy.mock.calls[0]![0] as string;
+        expect(message).toContain('code=-5');
+        expect(message).toContain('Truncated');
+        expect(message).toContain('bufLen=');
+        expect(message).toContain('wasBulk=false');
+      } finally {
+        errorSpy.mockRestore();
+        engine.destroy();
+      }
     });
 
     it.each([0, 75])('restores a growing node after in-frame BULK recovery at +%i ms', (delay) => {
@@ -1638,30 +1593,6 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
-    it('status 0 does no extra work: no log, no retry, no reload signal', () => {
-      const { core, calls } = recordingCore(); // every applyDeltas call returns 0.
-      const graph = seedGraph();
-      const { engine } = initPastBulk(core, calls, graph);
-
-      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      let reloadFired = 0;
-      engine.setReloadRequiredSink(() => {
-        reloadFired += 1;
-      });
-
-      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 999 });
-      engine.markDirty();
-      flushFrames(1);
-
-      const applies = calls.filter((c) => c.kind === 'applyDeltas');
-      expect(applies).toHaveLength(1);
-      expect(applies[0]).toMatchObject({ kind: 'applyDeltas', bulk: false });
-      expect(errorSpy).not.toHaveBeenCalled();
-      expect(reloadFired).toBe(0);
-
-      errorSpy.mockRestore();
-      engine.destroy();
-    });
   });
 
   describe('wake-loop in the JS shell (7f.2)', () => {
@@ -1865,7 +1796,7 @@ describe('RenderCoreCanvasEngine', () => {
       }
     });
 
-    it('reports NOT drained while the WebGL context is lost (no render spin)', () => {
+    it('rejects a cold settle and skips queued work while the context is lost', () => {
       const { core, calls, lost } = recordingCore();
       const graph = seedGraph();
       const sp = makeStateProvider(graph);
@@ -1880,6 +1811,22 @@ describe('RenderCoreCanvasEngine', () => {
       expect(drained).toBe(false);
       expect(calls.filter((c) => c.kind === 'render')).toHaveLength(0);
 
+      expect(calls.filter((c) => c.kind === 'applyDeltas')).toHaveLength(0);
+
+      lost.value = false;
+      flushFrames(1);
+      expect(calls.find((c) => c.kind === 'applyDeltas')).toMatchObject({
+        kind: 'applyDeltas',
+        bulk: true,
+      });
+      expect(calls.filter((c) => c.kind === 'render')).toHaveLength(1);
+      calls.length = 0;
+
+      lost.value = true;
+      engine.markDirty();
+      flushFrames(1);
+      expect(calls.filter((c) => c.kind === 'render')).toHaveLength(0);
+      expect(calls.filter((c) => c.kind === 'applyDeltas')).toHaveLength(0);
       engine.destroy();
     });
 
@@ -1921,7 +1868,7 @@ describe('RenderCoreCanvasEngine', () => {
       return { core, deltas };
     }
 
-    it('a committed transform edit UPSERTs the changed node in the incremental delta', () => {
+    it('drains one committed transform edit once and sends it to the wire mirror', () => {
       const { core, deltas } = bufferRecordingCore();
       const graph = seedGraph();
       const sp = makeStateProvider(graph);
@@ -1929,9 +1876,9 @@ describe('RenderCoreCanvasEngine', () => {
       engine.systems.register(new SpatialIndexSystem());
       engine.init(document.createElement('div'), sp.provider, makePresence());
 
-      // Drive the init bulk frame, then build the Rust-mirror pool from it so
-      // the subsequent incremental's effect is observable against a real mirror.
-      flushFrames(1);
+      // Drain the initial seed before spying on the single committed-edit frame.
+      // The decoded startup pool makes that frame's wire effect observable.
+      for (let i = 0; i < 10 && rafQueue.length > 0; i++) flushFrames(1);
       const pool = new DecodedPoolV2();
       for (const buf of deltas) applyDeltaV2ToPool(pool, buf);
       deltas.length = 0;
@@ -1941,9 +1888,16 @@ describe('RenderCoreCanvasEngine', () => {
       const beforeX = graph.getNode(editedId)!.components.transform.x;
 
       // COMMITTED scene edit (NOT a presence gesture) on the active graph.
-      graph.updateComponent(editedId, 'transform', { x: 999 });
-      engine.markDirty();
-      flushFrames(1);
+      expect(rafQueue).toHaveLength(0);
+      const drain = vi.spyOn(graph, 'getRecentNodeChanges');
+      try {
+        graph.updateComponent(editedId, 'transform', { x: 999 });
+        engine.markDirty();
+        flushFrames(1);
+        expect(drain).toHaveBeenCalledOnce();
+      } finally {
+        drain.mockRestore();
+      }
 
       // The incremental delta(s) this frame emitted must be NON-EMPTY and carry
       // an UPSERT for the edited node. Apply them onto the bulk-seeded pool: if
@@ -1967,38 +1921,6 @@ describe('RenderCoreCanvasEngine', () => {
       expect(interned).toBeGreaterThan(0); // the edited node reached the mirror
       expect(pool.get(interned)!.x).toBe(999);
 
-      engine.destroy();
-    });
-
-    it('drains the engine graph changed-ids exactly ONCE per frame (shared-drain invariant)', () => {
-      // The fix hands the DirtyTracker's already-flushed node-id set to the
-      // serializer instead of letting the serializer re-pull
-      // `getRecentNodeChanges()` independently. Spying the engine graph's
-      // drain accumulator proves the single-drain: a committed-edit frame calls
-      // it EXACTLY once (the DirtyTracker.poll), never twice (no independent
-      // re-drain inside serializeIncremental). A reintroduced double-drain would
-      // bump this to 2 AND zero out the second pull — exactly the silent drop.
-      const { core } = bufferRecordingCore();
-      const graph = seedGraph();
-      const sp = makeStateProvider(graph);
-      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-      engine.systems.register(new SpatialIndexSystem());
-      engine.init(document.createElement('div'), sp.provider, makePresence());
-
-      // Drive past the init bulk frame to a quiescent state.
-      for (let i = 0; i < 10 && rafQueue.length > 0; i++) flushFrames(1);
-
-      const drainSpy = vi.spyOn(graph, 'getRecentNodeChanges');
-
-      // One committed-edit frame: poll drains once; the serializer consumes the
-      // handed-down set without touching the graph accumulator again.
-      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 42 });
-      engine.markDirty();
-      flushFrames(1);
-
-      expect(drainSpy.mock.calls.length).toBe(1);
-
-      drainSpy.mockRestore();
       engine.destroy();
     });
   });
@@ -2075,7 +1997,7 @@ describe('RenderCoreCanvasEngine', () => {
       expect(engine.getLoadedImageBytes(src)).toBeUndefined();
     });
 
-    it('pushes an already-registered asset to the core, keyed by the serializer assetId', () => {
+    it('pushes preloaded bytes under the scene wire id at boot and again after restore', () => {
       const src = 'img-already-loaded';
       // Bytes land in the registry BEFORE the engine binds (the common case once
       // the data-URL/fetch decode resolved).
@@ -2100,27 +2022,12 @@ describe('RenderCoreCanvasEngine', () => {
       expect(imageShape?.image).not.toBeNull();
       expect(five!.id).toBe(imageShape!.image!.assetId);
 
-      engine.destroy();
-    });
-
-    it('pushes a newly-registered asset through the registry subscription and re-paints', () => {
-      const src = 'img-lands-late';
-      const { core, assets } = pushRecordingCore();
-      const sp = makeStateProvider(imageGraph(src));
-      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-      engine.systems.register(new SpatialIndexSystem());
-      engine.init(document.createElement('div'), sp.provider, makePresence());
-      flushFrames(1);
-      const before = assets.length;
-
-      // The decode/fetch resolves LATER — bytes register after init.
-      engine.registerAsset(src, new Uint8Array([9, 9, 9]));
-
-      const three = assets.find((a) => a.len === 3);
-      expect(three).toBeDefined();
-      expect(assets.length).toBeGreaterThan(before);
-      // The registration re-painted (markDirty wakes the loop).
-      expect(rafQueue.length).toBeGreaterThan(0);
+      const assetPushesBefore = assets.length;
+      engine.reapplyAfterRestore();
+      expect(assets.slice(assetPushesBefore)).toContainEqual({
+        id: imageShape!.image!.assetId,
+        len: 5,
+      });
 
       engine.destroy();
     });
@@ -2165,9 +2072,9 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
-    it('repaints a late asset without resyncing the whole scene', () => {
+    it('uploads and repaints a late asset without resyncing the whole scene', () => {
       const src = 'img-lands-late-no-resync';
-      const { core } = pushRecordingCore();
+      const { core, assets } = pushRecordingCore();
       let renders = 0;
       const countingCore: RenderCoreHost = {
         ...core,
@@ -2195,7 +2102,14 @@ describe('RenderCoreCanvasEngine', () => {
 
       // The core invalidates the asset's own users; nothing in the scene, its
       // geometry or its derived state changed when the bytes arrived.
+      expect(rafQueue).toHaveLength(0);
+      const assetPushesBefore = assets.length;
       engine.registerAsset(src, new Uint8Array([7, 7, 7]));
+      expect(assets.slice(assetPushesBefore)).toContainEqual({
+        id: expect.any(Number),
+        len: 3,
+      });
+      expect(rafQueue).toHaveLength(1);
       flushFrames(2);
 
       expect(renders).toBeGreaterThan(rendersBefore);
@@ -2332,31 +2246,6 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
-    it('reapplyAfterRestore re-pushes ALL fonts AND assets (empty pools after reinit_gl)', () => {
-      const src = 'img-restore';
-      const { core, assets } = pushRecordingCore();
-      const registerAssetSpy = vi.spyOn(core, 'registerAsset');
-      const sp = makeStateProvider(imageGraph(src));
-      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-      engine.registerAsset(src, new Uint8Array([7, 7]));
-      engine.systems.register(new SpatialIndexSystem());
-      engine.init(document.createElement('div'), sp.provider, makePresence());
-      flushFrames(1);
-
-      const assetPushesBefore = assets.length;
-      registerAssetSpy.mockClear();
-
-      // The GL context was lost + restored — the fresh RenderState has empty
-      // font/asset pools, so the re-push must fire synchronously here.
-      engine.reapplyAfterRestore();
-
-      expect(registerAssetSpy.mock.calls.length).toBeGreaterThan(0);
-      // The re-push covers the loaded asset (the [7,7] bytes).
-      expect(assets.length).toBeGreaterThan(assetPushesBefore);
-      expect(assets.some((a) => a.len === 2)).toBe(true);
-
-      engine.destroy();
-    });
   });
 
   describe('frame-metrics sink (dev-tools profiler feed)', () => {
@@ -2768,12 +2657,34 @@ describe('RenderCoreCanvasEngine', () => {
         return { engine, graph, samples, sp, presence, fireVariables, drive };
       }
 
-      it('names the subscription behind each pushed signal', () => {
+      it('sleeps on a static scene and names each subscription that wakes it', () => {
         // Four wake sources subscribe in `wireInputAndWakeSources` and they
         // behave nothing alike — a presence gesture fires per pointer move, a
         // variable edit is rare. One shared `wake()` made every frame say only
         // "something changed"; each now says which.
-        const { engine, sp, presence, fireVariables, drive } = settledEngine();
+        const { engine, graph, samples, sp, presence, fireVariables, drive } = settledEngine();
+
+        // Settle: one real edit, driven to quiescence.
+        graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 7 });
+        engine.markDirty('state');
+        flushFrames(6);
+
+        const idleFrom = samples.length;
+        expect(idleFrom).toBeGreaterThan(0);
+
+        // Ten idle ticks' worth of animation frames, with nothing touched.
+        flushFrames(10);
+
+        const describeWake = (sample: FrameMetricsSample): string => {
+          const entries = Object.entries(sample.wake.signalled);
+          return entries.length === 0
+            ? 'ticked with no signal at all'
+            : entries.map(([source, n]) => `${source}×${n}`).join(', ');
+        };
+        expect(
+          samples.slice(idleFrom).map(describeWake),
+          'a static scene must let the loop sleep',
+        ).toEqual([]);
 
         expect(drive(() => sp.fire()).signalled.state).toBe(1);
         expect(
@@ -2833,34 +2744,11 @@ describe('RenderCoreCanvasEngine', () => {
         engine.destroy();
       });
 
-      it('reports the whole-scene resync callers apart from one another', () => {
+      it('separates first wakes, duplicate signals and whole-scene resync sources', () => {
         // R10: the `markAll` callers are not equivalent. A context restore has
         // nothing narrower to ask for; the LocalScene overlay change already
         // carries the ids it touched. Merging them into one number would claim
         // four equivalent problems where there is at most one.
-        const { engine, drive } = settledEngine();
-
-        const overlay = drive(() => engine.markDirty('local-scene'));
-        expect(overlay.markAll['local-scene']).toBe(1);
-        expect(overlay.signalled['local-scene']).toBe(1);
-        expect(overlay.markAll['context-restore']).toBeUndefined();
-        expect(overlay.markAll['fonts']).toBeUndefined();
-
-        const restore = drive(() => engine.reapplyAfterRestore());
-        expect(restore.markAll['context-restore']).toBe(1);
-        expect(restore.markAll['local-scene']).toBeUndefined();
-
-        const fonts = drive(() => engine.markDirty('fonts'));
-        expect(fonts.markAll['fonts']).toBe(1);
-        expect(fonts.markAllTotal).toBe(1);
-
-        engine.destroy();
-      });
-
-      it('distinguishes wake signals from later signals and names unattributed callers', () => {
-        // Counting both as "wakes" over-reports: a source that signals an
-        // already-running loop did not wake the canvas, and the fix for the two
-        // cases is not the same one.
         const { engine, samples, drive } = settledEngine();
 
         const first = drive(() => {
@@ -2877,6 +2765,23 @@ describe('RenderCoreCanvasEngine', () => {
         const unknown = drive(() => engine.markDirty());
         expect(unknown.markAll.unattributed).toBe(1);
         expect(unknown.signalled.unattributed).toBe(1);
+        flushFrames(4);
+        expect(rafQueue).toHaveLength(0);
+
+        const overlay = drive(() => engine.markDirty('local-scene'));
+        expect(overlay.markAll['local-scene']).toBe(1);
+        expect(overlay.signalled['local-scene']).toBe(1);
+        expect(overlay.markAll['context-restore']).toBeUndefined();
+        expect(overlay.markAll['fonts']).toBeUndefined();
+
+        const restore = drive(() => engine.reapplyAfterRestore());
+        expect(restore.markAll['context-restore']).toBe(1);
+        expect(restore.markAll['local-scene']).toBeUndefined();
+
+        const fonts = drive(() => engine.markDirty('fonts'));
+        expect(fonts.markAll['fonts']).toBe(1);
+        expect(fonts.markAllTotal).toBe(1);
+
         engine.destroy();
       });
 
@@ -2901,38 +2806,6 @@ describe('RenderCoreCanvasEngine', () => {
         expect(samples.length).toBeGreaterThan(0);
         expect(samples[0]!.wake.signalledTotal).toBe(0);
         expect(samples[0]!.wake.markAllTotal).toBe(0);
-
-        engine.destroy();
-      });
-
-      it('a static scene stops ticking — and a tick that happens anyway names its source', () => {
-        // The verification the plan asks for: on a scene nobody is touching,
-        // either the loop sleeps (no further samples at all) or some source is
-        // firing every frame. Both outcomes are readable from here — the
-        // failure message lists what each surviving tick was signalled by.
-        const { engine, graph, samples } = settledEngine();
-
-        // Settle: one real edit, driven to quiescence.
-        graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 7 });
-        engine.markDirty('state');
-        flushFrames(6);
-
-        const idleFrom = samples.length;
-        expect(idleFrom).toBeGreaterThan(0);
-
-        // Ten idle ticks' worth of animation frames, with nothing touched.
-        flushFrames(10);
-
-        const describeWake = (sample: FrameMetricsSample): string => {
-          const entries = Object.entries(sample.wake.signalled);
-          return entries.length === 0
-            ? 'ticked with no signal at all'
-            : entries.map(([source, n]) => `${source}×${n}`).join(', ');
-        };
-        expect(
-          samples.slice(idleFrom).map(describeWake),
-          'a static scene must let the loop sleep',
-        ).toEqual([]);
 
         engine.destroy();
       });
@@ -3941,7 +3814,7 @@ describe('RenderCoreCanvasEngine', () => {
       fixture.engine.destroy();
     });
 
-    it('exposes a channel that forwards the interned id + encoded bytes to ExportChannel', async () => {
+    it('rejects an unknown export id before forwarding an interned id and encoded bytes', async () => {
       const { core, calls, deltas } = exportRecordingCore(FAKE_PNG);
       const { engine, graph } = initExportEngine(core);
 
@@ -3954,6 +3827,14 @@ describe('RenderCoreCanvasEngine', () => {
 
       const channel = engine.getExportChannel();
       expect(channel).not.toBeNull();
+
+      const missing = await channel!.exportNode('does-not-exist', {
+        scale: 1,
+        format: 'png',
+      });
+      expect(missing.ok).toBe(false);
+      if (!missing.ok) expect(missing.error.kind).toBe('failed');
+      expect(calls).toEqual([]); // the un-interned id short-circuits before the FFI
 
       const pending = channel!.exportNode(nodeId, { scale: 2, format: 'png' });
       await vi.waitFor(() => expect(calls).toHaveLength(1));
@@ -3973,15 +3854,6 @@ describe('RenderCoreCanvasEngine', () => {
         },
       ]);
 
-      engine.destroy();
-    });
-
-    it('returns null when the handle did not inject the export exports (graceful degrade)', () => {
-      // The shared recordingCore has no rasterExport (an older build or a test
-      // stub) → no channel → apps/web reports "unavailable".
-      const { core } = recordingCore();
-      const { engine } = initExportEngine(core);
-      expect(engine.getExportChannel()).toBeNull();
       engine.destroy();
     });
 
@@ -4038,20 +3910,6 @@ describe('RenderCoreCanvasEngine', () => {
           quality: DEFAULT_JPEG_QUALITY,
         },
       ]);
-      engine.destroy();
-    });
-
-    it('fails for an un-interned node id without calling wasm (never-silent)', async () => {
-      const { core, calls } = exportRecordingCore(FAKE_PNG);
-      const { engine } = initExportEngine(core);
-      const channel = engine.getExportChannel()!;
-      const result = await channel.exportNode('does-not-exist', {
-        scale: 1,
-        format: 'png',
-      });
-      expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.error.kind).toBe('failed');
-      expect(calls).toEqual([]); // the un-interned id short-circuits before the FFI
       engine.destroy();
     });
 
@@ -4128,7 +3986,7 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
-    it('cancels an export caught by teardown rather than stepping the bake out', async () => {
+    it('keeps one export channel until teardown cancels its pending job', async () => {
       // 100 steps left: finishing them inline would block `destroy()` for the
       // rest of a bake the user is walking away from. Addressed cancellation
       // settles the caller instead of leaving a promise pending.
@@ -4136,26 +3994,18 @@ describe('RenderCoreCanvasEngine', () => {
       const { engine, graph } = initExportEngine(core);
       const nodeId = graph.getRootIds()[0]!;
       const channel = engine.getExportChannel()!;
+      expect(engine.getExportChannel()).toBe(channel);
 
       const pending = channel.exportNode(nodeId, { scale: 1, format: 'png' });
       await vi.waitFor(() => expect(calls).toHaveLength(1));
       flushFrames(1); // one step in, 99 to go
       engine.destroy(); // the export scheduler is disposed
+      expect(engine.getExportChannel()).toBeNull();
 
       const result = await pending;
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.error.kind).toBe('cancelled');
       expect(counts.steps).toBe(1);
-    });
-
-    it('hands out one stable channel for the engine lifecycle', () => {
-      const { core } = exportRecordingCore(FAKE_PNG);
-      const { engine } = initExportEngine(core);
-
-      expect(engine.getExportChannel()).toBe(engine.getExportChannel());
-
-      engine.destroy();
-      expect(engine.getExportChannel()).toBeNull();
     });
 
     it('replaces the export host generation after context restore', async () => {
