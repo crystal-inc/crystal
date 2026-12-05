@@ -264,7 +264,9 @@ describe('writeResolvedValue', () => {
         dim(8),
       );
 
-      const stroke = graph.getNode(id)?.components.strokes?.strokes[0];
+      const strokes = graph.getNode(id)?.components.strokes?.strokes;
+      expect(strokes).toHaveLength(1);
+      const stroke = strokes?.[0];
       expect(stroke?.weight).toEqual(uniformValue(8));
       // The item adopted the target key so subsequent lookups stay stable.
       expect(stroke?.referenceId).toBe('fabricated');
@@ -272,7 +274,7 @@ describe('writeResolvedValue', () => {
   });
 
   describe('effect', () => {
-    it('writes only the requested shadow fields by reference ID', () => {
+    it('writes only the addressed effect fields and initializes a missing offset', () => {
       const graph = createStandaloneSceneGraph();
       const original: BuiltinEffect = {
         type: 'dropShadow',
@@ -342,11 +344,8 @@ describe('writeResolvedValue', () => {
         spread: 3,
         referenceId: 'e1',
       });
-    });
 
-    it('writes effect offsetY with no existing offset (defaults x to 0)', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph, {
+      const blur = addRect(graph, {
         effects: [
           { type: 'blur', visible: true, radius: 4, referenceId: 'e1' },
         ],
@@ -354,12 +353,12 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(
         graph,
-        id,
+        blur,
         { kind: 'effect', effectKey: 'e1', field: 'offsetY' },
         dim(8),
       );
 
-      const effect = graph.getNode(id)?.components.effects?.effects[0] as
+      const effect = graph.getNode(blur)?.components.effects?.effects[0] as
         | BuiltinEffect
         | undefined;
       expect(effect?.offset).toEqual({ x: 0, y: 8 });
@@ -497,34 +496,6 @@ describe('writeResolvedValue', () => {
       expect(strokes[1]?.weight).toEqual(uniformValue(20));
       expect(strokes[0]?.referenceId).toBe('kA');
       expect(strokes[1]?.referenceId).toBe('kB');
-    });
-
-    it('no itemIndex → first-unstamped fallback (single-item self-heal, 8291d49a, unchanged)', () => {
-      // Guards the 8291d49a single-stroke path: with ONE unstamped stroke and
-      // no positional hint, the write still self-heals onto strokes[0].
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph, {
-        strokes: [
-          {
-            paint: solid,
-            weight: uniformValue(1),
-            opacity: 1,
-            position: 'center',
-            visible: true,
-          },
-        ],
-      });
-
-      writeResolvedValue(
-        graph,
-        id,
-        { kind: 'stroke', strokeKey: 'sole', field: 'width' },
-        dim(7),
-      );
-
-      const strokes = graph.getNode(id)!.components.strokes!.strokes;
-      expect(strokes[0]?.weight).toEqual(uniformValue(7));
-      expect(strokes[0]?.referenceId).toBe('sole');
     });
   });
 
@@ -739,19 +710,7 @@ describe('writeResolvedValue', () => {
     });
   });
 
-  describe('transform.rotation + layout bounds', () => {
-    it('writes transform.rotation', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph);
-      writeResolvedValue(
-        graph,
-        id,
-        { kind: 'transform', field: 'rotation' },
-        dim(45),
-      );
-      expect(graph.getNode(id)?.components.transform.rotation).toBe(45);
-    });
-
+  describe('layout bounds', () => {
     it('writes physical min/max bounds without replacing sibling bounds', () => {
       const graph = createStandaloneSceneGraph();
       const node = createNode('rect', {

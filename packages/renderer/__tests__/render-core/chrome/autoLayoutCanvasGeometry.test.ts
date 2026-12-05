@@ -245,17 +245,18 @@ describe('Auto Layout canvas geometry', () => {
       { x: 10, y: 60 },
       { x: 10, y: 80 },
     ]);
-    expect(projectAutoLayoutCanvas(input)?.lineInsertionSegments).toHaveLength(
-      2,
-    );
+    expect(geometry?.lineInsertionSegments).toHaveLength(2);
   });
 
-  it.each([0, 1])(
-    'retains all four padding handles with %i children',
-    (count) => {
-      const geometry = projectAutoLayoutCanvas(
-        fixture({}, [item('a', 10, 10)].slice(0, count)),
-      );
+  it('keeps padding controls and the empty insertion edge for sparse layouts', () => {
+    const input = fixture({}, []);
+    expect(insertionSegment(input, 0)).toEqual([
+      { x: 10, y: 10 },
+      { x: 10, y: 90 },
+    ]);
+
+    for (const items of [[], [item('a', 10, 10)]]) {
+      const geometry = projectAutoLayoutCanvas({ ...input, items });
       expect(geometry?.paddingHandles.map((handle) => handle.side)).toEqual([
         'top',
         'right',
@@ -264,8 +265,8 @@ describe('Auto Layout canvas geometry', () => {
       ]);
       expect(geometry?.gapHandles).toEqual([]);
       expect(geometry?.gapBands).toEqual([]);
-    },
-  );
+    }
+  });
 
   it.each([0, -10])(
     'keeps a handle at the signed main-gap seam (%i) without a band',
@@ -335,13 +336,6 @@ describe('Auto Layout canvas geometry', () => {
     expect(insertionSegment(input, 1)).toEqual([
       { x: 290, y: 290 },
       { x: 270, y: 310 },
-    ]);
-  });
-
-  it('projects an empty insertion slot along the content start edge', () => {
-    expect(insertionSegment(fixture({}, []), 0)).toEqual([
-      { x: 10, y: 10 },
-      { x: 10, y: 90 },
     ]);
   });
 

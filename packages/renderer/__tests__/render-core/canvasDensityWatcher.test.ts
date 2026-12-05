@@ -23,14 +23,16 @@ class FakeResizeObserver {
 describe('installCanvasDensityWatcher window resize', () => {
   let frame: FrameRequestCallback | null;
   let fakeWindow: Window;
+  let nextFrameId: number;
   const requestAnimationFrame = vi.fn((callback: FrameRequestCallback) => {
     frame = callback;
-    return 17;
+    return nextFrameId++;
   });
   const cancelAnimationFrame = vi.fn();
 
   beforeEach(() => {
     frame = null;
+    nextFrameId = 17;
     FakeResizeObserver.last = null;
     requestAnimationFrame.mockClear();
     cancelAnimationFrame.mockClear();
@@ -45,43 +47,37 @@ describe('installCanvasDensityWatcher window resize', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it('coalesces window resize events to one apply per animation frame', () => {
-    const apply = vi.fn();
-    installCanvasDensityWatcher(document.createElement('div'), apply);
-
-    fakeWindow.dispatchEvent(new Event('resize'));
-    fakeWindow.dispatchEvent(new Event('resize'));
-
-    expect(requestAnimationFrame).toHaveBeenCalledOnce();
-    expect(apply).not.toHaveBeenCalled();
-    frame?.(0);
-    expect(apply).toHaveBeenCalledOnce();
-  });
-
-  it('lets ResizeObserver supersede a pending window frame', () => {
-    const apply = vi.fn();
-    installCanvasDensityWatcher(document.createElement('div'), apply);
-    fakeWindow.dispatchEvent(new Event('resize'));
-
-    FakeResizeObserver.last?.fire();
-
-    expect(cancelAnimationFrame).toHaveBeenCalledWith(17);
-    expect(apply).toHaveBeenCalledOnce();
-    frame?.(0);
-    expect(apply).toHaveBeenCalledOnce();
-  });
-
-  it('removes the listener and cancels pending work on destroy', () => {
+  it('coalesces window resize, gives the observer precedence and tears down pending work', () => {
     const apply = vi.fn();
     const watcher = installCanvasDensityWatcher(document.createElement('div'), apply);
-    fakeWindow.dispatchEvent(new Event('resize'));
 
-    watcher.destroy();
-
-    expect(cancelAnimationFrame).toHaveBeenCalledWith(17);
-    frame?.(0);
     fakeWindow.dispatchEvent(new Event('resize'));
-    expect(apply).not.toHaveBeenCalled();
+    fakeWindow.dispatchEvent(new Event('resize'));
     expect(requestAnimationFrame).toHaveBeenCalledOnce();
+    expect(apply).not.toHaveBeenCalled();
+    frame?.(0);
+    expect(apply).toHaveBeenCalledOnce();
+
+    fakeWindow.dispatchEvent(new Event('resize'));
+    expect(requestAnimationFrame).toHaveBeenCalledTimes(2);
+    const superseded = frame;
+    expect(superseded).not.toBeNull();
+    FakeResizeObserver.last?.fire();
+    expect(cancelAnimationFrame).toHaveBeenCalledExactlyOnceWith(18);
+    expect(apply).toHaveBeenCalledTimes(2);
+    superseded?.(0);
+    expect(apply).toHaveBeenCalledTimes(2);
+
+    fakeWindow.dispatchEvent(new Event('resize'));
+    expect(requestAnimationFrame).toHaveBeenCalledTimes(3);
+    const pending = frame;
+    expect(pending).not.toBeNull();
+    watcher.destroy();
+    expect(FakeResizeObserver.last?.disconnected).toBe(true);
+    expect(cancelAnimationFrame.mock.calls).toEqual([[18], [19]]);
+    pending?.(0);
+    fakeWindow.dispatchEvent(new Event('resize'));
+    expect(apply).toHaveBeenCalledTimes(2);
+    expect(requestAnimationFrame).toHaveBeenCalledTimes(3);
   });
 });

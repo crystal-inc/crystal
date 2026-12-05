@@ -125,73 +125,81 @@ describe('document agent canvas activity', () => {
     store.dispose();
   });
 
-  it.each([
-    {
-      label: 'multiple frames',
-      frameId: 'a',
-      frameIds: ['a', 'b'],
-      expected: ['a', 'b'],
-    },
-    {
-      label: 'legacy frame',
-      frameId: 'a',
-      frameIds: undefined,
-      expected: ['a'],
-    },
-    {
-      label: 'explicit empty assignment',
-      frameId: 'a',
-      frameIds: [],
-      expected: [],
-    },
-    {
-      label: 'legacy no frame',
-      frameId: null,
-      frameIds: undefined,
-      expected: [],
-    },
-  ])(
-    'tracks $label from the spawned worker event',
-    ({ frameId, frameIds, expected }) => {
-      const store = createAgentCanvasActivityStore();
-      store.ready('s1');
-      store.receive(
-        's1',
-        event(1, {
-          kind: 'agent.spawned',
-          childSessionId: 'cs1',
-          childTurnId: 'ct1',
-          toolCallId: 'spawn-1',
-          index: 0,
-          frameId,
-          ...(frameIds === undefined ? {} : { frameIds }),
-          name: null,
-          brief: 'Design the assigned variants.',
-          modelId: 'device-model',
-        }),
-        'live',
-      );
-      expect(store.getSnapshot().runs[0]).toMatchObject({
-        frameIds: expected,
-        frameWork: expected.length > 0,
-      });
-      store.receive(
-        's1',
-        event(2, {
-          kind: 'agent.completed',
-          childSessionId: 'cs1',
-          childTurnId: 'ct1',
-          frameId,
-          ...(frameIds === undefined ? {} : { frameIds }),
-          status: 'completed',
-          code: null,
-        }),
-        'live',
-      );
-      expect(store.getSnapshot().runs).toEqual([]);
+  it('retains explicit and legacy worker frame assignments until their own completion', () => {
+    const inputs = [
+      {
+        label: 'multiple frames',
+        frameId: 'a',
+        frameIds: ['a', 'b'],
+        expected: ['a', 'b'],
+      },
+      {
+        label: 'legacy frame',
+        frameId: 'a',
+        frameIds: undefined,
+        expected: ['a'],
+      },
+      {
+        label: 'explicit empty assignment',
+        frameId: 'a',
+        frameIds: [],
+        expected: [],
+      },
+      {
+        label: 'legacy no frame',
+        frameId: null,
+        frameIds: undefined,
+        expected: [],
+      },
+    ];
+    const store = createAgentCanvasActivityStore();
+    try {
+      for (const { label, frameId, frameIds, expected } of inputs) {
+        const sessionId = `parent-${label}`;
+        const childSessionId = `session-${label}`;
+        const childTurnId = `turn-${label}`;
+        store.ready(sessionId);
+        store.receive(
+          sessionId,
+          event(1, {
+            kind: 'agent.spawned',
+            childSessionId,
+            childTurnId,
+            toolCallId: 'spawn-1',
+            index: 0,
+            frameId,
+            ...(frameIds === undefined ? {} : { frameIds }),
+            name: null,
+            brief: 'Design the assigned variants.',
+            modelId: 'device-model',
+          }),
+          'live',
+        );
+        expect(
+          store.getSnapshot().runs.find((run) => run.turnId === childTurnId),
+        ).toMatchObject({
+          frameIds: expected,
+          frameWork: expected.length > 0,
+        });
+        store.receive(
+          sessionId,
+          event(2, {
+            kind: 'agent.completed',
+            childSessionId,
+            childTurnId,
+            frameId,
+            ...(frameIds === undefined ? {} : { frameIds }),
+            status: 'completed',
+            code: null,
+          }),
+          'live',
+        );
+        expect(store.getSnapshot().runs).toEqual([]);
+      }
+    } finally {
       store.dispose();
-    },
-  );
+    }
+  });
 
   it.each(['event-first', 'apply-first'])(
     'keeps both assigned variants working while a child writes one frame (%s)',

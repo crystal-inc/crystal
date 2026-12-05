@@ -177,45 +177,64 @@ it('preserves hidden message presentation and editor mode on the local agent tra
   }
 });
 
-it('lists the device agent models of a local document without a device connection', async () => {
+it('lists local models and drives an on-device session without using the device bridge', async () => {
   const h = setup();
-  const catalog = await h.service.listModels('local-doc');
-  expect(catalog).toEqual({ models: [deviceModel], diagnostics: [] });
-  expect(h.local.listModels).toHaveBeenCalledWith(
-    {},
-    { signal: expect.any(AbortSignal) },
-  );
-  expect(h.connectDevice).not.toHaveBeenCalled();
-  expect(h.hosted.listModels).not.toHaveBeenCalled();
-  h.service.dispose();
-});
+  const documentId = 'local-doc';
+  const sessionId = 'local-session';
+  const editorContext = { pageId: 'p1', selectedIds: [] };
+  try {
+    const catalog = await h.service.listModels(documentId);
+    expect(catalog).toEqual({ models: [deviceModel], diagnostics: [] });
+    expect(h.local.listModels).toHaveBeenCalledExactlyOnceWith(
+      {},
+      { signal: expect.any(AbortSignal) },
+    );
+    expect(h.connectDevice).not.toHaveBeenCalled();
+    expect(h.hosted.listModels).not.toHaveBeenCalled();
 
-it('creates and drives an on-device session without connecting or rebinding a device', async () => {
-  const h = setup();
-  await h.service.createSession({
-    documentId: 'local-doc',
-    model: deviceModel,
-  });
-  expect(h.local.createSession).toHaveBeenCalledWith({
-    documentId: 'local-doc',
-    model: expect.objectContaining({
-      kind: 'device',
-      offeringId: deviceModel.id,
-    }),
-  });
-  await h.service.sendMessage({
-    documentId: 'local-doc',
-    sessionId: 'local-session',
-    text: 'Make a card',
-    editorContext: { pageId: 'p1', selectedIds: [] },
-  });
-  expect(h.local.sendMessage).toHaveBeenCalledTimes(1);
-  expect(h.local.rebindSession).not.toHaveBeenCalled();
-  expect(h.connectDevice).not.toHaveBeenCalled();
-  h.emitDevice();
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  expect(h.local.rebindSession).not.toHaveBeenCalled();
-  h.service.dispose();
+    await h.service.createSession({ documentId, model: deviceModel });
+    expect(h.local.createSession).toHaveBeenCalledWith({
+      documentId,
+      model: expect.objectContaining({
+        kind: 'device',
+        offeringId: deviceModel.id,
+      }),
+    });
+    await expect(
+      h.service.sendMessage({
+        documentId,
+        sessionId,
+        text: 'Look',
+        editorContext,
+        attachments: [
+          { id: 'a', name: 'x.png', kind: 'file', url: 'https://x' } as never,
+        ],
+      }),
+    ).rejects.toThrow('ATTACHMENT_UPLOAD_UNREADABLE');
+    expect(h.local.sendMessage).not.toHaveBeenCalled();
+
+    await h.service.sendMessage({
+      documentId,
+      sessionId,
+      text: 'Make a card',
+      editorContext,
+    });
+    expect(h.local.sendMessage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        sessionId,
+        text: 'Make a card',
+        editorContext,
+      }),
+    );
+    expect(h.local.rebindSession).not.toHaveBeenCalled();
+    expect(h.connectDevice).not.toHaveBeenCalled();
+    h.emitDevice();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(h.local.rebindSession).not.toHaveBeenCalled();
+    expect(h.hosted.sendMessage).not.toHaveBeenCalled();
+  } finally {
+    h.service.dispose();
+  }
 });
 
 it.each([false, true])(
@@ -321,27 +340,6 @@ it.each([false, true])(
     }
   },
 );
-
-it('rejects unreadable local attachments before sending a device message', async () => {
-  const h = setup();
-  await h.service.createSession({
-    documentId: 'local-doc',
-    model: deviceModel,
-  });
-  await expect(
-    h.service.sendMessage({
-      documentId: 'local-doc',
-      sessionId: 'local-session',
-      text: 'Look',
-      editorContext: { pageId: 'p1', selectedIds: [] },
-      attachments: [
-        { id: 'a', name: 'x.png', kind: 'file', url: 'https://x' } as never,
-      ],
-    }),
-  ).rejects.toThrow('ATTACHMENT_UPLOAD_UNREADABLE');
-  expect(h.local.sendMessage).not.toHaveBeenCalled();
-  h.service.dispose();
-});
 
 it('keeps hosted drafts while the same user works on a local document', async () => {
   const h = setup();
@@ -491,111 +489,96 @@ it('on-device event outages exhaust retries and explicit Retry reopens the same 
   }
 });
 
-it.each(['inode/directory', 'text/plain'])(
-  'sends picked %s as registered local context without materializing bytes',
-  async (mediaType) => {
-    const file = {
-      deviceId: 'mac',
-      path: '/Users/test/references',
-      name: 'references',
-      mediaType,
-      byteLength: 0,
-      modifiedAt: 1000,
-    };
-    const h = setup(file);
-    const toFile = vi.fn(async () => {
-      throw new Error('Must not materialize');
+it('registers picked files and folders by reference and refuses either replacement kind', async () => {
+  const original = { deviceId: 'mac', byteLength: 0, modifiedAt: 1000 };
+  const folder = {
+    ...original,
+    path: '/Users/test/references',
+    name: 'references',
+    mediaType: 'inode/directory',
+  };
+  const file = {
+    ...original,
+    path: '/Users/test/brief.txt',
+    name: 'brief.txt',
+    mediaType: 'text/plain',
+  };
+  const h = setup(file);
+  h.localFile
+    .mockResolvedValueOnce({ ...folder, mediaType: file.mediaType })
+    .mockResolvedValueOnce({ ...file, mediaType: folder.mediaType })
+    .mockResolvedValueOnce(folder)
+    .mockResolvedValueOnce(file);
+  const toFile = vi.fn(async () => {
+    throw new Error('Must not materialize');
+  });
+  const message = {
+    documentId: 'local-doc',
+    sessionId: 'local-session',
+    text: 'Use [F1]',
+    editorContext: { pageId: 'p1', selectedIds: [] },
+  };
+  const attachments = [
+    {
+      id: 'picked-folder',
+      kind: 'folder',
+      name: folder.name,
+      path: folder.path,
+    },
+    {
+      id: 'picked-file',
+      kind: 'file',
+      name: file.name,
+      path: file.path,
+      file: { name: file.name, toFile },
+    },
+  ] as const;
+  const registerCalls = [
+    [{ action: 'register', path: folder.path, kind: 'directory' }],
+    [{ action: 'register', path: file.path, kind: 'file' }],
+  ];
+  try {
+    await h.service.createSession({
+      documentId: message.documentId,
+      model: deviceModel,
     });
-    try {
-      await h.service.createSession({
-        documentId: 'local-doc',
-        model: deviceModel,
-      });
-      const kind = mediaType === 'inode/directory' ? 'folder' : 'file';
-      await h.service.sendMessage({
-        documentId: 'local-doc',
-        sessionId: 'local-session',
-        text: 'Use [F1]',
-        editorContext: { pageId: 'p1', selectedIds: [] },
-        attachments: [
-          {
-            id: 'picked',
-            name: file.name,
-            path: file.path,
-            kind,
-            ...(kind === 'file' ? { file: { name: file.name, toFile } } : {}),
-          },
-        ],
-      });
-      expect(h.localFile).toHaveBeenCalledWith({
-        action: 'register',
-        path: file.path,
-        kind: kind === 'folder' ? 'directory' : 'file',
-      });
-      expect(h.local.sendMessage).toHaveBeenCalledWith(
+    for (const attachment of attachments) {
+      await expect(
+        h.service.sendMessage({ ...message, attachments: [attachment] }),
+      ).rejects.toThrow('ATTACHMENT_UPLOAD_UNREADABLE');
+      expect(h.local.sendMessage).not.toHaveBeenCalled();
+    }
+    expect(h.localFile.mock.calls).toEqual(registerCalls);
+    const turns = [{ turnId: 'folder-turn' }, { turnId: 'file-turn' }];
+    h.local.sendMessage
+      .mockResolvedValueOnce(turns[0]!)
+      .mockResolvedValueOnce(turns[1]!);
+    for (const [index, attachment] of attachments.entries()) {
+      await expect(
+        h.service.sendMessage({ ...message, attachments: [attachment] }),
+      ).resolves.toEqual(turns[index]);
+      expect(h.local.sendMessage).toHaveBeenNthCalledWith(
+        index + 1,
         expect.objectContaining({
-          localFiles: [file],
+          localFiles: [index === 0 ? folder : file],
           fileMentions: [
             {
               id: 'F1',
-              name: file.name,
-              kind,
-              source: { kind: 'local-file', path: file.path },
+              name: attachment.name,
+              kind: attachment.kind,
+              source: { kind: 'local-file', path: attachment.path },
             },
           ],
           attachmentIds: [],
         }),
       );
-      expect(toFile).not.toHaveBeenCalled();
-      expect(h.connectDevice).not.toHaveBeenCalled();
-    } finally {
-      h.service.dispose();
     }
-  },
-);
-
-it.each(['folder', 'file'] as const)(
-  'rejects a selected %s replaced by the other entry kind before sending',
-  async (kind) => {
-    const file = {
-      deviceId: 'mac',
-      path: '/Users/test/context',
-      name: 'context',
-      mediaType: kind === 'folder' ? 'text/plain' : 'inode/directory',
-      byteLength: 0,
-      modifiedAt: 1000,
-    };
-    const h = setup(file);
-    try {
-      await h.service.createSession({
-        documentId: 'local-doc',
-        model: deviceModel,
-      });
-      await expect(
-        h.service.sendMessage({
-          documentId: 'local-doc',
-          sessionId: 'local-session',
-          text: 'Use context',
-          editorContext: { pageId: 'p1', selectedIds: [] },
-          attachments: [
-            { id: 'picked', kind, name: file.name, path: file.path },
-          ],
-        }),
-      ).rejects.toThrow('ATTACHMENT_UPLOAD_UNREADABLE');
-      expect(h.local.sendMessage).not.toHaveBeenCalled();
-    } finally {
-      h.service.dispose();
-    }
-  },
-);
-
-it('offers native CLIs and hosted models without contacting the server device bridge', async () => {
-  const h = setup(undefined, true);
-  try {
-    expect((await h.service.listModels('hosted-doc')).models).toEqual([
-      crystalModel,
-      deviceModel,
+    expect(h.localFile.mock.calls).toEqual([
+      ...registerCalls,
+      ...registerCalls,
     ]);
+    expect(h.local.sendMessage).toHaveBeenCalledTimes(2);
+    expect(toFile).not.toHaveBeenCalled();
     expect(h.connectDevice).not.toHaveBeenCalled();
   } finally {
     h.service.dispose();
@@ -635,6 +618,11 @@ it('pins new hosted-document CLI chats to the helper and existing CLI history to
   h.hosted.sendMessage.mockResolvedValue({ turnId: 'server-turn' });
   setCurrentDoc(doc);
   try {
+    expect((await h.service.listModels(doc.id)).models).toEqual([
+      crystalModel,
+      deviceModel,
+    ]);
+    expect(h.connectDevice).not.toHaveBeenCalled();
     expect(await h.service.listSessions(doc.id)).toEqual([local, old]);
     const launch = h.service.captureLaunch(doc.id);
     const prompt = {

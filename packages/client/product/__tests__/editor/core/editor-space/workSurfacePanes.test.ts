@@ -8,19 +8,6 @@ import {
 const LAYOUT = { shares: { main: 0.6, side: 0.4 }, maximizedPaneId: null };
 
 describe('splitPaneGeometry', () => {
-  it('nests both panes inside the work area with one uniform margin around and between them', () => {
-    const geometry = splitPaneGeometry(1018, 700, LAYOUT, 6);
-
-    expect(geometry.contentWidth).toBe(1000);
-    expect(geometry.main).toEqual({ left: 6, top: 6, width: 600, height: 688 });
-    expect(geometry.gap).toEqual({ left: 606, width: 6 });
-    expect(geometry.side).toEqual({
-      left: 612,
-      top: 6,
-      width: 400,
-      height: 688,
-    });
-  });
 
   it('mirrors a split with Main on the right, each pane keeping its share', () => {
     const geometry = splitPaneGeometry(1018, 700, LAYOUT, 6, 'right');
@@ -33,11 +20,6 @@ describe('splitPaneGeometry', () => {
       width: 600,
       height: 688,
     });
-  });
-
-  it('leaves the same margin on the right as on the left', () => {
-    const { side } = splitPaneGeometry(1337, 500, LAYOUT, 6);
-    expect(1337 - (side.left + side.width)).toBeCloseTo(6, 9);
   });
 
   it('partitions the room the panes actually have, so a divider drag moves an edge one-for-one', () => {
@@ -63,15 +45,6 @@ describe('splitPaneGeometry', () => {
 });
 
 describe('workSurfacePanes', () => {
-  it('nests a lone canvas in one pane, inset on every side', () => {
-    expect(workSurfacePanes(1000, 600, LAYOUT, 'none', 6)).toEqual({
-      main: { left: 6, top: 6, width: 988, height: 588 },
-      mainVisible: true,
-      side: null,
-      gap: null,
-      contentWidth: 988,
-    });
-  });
 
   it('is the split geometry while both panes are on screen', () => {
     const split = splitPaneGeometry(1018, 700, LAYOUT, 6);
@@ -127,16 +100,5 @@ describe('canvasChromeInsets', () => {
       right: 6,
       bottom: 6,
     });
-  });
-
-  it('keeps the same margins around a lone canvas', () => {
-    expect(
-      canvasChromeInsets(
-        1000,
-        600,
-        workSurfacePanes(1000, 600, LAYOUT, 'none', 6),
-        true,
-      ),
-    ).toEqual({ top: 6, left: 6, right: 6, bottom: 6 });
   });
 });

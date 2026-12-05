@@ -159,7 +159,7 @@ afterEach(() => {
 });
 
 describe('Insert page, captured ahead of time', () => {
-  it('captures a loaded page once it has been shown and stable, then answers the click from it', async () => {
+  it('prewarms a stable page, shares the in-flight answer and then reuses it from the cache', async () => {
     const { source, session, pages, host } = setup();
     source.setView(PANE);
     await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS - 1);
@@ -174,24 +174,15 @@ describe('Insert page, captured ahead of time', () => {
     expect(
       (pages[0]!.request as BrowserCaptureRequest).rootPath,
     ).toBeUndefined();
-    pages[0]!.resolve(captured('ahead'));
-    await expect(
-      source.capturePage(pageRequest(session.getSnapshot())),
-    ).resolves.toEqual(captured('ahead'));
-    // A second click is answered from it too.
-    await expect(
-      source.capturePage(pageRequest(session.getSnapshot())),
-    ).resolves.toEqual(captured('ahead'));
-    expect(host.capturePage).toHaveBeenCalledTimes(1);
-  });
-
-  it('lets a click during the capture wait for that capture rather than start another', async () => {
-    const { source, session, pages, host } = setup();
-    source.setView(PANE);
-    await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS);
+    const prewarmed = captured('ahead');
     const click = source.capturePage(pageRequest(session.getSnapshot()));
-    pages[0]!.resolve(captured('in flight'));
-    await expect(click).resolves.toEqual(captured('in flight'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.capturePage).toHaveBeenCalledTimes(1);
+    pages[0]!.resolve(prewarmed);
+    await expect(click).resolves.toEqual(captured('ahead'));
+    await expect(
+      source.capturePage(pageRequest(session.getSnapshot())),
+    ).resolves.toEqual(captured('ahead'));
     expect(host.capturePage).toHaveBeenCalledTimes(1);
   });
 
@@ -266,20 +257,6 @@ describe('Insert page, captured ahead of time', () => {
     await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS);
     source.dispose();
     expect(pages[0]!.aborted()).toBe(true);
-  });
-
-  it('keeps no page heavier than the cache allows, though the click still gets it', async () => {
-    const { source, session, pages, host } = setup();
-    source.setView(PANE);
-    await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS);
-    const heavy = captured('heavy', MAX_KEPT_CAPTURE_BYTES + 1);
-    pages[0]!.resolve(heavy);
-    await expect(
-      source.capturePage(pageRequest(session.getSnapshot())),
-    ).resolves.toEqual(heavy);
-    void source.capturePage(pageRequest(session.getSnapshot()));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(host.capturePage).toHaveBeenCalledTimes(2);
   });
 
   it('never reports a background failure: the click gets an attempt of its own', async () => {
@@ -749,20 +726,54 @@ describe('the shared budget', () => {
     expect(fake.host.capturePage).toHaveBeenCalledTimes(3);
   });
 
-  it('weighs the whole layer tree, not only its data URLs', async () => {
+  it('keeps captures at the UTF-8 budget and returns an oversized tree only once', async () => {
     const { source, session, pages, host } = setup();
+    // Text alone crosses the budget. The extra letter is one code unit but two
+    // UTF-8 bytes, so it also catches budgeting through JS string lengths.
+    const tree = { title: 'Grüße, 世界 🎉', note: '' };
+    const envelopeBytes = new TextEncoder().encode(JSON.stringify(tree)).length;
+    const note = 'x'.repeat(MAX_KEPT_CAPTURE_BYTES - envelopeBytes);
+    const atLimit = {
+      ok: true,
+      layerTree: { ...tree, note },
+      warnings: [],
+    } as const;
+    const overLimit = {
+      ...atLimit,
+      layerTree: { ...atLimit.layerTree, title: atLimit.layerTree.title + 'é' },
+    };
+
     source.setView(PANE);
     await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS);
-    // No data URL at all, and text past the budget.
-    pages[0]!.resolve({
+    pages[0]!.resolve(atLimit);
+    await vi.advanceTimersByTimeAsync(0);
+    const cached = source.capturePage(pageRequest(session.getSnapshot()));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.capturePage).toHaveBeenCalledTimes(1);
+    await expect(cached).resolves.toEqual({
       ok: true,
-      layerTree: { tag: 'text', text: 'x'.repeat(MAX_KEPT_CAPTURE_BYTES + 1) },
+      layerTree: { title: tree.title, note },
       warnings: [],
     });
-    await vi.advanceTimersByTimeAsync(0);
-    void source.capturePage(pageRequest(session.getSnapshot()));
+
+    session.set({ documentId: 2 });
+    await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS);
+    const click = source.capturePage(pageRequest(session.getSnapshot()));
     await vi.advanceTimersByTimeAsync(0);
     expect(host.capturePage).toHaveBeenCalledTimes(2);
+    pages[1]!.resolve(overLimit);
+    await expect(click).resolves.toEqual({
+      ok: true,
+      layerTree: { title: tree.title + 'é', note },
+      warnings: [],
+    });
+
+    const later = source.capturePage(pageRequest(session.getSnapshot()));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.capturePage).toHaveBeenCalledTimes(3);
+    const next = captured('fresh');
+    pages[2]!.resolve(next);
+    await expect(later).resolves.toEqual(captured('fresh'));
   });
 });
 

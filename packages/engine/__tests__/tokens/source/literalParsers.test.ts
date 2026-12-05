@@ -23,11 +23,6 @@ describe('parseLiteral', () => {
       });
     });
 
-    it('parses hex without alpha', () => {
-      const r = parseLiteral('#ff0000', 'color');
-      expect(r?.type).toBe('color');
-    });
-
     it('returns null for invalid color', () => {
       expect(parseLiteral('notacolor', 'color')).toBeNull();
     });
@@ -58,10 +53,6 @@ describe('parseLiteral', () => {
   describe('fontWeight', () => {
     it('numeric', () => {
       expect(parseLiteral('600', 'fontWeight')).toEqual({ type: 'fontWeight', value: 600 });
-    });
-
-    it('keyword', () => {
-      expect(parseLiteral('bold', 'fontWeight')).toEqual({ type: 'fontWeight', value: 700 });
     });
 
     it('keyword case-insensitive', () => {

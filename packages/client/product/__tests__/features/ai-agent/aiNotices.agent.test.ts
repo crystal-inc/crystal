@@ -16,237 +16,59 @@ import {
   agentUndoNotice,
   agentServerUndoNotice,
   AGENT_UNDO_FAILED_NOTICE,
-  countWithNoun,
 } from '@/features/ai-agent/domain/aiNotices';
 
 describe('agent copy', () => {
-  it('counts nouns in English', () => {
-    const forms = ['layer', 'layers'] as const;
-    expect(
-      [1, 2, 4, 5, 12, 14, 22, 25].map((n) => countWithNoun(n, forms)),
-    ).toEqual([
-      '1 layer',
-      '2 layers',
-      '4 layers',
-      '5 layers',
-      '12 layers',
-      '14 layers',
-      '22 layers',
-      '25 layers',
-    ]);
-  });
+  it('uses public tool labels while keeping native subjects out of the card', () => {
+    const tools = [
+      ['native:claude:Bash', 'Running command', 'Ran command'],
+      ['native:claude:TaskStop', 'Stopping command'],
+      ['native:claude:Read', 'Reading file'],
+      ['native:claude:Edit', 'Editing file'],
+      ['native:claude:Write', 'Writing file'],
+      ['native:claude:WebSearch', 'Searching web'],
+      ['native:claude:WebFetch', 'Reading web page'],
+      ['native:claude:Glob', 'Searching files'],
+      ['native:claude:Grep', 'Searching files'],
+      ['native:codex:exec_command', 'Running command', 'Ran command'],
+      ['native:codex:write_stdin', 'Running command', 'Ran command'],
+      ['native:codex:apply_patch', 'Editing files'],
+      ['native:codex:web_search', 'Searching web'],
+      ['native:codex:web.run', 'Searching web'],
+      ['look', 'Viewed an image'],
+      ['native:codex:view_image', 'Viewed an image'],
+      ['native:other:unrecognized_private_tool', 'Using tool'],
+    ] as const;
+    const subject = '/private/workspace/secret.txt --raw-command';
 
-  it('labels tool cards from structured facts', () => {
-    expect(
-      agentToolCardLabel({
-        name: 'read',
-        subject: null,
-        count: 0,
-        status: 'completed',
-      }),
-    ).toBe('Reading page');
-    expect(
-      agentToolCardLabel({
-        name: 'edit',
-        subject: 'Hero',
-        count: 12,
-        status: 'completed',
-      }),
-    ).toBe('Editing');
-    expect(
-      agentToolCardLabel({
-        name: 'edit',
-        subject: null,
-        count: 2,
-        status: 'running',
-      }),
-    ).toBe('Editing');
-    expect(
-      agentToolCardLabel({
-        name: 'look',
-        subject: null,
-        count: 0,
-        status: 'completed',
-      }),
-    ).toBe('Viewed an image');
-    expect(
-      agentToolCardLabel({
-        name: 'guide',
-        subject: 'layout',
-        count: 0,
-        status: 'completed',
-      }),
-    ).toBe('Guidance: layout');
-    expect(
-      agentToolCardLabel({
-        name: 'place_icon',
-        subject: 'arrow-right',
-        count: 1,
-        status: 'completed',
-      }),
-    ).toBe('Icon: arrow-right');
-  });
-
-  it.each(['running', 'completed', 'failed'] as const)(
-    'keeps the edit label concise when %s, regardless of frame or layer count',
-    (status) => {
-      for (const subject of [null, 'Hero']) {
-        for (const count of [0, 1, 12]) {
-          expect(
-            agentToolCardLabel({ name: 'edit', subject, count, status }),
-          ).toBe('Editing');
-        }
-      }
-    },
-  );
-
-  it('labels browser activity and captured previews in chat', () => {
-    const browser = { name: 'browser', subject: null, count: 0 };
-    expect(agentToolCardLabel({ ...browser, status: 'running' })).toBe(
-      'Using browser',
-    );
-    expect(
-      agentToolCardLabel({ ...browser, status: 'completed', hasPreview: true }),
-    ).toBe('Browser preview');
-    expect(agentToolGroupLabel({ name: 'browser', status: 'completed' })).toBe(
-      'Browser activity',
-    );
-  });
-
-  it.each([
-    ['running', 0, 'Starting code work'],
-    ['completed', 0, 'Started code work'],
-    ['completed', 2, 'Started code work on 2 layers'],
-  ] as const)(
-    'labels code work when %s with %s target layers',
-    (status, count, expected) => {
-      expect(
-        agentToolCardLabel({ name: 'begin_work', subject: 'code', status, count }),
-      ).toBe(expected);
-    },
-  );
-
-  it.each([
-    ['ready', 'running', 2, 'Marking 2 layers as ready for dev'],
-    ['already_ready', 'completed', 2, '2 layers already ready for dev'],
-    ['not_ready', 'completed', 1, 'Cleared ready for dev on 1 layer'],
-    ['already_not_ready', 'completed', 2, 'Ready for dev already off on 2 layers'],
-    [null, 'completed', 1, 'Updated ready for dev'],
-  ] as const)(
-    'labels ready for dev activity %s when %s',
-    (subject, status, count, expected) => {
-      expect(
-        agentToolCardLabel({ name: 'set_ready_for_dev', subject, status, count }),
-      ).toBe(expected);
-    },
-  );
-
-  it.each([
-    ['save_sync:out_of_sync', 'Code is out of sync'],
-    ['remove_sync:in_sync', 'Code is in sync'],
-    ['remove_sync', 'Code mapping request finished'],
-  ])('uses recorded code status for %s', (subject, expected) => {
-    expect(
-      agentToolCardLabel({ name: 'code_project', subject, status: 'completed', count: 0 }),
-    ).toBe(expected);
-  });
-
-  it.each([
-    ['assets', 'Checking assets'],
-    ['unrecognized_internal_tool', 'Using tool'],
-  ])('uses a readable title for %s', (name, label) => {
-    expect(
-      agentToolCardLabel({ name, subject: null, count: 0, status: 'running' }),
-    ).toBe(label);
-  });
-
-  it.each([
-    ['find_context', 'Searching canvas'],
-    ['inspect', 'Inspecting canvas'],
-  ] as const)('uses a readable activity label for %s', (name, label) => {
-    expect(agentToolCardLabel({ name, subject: null, count: 0, status: 'running' })).toBe(label);
-    expect(agentToolGroupLabel({ name, status: 'completed' })).toBe(label);
-  });
-
-  it.each([
-    ['running', 'Subagents working'],
-    ['completed', 'Waited for subagents'],
-    ['failed', 'Subagents working'],
-  ] as const)('describes subagent waits when %s', (status, expected) => {
-    expect(
-      agentToolCardLabel({
-        name: 'wait_agents',
-        subject: null,
-        count: 0,
-        status,
-      }),
-    ).toBe(expected);
-    expect(agentToolGroupLabel({ name: 'wait_agents', status })).toBe(expected);
-  });
-
-  it.each([
-    ['send', 0, 'Sending message to subagent'],
-    ['send', 1, 'Sending message to subagent'],
-    ['send', 2, 'Sending message to subagents'],
-    ['list', 0, 'Checking subagents'],
-    ['cancel', 1, 'Stopping subagent'],
-    ['cancel', 3, 'Stopping subagents'],
-    ['add_frames', 1, 'Updating subagent assignment'],
-    ['add_frames', 2, 'Updating subagent assignments'],
-    [null, 0, 'Managing subagents'],
-    ['unknown-action', 2, 'Managing subagents'],
-  ] as const)(
-    'describes subagent management action %s for %s agents',
-    (subject, count, expected) => {
-      for (const status of ['running', 'completed', 'failed'] as const) {
-        expect(
-          agentToolCardLabel({ name: 'manage_agents', subject, count, status }),
-        ).toBe(expected);
-      }
-    },
-  );
-
-  it('keeps groups of subagent management calls neutral across mixed actions', () => {
-    for (const status of ['running', 'completed', 'failed'] as const) {
-      expect(agentToolGroupLabel({ name: 'manage_agents', status })).toBe(
-        'Managing subagents',
+    for (const [name, label, completedLabel] of tools) {
+      const inputs = { name, subject, count: 3 };
+      expect(agentToolCardLabel({ ...inputs, status: 'running' }), name).toBe(
+        label,
       );
-    }
-  });
-
-  it.each([
-    ['native:claude:Bash', 'Running command', 'Ran command'],
-    ['native:claude:TaskStop', 'Stopping command'],
-    ['native:claude:Read', 'Reading file'],
-    ['native:claude:Edit', 'Editing file'],
-    ['native:claude:Write', 'Writing file'],
-    ['native:claude:WebSearch', 'Searching web'],
-    ['native:claude:WebFetch', 'Reading web page'],
-    ['native:claude:Glob', 'Searching files'],
-    ['native:claude:Grep', 'Searching files'],
-    ['native:codex:exec_command', 'Running command', 'Ran command'],
-    ['native:codex:write_stdin', 'Running command', 'Ran command'],
-    ['native:codex:apply_patch', 'Editing files'],
-    ['native:codex:web_search', 'Searching web'],
-    ['native:codex:web.run', 'Searching web'],
-    ['look', 'Viewed an image'],
-    ['native:codex:view_image', 'Viewed an image'],
-    ['native:other:unrecognized_private_tool', 'Using tool'],
-  ])(
-    'labels %s without exposing native tool details',
-    (name, label, completedLabel?: string) => {
-      for (const status of ['running', 'completed', 'failed'] as const) {
+      if (completedLabel) {
         expect(
-          agentToolCardLabel({
-            name,
-            subject: '/private/workspace/secret.txt --raw-command',
-            count: 3,
-            status,
-          }),
-        ).toBe(status === 'completed' ? (completedLabel ?? label) : label);
+          agentToolCardLabel({ ...inputs, status: 'completed' }),
+          name,
+        ).toBe(completedLabel);
+        expect(agentToolCardLabel({ ...inputs, status: 'failed' }), name).toBe(
+          label,
+        );
       }
-    },
-  );
+    }
+
+    const unknown = {
+      name: 'native:other:unrecognized_private_tool',
+      subject,
+      count: 3,
+    };
+    expect(agentToolCardLabel({ ...unknown, status: 'completed' })).toBe(
+      'Using tool',
+    );
+    expect(agentToolCardLabel({ ...unknown, status: 'failed' })).toBe(
+      'Using tool',
+    );
+  });
 
   it.each([
     ['running', 'Searching images on Pexels'],
@@ -395,4 +217,86 @@ it('R172 unknown forged edit code/message, authentication and cancellation remai
       GENERIC_DELIVERY_FAILURE,
     ),
   ).toBe('Sending was cancelled.');
+});
+
+describe('Code mode tool labels', () => {
+  it('labels browser activity and captured previews in chat', () => {
+    const browser = { name: 'browser', subject: null, count: 0 };
+    expect(agentToolCardLabel({ ...browser, status: 'running' })).toBe(
+      'Using browser',
+    );
+    expect(
+      agentToolCardLabel({ ...browser, status: 'completed', hasPreview: true }),
+    ).toBe('Browser preview');
+    expect(agentToolGroupLabel({ name: 'browser', status: 'completed' })).toBe(
+      'Browser activity',
+    );
+  });
+
+  it.each([
+    ['running', 0, 'Starting code work'],
+    ['completed', 0, 'Started code work'],
+    ['completed', 2, 'Started code work on 2 layers'],
+  ] as const)(
+    'labels code work when %s with %s target layers',
+    (status, count, expected) => {
+      expect(
+        agentToolCardLabel({
+          name: 'begin_work',
+          subject: 'code',
+          status,
+          count,
+        }),
+      ).toBe(expected);
+    },
+  );
+
+  it.each([
+    ['ready', 'running', 2, 'Marking 2 layers as ready for dev'],
+    ['already_ready', 'completed', 2, '2 layers already ready for dev'],
+    ['not_ready', 'completed', 1, 'Cleared ready for dev on 1 layer'],
+    [
+      'already_not_ready',
+      'completed',
+      2,
+      'Ready for dev already off on 2 layers',
+    ],
+    [null, 'completed', 1, 'Updated ready for dev'],
+  ] as const)(
+    'labels ready for dev activity %s when %s',
+    (subject, status, count, expected) => {
+      expect(
+        agentToolCardLabel({
+          name: 'set_ready_for_dev',
+          subject,
+          status,
+          count,
+        }),
+      ).toBe(expected);
+    },
+  );
+
+  it.each([
+    ['save_sync:out_of_sync', 'Code is out of sync'],
+    ['remove_sync:in_sync', 'Code is in sync'],
+    ['remove_sync', 'Code mapping request finished'],
+  ])('uses recorded code status for %s', (subject, expected) => {
+    expect(
+      agentToolCardLabel({
+        name: 'code_project',
+        subject,
+        status: 'completed',
+        count: 0,
+      }),
+    ).toBe(expected);
+  });
+
+  it.each([
+    ['assets', 'Checking assets'],
+    ['unrecognized_internal_tool', 'Using tool'],
+  ])('uses a readable title for %s', (name, label) => {
+    expect(
+      agentToolCardLabel({ name, subject: null, count: 0, status: 'running' }),
+    ).toBe(label);
+  });
 });

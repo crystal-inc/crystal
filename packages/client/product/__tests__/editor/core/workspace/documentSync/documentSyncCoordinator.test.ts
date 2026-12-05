@@ -42,74 +42,88 @@ function fixture() {
   return { outbox, upload, commit, createTicket, make };
 }
 
-it.each([false, true])(
-  'recovers durable update FIFO after restart (first fails: %s)',
-  async (fails) => {
-    const indexedDB = new IDBFactory();
-    const original = new DocumentSyncOutbox({ indexedDB });
-    const ids = vi.spyOn(crypto, 'randomUUID');
-    const input = {
-      accountId: 'a',
-      workspaceId: 'w',
-      generation: 1,
-      bytes: new Uint8Array([1]),
-    };
-    try {
-      ids.mockReturnValueOnce('ffffffff-ffff-4fff-8fff-ffffffffffff');
-      await original.freezeUpdate({ ...input, updateId: 'first' });
-      ids.mockReturnValueOnce('00000000-0000-4000-8000-000000000000');
-      await original.freezeUpdate({ ...input, updateId: 'second' });
-    } finally {
-      ids.mockRestore();
-    }
-    // Seed priority must survive even when it was persisted after the updates.
-    await original.freezeSeed({
-      accountId: 'a',
-      workspaceId: 'w',
-      bytes: input.bytes,
-    });
-    await original.freezeUpdate({
-      ...input,
-      workspaceId: 'other',
-      updateId: 'other',
-    });
-    const outbox = new DocumentSyncOutbox({ indexedDB });
-    const committed: string[] = [];
-    const failure = Object.assign(new Error('Invalid first update'), {
-      status: 422,
-    });
-    const coordinator = new DocumentSyncCoordinator({
-      outbox,
-      getAccountId: () => 'a',
-      createTicket: async () => ({ uploadId: 'ticket', url: '/ticket' }),
-      transport: { upload: async () => ({ uploadId: 'ticket' }) },
-      commit: async (record) => {
-        committed.push(record.updateId ?? 'seed');
-        if (record.kind === 'seed')
-          return {
-            documentId: record.workspaceId,
-            generation: 1,
-            snapshotDigest: record.sha256,
-          };
-        if (fails && record.updateId === 'first') throw failure;
+it('recovers durable update FIFO after restart and retries its refused first update', async () => {
+  const indexedDB = new IDBFactory();
+  const original = new DocumentSyncOutbox({ indexedDB });
+  const ids = vi.spyOn(crypto, 'randomUUID');
+  const input = {
+    accountId: 'a',
+    workspaceId: 'w',
+    generation: 1,
+    bytes: new Uint8Array([1]),
+  };
+  try {
+    ids.mockReturnValueOnce('ffffffff-ffff-4fff-8fff-ffffffffffff');
+    await original.freezeUpdate({ ...input, updateId: 'first' });
+    ids.mockReturnValueOnce('00000000-0000-4000-8000-000000000000');
+    await original.freezeUpdate({ ...input, updateId: 'second' });
+  } finally {
+    ids.mockRestore();
+  }
+  // Seed priority must survive even when it was persisted after the updates.
+  await original.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'w',
+    bytes: input.bytes,
+  });
+  await original.freezeUpdate({
+    ...input,
+    workspaceId: 'other',
+    updateId: 'other',
+  });
+  const outbox = new DocumentSyncOutbox({ indexedDB });
+  const committed: string[] = [];
+  const failure = Object.assign(new Error('Invalid first update'), {
+    status: 422,
+  });
+  let refuseFirst = true;
+  const coordinator = new DocumentSyncCoordinator({
+    outbox,
+    getAccountId: () => 'a',
+    createTicket: async () => ({ uploadId: 'ticket', url: '/ticket' }),
+    transport: { upload: async () => ({ uploadId: 'ticket' }) },
+    commit: async (record) => {
+      committed.push(record.updateId ?? 'seed');
+      if (record.kind === 'seed')
         return {
+          documentId: record.workspaceId,
           generation: 1,
-          updateId: record.updateId,
-          serverSeq: committed.length,
-          stateHash: `sha256:${'a'.repeat(64)}`,
+          snapshotDigest: record.sha256,
         };
-      },
-    });
-    if (fails) await expect(coordinator.resume('a')).rejects.toBe(failure);
-    else await coordinator.resume('a');
-    expect(committed).toEqual(
-      fails ? ['seed', 'first', 'other'] : ['seed', 'first', 'second', 'other'],
-    );
-    expect((await outbox.list('a')).map((record) => record.updateId)).toEqual(
-      fails ? ['first', 'second'] : [],
-    );
-  },
-);
+      if (refuseFirst && record.updateId === 'first') throw failure;
+      return {
+        generation: 1,
+        updateId: record.updateId,
+        serverSeq: committed.length,
+        stateHash: `sha256:${'a'.repeat(64)}`,
+      };
+    },
+  });
+  await expect(coordinator.resume('a')).rejects.toBe(failure);
+  expect(committed).toEqual(['seed', 'first', 'other']);
+  expect((await outbox.list('a')).map((record) => record.updateId)).toEqual([
+    'first',
+    'second',
+  ]);
+
+  await outbox.freezeUpdate({
+    ...input,
+    workspaceId: 'other',
+    updateId: 'other-after-retry',
+    bytes: new Uint8Array([2]),
+  });
+  refuseFirst = false;
+  await coordinator.resume('a');
+  expect(committed).toEqual([
+    'seed',
+    'first',
+    'other',
+    'first',
+    'second',
+    'other-after-retry',
+  ]);
+  expect(await outbox.list('a')).toEqual([]);
+});
 
 it.each([1, 2])(
   'preserves legacy bytes on upgrade and gates only ambiguous document order (%s old updates)',
@@ -290,99 +304,117 @@ it('fails a blocked v1 upgrade promptly and retries after the older tab closes w
   expect(await outbox.list('a')).toEqual([]);
 });
 
-it.each([
-  { status: 403, code: 'LOCAL_DOCUMENT_ACCESS_DENIED', phase: 'ticket' },
-  { status: 413, code: 'DOCUMENT_TOO_LARGE', phase: 'commit' },
-  { status: 422, code: 'INVALID_UPDATE', phase: 'commit' },
-])(
-  'isolates a terminal document failure %j without overtaking its bytes',
-  async ({ phase, ...failure }) => {
-    const f = fixture();
-    const first = await f.outbox.freezeSeed({
-      accountId: 'a',
-      workspaceId: 'failed',
-      bytes: new Uint8Array([1, 2]),
-    });
-    const later = await f.outbox.freezeUpdate({
-      accountId: 'a',
-      workspaceId: 'failed',
-      generation: 1,
-      updateId: 'later',
-      bytes: new Uint8Array([3]),
-    });
+it('isolates terminal ticket and commit failures without overtaking the refused document', async () => {
+  const f = fixture();
+  const first = await f.outbox.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'failed',
+    bytes: new Uint8Array([1, 2]),
+  });
+  const later = await f.outbox.freezeUpdate({
+    accountId: 'a',
+    workspaceId: 'failed',
+    generation: 1,
+    updateId: 'later',
+    bytes: new Uint8Array([3]),
+  });
+  const failures = [
+    { status: 403, code: 'LOCAL_DOCUMENT_ACCESS_DENIED', phase: 'ticket' },
+    { status: 413, code: 'DOCUMENT_TOO_LARGE', phase: 'commit' },
+    { status: 422, code: 'INVALID_UPDATE', phase: 'commit' },
+  ] as const;
+  const onBlocked = vi.fn();
+  const onReceipt = vi.fn();
+  let active: (typeof failures)[number] = failures[0];
+  let error = new Error();
+  const coordinator = new DocumentSyncCoordinator({
+    outbox: f.outbox,
+    getAccountId: () => 'a',
+    transport: { upload: f.upload },
+    createTicket: async (record) => {
+      if (record.workspaceId === 'failed' && active.phase === 'ticket')
+        throw error;
+      return f.createTicket();
+    },
+    commit: async (record) => {
+      if (record.workspaceId === 'failed') throw error;
+      return {
+        generation: 1,
+        updateId: record.updateId,
+        serverSeq: 1,
+        stateHash: `sha256:${'a'.repeat(64)}`,
+      };
+    },
+    onBlocked,
+    onReceipt,
+  });
+  for (const [index, failure] of failures.entries()) {
+    active = failure;
+    error = Object.assign(new Error('Document rejected'), failure);
     const other = await f.outbox.freezeUpdate({
       accountId: 'a',
       workspaceId: 'other',
       generation: 1,
-      updateId: 'other-update',
-      bytes: new Uint8Array([4]),
-    });
-    const error = Object.assign(new Error('Document rejected'), failure);
-    const coordinator = new DocumentSyncCoordinator({
-      outbox: f.outbox,
-      getAccountId: () => 'a',
-      transport: { upload: f.upload },
-      createTicket: async (record) => {
-        if (record.workspaceId === 'failed' && phase === 'ticket') throw error;
-        return f.createTicket();
-      },
-      commit: async (record) => {
-        if (record.workspaceId === 'failed') throw error;
-        return {
-          generation: 1,
-          updateId: 'other-update',
-          serverSeq: 1,
-          stateHash: `sha256:${'a'.repeat(64)}`,
-        };
-      },
+      updateId: `other-${index}`,
+      bytes: new Uint8Array([4 + index]),
     });
     await expect(coordinator.resume('a')).rejects.toBe(error);
+    expect(onBlocked).toHaveBeenCalledTimes(index + 1);
+    expect(onBlocked).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operationId: first.operationId }),
+      error,
+    );
+    expect(onReceipt).toHaveBeenCalledTimes(index + 1);
+    expect(onReceipt).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operationId: other.operationId }),
+      expect.objectContaining({ updateId: other.updateId }),
+    );
     expect(await f.outbox.get(other.operationId)).toBeNull();
     expect(await f.outbox.get(first.operationId)).toMatchObject({
       bytes: first.bytes,
       sha256: first.sha256,
+      state: failure.phase === 'ticket' ? 'frozen' : 'committing',
     });
-    expect(await f.outbox.get(later.operationId)).toMatchObject(later);
-    // Each new pass may retry the failed document, but cannot spin or skip its head.
-    await expect(coordinator.resume('a')).rejects.toBe(error);
-    expect(await f.outbox.get(later.operationId)).toMatchObject(later);
-  },
-);
+    expect(await f.outbox.get(later.operationId)).toEqual(later);
+  }
+  await expect(coordinator.resume('a')).rejects.toBe(error);
+  expect(onBlocked).toHaveBeenCalledTimes(4);
+  expect(await f.outbox.get(later.operationId)).toEqual(later);
+});
 
-it.each([
-  { status: 401, code: 'UNAUTHORIZED' },
-  { status: 403, code: 'AUTH_REQUEST_FORBIDDEN' },
-  { status: 403 },
-  { status: 408 },
-  { status: 429 },
-  { status: 503 },
-  {},
-])(
-  'stops all documents for an account or transient failure %j',
-  async (failure) => {
-    const f = fixture();
-    const seed = await f.outbox.freezeSeed({
-      accountId: 'a',
-      workspaceId: 'first',
-      bytes: new Uint8Array([1]),
-    });
-    const other = await f.outbox.freezeUpdate({
-      accountId: 'a',
-      workspaceId: 'other',
-      generation: 1,
-      updateId: 'next',
-      bytes: new Uint8Array([2]),
-    });
+it('stops every document after each account or transient failure until recovery', async () => {
+  const f = fixture();
+  const seed = await f.outbox.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'first',
+    bytes: new Uint8Array([1]),
+  });
+  const other = await f.outbox.freezeUpdate({
+    accountId: 'a',
+    workspaceId: 'other',
+    generation: 1,
+    updateId: 'next',
+    bytes: new Uint8Array([2]),
+  });
+  const coordinator = f.make();
+  for (const [index, failure] of [
+    { status: 401, code: 'UNAUTHORIZED' },
+    { status: 403, code: 'AUTH_REQUEST_FORBIDDEN' },
+    { status: 403 },
+    { status: 408 },
+    { status: 429 },
+    { status: 503 },
+    {},
+  ].entries()) {
     const error = Object.assign(new Error('Unavailable'), failure);
     f.createTicket.mockRejectedValueOnce(error);
-    const coordinator = f.make();
     await expect(coordinator.resume('a')).rejects.toBe(error);
-    expect(await f.outbox.get(seed.operationId)).toMatchObject(seed);
-    expect(await f.outbox.get(other.operationId)).toMatchObject(other);
+    expect(await f.outbox.get(seed.operationId)).toEqual(seed);
+    expect(await f.outbox.get(other.operationId)).toEqual(other);
     expect(f.upload).not.toHaveBeenCalled();
-    expect(f.createTicket).toHaveBeenCalledTimes(1);
-  },
-);
+    expect(f.createTicket).toHaveBeenCalledTimes(index + 1);
+  }
+});
 
 it('continues another document when a retained local blob cannot be read', async () => {
   const f = fixture();
@@ -448,40 +480,7 @@ it('continues another document when storing a ticket cannot re-read its blob', a
   expect(await f.outbox.get(other.operationId)).toBeNull();
 });
 
-it.each(['generation', 'updateId', 'stateHash'] as const)(
-  'retains update bytes on an invalid receipt %s',
-  async (field) => {
-    const outbox = new DocumentSyncOutbox({ indexedDB: new IDBFactory() });
-    const record = await outbox.freezeUpdate({
-      accountId: 'a',
-      workspaceId: 'w',
-      generation: 1,
-      updateId: 'u',
-      bytes: new Uint8Array([1, 2]),
-    });
-    const receipt = {
-      generation: 1,
-      updateId: 'u',
-      serverSeq: 3,
-      stateHash: `sha256:${'a'.repeat(64)}`,
-      [field]: field === 'generation' ? 2 : 'wrong',
-    };
-    const coordinator = new DocumentSyncCoordinator({
-      outbox,
-      getAccountId: () => 'a',
-      createTicket: async () => ({
-        uploadId: 'ticket',
-        url: 'https://server/rpc/uploads/ticket',
-      }),
-      transport: { upload: async () => ({ uploadId: 'ticket' }) },
-      commit: async () => receipt,
-    });
-    await expect(coordinator.resume('a')).rejects.toThrow();
-    expect((await outbox.get(record.operationId))?.bytes).toEqual(record.bytes);
-  },
-);
-
-it('retries a lost large-update commit receipt without uploading frozen bytes again', async () => {
+it('retries lost and invalid update receipts using one frozen upload', async () => {
   const outbox = new DocumentSyncOutbox({ indexedDB: new IDBFactory() });
   const record = await outbox.freezeUpdate({
     accountId: 'a',
@@ -515,13 +514,36 @@ it('retries a lost large-update commit receipt without uploading frozen bytes ag
       onReceipt,
     });
   await expect(make().resume('a')).rejects.toThrow('Response lost');
-  await make().resume('a');
+  const pending = await outbox.get(record.operationId);
+  expect(pending).toMatchObject({
+    state: 'committing',
+    bytes: record.bytes,
+    sha256: record.sha256,
+  });
+  const resumed = make();
+  for (const invalid of [
+    { generation: 2 },
+    { updateId: 'wrong' },
+    { stateHash: 'wrong' },
+  ]) {
+    commit.mockResolvedValueOnce({ ...receipt, ...invalid });
+    await expect(resumed.resume('a')).rejects.toThrow();
+    expect(await outbox.get(record.operationId)).toEqual(pending);
+    expect(onReceipt).not.toHaveBeenCalled();
+  }
+
+  await resumed.resume('a');
   expect(upload).toHaveBeenCalledTimes(1);
-  expect(commit.mock.calls.map(([value]) => value.updateId)).toEqual([
-    'u',
-    'u',
-  ]);
-  expect(onReceipt).toHaveBeenCalledWith(
+  expect(commit).toHaveBeenCalledTimes(5);
+  for (const [value] of commit.mock.calls) {
+    expect(value).toMatchObject({
+      operationId: record.operationId,
+      updateId: 'u',
+      uploadId: 'ticket',
+      bytes: record.bytes,
+    });
+  }
+  expect(onReceipt).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ sha256: record.sha256, bytes: record.bytes }),
     receipt,
   );
@@ -642,52 +664,56 @@ it('does not clear immutable bytes when a receipt refers to another snapshot', a
   expect((await f.outbox.get(seed.operationId))?.state).toBe('committing');
 });
 
-it.each([true, false])(
-  'validates an existing outcome against frozen request bytes (matching: %s)',
-  async (matching) => {
-    const f = fixture();
-    const seed = await f.outbox.freezeSeed({
-      accountId: 'a',
-      workspaceId: 'w',
-      bytes: Uint8Array.of(7),
+it('settles an existing outcome only when its request digest matches the frozen bytes', async () => {
+  const f = fixture();
+  const seed = await f.outbox.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'w',
+    bytes: Uint8Array.of(7),
+  });
+  const outcome = {
+    status: 'existing',
+    documentId: 'w',
+    generation: 1,
+    snapshotDigest: `sha256:${'a'.repeat(64)}`,
+    requestDigest: `sha256:${seed.sha256}`,
+  };
+  const commit = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('Lost response'))
+    .mockResolvedValueOnce({
+      ...outcome,
+      requestDigest: `sha256:${'b'.repeat(64)}`,
+    })
+    .mockResolvedValue(outcome);
+  const onReceipt = vi.fn();
+  const make = () =>
+    new DocumentSyncCoordinator({
+      outbox: f.outbox,
+      transport: { upload: f.upload },
+      createTicket: f.createTicket,
+      commit,
+      onReceipt,
+      getAccountId: () => 'a',
     });
-    const outcome = {
-      status: 'existing',
-      documentId: 'w',
-      generation: 1,
-      snapshotDigest: `sha256:${'a'.repeat(64)}`,
-      requestDigest: `sha256:${matching ? seed.sha256 : 'b'.repeat(64)}`,
-    };
-    const commit = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('Lost response'))
-      .mockResolvedValue(outcome);
-    const onReceipt = vi.fn();
-    const make = () =>
-      new DocumentSyncCoordinator({
-        outbox: f.outbox,
-        transport: { upload: f.upload },
-        createTicket: f.createTicket,
-        commit,
-        onReceipt,
-        getAccountId: () => 'a',
-      });
-    await expect(make().resume('a')).rejects.toThrow('Lost response');
-    if (matching) {
-      await make().resume('a');
-      expect(await f.outbox.get(seed.operationId)).toBeNull();
-      expect(onReceipt).toHaveBeenCalledWith(
-        expect.objectContaining({ operationId: seed.operationId }),
-        outcome,
-      );
-    } else {
-      await expect(make().resume('a')).rejects.toThrow('receipt');
-      expect((await f.outbox.get(seed.operationId))?.bytes).toEqual(seed.bytes);
-      expect(onReceipt).not.toHaveBeenCalled();
-    }
-    expect(f.upload).toHaveBeenCalledTimes(1);
-  },
-);
+
+  await expect(make().resume('a')).rejects.toThrow('Lost response');
+  const retained = await f.outbox.get(seed.operationId);
+  expect(retained).toMatchObject({ bytes: seed.bytes, state: 'committing' });
+
+  const resumed = make();
+  await expect(resumed.resume('a')).rejects.toThrow('receipt');
+  expect(await f.outbox.get(seed.operationId)).toEqual(retained);
+  expect(onReceipt).not.toHaveBeenCalled();
+
+  await resumed.resume('a');
+  expect(await f.outbox.get(seed.operationId)).toBeNull();
+  expect(onReceipt).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ operationId: seed.operationId }),
+    outcome,
+  );
+  expect(f.upload).toHaveBeenCalledTimes(1);
+});
 
 it('resumes the same ticket and operation after an interrupted transfer', async () => {
   const f = fixture();
@@ -745,26 +771,39 @@ it.each(['transferring', 'committing'] as const)(
   },
 );
 
-it.each([
-  { status: 401, code: 'UPLOAD_ACCESS_DENIED' },
-  { status: 403, code: 'AUTH_REQUEST_FORBIDDEN' },
-  { status: 403 },
-])('does not renew after auth/ambiguous commit failure %j', async (failure) => {
+it('retains the existing ticket across auth and ambiguous commit failures', async () => {
   const f = fixture();
   const seed = await f.outbox.freezeSeed({
     accountId: 'a',
     workspaceId: 'w',
     bytes: new Uint8Array([1]),
   });
-  await f.outbox.setTransfer(seed.operationId, {
+  const retained = await f.outbox.setTransfer(seed.operationId, {
     state: 'committing',
     uploadId: 'old',
     uploadUrl: 'https://server/rpc/uploads/old',
   });
-  f.commit.mockRejectedValue(Object.assign(new Error('Denied'), failure));
-  await expect(f.make().resume('a')).rejects.toThrow('Denied');
-  expect(f.createTicket).not.toHaveBeenCalled();
-  expect((await f.outbox.get(seed.operationId))?.bytes).toEqual(seed.bytes);
+  const coordinator = f.make();
+  for (const [index, failure] of [
+    { status: 401, code: 'UPLOAD_ACCESS_DENIED' },
+    { status: 403, code: 'AUTH_REQUEST_FORBIDDEN' },
+    { status: 403 },
+  ].entries()) {
+    const error = Object.assign(new Error('Denied'), failure);
+    f.commit.mockRejectedValueOnce(error);
+    await expect(coordinator.resume('a')).rejects.toBe(error);
+    expect(f.commit).toHaveBeenCalledTimes(index + 1);
+    expect(f.commit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        uploadId: 'old',
+        operationId: seed.operationId,
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(f.createTicket).not.toHaveBeenCalled();
+    expect(f.upload).not.toHaveBeenCalled();
+    expect(await f.outbox.get(seed.operationId)).toEqual(retained);
+  }
 });
 
 it('bounds repeated ticket denial to one renewal per drain', async () => {
@@ -1112,102 +1151,110 @@ it('discards an owned frozen realtime update a durable replacement carries, and 
   expect(f.commit).not.toHaveBeenCalled();
 });
 
-it.each(['session', 'link', 'endpoint'] as const)(
-  'R169 drains independent %s source through real IDB while denied original FIFO stays immutable',
-  async (changed) => {
-    const f = fixture();
-    const oldOrigin = {
-      endpoint: 'https://original.test/',
-      sessionId: 'old-session',
-      linkId: 'old-link',
-    };
-    const currentOrigin = {
-      ...oldOrigin,
-      ...(changed === 'session'
-        ? { sessionId: 'new-session' }
-        : changed === 'link'
-          ? { linkId: 'new-link' }
-          : { endpoint: 'https://current.test/' }),
-    };
-    const originals = [];
-    for (const updateId of ['old-first', 'old-second']) {
-      const record = await f.outbox.freezeUpdate({
+it('R169 drains independently fenced session, link and endpoint records while the denied FIFO stays immutable', async () => {
+  const f = fixture();
+  const oldOrigin = {
+    endpoint: 'https://original.test/',
+    sessionId: 'old-session',
+    linkId: 'old-link',
+  };
+  const originals = [];
+  for (const updateId of ['old-first', 'old-second']) {
+    const record = await f.outbox.freezeUpdate({
+      accountId: 'a',
+      workspaceId: 'w',
+      generation: 7,
+      updateId,
+      bytes: new Uint8Array([updateId === 'old-first' ? 1 : 2]),
+      origin: oldOrigin,
+    });
+    originals.push(
+      await f.outbox.setTransfer(record.operationId, {
+        uploadId: `original-${updateId}`,
+        uploadUrl: `https://original.test/${updateId}`,
+        state: 'committing',
+      }),
+    );
+  }
+  const originalSchedule = await f.outbox.listEntries('a');
+  const fresh = await Promise.all(
+    [
+      { updateId: 'new-session', origin: { ...oldOrigin, sessionId: 'new' } },
+      { updateId: 'new-link', origin: { ...oldOrigin, linkId: 'new' } },
+      {
+        updateId: 'new-endpoint',
+        origin: { ...oldOrigin, endpoint: 'https://current.test/' },
+      },
+    ].map(({ updateId, origin }, i) =>
+      f.outbox.freezeUpdate({
         accountId: 'a',
         workspaceId: 'w',
         generation: 7,
         updateId,
-        bytes: new Uint8Array([updateId === 'old-first' ? 1 : 2]),
-        origin: oldOrigin,
-      });
-      originals.push(
-        await f.outbox.setTransfer(record.operationId, {
-          uploadId: `original-${updateId}`,
-          uploadUrl: `https://original.test/${updateId}`,
-          state: 'committing',
-        }),
-      );
-    }
-    const originalSchedule = await f.outbox.listEntries('a');
-    const fresh = await f.outbox.freezeUpdate({
-      accountId: 'a',
-      workspaceId: 'w',
-      generation: 7,
-      updateId: 'new-current',
-      bytes: new Uint8Array([3]),
-      origin: currentOrigin,
-    });
-    const matching = await f.outbox.freezeUpdate({
-      accountId: 'a',
-      workspaceId: 'w',
-      generation: 7,
-      updateId: 'new-matching-old',
-      bytes: new Uint8Array([4]),
-      origin: oldOrigin,
-    });
-    const matchingStored = await f.outbox.get(matching.operationId);
-    const denied = Object.assign(new Error('Original source denied'), {
-      status: 403,
-      code: 'LOCAL_DOCUMENT_ACCESS_DENIED',
-    });
-    const attempted: string[] = [];
-    const receipts: string[] = [];
-    const coordinator = new DocumentSyncCoordinator({
-      outbox: f.outbox,
-      getAccountId: () => 'a',
-      createTicket: f.createTicket,
-      transport: { upload: f.upload },
-      commit: async (record) => {
-        attempted.push(record.updateId!);
-        if (
-          record.origin?.sessionId === oldOrigin.sessionId &&
-          record.origin?.endpoint === oldOrigin.endpoint &&
-          record.origin?.linkId === oldOrigin.linkId
-        )
-          throw denied;
-        return {
-          generation: 7,
-          updateId: record.updateId,
-          serverSeq: 9,
-          stateHash: `sha256:${'a'.repeat(64)}`,
-        };
-      },
-      onReceipt: (record) => {
-        receipts.push(record.operationId);
-      },
-    });
-    await expect(coordinator.resume('a')).rejects.toBe(denied);
-    for (const original of originals)
-      expect(await f.outbox.get(original.operationId)).toEqual(original);
-    expect(await f.outbox.get(matching.operationId)).toEqual(matchingStored);
-    expect((await f.outbox.listEntries('a')).slice(0, 2)).toEqual(
-      originalSchedule,
-    );
-    expect(await coordinator.hasPendingRecovery('a', 'w')).toBe(true);
-    expect(attempted).toEqual(['old-first', 'new-current']);
-    expect(receipts).toEqual([fresh.operationId]);
-    expect(await f.outbox.get(fresh.operationId)).toBeNull();
-  },
-);
+        bytes: new Uint8Array([10 + i]),
+        origin,
+      }),
+    ),
+  );
+  const matching = await f.outbox.freezeUpdate({
+    accountId: 'a',
+    workspaceId: 'w',
+    generation: 7,
+    updateId: 'new-matching-old',
+    bytes: new Uint8Array([4]),
+    origin: oldOrigin,
+  });
+  const matchingStored = await f.outbox.get(matching.operationId);
+  const denied = Object.assign(new Error('Original source denied'), {
+    status: 403,
+    code: 'LOCAL_DOCUMENT_ACCESS_DENIED',
+  });
+  const attempted: string[] = [];
+  const receipts: string[] = [];
+  const coordinator = new DocumentSyncCoordinator({
+    outbox: f.outbox,
+    getAccountId: () => 'a',
+    createTicket: f.createTicket,
+    transport: { upload: f.upload },
+    commit: async (record) => {
+      attempted.push(record.updateId!);
+      if (
+        record.origin?.sessionId === oldOrigin.sessionId &&
+        record.origin?.endpoint === oldOrigin.endpoint &&
+        record.origin?.linkId === oldOrigin.linkId
+      )
+        throw denied;
+      return {
+        generation: 7,
+        updateId: record.updateId,
+        serverSeq: 9,
+        stateHash: `sha256:${'a'.repeat(64)}`,
+      };
+    },
+    onReceipt: (record) => {
+      receipts.push(record.operationId);
+    },
+  });
+  await expect(coordinator.resume('a')).rejects.toBe(denied);
+  for (const original of originals)
+    expect(await f.outbox.get(original.operationId)).toEqual(original);
+  expect(await f.outbox.get(matching.operationId)).toEqual(matchingStored);
+  expect((await f.outbox.listEntries('a')).slice(0, 2)).toEqual(
+    originalSchedule,
+  );
+  expect(await coordinator.hasPendingRecovery('a', 'w')).toBe(true);
+  expect(attempted[0]).toBe('old-first');
+  expect(attempted.slice(1).sort()).toEqual([
+    'new-endpoint',
+    'new-link',
+    'new-session',
+  ]);
+  expect(receipts.sort()).toEqual(
+    fresh.map(({ operationId }) => operationId).sort(),
+  );
+  for (const record of fresh)
+    expect(await f.outbox.get(record.operationId)).toBeNull();
+});
 
 it('R169 a held old realtime source fences its own FIFO without holding independent current recovery', async () => {
   const f = fixture();
@@ -1251,46 +1298,41 @@ it('R169 a held old realtime source fences its own FIFO without holding independ
   expect(await f.outbox.get(current.operationId)).toBeNull();
 });
 
-it.each([
-  {
-    failure: { status: 422, code: 'UPDATE_REJECTED' },
-    rejected: true,
-  },
-  {
-    failure: { status: 422, code: 'PROTECTED_WORKSPACE_ROOT_VIOLATION' },
-    rejected: true,
-  },
-  {
-    failure: { status: 403, code: 'LOCAL_DOCUMENT_ACCESS_DENIED' },
-    rejected: false,
-  },
-])(
-  'names a refused update as rejected, never as an access answer: %j',
-  async ({ failure, rejected }) => {
-    const f = fixture();
-    const record = await f.outbox.freezeUpdate({
-      accountId: 'a',
-      workspaceId: 'w',
-      generation: 1,
-      updateId: 'refused',
-      bytes: new Uint8Array([1]),
-    });
+it('distinguishes a refused update from access denial while retaining its immutable bytes', async () => {
+  const f = fixture();
+  const record = await f.outbox.freezeUpdate({
+    accountId: 'a',
+    workspaceId: 'w',
+    generation: 1,
+    updateId: 'refused',
+    bytes: new Uint8Array([1]),
+  });
+  const commit = vi.fn();
+  const onBlocked = vi.fn();
+  const coordinator = new DocumentSyncCoordinator({
+    outbox: f.outbox,
+    getAccountId: () => 'a',
+    transport: { upload: f.upload },
+    createTicket: f.createTicket,
+    commit,
+    onBlocked,
+  });
+  const refusals = [
+    { status: 422, code: 'UPDATE_REJECTED', rejected: true },
+    { status: 422, code: 'PROTECTED_WORKSPACE_ROOT_VIOLATION', rejected: true },
+    { status: 403, code: 'LOCAL_DOCUMENT_ACCESS_DENIED', rejected: false },
+  ];
+  for (const [index, { rejected, ...failure }] of refusals.entries()) {
     const error = Object.assign(new Error('Document rejected'), failure);
-    const onBlocked = vi.fn();
-    const coordinator = new DocumentSyncCoordinator({
-      outbox: f.outbox,
-      getAccountId: () => 'a',
-      transport: { upload: f.upload },
-      createTicket: f.createTicket,
-      commit: async () => {
-        throw error;
-      },
-      onBlocked,
-    });
-    await expect(coordinator.resume('a')).rejects.toBeDefined();
-    expect(onBlocked).toHaveBeenCalledOnce();
-    const [blockedRecord, reported] = onBlocked.mock.calls[0]!;
-    expect(blockedRecord).toMatchObject({ operationId: record.operationId });
+    commit.mockRejectedValueOnce(error);
+    const reported = await coordinator
+      .resume('a')
+      .catch((reason: unknown) => reason);
+    expect(onBlocked).toHaveBeenCalledTimes(index + 1);
+    expect(onBlocked).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operationId: record.operationId }),
+      reported,
+    );
     if (rejected) {
       expect(reported).toBeInstanceOf(DocumentUpdateRejectedError);
       expect(reported).toMatchObject({
@@ -1301,9 +1343,11 @@ it.each([
     } else {
       expect(reported).toBe(error);
     }
-    // The refused bytes stay saved locally for recovery either way.
     expect(await f.outbox.get(record.operationId)).toMatchObject({
-      updateId: 'refused',
+      updateId: record.updateId,
+      bytes: record.bytes,
+      sha256: record.sha256,
     });
-  },
-);
+  }
+  expect(f.upload).toHaveBeenCalledTimes(1);
+});

@@ -12,6 +12,7 @@ import utilitiesCss from 'tailwindcss/utilities.css?raw';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { documentFixture } from '@test/shared/media/documentFixtures';
 import { AiChatInput } from '@/features/editor/ui/ai/AiChatInput';
+import { previewBytesQueryOptions } from '@/shared/file-preview/filePreviewCache';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
 
@@ -193,6 +194,7 @@ it('keeps paste references at the caret, supports undo, and floats previews with
     await expect
       .element(page.getByRole('dialog', { name: 'reference.png', exact: true }))
       .toBeVisible();
+    rebuildStyles();
     await page.getByRole('button', { name: 'Close image preview' }).click();
     await expect
       .poll(() => document.querySelector('img[alt="reference.png"]'))
@@ -220,6 +222,7 @@ it('keeps paste references at the caret, supports undo, and floats previews with
     await expect
       .element(page.getByRole('dialog', { name: 'reference.png', exact: true }))
       .toBeVisible();
+    rebuildStyles();
     await page.getByRole('button', { name: 'Close image preview' }).click();
     await userEvent.unhover(trayButton);
     await page.getByRole('button', { name: 'Remove reference.png' }).click();
@@ -239,14 +242,27 @@ it('keeps paste references at the caret, supports undo, and floats previews with
     await expect
       .poll(() => host.querySelector('.ProseMirror button')?.textContent)
       .toBe('#1');
-    await input.click();
-    await userEvent.keyboard('{End}{Backspace}');
+    await expect
+      .poll(() => host.querySelector('.ProseMirror')?.textContent)
+      .toBe('Use #1#2 here');
+    // Undo restores the caret just after the picker reference. Keep it there
+    // so the real Backspace removes the reference rather than the suffix.
+    expect(document.activeElement).toBe(host.querySelector('.ProseMirror'));
+    await userEvent.keyboard('{Backspace}');
     await expect
       .poll(
         () =>
           host.querySelectorAll('[aria-label="Attached files"] > li').length,
       )
       .toBe(1);
+    await expect
+      .poll(() => host.querySelector('.ProseMirror')?.textContent)
+      .toBe('Use #1 here');
+    expect(
+      host.querySelector(
+        '[aria-label="Attached files"] button[aria-label="Preview reference.png"]',
+      ),
+    ).not.toBeNull();
     await userEvent.keyboard(`{${mod}>}z{/${mod}}`);
     await expect
       .poll(
@@ -254,10 +270,13 @@ it('keeps paste references at the caret, supports undo, and floats previews with
           host.querySelectorAll('[aria-label="Attached files"] > li').length,
       )
       .toBe(2);
+    await expect
+      .poll(() => host.querySelector('.ProseMirror')?.textContent)
+      .toBe('Use #1#2 here');
     await userEvent.keyboard('{End}{Enter}');
     await expect.poll(() => submitted.mock.calls.length).toBe(1);
     expect(submitted).toHaveBeenCalledWith(
-      'Use [[attachment:paste-0]] here[[attachment:picker]]',
+      'Use [[attachment:paste-0]][[attachment:picker]] here',
     );
     await expect
       .poll(() => host.querySelector('.ProseMirror')?.textContent)
@@ -344,6 +363,7 @@ it.each(['text', 'xlsx'] as const)(
           }),
     );
     const name = kind === 'xlsx' ? 'workbook.xlsx' : 'notes.txt';
+    const previewBytesKey = previewBytesQueryOptions(src).queryKey;
     const painted = vi.spyOn(CanvasRenderingContext2D.prototype, 'fillText');
     const contentVisible = () =>
       kind === 'xlsx'
@@ -382,9 +402,8 @@ it.each(['text', 'xlsx'] as const)(
         .getByRole('button', { name: `Open document: ${name}` })
         .click();
       await expect.poll(contentVisible, { timeout: 10000 }).toBe(true);
-      expect(client.getQueryData(['file-preview-bytes', src])).toBeInstanceOf(
-        ArrayBuffer,
-      );
+      const inlinePreview = client.getQueryData(previewBytesKey);
+      expect(inlinePreview?.bytes).toBeInstanceOf(ArrayBuffer);
       await page
         .getByRole('button', { name: 'Close document preview' })
         .click();
@@ -397,9 +416,9 @@ it.each(['text', 'xlsx'] as const)(
         .getByRole('button', { name: `Open document: ${name}` })
         .click();
       await expect.poll(contentVisible, { timeout: 10000 }).toBe(true);
-      expect(client.getQueryData(['file-preview-bytes', src])).toBeInstanceOf(
-        ArrayBuffer,
-      );
+      const trayPreview = client.getQueryData(previewBytesKey);
+      expect(trayPreview?.bytes).toBeInstanceOf(ArrayBuffer);
+      expect(trayPreview?.contentKey).toBe(inlinePreview?.contentKey);
     } finally {
       flushSync(() => root.unmount());
       client.clear();

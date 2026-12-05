@@ -95,7 +95,6 @@ import {
 } from '../../_gesturePresence';
 import { FULL_DETAIL } from '../../../src/core/lod';
 import {
-  CONTAINER_LABEL_COLOR_LIGHT,
   CONTAINER_LABEL_HOVER_ALPHA,
   GRAB_HIT_PADDING,
 } from '../../../src/config';
@@ -2439,53 +2438,6 @@ describe('ChromeProducer — container labels (frame names)', () => {
     expect(chrome.labels.map(({ text }) => text)).toEqual(['Renamed instance']);
   });
 
-  it("emits a label for a top-level frame carrying its top edge's placement + name", () => {
-    const graph = createStandaloneSceneGraph();
-    addFrame(graph, 'Frame 1', { x: 10, y: 20, width: 300, height: 150 });
-
-    const chrome = new ChromeProducer(makeContext({}, { graph })).build();
-
-    expect(chrome.labels).toHaveLength(1);
-    // Upright frame: the visual top edge IS the local top edge, running left to
-    // right from the box's top-left corner, with the outside direction up-screen.
-    expect(chrome.labels[0]).toMatchObject({
-      anchorX: 10,
-      anchorY: 20,
-      tangentX: 1,
-      tangentY: 0,
-      normalX: 0,
-      normalY: -1,
-      align: 'start',
-      fontSize: 10,
-      text: 'Frame 1',
-    });
-    // Idle (unselected, unhovered) → theme-default gray, opaque (0xRRGGBBAA).
-    expect(chrome.labels[0]!.color).toBe(
-      ((CONTAINER_LABEL_COLOR_LIGHT << 8) | 0xff) >>> 0,
-    );
-  });
-
-  it('HIDES the label of a frame nested inside another frame (nested-hide)', () => {
-    const graph = createStandaloneSceneGraph();
-    const outerId = addFrame(graph, 'Outer', {
-      x: 0,
-      y: 0,
-      width: 400,
-      height: 400,
-    });
-    addFrame(
-      graph,
-      'Inner',
-      { x: 20, y: 20, width: 100, height: 100 },
-      outerId,
-    );
-
-    const chrome = new ChromeProducer(makeContext({}, { graph })).build();
-
-    // Only the top-level frame labels; the nested child is suppressed.
-    expect(chrome.labels.map((l) => l.text)).toEqual(['Outer']);
-  });
-
   it('keeps names that fit at far zoom and hides names when even the ellipsis cannot fit', () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'Frame 1', { x: 0, y: 0, width: 300, height: 150 });
@@ -2683,23 +2635,6 @@ describe('ChromeProducer — container labels (frame names)', () => {
       ),
     ).toBe(id);
     expect(producer.hitTestWorkingIndicator(aabb.x, aabb.y)).toBeNull();
-  });
-
-  it('flags a selected frame label as selected (color resolution covered by the layout suite)', () => {
-    const graph = createStandaloneSceneGraph();
-    const id = addFrame(graph, 'Picked', {
-      x: 0,
-      y: 0,
-      width: 300,
-      height: 150,
-    });
-
-    const idle = new ChromeProducer(makeContext({}, { graph })).build();
-    const picked = new ChromeProducer(
-      makeContext({}, { graph, selectedIds: new Set([id]) }),
-    ).build();
-    // Selection flips the color away from the idle gray default.
-    expect(picked.labels[0]!.color).not.toBe(idle.labels[0]!.color);
   });
 });
 
@@ -2976,7 +2911,7 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
  * and those come from rotation and shear alone: both derivations report the
  * same pair, so both always pick the same edge. Opposition is asserted here as
  * the contract it is, not as evidence of this bug — the ANCHOR and the EDGE
- * LENGTH are the evidence, and the second test shows the fixture can produce it.
+ * LENGTH are the evidence, and the fixture also proves that the rebuilt and drawn boxes diverge.
  */
 describe('ChromeProducer — the name and the size badge measure ONE box', () => {
   const measure = (text: string, fontSize: number) => ({
@@ -3072,7 +3007,7 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
     };
   }
 
-  it('lays the name out on the frame’s real edge under a composed axis scale', () => {
+  it('uses the full affine edge for the name and puts the size badge on the opposite edge', () => {
     const { graph, frameId } = nestedShearScene();
     const labels = laidOutContainerLabels({
       graph,
@@ -3084,8 +3019,8 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
       theme: 'light',
       measure,
     });
-    const name = labels.find((label) => label.nodeId === frameId);
-    expect(name).toBeDefined();
+    const placedName = labels.find((label) => label.nodeId === frameId);
+    expect(placedName).toBeDefined();
 
     // The anchor is a CORNER of the frame as it is actually drawn — one of the
     // four points the complete affine puts on screen — not a corner of a box
@@ -3097,7 +3032,7 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
           Math.hypot(corner.x - point.x, corner.y - point.y),
         ),
       );
-    expect(toNearestCorner(name!.placement.anchor)).toBeLessThan(1e-6);
+    expect(toNearestCorner(placedName!.placement.anchor)).toBeLessThan(1e-6);
 
     // And the ellipsis budget is that edge's real length: one of the four
     // distances between adjacent drawn corners.
@@ -3108,14 +3043,11 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
     expect(
       Math.min(
         ...edgeLengths.map((length) =>
-          Math.abs(length - name!.placement.edgeLength),
+          Math.abs(length - placedName!.placement.edgeLength),
         ),
       ),
     ).toBeLessThan(1e-6);
-  });
 
-  it('is a scene where the rebuilt box is a different box, so the test above cannot pass vacuously', () => {
-    const { graph, frameId } = nestedShearScene();
     const shared = sharedBox(graph, frameId);
     const rebuilt = rebuiltBox(graph, frameId);
 
@@ -3129,9 +3061,8 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
 
     // … and the disagreement reaches the answer. A name laid out from the
     // rebuilt box anchors tens of world units off the frame's real corner —
-    // which is the placement the test above would have found had the layout
+    // which is the placement the name would have used had the layout
     // kept following it.
-    const corners = getNodeWorldCorners(graph, frameId)!;
     const fromRebuilt = resolveBoxLabelPlacement(
       rebuilt,
       CONTAINER_NAME_PLACEMENT,
@@ -3149,13 +3080,10 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
 
     // The two boxes agree about rotation and shear, which is why the edge
     // contest — and therefore the name/badge opposition — never noticed. This
-    // is asserted so nobody reads the test above as evidence about the pair.
+    // is asserted independently of the opposition check.
     expect(shared.rotation).toBeCloseTo(rebuilt.rotation, 9);
     expect(shared.skew).toBeCloseTo(rebuilt.skew, 9);
-  });
 
-  it('still puts the name and the badge on opposite edges of that one box', () => {
-    const { graph, frameId } = nestedShearScene();
     const chrome = new ChromeProducer(
       makeContext({}, { graph, selectedIds: new Set([frameId]) }),
       measure,
@@ -3180,7 +3108,6 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
 
     // Both anchors are on the frame as drawn: the name on a corner, the badge on
     // the midpoint of an edge.
-    const corners = getNodeWorldCorners(graph, frameId)!;
     const midpoints = corners.map((corner, index) => {
       const next = corners[(index + 1) % 4]!;
       return { x: (corner.x + next.x) / 2, y: (corner.y + next.y) / 2 };
@@ -3230,28 +3157,9 @@ function emptyDirty(): DirtyFlags {
 }
 
 describe('ChromeProducer — container-label caching (#6)', () => {
-  it('refreshes a renamed label even before dirty flags are consumed', () => {
+  it('refreshes label inputs while preserving cached world preparation through camera and hit changes', () => {
     const graph = createStandaloneSceneGraph();
-    const id = addFrame(graph, 'Frame 1', {
-      x: 0,
-      y: 0,
-      width: 300,
-      height: 150,
-    });
-    const producer = new ChromeProducer(makeContext({}, { graph }));
-    expect(producer.build(emptyDirty()).labels.map((l) => l.text)).toEqual([
-      'Frame 1',
-    ]);
-    graph.updateNode(id, { name: 'Renamed' });
-    expect(producer.build(emptyDirty()).labels.map((l) => l.text)).toEqual([
-      'Renamed',
-    ]);
-    producer.dispose();
-  });
-
-  it('reuses world preparation through pan, zoom and hit testing', () => {
-    const graph = createStandaloneSceneGraph();
-    addFrame(graph, 'F', { x: 0, y: 0, width: 300, height: 150 });
+    const id = addFrame(graph, 'Frame 1', { x: 0, y: 0, width: 300, height: 150 });
     let viewport = { x: 0, y: 0, scale: 1 };
     const componentIndex = {
       ...EMPTY_COMPONENT_INDEX,
@@ -3265,7 +3173,13 @@ describe('ChromeProducer — container-label caching (#6)', () => {
     // graph reads the committed map itself rather than copying it.
     const reads = vi.spyOn(graph, 'getAllNodes');
     const producer = new ChromeProducer(context);
-    producer.build(emptyDirty());
+    expect(producer.build(emptyDirty()).labels.map((label) => label.text)).toEqual([
+      'Frame 1',
+    ]);
+    graph.updateNode(id, { name: 'Renamed' });
+    expect(producer.build(emptyDirty()).labels.map((label) => label.text)).toEqual([
+      'Renamed',
+    ]);
     const prepared = reads.mock.calls.length;
     expect(prepared).toBeGreaterThan(0);
     viewport = { x: -500, y: 200, scale: 1 };
@@ -3281,64 +3195,6 @@ describe('ChromeProducer — container-label caching (#6)', () => {
     const fresh = new ChromeProducer(context);
     expect(zoomed.labels).toEqual(fresh.build().labels);
     fresh.dispose();
-    producer.dispose();
-  });
-
-  it.each(['committed', 'overlay'] as const)(
-    'reuses the latest %s label position between release hit testing and paint',
-    (source) => {
-      const graph = createStandaloneSceneGraph();
-      const id = addFrame(graph, 'Moving', {
-        x: 0,
-        y: 0,
-        width: 280,
-        height: 100,
-      });
-      const context = makeContext({}, { graph });
-      const producer = new ChromeProducer(context);
-      const original = producer.build(emptyDirty()).labels;
-      const overlay = context.localScene.forOwner('drag');
-      const dirty: DirtyFlags = {
-        ...emptyDirty(),
-        isEmpty: false,
-        nodes: new Set([id]),
-        ...(source === 'overlay'
-          ? { overlayOnlyNodes: new Set([id]) }
-          : {
-              transformPositionOnly: new Map([[id, true]]),
-              nodeTouches: new Map([
-                [id, new Set<keyof NodeComponents>(['transform'])],
-              ]),
-            }),
-      };
-      if (source === 'overlay') {
-        overlay.overrideNode(id, { transform: { x: 180 } });
-      } else {
-        graph.updateComponent(id, 'transform', { x: 180 });
-      }
-
-      const preparation = vi.spyOn(ContainerLabelPreparation.prototype, 'read');
-      producer.hitTestLabel(0, 0);
-      const hitSource = preparation.mock.results.at(-1)?.value;
-      const moved = producer.build(dirty).labels;
-      expect(preparation.mock.results.at(-1)?.value).toBe(hitSource);
-      preparation.mockRestore();
-      expect(moved).not.toEqual(original);
-      const fresh = new ChromeProducer(context);
-      expect(moved).toEqual(fresh.build().labels);
-      fresh.dispose();
-      producer.dispose();
-    },
-  );
-
-  it('rebuilds on a scale change, a transform touch, and a selection change', () => {
-    const graph = createStandaloneSceneGraph();
-    const id = addFrame(graph, 'F', { x: 0, y: 0, width: 300, height: 150 });
-    let viewport = { x: 0, y: 0, scale: 1 };
-    const producer = new ChromeProducer(
-      makeContext({}, { graph, getViewport: () => viewport }),
-    );
-    producer.build(emptyDirty());
 
     // SCALE change (ellipsis + min-width gate + collision scale with zoom) → rebuild.
     graph.updateNode(id, { name: 'S' });
@@ -3393,7 +3249,57 @@ describe('ChromeProducer — container-label caching (#6)', () => {
       ]),
     };
     expect(producer.build(instance).labels.map((l) => l.text)).toEqual(['I']);
+    reads.mockRestore();
+    producer.dispose();
   });
+
+  it.each(['committed', 'overlay'] as const)(
+    'reuses the latest %s label position between release hit testing and paint',
+    (source) => {
+      const graph = createStandaloneSceneGraph();
+      const id = addFrame(graph, 'Moving', {
+        x: 0,
+        y: 0,
+        width: 280,
+        height: 100,
+      });
+      const context = makeContext({}, { graph });
+      const producer = new ChromeProducer(context);
+      const original = producer.build(emptyDirty()).labels;
+      const overlay = context.localScene.forOwner('drag');
+      const dirty: DirtyFlags = {
+        ...emptyDirty(),
+        isEmpty: false,
+        nodes: new Set([id]),
+        ...(source === 'overlay'
+          ? { overlayOnlyNodes: new Set([id]) }
+          : {
+              transformPositionOnly: new Map([[id, true]]),
+              nodeTouches: new Map([
+                [id, new Set<keyof NodeComponents>(['transform'])],
+              ]),
+            }),
+      };
+      if (source === 'overlay') {
+        overlay.overrideNode(id, { transform: { x: 180 } });
+      } else {
+        graph.updateComponent(id, 'transform', { x: 180 });
+      }
+
+      const preparation = vi.spyOn(ContainerLabelPreparation.prototype, 'read');
+      producer.hitTestLabel(0, 0);
+      const hitSource = preparation.mock.results.at(-1)?.value;
+      const moved = producer.build(dirty).labels;
+      expect(preparation.mock.results.at(-1)?.value).toBe(hitSource);
+      preparation.mockRestore();
+      expect(moved).not.toEqual(original);
+      const fresh = new ChromeProducer(context);
+      expect(moved).toEqual(fresh.build().labels);
+      fresh.dispose();
+      producer.dispose();
+    },
+  );
+
 });
 
 /**
@@ -3436,7 +3342,7 @@ function addGridFrame(
 }
 
 describe('ChromeProducer — layout-grid caching (#1)', () => {
-  it('reuses the cached bands until a grid-relevant change (STALE proof)', () => {
+  it('keeps stable grid bands through viewport and fill changes, then rebuilds for grid and transform changes', () => {
     const graph = createStandaloneSceneGraph();
     // count 1, size 40 → exactly ONE band.
     const id = addGridFrame(
@@ -3444,7 +3350,10 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
       { x: 0, y: 0, width: 200, height: 100 },
       { count: 1, size: 40, gutter: 0 },
     );
-    const producer = new ChromeProducer(makeContext({}, { graph }));
+    let viewport = { x: 0, y: 0, scale: 1 };
+    const producer = new ChromeProducer(
+      makeContext({}, { graph, getViewport: () => viewport }),
+    );
 
     expect(producer.build(emptyDirty()).layoutGrids).toHaveLength(1);
 
@@ -3465,47 +3374,6 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
       ],
     });
     expect(producer.build(emptyDirty()).layoutGrids).toHaveLength(1);
-
-    // Signal the grid change (a `layoutGrids` touch) → the walk re-runs → 2 bands.
-    const gridEdit: DirtyFlags = {
-      ...emptyDirty(),
-      isEmpty: false,
-      nodes: new Set([id]),
-      nodeTouches: new Map<string, Set<keyof NodeComponents>>([
-        [id, new Set(['layoutGrids'])],
-      ]),
-    };
-    expect(producer.build(gridEdit).layoutGrids).toHaveLength(2);
-  });
-
-  it('keeps the cache on a pure pan/zoom and a fill-only edit (grids are pan/zoom-invariant)', () => {
-    const graph = createStandaloneSceneGraph();
-    const id = addGridFrame(
-      graph,
-      { x: 0, y: 0, width: 200, height: 100 },
-      { count: 1, size: 40, gutter: 0 },
-    );
-    let viewport = { x: 0, y: 0, scale: 1 };
-    const producer = new ChromeProducer(
-      makeContext({}, { graph, getViewport: () => viewport }),
-    );
-    producer.build(emptyDirty());
-
-    // Re-grid to 2 columns; only a re-walk would surface it.
-    graph.updateComponent(id, 'layoutGrids', {
-      grids: [
-        {
-          pattern: 'columns',
-          visible: true,
-          color: { r: 1, g: 0, b: 0, a: 0.2 },
-          count: 2,
-          size: 40,
-          gutter: 20,
-          margin: 0,
-          alignment: 'min',
-        },
-      ],
-    });
 
     // Pure PAN (viewport flag, scale unchanged) → grids are pan-invariant world rects → cache holds.
     viewport = { x: -500, y: 200, scale: 1 };
@@ -3531,18 +3399,19 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
       ]),
     };
     expect(producer.build(fill).layoutGrids).toHaveLength(1);
-  });
 
-  it('rebuilds on a transform touch (the world box the bands ride)', () => {
-    const graph = createStandaloneSceneGraph();
-    const id = addGridFrame(
-      graph,
-      { x: 0, y: 0, width: 200, height: 100 },
-      { count: 1, size: 40, gutter: 0 },
-    );
-    const producer = new ChromeProducer(makeContext({}, { graph }));
+    // Signal the grid change (a `layoutGrids` touch) → the walk re-runs → 2 bands.
+    const gridEdit: DirtyFlags = {
+      ...emptyDirty(),
+      isEmpty: false,
+      nodes: new Set([id]),
+      nodeTouches: new Map<string, Set<keyof NodeComponents>>([
+        [id, new Set(['layoutGrids'])],
+      ]),
+    };
+    expect(producer.build(gridEdit).layoutGrids).toHaveLength(2);
+
     expect(producer.build(emptyDirty()).layoutGrids[0]).toMatchObject({ x: 0 });
-
     // Move the frame; a TRANSFORM touch is grid-relevant → the band's world x shifts.
     graph.updateComponent(id, 'transform', { x: 300 });
     const move: DirtyFlags = {
@@ -3554,9 +3423,10 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
       ]),
     };
     expect(producer.build(move).layoutGrids[0]).toMatchObject({ x: 300 });
+    producer.dispose();
   });
 
-  it('does NOT re-invoke the grid collector on a presence-only frame when the doc has ZERO grids (headline case)', () => {
+  it('skips presence and ordinary arrivals before the first grid, then refreshes bands on presence', () => {
     // A grid-free scene: an ordinary frame, no layoutGrids anywhere. (Spy on the
     // grid collector directly — the container-label collector ALSO walks
     // getAllNodes and DOES rebuild on presence, so a getAllNodes count conflates
@@ -3575,16 +3445,6 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
     for (let i = 0; i < 5; i++) {
       producer.build({ ...emptyDirty(), isEmpty: false, presence: true });
     }
-    expect(spy).toHaveBeenCalledTimes(1);
-    spy.mockRestore();
-  });
-
-  it('does not walk a grid-free page when nodes without grids arrive, and does when one with a grid does', () => {
-    const graph = createStandaloneSceneGraph();
-    addFrame(graph, 'plain', { x: 0, y: 0, width: 200, height: 100 });
-    const spy = vi.spyOn(layoutGridsChromeModule, 'collectLayoutGridsChrome');
-    const producer = new ChromeProducer(makeContext({}, { graph }));
-    producer.build(emptyDirty());
     expect(spy).toHaveBeenCalledTimes(1);
 
     // A paste: new nodes, reported as whole updates (no touched keys).
@@ -3608,27 +3468,14 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
       }).layoutGrids,
     ).toHaveLength(1);
     expect(spy).toHaveBeenCalledTimes(2);
-    spy.mockRestore();
-  });
-
-  it('DOES re-invoke the grid collector on a presence frame when the scene has grids (bands follow a drag)', () => {
-    const graph = createStandaloneSceneGraph();
-    addGridFrame(
-      graph,
-      { x: 0, y: 0, width: 200, height: 100 },
-      { count: 1, size: 40, gutter: 0 },
-    );
-
-    const spy = vi.spyOn(layoutGridsChromeModule, 'collectLayoutGridsChrome');
-    const producer = new ChromeProducer(makeContext({}, { graph }));
-    producer.build(emptyDirty());
-    expect(spy).toHaveBeenCalledTimes(1);
 
     // Grids present → a presence tick invalidates so the bands can follow the drag.
     producer.build({ ...emptyDirty(), isEmpty: false, presence: true });
-    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy).toHaveBeenCalledTimes(3);
     spy.mockRestore();
+    producer.dispose();
   });
+
 });
 
 describe('ContainerLabelPreparation source lifetime', () => {

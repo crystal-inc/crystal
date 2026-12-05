@@ -10,7 +10,6 @@ import { creationPropertyNodes } from '@/features/editor/core/creation-property-
 import {
   captureCreationPropertiesFromNodes,
   type CreationPropertyCaptureTarget,
-  type ExternalCreationPropertyCaptureAdapters,
 } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
 
 type BaseNode = engineNodes.BaseNode;
@@ -46,50 +45,41 @@ function captureTarget(): {
 }
 
 describe('captureCreationPropertiesFromNodes', () => {
-  it('captures one frame snapshot', () => {
+  it('captures equal frame snapshots once and passes the whole selection to the text adapter', () => {
     const target = captureTarget();
+    const text = vi.fn();
+    const nodes = [
+      frame('a', 240, 160),
+      frame('b', 240, 160),
+      createTestNode('rect'),
+      createTestNode('text'),
+    ];
 
-    captureCreationPropertiesFromNodes(
-      [frame('a', 240, 160)],
-      target.port,
-      { text: vi.fn() },
-    );
+    captureCreationPropertiesFromNodes(nodes, target.port, { text });
 
-    expect(target.capture).toHaveBeenCalledWith('frame', {
+    expect(target.capture).toHaveBeenCalledExactlyOnceWith('frame', {
       width: 240,
       height: 160,
     });
+    expect(text).toHaveBeenCalledExactlyOnceWith(nodes, target.port);
   });
 
-  it('captures equal frame multi-selection once', () => {
+  it('keeps frame memory when selected sizes differ or no frames are selected', () => {
     const target = captureTarget();
-
-    captureCreationPropertiesFromNodes(
-      [frame('a', 240, 160), frame('b', 240, 160)],
-      target.port,
-      { text: vi.fn() },
-    );
-
-    expect(target.capture).toHaveBeenCalledOnce();
-    expect(target.capture).toHaveBeenCalledWith('frame', {
-      width: 240,
-      height: 160,
-    });
-  });
-
-  it('preserves frame memory for mixed sizes', () => {
-    const target = captureTarget();
-
+    const adapters = { text: vi.fn() };
     captureCreationPropertiesFromNodes(
       [frame('a', 240, 160), frame('b', 320, 160)],
       target.port,
-      { text: vi.fn() },
+      adapters,
     );
+    expect(target.capture).not.toHaveBeenCalled();
 
-    expect(target.capture).not.toHaveBeenCalledWith(
-      'frame',
-      expect.anything(),
+    captureCreationPropertiesFromNodes(
+      [createTestNode('rect')],
+      target.port,
+      adapters,
     );
+    expect(target.capture).not.toHaveBeenCalled();
   });
 
   it('preserves frame memory when any configured snapshot rejects its node', () => {
@@ -97,62 +87,25 @@ describe('captureCreationPropertiesFromNodes', () => {
     const validSnapshot = engineNodes.snapshotCreationPropertiesForNode(
       frame('b', 240, 160),
     );
-    vi.spyOn(engineNodes, 'snapshotCreationPropertiesForNode')
+    const snapshot = vi
+      .spyOn(engineNodes, 'snapshotCreationPropertiesForNode')
       .mockReturnValueOnce({ type: 'frame', properties: null })
       .mockReturnValueOnce(validSnapshot);
 
-    captureCreationPropertiesFromNodes(
-      [frame('a', 240, 160), frame('b', 240, 160)],
-      target.port,
-      { text: vi.fn() },
-    );
+    try {
+      captureCreationPropertiesFromNodes(
+        [frame('a', 240, 160), frame('b', 240, 160)],
+        target.port,
+        { text: vi.fn() },
+      );
 
-    expect(target.capture).not.toHaveBeenCalledWith(
-      'frame',
-      expect.anything(),
-    );
-  });
-
-  it('ignores non-frame nodes while resolving frame candidates', () => {
-    const target = captureTarget();
-
-    captureCreationPropertiesFromNodes(
-      [frame('a', 240, 160), createTestNode('rect')],
-      target.port,
-      { text: vi.fn() },
-    );
-
-    expect(target.capture).toHaveBeenCalledWith('frame', {
-      width: 240,
-      height: 160,
-    });
-  });
-
-  it('preserves frame memory for a selection without frames', () => {
-    const target = captureTarget();
-
-    captureCreationPropertiesFromNodes(
-      [createTestNode('rect')],
-      target.port,
-      { text: vi.fn() },
-    );
-
-    expect(target.capture).not.toHaveBeenCalledWith(
-      'frame',
-      expect.anything(),
-    );
-  });
-
-  it('routes all current nodes to the external text adapter once', () => {
-    const target = captureTarget();
-    const nodes = [frame('a', 240, 160), createTestNode('text')];
-    const text = vi.fn();
-    const adapters: ExternalCreationPropertyCaptureAdapters = { text };
-
-    captureCreationPropertiesFromNodes(nodes, target.port, adapters);
-
-    expect(text).toHaveBeenCalledOnce();
-    expect(text).toHaveBeenCalledWith(nodes, target.port);
+      expect(target.capture).not.toHaveBeenCalledWith(
+        'frame',
+        expect.anything(),
+      );
+    } finally {
+      snapshot.mockRestore();
+    }
   });
 
   it('rejects an unconfigured external capture adapter', () => {

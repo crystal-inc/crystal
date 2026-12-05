@@ -18,7 +18,11 @@ const {
   ),
   loadCachedFontsMock: vi.fn(
     async (
-      _required?: readonly { family: string; weight: number; italic: boolean }[],
+      _required?: readonly {
+        family: string;
+        weight: number;
+        italic: boolean;
+      }[],
     ) => [] as unknown[],
   ),
   touchFontMock: vi.fn().mockResolvedValue(undefined),
@@ -132,9 +136,13 @@ beforeEach(() => {
 });
 
 describe('bootstrapBundledFonts registers bundled faces on the harfbuzz byte bus', () => {
-  it('registers Inter plus exactly one regular-upright text fallback', async () => {
+  it('shares one Inter and regular fallback registration across pending callers', async () => {
     const bootstrapBundledFonts = await loadFresh();
-    await bootstrapBundledFonts();
+    const first = bootstrapBundledFonts();
+    const second = bootstrapBundledFonts();
+    await Promise.all([first, second]);
+
+    expect(axiosGetMock).toHaveBeenCalledTimes(3);
 
     // Both Inter variable TTFs and the single fallback face are fetched.
     expect(axiosGetMock).toHaveBeenCalledWith('/inter.ttf', {
@@ -206,14 +214,6 @@ describe('bootstrapBundledFonts registers bundled faces on the harfbuzz byte bus
     expect(errorSpy).toHaveBeenCalled();
     errorSpy.mockRestore();
   });
-
-  it('is idempotent while pending — concurrent callers share one in-flight promise', async () => {
-    const bootstrapBundledFonts = await loadFresh();
-    const [a, b] = [bootstrapBundledFonts(), bootstrapBundledFonts()];
-    await Promise.all([a, b]);
-    // The three bundled TTFs are fetched exactly once regardless of caller count.
-    expect(axiosGetMock).toHaveBeenCalledTimes(3);
-  });
 });
 
 function embeddedSubsets() {
@@ -244,11 +244,14 @@ function embeddedSubsets() {
     },
   ];
 }
-function expectEmbeddedSubsets(weight: number) {
-  expect(registerFontMock).toHaveBeenCalledTimes(2);
+function expectEmbeddedSubsets(weight: number, totalRegistrations = 2) {
+  expect(registerFontMock).toHaveBeenCalledTimes(totalRegistrations);
+  const calls = registerFontMock.mock.calls.filter(
+    ([family]) => family === 'Saved Font',
+  );
+  expect(calls).toHaveLength(2);
   embeddedSubsets().forEach((font, index) => {
-    expect(registerFontMock).toHaveBeenNthCalledWith(
-      index + 1,
+    expect(calls[index]).toEqual([
       font.family,
       expect.any(ArrayBuffer),
       {
@@ -263,10 +266,8 @@ function expectEmbeddedSubsets(weight: number) {
         bundled: font.bundled,
         isFallback: font.isFallback,
       },
-    );
-    expect(new Uint8Array(registerFontMock.mock.calls[index]![1])).toEqual(
-      font.bytes,
-    );
+    ]);
+    expect(new Uint8Array(calls[index]![1])).toEqual(font.bytes);
   });
 }
 
@@ -315,18 +316,6 @@ describe('loadDocumentFonts hybrid lazy load', () => {
     ).toHaveBeenCalledExactlyOnceWith('Roboto', 700, true);
   });
 
-  it('does not read the cache when embedded fonts satisfy every document tuple', async () => {
-    vi.resetModules();
-    const { loadDocumentFonts } =
-      await import('@/features/editor/core/fonts/bootstrapWebFonts');
-    const page = makePageWithScannedFonts([
-      { family: 'Saved Font', weight: 400, italic: false },
-    ]);
-    await loadDocumentFonts(page, undefined, undefined, embeddedSubsets());
-    expect(loadCachedFontsMock).not.toHaveBeenCalled();
-    expectEmbeddedSubsets(400);
-  });
-
   it('reports embedded registration failure without falling back to a different cached face', async () => {
     vi.resetModules();
     const { loadDocumentFonts } =
@@ -349,24 +338,7 @@ describe('loadDocumentFonts hybrid lazy load', () => {
     }
   });
 
-  it('restores every embedded subset and its metadata before the initial page renders', async () => {
-    vi.resetModules();
-    const { loadDocumentFonts } =
-      await import('@/features/editor/core/fonts/bootstrapWebFonts');
-    const page = makePageWithScannedFonts([
-      { family: 'Saved Font', weight: 400, italic: false },
-    ]);
-    expect(
-      (await loadDocumentFonts(page, undefined, undefined, embeddedSubsets()))
-        .failed,
-    ).toEqual([]);
-    expectEmbeddedSubsets(400);
-    expect(
-      createFontLoaderMock.mock.results[0]!.value.ensureFontLoaded,
-    ).not.toHaveBeenCalled();
-  });
-
-  it('restores a saved fallback face before rendering even when no node names that family', async () => {
+  it('restores all embedded subsets and the unnamed fallback without cache or network', async () => {
     vi.resetModules();
     const { loadDocumentFonts } =
       await import('@/features/editor/core/fonts/bootstrapWebFonts');
@@ -391,6 +363,8 @@ describe('loadDocumentFonts hybrid lazy load', () => {
         ])
       ).failed,
     ).toEqual([]);
+    expect(loadCachedFontsMock).not.toHaveBeenCalled();
+    expectEmbeddedSubsets(400, 3);
     expect(registerFontMock).toHaveBeenCalledWith(
       fallback.family,
       expect.any(ArrayBuffer),
@@ -403,59 +377,70 @@ describe('loadDocumentFonts hybrid lazy load', () => {
         isFallback: true,
       },
     );
-    expect(setCurrentDocFontCountMock).toHaveBeenCalledWith(2);
+    const fallbackCall = registerFontMock.mock.calls.find(
+      ([family]) => family === fallback.family,
+    );
+    expect(new Uint8Array(fallbackCall![1])).toEqual(fallback.bytes);
+    expect(setCurrentDocFontCountMock).toHaveBeenCalledExactlyOnceWith(2);
     expect(
       createFontLoaderMock.mock.results[0]!.value.ensureFontLoaded,
     ).not.toHaveBeenCalled();
   });
 
-  it('doc-used font present in cache → registers eagerly with cached TTF, no loader fetch', async () => {
+  it('registers each warm tuple once with canonical bytes, axes and the exact cache touch', async () => {
     vi.resetModules();
-    const robotoBuffer = new Uint8Array([0xab, 0xcd]).buffer as ArrayBuffer;
-    loadCachedFontsMock.mockResolvedValueOnce([
-      {
-        family: 'Roboto',
-        weight: 400,
-        italic: false,
-        ttf: robotoBuffer,
-        lastUsed: 12_345,
-        source: 'google',
-      },
-    ]);
-    const ensureFontLoadedMock = vi.fn().mockResolvedValue(undefined);
-    createFontLoaderMock.mockReturnValueOnce({
-      ensureFontLoaded: ensureFontLoadedMock,
-      destroy: vi.fn(),
-    });
-
     const { loadDocumentFonts } =
       await import('@/features/editor/core/fonts/bootstrapWebFonts');
-    const page = makePageWithScannedFonts([
-      { family: 'Roboto', weight: 400, italic: false },
+    const single = { family: 'Single Binary', weight: 400, italic: false };
+    const subset = { family: 'Roboto', weight: 400, italic: false };
+    const variable = { family: 'Inter', weight: 500, italic: false };
+    const singleBuffer = new Uint8Array([0xab, 0xcd]).buffer;
+    const latinBuffer = new Uint8Array([0x01, 0x02]).buffer;
+    const cyrillicBuffer = new Uint8Array([0x03, 0x04]).buffer;
+    const legacyBuffer = new Uint8Array([0xa2]).buffer;
+    const axesBuffer = new Uint8Array([0x10, 0x20]).buffer;
+    const axes = { wght: 525, wdth: 92 };
+    const common = { lastUsed: 12_345, source: 'google' };
+    loadCachedFontsMock.mockResolvedValueOnce([
+      { ...single, ...common, ttf: singleBuffer },
+      { ...subset, ...common, ttf: legacyBuffer },
+      { ...subset, ...common, ttf: latinBuffer, subsetTag: 'latin' },
+      { ...subset, ...common, ttf: cyrillicBuffer, subsetTag: 'cyrillic' },
+      { ...variable, ...common, ttf: axesBuffer, axes },
     ]);
-    const result = await loadDocumentFonts(page);
+
+    const result = await loadDocumentFonts(
+      makePageWithScannedFonts([single, subset, variable]),
+    );
 
     expect(result.failed).toEqual([]);
-    // Cache hit → registerFont called with the cached buffer + axes (default
-    // `{ wght: 400 }` because the cached entry has no persisted axes —
-    // current single-binary entries land here).
-    expect(registerFontMock).toHaveBeenCalledTimes(1);
-    expect(registerFontMock).toHaveBeenCalledWith('Roboto', robotoBuffer, {
-      weight: 400,
-      italic: false,
-      axes: { wght: 400 },
-    });
-    // Loader fetch skipped entirely for the cached tuple.
-    expect(ensureFontLoadedMock).not.toHaveBeenCalled();
-    // LRU touch fired so the cached font stays hot. `undefined` subsetTag
-    // because the cached entry is a single-binary (Inter-style) font.
-    expect(touchFontMock).toHaveBeenCalledWith(
-      'Roboto',
-      400,
-      false,
-      'google',
-      undefined,
-    );
+    expect(registerFontMock).toHaveBeenCalledTimes(3);
+    for (const [tuple, bytes, expectedAxes, subsetTag] of [
+      [single, singleBuffer, { wght: 400 }, undefined],
+      [subset, latinBuffer, { wght: 400 }, 'latin'],
+      [variable, axesBuffer, axes, undefined],
+    ] as const) {
+      expect(registerFontMock).toHaveBeenCalledWith(tuple.family, bytes, {
+        weight: tuple.weight,
+        italic: tuple.italic,
+        axes: expectedAxes,
+      });
+      const registration = registerFontMock.mock.calls.find(
+        ([family]) => family === tuple.family,
+      );
+      expect(registration?.[1]).toBe(bytes);
+      expect(touchFontMock).toHaveBeenCalledWith(
+        tuple.family,
+        tuple.weight,
+        tuple.italic,
+        'google',
+        subsetTag,
+      );
+    }
+    expect(touchFontMock).toHaveBeenCalledTimes(3);
+    expect(
+      createFontLoaderMock.mock.results[0]!.value.ensureFontLoaded,
+    ).not.toHaveBeenCalled();
   });
 
   it('doc-used font NOT in cache → falls through to loader fetch path', async () => {
@@ -473,6 +458,7 @@ describe('loadDocumentFonts hybrid lazy load', () => {
       { family: 'Montserrat', weight: 700, italic: false },
     ]);
     await loadDocumentFonts(page);
+    expect(setCurrentDocFontCountMock).toHaveBeenCalledExactlyOnceWith(1);
 
     // Loader was asked to fetch.
     expect(ensureFontLoadedMock).toHaveBeenCalledWith('Montserrat', 700, false);
@@ -481,7 +467,7 @@ describe('loadDocumentFonts hybrid lazy load', () => {
     expect(touchFontMock).not.toHaveBeenCalled();
   });
 
-  it('fetches an uncached face without waiting for a cached face to register', async () => {
+  it('fetches uncached and non-canonical-only tuples while another font registers', async () => {
     vi.resetModules();
     loadCachedFontsMock.mockResolvedValueOnce([
       {
@@ -491,6 +477,15 @@ describe('loadDocumentFonts hybrid lazy load', () => {
         ttf: new ArrayBuffer(2),
         lastUsed: 1,
         source: 'google',
+      },
+      {
+        family: 'Roboto Condensed',
+        weight: 400,
+        italic: false,
+        ttf: new Uint8Array([3, 4]).buffer,
+        lastUsed: 1,
+        source: 'google',
+        subsetTag: 'cyrillic',
       },
     ]);
     let registered!: () => void;
@@ -507,254 +502,93 @@ describe('loadDocumentFonts hybrid lazy load', () => {
     const page = makePageWithScannedFonts([
       { family: 'Roboto', weight: 400, italic: false },
       { family: 'Montserrat', weight: 700, italic: false },
+      { family: 'Roboto Condensed', weight: 400, italic: false },
     ]);
     const load = startDocumentFontLoad(page);
     let local = false;
     load.local.then(() => (local = true));
 
-    await vi.waitFor(() =>
+    await vi.waitFor(() => {
       expect(ensureFontLoadedMock).toHaveBeenCalledWith(
         'Montserrat',
         700,
         false,
-      ),
-    );
+      );
+      expect(ensureFontLoadedMock).toHaveBeenCalledWith(
+        'Roboto Condensed',
+        400,
+        false,
+      );
+    });
     expect(local).toBe(false);
     registered();
     await load.local;
     expect((await load.done).failed).toEqual([]);
-    expect(ensureFontLoadedMock).toHaveBeenCalledTimes(1);
+    expect(ensureFontLoadedMock).toHaveBeenCalledTimes(2);
+    expect(registerFontMock).toHaveBeenCalledTimes(1);
+    expect(registerFontMock.mock.calls[0]?.[0]).toBe('Roboto');
   });
 
-  it('multi-subset cached font → registers ONCE with the canonical latin payload', async () => {
-    // Task 7 persists every fetched subset as its own IDB entry keyed by
-    // subsetTag. The warm-cache loop must pick the canonical (`'latin'`)
-    // payload deterministically — without filtering, last-write-wins on
-    // the tuple Map made which buffer reached `registerFont` depend on
-    // IDB getAll() iteration order.
+  it('preserves cache-source preference for each canonical and single-binary combination', async () => {
     vi.resetModules();
-    const latinBuffer = new Uint8Array([0x01, 0x02]).buffer as ArrayBuffer;
-    const cyrillicBuffer = new Uint8Array([0x03, 0x04]).buffer as ArrayBuffer;
-    // Order with cyrillic LAST so a naive Map.set would clobber the latin
-    // entry — this is the exact race the filter is preventing.
-    loadCachedFontsMock.mockResolvedValueOnce([
-      {
-        family: 'Roboto',
-        weight: 400,
-        italic: false,
-        ttf: latinBuffer,
-        lastUsed: 12_345,
-        source: 'google',
-        subsetTag: 'latin',
-      },
-      {
-        family: 'Roboto',
-        weight: 400,
-        italic: false,
-        ttf: cyrillicBuffer,
-        lastUsed: 12_346,
-        source: 'google',
-        subsetTag: 'cyrillic',
-      },
-    ]);
-    const ensureFontLoadedMock = vi.fn().mockResolvedValue(undefined);
-    createFontLoaderMock.mockReturnValueOnce({
-      ensureFontLoaded: ensureFontLoadedMock,
-      destroy: vi.fn(),
-    });
-
     const { loadDocumentFonts } =
       await import('@/features/editor/core/fonts/bootstrapWebFonts');
-    const page = makePageWithScannedFonts([
-      { family: 'Roboto', weight: 400, italic: false },
-    ]);
-    await loadDocumentFonts(page);
-
-    expect(registerFontMock).toHaveBeenCalledTimes(1);
-    expect(registerFontMock).toHaveBeenCalledWith('Roboto', latinBuffer, {
-      weight: 400,
-      italic: false,
-      axes: { wght: 400 },
+    const cases = [
+      { subsetTags: ['latin', 'latin'], winner: 'upload' },
+      { subsetTags: [undefined, undefined], winner: 'google' },
+      { subsetTags: ['latin', undefined], winner: 'google' },
+      { subsetTags: [undefined, 'latin'], winner: 'upload' },
+    ] as const;
+    const scenarios = cases.map(({ subsetTags, winner }, index) => {
+      const tuple = {
+        family: 'Roboto',
+        weight: 400 + index * 100,
+        italic: false,
+      };
+      const google = {
+        ...tuple,
+        source: 'google',
+        subsetTag: subsetTags[0],
+        ttf: new Uint8Array([index, 1]).buffer,
+        lastUsed: 1,
+      };
+      const upload = {
+        ...tuple,
+        source: 'upload',
+        subsetTag: subsetTags[1],
+        ttf: new Uint8Array([index, 2]).buffer,
+        lastUsed: 1,
+      };
+      return {
+        tuple,
+        cached: [google, upload],
+        expected: winner === 'google' ? google : upload,
+      };
     });
-    // Strict identity check: with the warm-cache filter, the latin buffer
-    // is reached via deterministic lookup (not iteration order). Without
-    // the filter, last-write-wins in the tuple Map would land cyrillic
-    // here instead — so this assertion is what proves the fix.
-    expect(registerFontMock.mock.calls[0][1]).toBe(latinBuffer);
-    expect(ensureFontLoadedMock).not.toHaveBeenCalled();
-    // LRU touch carries the canonical 'latin' subsetTag so the IDB key
-    // lookup matches the persisted entry.
-    expect(touchFontMock).toHaveBeenCalledWith(
-      'Roboto',
-      400,
-      false,
-      'google',
-      'latin',
+    loadCachedFontsMock.mockResolvedValueOnce(
+      scenarios.flatMap(({ cached }) => cached),
     );
-  });
 
-  it('only non-canonical subsets cached → falls through to loader (latin not yet fetched)', async () => {
-    // If only a non-latin subset is persisted (latin never landed), the
-    // warm-cache path must NOT register that binary as canonical. The
-    // loader handles fetching the latin subset; the deferred-subset path
-    // already covers the cyrillic-only buffer for later codepoints.
-    vi.resetModules();
-    const cyrillicBuffer = new Uint8Array([0x03, 0x04]).buffer as ArrayBuffer;
-    loadCachedFontsMock.mockResolvedValueOnce([
-      {
-        family: 'Roboto',
-        weight: 400,
-        italic: false,
-        ttf: cyrillicBuffer,
-        lastUsed: 12_346,
-        source: 'google',
-        subsetTag: 'cyrillic',
-      },
-    ]);
-    const ensureFontLoadedMock = vi.fn().mockResolvedValue(undefined);
-    createFontLoaderMock.mockReturnValueOnce({
-      ensureFontLoaded: ensureFontLoadedMock,
-      destroy: vi.fn(),
-    });
+    await loadDocumentFonts(
+      makePageWithScannedFonts(scenarios.map(({ tuple }) => tuple)),
+    );
 
-    const { loadDocumentFonts } =
-      await import('@/features/editor/core/fonts/bootstrapWebFonts');
-    const page = makePageWithScannedFonts([
-      { family: 'Roboto', weight: 400, italic: false },
-    ]);
-    await loadDocumentFonts(page);
-
-    expect(registerFontMock).not.toHaveBeenCalled();
-    expect(ensureFontLoadedMock).toHaveBeenCalledWith('Roboto', 400, false);
-  });
-
-  it('preserves persisted axes on cached-binary registration (variable font round-trip)', async () => {
-    // Issue 5: cached binary persisted with explicit axes (e.g. a variable
-    // font registered at wght=500) must replay those axes on register —
-    // otherwise the renderer falls back to the font's default weight.
-    vi.resetModules();
-    const buffer = new Uint8Array([0x10, 0x20]).buffer as ArrayBuffer;
-    loadCachedFontsMock.mockResolvedValueOnce([
-      {
-        family: 'Inter',
-        weight: 500,
-        italic: false,
-        ttf: buffer,
-        lastUsed: 1,
-        source: 'google',
-        axes: { wght: 500 },
-      },
-    ]);
-    const ensureFontLoadedMock = vi.fn().mockResolvedValue(undefined);
-    createFontLoaderMock.mockReturnValueOnce({
-      ensureFontLoaded: ensureFontLoadedMock,
-      destroy: vi.fn(),
-    });
-    const { loadDocumentFonts } =
-      await import('@/features/editor/core/fonts/bootstrapWebFonts');
-    const page = makePageWithScannedFonts([
-      { family: 'Inter', weight: 500, italic: false },
-    ]);
-    await loadDocumentFonts(page);
-    expect(registerFontMock).toHaveBeenCalledTimes(1);
-    expect(registerFontMock).toHaveBeenCalledWith('Inter', buffer, {
-      weight: 500,
-      italic: false,
-      axes: { wght: 500 },
-    });
-  });
-
-  it('canonical-latin entry wins deterministically over a single-binary entry on warm-cache pick', async () => {
-    // When IDB enumeration returns BOTH a `subsetTag: 'latin'` and
-    // a valid single-binary `subsetTag: undefined` entry for the same tuple, the
-    // two-pass loader must prefer 'latin' regardless of which appears
-    // first in the iterator.
-    vi.resetModules();
-    const latinBuffer = new Uint8Array([0xa1]).buffer as ArrayBuffer;
-    const undefinedBuffer = new Uint8Array([0xa2]).buffer as ArrayBuffer;
-    // Order with UNDEFINED FIRST — the previous single-pass loop would have
-    // accepted the undefined entry, then accepted 'latin' (last-write
-    // overwriting), but if iteration ran the other way the wrong binary
-    // would land. The two-pass code is deterministic regardless of order.
-    loadCachedFontsMock.mockResolvedValueOnce([
-      {
-        family: 'Roboto',
-        weight: 400,
-        italic: false,
-        ttf: undefinedBuffer,
-        lastUsed: 1,
-        source: 'google',
-      },
-      {
-        family: 'Roboto',
-        weight: 400,
-        italic: false,
-        ttf: latinBuffer,
-        lastUsed: 2,
-        source: 'google',
-        subsetTag: 'latin',
-      },
-    ]);
-    const ensureFontLoadedMock = vi.fn().mockResolvedValue(undefined);
-    createFontLoaderMock.mockReturnValueOnce({
-      ensureFontLoaded: ensureFontLoadedMock,
-      destroy: vi.fn(),
-    });
-    const { loadDocumentFonts } =
-      await import('@/features/editor/core/fonts/bootstrapWebFonts');
-    const page = makePageWithScannedFonts([
-      { family: 'Roboto', weight: 400, italic: false },
-    ]);
-    await loadDocumentFonts(page);
-    expect(registerFontMock.mock.calls[0]?.[1]).toBe(latinBuffer);
-  });
-
-  it.each([
-    { subsetTags: ['latin', 'latin'], winner: 'upload' },
-    { subsetTags: [undefined, undefined], winner: 'google' },
-    { subsetTags: ['latin', undefined], winner: 'google' },
-    { subsetTags: [undefined, 'latin'], winner: 'upload' },
-  ])(
-    'preserves source preference for $subsetTags ($winner wins)',
-    async ({ subsetTags, winner }) => {
-      vi.resetModules();
-      const { loadDocumentFonts } =
-        await import('@/features/editor/core/fonts/bootstrapWebFonts');
-      const tuple = { family: 'Roboto', weight: 400, italic: false };
-      const google = new Uint8Array([1]).buffer;
-      const upload = new Uint8Array([2]).buffer;
-      loadCachedFontsMock.mockResolvedValueOnce([
-        {
-          ...tuple,
-          source: 'google',
-          subsetTag: subsetTags[0],
-          ttf: google,
-          lastUsed: 1,
-        },
-        {
-          ...tuple,
-          source: 'upload',
-          subsetTag: subsetTags[1],
-          ttf: upload,
-          lastUsed: 1,
-        },
-      ]);
-
-      await loadDocumentFonts(makePageWithScannedFonts([tuple]));
-
-      expect(registerFontMock).toHaveBeenCalledTimes(1);
-      expect(registerFontMock.mock.calls[0]?.[1]).toBe(
-        winner === 'google' ? google : upload,
+    expect(registerFontMock).toHaveBeenCalledTimes(scenarios.length);
+    for (const { tuple, expected } of scenarios) {
+      const registration = registerFontMock.mock.calls.find(
+        ([, , options]) =>
+          (options as { weight: number }).weight === tuple.weight,
       );
+      expect(registration?.[1]).toBe(expected.ttf);
       expect(touchFontMock).toHaveBeenCalledWith(
-        'Roboto',
-        400,
+        tuple.family,
+        tuple.weight,
         false,
-        winner,
-        subsetTags[winner === 'google' ? 0 : 1],
+        expected.source,
+        expected.subsetTag,
       );
-    },
-  );
+    }
+  });
 });
 
 describe('loadDocumentFonts StrictMode loser-bootstrap gate (font-count)', () => {
@@ -781,7 +615,7 @@ describe('loadDocumentFonts StrictMode loser-bootstrap gate (font-count)', () =>
     >[0];
   }
 
-  it('loser resolving AFTER winner does NOT write the font-count (winner owns the slot)', async () => {
+  it('only the current bootstrap publishes the shared font count', async () => {
     // The reverse-order race for the shared harfbuzz font-count write. The
     // loser's fire-and-forget `loadDocumentFonts` resolves after the winner
     // already claimed ownership. The loser's handle reads `isCurrent() ===
@@ -791,7 +625,8 @@ describe('loadDocumentFonts StrictMode loser-bootstrap gate (font-count)', () =>
       await import('@/features/editor/core/fonts/bootstrapWebFonts');
 
     const loser = createDocObserverHandle(fakeScene('loser'));
-    createDocObserverHandle(fakeScene('winner'));
+    const winner = createDocObserverHandle(fakeScene('winner'));
+    expect(winner.isCurrent()).toBe(true);
     expect(loser.isCurrent()).toBe(false);
 
     setCurrentDocFontCountMock.mockClear();
@@ -803,26 +638,13 @@ describe('loadDocumentFonts StrictMode loser-bootstrap gate (font-count)', () =>
     );
 
     expect(setCurrentDocFontCountMock).not.toHaveBeenCalled();
-  });
-
-  it('current owner writes the font-count', async () => {
-    vi.resetModules();
-    const { createDocObserverHandle, loadDocumentFonts } =
-      await import('@/features/editor/core/fonts/bootstrapWebFonts');
-
-    const winner = createDocObserverHandle(fakeScene('winner'));
-    expect(winner.isCurrent()).toBe(true);
-
-    setCurrentDocFontCountMock.mockClear();
 
     await loadDocumentFonts(
       makePage([{ family: 'A', weight: 400, italic: false }]),
       undefined,
       winner,
     );
-
-    // harfbuzz LRU sizing is needed on render-core too — ungated.
-    expect(setCurrentDocFontCountMock).toHaveBeenCalledWith(1);
+    expect(setCurrentDocFontCountMock).toHaveBeenCalledExactlyOnceWith(1);
   });
 
   it("uses the caller's page scan instead of scanning the page again", async () => {
@@ -848,20 +670,6 @@ describe('loadDocumentFonts StrictMode loser-bootstrap gate (font-count)', () =>
     expect(setCurrentDocFontCountMock).toHaveBeenCalledWith(2);
     expect(result.scanned).toHaveLength(2);
   });
-
-  it('no handle (standalone caller) writes the font-count', async () => {
-    vi.resetModules();
-    const { loadDocumentFonts } =
-      await import('@/features/editor/core/fonts/bootstrapWebFonts');
-
-    setCurrentDocFontCountMock.mockClear();
-
-    await loadDocumentFonts(
-      makePage([{ family: 'A', weight: 400, italic: false }]),
-    );
-
-    expect(setCurrentDocFontCountMock).toHaveBeenCalledWith(1);
-  });
 });
 
 describe('createDocObserverHandle — font-load observer wiring', () => {
@@ -874,17 +682,6 @@ describe('createDocObserverHandle — font-load observer wiring', () => {
       typeof import('@/features/editor/core/fonts/bootstrapWebFonts').createDocObserverHandle
     >[0];
   }
-
-  it('wires the font-load observer against the initial scene', async () => {
-    vi.resetModules();
-    const { createDocObserverHandle } =
-      await import('@/features/editor/core/fonts/bootstrapWebFonts');
-    const scene = fakeScene('s1');
-    createDocObserverHandle(scene);
-
-    expect(attachFontLoadObserverMock).toHaveBeenCalledTimes(1);
-    expect(attachFontLoadObserverMock.mock.calls[0]?.[0]?.scene).toBe(scene);
-  });
 
   it('loads an edited weight from the embedded document font through the live observer', async () => {
     vi.resetModules();
@@ -937,30 +734,6 @@ describe('createDocObserverHandle — font-load observer wiring', () => {
     }
   });
 
-  it('rewireForScene detaches the prior font-load observer and attaches a fresh one (page switch)', async () => {
-    vi.resetModules();
-    const fontUnsub1 = vi.fn();
-    const fontUnsub2 = vi.fn();
-    attachFontLoadObserverMock
-      .mockImplementationOnce(() => fontUnsub1)
-      .mockImplementationOnce(() => fontUnsub2);
-
-    const { createDocObserverHandle } =
-      await import('@/features/editor/core/fonts/bootstrapWebFonts');
-    const scene1 = fakeScene('s1');
-    const scene2 = fakeScene('s2');
-
-    const handle = createDocObserverHandle(scene1);
-    expect(fontUnsub1).not.toHaveBeenCalled();
-
-    handle.rewireForScene(scene2);
-    expect(fontUnsub1).toHaveBeenCalledTimes(1);
-    expect(fontUnsub2).not.toHaveBeenCalled();
-
-    expect(attachFontLoadObserverMock).toHaveBeenCalledTimes(2);
-    expect(attachFontLoadObserverMock.mock.calls[1]?.[0]?.scene).toBe(scene2);
-  });
-
   it('rewireForScene onto the scene it already observes keeps that observer (no second page scan)', async () => {
     // Publishing the first page re-points the handle at the scene it was
     // created for. Re-attaching there re-read every text node of the page —
@@ -990,79 +763,54 @@ describe('createDocObserverHandle — font-load observer wiring', () => {
     expect(fontUnsub).toHaveBeenCalledTimes(1);
   });
 
-  it("hands the caller's page scan to the initial observer only", async () => {
-    vi.resetModules();
-    const { createDocObserverHandle } =
-      await import('@/features/editor/core/fonts/bootstrapWebFonts');
-    const usages = [
-      { family: 'A', weight: 400, italic: false, codepoints: [65] },
-    ];
-    const handle = createDocObserverHandle(
-      fakeScene('s1'),
-      undefined,
-      undefined,
-      usages,
-    );
-    handle.rewireForScene(fakeScene('s2'));
-
-    expect(attachFontLoadObserverMock.mock.calls[0]?.[0]).toMatchObject({
-      initialUsages: usages,
-    });
-    // A later page was never scanned by the caller; its observer scans it.
-    expect(
-      attachFontLoadObserverMock.mock.calls[1]?.[0]?.initialUsages,
-    ).toBeUndefined();
-  });
-
-  it('dispose unsubscribes the font-load observer and resets the shared font-count (owner)', async () => {
-    vi.resetModules();
-    const fontUnsub = vi.fn();
-    attachFontLoadObserverMock.mockImplementationOnce(() => fontUnsub);
-
-    const { createDocObserverHandle } =
-      await import('@/features/editor/core/fonts/bootstrapWebFonts');
-    const handle = createDocObserverHandle(fakeScene('s1'));
-    setCurrentDocFontCountMock.mockClear();
-    handle.dispose();
-
-    expect(fontUnsub).toHaveBeenCalledTimes(1);
-    // Sole owner → dispose resets the shared LRU sizing slot.
-    expect(setCurrentDocFontCountMock).toHaveBeenCalledWith(0);
-  });
-
-  it('dispose is idempotent across repeated calls', async () => {
-    vi.resetModules();
-    const fontUnsub = vi.fn();
-    attachFontLoadObserverMock.mockImplementationOnce(() => fontUnsub);
-
-    const { createDocObserverHandle } =
-      await import('@/features/editor/core/fonts/bootstrapWebFonts');
-    const handle = createDocObserverHandle(fakeScene('s1'));
-    handle.dispose();
-    handle.dispose();
-    expect(fontUnsub).toHaveBeenCalledTimes(1);
-  });
-
-  it('subscribe / unsubscribe counts balance across a session (open → switch → switch → close)', async () => {
+  it('hands off the initial scan, balances subscriptions through page switches, and disposes once', async () => {
     vi.resetModules();
     const fontUnsubs: ReturnType<typeof vi.fn>[] = [];
     attachFontLoadObserverMock.mockImplementation(() => {
-      const u = vi.fn();
-      fontUnsubs.push(u);
-      return u;
+      const unsubscribe = vi.fn();
+      fontUnsubs.push(unsubscribe);
+      return unsubscribe;
     });
-
     const { createDocObserverHandle } =
       await import('@/features/editor/core/fonts/bootstrapWebFonts');
-    const handle = createDocObserverHandle(fakeScene('s1'));
-    handle.rewireForScene(fakeScene('s2'));
-    handle.rewireForScene(fakeScene('s3'));
-    handle.dispose();
+    const first = fakeScene('first');
+    const second = fakeScene('second');
+    const third = fakeScene('third');
+    const usages = [
+      { family: 'A', weight: 400, italic: false, codepoints: [65] },
+    ];
+    const handle = createDocObserverHandle(first, undefined, undefined, usages);
+    expect(attachFontLoadObserverMock).toHaveBeenCalledOnce();
+    expect(attachFontLoadObserverMock.mock.calls[0]?.[0].scene).toBe(first);
+    expect(attachFontLoadObserverMock.mock.calls[0]?.[0].initialUsages).toBe(
+      usages,
+    );
+    expect(fontUnsubs[0]).not.toHaveBeenCalled();
 
-    expect(fontUnsubs.length).toBe(3);
-    for (const u of fontUnsubs) {
-      expect(u).toHaveBeenCalledTimes(1);
-    }
+    handle.rewireForScene(second);
+    expect(attachFontLoadObserverMock).toHaveBeenCalledTimes(2);
+    expect(attachFontLoadObserverMock.mock.calls[1]?.[0].scene).toBe(second);
+    expect(
+      attachFontLoadObserverMock.mock.calls[1]?.[0].initialUsages,
+    ).toBeUndefined();
+    expect(fontUnsubs[0]).toHaveBeenCalledOnce();
+    expect(fontUnsubs[1]).not.toHaveBeenCalled();
+
+    handle.rewireForScene(third);
+    expect(attachFontLoadObserverMock).toHaveBeenCalledTimes(3);
+    expect(attachFontLoadObserverMock.mock.calls[2]?.[0].scene).toBe(third);
+    expect(
+      attachFontLoadObserverMock.mock.calls[2]?.[0].initialUsages,
+    ).toBeUndefined();
+    expect(fontUnsubs[1]).toHaveBeenCalledOnce();
+    expect(fontUnsubs[2]).not.toHaveBeenCalled();
+
+    setCurrentDocFontCountMock.mockClear();
+    handle.dispose();
+    handle.dispose();
+    for (const unsubscribe of fontUnsubs)
+      expect(unsubscribe).toHaveBeenCalledOnce();
+    expect(setCurrentDocFontCountMock).toHaveBeenCalledExactlyOnceWith(0);
   });
 
   it('StrictMode race — loser handle disposing AFTER winner attaches leaves the winner intact', async () => {

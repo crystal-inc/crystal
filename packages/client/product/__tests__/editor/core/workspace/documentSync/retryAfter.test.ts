@@ -16,19 +16,20 @@ describe('parseRetryAfter', () => {
     expect(MAX_RETRY_AFTER_MS).toBe(60_000);
   });
 
-  it.each([IMF_FIXDATE, RFC_850, ASCTIME])(
-    'parses the HTTP-date %s as UTC, independent of the local time zone',
-    (value) => {
-      try {
-        for (const zone of ['UTC', 'America/New_York', 'Asia/Tokyo']) {
-          vi.stubEnv('TZ', zone);
-          expect(parseRetryAfter(value, NOW)).toBe(7000);
+  it('parses all HTTP-date formats as UTC in every local time zone', () => {
+    try {
+      for (const zone of ['UTC', 'America/New_York', 'Asia/Tokyo']) {
+        vi.stubEnv('TZ', zone);
+        for (const value of [IMF_FIXDATE, RFC_850, ASCTIME]) {
+          expect
+            .soft(parseRetryAfter(value, NOW), `${value} in ${zone}`)
+            .toBe(7000);
         }
-      } finally {
-        vi.unstubAllEnvs();
       }
-    },
-  );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   it('reads a two-digit RFC 850 year as the most recent matching past year', () => {
     const now = Date.UTC(2026, 8, 24, 0, 0, 0);
@@ -40,22 +41,28 @@ describe('parseRetryAfter', () => {
     expect(parseRetryAfter('Friday, 24-Sep-99 00:00:00 GMT', now)).toBe(0);
   });
 
-  it.each([
-    null,
-    '',
-    '   ',
-    '-1',
-    '1.5',
-    '+3',
-    'soon',
-    '0x10',
-    'Sun, 32 Nov 1994 08:49:37 GMT',
-    'Sun, 06 Nov 1994 24:49:37 GMT',
-    'Sun, 06 Foo 1994 08:49:37 GMT',
-    'Sun, 06 Nov 1994 08:49:37 UTC',
-    'Sun, 31 Feb 1994 08:49:37 GMT',
-  ])('rejects the malformed value %j', (value) => {
-    expect(parseRetryAfter(value, NOW)).toBeNull();
+  it('rejects missing and malformed Retry-After headers', () => {
+    const values = [
+      null,
+      '',
+      '   ',
+      '-1',
+      '1.5',
+      '+3',
+      'soon',
+      '0x10',
+      'Sun, 32 Nov 1994 08:49:37 GMT',
+      'Sun, 06 Nov 1994 24:49:37 GMT',
+      'Sun, 06 Foo 1994 08:49:37 GMT',
+      'Sun, 06 Nov 1994 08:49:37 UTC',
+      'Sun, 31 Feb 1994 08:49:37 GMT',
+    ];
+
+    for (const value of values) {
+      expect
+        .soft(parseRetryAfter(value, NOW), JSON.stringify(value))
+        .toBeNull();
+    }
   });
 
   it('treats a past date as no wait', () => {
