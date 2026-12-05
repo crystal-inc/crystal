@@ -106,26 +106,9 @@ describe('resolveBoxLabelPlacement — the rotation matrix', () => {
 describe('resolveBoxLabelPlacement — edge-selection and readability boundaries', () => {
   const EPSILON_DEG = 0.001;
 
-  for (const boundary of [45, 135, -45, -135]) {
-    it(`resolves deterministically across the ${boundary}° tie`, () => {
-      const before = resolveBoxLabelPlacement(turned(boundary - EPSILON_DEG), TOP_START)!;
-      const at = resolveBoxLabelPlacement(turned(boundary), TOP_START)!;
-      const after = resolveBoxLabelPlacement(turned(boundary + EPSILON_DEG), TOP_START)!;
-
-      for (const placement of [before, at, after]) {
-        expect(placement.angleRad).toBeGreaterThan(-HALF_PI);
-        expect(placement.angleRad).toBeLessThanOrEqual(HALF_PI);
-        expect(placement.normal.y).toBeLessThan(0);
-      }
-      // The tie resolves to ONE of its two neighbours, never to a third edge.
-      expect([before.edgeIndex, after.edgeIndex]).toContain(at.edgeIndex);
-    });
-  }
-
   /**
-   * The other half of the boundary claim. Above: the placement resolves
-   * deterministically either side of a tie. Here: whichever way it resolves,
-   * the three things built on it are ONE rectangle.
+   * Exact edge and angle expectations pin the diagonal ties. The three things
+   * built on each placement are ONE rectangle.
    *
    * They are three because they are reached by three different routes. The
    * collision pass compares `bounds.aabb`; the click target is `bounds.quad`,
@@ -207,6 +190,7 @@ describe('resolveBoxLabelPlacement — edge-selection and readability boundaries
           const label = labels[0]!;
           const edge = edges[index]!;
           expect(label.placement.edgeIndex, `at ${rotation}°`).toBe(edge);
+          expect(label.placement.normal.y, `at ${rotation}°`).toBeLessThan(0);
           // Local edges differ by 90°. Fold the authored angle onto the
           // readable half-turn so a stale placement fails even on the same edge.
           const angle = ((rotation + edge * 90 + 270) % 180) - 90;

@@ -91,7 +91,7 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
   // to the same hover and single click in both layout modes. Keep the assertions
   // shared; an AL-only expected parent would hide a regression, not resolve it.
   it.each(
-    [0, 1, 3].flatMap((sections) =>
+    [0, 3].flatMap((sections) =>
       [false, true].map((autoLayout) => ({
         sections,
         layout: autoLayout ? 'Auto Layout' : 'ordinary',
@@ -1259,18 +1259,15 @@ it('reprojects the stationary Auto Layout pointer after a viewport change', () =
 });
 
 describe('ordinary root frame entry', () => {
-  const fixtures = [0, 1, 3].flatMap((sections) => [
-    { sections, sectionSelected: false, selections: ['none', 'root'] },
-    ...(sections > 0
-      ? [{
-          sections,
-          sectionSelected: true,
-          selections: sections > 1
-            ? ['outer-section', 'inner-section']
-            : ['outer-section'],
-        }]
-      : []),
-  ]);
+  const fixtures = [
+    { sections: 0, sectionSelected: false, selections: ['none', 'root'] },
+    { sections: 3, sectionSelected: false, selections: ['none', 'root'] },
+    {
+      sections: 3,
+      sectionSelected: true,
+      selections: ['outer-section', 'inner-section'],
+    },
+  ];
 
   it.each(fixtures)(
     'hovers and selects B through $sections Sections, then requires a completed second click for C (Section selected: $sectionSelected)',

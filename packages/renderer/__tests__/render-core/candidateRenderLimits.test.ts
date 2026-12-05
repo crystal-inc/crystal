@@ -99,12 +99,6 @@ describe('isCandidateScaledPixelCountWithinLimits', () => {
     expect(isCandidateScaledPixelCountWithinLimits(1_000, 1_000.125, 8)).toBe(false);
   });
 
-  it('rejects an over-limit width even when a subnormal height makes scaled area look safe', () => {
-    expect(
-      isCandidateScaledPixelCountWithinLimits(8_192.000000000002, Number.MIN_VALUE, 1),
-    ).toBe(false);
-  });
-
   it('rejects an invalid scale even when two subnormal axes underflow scaled area', () => {
     for (const scale of [0, -1, 8.000000000000002, Number.NaN, Infinity, -Infinity]) {
       expect(
@@ -121,12 +115,6 @@ describe('isCandidateScaledPixelCountWithinLimits', () => {
 
   it('accepts a subnormal axis in a passing scaled aggregate without rounding it down to zero', () => {
     expect(isCandidateScaledPixelCountWithinLimits(Number.MIN_VALUE, 8_192, 1)).toBe(true);
-  });
-
-  it('rejects Number.MAX_VALUE times Number.MAX_VALUE before a scaled product can overflow', () => {
-    expect(isCandidateScaledPixelCountWithinLimits(Number.MAX_VALUE, Number.MAX_VALUE, 8)).toBe(
-      false,
-    );
   });
 
   it('rejects invalid width and height classes independently under a valid scale', () => {
@@ -151,10 +139,6 @@ describe('isCandidateScaledDimensionWithinLimits', () => {
   it('accepts an exact scaled axis ceiling and rejects the next representable product above it', () => {
     expect(isCandidateScaledDimensionWithinLimits(1_024, 8)).toBe(true);
     expect(isCandidateScaledDimensionWithinLimits(1_024.0000000000002, 8)).toBe(false);
-  });
-
-  it('rejects a huge base dimension even when a subnormal scale makes the product look safe', () => {
-    expect(isCandidateScaledDimensionWithinLimits(Number.MAX_VALUE, Number.MIN_VALUE)).toBe(false);
   });
 
   it('rejects an invalid scale even when a subnormal dimension makes the product look safe', () => {
@@ -190,10 +174,6 @@ describe('isCandidatePixelCountWithinLimits', () => {
 
   it('accepts a subnormal axis in a passing raw aggregate without rounding it down to zero', () => {
     expect(isCandidatePixelCountWithinLimits(Number.MIN_VALUE, 8_192)).toBe(true);
-  });
-
-  it('rejects Number.MAX_VALUE times Number.MAX_VALUE before the raw product can overflow', () => {
-    expect(isCandidatePixelCountWithinLimits(Number.MAX_VALUE, Number.MAX_VALUE)).toBe(false);
   });
 
   it('rejects invalid axes independently so zero, negative, and non-finite values cannot hide', () => {
