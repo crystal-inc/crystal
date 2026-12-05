@@ -678,8 +678,3 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
     ],
   },
 ];
-
-/** The whole table, flattened — the runner iterates this. */
-export const ALL_CASES: readonly ValueParsingCase[] = CASE_GROUPS.flatMap(
-  (g) => g.cases,
-);

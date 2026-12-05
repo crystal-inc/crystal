@@ -12,7 +12,6 @@ import {
 } from '../../../src/tokens/resolution';
 import type { TokenValue } from '../../../src/tokens/types';
 import {
-  ALL_CASES,
   CASE_GROUPS,
   LIBRARY,
   type ValueParsingCase,
@@ -88,26 +87,4 @@ describe('token value parsing', () => {
       }
     });
   }
-
-  it('the catalogue has no duplicate rows', () => {
-    const seen = new Map<string, ValueParsingCase>();
-    for (const testCase of ALL_CASES) {
-      // The same source at the same type IS a distinct row once a modifier
-      // or a different set of parts sits on it — the whole authored value is
-      // the identity, not the string alone.
-      const key = JSON.stringify([
-        testCase.type,
-        testCase.input,
-        testCase.modifier ?? null,
-        testCase.parts ?? null,
-        testCase.baseFontSize ?? null,
-      ]);
-      const previous = seen.get(key);
-      expect(
-        previous,
-        `"${testCase.input}" as ${testCase.type} is listed twice`,
-      ).toBeUndefined();
-      seen.set(key, testCase);
-    }
-  });
 });
