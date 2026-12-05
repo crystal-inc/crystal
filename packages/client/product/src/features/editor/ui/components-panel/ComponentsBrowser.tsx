@@ -8,8 +8,8 @@ import { ComponentItem, type ComponentItemActions } from './ComponentItem';
 import { DROP_TARGET_ATTRIBUTE } from './useComponentDrag';
 import { RenameField } from './RenameField';
 import {
+  CAPTION_ACTION_CLASS,
   CAPTION_CLASS,
-  CHEVRON_COLUMN_PX,
   DROP_OVER_CLASS,
   INDENT_PX,
   ROW_CLASS,
@@ -100,11 +100,11 @@ export function ComponentsBrowser({
 
   return (
     <div className='flex min-h-0 flex-1 flex-col'>
-      <div className='shrink-0 px-3 pb-1 pt-1'>
-        <label className='flex h-8 min-w-0 items-center gap-2 rounded-[8px] bg-[var(--panel-input-bg)] px-2'>
+      <div className='shrink-0 px-3 pb-2 pt-2'>
+        <label className='flex h-7 min-w-0 items-center gap-2 rounded-[6px] bg-[var(--panel-input-bg)] px-2'>
           <Search
             aria-hidden
-            size={14}
+            size={13}
             strokeWidth={1.5}
             className='shrink-0 text-[var(--page-tab-resource-icon)]'
           />
@@ -114,11 +114,11 @@ export function ComponentsBrowser({
             placeholder='Search components'
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
-            className='min-w-0 flex-1 bg-transparent text-label font-[420] text-foreground outline-none placeholder:text-app-label-muted'
+            className='min-w-0 flex-1 bg-transparent text-[13px] font-[450] text-foreground outline-none placeholder:text-foreground-subtle'
           />
         </label>
       </div>
-      <div className='flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-4'>
+      <div className='flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-4'>
         <Group
           label={rootName}
           count={tree.total}
@@ -131,6 +131,19 @@ export function ComponentsBrowser({
             <ContextMenu.Item onSelect={() => context.newFolder('')}>
               New folder
             </ContextMenu.Item>
+          }
+          action={
+            searching ? null : (
+              <button
+                type='button'
+                aria-label='New folder'
+                title='New folder'
+                onClick={() => context.newFolder('')}
+                className={CAPTION_ACTION_CLASS}
+              >
+                <Plus aria-hidden size={14} strokeWidth={1.5} />
+              </button>
+            )
           }
           privateLabel
         >
@@ -150,30 +163,17 @@ export function ComponentsBrowser({
           ) : searching && tree.total === 0 ? (
             <Note>Nothing is named like “{query.trim()}”.</Note>
           ) : null}
-          {searching ? null : (
-            <button
-              type='button'
-              onClick={() => context.newFolder('')}
-              style={{ paddingLeft: ROW_INSET_PX - 4 + CHEVRON_COLUMN_PX }}
-              className={ROW_CLASS}
-            >
-              <span className={ROW_ICON_CLASS}>
-                <Plus aria-hidden size={16} strokeWidth={1.5} />
-              </span>
-              New folder
-            </button>
-          )}
         </Group>
         <Group label='Shared'>
-          <ul className='flex list-none flex-col gap-0.5 p-0'>
+          <ul className='flex list-none flex-col gap-px p-0'>
             <SharedRow
-              icon={<Globe aria-hidden size={16} strokeWidth={1.5} />}
+              icon={<Globe aria-hidden size={14} strokeWidth={1.5} />}
               label='All files'
               scope='all-files'
               title='Drag a component here to share it with every file'
             />
             <SharedRow
-              icon={<Folder aria-hidden size={16} strokeWidth={1.5} />}
+              icon={<Folder aria-hidden size={14} strokeWidth={1.5} />}
               label={projectName ?? 'This project'}
               scope='project'
               title={
@@ -195,6 +195,7 @@ function Group({
   count,
   dropTarget,
   menu,
+  action,
   privateLabel = false,
   children,
 }: {
@@ -202,25 +203,28 @@ function Group({
   readonly count?: number;
   readonly dropTarget?: Record<string, string>;
   readonly menu?: ReactNode;
+  /** A heading action, revealed on hover — e.g. New folder. */
+  readonly action?: ReactNode;
   readonly privateLabel?: boolean;
   readonly children: ReactNode;
 }) {
   const caption = (
     <h3 {...dropTarget} className={cn(CAPTION_CLASS, DROP_OVER_CLASS)}>
       <span
-        className='min-w-0 flex-1 truncate'
+        className='min-w-0 truncate'
         {...(privateLabel ? REPLAY_PRIVATE : {})}
       >
         {label}
       </span>
-      {count ? <span className='tabular-nums'>{count}</span> : null}
+      {count ? (
+        <span className='tabular-nums font-normal opacity-80'>{count}</span>
+      ) : null}
+      <span className='flex-1' />
+      {action}
     </h3>
   );
   return (
-    <section
-      aria-label={label}
-      className='flex flex-col gap-0.5 pt-4 first:pt-2'
-    >
+    <section aria-label={label} className='flex flex-col gap-px pt-3 first:pt-0'>
       {menu ? (
         <ContextMenu appearance='inverted'>
           <ContextMenu.Trigger>{caption}</ContextMenu.Trigger>
@@ -248,7 +252,7 @@ function FolderBranch({
     context.renaming?.kind === 'folder' &&
     context.renaming.path === folder.path;
   return (
-    <section aria-label={folder.name} className='flex flex-col gap-0.5'>
+    <section aria-label={folder.name} className='flex flex-col gap-px'>
       <ContextMenu appearance='inverted'>
         <ContextMenu.Trigger>
           <div
@@ -267,21 +271,11 @@ function FolderBranch({
               [DROP_TARGET_ATTRIBUTE]: 'folder',
               'data-folder-path': folder.path,
             }}
-            style={{ paddingLeft: ROW_INSET_PX - 4 + depth * INDENT_PX }}
-            className={cn(ROW_CLASS, 'gap-1', DROP_OVER_CLASS)}
+            style={{ paddingLeft: ROW_INSET_PX + depth * INDENT_PX }}
+            className={cn(ROW_CLASS, DROP_OVER_CLASS)}
           >
-            <ChevronRight
-              aria-hidden
-              size={10}
-              strokeWidth={2}
-              className={cn(
-                'shrink-0 text-[var(--page-tab-resource-icon)] transition-transform duration-150 motion-reduce:transition-none',
-                open && 'rotate-90',
-              )}
-              style={{ width: CHEVRON_COLUMN_PX - 4 }}
-            />
-            <span className={cn(ROW_ICON_CLASS, 'mr-1')}>
-              <Folder aria-hidden size={16} strokeWidth={1.5} />
+            <span className={ROW_ICON_CLASS}>
+              <Folder aria-hidden size={14} strokeWidth={1.5} />
             </span>
             {renaming ? (
               <RenameField
@@ -295,9 +289,19 @@ function FolderBranch({
               />
             ) : (
               <>
-                <span className='min-w-0 flex-1 truncate' {...REPLAY_PRIVATE}>
+                <span className='min-w-0 truncate' {...REPLAY_PRIVATE}>
                   {folder.name}
                 </span>
+                <ChevronRight
+                  aria-hidden
+                  size={10}
+                  strokeWidth={2}
+                  className={cn(
+                    '-ml-0.5 shrink-0 text-foreground-subtle transition-transform duration-150 motion-reduce:transition-none',
+                    open && 'rotate-90',
+                  )}
+                />
+                <span className='flex-1' />
                 <span className={ROW_COUNT_CLASS}>{folder.total}</span>
               </>
             )}
@@ -355,12 +359,12 @@ function ComponentRows({
 }) {
   if (entries.length === 0) return null;
   return (
-    <ul className='flex list-none flex-col gap-0.5 p-0'>
+    <ul className='flex list-none flex-col gap-px p-0'>
       {entries.map((entry) => (
         <ComponentItem
           key={`${entry.pageId}:${entry.componentSetId}`}
           entry={entry}
-          indent={ROW_INSET_PX - 4 + depth * INDENT_PX + CHEVRON_COLUMN_PX}
+          indent={ROW_INSET_PX + depth * INDENT_PX}
           active={context.activeComponentIds.has(entry.componentSetId)}
           renaming={
             context.renaming?.kind === 'component' &&
@@ -397,7 +401,7 @@ function SharedRow({
       aria-label={label}
       title={title}
       {...{ [DROP_TARGET_ATTRIBUTE]: 'shared', 'data-share-scope': scope }}
-      style={{ paddingLeft: ROW_INSET_PX - 4 + CHEVRON_COLUMN_PX }}
+      style={{ paddingLeft: ROW_INSET_PX }}
       className={cn(ROW_CLASS, 'cursor-default', DROP_OVER_CLASS)}
     >
       <span className={ROW_ICON_CLASS}>{icon}</span>
@@ -410,10 +414,7 @@ function SharedRow({
 
 function Note({ children }: { readonly children: ReactNode }) {
   return (
-    <p
-      className='py-1.5 pr-2 text-[12px] leading-4 text-foreground-subtle'
-      style={{ paddingLeft: ROW_INSET_PX - 4 + CHEVRON_COLUMN_PX }}
-    >
+    <p className='px-2 py-1 text-[12px] leading-4 text-foreground-subtle'>
       {children}
     </p>
   );

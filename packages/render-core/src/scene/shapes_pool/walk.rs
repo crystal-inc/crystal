@@ -11,7 +11,6 @@ pub(crate) const SCENE_WALK_VISIT_LIMIT: usize = 100_000;
 pub(crate) enum SceneWalkError {
     Limit,
     Cycle,
-    DepthLimit,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,15 +105,10 @@ pub(crate) struct SceneWalkState {
     active: HashSet<u32>,
     complete: HashSet<u32>,
     budget: SceneWalkBudget,
-    max_depth: Option<usize>,
 }
 
 impl SceneWalkState {
-    pub fn with_limits(
-        options: SceneWalkOptions,
-        visit_limit: usize,
-        max_depth: Option<usize>,
-    ) -> Self {
+    pub fn with_limit(options: SceneWalkOptions, visit_limit: usize) -> Self {
         Self {
             next_root: 0,
             options,
@@ -122,7 +116,6 @@ impl SceneWalkState {
             active: HashSet::new(),
             complete: HashSet::new(),
             budget: SceneWalkBudget::with_limit(visit_limit),
-            max_depth,
         }
     }
 
@@ -158,7 +151,7 @@ impl SceneWalkState {
                     return Ok(None);
                 };
                 self.next_root += 1;
-                self.push(root, None)?;
+                self.push(root, None);
             }
 
             let frame_index = self.stack.len() - 1;
@@ -198,7 +191,7 @@ impl SceneWalkState {
                 let child = children[self.stack[frame_index].next_child];
                 self.stack[frame_index].next_child += 1;
                 let scope = self.stack[frame_index].instance_scope;
-                self.push(child, scope)?;
+                self.push(child, scope);
                 continue;
             }
 
@@ -216,7 +209,7 @@ impl SceneWalkState {
                             instance_id: id,
                             variant_root: variant,
                         }),
-                    )?;
+                    );
                     continue;
                 }
             }
@@ -232,13 +225,7 @@ impl SceneWalkState {
         &mut self,
         id: u32,
         instance_scope: Option<SceneWalkInstanceScope>,
-    ) -> Result<(), SceneWalkError> {
-        if self
-            .max_depth
-            .is_some_and(|limit| self.stack.len() >= limit)
-        {
-            return Err(SceneWalkError::DepthLimit);
-        }
+    ) {
         self.stack.push(Frame {
             id,
             instance_scope,
@@ -246,7 +233,6 @@ impl SceneWalkState {
             next_child: 0,
             variant_scheduled: false,
         });
-        Ok(())
     }
 }
 
@@ -272,7 +258,7 @@ impl<'a> SceneWalk<'a> {
         Self {
             source,
             roots,
-            state: SceneWalkState::with_limits(options, limit, None),
+            state: SceneWalkState::with_limit(options, limit),
         }
     }
 
@@ -306,9 +292,7 @@ mod tests {
         }
 
         fn children_of(&self, id: u32) -> &[u32] {
-            (id == self.root.id)
-                .then_some(self.children.as_slice())
-                .unwrap_or(&[])
+            if id == self.root.id { self.children.as_slice() } else { &[] }
         }
 
         fn text_version(&self, _id: u32) -> u64 {
@@ -388,13 +372,12 @@ mod tests {
             instance_variant: Some(10),
             ..Shape::default()
         });
-        let mut walk = SceneWalkState::with_limits(
+        let mut walk = SceneWalkState::with_limit(
             SceneWalkOptions {
                 follow_instance_variants: true,
                 visible_only: true,
             },
             10,
-            None,
         );
         let roots = [20];
 

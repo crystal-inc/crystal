@@ -5,12 +5,15 @@ import {
   fromWorkspace,
   restrictToRenderScope,
   type CrystalDocument,
+  type RenderScope,
   type CrystalNode,
 } from '@repo/crystal-format'
-import type { SceneGraph } from '@repo/engine/scene'
-import type { BaseNode } from '@repo/engine/nodes'
+import { isInComponentDefinitionByLookup, type SceneGraph } from '@repo/engine/scene'
+import { nodeImageSources, type BaseNode } from '@repo/engine/nodes'
 import { getEffectPadding, getNodeStrokeOutset, getNodeWorldCorners } from '@repo/engine/geometry'
-import { WorkspaceDoc } from '@repo/workspace'
+import { measureDevWork } from '@repo/shared'
+import { textBodyStats } from '@repo/renderer/render-core/readback/export/textWorkingBytes'
+import { createSceneOverrideImageLookup, WorkspaceDoc } from '@repo/workspace'
 
 /**
  * The page a raster draws, as a live scene graph in an ephemeral, unpersisted workspace.
@@ -38,11 +41,30 @@ export type RasterSceneOutcome =
 
 let sequence = 0
 
+export interface RasterSceneScope extends RenderScope {
+  readonly document: CrystalDocument
+}
+
+/** Empty rootIds selects the page's current roots, in the supplied document. */
+export function requestedRasterSceneRoots(scope: RasterSceneScope, pageId: string): readonly string[] {
+  return scope.rootIds.length ? scope.rootIds : childrenOf(scope.document, `page:${pageId}`)
+}
+
+/** The requested layout islands and transitive component definitions, shared by live and isolated reads. */
+export function prepareRasterSceneScope(source: CrystalDocument, input: RenderScope): RasterSceneScope {
+  const document = measureDevWork('agent.raster.scope', () => restrictToRenderScope(source, input))
+  return { document, rootIds: input.rootIds, ...(input.pageId === undefined ? {} : { pageId: input.pageId }) }
+}
+
 export async function buildRasterScene(
   source: CrystalDocument,
-  input: { readonly pageId?: string; readonly rootIds: readonly string[]; readonly maxNodes: number },
+  input: RenderScope & { readonly maxNodes: number },
 ): Promise<RasterSceneOutcome> {
-  const document = restrictToRenderScope(source, input)
+  return materializeRasterScene(prepareRasterSceneScope(source, input), input.maxNodes)
+}
+
+export async function materializeRasterScene(input: RasterSceneScope, maxNodes: number): Promise<RasterSceneOutcome> {
+  const { document } = input
   const pageId = input.pageId
     ?? input.rootIds.map((id) => document.nodes.get(id)?.pageId).find((id) => id !== undefined)
     ?? document.pages[0]?.id
@@ -60,7 +82,7 @@ export async function buildRasterScene(
       const id = stack.pop()!
       const node = document.nodes.get(id)
       if (!node || nodes.has(id)) continue
-      if (nodes.size >= input.maxNodes) {
+      if (nodes.size >= maxNodes) {
         tooLarge = true
         return
       }
@@ -81,13 +103,12 @@ export async function buildRasterScene(
     }
   }
   if (tooLarge) {
-    return { ok: false, reason: 'too-large', detail: `page has more than ${input.maxNodes} nodes` }
+    return { ok: false, reason: 'too-large', detail: `page has more than ${maxNodes} nodes` }
   }
   for (const [key, children] of childOrder) childOrder.set(key, children.filter((id) => nodes.has(id)))
   childOrder.set(`page:${pageId}`, pageRoots.filter((id) => nodes.has(id)))
 
-  const wanted = input.rootIds.length > 0 ? input.rootIds : childrenOf(document, `page:${pageId}`)
-  const roots = [...new Set(wanted)]
+  const roots = [...new Set(requestedRasterSceneRoots(input, pageId))]
     .filter((id) => order.has(id))
     .sort((left, right) => order.get(left)! - order.get(right)!)
   if (roots.length === 0) return { ok: false, reason: 'empty-scope', detail: 'no requested node is on the page' }
@@ -109,10 +130,12 @@ export async function buildRasterScene(
   })
   try {
     const diagnostics = new Set<string>()
-    const applied = await applyPatch(workspace, diff(fromWorkspace(workspace), scoped), {
+    const patch = measureDevWork('agent.raster.diff', () => diff(fromWorkspace(workspace), scoped))
+    // This span ends at the first yield. The caller separately records total build time.
+    const applied = await measureDevWork('agent.raster.apply-before-yield', () => applyPatch(workspace, patch, {
       label: 'Design raster',
       authority: { kind: 'user' },
-    })
+    }), () => ({ operations: patch.length }))
     for (const rejection of applied.rejected) diagnostics.add(`apply-rejected:${rejection.reason}`)
     const graph = workspace.getPage(pageId)?.sceneGraph
     if (!graph) {
@@ -142,20 +165,13 @@ export async function buildRasterScene(
   }
 }
 
-/** Image keys the scene references: image nodes' `src` and every image paint's `imageHash`. */
+/** Images the rasterizer needs, including rich text and active instance overrides. */
 export function sceneImageKeys(graph: SceneGraph): readonly string[] {
   const keys = new Set<string>()
-  const paints = (items: readonly { paint?: unknown }[] | undefined): void => {
-    for (const item of items ?? []) {
-      const paint = item.paint as { type?: unknown; imageHash?: unknown } | undefined
-      if (paint?.type === 'image' && typeof paint.imageHash === 'string') keys.add(paint.imageHash)
-    }
-  }
-  for (const node of graph.getAllNodes().values() as Iterable<BaseNode>) {
-    const components = node.components
-    if (components.image && typeof components.image.src === 'string') keys.add(components.image.src)
-    paints(components.fills?.fills)
-    paints(components.strokes?.strokes)
+  const overrideImages = createSceneOverrideImageLookup(graph)
+  for (const node of graph.getAllNodes().values()) {
+    for (const source of nodeImageSources(node, { overrides: false })) keys.add(source)
+    for (const [key, use] of overrideImages(node)) if (use !== 'dormant') keys.add(key)
   }
   return [...keys].sort()
 }
@@ -180,19 +196,8 @@ export interface SceneImageExtent {
 export function sceneImageExtents(graph: SceneGraph): ReadonlyMap<string, SceneImageExtent | null> {
   const extents = new Map<string, SceneImageExtent | null>()
   const insideComponent = new Map<string, boolean>()
-  const isInsideComponent = (id: string): boolean => {
-    const known = insideComponent.get(id)
-    if (known !== undefined) return known
-    const node = graph.getNode(id)
-    const parentId = node ? graph.getParent(id)?.id ?? null : null
-    const inside = !!node && (
-      node.components.componentVariant !== undefined
-      || node.components.componentSet !== undefined
-      || (parentId !== null && isInsideComponent(parentId))
-    )
-    insideComponent.set(id, inside)
-    return inside
-  }
+  const readNode = (id: string) => graph.getNode(id)
+  const readParentId = (id: string) => graph.getParent(id)?.id
   const use = (key: string, extent: SceneImageExtent | null): void => {
     if (!extents.has(key)) {
       extents.set(key, extent)
@@ -218,10 +223,11 @@ export function sceneImageExtents(graph: SceneGraph): ReadonlyMap<string, SceneI
       }
     }
     if (keys.length === 0) continue
-    const box = worldBoxEdges(graph, node.id)
-    const pinned = box === null || isInsideComponent(node.id)
+    const box = isInComponentDefinitionByLookup(node.id, readNode, readParentId, insideComponent)
+      ? null
+      : worldBoxEdges(graph, node.id)
     for (const { key, fit, crop } of keys) {
-      if (pinned || fit === 'tile') {
+      if (box === null || fit === 'tile') {
         use(key, null)
         continue
       }
@@ -276,41 +282,6 @@ export function rootPaintsNothing(graph: SceneGraph, rootId: string): boolean {
     if (node.components.text && textBodyStats(graph, id).characters > 0) return false
   }
   return true
-}
-
-/**
- * Text-layout working memory render-core's raster export admits for this scene's text, by
- * render-core's own admission rule (`render/text/layout.rs`: a 64 KiB allowance per constructed
- * paragraph plus 256 bytes per input byte, every pass admitted up front — two passes covers a
- * truncation re-fit or a text stroke). The export's default (32 MiB) holds ~500 paragraphs; a
- * caller drawing a whole page sizes the budget with this instead.
- */
-export function sceneTextLayoutBytes(graph: SceneGraph): number {
-  const PARAGRAPH_BYTES = 64 * 1024
-  const INPUT_BYTES_PER_BYTE = 256
-  const PASSES = 2
-  let bytes = 0
-  for (const node of graph.getAllNodes().values() as Iterable<BaseNode>) {
-    if (!node.components.text) continue
-    const stats = textBodyStats(graph, node.id)
-    bytes += PASSES * (Math.max(stats.blocks, 1) * PARAGRAPH_BYTES + stats.characters * 4 * INPUT_BYTES_PER_BYTE)
-  }
-  return bytes
-}
-
-/** Block count and character count of a text node's body. */
-function textBodyStats(graph: SceneGraph, id: string): { blocks: number; characters: number } {
-  let blocks = 0
-  let characters = 0
-  const visit = (node: unknown): void => {
-    if (!node || typeof node !== 'object') return
-    const { type, text, content } = node as { type?: unknown; text?: unknown; content?: unknown }
-    if (type === 'paragraph' || type === 'list_item') blocks += 1
-    if (typeof text === 'string') characters += text.length
-    if (Array.isArray(content)) for (const child of content) visit(child)
-  }
-  visit(graph.readTextBody(id))
-  return { blocks, characters }
 }
 
 /** A root and every node below it, in pre-order. */

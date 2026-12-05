@@ -43,32 +43,44 @@ function removeNodes(
 }
 
 describe('removeNodesPreservingComponentInstances', () => {
-  it.each([1, 10, 100])('publishes one coherent removal for %s selected roots', (count) => {
+  it('publishes one bounded coherent removal at each selection size on the same large page', () => {
     const doc = new Y.Doc();
     const nodes = doc.getMap<Y.Map<unknown>>('nodes');
     const graph = new SceneGraph(doc, nodes, Symbol('test'));
-    const parent = createTestNode('frame');
-    graph.addNode(parent);
-    const ids: string[] = [];
-    graph.batchUpdate(() => {
-      for (let i = 0; i < 1000; i++) graph.addNode(createTestNode('rect'));
-      for (let i = 0; i < count; i++) {
-        const node = createTestNode(i % 2 === 0 ? 'text' : 'rect');
-        graph.addNode(node, parent.id);
-        ids.push(node.id);
-      }
-    });
-    const publications: number[] = [];
-    const stop = graph.subscribeAll(() => publications.push(graph.getChildIds(parent.id).length));
-    const reads = vi.spyOn(nodes, 'get');
     try {
-      removeNodes(graph, ids);
-      expect(reads.mock.calls.length).toBeLessThan(count * 20 + 40);
-      expect(publications).toEqual([0]);
-      expect(graph.getNode(parent.id)).toBeDefined();
+      graph.batchUpdate(() => {
+        for (let i = 0; i < 1000; i++) graph.addNode(createTestNode('rect'));
+      });
+      for (const count of [1, 10, 100]) {
+        const parent = createTestNode('frame');
+        graph.addNode(parent, null, 0);
+        const ids: string[] = [];
+        graph.batchUpdate(() => {
+          for (let i = 0; i < count; i++) {
+            const node = createTestNode(i % 2 === 0 ? 'text' : 'rect');
+            graph.addNode(node, parent.id);
+            ids.push(node.id);
+          }
+        });
+        const context = `removing ${count} selected roots`;
+        const publications: number[] = [];
+        const stop = graph.subscribeAll(() =>
+          publications.push(graph.getChildIds(parent.id).length),
+        );
+        const reads = vi.spyOn(nodes, 'get');
+        try {
+          removeNodes(graph, ids);
+          expect(reads.mock.calls.length, context).toBeLessThan(count * 20 + 40);
+          expect(publications, context).toEqual([0]);
+          expect(graph.getNode(parent.id), context).toBeDefined();
+          expect(graph.getNodeCount(), context).toBe(1001);
+        } finally {
+          reads.mockRestore();
+          stop();
+        }
+        graph.removeNode(parent.id);
+      }
     } finally {
-      reads.mockRestore();
-      stop();
       graph.destroy();
       doc.destroy();
     }
@@ -359,85 +371,43 @@ describe('removeNodesPreservingComponentInstances', () => {
     },
   );
 
-  it('filters a deleted component set out of instance-swap preferred values', () => {
+  it('clears only a deleted swap target from preferred values and both override formats', () => {
     const graph = createStandaloneSceneGraph();
     const deletedTarget = addSet(graph, 1);
     const survivingTarget = addSet(graph, 1);
-    const owner = addSet(graph, 1);
-    graph.updateComponent(owner.set.id, 'componentPropertyDefs', {
+    const preferenceOwner = addSet(graph, 1);
+    const overrideOwner = addSet(graph, 1);
+    const definition = {
+      id: 'swap-def',
+      name: 'Icon',
+      type: 'instanceSwap' as const,
+      defaultValue: survivingTarget.set.id,
+    };
+    graph.updateComponent(preferenceOwner.set.id, 'componentPropertyDefs', {
       definitions: [
         {
-          id: 'swap-def',
-          name: 'Icon',
-          type: 'instanceSwap',
-          defaultValue: survivingTarget.set.id,
+          ...definition,
           preferredValues: [deletedTarget.set.id, survivingTarget.set.id],
         },
       ],
     });
-
-    removeNodes(graph, [deletedTarget.set.id]);
-
-    expect(
-      graph.getNode(owner.set.id)?.components.componentPropertyDefs
-        ?.definitions[0]?.preferredValues,
-    ).toEqual([survivingTarget.set.id]);
-    expectNativeSnapshotRoundTrip(graph);
-  });
-
-  it('drops an instance-swap override whose target component set is deleted', () => {
-    const graph = createStandaloneSceneGraph();
-    const deletedTarget = addSet(graph, 1);
-    const survivingTarget = addSet(graph, 1);
-    const owner = addSet(graph, 1);
-    graph.updateComponent(owner.set.id, 'componentPropertyDefs', {
-      definitions: [
-        {
-          id: 'swap-def',
-          name: 'Icon',
-          type: 'instanceSwap',
-          defaultValue: survivingTarget.set.id,
-        },
-      ],
+    graph.updateComponent(overrideOwner.set.id, 'componentPropertyDefs', {
+      definitions: [definition],
     });
-    const ownerInstance = addInstance(
+    const legacy = addInstance(
       graph,
-      owner.set.id,
-      owner.variants[0]!.id,
+      overrideOwner.set.id,
+      overrideOwner.variants[0]!.id,
     );
-    graph.updateComponent(ownerInstance.id, 'componentProperties', {
+    graph.updateComponent(legacy.id, 'componentProperties', {
       values: { 'swap-def': deletedTarget.set.id },
     });
-
-    removeNodes(graph, [deletedTarget.set.id]);
-
-    expect(
-      graph.getNode(ownerInstance.id)?.components.componentProperties,
-    ).toBeUndefined();
-    expectNativeSnapshotRoundTrip(graph);
-  });
-
-  it('drops a canonical instance-swap override whose target component set is deleted', () => {
-    const graph = createStandaloneSceneGraph();
-    const deletedTarget = addSet(graph, 1);
-    const survivingTarget = addSet(graph, 1);
-    const owner = addSet(graph, 1);
-    graph.updateComponent(owner.set.id, 'componentPropertyDefs', {
-      definitions: [
-        {
-          id: 'swap-def',
-          name: 'Icon',
-          type: 'instanceSwap',
-          defaultValue: survivingTarget.set.id,
-        },
-      ],
-    });
-    const ownerInstance = addInstance(
+    const canonical = addInstance(
       graph,
-      owner.set.id,
-      owner.variants[0]!.id,
+      overrideOwner.set.id,
+      overrideOwner.variants[0]!.id,
     );
-    graph.updateComponent(ownerInstance.id, 'instanceOverrides', {
+    graph.updateComponent(canonical.id, 'instanceOverrides', {
       properties: [
         {
           layerPath: [],
@@ -454,7 +424,18 @@ describe('removeNodesPreservingComponentInstances', () => {
     removeNodes(graph, [deletedTarget.set.id]);
 
     expect(
-      graph.getNode(ownerInstance.id)?.components.instanceOverrides?.properties,
+      graph.getNode(preferenceOwner.set.id)?.components.componentPropertyDefs
+        ?.definitions,
+    ).toEqual([{ ...definition, preferredValues: [survivingTarget.set.id] }]);
+    expect(
+      graph.getNode(overrideOwner.set.id)?.components.componentPropertyDefs
+        ?.definitions,
+    ).toEqual([definition]);
+    expect(
+      graph.getNode(legacy.id)?.components.componentProperties,
+    ).toBeUndefined();
+    expect(
+      graph.getNode(canonical.id)?.components.instanceOverrides?.properties,
     ).toEqual([]);
     expectNativeSnapshotRoundTrip(graph);
   });

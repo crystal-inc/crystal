@@ -1,3 +1,7 @@
+export { ComponentSwapDependencies, componentOwnerLookup } from './ComponentSwapDependencies';
+export { mapInstanceTextRange } from './mapInstanceTextRange';
+export { portableTextFillSources } from './textFillSourceHydration';
+export { visitSceneHierarchy } from './visitSceneHierarchy';
 export type {
   SceneChangeFact,
   SceneChangeSource,
@@ -72,11 +76,17 @@ export {
   type ResolveSceneTargetInput,
   type ResolveSceneTargetsInput,
 } from './resolveSceneTarget';
+export { InstanceTreeHierarchy } from './InstanceTreeHierarchy';
+export { VariantLayerIndex } from './VariantLayerIndex';
+export { createInstanceClipTest } from './instanceClipTest';
 export { instanceContentAffine } from './instanceContentAffine';
 export { isComponentSourcePlacementChange } from './componentSourcePlacement';
 export {
   resolveEffectiveInstanceRoot,
   createInstanceTreeWorkBudget,
+  instanceTreeWorkLimitForPage,
+  createPageInstanceTreeWorkBudget,
+  createInstanceLayerLookup,
   resolveInstanceLayer,
   resolveInstanceTree,
   resolveInstanceTreeResult,
@@ -84,10 +94,12 @@ export {
   type InstanceTreeWorkBudget,
   type ResolveInstanceTreeResult,
   type KeyedResolvedInstanceTree,
+  type ResolvedClipLink,
   type ResolvedClipRegion,
   type ResolvedInstanceLayerTarget,
   type ResolvedInstanceTree,
 } from './resolvedInstanceTree';
+export { InstanceTreeMemo } from './instanceTreeMemo';
 export {
   transact,
   installLocalMutationGuard,
@@ -166,6 +178,7 @@ export {
   resolveChildrenIds,
   isInsideComponent,
   isInsideComponentByLookup,
+  isInComponentDefinitionByLookup,
   isValidInstanceParent,
   isComponentSetVariant,
   deepCloneSubtree,
@@ -175,6 +188,7 @@ export {
   applyComponentSetWrap,
   getVariantsOf,
   hasMultipleVariants,
+  autoFitInset,
 } from './componentHelpers';
 export {
   variantValuesFor,
@@ -211,6 +225,7 @@ export type {
 export {
   nodeSceneTarget,
   nodeSceneTargets,
+  InstanceLayerKeyPath,
   sceneTargetKey,
   type ComponentLayerId,
   type ComponentLayerPath,
@@ -269,3 +284,4 @@ export {
 export type { SceneChangeReader, SceneChanges } from './SceneChangeReader';
 
 export { orderedSiblingNodes } from './orderedSiblingNodes';
+export { hasUnpublishedTransactions } from '../crdt/yjsTransactions';

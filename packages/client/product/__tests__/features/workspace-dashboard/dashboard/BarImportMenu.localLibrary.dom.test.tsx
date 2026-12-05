@@ -1,4 +1,6 @@
 import { RouterProvider } from '@/navigation/RouterProvider';
+import { WorkspaceDocumentsProvider } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
+import { fakeDocuments } from '../../import-jobs/_fakeDocuments';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -75,18 +77,20 @@ function renderImportMenu(
               },
             }}
           >
-            <AgentSessionProvider service={agent.service}>
-              <DashboardImportMenu
-                target={{
-                  location: {
-                    kind: 'project',
-                    teamId: fakeTeamId,
-                    projectId: fakeProjectId,
-                  },
-                  label: 'Project',
-                }}
-              />
-            </AgentSessionProvider>
+            <WorkspaceDocumentsProvider service={fakeDocuments}>
+              <AgentSessionProvider service={agent.service}>
+                <DashboardImportMenu
+                  target={{
+                    location: {
+                      kind: 'project',
+                      teamId: fakeTeamId,
+                      projectId: fakeProjectId,
+                    },
+                    label: 'Project',
+                  }}
+                />
+              </AgentSessionProvider>
+            </WorkspaceDocumentsProvider>
           </WorkspaceCatalogContext>
         </QueryClientProvider>
       </RouterProvider>
@@ -122,7 +126,7 @@ it('imports a page into a Free account’s local library and opens it there, not
       ),
     { timeout: 5000 },
   );
-  expect(capturePage).toHaveBeenCalled();
+  await waitFor(() => expect(capturePage).toHaveBeenCalled());
 });
 
 it('opens the new canvas with a device-model prompt and the picked code folder', async () => {

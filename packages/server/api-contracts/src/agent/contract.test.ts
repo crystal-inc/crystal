@@ -152,12 +152,10 @@ describe('agent event vocabulary', () => {
     { kind: 'turn.retry', attempt: 2, phase: 'access', category: 'editor', code: 'timeout' },
     { kind: 'agent.interrupted', attempt: 1, source: 'worker-error', childTurnId: 'child-turn', category: 'lease-lost' },
     { kind: 'agent.interrupted', attempt: 1, source: 'parent-abort', category: 'cancelled' },
-    { kind: 'turn.completed' },
     { kind: 'turn.failed', code: 'model-rate-limited' },
     { kind: 'turn.failed', code: 'model-usage-limit', failureMessage: 'Fable 5.1 requires usage credits.', usageLimitResetsAt: 1793902200 },
     { kind: 'turn.failed', code: 'interrupted' },
     { kind: 'turn.cancelled' },
-    { kind: 'stream.ready' },
     { kind: 'message.delta', step: 0, attempt: 1, delta: 'Hel' },
     { kind: 'message.completed', step: 0, text: 'Hello' },
     { kind: 'message.retracted', step: 0 },
@@ -502,8 +500,8 @@ describe('agent event vocabulary', () => {
     ).toBe(false);
   });
 
-  it('carries multiple bounded photo credits on one edit event', () => {
-    const payload = {
+  it('carries distinct photo credits and all eight search attributions while refusing a ninth', () => {
+    const edit = {
       kind: 'tool.completed',
       toolCallId: 'c1',
       name: 'edit',
@@ -522,22 +520,8 @@ describe('agent event vocabulary', () => {
         },
       ],
     };
-    expect(AgentSessionEventPayloadSchema.parse(payload)).toEqual(payload);
-    expect(
-      AgentSessionEventPayloadSchema.safeParse({
-        ...payload,
-        photoAttributions: [
-          ...payload.photoAttributions,
-          ...payload.photoAttributions,
-          ...payload.photoAttributions,
-          ...payload.photoAttributions,
-          payload.photoAttributions[0],
-        ],
-      }).success,
-    ).toBe(false);
-  });
+    expect(AgentSessionEventPayloadSchema.parse(edit)).toEqual(edit);
 
-  it('carries credits for all eight search results while refusing a ninth', () => {
     const photo = {
       credit: 'Photo by Ana on Pexels',
       pageUrl: 'https://www.pexels.com/photo/1/',

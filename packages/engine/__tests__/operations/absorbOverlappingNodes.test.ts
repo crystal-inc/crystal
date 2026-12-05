@@ -37,7 +37,7 @@ describe('absorbOverlappingNodes — under a rotated ancestor', () => {
     return { graph, sectionId: section.id, siblingId: sibling.id };
   };
 
-  it('stores the position along the absorber axes, not the world delta', () => {
+  it('plans the absorber-local translation and preserves the exact drawn corners', () => {
     const { graph, sectionId, siblingId } = build();
 
     const prepared = prepareSiblingAbsorption(graph, sectionId)!;
@@ -48,10 +48,7 @@ describe('absorbOverlappingNodes — under a rotated ancestor', () => {
     // within it is just the difference of their frame-local positions.
     expect(child.localX).toBeCloseTo(20, 9);
     expect(child.localY).toBeCloseTo(30, 9);
-  });
 
-  it('leaves the absorbed sibling exactly where it was drawn', () => {
-    const { graph, sectionId, siblingId } = build();
     const before = worldCorners(graph, siblingId);
 
     absorbOverlappingNodes(graph, sectionId);
@@ -62,12 +59,20 @@ describe('absorbOverlappingNodes — under a rotated ancestor', () => {
 });
 
 describe('absorbOverlappingNodes', () => {
-  it('absorbs siblings whose center falls inside the section bounds', () => {
+  it('absorbs an eligible inside sibling while leaving an outside sibling and a root-only slice', () => {
     const graph = createStandaloneSceneGraph();
     const section = createNode('section', { transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 } });
     const inside = createNode('rect', { transform: { x: 50, y: 50, width: 20, height: 20, rotation: 0 } });
     const outside = createNode('rect', { transform: { x: 300, y: 300, width: 20, height: 20, rotation: 0 } });
+    const slice = createNode('slice', { transform: { x: 50, y: 50, width: 20, height: 20, rotation: 0 } });
     graph.addNode(section);
+    graph.addNode(slice);
+
+    expect(prepareSiblingAbsorption(graph, section.id)).toBeNull();
+    absorbOverlappingNodes(graph, section.id);
+    expect(graph.getNode(slice.id)!.parentId).toBeNull();
+    expect(graph.getChildIds(section.id)).toEqual([]);
+
     graph.addNode(inside);
     graph.addNode(outside);
 
@@ -75,18 +80,6 @@ describe('absorbOverlappingNodes', () => {
 
     expect(graph.getNode(inside.id)!.parentId).toBe(section.id);
     expect(graph.getNode(outside.id)!.parentId).toBeNull();
-  });
-
-  it('skips siblings rejected by canAcceptChild (e.g., a slice which is rootOnly)', () => {
-    const graph = createStandaloneSceneGraph();
-    const section = createNode('section', { transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 } });
-    const slice = createNode('slice', { transform: { x: 50, y: 50, width: 20, height: 20, rotation: 0 } });
-    graph.addNode(section);
-    graph.addNode(slice);
-
-    absorbOverlappingNodes(graph, section.id);
-
-    // Slice is rootOnly — must stay at root, not absorbed.
     expect(graph.getNode(slice.id)!.parentId).toBeNull();
   });
 
@@ -137,7 +130,7 @@ describe('absorbOverlappingNodes', () => {
     expect(absorbed.components.transform.y).toBe(50);
   });
 
-  it('prepares capability-enabled absorption without mutating', () => {
+  it('prepares absorption without mutating, then applies it without moving the drawn sibling', () => {
     const graph = createStandaloneSceneGraph();
     const section = createNode('section', {
       transform: { x: 100, y: 100, width: 200, height: 200, rotation: 0 },
@@ -148,6 +141,7 @@ describe('absorbOverlappingNodes', () => {
     graph.addNode(section);
     graph.addNode(child);
 
+    const before = getWorldTransform(graph, child.id);
     const prepared = prepareSiblingAbsorption(graph, section.id);
 
     expect(prepared).toEqual({
@@ -155,25 +149,7 @@ describe('absorbOverlappingNodes', () => {
       children: [{ id: child.id, localX: 50, localY: 60 }],
     });
     expect(graph.getNode(child.id)?.parentId).toBeNull();
-  });
-
-  it('applies prepared absorption and preserves world position', () => {
-    const graph = createStandaloneSceneGraph();
-    const section = createNode('section', {
-      transform: { x: 100, y: 100, width: 200, height: 200, rotation: 0 },
-    });
-    const child = createNode('rect', {
-      transform: { x: 150, y: 160, width: 20, height: 20, rotation: 0 },
-    });
-    graph.addNode(section);
-    graph.addNode(child);
-    const before = getWorldTransform(graph, child.id);
-
-    applyPreparedSiblingReparent(
-      graph,
-      prepareSiblingAbsorption(graph, section.id)!,
-    );
-
+    applyPreparedSiblingReparent(graph, prepared!);
     expect(graph.getNode(child.id)?.parentId).toBe(section.id);
     expect(getWorldTransform(graph, child.id)).toMatchObject(before);
   });

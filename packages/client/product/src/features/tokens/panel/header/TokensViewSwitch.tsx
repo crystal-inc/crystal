@@ -13,7 +13,7 @@ export function TokensViewSwitch({
   return (
     <div role='group' aria-label='View' className='w-[60px] shrink-0'>
       <SegmentedControl<TokensPanelViewMode>
-        className='h-[30px] [&>button]:!h-[30px]'
+        className='h-7 [&>button]:!h-7'
         value={view}
         onChange={onViewChange}
         options={[

@@ -4,6 +4,7 @@
  * same render-core implementation and font bytes. Font registration is fanned
  * out by `TauriRenderCoreHost.registerFont` so both instances stay equivalent.
  */
+import { measureDevWork } from '@repo/shared';
 import renderCoreWasmUrl from '@repo/render-core/dist/render_core.wasm?url';
 import { registerFont as pushFont } from '@repo/renderer/render-core/channels/registerFont';
 import {
@@ -201,16 +202,23 @@ async function loadSharedMeasurementModule(): Promise<WebAssembly.Module> {
   }
 }
 
-const loadMeasurementModule: RenderCoreMeasurementModuleLoader = async () => {
+export function getCompiledMeasurementModule(): Promise<WebAssembly.Module> {
   // Share immutable code across outputs. Each canvas still has its own heap
   // and fonts, and closing one does not affect another canvas.
   compiledMeasurementModule ??= loadSharedMeasurementModule().catch((error) => {
     compiledMeasurementModule = undefined;
     throw error;
   });
+  return compiledMeasurementModule;
+}
+
+/** Each realm instantiates its own surfaceless heap from the same immutable module. */
+export async function instantiateMeasurementModule(
+  compiled: WebAssembly.Module | Promise<WebAssembly.Module>,
+) {
   const [{ default: factory }, wasmModule] = await Promise.all([
     import('@repo/render-core/dist/render_core.js'),
-    compiledMeasurementModule,
+    compiled,
   ]);
   const createModule = factory as unknown as (
     arg?: Record<string, unknown>,
@@ -232,7 +240,10 @@ const loadMeasurementModule: RenderCoreMeasurementModuleLoader = async () => {
       return instance.exports;
     },
   });
-};
+}
+
+const loadMeasurementModule: RenderCoreMeasurementModuleLoader = () =>
+  instantiateMeasurementModule(getCompiledMeasurementModule());
 
 /** Start loading the measurement core and return an immediately usable handle. */
 export function createNativeTextMeasurementCore(
@@ -339,9 +350,9 @@ export function createNativeTextMeasurementCore(
       pushFont(adapted.font, familyId, faceId, bytes, opts);
     },
     textLayoutMetrics: (document, boxWidth, boxHeight, revision) =>
-      transport === null
-        ? null
-        : transport(document, boxWidth, boxHeight, revision),
+      measureDevWork('native.text-metrics.measure', () =>
+        transport?.(document, boxWidth, boxHeight, revision) ?? null,
+      ),
     textLayoutSnapshot: (document, boxWidth, boxHeight, revision) =>
       snapshotTransport === null
         ? null

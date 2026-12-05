@@ -2,16 +2,22 @@ import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
   DESIGN_AGENT_COMMITS,
+  inspectHydratedRootTypes,
   SERVER_WRITE_ONLY_WORKSPACE_ROOTS,
 } from '../../../src/design-document/workspaceRoots';
 import { inspectRawWorkspaceUpdateProtection } from '../../../src/operations/candidate/rawWorkspaceUpdateProtection';
 import { WorkspaceTesting } from '../../../src/testing';
 
 const decodedClockBudget = vi.hoisted(() => ({ active: false, reads: 0 }));
+const pendingDecodes = vi.hoisted(() => ({ count: 0 }));
 vi.mock('yjs', async (importOriginal) => {
   const original = await importOriginal<typeof import('yjs')>();
   return {
     ...original,
+    decodeUpdateV2: (...args: Parameters<typeof original.decodeUpdateV2>) => {
+      pendingDecodes.count += 1;
+      return original.decodeUpdateV2(...args);
+    },
     decodeUpdate: (...args: Parameters<typeof original.decodeUpdate>) => {
       const result = original.decodeUpdate(...args);
       if (decodedClockBudget.active) {
@@ -434,6 +440,103 @@ describe('raw workspace update protection', () => {
         authoritativeBefore,
       );
     } finally {
+      await workspace.destroy();
+    }
+  });
+
+  it('judges pending structs a gap-filling update would integrate, so a root sequence cannot enter past a gap', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'raw-update-clock-gap',
+    });
+    const writer = new Y.Doc();
+    writer.clientID = 4242;
+    try {
+      writer.getMap<unknown>('pluginData').set('filler', 'value');
+      const filler = Y.encodeStateAsUpdate(writer);
+      const afterFiller = Y.encodeStateVector(writer);
+      writer.getArray<unknown>('images').push(['not-a-map']);
+      const pastGap = Y.encodeStateAsUpdate(writer, afterFiller);
+
+      // Sent without the history before it, the sequence cannot integrate:
+      // the authority keeps it pending, as it always has.
+      expect(inspectRawWorkspaceUpdateProtection(workspace, pastGap)).toEqual({
+        ok: true,
+      });
+      const beforeGap = Y.encodeStateAsUpdate(workspace.ydoc);
+      Y.applyUpdate(workspace.ydoc, pastGap);
+      const withPending = Y.encodeStateAsUpdate(workspace.ydoc);
+
+      // The update that fills the gap would integrate it, so it is refused
+      // for what it would land, and the authority is left as it was.
+      expect(inspectRawWorkspaceUpdateProtection(workspace, filler)).toEqual({
+        ok: false,
+        code: 'INCOMPATIBLE_WORKSPACE_ROOT',
+        protectedRoots: [],
+      });
+      expect(Y.encodeStateAsUpdate(workspace.ydoc)).toEqual(withPending);
+      const reopened = new Y.Doc();
+      try {
+        Y.applyUpdate(reopened, withPending);
+        expect(() => inspectHydratedRootTypes(reopened)).not.toThrow();
+      } finally {
+        reopened.destroy();
+      }
+
+      // Another client's ordinary edit is not held up by that pending content,
+      // and does not pay to read it.
+      const peer = new Y.Doc();
+      try {
+        Y.applyUpdate(peer, beforeGap);
+        const baseline = Y.encodeStateVector(peer);
+        peer.getMap<unknown>('pluginData').set('ordinary', 'edit');
+        pendingDecodes.count = 0;
+        expect(
+          inspectRawWorkspaceUpdateProtection(
+            workspace,
+            Y.encodeStateAsUpdate(peer, baseline),
+          ),
+        ).toEqual({ ok: true });
+        expect(pendingDecodes.count).toBe(0);
+      } finally {
+        peer.destroy();
+      }
+    } finally {
+      writer.destroy();
+      await workspace.destroy();
+    }
+  });
+
+  it('judges a pending struct that reaches past an update struct starting at the same clock', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'raw-update-clock-gap-overlap',
+    });
+    const writer = new Y.Doc();
+    writer.clientID = 4243;
+    const rival = new Y.Doc();
+    rival.clientID = 4243;
+    try {
+      writer.getMap<unknown>('pluginData').set('filler', 'value');
+      const afterFiller = Y.encodeStateVector(writer);
+      // One struct, clocks 1–3, of sequence content in a root.
+      writer.getArray<unknown>('images').insert(0, ['a', 'b', 'c']);
+      Y.applyUpdate(workspace.ydoc, Y.encodeStateAsUpdate(writer, afterFiller));
+
+      // The same client fills the gap with a one-clock struct at clock 1.
+      rival.getMap<unknown>('pluginData').set('filler', 'value');
+      rival.getMap<unknown>('pluginData').set('short', 'value');
+      expect(
+        inspectRawWorkspaceUpdateProtection(
+          workspace,
+          Y.encodeStateAsUpdate(rival),
+        ),
+      ).toEqual({
+        ok: false,
+        code: 'INCOMPATIBLE_WORKSPACE_ROOT',
+        protectedRoots: [],
+      });
+    } finally {
+      rival.destroy();
+      writer.destroy();
       await workspace.destroy();
     }
   });

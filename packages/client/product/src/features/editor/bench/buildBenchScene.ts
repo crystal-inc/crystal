@@ -245,10 +245,16 @@ function appendKindShowcaseRow(graph: SceneGraph, count: number): void {
  * grid. `count` is grid CELLS, not total nodes — ~5% of cells become a
  * 10-child frame, so the graph's actual node count runs ~1.5x `count`.
  */
-export function buildMixed(graph: SceneGraph, count: number, seed = 1): void {
+export function buildMixed(
+  graph: SceneGraph,
+  count: number,
+  seed = 1,
+  /** First grid cell to build, so a huge scene can be written in portions. */
+  from = 0,
+): void {
   const rnd = lcg(seed);
   graph.batchUpdate(() => {
-    for (let i = 0; i < count; i++) {
+    for (let i = from; i < from + count; i++) {
       const t = place(i);
       const roll = i % 20; // 14 solid, 3 gradient, 2 text, 1 frame
       if (roll < 14) {
@@ -327,10 +333,10 @@ export function buildMixed(graph: SceneGraph, count: number, seed = 1): void {
 }
 
 /**
- * BLOK-1 (pomiar gradientów) — `gradients-2k`: ta sama siatka `place(i)` co
- * effects-2k/flat, każdy rect z JEDNYM gradientowym fillem, typy cyklicznie
- * 25/25/25/25: linear / radial / angular / diamond (diamond = custom SkSL w
- * render-core — główny podejrzany kosztowy). Deterministyczne kolory (LCG).
+ * Gradient cost measurement — `gradients-2k`: the same `place(i)` grid as
+ * effects-2k/flat, each rect with ONE gradient fill, types cycling
+ * 25/25/25/25: linear / radial / angular / diamond (diamond is custom SkSL in
+ * render-core, the main cost suspect). Deterministic colours (LCG).
  */
 function buildGradients(graph: SceneGraph, count: number, seed = 7): void {
   const rnd = lcg(seed);
@@ -1029,9 +1035,9 @@ export const BENCH_SCENES: Record<BenchSceneId, (graph: SceneGraph) => void> = {
   'mixed-1k': (g) => buildMixed(g, 1000),
   'mixed-10k': (g) => buildMixed(g, 10000),
   'rects-50k': (g) => buildRects(g, 50000),
-  // BLOK-1 pomiar gradientów (plan-dlugofalowy.md): para A/B o identycznej
-  // geometrii — 2000 gradientów (cykl linear/radial/angular/diamond) vs 2000
-  // solidów; różnica tilePaintUs/gradientFills = czysty koszt gradientów.
+  // Gradient cost measurement: an A/B pair with identical geometry — 2000
+  // gradients (cycling linear/radial/angular/diamond) vs 2000 solids; the
+  // tilePaintUs/gradientFills difference is the pure cost of gradients.
   'gradients-2k': (g) => buildGradients(g, 2000),
   'flat-2k': (g) => buildRects(g, 2000),
   'text-5k': (g) => buildText(g, 5000),

@@ -45,6 +45,25 @@ function recordFacts(graph: CompactSceneGraph) {
 }
 
 describe('CompactDocument — transactions and the outbox', () => {
+  it('captures canonical child order across Compact transactions and disposal', () => {
+    const { doc } = client(serverState());
+    const graph = new CompactSceneGraph(doc, 'p');
+    const frame = createTestNode('frame');
+    const child = createTestNode('rect');
+    graph.addNode(frame);
+    const original = graph.captureSettledChildOrder()!;
+    graph.batchUpdate(() => {
+      graph.addNode(child, frame.id);
+      expect(graph.captureSettledChildOrder()).toBeUndefined();
+    });
+    const inserted = graph.captureSettledChildOrder()!;
+    graph.removeNode(child.id);
+    expect(graph.captureSettledChildOrder()!.has(frame.id)).toBe(false);
+    graph.destroy();
+    doc.destroy();
+    expect(original.has(frame.id)).toBe(false);
+    expect(inserted.get(frame.id)).toEqual([child.id]);
+  });
   it.each([10, 100, 1000])('removes a canonical leaf without scanning %s unrelated roots', (count) => {
     const { doc } = client(serverState());
     const graph = new CompactSceneGraph(doc, 'p');
@@ -277,6 +296,29 @@ describe('CompactSceneGraph — pages', () => {
     expect(lazy.isPageLoaded('p')).toBe(true);
     expect(lazy.isPageLoaded('q')).toBe(false);
     expect([...lp.getAllNodes().keys()]).toEqual([...p.getAllNodes().keys()]);
+  });
+
+  it('reads each cold page directory once across node-page lookups', () => {
+    const { doc, sent } = client(serverState(['p', 'q']));
+    new CompactSceneGraph(doc, 'p').addNode(createTestNode('rect'), null);
+    const onQ = { ...createTestNode('rect'), name: 'display-name' };
+    new CompactSceneGraph(doc, 'q').addNode(onQ, null);
+    const server = serverState(['p', 'q']);
+    for (const [seq, batch] of sent.entries()) applyOps(server, batch, seq + 2);
+    const lazy = CompactDocument.fromSnapshot(encodeSnapshot(server));
+    const reader = (lazy as unknown as { snapshot: { createPageNodeLookup(pageId: string): unknown } }).snapshot;
+    const directory = vi.spyOn(reader, 'createPageNodeLookup');
+    expect(lazy.mayContainNode('display-name')).toBe(false);
+    expect(lazy.mayContainNode(onQ.id)).toBe(true);
+    expect(lazy.isPageLoaded('q')).toBe(false);
+    for (let i = 0; i < 3; i++) expect(lazy.createNodePageLookup()('absent')).toBeNull();
+    expect(directory).toHaveBeenCalledTimes(2);
+    expect(lazy.isPageLoaded('q')).toBe(false);
+    expect(lazy.createNodePageLookup()(onQ.id)).toBe('q');
+    expect(lazy.isPageLoaded('q')).toBe(true);
+    expect(lazy.isPageLoaded('p')).toBe(false);
+    expect(lazy.createNodePageLookup()('absent')).toBeNull();
+    expect(directory).toHaveBeenCalledTimes(2);
   });
 
   it('publishes a remote batch with the remote source', () => {

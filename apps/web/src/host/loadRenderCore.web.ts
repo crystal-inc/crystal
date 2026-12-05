@@ -132,6 +132,9 @@ export interface RenderCoreModule {
   _clean_modifiers: () => void;
   // Image asset channel — bytes cross here, not in the scene delta
   // (the serializer emits only the assetId). Register/unregister by interned id.
+  _supports_animation_instance_transitions?: () => number;
+  _supports_frame_growth?: () => number;
+  _supports_animation_follow?: () => number;
   _register_animation_clip: (id: number, ptr: number, len: number) => void;
   _register_asset: (id: number, ptr: number, len: number) => void;
   // Off-thread-decode twin (the perf fix): raw RGBA8888 pixels (w·h·4 bytes,
@@ -252,6 +255,7 @@ export interface RenderCoreModule {
     height: number,
     dpr: number,
     background: number,
+    textWorkingBytes: number,
   ) => number;
   _export_step: () => number;
   _export_status: (id: number) => number;
@@ -531,7 +535,7 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
    * A profiler PULLS from it — `takeFrameTiming()` yields finished samples, each
    * carrying the id of the frame it belongs to (a timer query answers a frame or
    * two late) and its own `kind`, `'measured'` or `'bound'`. It is OFF unless
-   * this tab opted in (`?glaze.gpuTiming=1`) or something calls `setEnabled(true)`:
+   * this tab opted in (`?crystal.gpuTiming=1`) or something calls `setEnabled(true)`:
    * timer queries can serialise the driver pipeline, which is the thing being
    * measured, and `state()` reports whether they are active so the overlay can
    * say so.
@@ -1102,6 +1106,10 @@ export async function loadRenderCore(
     setProgramsPaused: (paused: boolean) =>
       module._set_programs_paused?.(paused ? 1 : 0),
     setPhantomCheck: (on: boolean) => module._set_phantom_check(on ? 1 : 0),
+    supportsFrameGrowth: module._supports_frame_growth?.() === 1,
+    supportsAnimationFollow: module._supports_animation_follow?.() === 1,
+    supportsAnimationInstanceTransitions:
+      module._supports_animation_instance_transitions?.() === 1,
     registerAnimationClip: (clipId, bytes) => {
       const ptr = module._malloc(bytes.length);
       try {

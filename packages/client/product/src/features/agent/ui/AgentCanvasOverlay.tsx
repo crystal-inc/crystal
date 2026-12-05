@@ -8,7 +8,7 @@ import { createAgentCanvasTints } from './agentCanvasAnimations';
 import { mountAgentCanvasPresentation } from './agentCanvasPresentation';
 import { canvasNodeImageSources } from './image-reveal/agentImageReveal';
 import {
-  readAgentCanvasGeometry,
+  createAgentCanvasGeometrySource,
   readAgentCanvasFrameIds,
   readAgentCanvasRootIds,
   captureAgentCanvasGeometry,
@@ -29,6 +29,7 @@ export function AgentCanvasOverlay() {
       if (!element || !service) return;
       const lease = service.canvas.acquire(session.document);
       const tints = createAgentCanvasTints(element);
+      const geometry = createAgentCanvasGeometrySource(session);
       const release = mountAgentCanvasPresentation(element, {
         getAnimationPort: () => session.getEngine()?.canvasAnimations,
         subscribeRenderer: (listener) => session.subscribeRenderer(listener),
@@ -39,7 +40,7 @@ export function AgentCanvasOverlay() {
             ? 'native-window'
             : 'browser',
         store: lease.store,
-        getGeometry: (id) => readAgentCanvasGeometry(session, id),
+        getGeometry: geometry.read,
         captureGeometry: () => captureAgentCanvasGeometry(session),
         imageAssets: {
           captureSources() {
@@ -55,14 +56,20 @@ export function AgentCanvasOverlay() {
           waitUntilReady: (src) =>
             session.getEngine()?.waitForImageAsset?.(src) ?? null,
         },
-        captureChanges: (isGrowing) =>
-          captureScenePresentation(session, isGrowing),
+        captureChanges: (isGrowing, oldGeometry) =>
+          captureScenePresentation(
+            session,
+            isGrowing,
+            oldGeometry,
+            geometry.read,
+          ),
         getAncestorIds: (id) =>
           session.binding.state.scene
             .getState()
             .graph?.getAncestors(id)
             .map((node) => node.id) ?? [],
         setReveals: (reveals) => session.getEngine()?.sceneReveal?.set(reveals),
+        supportsFrameGrowth: () => session.getEngine()?.sceneReveal?.supportsFrameGrowth === true,
         getPageId: () =>
           session.binding.state.scene.getState().graph
             ? session.binding.getPage().id
@@ -70,7 +77,8 @@ export function AgentCanvasOverlay() {
         getFrameIds: (ids) => readAgentCanvasFrameIds(session, ids),
         getRootIds: () => readAgentCanvasRootIds(session),
         getWorkingIndicator: (id) =>
-          session.getEngine()?.containerLabels?.readWorkingIndicator(id) ?? null,
+          session.getEngine()?.containerLabels?.readWorkingIndicator(id) ??
+          null,
         setWorkingFrames: (ids) =>
           session.getEngine()?.containerLabels?.setWorkingFrames(ids),
         subscribeFrameLabels(listener) {
@@ -91,28 +99,7 @@ export function AgentCanvasOverlay() {
         },
         subscribeCanonical: (listener) =>
           subscribeWorkspaceCanonicalActivity(session.document, listener),
-        subscribeGeometry(listener) {
-          let offGraph: (() => void) | undefined;
-          let offLocal: (() => void) | undefined;
-          const bind = () => {
-            offGraph?.();
-            offLocal?.();
-            offGraph = session.binding.state.scene
-              .getState()
-              .graph?.subscribeAll(() => listener());
-            offLocal = session.getLocalScene()?.subscribe(() => listener());
-            listener();
-          };
-          const offRenderer = session.subscribeRenderer(bind);
-          const offScene = session.binding.state.scene.subscribe(bind);
-          bind();
-          return () => {
-            offGraph?.();
-            offLocal?.();
-            offRenderer();
-            offScene();
-          };
-        },
+        subscribeGeometry: geometry.subscribe,
       });
       let disposed = false;
       const dispose = () => {

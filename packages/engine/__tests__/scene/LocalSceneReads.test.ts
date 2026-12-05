@@ -73,6 +73,32 @@ describe('LocalScene effective reads', () => {
     expect(scene.getEffectiveNode(node.id)).toBeUndefined();
   });
 
+  it('keeps no read of a node the overlay leaves alone', () => {
+    const { graph, node, scene } = setup();
+    const others = Array.from({ length: 50 }, () => {
+      const other = createTestNode('rect');
+      graph.addNode(other);
+      return other;
+    });
+    const frame = createTestNode('frame');
+    graph.addNode(frame);
+    scene.forOwner('preview').reparent(others[0]!.id, frame.id);
+    for (const other of others) {
+      expect(scene.getEffectiveNode(other.id)).toBe(graph.getNode(other.id));
+      scene.getEffectiveParent(other.id);
+    }
+    expect(scene.getEffectiveParent(others[1]!.id)).toBeNull();
+    expect(scene.getEffectiveParent(others[0]!.id)).toBe(frame.id);
+    scene.getEffectiveNode(node.id);
+    const reads = scene as unknown as {
+      effectiveReads: Map<string, unknown>;
+      effectiveParents: Map<string, unknown>;
+    };
+    // Only what the overlay changes is remembered.
+    expect([...reads.effectiveReads.keys()]).toEqual([node.id]);
+    expect([...reads.effectiveParents.keys()]).toEqual([others[0]!.id]);
+  });
+
   it('forgets every read on release and rebind', () => {
     const { node, scene } = setup();
     scene.getEffectiveNode(node.id);

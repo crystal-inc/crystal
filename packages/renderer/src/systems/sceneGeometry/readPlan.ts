@@ -1,12 +1,14 @@
+import {
+  visitSceneHierarchy,
+  type LocalSceneView,
+  type LocalSceneComponentPatch,
+  type OverlayOwner,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import { resizeNodeGeometry } from '@repo/engine/geometry';
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
-import type {
-  LocalSceneView,
-  LocalSceneComponentPatch,
-  OverlayOwner,
-  SceneGraphLike,
-} from '@repo/engine/scene';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
+import type { ResolvedInstanceGeometryGraph } from '../../rendering/helpers/effectiveSceneGraph';
 import {
   type GeometryReadView,
   type GeometryStageContext,
@@ -75,19 +77,35 @@ export function patchedGeometryRead(
   base: GeometryReadView,
   patches: ReadonlyMap<string, LocalSceneComponentPatch>,
 ): GeometryReadView {
-  return {
+  return createPatchedGeometryViews(base)(patches);
+}
+
+/** Successive stage views keep their own patch map. Within one projection,
+ * repeated reads of the exact same base node and patch reuse their merge. */
+export function createPatchedGeometryViews(base: GeometryReadView) {
+  const merged = new Map<
+    string,
+    { base: BaseNode; patch: LocalSceneComponentPatch; node: BaseNode }
+  >();
+  return (patches: ReadonlyMap<string, LocalSceneComponentPatch>): GeometryReadView => ({
     getNode(id) {
       const node = base.getNode(id);
       const patch = patches.get(id);
-      return node && patch
-        ? { ...node, components: mergeComponents(node.components, patch) }
-        : node;
+      if (!node || !patch) return node;
+      const held = merged.get(id);
+      if (held && held.base === node && held.patch === patch) return held.node;
+      const result = {
+        ...node,
+        components: mergeComponents(node.components, patch),
+      };
+      merged.set(id, { base: node, patch, node: result });
+      return result;
     },
     getParentId: (id) => base.getParentId(id),
     getChildIds: (parentId) => base.getChildIds(parentId),
     getRootIds: () => base.getRootIds(),
     ...(base.getRevision ? { getRevision: () => base.getRevision!() } : {}),
-  };
+  });
 }
 
 /** Rebase partial private transforms to the same canonical read without
@@ -114,9 +132,15 @@ export function resumeGeometryPlan(
 }
 
 export function graphGeometryRead(graph: SceneGraphLike): GeometryReadView {
+  // A resolved-instance view answers parents without resolving instances.
+  // Asked with `in`: a strict graph proxy refuses a read of what it lacks.
+  const parentOf =
+    'parentIdOf' in graph
+      ? (graph as ResolvedInstanceGeometryGraph).parentIdOf
+      : undefined;
   return {
     getNode: (id) => graph.getNode(id),
-    getParentId: (id) => graph.getNode(id)?.parentId,
+    getParentId: parentOf ?? ((id) => graph.getNode(id)?.parentId),
     getChildIds: (parentId) => graph.getChildIds(parentId),
     getRootIds: () => graph.getRootIds(),
     getRevision: () => graph.getVersion(),
@@ -231,39 +255,43 @@ export function mergeDesiredGeometry(
   baseRead: GeometryReadView,
   current: SceneGeometryPlan,
   desired: SceneGeometryPlan,
-): Map<string, NodeComponentOverride> {
-  const result = new Map(current);
+): SceneGeometryPlan {
+  let result: Map<string, NodeComponentOverride> | undefined;
   for (const [id, desiredPatch] of desired) {
     const base = baseRead.getNode(id);
     if (!base) continue;
-    const currentPatch = result.get(id);
+    const currentPatch = current.get(id);
     const nodePatch = { ...currentPatch } as Record<string, unknown>;
     for (const [key, value] of Object.entries(desiredPatch)) {
       const baseValue = base.components[key as keyof NodeComponents];
       if (geometryValueEqual(value, baseValue)) delete nodePatch[key];
       else nodePatch[key] = value;
     }
-    if (Object.keys(nodePatch).length === 0) result.delete(id);
-    else {
+    if (Object.keys(nodePatch).length === 0) {
+      if (currentPatch) (result ??= new Map(current)).delete(id);
+    } else {
       const patch = nodePatch as NodeComponentOverride;
       const preserve =
         desiredPatch.transform !== undefined
           ? nodePatch.transform !== undefined &&
             isCurrentFlexFractionalTransform(desiredPatch)
           : isCurrentFlexFractionalTransform(currentPatch);
-      result.set(
+      if (preserve === isCurrentFlexFractionalTransform(currentPatch) &&
+          geometryValueEqual(patch, currentPatch)) continue;
+      (result ??= new Map(current)).set(
         id,
         preserve ? markCurrentFlexFractionalTransform(patch) : patch,
       );
     }
   }
-  return result;
+  return result ?? current;
 }
 
 export function geometryPlansEqual(
   left: SceneGeometryPlan,
   right: SceneGeometryPlan,
 ): boolean {
+  if (left === right) return true;
   if (left.size !== right.size) return false;
   for (const [id, patch] of left) {
     if (!geometryValueEqual(patch, right.get(id))) return false;
@@ -273,13 +301,14 @@ export function geometryPlansEqual(
 
 function collectSubtree(
   read: GeometryReadView,
-  id: string,
+  roots: readonly string[],
   result: Set<string>,
 ): void {
-  if (result.has(id) || !read.getNode(id)) return;
-  result.add(id);
-  for (const childId of read.getChildIds(id))
-    collectSubtree(read, childId, result);
+  visitSceneHierarchy(roots, (current) => {
+    if (result.has(current) || !read.getNode(current)) return;
+    result.add(current);
+    return read.getChildIds(current);
+  });
 }
 
 export function collectGeometryInvalidation(
@@ -289,12 +318,11 @@ export function collectGeometryInvalidation(
 ): Set<string> {
   const result = new Set<string>();
   if (!invalidatedIds || invalidatedIds.length === 0) {
-    for (const rootId of read.getRootIds())
-      collectSubtree(read, rootId, result);
+    collectSubtree(read, read.getRootIds(), result);
     return result;
   }
   for (const seed of [...new Set(invalidatedIds)].sort(compareIds)) {
-    collectSubtree(read, seed, result);
+    collectSubtree(read, [seed], result);
     let parentId = read.getParentId(seed);
     let current = parentId ? read.getNode(parentId) : undefined;
     while (current) {

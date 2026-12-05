@@ -6,33 +6,34 @@ import { Button } from '../../src/buttons/Button';
 describe('<Button>', () => {
   afterEach(() => cleanup());
 
-  it('renders its label as the accessible name and fires onClick', async () => {
+  it('allows activation by label and ignores it once the icon action is disabled', async () => {
     const user = userEvent.setup();
     const onClick = vi.fn();
-    render(<Button onClick={onClick}>Create</Button>);
+    const { rerender } = render(<Button onClick={onClick}>Create</Button>);
+
     await user.click(screen.getByRole('button', { name: 'Create' }));
     expect(onClick).toHaveBeenCalledOnce();
-  });
 
-  it('forwards aria-label so an icon button keeps an accessible name', () => {
-    render(
-      <Button variant="primary" aria-label="Run Sample" icon={<svg aria-hidden />}>
+    rerender(
+      <Button
+        variant='primary'
+        aria-label='Run Sample'
+        icon={<svg aria-hidden />}
+        disabled
+        onClick={onClick}
+      >
         Run
       </Button>,
     );
-    // aria-label wins over the visible "Run" text.
-    expect(screen.getByRole('button', { name: 'Run Sample' })).toBeTruthy();
-  });
+    const action = screen.getByRole('button', { name: 'Run Sample' });
+    expect(action).toHaveProperty('disabled', true);
+    await user.click(action);
+    expect(onClick).toHaveBeenCalledOnce();
 
-  it('does not fire onClick when disabled', async () => {
-    const user = userEvent.setup();
-    const onClick = vi.fn();
-    render(
-      <Button disabled onClick={onClick}>
-        Load plugin…
-      </Button>,
-    );
-    await user.click(screen.getByRole('button', { name: 'Load plugin…' }));
-    expect(onClick).not.toHaveBeenCalled();
+    rerender(<Button onClick={onClick} disabled>Create</Button>);
+    const defaultAction = screen.getByRole('button', { name: 'Create' });
+    expect(defaultAction).toHaveProperty('disabled', true);
+    await user.click(defaultAction);
+    expect(onClick).toHaveBeenCalledOnce();
   });
 });

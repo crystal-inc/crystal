@@ -8,7 +8,7 @@ import type { WorkspacePreviewCheckpoint } from './types';
 /** Capture scene identity together, retaining only the exact native resource reader. */
 export function workspacePreviewCheckpoint(workspace: {
   captureSnapshot(): WorkspaceDocumentSnapshot;
-  getPages(): readonly { id: string }[];
+  getUserPages(): readonly { id: string }[];
 }): WorkspacePreviewCheckpoint {
   const imageReader =
     getWorkspaceDocumentRef(workspace)?.origin.kind === 'local'
@@ -16,7 +16,7 @@ export function workspacePreviewCheckpoint(workspace: {
       : undefined;
   return {
     snapshot: workspace.captureSnapshot(),
-    firstPageId: workspace.getPages()[0]?.id ?? null,
+    firstPageId: workspace.getUserPages()[0]?.id ?? null,
     ...(imageReader ? { imageReader } : {}),
   };
 }

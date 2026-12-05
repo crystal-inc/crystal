@@ -5,19 +5,15 @@ import {
 /**
  * Workspace collection action: import a live URL into a brand-new workspace.
  *
- * Renders a trigger button that opens a focused modal owning the whole flow
- * (URL → capture → convert → new workspace → insert), driven through
- * `useMutation`. `importWebPage` composes several steps (not a single backend
- * proc), so it's a plain `mutationFn`, not an `orpc.*` util. The modal surfaces a
- * friendly error on rejection and gates navigation behind a warning summary so
- * the user SEES any fidelity losses before opening the editor. URLs without a
- * scheme are accepted (`stripe.com`) — `importWebPage` prepends `https://`.
+ * The modal takes the URL and creates the file, which opens at once; the page
+ * is captured in the background and shown in the editor's top bar until it
+ * lands. URLs without a scheme are accepted (`stripe.com`) — `importWebPage`
+ * prepends `https://`.
  */
 import { useState, type ReactNode } from 'react';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { Globe, Loader2 } from '@repo/ui-kit/icons';
 import { Button } from '@repo/ui-kit/buttons/Button';
-import { useMountEffect } from '@repo/shared/react';
 import {
   SURFACE_BUTTON_CLASS,
   SURFACE_BUTTON_STYLE,
@@ -30,7 +26,6 @@ import {
   DashboardDialog,
 } from '@/shared/app-shell/dashboard-dialog/DashboardDialog';
 import { captureErrorMessage } from '@/features/web-import/api/captureClient';
-import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
 import type { WorkspaceLocation } from '@repo/workspace';
 import {
   useImportWebPageMutation,
@@ -48,34 +43,6 @@ interface ImportFromWebButtonProps {
 
 // Capture has no real progress events, so cycle a few reassuring messages while
 // it runs (it usually takes a few seconds).
-const CAPTURE_STATUS_MESSAGES = [
-  'Loading the page…',
-  'Capturing layers…',
-  'Building your design…',
-];
-
-/**
- * The in-progress capture status. Mounted ONLY while the import runs, so the
- * cycling interval is pure mount-setup / unmount-cleanup (no effect keyed on a
- * changing value) — its own local index resets every time it remounts.
- */
-function CaptureStatus() {
-  const [index, setIndex] = useState(0);
-  useMountEffect(() => {
-    const id = setInterval(
-      () => setIndex((i) => (i + 1) % CAPTURE_STATUS_MESSAGES.length),
-      1800,
-    );
-    return () => clearInterval(id);
-  });
-  return (
-    <div className='flex items-center gap-2 text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
-      <Loader2 size={13} className='animate-spin' />
-      <span>{CAPTURE_STATUS_MESSAGES[index]}</span>
-    </div>
-  );
-}
-
 export function ImportFromWebButton(props: ImportFromWebButtonProps) {
   return useWebImportAvailable() ? (
     <AvailableImportFromWebButton {...props} />
@@ -103,8 +70,9 @@ function AvailableImportFromWebButton({
     triggerRef,
   } = useImportWebPageMutation(location, origin, onImported, disabled);
   const error = failure ? captureErrorMessage(failure) : null;
+  // Closing abandons an import in flight: it never opens, and a capture that
+  // has not been saved yet creates no file.
   const handleClose = () => {
-    if (importing) return;
     discardPending();
     setOpen(false);
     setUrl('');
@@ -135,7 +103,6 @@ function AvailableImportFromWebButton({
         <DashboardDialog
           title='Import from website'
           description='Turn any live page into an editable design.'
-          busy={importing}
           onClose={handleClose}
         >
           <form
@@ -169,8 +136,6 @@ function AvailableImportFromWebButton({
               </label>
             ) : null}
 
-            {importing ? <CaptureStatus /> : null}
-
             {incomplete ? (
               <CommittedWorkspaceRecovery
                 error={incomplete}
@@ -184,14 +149,9 @@ function AvailableImportFromWebButton({
               </InlineNotice>
             ) : null}
 
-            {pending ? (
-              <ImportWarningsSummary warnings={pending.warnings} />
-            ) : null}
-
             <div className='flex flex-wrap items-center justify-end gap-2 pt-1'>
               <button
                 type='button'
-                disabled={importing}
                 onClick={handleClose}
                 className={SURFACE_BUTTON_CLASS}
                 style={SURFACE_BUTTON_STYLE}

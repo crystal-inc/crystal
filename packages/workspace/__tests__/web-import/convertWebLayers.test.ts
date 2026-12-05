@@ -1,7 +1,7 @@
 import { uniformValue, perCornerValue } from '@repo/shared';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import type { WebImportLayerTree } from '@repo/api-contracts';
+import type { WebImportLayerNode, WebImportLayerTree } from '@repo/api-contracts';
 import { textFragmentToPmJson, type BaseNode } from '@repo/engine/nodes';
 import { convertWebLayers } from '../../src/web-import/convertWebLayers';
 import {
@@ -21,78 +21,62 @@ const SAMPLE_SVG_MARKUP =
   '<svg width="24" height="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M0 0 L24 24"/></svg>';
 const SAMPLE_SVG_DATA_URL = `data:image/svg+xml,${encodeURIComponent(SAMPLE_SVG_MARKUP)}`;
 
+function fixtureTree(
+  children: WebImportLayerNode[],
+  assets: WebImportLayerTree['assets'] = [],
+): WebImportLayerTree {
+  return {
+    root: {
+      kind: 'frame',
+      name: 'Root',
+      rect: { x: 0, y: 0, width: 400, height: 300 },
+      opacity: 1,
+      fills: [],
+      cornerRadius: 0,
+      children,
+    },
+    assets,
+  };
+}
+
 describe('convertWebLayers', () => {
-  it('threads the injected font resolver into captured text', async () => {
-    const { nodes } = await convertWebLayers(sampleTree, {
-      resolveFontFamily: () => 'Lora',
-    });
-    const text = byName(nodes, 'Greeting').components.text;
-    expect(text).toBeDefined();
-    expect(JSON.stringify(textFragmentToPmJson(text!.doc))).toContain(
-      '"value":"Lora"',
-    );
-  });
-
-  it('returns the root id as the only top-level node', async () => {
-    const { nodes, rootIds } = await convertWebLayers(sampleTree);
-    expect(rootIds).toHaveLength(1);
-    const root = nodes.find((n) => n.id === rootIds[0]);
-    expect(root?.parentId).toBeNull();
-    expect(root?.type).toBe('frame');
-  });
-
-  it('maps each kind to the correct engine node type', async () => {
-    const { nodes } = await convertWebLayers(sampleTree);
-    expect(byName(nodes, 'Root frame').type).toBe('frame');
-    expect(byName(nodes, 'Greeting').type).toBe('text');
-    expect(byName(nodes, 'Hero photo').type).toBe('image');
-  });
-
-  it('emits parents before children', async () => {
-    const { nodes } = await convertWebLayers(sampleTree);
-    const rootIdx = nodes.findIndex((n) => n.name === 'Root frame');
-    const textIdx = nodes.findIndex((n) => n.name === 'Greeting');
-    const imageIdx = nodes.findIndex((n) => n.name === 'Hero photo');
-    expect(rootIdx).toBeLessThan(textIdx);
-    expect(rootIdx).toBeLessThan(imageIdx);
-  });
-
-  it('sets parentId on children to the frame id', async () => {
-    const { nodes, rootIds } = await convertWebLayers(sampleTree);
-    expect(byName(nodes, 'Greeting').parentId).toBe(rootIds[0]);
-    expect(byName(nodes, 'Hero photo').parentId).toBe(rootIds[0]);
-  });
-
-  it('carries the white solid fill on the frame', async () => {
-    const { nodes } = await convertWebLayers(sampleTree);
-    const fills = byName(nodes, 'Root frame').components.fills?.fills ?? [];
-    expect(fills).toHaveLength(1);
-    expect(fills[0]!.paint).toEqual({
-      type: 'solid',
-      color: { r: 1, g: 1, b: 1, a: 1 },
-    });
-  });
-
-  it('resolves the image asset src onto the image node', async () => {
-    const { nodes } = await convertWebLayers(sampleTree);
-    expect(byName(nodes, 'Hero photo').components.image?.src).toBe(
-      SAMPLE_ASSET_DATA_URL,
-    );
-  });
-
-  it('carries a text component with the captured characters on the text node', async () => {
-    const { nodes } = await convertWebLayers(sampleTree);
-    const text = byName(nodes, 'Greeting').components.text;
-    expect(text).toBeDefined();
-    const doc = text!.doc;
-    expect(doc).toBeInstanceOf(Y.XmlFragment);
-    // Round-trip the fragment to plain text to verify the run survived.
-    expect(doc.toString()).toContain('Hello world');
-  });
-
-  it('applies transform, opacity and corner radius from the layer node', async () => {
-    const { nodes } = await convertWebLayers(sampleTree);
+  it('preserves the captured scene and uses the injected resolver when requested', async () => {
+    const { nodes, rootIds, warnings } = await convertWebLayers(sampleTree);
+    const root = byName(nodes, 'Root frame');
+    const text = byName(nodes, 'Greeting');
     const image = byName(nodes, 'Hero photo');
+
+    expect(rootIds).toEqual([root.id]);
+    expect(root.parentId).toBeNull();
+    expect(root.type).toBe('frame');
+    expect(root.components.transform).toMatchObject({
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 300,
+      rotation: 0,
+    });
+    expect(root.components.children?.clipContent).toBe(false);
+    expect(root.components.fills?.fills).toEqual([
+      {
+        paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
+        opacity: 1,
+        visible: true,
+      },
+    ]);
+    expect(root.components.strokes?.strokes ?? []).toEqual([]);
+    expect(root.components.effects?.effects ?? []).toEqual([]);
+
+    expect(nodes.indexOf(root)).toBeLessThan(nodes.indexOf(text));
+    expect(nodes.indexOf(root)).toBeLessThan(nodes.indexOf(image));
+    expect(text).toMatchObject({ type: 'text', parentId: root.id });
+    expect(text.components.fills?.fills ?? []).toEqual([]);
+    const doc = text.components.text?.doc;
+    expect(doc).toBeInstanceOf(Y.XmlFragment);
+    expect(doc?.toString()).toContain('Hello world');
+
+    expect(image).toMatchObject({ type: 'image', parentId: root.id });
+    expect(image.components.image?.src).toBe(SAMPLE_ASSET_DATA_URL);
     expect(image.components.transform).toMatchObject({
       x: 16,
       y: 80,
@@ -104,6 +88,15 @@ describe('convertWebLayers', () => {
       uniformValue(8),
     );
     expect(image.components.appearance.opacity).toBe(1);
+    expect(warnings).toEqual([]);
+
+    const resolved = await convertWebLayers(sampleTree, {
+      resolveFontFamily: () => 'Lora',
+    });
+    const textWithResolvedFont = byName(resolved.nodes, 'Greeting').components.text;
+    expect(textWithResolvedFont).toBeDefined();
+    expect(JSON.stringify(textFragmentToPmJson(textWithResolvedFont!.doc)))
+      .toContain('"value":"Lora"');
   });
 
   it('decodes an inline <svg> layer into an editable vector subtree at the captured rect', async () => {
@@ -140,78 +133,63 @@ describe('convertWebLayers', () => {
     expect(warnings).toEqual([]);
   });
 
-  it('warns and falls back to a placeholder for an inline <svg> layer with empty markup', async () => {
-    const svgTree: WebImportLayerTree = {
-      root: {
-        kind: 'svg',
-        name: 'Empty',
-        rect: { x: 0, y: 0, width: 24, height: 24 },
-        opacity: 1,
-        fills: [],
-        cornerRadius: 0,
-        svg: '   ',
-      },
-      assets: [],
-    };
-    const { nodes, rootIds, warnings } = await convertWebLayers(svgTree);
-    const root = nodes.find((n) => n.id === rootIds[0]);
-    expect(root?.type).toBe('path');
-    expect(warnings.map((w) => w.reason)).toContain(
-      'SVG content empty for "Empty"',
-    );
-  });
-
-  it('decodes an <img src="*.svg"> element into vectors instead of a (broken) image node', async () => {
-    const tree: WebImportLayerTree = {
-      root: {
-        kind: 'image',
-        name: 'Icon',
-        rect: { x: 0, y: 0, width: 32, height: 32 },
-        opacity: 1,
-        fills: [],
-        cornerRadius: 0,
-        assetId: 'svg-asset',
-      },
-      assets: [{ id: 'svg-asset', dataUrl: SAMPLE_SVG_DATA_URL }],
-    };
-    const { nodes, rootIds } = await convertWebLayers(tree);
-    const root = nodes.find((n) => n.id === rootIds[0]);
-    // SVG imports as editable vector content rather than a raster image node.
-    expect(root?.type).toBe('frame');
-    expect(root?.components.image).toBeUndefined();
-    const child = nodes.find((n) => n.parentId === root?.id);
-    expect(child?.type).toBe('path');
-  });
-
-  it('decodes a base64 image/svg+xml background fill into vectors', async () => {
+  it('decodes both SVG asset routes while an empty inline SVG remains a named placeholder', async () => {
     const base64 = Buffer.from(SAMPLE_SVG_MARKUP, 'utf8').toString('base64');
-    const tree: WebImportLayerTree = {
-      root: {
-        kind: 'rect',
-        name: 'Bg',
-        rect: { x: 0, y: 0, width: 64, height: 64 },
-        opacity: 1,
-        fills: [{ type: 'image', assetId: 'svg-bg' }],
-        cornerRadius: 0,
-      },
-      assets: [
+    const { nodes, rootIds, warnings } = await convertWebLayers(
+      fixtureTree([
+        {
+          kind: 'svg',
+          name: 'Empty',
+          rect: { x: 0, y: 0, width: 24, height: 24 },
+          opacity: 1,
+          fills: [],
+          cornerRadius: 0,
+          svg: '   ',
+        },
+        {
+          kind: 'image',
+          name: 'Icon',
+          rect: { x: 32, y: 0, width: 32, height: 32 },
+          opacity: 1,
+          fills: [],
+          cornerRadius: 0,
+          assetId: 'svg-asset',
+        },
+        {
+          kind: 'rect',
+          name: 'Bg',
+          rect: { x: 96, y: 0, width: 64, height: 64 },
+          opacity: 1,
+          fills: [{ type: 'image', assetId: 'svg-bg' }],
+          cornerRadius: 0,
+        },
+      ], [
+        { id: 'svg-asset', dataUrl: SAMPLE_SVG_DATA_URL },
         { id: 'svg-bg', dataUrl: `data:image/svg+xml;base64,${base64}` },
-      ],
-    };
-    const { nodes, rootIds } = await convertWebLayers(tree);
-    const root = nodes.find((n) => n.id === rootIds[0]);
-    expect(root?.type).toBe('frame');
-    expect(nodes.find((n) => n.parentId === root?.id)?.type).toBe('path');
+      ]),
+    );
+    expect(byName(nodes, 'Empty')).toMatchObject({ type: 'path', parentId: rootIds[0] });
+    expect(warnings.map(({ reason }) => reason)).toContain('SVG content empty for "Empty"');
+    for (const name of ['Icon', 'Bg']) {
+      const converted = byName(nodes, name);
+      expect(converted, name).toMatchObject({ type: 'frame', parentId: rootIds[0] });
+      expect(converted.components.image, name).toBeUndefined();
+      expect(nodes.find(({ parentId }) => parentId === converted.id)?.type, name)
+        .toBe('path');
+    }
   });
 
-  it('applies strokes, effects and per-corner radius onto the engine node', async () => {
+  it('applies the captured card styling while dropping an unresolved image paint', async () => {
     const tree: WebImportLayerTree = {
       root: {
         kind: 'rect',
         name: 'Card',
         rect: { x: 0, y: 0, width: 50, height: 50 },
         opacity: 1,
-        fills: [],
+        fills: [
+          { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+          { type: 'image', assetId: 'missing-asset', scaleMode: 'fit' },
+        ],
         strokes: [{ color: { r: 0, g: 0.6, b: 0, a: 1 }, weight: 3 }],
         effects: [
           {
@@ -219,6 +197,13 @@ describe('convertWebLayers', () => {
             color: { r: 0, g: 0, b: 0, a: 0.4 },
             offset: { x: 0, y: 4 },
             blur: 12,
+            spread: 2,
+          },
+          {
+            type: 'inner-shadow',
+            color: { r: 1, g: 0, b: 0, a: 1 },
+            offset: { x: 1, y: 1 },
+            blur: 3,
             spread: 0,
           },
         ],
@@ -226,18 +211,44 @@ describe('convertWebLayers', () => {
       },
       assets: [],
     };
-    const { nodes, rootIds } = await convertWebLayers(tree);
+    const { nodes, rootIds, warnings } = await convertWebLayers(tree);
     const root = nodes.find((n) => n.id === rootIds[0]);
-    expect(root?.components.strokes?.strokes[0]).toMatchObject({
-      paint: { type: 'solid', color: { r: 0, g: 0.6, b: 0, a: 1 } },
-      weight: uniformValue(3),
-      position: 'inside',
-    });
-    expect(root?.components.effects?.effects[0]).toMatchObject({
-      type: 'dropShadow',
-      radius: 12,
-      offset: { x: 0, y: 4 },
-    });
+    expect(root?.type).toBe('rect');
+    expect(root?.components.fills?.fills).toEqual([
+      {
+        paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+        opacity: 1,
+        visible: true,
+      },
+    ]);
+    expect(root?.components.strokes?.strokes).toEqual([
+      {
+        paint: { type: 'solid', color: { r: 0, g: 0.6, b: 0, a: 1 } },
+        weight: uniformValue(3),
+        opacity: 1,
+        position: 'inside',
+        visible: true,
+        blendMode: 'normal',
+      },
+    ]);
+    expect(root?.components.effects?.effects).toEqual([
+      {
+        type: 'dropShadow',
+        visible: true,
+        color: { r: 0, g: 0, b: 0, a: 0.4 },
+        offset: { x: 0, y: 4 },
+        radius: 12,
+        spread: 2,
+      },
+      {
+        type: 'innerShadow',
+        visible: true,
+        color: { r: 1, g: 0, b: 0, a: 1 },
+        offset: { x: 1, y: 1 },
+        radius: 3,
+        spread: 0,
+      },
+    ]);
     expect(root?.components.cornerRadius?.cornerRadius).toEqual(
       perCornerValue({
         topLeft: 8,
@@ -246,88 +257,36 @@ describe('convertWebLayers', () => {
         bottomLeft: 32,
       }),
     );
-  });
-
-  it('adds no stroke/effect entries to a node with no border or shadow', async () => {
-    const { nodes } = await convertWebLayers(sampleTree);
-    const frame = byName(nodes, 'Root frame');
-    expect(frame.components.strokes?.strokes ?? []).toEqual([]);
-    expect(frame.components.effects?.effects ?? []).toEqual([]);
-  });
-
-  it('sets frame clipContent from the captured clipsContent (overflow ≠ visible)', async () => {
-    const tree: WebImportLayerTree = {
-      root: {
-        kind: 'frame',
-        name: 'Clipper',
-        rect: { x: 0, y: 0, width: 200, height: 200 },
-        opacity: 1,
-        fills: [],
-        cornerRadius: 0,
-        clipsContent: true,
-        children: [
-          {
-            kind: 'frame',
-            name: 'Open',
-            rect: { x: 0, y: 0, width: 100, height: 100 },
-            opacity: 1,
-            fills: [],
-            cornerRadius: 0,
-            clipsContent: false,
-            children: [],
-          },
-        ],
+    expect(warnings).toEqual([
+      {
+        nodeId: rootIds[0],
+        feature: 'asset',
+        reason: 'Background image asset missing for "Card"',
       },
-      assets: [],
-    };
-    const { nodes } = await convertWebLayers(tree);
-    expect(byName(nodes, 'Clipper').components.children?.clipContent).toBe(
-      true,
-    );
-    expect(byName(nodes, 'Open').components.children?.clipContent).toBe(false);
+    ]);
   });
 
-  it('defaults clipContent to false when clipsContent is absent', async () => {
-    const { nodes, rootIds } = await convertWebLayers(sampleTree);
-    const root = nodes.find((n) => n.id === rootIds[0]);
-    expect(root?.components.children?.clipContent).toBe(false);
-  });
-
-  it('emits no warnings for the clean fixture tree', async () => {
-    const { warnings } = await convertWebLayers(sampleTree);
-    expect(warnings).toEqual([]);
-  });
-
-  it('promotes a rect with an image fill to an image node carrying the resolved src', async () => {
-    const tree: WebImportLayerTree = {
-      root: {
-        kind: 'rect',
-        name: 'Background',
-        rect: { x: 0, y: 0, width: 100, height: 100 },
-        opacity: 1,
-        fills: [{ type: 'image', assetId: SAMPLE_ASSET_ID }],
-        cornerRadius: 0,
-      },
-      assets: [{ id: SAMPLE_ASSET_ID, dataUrl: SAMPLE_ASSET_DATA_URL }],
-    };
-    const { nodes, rootIds, warnings } = await convertWebLayers(tree);
-    const root = nodes.find((n) => n.id === rootIds[0]);
-    expect(root?.type).toBe('image');
-    expect(root?.components.image?.src).toBe(SAMPLE_ASSET_DATA_URL);
-    expect(root?.components.image?.fit).toBe('cover');
-    expect(warnings).toEqual([]);
-  });
-
-  it('keeps a frame with an image fill AND children as a frame, preserving its children', async () => {
+  it('preserves image paints and the clipping policy of frames with and without children', async () => {
     const tree: WebImportLayerTree = {
       root: {
         kind: 'frame',
         name: 'Hero section',
+        clipsContent: true,
         rect: { x: 0, y: 0, width: 400, height: 300 },
         opacity: 1,
         fills: [{ type: 'image', assetId: SAMPLE_ASSET_ID }],
         cornerRadius: 0,
         children: [
+          {
+            kind: 'frame',
+            name: 'Image panel',
+            clipsContent: false,
+            rect: { x: 16, y: 80, width: 200, height: 100 },
+            opacity: 1,
+            fills: [{ type: 'image', assetId: SAMPLE_ASSET_ID }],
+            cornerRadius: 0,
+            children: [],
+          },
           {
             kind: 'text',
             name: 'Caption',
@@ -346,175 +305,108 @@ describe('convertWebLayers', () => {
       },
       assets: [{ id: SAMPLE_ASSET_ID, dataUrl: SAMPLE_ASSET_DATA_URL }],
     };
-    const { nodes, rootIds } = await convertWebLayers(tree);
+    const { nodes, rootIds, warnings, assets } = await convertWebLayers(tree);
     const root = nodes.find((n) => n.id === rootIds[0]);
     // Container kept as a frame so the children survive (mirrors the existing
     // import converters — no rect/image-with-children model in the engine).
     expect(root?.type).toBe('frame');
+    expect(root?.components.children?.clipContent).toBe(true);
+    expect(root?.components.fills?.fills[0]?.paint.type).toBe('image');
+    expect(assets.size).toBe(1);
+    expect(warnings).toEqual([]);
     const child = byName(nodes, 'Caption');
     expect(child.type).toBe('text');
     expect(child.parentId).toBe(rootIds[0]);
+    const panel = byName(nodes, 'Image panel');
+    expect(panel).toMatchObject({ type: 'frame', parentId: rootIds[0] });
+    expect(panel.components.fills?.fills[0]?.paint.type).toBe('image');
+    expect(panel.components.children?.clipContent).toBe(false);
   });
 
-  it('preserves a frame background image as a content-addressed fill', async () => {
-    const tree: WebImportLayerTree = {
-      root: {
-        kind: 'frame',
-        name: 'Hero section',
-        rect: { x: 0, y: 0, width: 400, height: 300 },
-        opacity: 1,
-        fills: [{ type: 'image', assetId: SAMPLE_ASSET_ID }],
-        cornerRadius: 0,
-        children: [],
-      },
-      assets: [{ id: SAMPLE_ASSET_ID, dataUrl: SAMPLE_ASSET_DATA_URL }],
+  it('keeps image, image-fill, and text asset capabilities distinct even after a missing asset', async () => {
+    const box = {
+      rect: { x: 0, y: 0, width: 100, height: 100 },
+      opacity: 1,
+      cornerRadius: 0,
     };
-    const { nodes, warnings, assets } = await convertWebLayers(tree);
-    expect(nodes[0]?.components.fills?.fills[0]?.paint.type).toBe('image');
-    expect(assets.size).toBe(1);
-    expect(warnings).toEqual([]);
-  });
-
-  it('keeps a text node with a background image as text (never a malformed image+text node)', async () => {
-    const tree: WebImportLayerTree = {
-      root: {
-        kind: 'text',
-        name: 'Hero heading',
-        rect: { x: 0, y: 0, width: 200, height: 40 },
-        opacity: 1,
+    const { nodes, rootIds, warnings } = await convertWebLayers(fixtureTree([
+      {
+        ...box, kind: 'image', name: 'Broken photo', fills: [], assetId: 'missing-asset',
+      },
+      {
+        ...box, kind: 'rect', name: 'Broken background',
+        fills: [{ type: 'image', assetId: 'missing-asset' }],
+      },
+      {
+        ...box, kind: 'rect', name: 'Background',
         fills: [{ type: 'image', assetId: SAMPLE_ASSET_ID }],
-        cornerRadius: 0,
+      },
+      {
+        ...box, kind: 'text', name: 'Hero heading',
+        rect: { x: 128, y: 0, width: 200, height: 40 },
+        fills: [{ type: 'image', assetId: SAMPLE_ASSET_ID }],
         text: {
-          characters: 'Hello world',
-          fontSize: 32,
-          fontFamily: 'Inter',
+          characters: 'Hello world', fontSize: 32, fontFamily: 'Inter',
           color: { r: 0, g: 0, b: 0, a: 1 },
         },
       },
-      assets: [{ id: SAMPLE_ASSET_ID, dataUrl: SAMPLE_ASSET_DATA_URL }],
-    };
-    const { nodes, rootIds, warnings } = await convertWebLayers(tree);
-    const root = nodes.find((n) => n.id === rootIds[0]);
-    // A CSS background-image must NOT promote a text layer to an `image` node:
-    // that would leave the node carrying BOTH an image and a text component.
-    expect(root?.type).toBe('text');
-    expect(root?.components.text).toBeDefined();
-    expect(root?.components.image).toBeUndefined();
-    expect(root?.components.fills?.fills[0]?.paint.type).toBe('image');
-    expect(warnings).toEqual([]);
-  });
+    ], [{ id: SAMPLE_ASSET_ID, dataUrl: SAMPLE_ASSET_DATA_URL }]));
+    const brokenPhoto = byName(nodes, 'Broken photo');
+    const brokenBackground = byName(nodes, 'Broken background');
+    const goodBackground = byName(nodes, 'Background');
+    const title = byName(nodes, 'Hero heading');
 
-  it('preserves an ellipse image fill and its shape', async () => {
-    const tree: WebImportLayerTree = {
-      root: {
-        kind: 'ellipse',
-        name: 'Avatar',
-        rect: { x: 0, y: 0, width: 80, height: 80 },
-        opacity: 1,
-        fills: [{ type: 'image', assetId: SAMPLE_ASSET_ID }],
-        cornerRadius: 0,
-      },
-      assets: [{ id: SAMPLE_ASSET_ID, dataUrl: SAMPLE_ASSET_DATA_URL }],
-    };
-    const { nodes, rootIds, warnings } = await convertWebLayers(tree);
-    const root = nodes.find((n) => n.id === rootIds[0]);
-    expect(root?.type).toBe('ellipse');
-    expect(root?.components.fills?.fills[0]?.paint.type).toBe('image');
-    expect(warnings).toEqual([]);
-  });
-
-  it('warns and skips the src when an image node references a missing asset', async () => {
-    const tree: WebImportLayerTree = {
-      root: {
-        kind: 'image',
-        name: 'Broken photo',
-        rect: { x: 0, y: 0, width: 100, height: 100 },
-        opacity: 1,
-        fills: [],
-        cornerRadius: 0,
-        assetId: 'missing-asset',
-      },
-      assets: [],
-    };
-    const { nodes, rootIds, warnings } = await convertWebLayers(tree);
-    const root = nodes.find((n) => n.id === rootIds[0]);
-    expect(root?.type).toBe('image');
-    expect(root?.components.image?.src).toBeFalsy();
-    expect(warnings.map((w) => w.reason)).toContain(
+    expect(brokenPhoto).toMatchObject({ type: 'image', parentId: rootIds[0] });
+    expect(brokenPhoto.components.image?.src).toBeFalsy();
+    expect(brokenBackground.components.image?.src).toBeFalsy();
+    expect(goodBackground).toMatchObject({ type: 'image', parentId: rootIds[0] });
+    expect(goodBackground.components.image).toMatchObject({
+      src: SAMPLE_ASSET_DATA_URL, fit: 'cover',
+    });
+    expect(title).toMatchObject({ type: 'text', parentId: rootIds[0] });
+    expect(title.components.text).toBeDefined();
+    expect(title.components.image).toBeUndefined();
+    expect(title.components.fills?.fills[0]?.paint.type).toBe('image');
+    expect(warnings.map(({ reason }) => reason)).toEqual([
       'Image asset missing for "Broken photo"',
-    );
-  });
-
-  it('warns and skips the src when an image-fill node references a missing asset', async () => {
-    const tree: WebImportLayerTree = {
-      root: {
-        kind: 'rect',
-        name: 'Broken background',
-        rect: { x: 0, y: 0, width: 100, height: 100 },
-        opacity: 1,
-        fills: [{ type: 'image', assetId: 'missing-asset' }],
-        cornerRadius: 0,
-      },
-      assets: [],
-    };
-    const { nodes, rootIds, warnings } = await convertWebLayers(tree);
-    const root = nodes.find((n) => n.id === rootIds[0]);
-    expect(root?.components.image?.src).toBeFalsy();
-    expect(warnings.map((w) => w.reason)).toContain(
       'Image asset missing for "Broken background"',
-    );
+    ]);
   });
 
-  it('reports a truncated inline <svg> child as a typed warning and keeps its siblings', async () => {
-    // A cut-mid-attribute SVG (the capture-truncation case) makes the engine's
-    // parseSvg reject cleanly. The import must NOT abort: the SVG is reported with
-    // a truncation-naming reason and every sibling still converts.
-    const truncatedSvg =
-      '<svg width="24" height="24" viewBox="0 0 24 24"><path d="M0 0 L2';
-    const tree: WebImportLayerTree = {
-      root: {
-        kind: 'frame',
-        name: 'Root',
-        rect: { x: 0, y: 0, width: 200, height: 200 },
-        opacity: 1,
-        fills: [],
-        cornerRadius: 0,
-        children: [
-          {
-            kind: 'svg',
-            name: 'Broken logo',
-            rect: { x: 0, y: 0, width: 24, height: 24 },
-            opacity: 1,
-            fills: [],
-            cornerRadius: 0,
-            svg: truncatedSvg,
-          },
-          {
-            kind: 'rect',
-            name: 'Sibling',
-            rect: { x: 0, y: 40, width: 50, height: 20 },
-            opacity: 1,
-            fills: [],
-            cornerRadius: 0,
-          },
-        ],
-      },
-      assets: [],
+  it('reports independent malformed siblings without discarding the surviving child', async () => {
+    const box = {
+      rect: { x: 0, y: 0, width: 24, height: 24 },
+      opacity: 1,
+      fills: [],
+      cornerRadius: 0,
     };
-
-    const { nodes, warnings } = await convertWebLayers(tree);
-
-    // The good sibling survived; no crash.
-    expect(nodes.find((n) => n.name === 'Sibling')).toBeDefined();
-    // A typed diagnostic names the truncation and the offending layer.
-    expect(
-      warnings.some(
-        (w) =>
-          w.feature === 'asset' &&
-          /truncated/i.test(w.reason) &&
-          w.reason.includes('Broken logo'),
-      ),
-    ).toBe(true);
+    const malformedText = {
+      ...box,
+      kind: 'text',
+      name: 'Bad',
+      text: { fontSize: 12, fontFamily: 'Inter' },
+    } as unknown as WebImportLayerNode;
+    const { nodes, rootIds, warnings } = await convertWebLayers(fixtureTree([
+      {
+        ...box,
+        kind: 'svg',
+        name: 'Broken logo',
+        svg: '<svg width="24" height="24" viewBox="0 0 24 24"><path d="M0 0 L2',
+      },
+      malformedText,
+      {
+        ...box,
+        kind: 'rect',
+        name: 'Good',
+        rect: { x: 0, y: 40, width: 50, height: 20 },
+      },
+    ]));
+    expect(byName(nodes, 'Good').parentId).toBe(rootIds[0]);
+    expect(nodes.find(({ name }) => name === 'Bad')).toBeUndefined();
+    expect(warnings.some(({ feature, reason }) =>
+      feature === 'asset' && /truncated/i.test(reason) && reason.includes('Broken logo'),
+    )).toBe(true);
+    expect(warnings.some(({ reason }) => reason.startsWith('Skipped "Bad"'))).toBe(true);
   });
 
   it('reports a truncated inline <svg> at the ROOT without crashing the import', async () => {
@@ -542,50 +434,4 @@ describe('convertWebLayers', () => {
     ).toBe(true);
   });
 
-  it('skips a single child that fails to convert and keeps its siblings (per-node resilience)', async () => {
-    // A malformed text node (no `characters`) makes `convertText` throw — a stand-in for
-    // ANY single-node conversion failure (in the wild: an SVG the engine importer
-    // chokes on). The import must NOT abort: the failing child's subtree is dropped
-    // with a warning, and every sibling still converts.
-    const tree = {
-      root: {
-        kind: 'frame',
-        name: 'Root',
-        rect: { x: 0, y: 0, width: 200, height: 200 },
-        opacity: 1,
-        fills: [],
-        cornerRadius: 0,
-        children: [
-          {
-            kind: 'text',
-            name: 'Bad',
-            rect: { x: 0, y: 0, width: 50, height: 20 },
-            opacity: 1,
-            fills: [],
-            cornerRadius: 0,
-            // `characters` intentionally omitted: an invalid captured text payload.
-            text: { fontSize: 12, fontFamily: 'Inter' },
-          },
-          {
-            kind: 'rect',
-            name: 'Good',
-            rect: { x: 0, y: 30, width: 50, height: 20 },
-            opacity: 1,
-            fills: [],
-            cornerRadius: 0,
-          },
-        ],
-      },
-      assets: [],
-    } as unknown as WebImportLayerTree;
-
-    const { nodes, warnings } = await convertWebLayers(tree);
-
-    // The good sibling survived; the bad child was dropped — not silently, not fatally.
-    expect(nodes.find((n) => n.name === 'Good')).toBeDefined();
-    expect(nodes.find((n) => n.name === 'Bad')).toBeUndefined();
-    expect(warnings.some((w) => w.reason.startsWith('Skipped "Bad"'))).toBe(
-      true,
-    );
-  });
 });

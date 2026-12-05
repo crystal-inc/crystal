@@ -91,12 +91,15 @@ fn read_u32_le(buf: &[u8], off: usize) -> u32 {
     u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
 }
 
+/// `(family_id, face_id, weight, style, flags, ttf_bytes)` of a `register_font` body.
+type FontHeader<'a> = (u32, u32, u32, u8, u8, &'a [u8]);
+
 /// Split a `register_font` body: a 20-byte header of five LE `u32`s
 /// `[family_id, face_id, weight, style(italic?1:0), flags]` followed by the TTF bytes. `style`
 /// and `flags` are packed as full `u32`s by the TS side but are narrow values, so
 /// they are truncated to `u8` (`flags`: bit0 isFallback, bit1 isEmoji; `style`:
 /// 0 upright / 1 italic). Returns `None` for a buffer shorter than the header.
-fn parse_font_header(buf: &[u8]) -> Option<(u32, u32, u32, u8, u8, &[u8])> {
+fn parse_font_header(buf: &[u8]) -> Option<FontHeader<'_>> {
     if buf.len() < 20 {
         return None;
     }
@@ -491,6 +494,13 @@ pub async fn frame_commit(
     Ok(Response::new(bytes))
 }
 
+/// The same Mach host clock that timestamps displayed Metal drawables.
+#[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
+#[tauri::command]
+pub fn sample_display_clock() -> f64 {
+    objc2_quartz_core::CACurrentMediaTime() * 1000.
+}
+
 /// `frame_presentation` — the presentation result of a `frame_commit` that
 /// replied `Pending`. Issued OUTSIDE the ordered frame queue: waiting for a
 /// frame to reach the display must never delay the next frame's commit.
@@ -798,6 +808,7 @@ fn remember_export_ticket(
 /// Accept a node raster export and return its stable request id before the bake
 /// finishes. The short acceptance round-trip remains ordered with frame commits.
 /// `format` 2 is raw straight RGBA8; `time_s` draws programs at that time.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn begin_export_node(
     request: Request<'_>,
@@ -1915,7 +1926,7 @@ mod tests {
             .unwrap_or_else(|error| error.into_inner())
             .take()
         {
-            if let Some(mut owned) = Arc::into_inner(host) {
+            if let Some(owned) = Arc::into_inner(host) {
                 owned.shutdown();
             }
         };

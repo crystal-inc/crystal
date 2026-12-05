@@ -21,6 +21,13 @@ export {
 } from '@repo/engine/scene';
 
 export type {
+  WorkspaceScenePage,
+  WorkspaceSceneView,
+  ValueSourceWorkspace,
+} from './design-document/WorkspaceSceneView';
+export { createCompactNodePageLookup } from './indexes/workspaceNodePageLookup';
+
+export type {
   DraftWorkspaceLocation,
   DraftWorkspaceQuery,
   SharedWorkspaceQuery,
@@ -82,6 +89,7 @@ export type {
 export {
   WorkspaceAuthoritativeStateEmptyError,
   WorkspaceDoc,
+  type HeldAction,
   type CompactWorkspaceOptions,
   type WorkspaceBinaryResourceBundle,
   type WorkspaceDocOptions,
@@ -148,6 +156,13 @@ export {
   type PageCanvasBackgroundPattern,
 } from './design-document/pageCanvasBackground';
 export {
+  isInternalPage,
+  LIBRARY_PAGE_NAME,
+  LibraryPageOperationError,
+  parsePageRole,
+  type PageRole,
+} from './design-document/pageRole';
+export {
   PAGE_GROUP_COLORS,
   buildPageStripEntries,
   flattenPageStrip,
@@ -171,7 +186,10 @@ export {
   PropertySourceDiagnostics,
   type PropertySourceDiagnostic,
 } from './indexes/PropertySourceDiagnostics';
-export { ComponentRegistry } from './indexes/ComponentRegistry';
+export {
+  ComponentRegistry,
+  type RemovedComponentSource,
+} from './indexes/ComponentRegistry';
 export {
   Undo,
   UNDO_STACK_LIMIT,
@@ -228,6 +246,7 @@ export {
 } from './operations/resetInstanceTargets';
 export { resolveSetInstancePropertyIntent } from './operations/resolveSetInstancePropertyIntent';
 export * from './snapshots';
+export { areValueSourcesMaterialized } from './operations/values/areValueSourcesMaterialized';
 export {
   createToken,
   propagateValueSources,
@@ -238,6 +257,7 @@ export {
   type ValueSourceInvalidation,
   setPropertySource,
   setPropertySources,
+  collectNearestTokenThemeOverrides,
   getNodeAwareResolutionSnapshot,
   toPropertySourceTokenSnapshot,
   renameTokenWithConsumers,
@@ -278,3 +298,8 @@ export {
 } from './design-document/WorkspaceRef';
 
 export { mergeHooks } from './design-document/WorkspacePages';
+
+export {
+  createSceneOverrideImageLookup,
+  instanceOverrideImageUses,
+} from './resources/imageReferences';

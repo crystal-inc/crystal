@@ -1,4 +1,4 @@
-import { sha256Async } from '@repo/shared';
+import { base64ToBytes, sha256Async } from '@repo/shared';
 import {
   decodeAuthorHeader,
   REALTIME_AUTHOR_HEADER,
@@ -301,18 +301,15 @@ async function fetchVerifiedBinaryUpdate(
 async function decodeAndVerifyInlineUpdate(
   item: ReplayItem & { update: string },
 ): Promise<Uint8Array> {
-  let binary: string;
+  let bytes: Uint8Array<ArrayBuffer>;
   try {
-    binary = atob(item.update);
+    bytes = base64ToBytes(item.update) as Uint8Array<ArrayBuffer>;
   } catch {
     throw new CanonicalUpdateIntegrityError('DOCUMENT_REPLAY_BASE64_INVALID');
   }
-  if (binary.length !== item.byteLength)
+  if (bytes.length !== item.byteLength)
     throw new CanonicalUpdateIntegrityError('DOCUMENT_REPLAY_LENGTH_MISMATCH');
-  return verifyBytes(
-    item,
-    Uint8Array.from(binary, (character) => character.charCodeAt(0)),
-  );
+  return verifyBytes(item, bytes);
 }
 
 /** Verified canonical rows `afterSeq + 1 ..`, in order, until `targetSeq` is reached. */

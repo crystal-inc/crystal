@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use skia_safe::Rect;
 
-use crate::scene::shape::Shape;
+use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
 
 // ── Sub-pixel node skip (8c.2 — geometry LOD) ────────────────────────────────
@@ -22,9 +22,9 @@ use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
 // or thick stroke is NOT skipped — its painted extent is what counts, not the
 // bare transform box.
 //
-// THRESHOLD: 1.0 device pixel — the standard "smaller than a pixel" cut. A node
-// whose largest painted dimension is below one device pixel paints, at most, a
-// fraction of a single pixel and is dropped.
+// THRESHOLD: 1.0 device pixel — the standard "smaller than a pixel" cut — and a
+// quarter pixel for line art, whose sub-pixel parts (an icon's strokes, dots and
+// details) together still form a visible picture.
 //
 // LEAF-ONLY (containment safety — the load-bearing correctness argument): the
 // skip fires ONLY for a node with NO children. Under the D10 transform model a
@@ -42,9 +42,32 @@ use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
 // prune), so a skipped leaf is never visited → `paint_walk_nodes` drops too.
 //
 // NORMAL ZOOM: at scale ≥ 0.5× (and dpr ≥ 1) a node must be < ~2 world px to be
-// sub-pixel — far below any real content size, so the skip never fires at normal
-// working zoom and the goldens (rendered at scale 1) stay byte-identical.
+// sub-pixel (line art < ~0.5 world px) — far below any real content size, so the
+// skip rarely fires at normal working zoom.
 const SUB_PX_THRESHOLD: f32 = 1.0;
+
+// Line art (paths, lines, arrows) is drawn from many small strokes and contours
+// that read together as one picture, so a quarter-pixel part still shows.
+const LINE_ART_SUB_PX_THRESHOLD: f32 = 0.25;
+
+#[cfg(test)]
+thread_local! {
+    /// Measurement-only override of `SUB_PX_THRESHOLD` (0 disables the skip).
+    pub(crate) static SUB_PX_THRESHOLD_OVERRIDE: std::cell::Cell<Option<f32>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[inline]
+fn sub_px_threshold(kind: &Kind) -> f32 {
+    #[cfg(test)]
+    if let Some(value) = SUB_PX_THRESHOLD_OVERRIDE.with(std::cell::Cell::get) {
+        return value;
+    }
+    match kind {
+        Kind::Path | Kind::Line | Kind::Arrow => LINE_ART_SUB_PX_THRESHOLD,
+        _ => SUB_PX_THRESHOLD,
+    }
+}
 
 /// Whether `s` is a LEAF (no children) whose painted device footprint is below
 /// one device pixel at the given world→device `factor` — the 8c.2 sub-pixel skip
@@ -54,15 +77,29 @@ const SUB_PX_THRESHOLD: f32 = 1.0;
 /// shape's painted reach (`painted_outset`) so a tiny node with a thick stroke /
 /// large shadow is not wrongly skipped.
 #[inline]
-pub(super) fn is_subpixel_leaf(s: &Shape, pool: &dyn ShapeSource, factor: f32) -> bool {
+pub(super) fn is_subpixel_leaf(s: &Shape, pool: &dyn ShapeSource, factor: f32, modifiers: &crate::scene::modifiers::Modifiers, layouts: &dyn crate::render::text::TextLayoutProvider) -> bool {
     if !pool.children_of(s.id).is_empty() {
         return false; // container — descendants may exceed the parent's footprint
     }
+    // Both the live body and the variant root are contained by the full
+    // painted footprint. A visible-sized box already rules out subpixel culling.
+    let threshold = sub_px_threshold(&s.kind);
+    let (w, h) = modifiers.effective_size(s);
+    let size = w.max(h);
+    if size * factor >= threshold {
+        return false;
+    }
+    if let Some(variant) = s.instance_variant.filter(|_| matches!(s.kind, Kind::Instance)).and_then(|id| pool.get(id)) {
+        let (w, h) = modifiers.effective_size(variant);
+        if w.max(h) * factor >= threshold {
+            return false;
+        }
+    }
     // Resolved through an instance to its variant: a small instance whose
     // variant casts a large shadow is not a sub-pixel leaf.
-    let reach = crate::render::instances::resolved_painted_outset(pool, s);
-    let painted = s.w.max(s.h) + 2.0 * reach;
-    painted * factor < SUB_PX_THRESHOLD
+    let reach = crate::render::instances::subtree_painted_outset(pool, s, modifiers, layouts);
+    let painted = size + 2.0 * reach;
+    painted * factor < threshold
 }
 
 // ── Gradient perceptibility (per-EFFECT device-size LOD) ─────────────────────
@@ -155,21 +192,31 @@ pub(super) fn rects_touch(a: Rect, b: Rect) -> bool {
 /// pushes its clip. Including every ancestor guarantees the DFS path from a root
 /// down to each candidate is fully in `relevant`, so no candidate is unreachable.
 ///
-/// A hop cap mirrors `parent_world_affine` — a malformed parent cycle (only
-/// constructible from a corrupt delta) can't wedge the walk. Self-ids are
+/// The visited set terminates malformed cycles. Self-ids are
 /// included (a candidate is trivially relevant). Pure over the pool; no Skia.
 pub fn relevant_ids_for_tile(candidates: &HashSet<u32>, pool: &ShapesPool) -> HashSet<u32> {
+    let mut relevant = HashSet::new();
+    extend_relevant(candidates.iter().copied(), pool, &mut relevant);
+    relevant
+}
+
+pub(crate) fn relevant_from_ids(candidates: impl ExactSizeIterator<Item = u32>, pool: &ShapesPool) -> crate::scratch::Recycled<HashSet<u32>> {
+    let mut relevant = crate::scratch::ID_SETS.acquire();
+    extend_relevant(candidates, pool, &mut relevant);
+    relevant
+}
+
+fn extend_relevant(candidates: impl ExactSizeIterator<Item = u32>, pool: &ShapesPool, relevant: &mut HashSet<u32>) {
     #[cfg(debug_assertions)]
     let _function_scope = crate::diagnostics::functions::Scope::enter(
         crate::diagnostics::functions::Function::AncestorClosure,
     );
-    let mut relevant: HashSet<u32> = HashSet::with_capacity(candidates.len() * 2);
-    for &candidate in candidates {
+    relevant.reserve(candidates.len() * 2);
+    for candidate in candidates {
         let mut id = candidate;
-        let mut hops = 0usize;
         // Walk self → root, inserting each id. Stop at the first id already in
         // `relevant` (its ancestor chain was inserted by an earlier candidate),
-        // at root, at an unknown id (forward reference), or at the hop cap.
+        // at root or at an unknown id (forward reference).
         loop {
             if !relevant.insert(id) {
                 break; // already covered (chain shared with an earlier candidate)
@@ -177,14 +224,12 @@ pub fn relevant_ids_for_tile(candidates: &HashSet<u32>, pool: &ShapesPool) -> Ha
             let Some(shape) = pool.get(id) else {
                 break; // unknown id — forward reference, treat as a root
             };
-            if shape.parent == ROOT_PARENT || hops >= 10_000 {
+            if shape.parent == ROOT_PARENT {
                 break;
             }
             id = shape.parent;
-            hops += 1;
         }
     }
-    relevant
 }
 
 #[cfg(test)]

@@ -6,21 +6,21 @@
 //!
 //! Lifted verbatim (same objc2 calls, same skia-safe calls, same pixel formats)
 //! from the previously-duplicated inline sites — offscreen = RGBA8888 / Premul /
-//! TopLeft, drawable = BGRA8888 / TopLeft — so pixels are byte-identical to
-//! before this dedup.
+//! TopLeft, on-screen screen = BGRA8888 / TopLeft (the swapchain format) — so
+//! pixels are byte-identical to before this dedup.
 
 use std::collections::VecDeque;
 
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::ProtocolObject;
 use objc2_metal::{
-    MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandQueue, MTLCreateSystemDefaultDevice,
-    MTLDevice, MTLDrawable, MTLTexture,
+    MTLBlitCommandEncoder, MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandEncoder,
+    MTLCommandQueue, MTLCreateSystemDefaultDevice, MTLDevice, MTLDrawable, MTLTexture,
 };
 use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
 
 use skia_safe::{
-    gpu::{self, backend_render_targets, mtl, Budgeted, SurfaceOrigin},
+    gpu::{self, mtl, Budgeted, SurfaceOrigin},
     AlphaType, ColorType, ImageInfo, Surface,
 };
 
@@ -87,6 +87,53 @@ pub fn offscreen_surface(
     )
 }
 
+/// Run the idle pipeline warm-up (`render::pipeline_warmup`) on a context of
+/// its own over the system-default device — the device every host here uses —
+/// on a new low-priority thread. Returns `false` when this process already ran
+/// (or is running) the pass, or the thread could not start; the gate then
+/// simply never gets a reader.
+pub fn spawn_pipeline_warmup(
+    gate: std::sync::Arc<crate::render::pipeline_warmup::WarmupGate>,
+) -> bool {
+    use crate::render::pipeline_warmup::{self, WarmupOutcome, PROCESS_WARMUP};
+    if !PROCESS_WARMUP.claim() {
+        return false;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("render-core-pipeline-warmup".to_string())
+        .spawn(move || {
+            mark_utility_thread();
+            let report = pipeline_warmup::run(&gate, || {
+                let mut skia = make_context()?.skia;
+                let screen = layer_screen_surface(
+                    &mut skia,
+                    pipeline_warmup::SCREEN_W,
+                    pipeline_warmup::SCREEN_H,
+                )?;
+                Some((skia, screen))
+            });
+            PROCESS_WARMUP.finish(report.outcome.unwrap_or(WarmupOutcome::Cancelled));
+        });
+    if spawned.is_err() {
+        PROCESS_WARMUP.finish(WarmupOutcome::Cancelled);
+        return false;
+    }
+    true
+}
+
+/// `QOS_CLASS_UTILITY`: below anything drawing on screen, so the warm-up and
+/// the shader compiles it requests yield to the canvas under contention.
+fn mark_utility_thread() {
+    extern "C" {
+        fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
+    }
+    const QOS_CLASS_UTILITY: u32 = 0x11;
+    // SAFETY: sets the calling thread's own QoS; no pointers involved.
+    unsafe {
+        pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+    }
+}
+
 /// Build the resize factory for a visible layer. The screen allocation and
 /// drawable dimensions belong to the same render-thread resize transaction.
 pub fn layer_surface_resize(
@@ -113,63 +160,88 @@ pub fn offscreen_pair(width: i32, height: i32) -> Option<(gpu::DirectContext, Su
     Some((skia, surface))
 }
 
-/// Wrap a `CAMetalDrawable`'s texture into a Skia `Surface` — BGRA8888 / TopLeft
-/// (the on-screen swapchain format). Replaces `metal_window.rs:71-98`'s inline
-/// per-frame wrap.
-pub fn wrap_drawable(
+/// The screen surface a [`LayerTarget`] renders into: BGRA8888 / Premul / TopLeft,
+/// the swapchain's own format, so presenting is a format-preserving texture copy.
+/// Pixels match the RGBA offscreen surface; only the byte order differs.
+pub fn layer_screen_surface(
     skia: &mut gpu::DirectContext,
-    drawable: &ProtocolObject<dyn CAMetalDrawable>,
     width: i32,
     height: i32,
 ) -> Option<Surface> {
-    let texture_info =
-        unsafe { mtl::TextureInfo::new(Retained::as_ptr(&drawable.texture()) as mtl::Handle) };
-    let backend_render_target = backend_render_targets::make_mtl((width, height), &texture_info);
-    gpu::surfaces::wrap_backend_render_target(
-        skia,
-        &backend_render_target,
-        SurfaceOrigin::TopLeft,
+    let image_info = ImageInfo::new(
+        (width, height),
         ColorType::BGRA8888,
+        AlphaType::Premul,
         None,
+    );
+    gpu::surfaces::render_target(
+        skia,
+        Budgeted::Yes,
+        &image_info,
+        None,
+        SurfaceOrigin::TopLeft,
+        None,
+        false,
         None,
     )
 }
 
-/// Present a drawable: a command buffer off `queue` → `presentDrawable` → commit.
-/// Replaces `metal_window.rs:104-115`'s inline present.
-pub fn present_drawable(
-    queue: &ProtocolObject<dyn MTLCommandQueue>,
-    drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
-) -> bool {
-    present_drawable_observed(queue, drawable, None)
+/// The Metal texture behind a Ganesh surface, retained for a command buffer.
+fn surface_texture(surface: &mut Surface) -> Option<Retained<ProtocolObject<dyn MTLTexture>>> {
+    let backend =
+        gpu::surfaces::get_backend_texture(surface, skia_safe::surface::BackendHandleAccess::FlushRead)?;
+    let handle = backend.metal_texture_info()?.texture();
+    // SAFETY: Ganesh's Metal backend stores an `id<MTLTexture>` here; retaining it
+    // keeps it alive past `backend` until the copy's command buffer is committed.
+    unsafe { Retained::retain(handle as *mut ProtocolObject<dyn MTLTexture>) }
 }
 
-/// Present, and when `presented` is given, call it ONLY once Metal reports the
-/// drawable on screen. A skipped present (device pressure, a drawable Metal
-/// never showed) drops the callback uncalled, so a caller holding it can never
-/// mistake a submitted frame for a visible one.
-fn present_drawable_observed(
+/// Encode an exact texture copy (same size and pixel format). The command
+/// buffer's queue orders it after Skia's submitted writes to `source` and
+/// before the next frame's.
+fn encode_copy(
+    command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
+    source: &ProtocolObject<dyn MTLTexture>,
+    destination: &ProtocolObject<dyn MTLTexture>,
+) -> bool {
+    let Some(blit) = command_buffer.blitCommandEncoder() else {
+        return false;
+    };
+    // SAFETY: the caller keeps both textures alive until the buffer commits.
+    unsafe { blit.copyFromTexture_toTexture(source, destination) };
+    blit.endEncoding();
+    true
+}
+
+/// Copy the rendered screen into `drawable` and present it on one command buffer.
+/// When `presented` is given it runs ONLY once Metal reports the drawable on
+/// screen; a skipped present drops it uncalled, so a submitted frame is never
+/// mistaken for a visible one.
+fn present_copy_observed(
     queue: &ProtocolObject<dyn MTLCommandQueue>,
+    source: &ProtocolObject<dyn MTLTexture>,
     drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
     presented: Option<crate::native_api::PresentedFrameCallback>,
 ) -> bool {
-    // Under device pressure `commandBuffer()` can return nil. Skip this present
-    // (drop the drawable unpresented) rather than `.expect`-panicking — one
-    // skipped present beats a dead render thread.
+    // Under device pressure either can be nil: skip this present rather than
+    // panic the render thread. The screen keeps the frame for the next attempt.
     let Some(command_buffer) = queue.commandBuffer() else {
         return false;
     };
+    if !encode_copy(&command_buffer, source, &drawable.texture()) {
+        return false;
+    }
     let drawable: Retained<ProtocolObject<dyn MTLDrawable>> = (&drawable).into();
     if let Some(presented) = presented {
         let callback = std::sync::Mutex::new(Some(presented));
         let block = block2::RcBlock::new(
             move |drawable: std::ptr::NonNull<ProtocolObject<dyn MTLDrawable>>| {
                 // Metal supplies a live drawable for the callback; zero means skipped.
-                if unsafe { drawable.as_ref() }.presentedTime() > 0.0 {
-                    if let Some(callback) =
-                        callback.lock().unwrap_or_else(|e| e.into_inner()).take()
-                    {
-                        callback();
+                let display_time = unsafe { drawable.as_ref() }.presentedTime();
+                let callback = callback.lock().unwrap_or_else(|e| e.into_inner()).take();
+                if let Some(callback) = callback {
+                    if display_time.is_finite() && display_time > 0.0 {
+                        callback(display_time);
                     }
                 }
             },
@@ -227,10 +299,10 @@ struct Bracket {
 /// This is an upper bound on GPU execution time, not an isolated GPU workload
 /// duration. A CPU-only pause between the markers increases this number even
 /// when no drawing is submitted.
-/// It does NOT contain the wait for a drawable — the bracket opens after
-/// `nextDrawable` returns, because that wait is display pacing and
-/// `NativePresentMetrics::next_drawable_us` already reports it. Charging it to
-/// the GPU would send a reader after the rasterizer for a frame that was idle.
+/// On the layer target the drawable wait happens AFTER the frame's work is
+/// submitted, so it overlaps GPU execution; it lengthens the span only when the
+/// GPU finished first and the copy-and-present buffer was still waiting on it.
+/// `NativePresentMetrics::next_drawable_us` reports that wait on its own.
 ///
 /// # Reading it back
 ///
@@ -518,31 +590,38 @@ impl SendLayer {
 // aliasing/thread audit documented above.
 unsafe impl Send for SendLayer {}
 
-/// On-screen [`FrameTarget`](crate::native_api::FrameTarget): each `begin_frame`
-/// pulls a fresh `CAMetalLayer` drawable, wraps it into a Skia surface, and swaps
-/// it in as `RenderState`'s screen; `end_frame` flushes the recorded GPU work and
-/// presents that drawable. This is the exact target the Tauri shell reuses in
-/// Phase 3.
+/// On-screen [`FrameTarget`](crate::native_api::FrameTarget). The canvas renders
+/// into a PERSISTENT BGRA screen surface; only after that CPU work is submitted
+/// does `acquire_presentation` take a `CAMetalLayer` drawable, and `end_frame`
+/// copies the screen into it and presents. Apple's drawable guidance: "Always
+/// acquire a drawable as late as possible; preferably, immediately before
+/// encoding an on-screen render pass" — a blocking `nextDrawable` then overlaps
+/// the GPU executing the frame instead of delaying the CPU before it starts.
+///
+/// The persistent screen also means read-backs read the rendered frame itself,
+/// and a frame that found no drawable is still on the screen for the retry.
 ///
 /// DRAWABLE SIZE is normally driven on the render thread by the caller's `resize`
 /// closure (it calls `setDrawableSize` synchronously with rebuilding the screen
-/// surface to the same size).
-///
-/// The layer itself is NOT render-thread-exclusive: main-thread-owned bounds can
-/// change `drawableSize` independently. `begin_frame` reconciles it with the
-/// committed screen size before acquisition. A failed screen allocation therefore
-/// keeps the previous output usable, including after independent bounds changes.
+/// surface to the same size). Main-thread-owned bounds can change `drawableSize`
+/// independently, so acquisition reconciles it with the committed screen size
+/// and refuses a drawable the copy could not fill.
 pub struct LayerTarget {
     layer: SendLayer,
     queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
-    /// The drawable acquired in `begin_frame`, presented + released in `end_frame`.
-    pending: Option<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
+    /// Acquired after render, presented + released in `end_frame`.
+    pending: Option<PendingCopy>,
     /// GPU-side frame timing. Armed only while somebody is reading frame metrics;
     /// see [`MetalGpuTimer`].
     timer: MetalGpuTimer,
     /// Debug-only latch: the one-time queue↔layer device-parity check has run.
     #[cfg(debug_assertions)]
     device_checked: bool,
+}
+
+struct PendingCopy {
+    source: Retained<ProtocolObject<dyn MTLTexture>>,
+    drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
 }
 
 impl LayerTarget {
@@ -560,13 +639,35 @@ impl LayerTarget {
         }
     }
 
+    /// The one on-screen host recipe, run ON the render thread inside the host
+    /// builder: one device for layer, Skia and present queue; a device-size
+    /// screen in the swapchain format; a resize that keeps `drawableSize` in
+    /// lockstep with the rebuilt screen.
+    pub fn build(send_layer: SendLayer, width: i32, height: i32) -> Option<crate::native_api::BuiltTarget> {
+        let metal = make_context()?;
+        // SAFETY: the caller runs this inside the render-thread builder, the role
+        // `send_layer` was created for; it is used only for device/drawables.
+        let layer = unsafe { send_layer.into_raw_unchecked() };
+        layer.setDevice(Some(&metal.device));
+        let mut skia = metal.skia;
+        let screen = layer_screen_surface(&mut skia, width, height)?;
+        let resize = layer_surface_resize(layer.clone(), Box::new(layer_screen_surface));
+        // SAFETY: this retained clone stays on the same render thread and is
+        // limited to drawable/device operations by `LayerTarget`.
+        let target_layer = unsafe { SendLayer::new_unchecked(layer) };
+        Some(crate::native_api::BuiltTarget {
+            ctx: skia,
+            screen,
+            target: Box::new(LayerTarget::new(target_layer, metal.queue)),
+            resize,
+        })
+    }
+
     /// DEBUG-ONLY device-parity check, run once on the first drawable acquisition.
     /// The command queue and the layer MUST belong to the same `MTLDevice` — a
     /// cross-device pairing has undefined present ordering. Checked HERE (not in
     /// `new`) because a `CAMetalLayer`'s `device` is only reliably set once Core
-    /// Animation has vended its first drawable (the main thread may attach the
-    /// layer to the view before its device is assigned); `begin_frame`'s first
-    /// successful `nextDrawable` is the earliest point BOTH devices are known.
+    /// Animation has vended its first drawable.
     #[cfg(debug_assertions)]
     fn debug_assert_device_parity(&mut self) {
         if self.device_checked {
@@ -586,65 +687,76 @@ impl LayerTarget {
             );
         }
     }
+
+    /// Take a drawable the screen can be copied into exactly, or `None`.
+    fn acquire(
+        &mut self,
+        state: &mut crate::render::RenderState,
+    ) -> Option<PendingCopy> {
+        // SAFETY: called only on the render thread, for drawable acquisition and
+        // metadata — the audited render role of this handle.
+        let layer = unsafe { self.layer.as_raw_unchecked() };
+        let (width, height) = state.screen_size();
+        let committed = objc2_core_foundation::CGSize::new(width as f64, height as f64);
+        if layer.drawableSize() != committed {
+            layer.setDrawableSize(committed);
+        }
+        let source = surface_texture(state.screen_surface_mut())?;
+        // Pool exhausted past the layer's timeout: no frame this turn.
+        let drawable = layer.nextDrawable()?;
+        #[cfg(debug_assertions)]
+        self.debug_assert_device_parity();
+        // Bounds can change during acquisition; the copy needs the acquired
+        // texture's exact size and format. A mismatch keeps the frame on screen
+        // surface for the retry instead of presenting a never-drawn drawable.
+        let target = drawable.texture();
+        (target.width() == source.width()
+            && target.height() == source.height()
+            && target.pixelFormat() == source.pixelFormat())
+        .then_some(PendingCopy { source, drawable })
+    }
 }
 
 impl crate::native_api::FrameTarget for LayerTarget {
+    fn observes_display(&self) -> bool {
+        true
+    }
+
     fn initialize_renderer(&mut self, state: &mut crate::render::RenderState) {
         configure_renderer(state, self.queue.clone());
     }
 
+    fn start_pipeline_warmup(
+        &mut self,
+        gate: std::sync::Arc<crate::render::pipeline_warmup::WarmupGate>,
+    ) -> bool {
+        spawn_pipeline_warmup(gate)
+    }
+
     fn begin_frame(
+        &mut self,
+        _ctx: &mut gpu::DirectContext,
+        _state: &mut crate::render::RenderState,
+    ) -> bool {
+        // Nothing waits here: the screen is persistent and current.
+        self.timer.open_frame(&self.queue);
+        true
+    }
+
+    fn acquire_presentation(
         &mut self,
         ctx: &mut gpu::DirectContext,
         state: &mut crate::render::RenderState,
     ) -> bool {
-        // PER-FRAME AUTORELEASEPOOL (the spike's obligation): the drawable + the
-        // transient wrap objects are autoreleased; draining the pool each frame
-        // keeps render-thread memory bounded. The acquired drawable is `Retained`,
-        // so it ESCAPES the pool (stashed in `pending`); the Skia `Surface` holds
-        // its own refs, so it survives the pool too.
-        autoreleasepool(|_| {
-            // SAFETY: `begin_frame` runs only on the render thread and restricts
-            // raw access to drawable acquisition/metadata, the audited render
-            // role of this handle.
-            let layer = unsafe { self.layer.as_raw_unchecked() };
-            let (width, height) = state.screen_size();
-            let committed = objc2_core_foundation::CGSize::new(width as f64, height as f64);
-            if layer.drawableSize() != committed {
-                layer.setDrawableSize(committed);
-            }
-            let Some(drawable) = layer.nextDrawable() else {
-                // Pool momentarily exhausted — skip the frame. `nextDrawable`
-                // usually BLOCKS (swapchain backpressure), so this is rare.
-                return false;
-            };
-            #[cfg(debug_assertions)]
-            self.debug_assert_device_parity();
-            // Bounds can change again during acquisition. The acquired texture,
-            // not mutable layer metadata, determines the surface we can wrap.
-            let texture = drawable.texture();
-            let (w, h) = (texture.width() as i32, texture.height() as i32);
-            // Never present a drawable nothing will draw into. `swap_screen` is
-            // same-size only: on a mismatch it keeps the OLD screen surface, the
-            // frame renders into that, and `end_frame` would present this
-            // never-drawn one — a transparent frame, i.e. a see-through hole in
-            // the canvas. Dropping it takes the established skipped-frame path;
-            // the scene stays dirty and CA keeps showing the last drawable.
-            if state.screen_size() != (w, h) {
-                return false;
-            }
-            let Some(surface) = wrap_drawable(ctx, &drawable, w, h) else {
-                return false; // wrap failed — drop the drawable, skip this frame.
-            };
-            state.swap_screen(surface);
-            self.pending = Some(drawable);
-            // AFTER the drawable, deliberately. `nextDrawable` blocks on swapchain
-            // backpressure, and that wait is display pacing rather than GPU cost —
-            // `next_drawable_us` already reports it, and charging it to the GPU
-            // would point a reader at the rasterizer for an idle frame.
-            self.timer.open_frame(&self.queue);
-            true
-        })
+        // Submit first so the GPU executes the frame while this thread waits.
+        ctx.flush_and_submit();
+        // PER-FRAME AUTORELEASEPOOL: the drawable and its texture accessors are
+        // autoreleased; the retained `PendingCopy` escapes the pool.
+        self.pending = autoreleasepool(|_| self.acquire(state));
+        if self.pending.is_none() {
+            self.timer.abort_frame();
+        }
+        self.pending.is_some()
     }
 
     fn end_frame(
@@ -661,6 +773,7 @@ impl crate::native_api::FrameTarget for LayerTarget {
     ) -> crate::native_api::FramePresentOutcome {
         self.finish_frame(ctx, Some(presented))
     }
+
     fn supports_gpu_timing(&self) -> bool {
         true
     }
@@ -675,20 +788,21 @@ impl crate::native_api::FrameTarget for LayerTarget {
 }
 
 impl LayerTarget {
-    /// The one frame-finishing path: flush, present (observed or not), and
-    /// close or abort the GPU bracket on the same evidence.
+    /// The one frame-finishing path: copy, present (observed or not), and close
+    /// or abort the GPU bracket on the same evidence.
     fn finish_frame(
         &mut self,
         ctx: &mut gpu::DirectContext,
         observer: Option<crate::native_api::PresentedFrameCallback>,
     ) -> crate::native_api::FramePresentOutcome {
+        // Normally a no-op: `acquire_presentation` already submitted the frame.
         ctx.flush_and_submit();
-        let presented = if let Some(drawable) = self.pending.take() {
+        let presented = self.pending.take().is_some_and(|copy| {
             // The present's command buffer is autoreleased — drain it here.
-            autoreleasepool(|_| present_drawable_observed(&self.queue, drawable, observer))
-        } else {
-            false
-        };
+            autoreleasepool(|_| {
+                present_copy_observed(&self.queue, &copy.source, copy.drawable, observer)
+            })
+        });
         if presented {
             // After the present, so the bracket's closing marker is committed
             // behind every command buffer this frame produced.
@@ -714,4 +828,105 @@ pub fn configure_renderer(
     };
     state.set_effect_executor(Box::new(executor));
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native_api::FramePresentOutcome;
+    use crate::render::{InstantClock, RenderState, Viewport};
+
+    fn scene_state(ctx: gpu::DirectContext, screen: Surface) -> RenderState {
+        let size = screen.width() as f32;
+        let mut state = RenderState::new(
+            ctx,
+            screen,
+            Viewport {
+                surface_w: size,
+                surface_h: size,
+                ..Viewport::default()
+            },
+        );
+        crate::testing::configure_test_background(&mut state);
+        assert_eq!(state.apply_deltas(&crate::testing::tiny_scene_delta_v2().0), 0);
+        state
+    }
+
+    /// The swapchain-format screen renders the same pixels as the RGBA
+    /// offscreen surface, and the present copy moves them byte for byte.
+    #[test]
+    fn the_layer_screen_renders_and_copies_the_offscreen_pixels_exactly() {
+        let Some(mut metal) = make_context() else {
+            eprintln!("no Metal device; skipping");
+            return;
+        };
+        let (rgba_ctx, rgba) = offscreen_pair(96, 96).unwrap();
+        let mut reference = scene_state(rgba_ctx, rgba);
+        reference.render(1000., &InstantClock::new());
+        let expected = reference.read_screen_rgba_for_test();
+
+        let screen = layer_screen_surface(&mut metal.skia, 96, 96).unwrap();
+        let mut state = scene_state(metal.skia.clone(), screen);
+        state.render(1000., &InstantClock::new());
+        metal.skia.flush_and_submit();
+        assert_eq!(state.read_screen_rgba_for_test(), expected);
+
+        let mut copy = layer_screen_surface(&mut metal.skia, 96, 96).unwrap();
+        // Skia reads a never-drawn surface back as zeros; a drawable is not
+        // Skia's, so make this stand-in a real, drawn texture first.
+        copy.canvas().clear(skia_safe::Color::MAGENTA);
+        metal.skia.flush_and_submit();
+        let source = surface_texture(state.screen_surface_mut()).unwrap();
+        // Write access tells Skia the destination changes outside it.
+        let backend = gpu::surfaces::get_backend_texture(
+            &mut copy,
+            skia_safe::surface::BackendHandleAccess::FlushWrite,
+        )
+        .unwrap();
+        let handle = backend.metal_texture_info().unwrap().texture();
+        let destination =
+            unsafe { Retained::retain(handle as *mut ProtocolObject<dyn MTLTexture>) }.unwrap();
+        let buffer = metal.queue.commandBuffer().unwrap();
+        assert!(encode_copy(&buffer, &source, &destination));
+        buffer.commit();
+        buffer.waitUntilCompleted();
+        let mut copied = vec![0u8; 96 * 96 * 4];
+        let info = ImageInfo::new((96, 96), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        assert!(copy.read_pixels(&info, &mut copied, 96 * 4, (0, 0)));
+        assert_eq!(copied, expected);
+    }
+
+    /// The drawable is taken only after render, from a persistent screen, and a
+    /// present of a standalone layer succeeds without swapping the screen.
+    #[test]
+    fn a_layer_target_acquires_after_render_and_keeps_its_screen() {
+        if make_context().is_none() {
+            eprintln!("no Metal device; skipping");
+            return;
+        }
+        let layer = CAMetalLayer::new();
+        layer.setPixelFormat(objc2_metal::MTLPixelFormat::BGRA8Unorm);
+        layer.setFramebufferOnly(false);
+        // SAFETY: the test thread is the only user of this layer.
+        let send = unsafe { SendLayer::new_unchecked(layer) };
+        let built = LayerTarget::build(send, 64, 64).unwrap();
+        let mut ctx = built.ctx;
+        let mut target = built.target;
+        let mut state = scene_state(ctx.clone(), built.screen);
+        target.initialize_renderer(&mut state);
+        let screen = surface_texture(state.screen_surface_mut()).unwrap();
+        assert!(target.begin_frame(&mut ctx, &mut state));
+        state.render(1000., &InstantClock::new());
+        if !target.acquire_presentation(&mut ctx, &mut state) {
+            eprintln!("no drawable for a standalone layer here; skipping");
+            return;
+        }
+        assert_eq!(target.end_frame(&mut ctx), FramePresentOutcome::Presented);
+        assert_eq!(
+            Retained::as_ptr(&surface_texture(state.screen_surface_mut()).unwrap()),
+            Retained::as_ptr(&screen),
+            "the screen persists across presents"
+        );
+        assert_eq!(target.end_frame(&mut ctx), FramePresentOutcome::Failed);
+    }
 }

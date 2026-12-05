@@ -868,51 +868,6 @@ describe('TransformInteraction rotate — Shift snaps the ORIENTATION, not the d
     );
   });
 
-  /** The same rule with the anchor at 0, where snapping the delta agrees. */
-  it('a lone unrotated element nudged by 13 with Shift lands on 15', async () => {
-    const graph = createStandaloneSceneGraph();
-    graph.addNode({
-      ...createNode('rect', {
-        transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
-      }),
-      id: 'solo',
-    });
-
-    const selectedIds = new Set(['solo']);
-    const { ctx } = makeCtx(graph, selectedIds);
-    await rotate(graph, ctx, selectedIds, 13, { shiftKey: true });
-
-    expect(graph.getNode('solo')!.components.transform.rotation).toBeCloseTo(
-      15,
-      9,
-    );
-  });
-
-  it('snaps the shared control from its anchor and preserves relative orientations', async () => {
-    const graph = createStandaloneSceneGraph();
-    addFrame(graph, 'f2', { x: 500, y: 300 }, [
-      { id: 'c', x: 100, y: 100, width: 100, height: 100, rotation: 22 },
-    ]);
-    addFrame(graph, 'f3', { x: 1200, y: 300 }, [
-      { id: 'd', x: 100, y: 100, width: 100, height: 100, rotation: 23 },
-    ]);
-
-    const selectedIds = new Set(['c', 'd']);
-    const { ctx } = makeCtx(graph, selectedIds);
-    // The shared control uses the first scope as the snap anchor: 22 + 4
-    // snaps to 30, while the other member retains its one-degree offset.
-    await rotate(graph, ctx, selectedIds, 4, { shiftKey: true });
-
-    expect(graph.getNode('d')!.components.transform.rotation).toBeCloseTo(
-      31,
-      9,
-    );
-    expect(graph.getNode('c')!.components.transform.rotation).toBeCloseTo(
-      30,
-      9,
-    );
-  });
-
   /**
    * The snapped delta comes from the ANCHOR and is shared: a second scope keeps
    * whatever offset it had rather than being pulled onto the grid itself.

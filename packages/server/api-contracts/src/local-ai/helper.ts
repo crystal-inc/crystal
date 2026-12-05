@@ -360,6 +360,13 @@ const RenderImagesSchema = z
       });
   });
 
+/**
+ * `WorkspaceDoc.getRevision()` of the helper's replica when it printed `crystal` from its
+ * current state. An editor document at the same revision holds that design exactly, so it
+ * may answer from its open canvas without reading `crystal`. Absent from helpers before it.
+ */
+const DocumentStateRevisionSchema = z.string().min(1).max(128);
+
 /** What the helper asks of the editor on the `document-subscribe` stream. */
 export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
   z
@@ -463,6 +470,7 @@ export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
       libraryId: LocalAiIdSchema.optional(),
       crystal: z.string().max(LOCAL_AGENT_LIMITS.documentBytes),
       rootIds: z.array(EditorIdSchema).max(2000),
+      revision: DocumentStateRevisionSchema.optional(),
     })
     .strict(),
   z
@@ -474,6 +482,7 @@ export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
       crystal: z.string().max(LOCAL_AGENT_LIMITS.documentBytes),
       pageId: EditorIdSchema.optional(),
       rootIds: z.array(EditorIdSchema).max(2000),
+      revision: DocumentStateRevisionSchema.optional(),
       maxEdgePx: z.number().int().min(64).max(4096),
       maxScale: finiteNumber.gt(0).max(4),
       background: z

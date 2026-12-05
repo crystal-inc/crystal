@@ -36,9 +36,13 @@ mod frame;
 pub mod geometry;
 pub mod images;
 pub mod instances;
+pub(crate) mod subtree_paint_bounds;
 pub mod lod;
 pub mod paint;
 pub mod paints;
+// Idle pipeline warm-up: a private probe scene rendered on its own context
+// while the canvas is idle, so first-use GPU pipeline compiles happen there.
+pub mod pipeline_warmup;
 pub(crate) mod primitives;
 // Agent-written SkSL programs (fills and effects): compile cache, knob uniforms,
 // per-node ping-pong state, diagnostics. Owned by `RenderState::programs`.
@@ -72,7 +76,7 @@ pub use engine::{
     MAX_TEXT_LAYOUTS_PER_FRAME, MAX_TILE_BAKES_PER_FRAME,
 };
 pub use eviction::{EvictPool, EvictionReport, WarmSet};
-pub use frame::{run_frame, run_reindex, Clock, FrameType, InstantClock};
+pub use frame::{run_frame, run_frame_admitted, run_reindex, Clock, FrameType, InstantClock};
 pub use images::{draw_image, EmptyImageProvider, ImageProvider};
 pub use instances::{
     draw_instance, snapshot_factor, EmptyInstanceProvider, InstanceProvider,

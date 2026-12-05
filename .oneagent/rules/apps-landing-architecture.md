@@ -3,6 +3,8 @@ name: "landing architecture"
 description: "Architecture and API docs for landing"
 globs: "apps/landing/**"
 applyTo: "apps/landing/**"
+paths:
+  - "apps/landing/**"
 ---
 
 # Crystal Landing
@@ -51,7 +53,6 @@ The check requests real HTML and checks canonical URLs, social metadata,
 initial product content, WebSite data, robots.txt, sitemap.xml, excluded editor
 snapshots, and a real 404. Pass the production origin after deployment as well.
 
-The SEO audit and remaining launch work are in [SEO-AUDIT.md](./SEO-AUDIT.md).
 In Umami, `waitlist_signup_success` counts API responses that create a new
 subscriber (201); `waitlist_signup_existing` records returning subscribers (200).
 Never send form email addresses to analytics.

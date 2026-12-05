@@ -131,45 +131,83 @@ function twin(entry: BehaviorEntry): TwinBehaviorEntry {
 }
 
 describe('behavior runtime', () => {
-  it('runs an entry once per occurrence with that occurrence body as el', () => {
-    const { buttonLayer } = instances(() => [
-      load('window.__log.push(el.parentElement.dataset.crystalKey)'),
-    ]);
-    const [key1, key2] = keysOf(buttonLayer.id);
-    expect(key1).toBeDefined();
-    start();
-    expect(win.__log).toEqual([key1, key2]);
-    expect(
-      document.querySelector(`[data-crystal-key='${key1}'] > .crystal-body`),
-    ).not.toBeNull();
-  });
-
-  it('resolves crystal.el to the nearest occurrence and crystal.els to all', () => {
-    const { label } = instances((labelId) => [
+  it('runs once for each occurrence body and resolves its nearest and all sibling occurrences', () => {
+    const { buttonLayer, label } = instances((labelId) => [
       load(
-        `window.__log.push(crystal.el(${JSON.stringify(labelId)}).parentElement.dataset.crystalKey, crystal.els(${JSON.stringify(labelId)}).length)`,
+        `window.__log.push(el.parentElement.dataset.crystalKey, crystal.el(${JSON.stringify(labelId)}).parentElement.dataset.crystalKey, crystal.els(${JSON.stringify(labelId)}).length)`,
       ),
     ]);
-    const [label1Key, label2Key] = keysOf(label.id);
+    const buttonKeys = keysOf(buttonLayer.id);
+    const labelKeys = keysOf(label.id);
+    expect(buttonKeys).toHaveLength(2);
+    expect(labelKeys).toHaveLength(2);
     start();
-    expect(win.__log).toEqual([label1Key, 2, label2Key, 2]);
+    expect(win.__log).toEqual([
+      buttonKeys[0],
+      labelKeys[0],
+      2,
+      buttonKeys[1],
+      labelKeys[1],
+      2,
+    ]);
+    for (const key of buttonKeys) {
+      expect(
+        document.querySelector(`[data-crystal-key='${key}'] > .crystal-body`),
+      ).not.toBeNull();
+    }
   });
 
-  it('isolates a throwing entry, reports it on that entry and keeps the page interactive', () => {
-    const e1 = load('throw new Error("boom")');
-    const e2 = load(
+  it('attributes startup, compilation, lookup and later handler failures while an independent entry stays interactive', () => {
+    const throwing = load('throw new Error("boom")');
+    const invalid = load('if (');
+    const live = load(
       'window.__log.push("e2"); el.addEventListener("click", () => window.__log.push("click"))',
     );
-    const [n1, n2] = plain([e1], [e2]);
+    const handler = load(
+      'el.addEventListener("click", () => { throw new Error("late") })',
+    );
+    const missing = load('crystal.el("nope")');
+    const [throwingNode, , liveNode, handlerNode, missingNode] = plain(
+      [throwing],
+      [invalid],
+      [live],
+      [handler],
+      [missing],
+    );
     start();
     expect(win.__log).toEqual(['e2']);
+    expect(host.diagnostics).toHaveLength(3);
     expect(host.diagnostics).toContainEqual({
-      entryId: e1.id,
-      nodeId: n1!.id,
+      entryId: throwing.id,
+      nodeId: throwingNode!.id,
       message: expect.stringContaining('boom'),
     });
-    bodyOf(n2!.id).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(host.diagnostics).toContainEqual(
+      expect.objectContaining({
+        entryId: invalid.id,
+        message: expect.stringMatching(/did not compile/),
+      }),
+    );
+    expect(host.diagnostics).toContainEqual({
+      entryId: missing.id,
+      nodeId: missingNode!.id,
+      message: 'crystal.el("nope") found no element',
+    });
+    bodyOf(liveNode!.id).dispatchEvent(
+      new MouseEvent('click', { bubbles: true }),
+    );
     expect(win.__log).toEqual(['e2', 'click']);
+    bodyOf(handlerNode!.id).dispatchEvent(
+      new MouseEvent('click', { bubbles: true }),
+    );
+    expect(host.diagnostics).toHaveLength(4);
+    expect(host.diagnostics).toContainEqual(
+      expect.objectContaining({
+        entryId: handler.id,
+        nodeId: handlerNode!.id,
+        message: expect.stringContaining('late'),
+      }),
+    );
   });
 
   it('reports an entry whose node has no element in the document', () => {
@@ -193,34 +231,6 @@ describe('behavior runtime', () => {
     expect(host.diagnostics).toHaveLength(1);
   });
 
-  it('reports an entry that does not compile without stopping the others', () => {
-    const e1 = load('if (');
-    plain([e1], [load('window.__log.push("e2")')]);
-    start();
-    expect(host.diagnostics[0]).toMatchObject({
-      entryId: e1.id,
-      message: expect.stringMatching(/did not compile/),
-    });
-    expect(host.diagnostics).toHaveLength(1);
-    expect(win.__log).toEqual(['e2']);
-  });
-
-  it('attributes an exception thrown later in a handler the entry registered', () => {
-    const e1 = load(
-      'el.addEventListener("click", () => { throw new Error("late") })',
-    );
-    const [n1] = plain([e1]);
-    start();
-    bodyOf(n1!.id).dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    expect(host.diagnostics).toContainEqual(
-      expect.objectContaining({
-        entryId: e1.id,
-        nodeId: n1!.id,
-        message: expect.stringContaining('late'),
-      }),
-    );
-  });
-
   it('re-runs only a changed entry, after its cleanup', () => {
     const code = (id: string) =>
       `window.__log.push("run:" + ${JSON.stringify(id)}); return () => window.__log.push("clean:" + ${JSON.stringify(id)})`;
@@ -235,20 +245,33 @@ describe('behavior runtime', () => {
     expect(rt.stats).toMatchObject({ compiles: 3, runs: 3, cleanups: 1 });
   });
 
-  it('cleans up and releases timers when the element leaves, even without a returned cleanup', () => {
+  it('releases timers and listeners on their own distinct removal paths', () => {
     restoreTimers = fakePageTimers();
-    const e1 = load('setInterval(() => window.__log.push("tick"), 10)');
-    const [n1] = plain([e1]);
+    const timer = load('setInterval(() => window.__log.push("tick"), 10)');
+    const listener = load(
+      'document.addEventListener("keydown", () => window.__log.push("key"))',
+    );
+    const [timerNode, listenerNode] = plain([timer], [listener]);
     const rt = start();
     vi.advanceTimersByTime(10);
     expect(win.__log).toEqual(['tick']);
+    document.dispatchEvent(new KeyboardEvent('keydown'));
+    expect(win.__log).toEqual(['tick', 'key']);
     win.__log.length = 0;
-    const nodeElement = bodyOf(n1!.id).parentElement!;
-    rt.releaseWithin(nodeElement);
-    nodeElement.remove();
+
+    const timerElement = bodyOf(timerNode!.id).parentElement!;
+    rt.releaseWithin(timerElement);
+    timerElement.remove();
     rt.reconcileTargets();
     vi.advanceTimersByTime(100);
     expect(win.__log).toEqual([]);
+
+    document.dispatchEvent(new KeyboardEvent('keydown'));
+    expect(win.__log).toEqual(['key']);
+    bodyOf(listenerNode!.id).parentElement!.remove();
+    rt.reconcileTargets();
+    document.dispatchEvent(new KeyboardEvent('keydown'));
+    expect(win.__log).toEqual(['key']);
   });
 
   it('attributes and releases top-level code of a body that escapes its wrapper', () => {
@@ -273,20 +296,6 @@ describe('behavior runtime', () => {
     expect(win.__log).toEqual([]);
   });
 
-  it('removes the listeners of a binding that leaves', () => {
-    const e1 = load(
-      'document.addEventListener("keydown", () => window.__log.push("key"))',
-    );
-    const [n1] = plain([e1]);
-    const rt = start();
-    document.dispatchEvent(new KeyboardEvent('keydown'));
-    expect(win.__log).toEqual(['key']);
-    bodyOf(n1!.id).parentElement!.remove();
-    rt.reconcileTargets();
-    document.dispatchEvent(new KeyboardEvent('keydown'));
-    expect(win.__log).toEqual(['key']);
-  });
-
   it('passes the requesting entry to host.navigate, even from a later callback', () => {
     restoreTimers = fakePageTimers();
     const e1 = load('setTimeout(() => crystal.navigate("f2"), 10)');
@@ -296,17 +305,6 @@ describe('behavior runtime', () => {
     expect(host.navigations).toEqual([{ frameId: 'f2', entryId: e1.id }]);
     win.crystal!.navigate('f3');
     expect(host.navigations.at(-1)).toEqual({ frameId: 'f3', entryId: '' });
-  });
-
-  it('reports a crystal.el miss on the calling entry', () => {
-    const e1 = load('crystal.el("nope")');
-    const [n1] = plain([e1]);
-    start();
-    expect(host.diagnostics).toContainEqual({
-      entryId: e1.id,
-      nodeId: n1!.id,
-      message: 'crystal.el("nope") found no element',
-    });
   });
 
   it('truncates reported messages', () => {
@@ -325,31 +323,24 @@ describe('behavior runtime', () => {
     ]);
   });
 
-  it('removes and cleans up a disabled entry', () => {
-    const e1 = load(
+  it('skips an initially disabled entry and cleans up an enabled entry later disabled', () => {
+    const disabled = createBehaviorEntry({
+      kind: 'load',
+      enabled: false,
+      js: 'window.__log.push("off")',
+    });
+    const running = load(
       'window.__log.push("run"); return () => window.__log.push("clean")',
     );
-    plain([e1]);
+    plain([disabled, running]);
     const rt = start();
-    rt.setEntries([{ ...twin(e1), enabled: false }]);
+    expect(win.__log).toEqual(['run']);
+    expect(rt.stats.compiles).toBe(1);
+    rt.setEntries([{ ...twin(running), enabled: false }]);
     rt.reconcileTargets();
     expect(win.__log).toEqual(['run', 'clean']);
     expect(rt.stats).toMatchObject({ runs: 1, cleanups: 1 });
     expect(host.diagnostics).toEqual([]);
-  });
-
-  it('skips entries that are disabled in the manifest', () => {
-    plain([
-      createBehaviorEntry({
-        kind: 'load',
-        enabled: false,
-        js: 'window.__log.push("off")',
-      }),
-      load('window.__log.push("on")'),
-    ]);
-    const rt = start();
-    expect(win.__log).toEqual(['on']);
-    expect(rt.stats.compiles).toBe(1);
   });
 
   it('restores the patched globals on dispose', () => {

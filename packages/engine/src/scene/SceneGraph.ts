@@ -1,3 +1,4 @@
+import { visitSceneHierarchy } from './visitSceneHierarchy';
 import { copyChangeFacts, scanEvents, type ObserverBatch } from './observerBatch';
 import { prepareYjsSubtreeTransfer } from './yjsSubtreeTransfer';
 import type {
@@ -59,7 +60,12 @@ import {
 import { SceneTransaction } from './SceneTransaction';
 import type { TextBodyEventEffect } from './textBodyEvents';
 import { placementOfNode, type NodePlacement } from './nodePlacement';
-import { affectsHierarchy, preservesCanonicalForest, projectParentLinks } from './hierarchyProjection';
+import {
+  affectsHierarchy,
+  preservesCanonicalForest,
+  projectParentLinks,
+  removalOrphansNone,
+} from './hierarchyProjection';
 import {
   readHierarchyIndex,
   readHierarchyParent,
@@ -82,6 +88,9 @@ import {
   updateCollectionItem as updateCollectionItemIn,
 } from './collectionItems';
 import { NodeIndex } from './NodeIndex';
+import { SceneShadow } from './SceneShadow';
+import { LayeredMap } from '../collections/LayeredMap';
+import { sortChildEntries } from './childOrder';
 import { BatchSiblingAllocator } from './BatchSiblingAllocator';
 import { RecentChanges, type RecentNodeChange } from './RecentChanges';
 import { SubscriptionHub } from './SubscriptionHub';
@@ -111,7 +120,7 @@ import {
   TRANSFORM_WIDTH,
   TRANSFORM_HEIGHT,
 } from './keys';
-import { compareIndices, indexAfter } from '../crdt/FractionalIndex';
+import { indexAfter } from '../crdt/FractionalIndex';
 import {
   restoredWriteOf,
   writeCoordinate,
@@ -178,7 +187,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
   private readonly yNodes: Y.Map<Y.Map<unknown>>;
   private readonly origin: unknown;
 
-  private readonly shadow = new Map<string, BaseNode>();
+  private readonly shadow = new SceneShadow();
   // Precise reuse requires a fully hydrated canonical projection. Yjs keeps
   // writes after an observer rejects them, so any failed/null rebuild revokes
   // that proof for this owner. Only fresh hydration can establish it again.
@@ -218,6 +227,18 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       this.nodeIndex,
       () => this.openTransaction(),
       () => this.liveParents(),
+      () => {
+        if (this.hasProjectedParentLinks || !this.shadowProjectionComplete)
+          return false;
+        const state = this.readState();
+        return (
+          state === null ||
+          (state !== LIVE_READ &&
+            !state.hasStructuralWrites &&
+            !state.hasPlacementWrites &&
+            !state.requiresProjection)
+        );
+      },
     );
     devTrace('scene-graph.created', () => ({
       graphId: this.debugId,
@@ -560,21 +581,40 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     }
   }
 
+  getNodeCount(): number | undefined {
+    return this.readState() === null ? this.shadow.size : undefined;
+  }
+
   getAllNodes(): ReadonlyMap<string, BaseNode> {
     const state = this.readState();
     if (state === null) return this.nodeIndex.getAllNodes();
     if (state === LIVE_READ) return this.readLiveNodes();
     if (state.isEmpty) return this.nodeIndex.getAllNodes();
-    const parents = this.pendingHierarchy(state)
-      ? this.effectiveParents(state)
-      : null;
+    const hierarchy = this.pendingHierarchy(state);
+    if (!hierarchy || this.mergesPendingChildren(state)) {
+      // Unwritten nodes keep their committed parent; only the written ones
+      // are decoded, layered over the committed snapshot without copying it.
+      const nodes = LayeredMap.over(this.nodeIndex.getAllNodes());
+      for (const [id, write] of state.writes) {
+        const node = this.decodePending(state, id);
+        if (!node) {
+          nodes.delete(id);
+          continue;
+        }
+        const parentId =
+          hierarchy && write.placement
+            ? write.placement.parentId
+            : (this.shadow.get(id)?.parentId ?? null);
+        nodes.set(id, node.parentId === parentId ? node : { ...node, parentId });
+      }
+      return nodes;
+    }
+    const parents = this.effectiveParents(state);
     const nodes = new Map<string, BaseNode>();
     const add = (id: string) => {
       const node = this.decodePending(state, id);
       if (!node) return;
-      const parentId = parents
-        ? (parents.get(id) ?? null)
-        : (this.shadow.get(id)?.parentId ?? null);
+      const parentId = parents.get(id) ?? null;
       nodes.set(id, node.parentId === parentId ? node : { ...node, parentId });
     };
     for (const id of this.shadow.keys()) add(id);
@@ -592,9 +632,19 @@ export class SceneGraph implements SceneGraphCausalSubscription {
    * Reference-stable id array outside writes; cached until structural change.
    * Inside a transaction it includes earlier writes in the same batch.
    */
+  captureSettledChildOrder(): ReadonlyMap<string | null, readonly string[]> | undefined {
+    return this.readState() === null ? this.nodeIndex.captureChildOrder() : undefined;
+  }
+
   getChildIds(parentId: string | null): readonly string[] {
     const state = this.readState();
     if (state === null) return this.nodeIndex.sortedChildIdsOf(parentId);
+    if (state !== LIVE_READ && this.mergesPendingChildren(state)) {
+      const committed = this.nodeIndex.sortedChildEntriesOf(parentId);
+      return state.childEntriesOf(parentId, committed) === committed
+        ? this.nodeIndex.sortedChildIdsOf(parentId)
+        : state.childIdsOf(parentId, committed);
+    }
     const entries = this.transactionChildEntries(state, parentId);
     return entries === this.nodeIndex.sortedChildEntriesOf(parentId)
       ? this.nodeIndex.sortedChildIdsOf(parentId)
@@ -650,20 +700,14 @@ export class SceneGraph implements SceneGraphCausalSubscription {
   }
 
   /** Depth-first descendants under `id` (excluding the node itself). */
-  // TODO: Make this traversal and NodeIndex.collectDescendants stack-safe for
-  // very deep valid hierarchies; recursive walks can exceed the JS call stack.
   getDescendants(id: string): BaseNode[] {
     const out: BaseNode[] = [];
-    const walk = (nodeId: string) => {
-      const children = this.getChildIds(nodeId);
-      for (const childId of children) {
-        const child = this.getNode(childId);
-        if (!child) continue;
-        out.push(child);
-        walk(childId);
-      }
-    };
-    walk(id);
+    visitSceneHierarchy(this.getChildIds(id), childId => {
+      const child = this.getNode(childId);
+      if (!child) return;
+      out.push(child);
+      return this.getChildIds(childId);
+    });
     return out;
   }
 
@@ -845,6 +889,21 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     return parents;
   }
 
+  /**
+   * Every committed link is the node's own, and every pending one was checked
+   * when it was written (`prepareHierarchyWrite`), so a parent's children are
+   * its committed ones less those that left, plus those that arrived — merged
+   * by the transaction, never by projecting the whole scene.
+   */
+  private mergesPendingChildren(state: SceneTransaction): boolean {
+    return (
+      (state.hasPlacementWrites || state.hasStructuralWrites) &&
+      !this.hasProjectedParentLinks &&
+      this.shadowProjectionComplete &&
+      !state.requiresProjection
+    );
+  }
+
   private transactionChildEntries(
     state: SceneTransaction | typeof LIVE_READ,
     parentId: string | null,
@@ -856,6 +915,8 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       const committed = this.nodeIndex.sortedChildEntriesOf(parentId);
       if (!state.hasPlacementWrites && !state.hasStructuralWrites)
         return committed;
+      if (this.mergesPendingChildren(state))
+        return state.childEntriesOf(parentId, committed);
       if (!this.pendingHierarchy(state)) {
         // Only sibling indices moved: membership is the committed one.
         let reordered = false;
@@ -1037,8 +1098,8 @@ export class SceneGraph implements SceneGraphCausalSubscription {
   }
 
   /** Start independent delivery at current content; caller seeds once and owns disposal. */
-  createChangeReader() {
-    const reader = this.recentChanges.createReader();
+  createChangeReader(previousFor?: ReadonlySet<keyof NodeComponents>) {
+    const reader = this.recentChanges.createReader(previousFor);
     return {
       read: () => this.withShadowPrecision(reader.read()),
       dispose: () => reader.dispose(),
@@ -1173,6 +1234,24 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       const state = this.readState();
       let victims: string[];
       if (
+        state !== LIVE_READ &&
+        state !== null &&
+        this.pendingHierarchy(state) &&
+        this.mergesPendingChildren(state)
+      ) {
+        // The transaction's own child lists: a second removal in one write
+        // (placeholders after a reveal) projected the whole page before.
+        victims = [];
+        const pending = this.transactionChildEntries(state, id).map(
+          (entry) => entry.id,
+        );
+        while (pending.length) {
+          const nodeId = pending.pop()!;
+          victims.push(nodeId);
+          for (const entry of this.transactionChildEntries(state, nodeId))
+            pending.push(entry.id);
+        }
+      } else if (
         state === LIVE_READ ||
         (state !== null && this.pendingHierarchy(state))
       ) {
@@ -1675,8 +1754,14 @@ export class SceneGraph implements SceneGraphCausalSubscription {
                 event.keysChanged,
               )),
         );
+      // A batch whose every hierarchy change lands on a valid link keeps the
+      // forest canonical: only the moved nodes change parent, and only they
+      // are re-indexed. Anything else projects the whole forest.
+      const localMoves =
+        hierarchyChanged && canReuseShadow ? this.canonicalMoves(batch) : null;
       const previousParents =
         hierarchyChanged &&
+        localMoves === null &&
         (!canReuseShadow || !this.canApplyToCanonicalForest(batch))
           ? new Map([...this.shadow].map(([id, node]) => [id, node.parentId]))
           : undefined;
@@ -1705,6 +1790,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       );
       if (previousParents)
         this.applyHierarchyProjection(batch, previousParents);
+      else if (localMoves) this.applyCanonicalMoves(batch, localMoves);
       // Teardown during canonical decoding remains terminal.
       if (this.destroyed) return;
       measureDevWork(
@@ -1765,9 +1851,88 @@ export class SceneGraph implements SceneGraphCausalSubscription {
         batch.nodeChanges,
         this.shadow,
         (id) => readHierarchyParent(this.yNodes.get(id)),
-        (id) => this.nodeIndex.childSetSize(id) > 0,
+        (id) => this.nodeIndex.childSetOf(id),
+        (id) => this.liveNodeExists(LIVE_READ, id),
       )
     );
+  }
+
+  /**
+   * The parent each moved node takes, when this batch keeps a complete,
+   * canonical forest canonical — or `null` when it may not (the forest is then
+   * projected whole). A batch qualifies when it only adds below an existing
+   * parent, removes whole subtrees, and moves existing nodes onto a link that is its
+   * own effective link: the new parent exists, survives the batch, and is not
+   * below the node it receives. Such a move changes no other node's parent,
+   * so projecting every node of the scene for it is work proportional to the
+   * document for a change proportional to the edit.
+   */
+  private canonicalMoves(
+    batch: ObserverBatch,
+  ): ReadonlyMap<string, string | null> | null {
+    if (this.hasProjectedParentLinks || !this.shadowProjectionComplete)
+      return null;
+    const moves = new Map<string, string | null>();
+    const rawParent = (id: string): unknown =>
+      readHierarchyParent(this.yNodes.get(id));
+    for (const [id, { op }] of batch.nodeChanges) {
+      if (op === 'recreated') return null;
+      if (op === 'removed') {
+        if (!removalOrphansNone(batch.nodeChanges, this.nodeIndex.childSetOf(id)))
+          return null;
+        continue;
+      }
+      const parentId = rawParent(id);
+      if (op === 'touched') {
+        const previous = this.shadow.get(id);
+        if (!previous) return null;
+        if (parentId === previous.parentId) continue;
+      }
+      if (parentId !== null) {
+        if (
+          typeof parentId !== 'string' ||
+          parentId === id ||
+          !this.shadow.has(parentId) ||
+          batch.nodeChanges.get(parentId)?.op === 'removed'
+        )
+          return null;
+      }
+      if (op !== 'touched') continue;
+      moves.set(id, parentId as string | null);
+    }
+    // Every changed link is in `moves`; every unchanged survivor still has
+    // its committed parent. Check the final forest once per visited ancestor.
+    const visited = new Map<string, string>();
+    for (const start of moves.keys()) {
+      let id: string | null = start;
+      while (id !== null && !visited.has(id)) {
+        visited.set(id, start);
+        const movedParent = moves.get(id);
+        id = movedParent === undefined ? this.shadow.get(id)!.parentId : movedParent;
+      }
+      if (id !== null && visited.get(id) === start) return null;
+    }
+    return moves;
+  }
+
+  /** Re-index exactly the nodes a canonical batch moved (see `canonicalMoves`). */
+  private applyCanonicalMoves(
+    batch: ObserverBatch,
+    moves: ReadonlyMap<string, string | null>,
+  ): void {
+    for (const [id, parentId] of moves) {
+      const node = this.shadow.get(id);
+      if (!node) continue;
+      const previousParentId = node.parentId ?? null;
+      if (previousParentId === parentId) continue;
+      this.nodeIndex.indexMove(id, previousParentId, parentId);
+      this.shadow.set(id, { ...node, parentId });
+      batch.parentChanges.add(id);
+      batch.parentsAffected.add(previousParentId);
+      batch.parentsAffected.add(parentId);
+      batch.reparented.set(id, { previousParentId, parentId });
+      this.recentChanges.recordFullChange(id, node);
+    }
   }
 
   /** Phase 1 — rebuild shadow cache + byParent index per NodeOp. */
@@ -1800,7 +1965,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
             this.nodeIndex.indexRemove(id, prev.parentId ?? null);
           }
           this.shadow.delete(id);
-          this.recentChanges.recordChanged(id, true);
+          this.recentChanges.recordChanged(id, true, prev);
           break;
         }
         case 'recreated': {
@@ -1812,19 +1977,19 @@ export class SceneGraph implements SceneGraphCausalSubscription {
           this.shadow.delete(id);
           const yNode = this.yNodes.get(id);
           if (!yNode) {
-            this.recentChanges.recordChanged(id, true);
+            this.recentChanges.recordChanged(id, true, prev);
             break;
           }
           const node = rebuildShadow(yNode);
           if (this.destroyed) return { xyMetadata: false, hasStructural };
           if (!node) {
             this.shadowProjectionComplete = false;
-            this.recentChanges.recordChanged(id, true);
+            this.recentChanges.recordChanged(id, true, prev);
             break;
           }
           this.shadow.set(id, node);
           this.nodeIndex.indexAdd(id, node.parentId ?? null);
-          this.recentChanges.recordChanged(id, true);
+          this.recentChanges.recordChanged(id, true, prev);
           // Fresh sys:index written; invalidate parent's sort cache.
           batch.parentsWithReorder.add(node.parentId ?? null);
           break;
@@ -1878,6 +2043,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
             prefixes,
             !canReuseShadow && precision === true ? false : precision,
             fullUpdate,
+            canReuseShadow ? prev : undefined,
           );
           break;
         }
@@ -1916,7 +2082,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       batch.parentsAffected.add(previousParentId);
       batch.parentsAffected.add(parentId);
       batch.reparented.set(id, { previousParentId, parentId });
-      this.recentChanges.recordFullChange(id);
+      this.recentChanges.recordFullChange(id, node);
     }
   }
 
@@ -1936,11 +2102,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       this.structuralCounter++;
 
     // Invalidate cached views before fan-out.
-    this.nodeIndex.invalidateAllNodes();
-    for (const pid of batch.parentsAffected)
-      this.nodeIndex.invalidateSortedChildren(pid);
-    for (const pid of batch.parentsWithReorder)
-      this.nodeIndex.invalidateSortedChildren(pid);
+    this.nodeIndex.invalidateBatch(batch);
   }
 
   /** Phase 2 — fire lifecycle hooks. */
@@ -2035,16 +2197,6 @@ export class SceneGraph implements SceneGraphCausalSubscription {
 
 /** Read-state marker: decode the store directly (see the Reads header). */
 const LIVE_READ = Symbol('live-read');
-
-function sortChildEntries<T extends { readonly id: string; readonly index: string }>(
-  entries: T[],
-): T[] {
-  return entries.sort((a, b) => {
-    const indexOrder = compareIndices(a.index, b.index);
-    if (indexOrder !== 0) return indexOrder;
-    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-  });
-}
 
 /** Does `writeComponentPartial(key, partial)` write anything? A partial with
  * no field writes nothing, except for the two components it rewrites whole. */

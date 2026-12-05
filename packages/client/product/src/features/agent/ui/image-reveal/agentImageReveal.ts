@@ -1,3 +1,4 @@
+import { canvasReceiptKey } from '../../application/agentCanvasActivity';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { CanvasAnimationInstance } from '@repo/renderer';
 import type { WorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
@@ -34,13 +35,6 @@ export function canvasNodeImageSources(
 
 const MAX_WAIT_MS = 15_000;
 const MAX_ACTIVE = 128;
-
-const rowKey = ({
-  generation,
-  serverSequence,
-  stateHash,
-}: WorkspaceCanonicalActivity) =>
-  `${generation}:${serverSequence}:${stateHash}`;
 
 interface PhotoReveal {
   readonly sources: readonly string[];
@@ -107,7 +101,7 @@ export function createAgentImageReveal(
   return {
     canonical(event: WorkspaceCanonicalActivity, hidden: boolean) {
       if (!assets || hidden || event.delivery === 'backfill') return;
-      const key = rowKey(event);
+      const key = canvasReceiptKey(event);
       if (event.phase === 'before') {
         previous =
           event.author?.kind === 'agent'
@@ -153,6 +147,7 @@ export function createAgentImageReveal(
             photo.readyAt === undefined ? 'photo-loading' : 'photo-reveal',
           elapsedMs: now - (photo.readyAt ?? photo.startedAt),
           placement: agentCanvasWorldPlacement(quad),
+          followNodeId: id,
           tints: [],
           reducedMotion,
         });

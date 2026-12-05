@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { WebImportLayerTreeSchema } from '@repo/api-contracts';
 import { validateSourceIR } from '@repo/engine/import';
 import {
@@ -7,8 +7,7 @@ import {
   createTestComponentIndex,
 } from '@repo/engine/testing';
 import { serializeNodesToHtml } from '@repo/engine/html-export';
-import { MAX_BEHAVIOR_CODE_BYTES } from '@repo/engine/nodes';
-import { prepareDuplicateForest } from '@repo/engine/operations';
+import type { BaseNode } from '@repo/engine/nodes';
 import { convertWebLayersToSourceIR } from '../../src/web-import/convertToSourceIR';
 
 const bounds = { x: 0, y: 0, width: 300, height: 100 };
@@ -97,55 +96,11 @@ function carousel(left = 300, loop = true) {
   });
 }
 
-afterEach(() => {
-  document.body.innerHTML = '';
-});
-
-it('keeps a full set of observed selection endpoints within existing native behavior limits', async () => {
-  const captured = carousel();
-  if (captured.root.kind !== 'frame') throw new Error('fixture');
-  const owner = captured.root.children[0]!;
-  const data = owner.interaction!.scrollContainer!;
-  data.stops = Array.from({ length: 24 }, (_, index) => ({
-    left: index * 300,
-    top: 0,
-  }));
-  data.selectionStyles = Array.from({ length: 24 }, (_, index) => ({
-    sourceKey: index + 100,
-    states: Array.from({ length: 24 }, (_, selected) => ({
-      index: selected,
-      opacity: index === selected ? 1 : 0.7,
-      backgroundColor: {
-        r: index / 24,
-        g: selected / 24,
-        b: 0.3333333333333333,
-        a: 1,
-      },
-    })),
-  }));
-  captured.root.children.push(
-    ...data.selectionStyles.map((style) => ({
-      kind: 'rect' as const,
-      name: `endpoint ${style.sourceKey}`,
-      rect: bounds,
-      opacity: 1,
-      fills: [],
-      cornerRadius: 0,
-      interaction: { sourceKey: style.sourceKey },
-    })),
-  );
-  const ir = await convertWebLayersToSourceIR(captured, {
-    inferAutoLayout: false,
-  });
-  for (const node of ir.pages[0]!.nodes)
-    for (const entry of node.components.behavior?.entries ?? [])
-      expect(
-        new TextEncoder().encode(entry.js ?? '').byteLength,
-      ).toBeLessThanOrEqual(MAX_BEHAVIOR_CODE_BYTES);
-  const graph = createStandaloneSceneGraph();
-  expect(() =>
-    ir.pages[0]!.nodes.forEach((node) => graph.addNode(node, node.parentId)),
-  ).not.toThrow();
+it('leaves carousel scroll areas and their controls as plain layers', async () => {
+  const ir = await convertWebLayersToSourceIR(carousel(), { inferAutoLayout: false });
+  expect(
+    ir.pages[0]!.nodes.filter((node) => node.components.behavior),
+  ).toEqual([]);
 });
 
 function pinnedScene() {
@@ -213,29 +168,18 @@ function pinnedScene() {
   });
 }
 
-it('lowers a pinned owner to one editable native instance with same-page component definitions', async () => {
-  const captured = pinnedScene();
-  if (
-    captured.root.kind !== 'frame' ||
-    captured.root.children[0]?.kind !== 'frame'
-  )
-    throw new Error('fixture');
-  for (const variant of captured.root.children[0].children) {
-    variant.interaction!.position = {
-      kind: 'sticky',
-      top: 20,
-      containerSourceKey: 100,
-    };
-  }
-  const ir = await convertWebLayersToSourceIR(captured, {
+const named = (nodes: readonly BaseNode[], name: string) =>
+  nodes.find((node) => node.name === name)!;
+
+it('lowers a pinned owner to one editable instance of its screens, beside the page and level with it', async () => {
+  const ir = await convertWebLayersToSourceIR(pinnedScene(), {
     inferAutoLayout: false,
   });
   const page = ir.pages[0]!;
-  const root = page.nodes.find((node) => node.name === 'page')!;
-  const owner = page.nodes.find((node) => node.name === 'story')!;
-  expect(owner.components.instance).toMatchObject({
-    interactiveVariants: true,
-  });
+  const root = named(page.nodes, 'page');
+  expect(page.nodes.filter((node) => node.components.behavior)).toEqual([]);
+  const owner = named(page.nodes, 'story');
+  expect(owner.components.instance?.interactiveVariants).toBeUndefined();
   const family = page.nodes.find(
     (node) => node.id === owner.components.instance!.componentSetId,
   )!;
@@ -245,30 +189,31 @@ it('lowers a pinned owner to one editable native instance with same-page compone
     variantAxes: [],
     defaultVariantId: variants[0]!.id,
   });
-  expect(family.components.transform.x).toBe(1060);
+  // Beside the page; its screens level with the scene, inside the set's inset.
+  expect(family.components.transform).toMatchObject({
+    x: 1060,
+    y: 780,
+    width: 1100,
+    height: 540,
+  });
+  expect(variants.map((node) => node.components.transform)).toMatchObject([
+    { x: 20, y: 20 },
+    { x: 400, y: 20 },
+    { x: 780, y: 20 },
+  ]);
   expect(variants).toHaveLength(3);
   expect(variants.every((node) => node.components.componentVariant)).toBe(true);
-  expect(
-    variants.every(
-      (node) =>
-        !node.components.behavior?.entries.some(
-          (entry) => entry.title === 'Imported sticky header',
-        ),
-    ),
-  ).toBe(true);
   expect(page.rootIds).toEqual([root.id]);
-  expect(root.components.transform).toMatchObject({ width: 900, height: 4000 });
+  // The 1200 px the scene stayed pinned for are gone from the page.
+  expect(owner.components.transform).toMatchObject({ y: 800, height: 500 });
+  expect(named(page.nodes, 'continuation').components.transform.y).toBe(1800);
+  expect(root.components.transform).toMatchObject({ width: 900, height: 2800 });
   expect(page.nodes.filter((node) => node.parentId === owner.id)).toEqual([]);
   const contents = page.nodes.filter((node) => node.name.startsWith('content'));
   expect(
     new Set(contents.map((node) => node.components.componentLayer?.id)).size,
   ).toBe(1);
   expect(contents[0]!.components.componentLayer?.id).toBeDefined();
-  const nested = page.nodes.filter((node) => node.name.startsWith('nested'));
-  expect(
-    new Set(nested.map((node) => node.components.componentLayer?.id)).size,
-  ).toBe(1);
-  expect(nested[0]!.components.componentLayer?.id).toBeDefined();
   expect(validateSourceIR(ir)).toEqual({ ok: true });
   const graph = createStandaloneSceneGraph();
   page.nodes.forEach((node) => graph.addNode(node, node.parentId));
@@ -278,308 +223,283 @@ it('lowers a pinned owner to one editable native instance with same-page compone
   });
   expect(exported.ok).toBe(true);
   if (!exported.ok) throw new Error(exported.error.kind);
+  // The preview shows the first screen only.
   expect(exported.html).toContain('nested 1');
-  expect(exported.html).toContain('nested 2');
-  expect(exported.html).toContain('nested 3');
+  expect(exported.html).not.toContain('nested 2');
+});
+
+/** The scene in a track inside a section, with siblings at every level. */
+function nestedScene(
+  extra: Record<string, unknown>[] = [],
+  backgroundChildren: Record<string, unknown>[] = [],
+) {
+  const captured = pinnedScene();
+  if (captured.root.kind !== 'frame') throw new Error('fixture');
+  const story = captured.root.children[0]!;
+  story.rect = { ...story.rect, y: 100 };
+  captured.root.children = [
+    {
+      kind: 'frame',
+      name: 'section',
+      rect: { ...bounds, width: 900, y: 600, height: 2000 },
+      children: [
+        { kind: 'rect', name: 'heading', rect: { ...bounds, y: 0 } },
+        {
+          kind: 'frame',
+          name: 'track',
+          rect: { ...bounds, width: 900, y: 100, height: 1800 },
+          children: [story, ...extra],
+        },
+        { kind: 'rect', name: 'section footer', rect: { ...bounds, y: 1900 } },
+        {
+          kind: 'frame',
+          name: 'section background',
+          rect: { ...bounds, width: 900, y: 0, height: 2000 },
+          children: backgroundChildren,
+        },
+      ],
+    },
+    { kind: 'rect', name: 'continuation', rect: { ...bounds, y: 2600 } },
+  ] as typeof captured.root.children;
+  return WebImportLayerTreeSchema.parse(captured);
+}
+
+it('collapses the pinned distance through nested frames and moves empty and below-band content', async () => {
+  const ir = await convertWebLayersToSourceIR(
+    nestedScene(
+      [
+        {
+          kind: 'frame',
+          name: 'announcer',
+          rect: { ...bounds, y: 1799, height: 1 },
+          children: [],
+        },
+      ],
+      [
+        { kind: 'rect', name: 'background top', rect: { ...bounds, y: 50 } },
+        { kind: 'rect', name: 'background note', rect: { ...bounds, y: 1950 } },
+        {
+          kind: 'frame',
+          name: 'background wrapper',
+          rect: { ...bounds, width: 900, y: 600, height: 1350 },
+          children: [
+            {
+              kind: 'rect',
+              name: 'wrapper note',
+              rect: { ...bounds, y: 1310, height: 40 },
+            },
+          ],
+        },
+      ],
+    ),
+    { inferAutoLayout: false },
+  );
+  const nodes = ir.pages[0]!.nodes;
+  const box = (name: string) => named(nodes, name).components.transform;
+  expect(box('story')).toMatchObject({ y: 100, height: 500 });
+  expect(box('track').height).toBe(600);
+  expect(box('heading').y).toBe(0);
+  expect(box('section footer').y).toBe(700);
+  // A plain frame spanning the band is shortened with it.
+  expect(box('section background').height).toBe(800);
+  expect(box('section').height).toBe(800);
+  expect(box('continuation').y).toBe(1400);
+  expect(box('page').height).toBe(2800);
+  expect(box('announcer').y).toBe(600);
+  expect(box('background top').y).toBe(50);
+  expect(box('background note').y).toBe(750);
+  // A frame nested in it spans the distance too, and is shortened in turn.
+  expect(box('background wrapper').height).toBe(150);
+  expect(box('wrapper note').y).toBe(110);
   expect(
-    ir.warnings.filter((warning) => warning.reason.includes(controlWarning)),
+    ir.warnings.filter((w) => w.reason.includes('Scroll distance')),
   ).toEqual([]);
 });
 
-it('reverses pinned variants and rebinds controls as each scene becomes active', async () => {
-  const ir = await convertWebLayersToSourceIR(pinnedScene(), {
+it('keeps the page as captured when content sits in the pinned distance', async () => {
+  const ir = await convertWebLayersToSourceIR(
+    nestedScene([
+      { kind: 'rect', name: 'scrolls over', rect: { ...bounds, y: 900 } },
+    ]),
+    { inferAutoLayout: false },
+  );
+  const nodes = ir.pages[0]!.nodes;
+  expect(named(nodes, 'track').components.transform.height).toBe(1800);
+  expect(named(nodes, 'continuation').components.transform.y).toBe(2600);
+  expect(
+    ir.warnings.some((w) => w.reason.includes('Scroll distance kept')),
+  ).toBe(true);
+  // Its screens still stand level with it.
+  const story = named(nodes, 'story');
+  const family = nodes.find(
+    (node) => node.id === story.components.instance!.componentSetId,
+  )!;
+  expect(family.components.transform.y).toBe(780);
+});
+
+it('keeps the page as captured when a frame spanning the distance paints inside it', async () => {
+  const ir = await convertWebLayersToSourceIR(
+    nestedScene(
+      [],
+      [{ kind: 'rect', name: 'painted in band', rect: { ...bounds, y: 1000 } }],
+    ),
+    { inferAutoLayout: false },
+  );
+  const nodes = ir.pages[0]!.nodes;
+  const box = (name: string) => named(nodes, name).components.transform;
+  expect(box('track').height).toBe(1800);
+  expect(box('section background').height).toBe(2000);
+  expect(box('painted in band').y).toBe(1000);
+  expect(box('continuation').y).toBe(2600);
+  expect(
+    ir.warnings.some((w) => w.reason.includes('Scroll distance kept')),
+  ).toBe(true);
+});
+
+it('stacks the sets of scenes close together so they never overlap', async () => {
+  const captured = pinnedScene();
+  if (captured.root.kind !== 'frame') throw new Error('fixture');
+  const second = structuredClone(captured.root.children[0]!);
+  second.name = 'second story';
+  second.rect = { ...second.rect, y: 3100 };
+  const shift = (node: {
+    interaction?: { sourceKey?: number; originSourceKey?: number };
+    children?: unknown[];
+  }) => {
+    if (node.interaction?.sourceKey !== undefined)
+      node.interaction.sourceKey += 1000;
+    for (const child of (node.children ?? []) as (typeof node)[]) shift(child);
+  };
+  shift(second as never);
+  const scene = second.interaction!.scrollScene!;
+  for (const state of scene.states) state.sourceKey += 1000;
+  for (const control of scene.controls) control.sourceKey += 1000;
+  Object.assign(scene, { start: 3080, activeEnd: 3180, end: 3700 });
+  captured.root.children.push(second);
+  captured.root.rect = { ...captured.root.rect, height: 4200 };
+  const ir = await convertWebLayersToSourceIR(
+    WebImportLayerTreeSchema.parse(captured),
+    { inferAutoLayout: false },
+  );
+  const nodes = ir.pages[0]!.nodes;
+  const setOf = (name: string) =>
+    nodes.find(
+      (node) =>
+        node.id === named(nodes, name).components.instance!.componentSetId,
+    )!.components.transform;
+  const first = setOf('story');
+  const next = setOf('second story');
+  expect(first.y).toBe(780);
+  // Its scene moved up to 1900; its set stands level with it, inset above,
+  // unless the first set (and the gap after it) reaches further.
+  expect(named(nodes, 'second story').components.transform.y).toBe(1900);
+  expect(next.y).toBe(Math.max(1900 - 20, first.y + first.height + 160));
+});
+
+it('writes each set as its auto-fit leaves it, in whole pixels', async () => {
+  const captured = pinnedScene();
+  if (captured.root.kind !== 'frame') throw new Error('fixture');
+  const story = captured.root.children[0]!;
+  if (story.kind !== 'frame') throw new Error('fixture');
+  story.children.forEach((screen, index) => {
+    screen.rect = { ...screen.rect, width: 300.4, height: 500.3 + index };
+  });
+  const ir = await convertWebLayersToSourceIR(captured);
+  const nodes = ir.pages[0]!.nodes;
+  const family = nodes.find(
+    (node) =>
+      node.id === named(nodes, 'story').components.instance!.componentSetId,
+  )!;
+  const variants = nodes.filter((node) => node.parentId === family.id);
+  // Stored sizes are what a write would round them to, so the fit that
+  // follows (20 around the union of the variants) changes nothing.
+  expect(variants.map((node) => node.components.transform)).toMatchObject([
+    { x: 20, y: 20, width: 300, height: 500 },
+    { x: 400, y: 20, width: 300, height: 501 },
+    { x: 780, y: 20, width: 300, height: 502 },
+  ]);
+  expect(family.components.transform).toMatchObject({
+    x: 1060,
+    y: 780,
+    width: 1100,
+    height: 542,
+  });
+});
+
+it('a set of one screen hugs it', async () => {
+  const captured = pinnedScene();
+  if (captured.root.kind !== 'frame') throw new Error('fixture');
+  const story = captured.root.children[0]!;
+  if (story.kind !== 'frame' || !story.interaction?.scrollScene)
+    throw new Error('fixture');
+  story.children = story.children.slice(0, 1);
+  story.interaction.scrollScene.states =
+    story.interaction.scrollScene.states.slice(0, 1);
+  const ir = await convertWebLayersToSourceIR(captured, {
     inferAutoLayout: false,
   });
   const nodes = ir.pages[0]!.nodes;
-  const owner = nodes.find((node) => node.name === 'story')!;
-  const variants = nodes.filter(
-    (node) => node.parentId === owner.components.instance!.componentSetId,
-  );
-  const controls = nodes
-    .filter((node) => node.name.startsWith('control '))
-    .map((node) => ({ id: node.id, element: document.createElement('div') }));
-  const placement = document.createElement('div');
-  placement.style.height = '500px';
-  placement.setAttribute('data-crystal-id', 'duplicated-story-instance');
-  const body = document.createElement('div');
-  body.style.translate = '1px 2px';
-  placement.append(body);
-  document.body.append(
-    placement,
-    ...controls.map((control) => control.element),
-  );
-  const win = Object.assign(new EventTarget(), {
-    scrollY: 0,
-    scrollTo: vi.fn(({ top }: { top: number }) => {
-      win.scrollY = top;
-      win.dispatchEvent(new Event('scroll'));
-    }),
-  });
-  placement.getBoundingClientRect = () =>
-    ({ top: 1000 - win.scrollY, height: 500 }) as DOMRect;
-  let active = 0;
-  const sceneBehavior = owner.components.behavior!.entries.find(
-    (entry) => entry.title === 'Imported scroll scene',
+  const family = nodes.find(
+    (node) =>
+      node.id === named(nodes, 'story').components.instance!.componentSetId,
   )!;
-  const crystal = {
-    refs: sceneBehavior.nodeRefs!,
-    el: vi.fn((id: string) =>
-      controls[active]?.id === id ? controls[active]!.element : null,
-    ),
-    els: (id: string) =>
-      controls[active]?.id === id ? [controls[active]!.element] : [],
-    setVariant: vi.fn((_id: string, variantId: string) => {
-      active = variants.findIndex((variant) => variant.id === variantId);
-      return active >= 0;
-    }),
-  };
-  const js = sceneBehavior.js!;
-  const cleanup = new Function('el', 'crystal', 'window', 'ResizeObserver', js)(
-    body,
-    crystal,
-    win,
-    undefined,
-  );
-  expect(crystal.el.mock.results.map((result) => result.value)).not.toContain(
-    null,
-  );
-  expect(crystal.setVariant).toHaveBeenLastCalledWith(
-    'duplicated-story-instance',
-    variants[0]!.id,
-  );
-  const scroll = (top: number) => {
-    win.scrollY = top;
-    win.dispatchEvent(new Event('scroll'));
-  };
-  scroll(1400);
-  expect(active).toBe(1);
-  expect(body.style.translate).toBe('1px 2px');
-  controls[1]!.element.click();
-  expect(win.scrollTo).toHaveBeenLastCalledWith({ top: 200, behavior: 'auto' });
-  expect(active).toBe(0);
-  controls[0]!.element.dispatchEvent(
-    new KeyboardEvent('keydown', {
-      key: 'Enter',
-      cancelable: true,
-      bubbles: true,
-    }),
-  );
-  expect(win.scrollTo).toHaveBeenLastCalledWith({
-    top: 1300,
-    behavior: 'auto',
+  const [variant] = nodes.filter((node) => node.parentId === family.id);
+  expect(variant!.components.transform).toMatchObject({ x: 0, y: 0 });
+  expect(family.components.transform).toMatchObject({
+    x: 1060,
+    y: 800,
+    width: 300,
+    height: 500,
   });
-  expect(active).toBe(1);
-  scroll(2200);
-  expect(active).toBe(2);
-  expect(body.style.translate).toBe('1px 2px');
-  controls[2]!.element.click();
-  expect(win.scrollTo).toHaveBeenLastCalledWith({
-    top: 2800,
-    behavior: 'auto',
-  });
-  scroll(3500);
-  scroll(1400);
-  expect(active).toBe(1);
-  // An authored variant patch can replace the current transient presentation.
-  active = 2;
-  scroll(1400);
-  expect(active).toBe(1);
-  cleanup();
-  expect(body.style.translate).toBe('1px 2px');
-  expect(
-    controls.every((control) => !control.element.hasAttribute('tabindex')),
-  ).toBe(true);
-  const calls = crystal.setVariant.mock.calls.length;
-  scroll(2200);
-  expect(crystal.setVariant).toHaveBeenCalledTimes(calls);
 });
 
-it('remaps every generated scene reference when the website and editable definitions are duplicated together', async () => {
-  const ir = await convertWebLayersToSourceIR(pinnedScene(), {
-    inferAutoLayout: false,
-  });
-  const page = ir.pages[0]!;
-  const owner = page.nodes.find((node) => node.name === 'story')!;
-  const behavior = owner.components.behavior!.entries.find(
-    (entry) => entry.title === 'Imported scroll scene',
-  )!;
-  expect(behavior.nodeRefs?.variant0).toBe(
-    owner.components.instance!.variantId,
-  );
-  expect(behavior.nodeRefs?.control0).toBe(
-    page.nodes.find((node) => node.name === 'control 1')!.id,
-  );
-  const graph = createStandaloneSceneGraph();
-  page.nodes.forEach((node) => graph.addNode(node, node.parentId));
-  const originalIds = new Set(page.nodes.map((node) => node.id));
-  const duplicate = prepareDuplicateForest(
-    graph,
-    page.nodes.filter((node) => node.parentId === null).map((node) => node.id),
-  );
-  if (!duplicate.ok) throw new Error(duplicate.error.kind);
-  expect(duplicate.prepared.materialize(graph, new Map()).ok).toBe(true);
-  const copied = [...graph.getAllNodes().values()].filter(
-    (node) => !originalIds.has(node.id),
-  );
-  const copiedOwner = copied.find(
-    (node) => node.components.instance?.interactiveVariants,
-  )!;
-  const copiedBehavior = copiedOwner.components.behavior!.entries.find(
-    (entry) => entry.title === 'Imported scroll scene',
-  )!;
-  expect(copiedBehavior.js).toBe(behavior.js);
-  expect(copiedBehavior.nodeRefs?.variant0).toBe(
-    copiedOwner.components.instance!.variantId,
-  );
-  for (const target of Object.values(copiedBehavior.nodeRefs ?? {})) {
-    expect(originalIds.has(target)).toBe(false);
-    expect(copied.some((node) => node.id === target)).toBe(true);
-  }
-});
-
-it.each([300, -300])(
-  'reconstructs a local scrollport at measured offset %s and restores its DOM',
-  async (left) => {
-    const captured = carousel(left);
-    if (captured.root.kind !== 'frame') throw new Error('fixture');
-    captured.root.children[0]!.interaction!.scrollContainer!.width = 1200;
+it('gives each scene screen painting no background the one it shows on the page', async () => {
+  const dark = { type: 'solid', color: { r: 0.1, g: 0.1, b: 0.2, a: 1 } };
+  const red = { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } };
+  const backgroundsOf = async (
+    edit: (root: ReturnType<typeof pinnedScene>['root']) => void,
+  ) => {
+    const captured = pinnedScene();
+    edit(captured.root);
     const ir = await convertWebLayersToSourceIR(captured, {
       inferAutoLayout: false,
     });
     const nodes = ir.pages[0]!.nodes;
-    const owner = nodes.find((node) => node.name === 'carousel')!;
-    const body = document.createElement('div');
-    const children = document.createElement('div');
-    children.className = 'crystal-children';
-    children.style.overflow = 'hidden';
-    body.append(children);
-    const placement = document.createElement('div');
-    placement.className = 'crystal-node';
-    placement.style.translate = '2px 3px';
-    children.append(placement);
-    const ownerPlacement = document.createElement('div');
-    ownerPlacement.setAttribute('data-crystal-key', '["ordinary-instance",0]');
-    ownerPlacement.append(body);
-    document.body.append(ownerPlacement);
-    const elements = new Map(
-      nodes.map((node) => [node.id, document.createElement('div')]),
-    );
-    const previous = elements.get(
-      nodes.find((node) => node.name === 'previous')!.id,
+    const family = nodes.find(
+      (node) =>
+        node.id === named(nodes, 'story').components.instance!.componentSetId,
     )!;
-    const next = elements.get(nodes.find((node) => node.name === 'next')!.id)!;
-    const dot = elements.get(nodes.find((node) => node.name === 'dot')!.id)!;
-    for (const [index, control] of [previous, next, dot].entries()) {
-      const wrapper = document.createElement('div');
-      wrapper.setAttribute(
-        'data-crystal-key',
-        JSON.stringify(['ordinary-instance', index + 1]),
-      );
-      wrapper.append(control);
-      document.body.append(wrapper);
-    }
-    const otherNext = document.createElement('div');
-    const otherWrapper = document.createElement('div');
-    otherWrapper.setAttribute('data-crystal-key', '["another-instance",1]');
-    otherWrapper.append(otherNext);
-    document.body.prepend(otherWrapper);
-    previous.setAttribute('role', 'link');
-    const js = owner.components.behavior?.entries.find(
-      (entry) => entry.title === 'Imported local scroll',
-    )?.js;
-    expect(js).toBeTypeOf('string');
-    elements.set(owner.id, body);
-    const api = {
-      refs: owner.components.behavior!.entries.find(
-        (entry) => entry.title === 'Imported local scroll',
-      )!.nodeRefs!,
-      el: (id: string) => elements.get(id) ?? null,
-      els: (id: string) =>
-        elements.has(id)
-          ? [
-              ...(id === nodes.find((node) => node.name === 'next')!.id
-                ? [otherNext]
-                : []),
-              elements.get(id)!,
-            ]
-          : [],
+    return {
+      family,
+      screens: nodes
+        .filter((node) => node.parentId === family.id)
+        .map((node) =>
+          (node.components.fills?.fills ?? []).map((fill) => fill.paint),
+        ),
     };
-    const cleanup = new Function('el', 'crystal', js!)(body, api);
-    const selectionEntry = nodes
-      .find((node) => node.name === 'dot')!
-      .components.behavior!.entries.find(
-        (entry) => entry.title === 'Imported scroll selection',
-      )!;
-    const selectionCleanup = new Function(
-      'el',
-      'crystal',
-      nodes
-        .find((node) => node.name === 'dot')!
-        .components.behavior!.entries.find(
-          (entry) => entry.title === 'Imported scroll selection',
-        )!.js!,
-    )(dot, { ...api, refs: selectionEntry.nodeRefs! });
-    expect(children.style.overflow).toBe('auto');
-    expect(children.scrollLeft).toBe(left);
-    expect(placement.style.translate).toBe(`${left}px 0px`);
-    expect(children.lastElementChild?.getAttribute('style')).toContain(
-      '1200px',
-    );
-    expect(dot.style.opacity).toBe('0.3');
-    next.click();
-    expect(children.scrollLeft).toBe(left < 0 ? -600 : 600);
-    expect(dot.style.opacity).toBe('1');
-    expect(dot.style.getPropertyValue('--crystal-fill')).toBe(
-      'rgba(255,0,0,1)',
-    );
-    next.click();
-    expect(children.scrollLeft).toBe(0);
-    previous.dispatchEvent(
-      new KeyboardEvent('keydown', {
-        key: ' ',
-        cancelable: true,
-        bubbles: true,
-      }),
-    );
-    expect(children.scrollLeft).toBe(left < 0 ? -600 : 600);
-    children.scrollLeft = left;
-    children.dispatchEvent(new Event('scroll'));
-    expect(dot.style.opacity).toBe('0.3');
-    dot.click();
-    expect(children.scrollLeft).toBe(left < 0 ? -600 : 600);
-    children.scrollLeft = left < 0 ? -900 : 900;
-    children.dispatchEvent(new Event('scroll'));
-    expect(children.scrollLeft).toBe(0);
-    const replacement = document.createElement('div');
-    elements.set(nodes.find((node) => node.name === 'next')!.id, replacement);
-    next.replaceWith(replacement);
-    replacement.click();
-    expect(children.scrollLeft).toBe(left < 0 ? -300 : 300);
-    next.click();
-    expect(children.scrollLeft).toBe(left < 0 ? -300 : 300);
-    const added = document.createElement('div');
-    added.className = 'crystal-node';
-    added.style.translate = '7px';
-    children.insertBefore(added, children.lastElementChild);
-    await Promise.resolve();
-    expect(added.style.translate).toBe(`${left}px 0px`);
-    added.remove();
-    await Promise.resolve();
-    expect(added.style.translate).toBe('7px');
-    expect(
-      ir.warnings
-        .filter((warning) => warning.reason.includes(controlWarning))
-        .map((warning) => warning.nodeId),
-    ).toEqual([nodes.find((node) => node.name === 'unrelated control')!.id]);
-    selectionCleanup();
-    cleanup();
-    expect(children.style.overflow).toBe('hidden');
-    expect(placement.style.translate).toBe('2px 3px');
-    expect(children.children).toHaveLength(1);
-    expect(previous.getAttribute('role')).toBe('link');
-    expect(previous.hasAttribute('tabindex')).toBe(false);
-    expect(dot.style.opacity).toBe('');
-    next.click();
-    expect(children.scrollLeft).toBe(0);
-  },
-);
+  };
+  const story = (root: ReturnType<typeof pinnedScene>['root']) =>
+    (
+      root as {
+        children: {
+          name: string;
+          fills?: unknown[];
+          children?: { fills?: unknown[] }[];
+        }[];
+      }
+    ).children.find((node) => node.name === 'story')!;
+
+  const fromPage = await backgroundsOf((root) => {
+    (root as { fills?: unknown[] }).fills = [dark];
+  });
+  for (const paints of fromPage.screens)
+    expect(paints).toMatchObject([{ type: 'solid', color: dark.color }]);
+  expect(fromPage.family.components.fills).toEqual({ fills: [] });
+
+  const fromOwner = await backgroundsOf((root) => {
+    story(root).fills = [red];
+    story(root).children![1]!.fills = [dark];
+  });
+  expect(fromOwner.screens[0]).toMatchObject([{ color: red.color }]);
+  expect(fromOwner.screens[1]).toMatchObject([{ color: dark.color }]);
+});

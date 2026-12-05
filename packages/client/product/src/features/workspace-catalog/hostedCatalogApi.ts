@@ -6,6 +6,7 @@ import {
 } from './resourceLinkContext';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
+import { takeRawResponseBody } from '@/shared/api/rawResponseBody';
 import {
   AGENT_ANALYTICS_HEADER,
   hostedCatalogBootstrapV2Schema,
@@ -38,6 +39,8 @@ export interface HostedCatalogRuntime {
   /** Team creation is unavailable unless the server explicitly enables it. */
   teamsEnabled?: boolean;
   links: ReturnType<typeof createResourceLinkContext>;
+  /** The actor's catalog event feed, shared with its catalog. */
+  subscribeEvents?: (listener: HostedCatalogEventListener) => () => void;
 }
 
 const openActorCatalogEvents = (
@@ -172,8 +175,11 @@ export function createHostedCatalogApi(
         return headers;
       },
       url: new URL('/rpc', scope.endpoint).href,
-      fetch: async (request, init) => {
-        const response = await scope.fetch(request, init);
+      fetch: async (request, init: RequestInit, options) => {
+        const response = await scope.fetch(request, {
+          ...init,
+          signal: options.signal ?? init?.signal,
+        });
         if (
           new URL(request.url).pathname === '/rpc/catalog/bootstrap' &&
           response.ok
@@ -184,7 +190,7 @@ export function createHostedCatalogApi(
           scope.assertActive();
           return Response.json({ json: body });
         }
-        return response;
+        return takeRawResponseBody(response, options);
       },
     }),
   );
@@ -425,7 +431,21 @@ export async function openHostedWorkspaceCatalog(
       };
     } else throw new Error('Unsupported hosted catalog capability.');
     scope.assertActive();
-    return { catalog, runtime: { api, scope, version, links, teamsEnabled } };
+    return {
+      catalog,
+      runtime: {
+        api,
+        scope,
+        version,
+        links,
+        teamsEnabled,
+        subscribeEvents: (listener) =>
+          subscribeHostedCatalogEvents(
+            { ...input, signal: scope.signal },
+            listener,
+          ),
+      },
+    };
   } catch (error) {
     scope.destroy();
     await catalog?.destroy();

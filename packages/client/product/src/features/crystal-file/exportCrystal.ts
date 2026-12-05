@@ -1,10 +1,6 @@
-import {
-  collectAssets,
-  fromWorkspace,
-  pack,
-  print,
-} from '@repo/crystal-format';
+import { fromWorkspace, packWorkspaceDocument } from '@repo/crystal-format';
 import type { WorkspaceDoc, WorkspaceRef } from '@repo/workspace';
+import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
 import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
 import type { SaveResult } from '@/platform';
@@ -16,20 +12,32 @@ export function crystalFileName(workspaceName: string): string {
   return `${base}.crystal`;
 }
 
+async function packOpenDocument(doc: WorkspaceDoc): Promise<Uint8Array> {
+  await doc.flushPersistence();
+  await awaitWorkspaceActionsIdle(doc);
+  await doc.flushPersistence();
+  const owner = mainCanvasSession.read();
+  const views =
+    owner?.space.getViews().flatMap((view) => {
+      const session = view.canvasSession?.();
+      return session?.document === doc ? [session] : [];
+    }) ?? [];
+  return packWorkspaceDocument(doc, fromWorkspace(doc), (key) => {
+    if (mainCanvasSession.read() !== owner) return undefined;
+    for (const session of views) {
+      if (!session.binding.isCurrent()) continue;
+      const bytes = session.getEngine()?.getLoadedImageBytes?.(key);
+      if (bytes) return bytes;
+    }
+    return undefined;
+  });
+}
+
 export async function exportCrystalDocument(
   doc: WorkspaceDoc,
   name: string,
 ): Promise<SaveResult> {
-  await doc.flushPersistence();
-  await awaitWorkspaceActionsIdle(doc);
-  await doc.flushPersistence();
-  const model = fromWorkspace(doc);
-  const assets = await collectAssets(doc, model);
-  const bytes = pack({
-    text: print(model),
-    images: assets.images,
-    fonts: assets.fonts,
-  });
+  const bytes = await packOpenDocument(doc);
   return saveFile(bytes, crystalFileName(name), 'application/zip');
 }
 
@@ -45,16 +53,7 @@ export async function exportCrystalWorkspace(
   const opened = await documents.open(ref, new AbortController().signal);
   try {
     await documents.assertCanExport(ref);
-    await opened.doc.flushPersistence();
-    await awaitWorkspaceActionsIdle(opened.doc);
-    await opened.doc.flushPersistence();
-    const model = fromWorkspace(opened.doc),
-      assets = await collectAssets(opened.doc, model);
-    const bytes = pack({
-      text: print(model),
-      images: assets.images,
-      fonts: assets.fonts,
-    });
+    const bytes = await packOpenDocument(opened.doc);
     await documents.assertCanExport(ref);
     return await saveFile(bytes, crystalFileName(name), 'application/zip');
   } finally {

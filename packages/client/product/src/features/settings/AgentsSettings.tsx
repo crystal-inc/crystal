@@ -5,7 +5,7 @@ import {
   type ProviderReadiness,
 } from '@/features/ai-agent/connectors/core/hooks/useProviderReadiness';
 import { getClientHost, type LocalAiHost } from '@/platform';
-import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
+import { ModelCatalogErrorToast } from '@/features/ai-agent/ui/ModelCatalogErrorToast';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
   SURFACE_BUTTON_CLASS,
@@ -71,13 +71,7 @@ function ManagedAgentsSettings({
       description='Agents run on your Mac with your own account. Connect them to use them in Crystal.'
     >
       {unavailable ? (
-        <InlineNotice
-          appearance='surface'
-          severity='error'
-          action={{ label: 'Try again', onClick: () => void refetch() }}
-        >
-          Couldn&apos;t reach your agents. Try again in a moment.
-        </InlineNotice>
+        <ModelCatalogErrorToast onReload={() => void refetch()} />
       ) : null}
       <SettingsGroup>
         {PROVIDER_CONNECTORS.map((definition) => {
@@ -90,6 +84,7 @@ function ManagedAgentsSettings({
               prepare={prepare}
               connect={connect}
               definition={definition}
+              disabled={unavailable}
               onConnected={() => void refetch()}
               onPrepared={() => void refetch()}
               className='border-b border-[var(--dashboard-border-subtle)] last:border-b-0 [&>summary]:list-none [&>summary::-webkit-details-marker]:hidden [&>div]:mb-5 [&>div]:max-w-[380px]'
@@ -118,7 +113,11 @@ function ManagedAgentsSettings({
                       {READINESS_LABEL[readiness]}
                     </span>
                     <span
-                      className={SURFACE_BUTTON_CLASS}
+                      aria-disabled={unavailable || undefined}
+                      className={cn(
+                        SURFACE_BUTTON_CLASS,
+                        unavailable && 'opacity-50',
+                      )}
                       style={SURFACE_BUTTON_STYLE}
                     >
                       {ready ? 'Change connection' : 'Connect'}

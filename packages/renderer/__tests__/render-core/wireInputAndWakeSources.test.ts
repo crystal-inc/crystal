@@ -133,7 +133,7 @@ describe('program pointer tracking', () => {
   }
 
   it('reports a move, a press and a release once each, in world space', () => {
-    const { canvas, changed, sample, off } = wire();
+    const { canvas, changed, sample, setViewport, off } = wire();
     canvas.dispatchEvent(
       new MouseEvent('pointermove', { clientX: 100, clientY: 200 }),
     );
@@ -143,6 +143,11 @@ describe('program pointer tracking', () => {
       new MouseEvent('pointermove', { clientX: 100, clientY: 200 }),
     );
     expect(changed).toHaveBeenCalledTimes(1);
+
+    setViewport({ x: -150, y: 75, scale: 2 });
+    expect(sample()).toEqual({ worldX: 125, worldY: 62.5, flags: 1 });
+    expect(changed).toHaveBeenCalledTimes(1);
+    setViewport({ x: 10, y: 20, scale: 2 });
     canvas.dispatchEvent(
       new MouseEvent('pointerdown', { clientX: 100, clientY: 200, buttons: 1 }),
     );
@@ -155,18 +160,16 @@ describe('program pointer tracking', () => {
     off();
   });
 
-  it('follows the camera under a still pointer', () => {
-    const { canvas, sample, setViewport, off } = wire();
+  it('publishes absent when the pointer leaves or the window blurs', () => {
+    const { canvas, changed, publish, sample, off } = wire();
     canvas.dispatchEvent(
       new MouseEvent('pointermove', { clientX: 100, clientY: 200 }),
     );
-    setViewport({ x: -150, y: 75, scale: 2 });
-    expect(sample()).toEqual({ worldX: 125, worldY: 62.5, flags: 1 });
-    off();
-  });
-
-  it('publishes absent when the pointer leaves or the window blurs', () => {
-    const { canvas, changed, sample, off } = wire();
+    expect(publish.mock.lastCall![0].cursor).toEqual({ x: 45, y: 90 });
+    window.dispatchEvent(new Event('blur'));
+    expect(publish.mock.lastCall![0].cursor).toBeNull();
+    expect(sample()).toEqual({ worldX: 0, worldY: 0, flags: 0 });
+    changed.mockClear();
     canvas.dispatchEvent(
       new MouseEvent('pointermove', { clientX: 100, clientY: 200 }),
     );
@@ -184,17 +187,6 @@ describe('program pointer tracking', () => {
       new MouseEvent('pointermove', { clientX: 1, clientY: 1 }),
     );
     expect(changed).toHaveBeenCalledTimes(4);
-  });
-
-  it('shows collaborators the cursor gone as soon as the window blurs', () => {
-    const { canvas, publish, off } = wire();
-    canvas.dispatchEvent(
-      new MouseEvent('pointermove', { clientX: 100, clientY: 200 }),
-    );
-    expect(publish.mock.lastCall![0].cursor).toEqual({ x: 45, y: 90 });
-    window.dispatchEvent(new Event('blur'));
-    expect(publish.mock.lastCall![0].cursor).toBeNull();
-    off();
   });
 
   it('a cancelled pointer releases the button without moving the pointer or the cursor', () => {

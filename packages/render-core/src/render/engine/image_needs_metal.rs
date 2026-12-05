@@ -305,7 +305,17 @@ fn camera_and_modifier_continuity_preserves_pixels_and_avoids_churn() {
         }
         state.render(0., &InstantClock::new());
         assert_eq!(state.pool.scene_revision(), scene);
-        assert_unrediscovered_survival(&state);
+        if round == 0 {
+            // The pan keeps the same ordered consumers and root visibility.
+            // Completed discovery stays current, including under pressure.
+            assert!(state.resource_needs.complete);
+            assert!(state.resource_needs.images.iter().any(|need| need.asset == 77));
+            assert!(state.assets.get(&77).unwrap().gpu_texture.is_some());
+            assert_eq!(state.last_eviction.images, 0);
+            assert_eq!(crate::metrics::frame_metrics().image_uploads, 0);
+        } else {
+            assert_unrediscovered_survival(&state);
+        }
     }
     drop(pinned);
     settle(&mut state);
@@ -552,7 +562,17 @@ fn newly_discovered_current_asset_is_protected() {
         .current_image_assets()
         .any(|id| id == 78));
     assert!(state.assets.get(&78).unwrap().gpu_texture.is_some());
-    assert!(state.assets.get(&78).unwrap().last_used < state.frame_counter);
+    // Visible assets are stamped before the upload deadline, even when the
+    // frame has no upload budget.
+    assert_eq!(state.assets.get(&78).unwrap().last_used, state.frame_counter);
+    assert_eq!(crate::metrics::frame_metrics().image_uploads, 0);
+
+    // Keep pressure pinned. Once both users leave the interest region, the
+    // same resident texture must become eligible for eviction.
+    state.set_viewport(-6000., 0., 1., 512., 512., 1.);
+    state.render(0., &InstantClock::new());
+    assert!(!state.resource_needs.current_image_assets().any(|id| id == 78));
+    assert!(state.assets.get(&78).unwrap().gpu_texture.is_none());
     drop(pressure);
 }
 
@@ -584,4 +604,56 @@ fn shared_asset_protection_tracks_current_roots_under_same_source_modifiers() {
     assert!(state.assets.get(&77).unwrap().gpu_texture.is_none());
     assert_eq!(state.last_eviction.images, 1);
     drop(pinned);
+}
+
+#[test]
+fn a_malformed_image_settles_on_its_placeholder() {
+    let mut state = fixture_unprepared_with_budget(crate::budget::VramBudget::default());
+    super::tiles::reindex_grid(&mut state);
+    state.register_asset(77, vec![1, 2, 3, 4]);
+    for _ in 0..24 {
+        state.render(1000., &InstantClock::new());
+        assert!(state.raster_prep.wait_idle(std::time::Duration::from_secs(5)));
+    }
+    for _ in 0..8 {
+        assert_eq!(state.render(1000., &InstantClock::new()), crate::render::FrameType::Full);
+        assert!(state.raster_prep.wait_idle(std::time::Duration::from_secs(5)));
+    }
+}
+
+#[test]
+fn a_prepared_raster_the_upload_budget_defers_is_kept_for_the_next_frame() {
+    use super::raster::{ensure_asset_uploaded, UploadOutcome};
+    let (mut ctx, _) = crate::platform::metal::offscreen_pair(64, 64).expect("actual Metal required");
+    let mut surface = skia_safe::surfaces::raster_n32_premul((512, 512)).expect("surface");
+    surface.canvas().clear(Color::from_rgb(30, 160, 90));
+    let png = surface
+        .image_snapshot()
+        .encode(None, skia_safe::EncodedImageFormat::PNG, None)
+        .expect("png")
+        .as_bytes()
+        .to_vec();
+    let registration = std::sync::Arc::new(super::resources::pinned_assets::AssetRegistration::encoded(png));
+    let mut entry = super::assets::AssetEntry::new(registration, None);
+    let mut prep = super::raster_prep::RasterPrep::new();
+    let mut footprint = crate::render::images::AssetFootprint::new();
+    footprint.accumulate(64., 64.);
+    assert!(matches!(
+        ensure_asset_uploaded(&mut entry, &mut ctx, &mut prep, 1, footprint, |_| 0),
+        UploadOutcome::Deferred
+    ));
+    assert!(prep.wait_idle(std::time::Duration::from_secs(5)));
+    // The decode lands, but this frame's upload budget is spent.
+    assert!(matches!(
+        ensure_asset_uploaded(&mut entry, &mut ctx, &mut prep, 1, footprint, |_| 0),
+        UploadOutcome::Deferred
+    ));
+    assert!(entry.cpu_source.is_some());
+    assert!(
+        matches!(
+            ensure_asset_uploaded(&mut entry, &mut ctx, &mut prep, 1, footprint, |_| 1),
+            UploadOutcome::Uploaded
+        ),
+        "the next frame uploads the raster already prepared, without resampling again"
+    );
 }

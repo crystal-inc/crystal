@@ -1,3 +1,4 @@
+import { CanvasToaster } from '@repo/ui-kit/feedback/Toaster';
 import {
   useCallback,
   useRef,
@@ -345,6 +346,10 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
         browser={!!alternate}
         onClose={closePip}
       >
+        {/* The pane is only an opening over the same full-window surface used
+        beneath Tokens. Resizing it never allocates a new Main drawable:
+        the surface is offset back by the opening's own origin, so it stays
+        pinned to the window wherever the opening moves. */}
         {(floating, opening) => (
           <>
             <div ref={setMainCanvasOutlet} className='absolute inset-0' />
@@ -356,6 +361,8 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
                 style={{ pointerEvents: mainContent ? 'auto' : 'none' }}
               />
             ) : null}
+            {/* Notifications about the canvas, at its top, while it is shown. */}
+            {hidden || mainContent ? null : <CanvasToaster />}
           </>
         )}
       </CodeModeOpening>

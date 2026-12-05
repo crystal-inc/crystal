@@ -158,12 +158,32 @@ function persistedToken(token: MaterializedToken): PersistedToken {
   };
 }
 
-/** Canonical day-zero Token persistence projection over the runtime store adapter. */
+/** Capture immutable inputs without enumerating token bodies or retaining the live store. */
+export function captureTokenStoreForSerialization(store: TokenStore) {
+  const themes = new TokenThemeStore(store);
+  const tokenSetOrder = store.getSetOrder();
+  return {
+    sets: store.getSets(),
+    tokenSetOrder,
+    statuses: tokenSetOrder.map((id) => [id, store.getManualTokenSetStatus(id)] as const),
+    themes: themes.getTokenThemes(),
+    groups: themes.getGroups(),
+    active: themes.getActiveTokenThemes(),
+    baseFontSize: store.getBaseFontSize(),
+  };
+}
+
 export function serializeTokenStore(store: TokenStore): SerializedTokenStoreV1 {
+  return serializeCapturedTokenStore(captureTokenStoreForSerialization(store));
+}
+
+export function serializeCapturedTokenStore(
+  snapshot: ReturnType<typeof captureTokenStoreForSerialization>,
+): SerializedTokenStoreV1 {
   const tokens: Record<string, PersistedToken> = Object.create(null);
   const tokenSets: Record<string, PersistedTokenSet> = Object.create(null);
-  for (const tokenSetId of store.getSetOrder()) {
-    const set = store.getSet(tokenSetId);
+  for (const tokenSetId of snapshot.tokenSetOrder) {
+    const set = snapshot.sets.get(tokenSetId);
     if (!set) continue;
     tokenSets[tokenSetId] = { id: tokenSetId, name: set.name };
     for (const [tokenId, token] of [...set.tokens].sort(([left], [right]) =>
@@ -173,21 +193,20 @@ export function serializeTokenStore(store: TokenStore): SerializedTokenStoreV1 {
     }
   }
 
-  const tokenThemeStore = new TokenThemeStore(store);
   const themes: Record<string, PersistedTokenTheme> = Object.create(null);
-  for (const [themeId, tokenTheme] of [...tokenThemeStore.getTokenThemes()].sort(([left], [right]) =>
+  for (const [themeId, tokenTheme] of [...snapshot.themes].sort(([left], [right]) =>
     compareStrings(left, right),
   )) {
     themes[themeId] = persistedTokenTheme(tokenTheme);
   }
   const themeGroups: Record<string, PersistedTokenThemeGroup> = Object.create(null);
-  for (const [groupId, group] of [...tokenThemeStore.getGroups()].sort(([left], [right]) =>
+  for (const [groupId, group] of [...snapshot.groups].sort(([left], [right]) =>
     compareStrings(left, right),
   )) {
     themeGroups[groupId] = persistedTokenThemeGroup(group);
   }
 
-  const baseFontSize = store.getBaseFontSize();
+  const { baseFontSize } = snapshot;
   return deepFreeze({
     kind: 'crystal-token-store',
     schemaVersion: 1,
@@ -196,17 +215,10 @@ export function serializeTokenStore(store: TokenStore): SerializedTokenStoreV1 {
     themes,
     themeGroups,
     activeThemes: Object.fromEntries(
-      [...tokenThemeStore.getActiveTokenThemes()].sort(([left], [right]) => compareStrings(left, right)),
+      [...snapshot.active].sort(([left], [right]) => compareStrings(left, right)),
     ),
-    tokenSetOrder: [...store.getSetOrder()],
-    tokenSetStatuses: statusRecord(
-      store
-        .getSetOrder()
-        .map(
-          (setId) =>
-            [setId, store.getManualTokenSetStatus(setId)] as const,
-        ),
-    ),
+    tokenSetOrder: [...snapshot.tokenSetOrder],
+    tokenSetStatuses: statusRecord(snapshot.statuses),
     ...(baseFontSize === DEFAULT_BASE_FONT_SIZE
       ? {}
       : { metadata: { baseFontSize } }),

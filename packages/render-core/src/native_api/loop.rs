@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use skia_safe::gpu::DirectContext;
 
+use crate::render::pipeline_warmup::{WarmupGate, PROCESS_WARMUP};
 use crate::render::{Clock, FrameType, InstantClock, RenderState};
 use crate::trace::generated_schema_v2::CompactFrameContextV2;
 #[cfg(debug_assertions)]
@@ -19,6 +20,7 @@ use crate::trace::{FrameCommitOutcome, FrameCommitReply, PresentedVisualIdentity
 #[cfg(debug_assertions)]
 use crate::trace::{NativeTraceRuntime, NumericSample, TraceBatch, TraceRecord, TraceRef};
 
+use super::animation_pacing::{frame_demand, AnimationPacing, FrameAdmission, FrameDemand};
 use super::export_replies::ExportReplies;
 use super::frame_commit;
 use super::frame_target::{FramePresentOutcome, FrameTarget};
@@ -30,12 +32,14 @@ use super::host::{
 use super::messages::{Msg, ReadDependency, Reply};
 use super::present_metrics::{PresentRecorder, NATIVE_PRESENT_METRICS_BYTES};
 use super::presentation::PresentationTracker;
+use super::surface_reads::SurfaceReads;
 
-/// Quiet time (ms) after the last scale change before an autonomously driven loop
-/// treats a zoom as settled. Above the measured gap between viewport commits of a
-/// zoom on a loaded machine (p95 84–94 ms), so a slow input cadence does not re-tile
-/// mid-gesture; short enough that sharpening starts promptly after release.
-const AUTONOMOUS_ZOOM_SETTLE_QUIET_MS: f64 = 120.0;
+/// Quiet time (ms) after the last motion before an autonomously driven loop treats
+/// a zoom, drag or pan as settled. Above the measured gap between viewport commits
+/// of a zoom on a loaded machine (p95 84–94 ms), so a slow input cadence does not
+/// re-tile or restore fidelity mid-gesture; short enough that sharpening starts
+/// promptly after release.
+const AUTONOMOUS_SETTLE_QUIET_MS: f64 = 120.0;
 
 const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
@@ -52,6 +56,10 @@ struct PendingPresentation {
 struct PendingPresentations {
     pending: Option<PendingPresentation>,
     next_frame_id: u64,
+    /// Highest input sequence applied so far: what the next frame contains.
+    contained_input_seq: u64,
+    /// The autonomous loop's reason for the frame being started, if any.
+    demand: Option<FrameDemand>,
 }
 
 impl Default for PendingPresentations {
@@ -59,6 +67,8 @@ impl Default for PendingPresentations {
         Self {
             pending: None,
             next_frame_id: 1,
+            contained_input_seq: 0,
+            demand: None,
         }
     }
 }
@@ -71,6 +81,9 @@ impl PendingPresentations {
         context: Option<&CompactFrameContextV2>,
         has_visual_work: bool,
     ) {
+        if let Some(input_seq) = context.and_then(|context| context.input_seq) {
+            self.contained_input_seq = self.contained_input_seq.max(input_seq);
+        }
         if !has_visual_work {
             let _ = reply.send(FrameCommitReply::terminal(
                 status,
@@ -78,6 +91,7 @@ impl PendingPresentations {
             ));
             return;
         }
+        self.supersede();
         let Some(context) = context else {
             let _ = reply.send(FrameCommitReply::terminal(
                 status,
@@ -96,13 +110,17 @@ impl PendingPresentations {
             ));
             return;
         };
-        if let Some(previous) = self.pending.replace(PendingPresentation {
+        self.pending = Some(PendingPresentation {
             reply,
             status,
             input_seq,
             scene_revision,
             viewport_revision,
-        }) {
+        });
+    }
+
+    fn supersede(&mut self) {
+        if let Some(previous) = self.pending.take() {
             let _ = previous.reply.send(FrameCommitReply::terminal(
                 previous.status,
                 FrameCommitOutcome::Superseded,
@@ -118,17 +136,45 @@ impl PendingPresentations {
         frame_id
     }
 
-    fn presented(&mut self, frame_id: u64, presented_at_ms: f64) {
-        let Some(pending) = self.pending.take() else {
-            return;
+    /// Bind the ticket to this drawable before submission. Later commits can
+    /// supersede only work that has not yet been handed to a drawable.
+    fn observe_display(
+        &mut self,
+        generation: Option<super::PresentedFrameCallback>,
+    ) -> Option<super::PresentedFrameCallback> {
+        let demand = self.demand.take();
+        let Some(pending) = self.pending.take() else { return generation; };
+        let frame_id = self.next_frame_id;
+        let composition = FrameComposition {
+            demand,
+            contained_input_seq: self.contained_input_seq.max(pending.input_seq),
         };
-        if frame_id > MAX_SAFE_FRAME_ID {
-            let _ = pending.reply.send(FrameCommitReply::terminal(
-                pending.status,
-                FrameCommitOutcome::Unsupported,
-            ));
-            return;
-        }
+        let mut receipt = DrawableReceipt(Some(pending));
+        Some(Box::new(move |time| {
+            if time.is_finite() && time > 0. {
+                if let Some(generation) = generation { generation(time); }
+                if frame_id <= MAX_SAFE_FRAME_ID {
+                    receipt.displayed(frame_id, time * 1000., composition);
+                }
+            }
+        }))
+    }
+}
+
+/// What a presented frame contained, fixed when it was bound to its drawable.
+#[derive(Clone, Copy)]
+struct FrameComposition {
+    demand: Option<FrameDemand>,
+    contained_input_seq: u64,
+}
+
+/// Unsupported targets, failed submits and discarded drawables release their
+/// callback without presenting. Always terminate the ticket for its waiter.
+struct DrawableReceipt(Option<PendingPresentation>);
+
+impl DrawableReceipt {
+    fn displayed(&mut self, frame_id: u64, presented_at_ms: f64, composition: FrameComposition) {
+        let Some(pending) = self.0.take() else { return; };
         let _ = pending.reply.send(FrameCommitReply {
             status: pending.status,
             outcome: FrameCommitOutcome::Presented,
@@ -138,20 +184,22 @@ impl PendingPresentations {
                 scene_revision: pending.scene_revision,
                 viewport_revision: pending.viewport_revision,
                 presented_at_ms,
+                demand: composition.demand,
+                contained_input_seq: composition.contained_input_seq,
             }),
             ticket: None,
             program_pointer_live: false,
         });
     }
+}
 
-    fn failed(&mut self) {
-        let Some(pending) = self.pending.take() else {
-            return;
-        };
-        let _ = pending.reply.send(FrameCommitReply::terminal(
-            pending.status,
-            FrameCommitOutcome::Unsupported,
-        ));
+impl Drop for DrawableReceipt {
+    fn drop(&mut self) {
+        if let Some(pending) = self.0.take() {
+            let _ = pending.reply.send(FrameCommitReply::terminal(
+                pending.status, FrameCommitOutcome::Unsupported,
+            ));
+        }
     }
 }
 
@@ -162,11 +210,41 @@ enum PresentAttempt {
     SubmitFailed,
 }
 
+/// What the autonomous loop still owes the screen between attempts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct OwedWork {
+    dirty: bool,
+    fresh: bool,
+    retry_after_missing_drawable: bool,
+}
+
+impl OwedWork {
+    fn after(self, attempt: PresentAttempt) -> Self {
+        match attempt {
+            // Owed work is the frame's result, not what started it: a settle
+            // frame begins with `dirty` false and may still end Partial.
+            PresentAttempt::Presented(frame_type) => Self {
+                dirty: frame_type != FrameType::Full,
+                fresh: false,
+                retry_after_missing_drawable: false,
+            },
+            // Rendering may have consumed the demand (a settle, a tile slice)
+            // that the display has not shown yet.
+            PresentAttempt::MissingDrawable | PresentAttempt::SubmitFailed => Self {
+                dirty: true,
+                fresh: self.fresh,
+                retry_after_missing_drawable: true,
+            },
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ReceiveStrategy {
     Block,
     Poll,
-    Retry,
+    /// Receive until a message or the timeout, whichever comes first.
+    Wait(Duration),
 }
 
 #[cfg(debug_assertions)]
@@ -584,27 +662,74 @@ fn copy_scalar_context(record: &mut TraceRecord, context: &CompactFrameContextV2
     }
 }
 
-pub(crate) fn autonomous_frame_due(
-    dirty: bool,
-    animation: bool,
-    resource_active: bool,
-    drive: RenderDrivePolicy,
-) -> bool {
-    resource_active && drive == RenderDrivePolicy::Autonomous && (dirty || animation)
+/// Nothing owed: the screen holds settled pixels a read-back may sample.
+fn at_rest(dirty: bool, state: &RenderState) -> bool {
+    !dirty && state.settle_due_ms().is_none()
 }
 
+/// The idle pipeline warm-up may take its next step: nothing for the screen
+/// is owed now (no fresh state, animation or continuation), no export is
+/// stepping, no read is parked, and the canvas is shown.
+pub(crate) fn warmup_may_run(
+    demand: Option<FrameDemand>,
+    pending_export: bool,
+    parked_reads: bool,
+    resource_active: bool,
+) -> bool {
+    demand.is_none() && !pending_export && !parked_reads && resource_active
+}
+
+pub(crate) fn autonomous_frame(
+    demand: Option<FrameDemand>,
+    admit: impl FnOnce(FrameDemand) -> FrameAdmission,
+    resource_active: bool,
+    drive: RenderDrivePolicy,
+) -> FrameAdmission {
+    demand
+        .filter(|_| resource_active && drive == RenderDrivePolicy::Autonomous)
+        .map_or(FrameAdmission::Wait, admit)
+}
+
+fn next_wake_in(
+    settle_due_ms: Option<f64>,
+    read_due_ms: Option<f64>,
+    stale_drawable_in: Option<Duration>,
+    demand_checked_ms: f64,
+    now_ms: f64,
+) -> Option<Duration> {
+    // An already-checked settle is frame demand, which can be waiting for a
+    // display credit. A settle crossed since that check, or any remaining
+    // parked read, still needs a wake even if its deadline has just passed.
+    settle_due_ms
+        .filter(|due| *due > demand_checked_ms)
+        .into_iter()
+        .chain(read_due_ms)
+        .map(|due| Duration::from_secs_f64((due - now_ms).max(0.) / 1000.))
+        .chain(stale_drawable_in)
+        .min()
+}
+
+/// `wake_in`: time until owed work falls due with no message (a settle window
+/// closing). Without it, a loop with no frame due sleeps until a message.
 pub(crate) fn receive_strategy(
-    dirty: bool,
+    frame_due: bool,
     pending_export: bool,
     has_background: bool,
     retry_after_missing_drawable: bool,
+    wake_in: Option<Duration>,
 ) -> ReceiveStrategy {
-    if !pending_export && (!has_background || !dirty) {
-        ReceiveStrategy::Block
-    } else if retry_after_missing_drawable && !pending_export {
-        ReceiveStrategy::Retry
-    } else {
+    if pending_export {
         ReceiveStrategy::Poll
+    } else if has_background && frame_due {
+        if retry_after_missing_drawable {
+            ReceiveStrategy::Wait(DRAWABLE_RETRY_INTERVAL)
+        } else {
+            ReceiveStrategy::Poll
+        }
+    } else if let Some(wake_in) = wake_in.filter(|_| has_background) {
+        ReceiveStrategy::Wait(wake_in)
+    } else {
+        ReceiveStrategy::Block
     }
 }
 
@@ -615,19 +740,19 @@ pub(crate) fn receive_strategy(
 /// rate is measured wherever a frame is actually produced rather than only on the
 /// path someone remembered to instrument.
 ///
-/// The timed region deliberately spans `begin_frame` and `end_frame` and not just
-/// `RenderState::render`. `nextDrawable()` blocks on swapchain backpressure and
-/// lives inside `begin_frame`; `flush_and_submit` + `present_drawable` live inside
-/// `end_frame`. Timing only the middle reports a fast renderer on a thread that is
-/// spending its frame waiting for the display, which is the defect this replaces.
+/// The timed region deliberately spans `begin_frame` through `end_frame` and not
+/// just `RenderState::render`. `nextDrawable()` blocks on swapchain backpressure
+/// and lives inside `acquire_presentation`, AFTER render so it overlaps the GPU;
+/// the copy + present live inside `end_frame`. Timing only render would report a
+/// fast renderer on a thread that is spending its frame waiting for the display.
 ///
 /// GPU time is the one phase no clock read on this thread can reach: `end_frame`
 /// returns once the commands are SUBMITTED. The target brackets its own frame
 /// (see `FrameTarget`'s GPU seam) and the completed measurements are drained here,
 /// once per presented frame, so the two instruments stay one cycle apart at most.
 ///
-/// Returns `None` when no drawable was available — the frame did not happen, and
-/// the caller keeps its work armed.
+/// Returns `MissingDrawable` when nothing could show the frame — it was not
+/// presented, and the caller keeps its work armed.
 trait FrameCycle {
     fn supports_gpu_timing(&self) -> bool {
         false
@@ -639,9 +764,13 @@ trait FrameCycle {
 
     fn render(&mut self, budget_ms: f64, clock: &InstantClock) -> FrameType;
 
+    fn acquire_presentation(&mut self) -> bool {
+        true
+    }
+
     fn end_frame(&mut self) -> FramePresentOutcome;
 
-    /// End a FULL frame under observation: `presented` runs only once the
+    /// End a frame under observation: `presented` runs only once the
     /// target has actually shown it. A target that cannot prove that drops the
     /// callback uncalled and ends the frame as usual.
     fn end_frame_observed(
@@ -659,8 +788,11 @@ trait FrameCycle {
 
 struct RenderFrameCycle<'a> {
     target: &'a mut dyn FrameTarget,
+    pacing: Option<&'a Arc<AnimationPacing>>,
     ctx: &'a mut DirectContext,
     state: &'a mut RenderState,
+    /// Whether the frame drew time-driven pixels (incl. a terminal pose).
+    animated: bool,
 }
 
 impl FrameCycle for RenderFrameCycle<'_> {
@@ -677,18 +809,37 @@ impl FrameCycle for RenderFrameCycle<'_> {
     }
 
     fn render(&mut self, budget_ms: f64, clock: &InstantClock) -> FrameType {
+        self.animated = self.state.needs_animation_frame(clock.now_ms());
+        // Animate for the moment these pixels reach the screen, not the
+        // moment rendering starts: the start varies, the display does not.
+        if let Some(lead_ms) = self.pacing.and_then(|pacing| pacing.present_lead_ms()) {
+            self.state.set_animation_present_lead_ms(lead_ms);
+        }
         self.state.render(budget_ms, clock)
     }
 
+    fn acquire_presentation(&mut self) -> bool {
+        self.target.acquire_presentation(self.ctx, self.state)
+    }
+
     fn end_frame(&mut self) -> FramePresentOutcome {
-        self.target.end_frame(self.ctx)
+        match self.pacing {
+            Some(pacing) => self
+                .target
+                .end_frame_observed(self.ctx, pacing.observe(None, self.animated)),
+            None => self.target.end_frame(self.ctx),
+        }
     }
 
     fn end_frame_observed(
         &mut self,
         presented: super::PresentedFrameCallback,
     ) -> FramePresentOutcome {
-        self.target.end_frame_observed(self.ctx, presented)
+        let observer = match self.pacing {
+            Some(pacing) => pacing.observe(Some(presented), self.animated),
+            None => presented,
+        };
+        self.target.end_frame_observed(self.ctx, observer)
     }
 
     fn drain_gpu_timing(&mut self) -> super::gpu_metrics::GpuTimingDrain {
@@ -703,7 +854,7 @@ fn drive_frame_cycle(
     clock: &InstantClock,
     recorder: &mut PresentRecorder,
     gpu: &mut GpuRecorder,
-    presentations: Option<&mut PendingPresentations>,
+    mut presentations: Option<&mut PendingPresentations>,
     presentation: Option<&PresentationTracker>,
     #[cfg(debug_assertions)] trace: Option<&mut RenderTraceState>,
 ) -> PresentAttempt {
@@ -718,35 +869,40 @@ fn drive_frame_cycle(
     let started_ms = clock.now_ms();
     recorder.cycle_started(started_ms);
     gpu.set_supported(cycle.supports_gpu_timing());
-    cycle.set_gpu_timing_enabled(gpu.is_armed(started_ms));
+    let measuring = gpu.is_armed(started_ms);
+    cycle.set_gpu_timing_enabled(measuring);
     if !cycle.begin_frame() {
         recorder.drawable_missed();
         return PresentAttempt::MissingDrawable;
     }
-    recorder.drawable_acquired(clock.now_ms());
     let frame_type = cycle.render(budget_ms, clock);
     recorder.render_returned(clock.now_ms());
-    // A Full frame is the only one a presentation can be claimed for; a partial
-    // frame leaves the scene generation unproven however it is shown.
-    let outcome = match presentation {
-        Some(presentation) if frame_type == FrameType::Full => {
-            cycle.end_frame_observed(presentation.completion())
-        }
-        _ => cycle.end_frame(),
+    if !cycle.acquire_presentation() {
+        recorder.drawable_missed();
+        return PresentAttempt::MissingDrawable;
+    }
+    recorder.drawable_acquired(clock.now_ms());
+    // Scene readiness requires a Full frame. The profiler also needs to know
+    // when a Partial drawable was actually shown during a gesture.
+    let full = frame_type == FrameType::Full;
+    let generation = presentation.filter(|_| full).map(PresentationTracker::completion);
+    let mut observer = generation;
+    if let Some(pending) = presentations.as_deref_mut() {
+        observer = pending.observe_display(observer);
+    }
+    if measuring {
+        observer = Some(recorder.observe_display(full, observer));
+    }
+    let outcome = match observer {
+        Some(observer) => cycle.end_frame_observed(observer),
+        None => cycle.end_frame(),
     };
     if outcome == FramePresentOutcome::Failed {
-        if let Some(presentations) = presentations {
-            presentations.failed();
-        }
         return PresentAttempt::SubmitFailed;
     }
     let presented_ms = clock.now_ms();
     recorder.presented(presented_ms);
-    let _frame_id = presentations.map(|presentations| {
-        let frame_id = presentations.next_successful_frame_id();
-        presentations.presented(frame_id, presented_ms);
-        frame_id
-    });
+    let _frame_id = presentations.map(PendingPresentations::next_successful_frame_id);
     gpu.record(
         cycle.drain_gpu_timing(),
         recorder.snapshot().presented_frames,
@@ -790,10 +946,17 @@ fn present_one_frame(
     gpu: &mut GpuRecorder,
     presentations: Option<&mut PendingPresentations>,
     presentation: Option<&PresentationTracker>,
+    pacing: Option<&Arc<AnimationPacing>>,
     #[cfg(debug_assertions)] trace: Option<&mut RenderTraceState>,
 ) -> PresentAttempt {
     drive_frame_cycle(
-        &mut RenderFrameCycle { target, ctx, state },
+        &mut RenderFrameCycle {
+            target,
+            ctx,
+            state,
+            pacing,
+            animated: false,
+        },
         budget_ms,
         clock,
         recorder,
@@ -815,54 +978,138 @@ pub(crate) fn run_thread(
     render_drive: RenderDrivePolicy,
     registration_ack: RegistrationAckHook,
     rx: Receiver<Msg>,
+    display_wake: Option<mpsc::Sender<Msg>>,
     control: Arc<RenderHostControl>,
     #[cfg(debug_assertions)] trace: Option<NativeTraceRuntime>,
 ) {
     let clock = InstantClock::new();
     if render_drive == RenderDrivePolicy::Autonomous {
         // This loop renders on its own thread, back to back while tiles are owed,
-        // independently of when the next viewport commit arrives. Two stable render
-        // frames therefore do not mean the user paused a zoom — under main-thread
-        // load commits arrive 50–100 ms apart — so a pause is measured in time.
-        state.set_zoom_settle_quiet_ms(AUTONOMOUS_ZOOM_SETTLE_QUIET_MS);
+        // independently of when the next viewport commit arrives. Its frames say
+        // nothing about the user pausing — under main-thread load commits arrive
+        // 50–100 ms apart — so a pause is measured in time, and the loop wakes for
+        // it rather than presenting frames to count it.
+        state.set_settle_quiet_ms(AUTONOMOUS_SETTLE_QUIET_MS);
     }
     let mut present = PresentRecorder::new();
     let mut gpu = GpuRecorder::new();
     // Capability belongs to the target, even before its first render cycle.
     gpu.set_supported(target.supports_gpu_timing());
     let mut dirty = false;
+    // State applied since the last presented frame: it starts at once, ahead of
+    // owed work, which waits for display credit (`FrameDemand`).
+    let mut fresh = false;
     let mut resource_active = true;
     let mut retry_after_missing_drawable = false;
     let mut export_replies = ExportReplies::new();
+    let mut surface_reads = SurfaceReads::default();
     let mut presentations = PendingPresentations::default();
     let mut presentation = PresentationTracker::new();
+    let pacing = display_wake
+        .filter(|_| target.observes_display() && render_drive == RenderDrivePolicy::Autonomous)
+        .map(AnimationPacing::new);
     #[cfg(debug_assertions)]
     let mut trace = trace.map(RenderTraceState::new);
+    // First-use GPU pipeline compiles move to a warm-up of their own, fed
+    // only while this loop is idle (see `render::pipeline_warmup`).
+    let mut warmup = (render_drive == RenderDrivePolicy::Autonomous)
+        .then(|| Arc::new(WarmupGate::new()))
+        .filter(|gate| target.start_pipeline_warmup(Arc::clone(gate)));
 
     loop {
+        if pacing.as_ref().is_some_and(|p| p.take_discard()) {
+            // A skipped drawable uses the same interruptible wait as failed acquisition.
+            // The terminal pose may have no further animation of its own.
+            dirty = true;
+            retry_after_missing_drawable = true;
+        }
+        if surface_reads.has_parked() {
+            let rest = !resource_active || at_rest(dirty, &state);
+            for read in surface_reads.take_due(rest, clock.now_ms()) {
+                handle(
+                    read,
+                    &mut state,
+                    &mut resize,
+                    &mut export_replies,
+                    registration_ack.as_deref(),
+                    &clock,
+                    &present,
+                    &mut gpu,
+                    &mut presentations,
+                    #[cfg(debug_assertions)]
+                    trace.as_mut(),
+                );
+            }
+        }
+        let settle_due = state.settle_due_ms();
+        // The demand of the frame the loop may start now, if any.
+        let due_demand = |now_ms| {
+            let settle_owed = settle_due.is_some_and(|due| now_ms >= due);
+            let demand = frame_demand(
+                fresh,
+                || state.needs_animation_frame(now_ms),
+                dirty || settle_owed,
+            );
+            autonomous_frame(
+                demand,
+                |demand| {
+                    pacing.as_ref().map_or(FrameAdmission::Ready(demand), |p| p.admission(demand))
+                },
+                resource_active,
+                render_drive,
+            )
+        };
+        let demand_checked_ms = clock.now_ms();
+        let admission = due_demand(demand_checked_ms);
+        let stale_drawable_in = match admission {
+            FrameAdmission::WaitUntil(at) => {
+                Some(at.saturating_duration_since(std::time::Instant::now()))
+            }
+            _ => None,
+        };
+        let wake_in = next_wake_in(
+            settle_due.filter(|_| resource_active && render_drive == RenderDrivePolicy::Autonomous),
+            surface_reads.next_deadline_ms(),
+            stale_drawable_in,
+            demand_checked_ms,
+            clock.now_ms(),
+        );
         #[cfg(debug_assertions)]
         crate::diagnostics::sync_recording_generation(
             trace
                 .as_ref()
                 .map_or(0, |trace| trace.runtime.control().recording_generation()),
         );
-        let next = match receive_strategy(
-            autonomous_frame_due(
-                dirty,
-                state.needs_animation_frame(clock.now_ms()),
+        if PROCESS_WARMUP.completed() {
+            warmup = None;
+        }
+        if let Some(gate) = &warmup {
+            let now_ms = clock.now_ms();
+            let demand = frame_demand(
+                fresh,
+                || state.needs_animation_frame(now_ms),
+                dirty || settle_due.is_some_and(|due| now_ms >= due),
+            );
+            gate.set_idle(warmup_may_run(
+                demand,
+                export_replies.has_pending(),
+                surface_reads.has_parked(),
                 resource_active,
-                render_drive,
-            ),
+            ));
+        }
+        let next = match receive_strategy(
+            admission.ready().is_some(),
             export_replies.has_pending(),
             state.has_background(),
             retry_after_missing_drawable,
+            wake_in,
         ) {
             ReceiveStrategy::Poll => match rx.try_recv() {
                 Ok(message) => Some(message),
                 Err(mpsc::TryRecvError::Empty) => None,
                 Err(mpsc::TryRecvError::Disconnected) => break,
             },
-            ReceiveStrategy::Retry => match rx.recv_timeout(DRAWABLE_RETRY_INTERVAL) {
+            ReceiveStrategy::Wait(timeout) => match rx.recv_timeout(timeout) {
                 Ok(message) => Some(message),
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => break,
@@ -873,8 +1120,14 @@ pub(crate) fn run_thread(
             },
         };
 
+        // A message or a timeout wake (settle, parked-read deadline) may render;
+        // the next pass re-opens the gate once nothing is owed.
+        if let Some(gate) = &warmup {
+            gate.set_idle(false);
+        }
         match next {
             Some(Msg::Shutdown) => break,
+            Some(Msg::AnimationDisplayAvailable) => continue,
             Some(Msg::ClaimResourceBudget { generation, reply }) => {
                 let Some(_work) = RenderWorkGuard::try_start(&control) else {
                     drop(reply);
@@ -940,6 +1193,7 @@ pub(crate) fn run_thread(
                 retry_after_missing_drawable = false;
                 if active {
                     dirty = true;
+                    fresh = true;
                 }
             }
             Some(Msg::ReadPresentationState { reply }) => {
@@ -1009,28 +1263,18 @@ pub(crate) fn run_thread(
                     ReadDependency::Text(id) => state.prepare_text_read(id),
                     _ => false,
                 };
+                // Settled pixels are owed: park the read and keep serving
+                // messages; the loop's own frames reach rest (or its deadline).
                 if resource_active
                     && render_drive == RenderDrivePolicy::Autonomous
                     && dependency == ReadDependency::Surface
-                    && dirty
-                    && state.has_background()
-                    && render_until_full_internal(
-                        &mut *target,
-                        &mut ctx,
-                        &mut state,
-                        budget_ms,
-                        &clock,
-                        &mut present,
-                        &mut gpu,
-                        Some(&mut presentations),
-                        Some(&presentation),
-                        #[cfg(debug_assertions)]
-                        trace.as_mut(),
-                    )
+                    && !at_rest(dirty, &state)
                 {
-                    dirty = false;
+                    surface_reads.park(message, clock.now_ms());
+                    continue;
                 }
-                if handle(
+                let claims_input = matches!(&message, Msg::FrameCommitPresented { .. });
+                let changed = handle(
                     message,
                     &mut state,
                     &mut resize,
@@ -1042,22 +1286,22 @@ pub(crate) fn run_thread(
                     &mut presentations,
                     #[cfg(debug_assertions)]
                     trace.as_mut(),
-                ) || prepared
-                {
+                );
+                if changed || prepared {
+                    if changed && !claims_input {
+                        presentations.supersede();
+                    }
                     presentation.advance();
                     dirty = true;
+                    fresh = true;
                 }
                 export_replies.publish_ready(&mut state);
             }
             None => {
-                if autonomous_frame_due(
-                    dirty,
-                    state.needs_animation_frame(clock.now_ms()),
-                    resource_active,
-                    render_drive,
-                ) {
+                if let Some(demand) = due_demand(clock.now_ms()).ready() {
                     debug_assert!(state.has_background());
-                    match present_one_frame(
+                    presentations.demand = Some(demand);
+                    let attempt = present_one_frame(
                         &mut *target,
                         &mut ctx,
                         &mut state,
@@ -1067,19 +1311,23 @@ pub(crate) fn run_thread(
                         &mut gpu,
                         Some(&mut presentations),
                         Some(&presentation),
+                        pacing.as_ref(),
                         #[cfg(debug_assertions)]
                         trace.as_mut(),
-                    ) {
-                        PresentAttempt::Presented(frame_type) => {
-                            retry_after_missing_drawable = false;
-                            if frame_type == FrameType::Full {
-                                dirty = false;
-                            }
-                        }
-                        PresentAttempt::MissingDrawable | PresentAttempt::SubmitFailed => {
-                            retry_after_missing_drawable = true
-                        }
+                    );
+                    presentations.demand = None;
+                    if let (Some(gate), PresentAttempt::Presented(_)) = (&warmup, attempt) {
+                        gate.mark_presented();
                     }
+                    let owed = OwedWork {
+                        dirty,
+                        fresh,
+                        retry_after_missing_drawable,
+                    }
+                    .after(attempt);
+                    dirty = owed.dirty;
+                    fresh = owed.fresh;
+                    retry_after_missing_drawable = owed.retry_after_missing_drawable;
                 }
                 if export_replies.has_pending() {
                     state.export_step(EXPORT_STEP_BUDGET_MS, &clock);
@@ -1089,8 +1337,12 @@ pub(crate) fn run_thread(
         }
     }
 
+    if let Some(gate) = warmup {
+        gate.close();
+    }
     // Dropping pending senders resolves every outstanding ticket as HostDead.
     drop(export_replies);
+    drop(surface_reads);
     drop(state);
     drop(target);
     drop(ctx);
@@ -1115,6 +1367,7 @@ pub(crate) fn reply_empty_to_unready_readback(message: Msg) -> Option<Msg> {
     None
 }
 
+/// Drain owed tiles to a Full frame, capped; whether Full was reached.
 #[cfg(test)]
 pub(crate) fn render_until_full(
     target: &mut dyn FrameTarget,
@@ -1125,54 +1378,26 @@ pub(crate) fn render_until_full(
     recorder: &mut PresentRecorder,
     gpu: &mut GpuRecorder,
 ) -> bool {
-    render_until_full_internal(
-        target,
-        ctx,
-        state,
-        budget_ms,
-        clock,
-        recorder,
-        gpu,
-        None,
-        None,
-        #[cfg(debug_assertions)]
-        None,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn render_until_full_internal(
-    target: &mut dyn FrameTarget,
-    ctx: &mut DirectContext,
-    state: &mut RenderState,
-    budget_ms: f64,
-    clock: &InstantClock,
-    recorder: &mut PresentRecorder,
-    gpu: &mut GpuRecorder,
-    mut presentations: Option<&mut PendingPresentations>,
-    presentation: Option<&PresentationTracker>,
-    #[cfg(debug_assertions)] mut trace: Option<&mut RenderTraceState>,
-) -> bool {
-    loop {
-        let PresentAttempt::Presented(frame_type) = present_one_frame(
-            target,
-            ctx,
-            state,
-            budget_ms,
-            clock,
-            recorder,
-            gpu,
-            presentations.as_deref_mut(),
-            presentation,
+    let control = RenderHostControl {
+        state: std::sync::Mutex::new(super::host::RenderHostControlState {
+            cancel_requested: false,
+            active_work: 0,
+            thread_alive: true,
+        }),
+        work_finished: std::sync::Condvar::new(),
+    };
+    matches!(
+        drain_until_full(
+            target, ctx, state, budget_ms, 240, 1_000.0, clock, recorder, gpu, None, None, None,
+            &control,
             #[cfg(debug_assertions)]
-            trace.as_deref_mut(),
-        ) else {
-            return false;
-        };
-        if frame_type == FrameType::Full {
-            return true;
-        }
-    }
+            None,
+        ),
+        Ok(RenderSettleEvidence {
+            status: RenderSettleStatus::Full,
+            ..
+        })
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1254,6 +1479,9 @@ fn handle(
             // Settle `presented` BEFORE acknowledging: a result `accept` can give
             // immediately is then already buffered when the host reads the ack.
             if status < 0 {
+                if applied.visual_changed {
+                    presentations.supersede();
+                }
                 let _ = reply.send(FrameCommitReply::terminal(
                     status,
                     FrameCommitOutcome::StatusOnly,
@@ -1291,8 +1519,11 @@ fn handle(
                 let _ = reply.send(0);
                 return false;
             }
-            let _ = reply.send(state.apply_deltas(&buf));
-            true
+            let (status, changed) = state.apply_deltas_with_change(&buf);
+            let _ = reply.send(status);
+            // A rejected delta may have applied an earlier record, so preserve
+            // the legacy redraw and retire any identity for the preceding state.
+            changed || status < 0
         }
         Msg::RegisterAnimationClip { id, bytes, reply } => {
             let registered = state.register_animation_clip(id, &bytes).is_ok();
@@ -1378,10 +1609,7 @@ fn handle(
             width,
             height,
             dpr,
-        } => {
-            state.set_viewport(x, y, scale, width, height, dpr);
-            true
-        }
+        } => state.set_viewport(x, y, scale, width, height, dpr),
         Msg::ResizeSurface {
             width,
             height,
@@ -1391,7 +1619,7 @@ fn handle(
                 resize(ctx, width, height)
             });
             let _ = reply.send(if ok { 0 } else { 3 });
-            true
+            ok
         }
         Msg::SetFastMode { on } => {
             state.set_fast_mode(on);
@@ -1417,18 +1645,9 @@ fn handle(
             bg_color,
             dot_color,
             pattern,
-        } => {
-            state.set_background(bg_color, dot_color, pattern as u8);
-            true
-        }
-        Msg::SetChrome { buf } => {
-            state.set_chrome(&buf);
-            true
-        }
-        Msg::SetModifier { id, tx, ty } => {
-            state.set_modifier(id, tx, ty);
-            true
-        }
+        } => state.set_background(bg_color, dot_color, pattern as u8),
+        Msg::SetChrome { buf } => state.set_chrome(&buf),
+        Msg::SetModifier { id, tx, ty } => state.set_modifier(id, tx, ty),
         Msg::SetModifierBox {
             id,
             x,
@@ -1438,18 +1657,9 @@ fn handle(
             rotation,
             skew,
             flip_horizontal,
-        } => {
-            state.set_modifier_box(id, x, y, w, h, rotation, skew, flip_horizontal);
-            true
-        }
-        Msg::SetModifierCorner { id, radii } => {
-            state.set_modifier_corner(id, radii);
-            true
-        }
-        Msg::CleanModifiers => {
-            state.clean_modifiers();
-            true
-        }
+        } => state.set_modifier_box(id, x, y, w, h, rotation, skew, flip_horizontal),
+        Msg::SetModifierCorner { id, radii } => state.set_modifier_corner(id, radii),
+        Msg::CleanModifiers => state.clean_modifiers(),
         Msg::SavedLayerCount { reply } => {
             let _ = reply.send(crate::render::paint::save_layer_count());
             false
@@ -1477,9 +1687,14 @@ fn handle(
             gpu.snapshot().pack(&mut gpu_buf);
             let mut present_buf = [0u8; NATIVE_PRESENT_METRICS_BYTES];
             present.snapshot().pack(&mut present_buf);
-            let mut out = Vec::with_capacity(buf.len() + gpu_buf.len() + present_buf.len());
+            let (history, display_buf) = present.display_blocks();
+            let bands = present.render_band_bytes();
+            let mut out = Vec::with_capacity(buf.len() + gpu_buf.len() + history.len() + bands.len() + display_buf.len() + present_buf.len());
             out.extend_from_slice(&buf);
             out.extend_from_slice(&gpu_buf);
+            out.extend_from_slice(&history);
+            out.extend_from_slice(&bands);
+            out.extend_from_slice(&display_buf);
             out.extend_from_slice(&present_buf);
             let _ = reply.send(out);
             false
@@ -1570,7 +1785,7 @@ fn handle(
             export_replies.insert_pdf(request, reply);
             false
         }
-        Msg::WaitUntilFull { .. } | Msg::Shutdown => false,
+        Msg::WaitUntilFull { .. } | Msg::Shutdown | Msg::AnimationDisplayAvailable => false,
     }
 }
 
@@ -1611,11 +1826,11 @@ fn wait_explicit_until_full(
     clock: &InstantClock,
     recorder: &mut PresentRecorder,
     gpu: &mut GpuRecorder,
-    mut presentations: Option<&mut PendingPresentations>,
+    presentations: Option<&mut PendingPresentations>,
     presentation: Option<&PresentationTracker>,
     control: &RenderHostControl,
     render_drive: RenderDrivePolicy,
-    #[cfg(debug_assertions)] mut trace: Option<&mut RenderTraceState>,
+    #[cfg(debug_assertions)] trace: Option<&mut RenderTraceState>,
 ) -> Result<RenderSettleEvidence, RenderSettleError> {
     if render_drive != RenderDrivePolicy::Explicit {
         return Err(RenderSettleError::WrongDrivePolicy);
@@ -1642,6 +1857,55 @@ fn wait_explicit_until_full(
         });
     }
 
+    let result = drain_until_full(
+        target,
+        ctx,
+        state,
+        frame_budget_ms,
+        max_frames,
+        max_wall_time_ms,
+        clock,
+        recorder,
+        gpu,
+        presentations,
+        presentation,
+        None,
+        control,
+        #[cfg(debug_assertions)]
+        trace,
+    );
+    if matches!(
+        result,
+        Ok(RenderSettleEvidence {
+            status: RenderSettleStatus::Full,
+            ..
+        })
+    ) {
+        *dirty = false;
+    }
+    result
+}
+
+/// Present frames until one is Full, cancelled, or `max_frames` /
+/// `max_wall_time_ms` run out. Messages wait while it runs, so every caller
+/// bounds it.
+#[allow(clippy::too_many_arguments)]
+fn drain_until_full(
+    target: &mut dyn FrameTarget,
+    ctx: &mut DirectContext,
+    state: &mut RenderState,
+    frame_budget_ms: f64,
+    max_frames: u32,
+    max_wall_time_ms: f64,
+    clock: &InstantClock,
+    recorder: &mut PresentRecorder,
+    gpu: &mut GpuRecorder,
+    mut presentations: Option<&mut PendingPresentations>,
+    presentation: Option<&PresentationTracker>,
+    pacing: Option<&Arc<AnimationPacing>>,
+    control: &RenderHostControl,
+    #[cfg(debug_assertions)] mut trace: Option<&mut RenderTraceState>,
+) -> Result<RenderSettleEvidence, RenderSettleError> {
     let started = clock.now_ms();
     let mut frames = 0;
     loop {
@@ -1666,6 +1930,7 @@ fn wait_explicit_until_full(
             gpu,
             presentations.as_deref_mut(),
             presentation,
+            pacing,
             #[cfg(debug_assertions)]
             trace.as_deref_mut(),
         ) else {
@@ -1676,14 +1941,136 @@ fn wait_explicit_until_full(
             });
         };
         frames += 1;
-        let elapsed_ms = (clock.now_ms() - started).max(0.0);
         if frame_type == FrameType::Full {
-            *dirty = false;
+            // A quiet-clock host rests by time: a Full frame inside its settle
+            // window still shows fast-mode or stretched pixels.
+            if let Some(due_ms) = state.settle_due_ms() {
+                let left_ms = max_wall_time_ms - (clock.now_ms() - started).max(0.0);
+                let wait_ms = (due_ms - clock.now_ms()).min(left_ms);
+                if wait_ms > 0.0 {
+                    std::thread::sleep(Duration::from_secs_f64(wait_ms / 1000.0));
+                }
+                continue;
+            }
+            let elapsed_ms = (clock.now_ms() - started).max(0.0);
             return Ok(RenderSettleEvidence {
                 status: RenderSettleStatus::Full,
                 frames,
                 elapsed_ms: elapsed_ms.min(max_wall_time_ms),
             });
+        }
+        // A frame presented before the pool answers finds its images still pending.
+        while frames < max_frames && !control_state(control).cancel_requested {
+            let left_ms = max_wall_time_ms - (clock.now_ms() - started).max(0.0);
+            let slice = Duration::from_secs_f64(left_ms.clamp(0.0, 50.0) / 1000.0);
+            if slice.is_zero() || state.wait_for_image_preparation(slice) {
+                break;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod owed_work_tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    const IDLE: OwedWork = OwedWork {
+        dirty: false,
+        fresh: false,
+        retry_after_missing_drawable: false,
+    };
+
+    #[test]
+    fn the_pipeline_warmup_never_runs_while_the_screen_is_owed_a_frame() {
+        for demand in [
+            FrameDemand::Fresh,
+            FrameDemand::Clock,
+            FrameDemand::Continuation,
+        ] {
+            assert!(!warmup_may_run(Some(demand), false, false, true), "{demand:?}");
+        }
+        assert!(!warmup_may_run(None, true, false, true), "an export is stepping");
+        assert!(!warmup_may_run(None, false, true, true), "a read is parked");
+        assert!(!warmup_may_run(None, false, false, false), "the canvas is hidden");
+        assert!(warmup_may_run(None, false, false, true));
+    }
+
+    #[test]
+    fn a_deadline_crossed_before_receive_wakes_without_a_message() {
+        // At 99 ms neither the frame nor the parked read was due. By the time
+        // the loop arms its receive, each can be the last source of work.
+        for (settle, read) in [(Some(100.), None), (None, Some(100.))] {
+            let wake = next_wake_in(settle, read, None, 99., 101.);
+            assert_eq!(
+                receive_strategy(false, false, true, false, wake),
+                ReceiveStrategy::Wait(Duration::ZERO)
+            );
+        }
+    }
+
+    #[test]
+    fn a_settle_already_checked_for_credit_does_not_spin_or_hide_a_parked_read() {
+        assert_eq!(next_wake_in(Some(100.), None, None, 100., 101.), None);
+        assert_eq!(
+            next_wake_in(Some(100.), Some(110.), None, 100., 101.),
+            Some(Duration::from_millis(9))
+        );
+    }
+
+    /// The release presentation record says why its frame rendered and the
+    /// newest input it contains, including commits that needed no ticket.
+    #[test]
+    fn a_presented_record_carries_its_frame_demand_and_contained_input() {
+        let context = |input_seq| CompactFrameContextV2 {
+            commit_ref: crate::trace::generated_schema_v2::TraceRefV2 {
+                producer_id: 1,
+                producer_seq: input_seq,
+            },
+            cause_ref: None,
+            scene_revision: Some(1),
+            viewport_revision: Some(2),
+            input_seq: Some(input_seq),
+            gesture_seq: None,
+            scenario_step_seq: None,
+        };
+        let mut presentations = PendingPresentations::default();
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        presentations.accept(reply_tx, 0, Some(&context(7)), true);
+        let (noop_tx, _noop_rx) = mpsc::sync_channel(1);
+        presentations.accept(noop_tx, 0, Some(&context(9)), false);
+        presentations.demand = Some(FrameDemand::Fresh);
+        presentations.observe_display(None).expect("ticket observer")(0.5);
+        let presented = reply_rx.recv().unwrap().presented.expect("presented");
+        assert_eq!(presented.input_seq, 7);
+        assert_eq!(presented.contained_input_seq, 9);
+        assert_eq!(presented.demand, Some(FrameDemand::Fresh));
+        assert_eq!(presentations.demand, None, "demand belongs to one frame");
+    }
+
+    /// A settle-timer frame starts with `dirty` false; its Partial result is
+    /// still owed work, or the loop sleeps with tiles waiting.
+    #[test]
+    fn a_partial_frame_keeps_work_owed_whatever_started_it() {
+        let owed = IDLE.after(PresentAttempt::Presented(FrameType::Partial));
+        assert!(owed.dirty);
+        assert!(!owed.fresh);
+    }
+
+    #[test]
+    fn a_full_frame_settles_owed_work() {
+        let owed = OwedWork { dirty: true, fresh: true, ..IDLE }
+            .after(PresentAttempt::Presented(FrameType::Full));
+        assert_eq!(owed, IDLE);
+    }
+
+    /// The frame rendered before acquisition failed; what it consumed (a settle,
+    /// a tile slice) must still reach the display.
+    #[test]
+    fn an_unshown_frame_is_owed_again() {
+        for attempt in [PresentAttempt::MissingDrawable, PresentAttempt::SubmitFailed] {
+            let owed = IDLE.after(attempt);
+            assert!(owed.dirty && owed.retry_after_missing_drawable, "{attempt:?}");
         }
     }
 }
@@ -1728,6 +2115,7 @@ mod trace_tests {
         drawable: bool,
         submit: FramePresentOutcome,
         frame_type: FrameType,
+        display: Option<super::super::PresentedFrameCallback>,
     }
 
     impl FrameCycle for FakeFrameCycle {
@@ -1740,6 +2128,13 @@ mod trace_tests {
         }
 
         fn end_frame(&mut self) -> FramePresentOutcome {
+            self.submit
+        }
+
+        fn end_frame_observed(&mut self, callback: super::super::PresentedFrameCallback) -> FramePresentOutcome {
+            if self.submit == FramePresentOutcome::Presented {
+                self.display = Some(callback);
+            }
             self.submit
         }
     }
@@ -1756,6 +2151,7 @@ mod trace_tests {
             drawable: true,
             submit: FramePresentOutcome::Presented,
             frame_type: FrameType::Full,
+            display: None,
         };
         for _ in 0..2 {
             drive_frame_cycle(
@@ -1811,6 +2207,7 @@ mod trace_tests {
             drawable: true,
             submit: FramePresentOutcome::Presented,
             frame_type: FrameType::Full,
+            display: None,
         };
         drive_frame_cycle(
             &mut target,
@@ -1841,6 +2238,7 @@ mod trace_tests {
             drawable: true,
             submit: FramePresentOutcome::Presented,
             frame_type: FrameType::Full,
+            display: None,
         };
 
         assert_eq!(
@@ -1857,12 +2255,15 @@ mod trace_tests {
             PresentAttempt::Presented(FrameType::Full),
         );
 
-        let reply_frame_id = reply_rx
+        assert!(matches!(reply_rx.try_recv(), Err(mpsc::TryRecvError::Empty)), "submission alone cannot confirm display");
+        target.display.take().expect("drawable observer")(12.5);
+        let displayed = reply_rx
             .recv()
             .expect("present reply")
             .presented
-            .expect("presented identity")
-            .frame_id;
+            .expect("presented identity");
+        assert_eq!(displayed.presented_at_ms, 12_500.);
+        let reply_frame_id = displayed.frame_id;
         let trace_frame_id = drain(&sink)
             .into_iter()
             .find(|record| record.site_id == TRACE_SITE_RENDER_PRESENT)
@@ -1886,6 +2287,7 @@ mod trace_tests {
             drawable: false,
             submit: FramePresentOutcome::Presented,
             frame_type: FrameType::Full,
+            display: None,
         };
 
         assert_eq!(
@@ -1922,6 +2324,7 @@ mod trace_tests {
             drawable: true,
             submit: FramePresentOutcome::Failed,
             frame_type: FrameType::Full,
+            display: None,
         };
 
         assert_eq!(
@@ -1950,17 +2353,56 @@ mod trace_tests {
     #[test]
     fn presented_reply_uses_the_actual_successful_present_sequence() {
         let mut presentations = PendingPresentations::default();
-        presentations.presented(1, 10.0);
+        assert_eq!(presentations.next_successful_frame_id(), 1);
 
         let mut visual_context = context(1, 12);
         visual_context.input_seq = Some(7);
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
         presentations.accept(reply_tx, 3, Some(&visual_context), true);
-        presentations.presented(2, 20.0);
+        presentations.observe_display(None).expect("ticket observer")(0.020);
 
         let reply = reply_rx.recv().expect("present reply");
         assert_eq!(reply.outcome, FrameCommitOutcome::Presented);
         assert_eq!(reply.presented.expect("visual identity").frame_id, 2);
+    }
+
+    #[test]
+    fn a_drawable_retains_its_own_ticket_across_later_commits() {
+        let mut pending = PendingPresentations::default();
+        let mut visual = context(1, 1);
+        let mut submit = |seq| {
+            visual.input_seq = Some(seq);
+            let (tx, rx) = mpsc::sync_channel(1);
+            pending.accept(tx, 0, Some(&visual), true);
+            let callback = pending.observe_display(None).unwrap();
+            pending.next_successful_frame_id();
+            (rx, callback)
+        };
+        let (a, display_a) = submit(11);
+        let (b, display_b) = submit(12);
+        display_b(2.);
+        assert_eq!(b.recv().unwrap().presented.unwrap().input_seq, 12);
+        assert!(matches!(a.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        display_a(1.);
+        let first = a.recv().unwrap().presented.unwrap();
+        assert_eq!((first.input_seq, first.frame_id, first.presented_at_ms), (11, 1, 1000.));
+    }
+
+    #[test]
+    fn untracked_visual_work_replaces_a_ticket_but_a_noop_keeps_it() {
+        let mut pending = PendingPresentations::default();
+        let mut visual = context(1, 1);
+        visual.input_seq = Some(1);
+        let (tx, original) = mpsc::sync_channel(1);
+        pending.accept(tx, 0, Some(&visual), true);
+        let (tx, noop) = mpsc::sync_channel(1);
+        pending.accept(tx, 0, None, false);
+        assert_eq!(noop.recv().unwrap().outcome, FrameCommitOutcome::Unpainted);
+        assert!(matches!(original.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        let (tx, untracked) = mpsc::sync_channel(1);
+        pending.accept(tx, 0, None, true);
+        assert_eq!(original.recv().unwrap().outcome, FrameCommitOutcome::Superseded);
+        assert_eq!(untracked.recv().unwrap().outcome, FrameCommitOutcome::Unsupported);
     }
 
     #[test]
@@ -1971,7 +2413,7 @@ mod trace_tests {
         let (failed_tx, failed_rx) = mpsc::sync_channel(1);
         presentations.accept(failed_tx, 0, Some(&visual_context), true);
 
-        presentations.failed();
+        drop(presentations.observe_display(None));
 
         let failed = failed_rx.recv().expect("failed present reply");
         assert_eq!(failed.outcome, FrameCommitOutcome::Unsupported);
@@ -1979,7 +2421,7 @@ mod trace_tests {
 
         let (success_tx, success_rx) = mpsc::sync_channel(1);
         presentations.accept(success_tx, 0, Some(&visual_context), true);
-        presentations.presented(1, 20.0);
+        presentations.observe_display(None).expect("ticket observer")(0.020);
         assert_eq!(
             success_rx
                 .recv()

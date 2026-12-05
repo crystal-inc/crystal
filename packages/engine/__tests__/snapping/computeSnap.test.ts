@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { computeSnap } from '../../src/snapping/computeSnap';
+import { getSnapPoints } from '../../src/snapping/getSnapPoints';
 import type { SnapTarget } from '../../src/snapping/types';
 
 describe('computeSnap', () => {
@@ -43,22 +44,6 @@ describe('computeSnap', () => {
     ]);
   });
 
-  it('returns original position when all points are far', () => {
-    const moving = { x: 40, y: 140, width: 100, height: 100 };
-    const siblings: SnapTarget[] = [
-      {
-        kind: 'object',
-        id: 's1',
-        bounds: { x: 0, y: 0, width: 50, height: 50 },
-      },
-    ];
-    const result = computeSnap(moving, siblings, threshold);
-
-    expect(result.x).toBe(40);
-    expect(result.y).toBe(140);
-    expect(result.guides).toMatchObject([]);
-  });
-
   it('snaps centerX to sibling centerX when within threshold', () => {
     const moving = { x: 2, y: 200, width: 100, height: 100 };
     const siblings: SnapTarget[] = [
@@ -85,6 +70,14 @@ describe('computeSnap', () => {
         bounds: { x: 0, y: 0, width: 100, height: 50 },
       },
     ];
+    expect(getSnapPoints(moving)).toEqual({
+      left: 102,
+      right: 142,
+      centerX: 122,
+      top: 52,
+      bottom: 82,
+      centerY: 67,
+    });
     const result = computeSnap(moving, siblings, threshold);
 
     expect(result.x).toBe(100);
@@ -114,8 +107,8 @@ describe('computeSnap', () => {
     );
   });
 
-  it('returns original position when no snap within threshold', () => {
-    const moving = { x: 200, y: 200, width: 50, height: 50 };
+  it('returns the original position just outside snap reach', () => {
+    const moving = { x: 56, y: 140, width: 50, height: 50 };
     const siblings: SnapTarget[] = [
       {
         kind: 'object',
@@ -126,19 +119,26 @@ describe('computeSnap', () => {
 
     const result = computeSnap(moving, siblings, threshold);
 
-    expect(result.x).toBe(200);
-    expect(result.y).toBe(200);
+    expect(result.x).toBe(56);
+    expect(result.y).toBe(140);
     expect(result.guides).toMatchObject([]);
   });
 
-  it('returns original position with empty siblings', () => {
-    const moving = { x: 100, y: 100, width: 50, height: 50 };
+  it('leaves a zero-size box at its point when no targets are present', () => {
+    const moving = { x: 10, y: 20, width: 0, height: 0 };
 
+    expect(getSnapPoints(moving)).toEqual({
+      left: 10,
+      right: 10,
+      centerX: 10,
+      top: 20,
+      bottom: 20,
+      centerY: 20,
+    });
     const result = computeSnap(moving, [], threshold);
-
-    expect(result.x).toBe(100);
-    expect(result.y).toBe(100);
-    expect(result.guides).toMatchObject([]);
+    expect(result.x).toBe(10);
+    expect(result.y).toBe(20);
+    expect(result.guides).toEqual([]);
   });
 
   it('collects all guides at same distance (multiple siblings at same snap line)', () => {

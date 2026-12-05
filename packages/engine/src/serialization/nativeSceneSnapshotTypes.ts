@@ -31,10 +31,13 @@ import type { RadialShapeComponent } from '../nodes/radialShape';
 import type { BehaviorComponent } from '../nodes/behavior';
 import type { TextDocJson } from '../nodes/text/textDocFragment';
 
+const MAX_SNAPSHOT_NODES = 10_000;
+
 export const NATIVE_SCENE_SNAPSHOT_LIMITS = Object.freeze({
-  maxNodes: 10_000,
+  maxNodes: MAX_SNAPSHOT_NODES,
   maxRoots: 256,
-  maxDepth: 256,
+  // The longest parent chain in an admitted forest uses every node.
+  maxDepth: MAX_SNAPSHOT_NODES - 1,
   maxStringLength: 16_384,
   maxCanonicalJsonBytes: 64 * 1024 * 1024,
   maxComponentItems: 2_048,

@@ -27,7 +27,7 @@ import {
 const nodeTarget = (nodeId: string): SceneTarget => ({ kind: 'node', nodeId });
 
 describe('renderer scene selection projection', () => {
-  it('rejects the whole projection when any selected target is ineligible', () => {
+  it('rejects an ineligible mixed selection while its concrete-only view omits the layer', () => {
     const node = nodeTarget('node-a');
     const layer: SceneTarget = {
       kind: 'instance-layer',
@@ -35,37 +35,30 @@ describe('renderer scene selection projection', () => {
       layerPath: [componentLayerId('layer-a')],
     };
 
+    const targets = new Map<ReturnType<typeof sceneTargetKey>, SceneTarget>([
+      [sceneTargetKey(node), node],
+      [sceneTargetKey(layer), layer],
+    ]);
     expect(
       projectSelectionEligibility(
         {
-          targets: new Map([
-            [sceneTargetKey(node), node],
-            [sceneTargetKey(layer), layer],
-          ]),
+          targets,
         },
         (target) => (target.kind === 'node' ? target.nodeId : undefined),
       ),
     ).toEqual({ eligible: false, unsupportedTarget: layer });
-  });
 
-  it('projects concrete node targets without leaking virtual instance layers', () => {
-    const node = nodeTarget('node-a');
-    const layer: SceneTarget = {
-      kind: 'instance-layer',
-      instanceId: 'instance-a',
-      layerPath: ['layer-a' as never],
+    const sceneSelection = {
+      targets,
+      hoveredTarget: layer,
+      dropTargetFrameId: null,
     };
-
-    expect(
-      selectedNodeIds({
-        targets: new Map([
-          [sceneTargetKey(node), node],
-          [sceneTargetKey(layer), layer],
-        ]),
-        hoveredTarget: layer,
-        dropTargetFrameId: null,
-      }),
-    ).toEqual(new Set(['node-a']));
+    expect(selectedNodeIds(sceneSelection)).toEqual(new Set(['node-a']));
+    const concreteOnly = {
+      ...sceneSelection,
+      targets: new Map([[sceneTargetKey(node), node]]),
+    };
+    expect(hoveredNodeId(concreteOnly)).toBeNull();
   });
 
   it('reuses unchanged selection ids and invalidates when the target map changes', () => {
@@ -77,7 +70,9 @@ describe('renderer scene selection projection', () => {
       dropTargetFrameId: null,
     };
     const ids = selectedNodeIds(selection);
-    expect(selectedNodeIds({ ...selection, hoveredTarget: first })).toBe(ids);
+    const hovered = { ...selection, hoveredTarget: first };
+    expect(hoveredNodeId(hovered)).toBe('node-a');
+    expect(selectedNodeIds(hovered)).toBe(ids);
 
     const second = nodeTarget('node-b');
     const changed = new Map(targets);
@@ -86,26 +81,6 @@ describe('renderer scene selection projection', () => {
       new Set(['node-a', 'node-b']),
     );
     expect(selectedNodeIds(selection)).toBe(ids);
-  });
-
-  it('projects hover only when it addresses a concrete node', () => {
-    const node = nodeTarget('node-a');
-    const base = {
-      targets: new Map([[sceneTargetKey(node), node]]),
-      dropTargetFrameId: null,
-    };
-
-    expect(hoveredNodeId({ ...base, hoveredTarget: node })).toBe('node-a');
-    expect(
-      hoveredNodeId({
-        ...base,
-        hoveredTarget: {
-          kind: 'instance-layer',
-          instanceId: 'instance-a',
-          layerPath: ['layer-a' as never],
-        },
-      }),
-    ).toBeNull();
   });
 
   it('projects ordinary properties directly and keeps effective instance geometry', () => {

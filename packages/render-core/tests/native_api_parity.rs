@@ -39,11 +39,12 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     // than separate Msg variants (native_api/frame_commit.rs).
     "set_modifier_group",
     "update_modifier_group",
-    // The program pointer travels in the FrameCommit too (TAG_SET_PROGRAM_POINTER),
-    // and the native host reads pointer-program visibility from the frame
-    // metrics readback (`program_pointer_live_visible`).
+    // The program pointer travels in the FrameCommit too (TAG_SET_PROGRAM_POINTER).
     "set_program_pointer",
-    "program_pointer_live_visible",
+    // FrameCommitAck returns the conservative wake condition with each commit.
+    "program_pointer_maybe_live",
+    // Msg::TakeProgramDiagnostics returns a length-bearing Vec<u8>.
+    "program_diagnostics_len",
     "selection_rects_len",
     "text_layout_snapshot_len",
     // The canonical text-metrics record is a FIXED-size buffer whose length the
@@ -83,7 +84,16 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     "export_take",
     // Final framing rides with the native addressed artifact, not a second message.
     "export_take_geometry",
+    // ExportNode carries NodeExportRequest.time_s; ExportRegion carries the
+    // RegionExportFormat, including TransparentPng.
+    "export_node_at",
+    "export_region_png",
     "unregister_font",
+    // Capability probes for a browser module that may predate the feature. A
+    // native host ships with its render core, so it asks no thread for them.
+    "supports_frame_growth",
+    "supports_animation_instance_transitions",
+    "supports_animation_follow",
     // The MEASUREMENT-ONLY exports. Their absence from `Msg` is the point of
     // them: they exist BECAUSE the native host cannot answer a measurement
     // synchronously (Tauri v2 has no synchronous JS→Rust call), so the native
@@ -217,8 +227,8 @@ fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
     // export — catches a variant with no export twin.
     let mut orphan_variants = Vec::new();
     for variant in &variants {
-        if variant == "Shutdown" {
-            continue; // lifecycle-only; no wasm export
+        if variant == "Shutdown" || variant == "AnimationDisplayAvailable" {
+            continue; // native loop lifecycle and display wakeups; browser drives its own frames
         }
         if variant == "FrameCommit"
             || variant == "FrameCommitPresented"

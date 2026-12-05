@@ -168,23 +168,6 @@ const effectiveVertex0 = (localScene: LocalScene) =>
     .vertices[0]!;
 
 describe('PathEditInteraction — hit-testing', () => {
-  it('can be instantiated', () => {
-    const { ctx } = setup();
-    expect(new PathEditInteraction(ctx)).toBeDefined();
-  });
-
-  it('onPointerDown returns true when clicking near a vertex', () => {
-    const { ctx } = setup();
-    const interaction = new PathEditInteraction(ctx);
-    expect(
-      interaction.onPointerDown(
-        pe('pointerdown'),
-        { x: 2, y: 2 },
-        {} as DOMRect,
-      ),
-    ).toBe(true);
-  });
-
   it('hits a vertex at its locally projected position', () => {
     const { ctx, localScene, setEditingPathId } = setup();
     const owner = localScene.forOwner('layout-preview');
@@ -310,8 +293,8 @@ describe('PathEditInteraction — hit-testing', () => {
     await interaction.onPointerUp(pe('pointerup'));
   });
 
-  it('onPointerDown returns false when clicking far from any vertex', () => {
-    const { ctx } = setup();
+  it('exits edit mode and leaves a click away from any element unhandled', () => {
+    const { ctx, setEditingPathId } = setup();
     const interaction = new PathEditInteraction(ctx);
     expect(
       interaction.onPointerDown(
@@ -320,16 +303,6 @@ describe('PathEditInteraction — hit-testing', () => {
         {} as DOMRect,
       ),
     ).toBe(false);
-  });
-
-  it('exits edit mode when clicking away from any element', () => {
-    const { ctx, setEditingPathId } = setup();
-    const interaction = new PathEditInteraction(ctx);
-    interaction.onPointerDown(
-      pe('pointerdown'),
-      { x: 500, y: 500 },
-      {} as DOMRect,
-    );
     expect(setEditingPathId).toHaveBeenCalledWith(null);
   });
 

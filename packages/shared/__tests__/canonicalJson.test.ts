@@ -124,12 +124,6 @@ describe('sha256Bytes', () => {
     expect(a).not.toBe(b);
   });
 
-  it('matches a known SHA-256 vector', () => {
-    expect(sha256('abc')).toBe(
-      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
-    );
-  });
-
   it('matches the FIPS 180-2 vectors', () => {
     expect(sha256('')).toBe(
       'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',

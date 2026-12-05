@@ -9,6 +9,20 @@ const fallback = {
     'https://github.com/crystal-inc/crystal-releases/releases/download/stable-43615095565/Crystal_2.0.0_darwin-x86_64.dmg',
 };
 
+const base =
+  'https://github.com/crystal-inc/crystal-releases/releases/download/stable-42543014888';
+const blob = (arch: string) => ({
+  name: `Crystal_1.0.1_darwin-${arch}.dmg`,
+  state: 'uploaded',
+  browser_download_url: `${base}/Crystal_1.0.1_darwin-${arch}.dmg`,
+});
+const stable = {
+  tag_name: 'stable-42543014888',
+  draft: false,
+  prerelease: false,
+  assets: [blob('aarch64'), blob('x86_64')],
+};
+
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -80,6 +94,47 @@ describe('currentStableRelease', () => {
         errorName: 'SyntaxError',
       }),
     );
+  });
+
+  it('rejects incompatible installer pairs and unverified release metadata', async () => {
+    const releases = [
+      ['missing Intel asset', { ...stable, assets: [blob('aarch64')] }],
+      ['nightly release', { ...stable, tag_name: 'nightly-42543014888' }],
+      ['prerelease', { ...stable, prerelease: true }],
+      [
+        'unverified URL',
+        {
+          ...stable,
+          assets: [
+            blob('aarch64'),
+            {
+              ...blob('x86_64'),
+              browser_download_url: 'https://example.com/file.dmg',
+            },
+          ],
+        },
+      ],
+      [
+        'mismatched version',
+        {
+          ...stable,
+          assets: [
+            blob('aarch64'),
+            {
+              ...blob('x86_64'),
+              name: 'Crystal_1.0.2_darwin-x86_64.dmg',
+              browser_download_url: `${base}/Crystal_1.0.2_darwin-x86_64.dmg`,
+            },
+          ],
+        },
+      ],
+    ] as const;
+    for (const [label, invalid] of releases) {
+      const fetchMock = vi.fn().mockResolvedValue(Response.json(invalid));
+      vi.stubGlobal('fetch', fetchMock);
+      expect(await currentStableRelease(), label).toEqual(fallback);
+      expect(fetchMock, label).toHaveBeenCalledTimes(1);
+    }
   });
 
   it('logs rejected release metadata without including the response payload', async () => {

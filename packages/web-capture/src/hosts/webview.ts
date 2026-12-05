@@ -7,6 +7,8 @@ import {
   type VisualRegionSession,
 } from '../capture-host';
 import {
+  base64ToBytes,
+  bytesToBase64,
   createCacheScope,
   type CacheScope,
   type CacheSlot,
@@ -110,7 +112,7 @@ function dataUrlBytes(dataUrl: string): Uint8Array {
   const payload = dataUrl.slice(comma + 1);
   if (!/;base64$/i.test(dataUrl.slice(0, comma)))
     return new TextEncoder().encode(decodeURIComponent(payload));
-  return Uint8Array.from(atob(payload), (char) => char.charCodeAt(0));
+  return base64ToBytes(payload);
 }
 
 /** Most stylesheet bodies one capture fetches, imports included. */
@@ -155,10 +157,7 @@ export interface RegionRaster {
 
 async function blobToDataUrl(blob: Blob): Promise<string> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
-  let binary = '';
-  for (let at = 0; at < bytes.length; at += 0x8000)
-    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  return `data:${blob.type || 'image/png'};base64,${btoa(binary)}`;
+  return `data:${blob.type || 'image/png'};base64,${bytesToBase64(bytes)}`;
 }
 
 /** `RegionRaster` on the web platform: ImageBitmap decoding and an OffscreenCanvas. */

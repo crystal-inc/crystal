@@ -44,7 +44,7 @@ function setup() {
 }
 
 describe('SnapGuideStore source snapshots', () => {
-  it('reads each source geometry once when it contributes several guides', () => {
+  it('deduplicates source reads, skips stable frames, and invalidates on a secondary source', () => {
     const { graph, store, line } = setup();
     const getNode = vi.spyOn(graph, 'getNode');
     store.setGuides([line('a')]);
@@ -55,43 +55,33 @@ describe('SnapGuideStore source snapshots', () => {
     store.setGuides(guides);
     expect(store.getGuides()).toEqual(guides);
     expect(getNode).toHaveBeenCalledTimes(oneSourceReads);
-    store.destroy();
-  });
-
-  it('keeps every source so a secondary source edit invalidates its guides', () => {
-    const { graph, store, line } = setup();
-    const guides = [line('a'), line('b')];
-    store.setGuides(guides);
     graph.updateComponent('b', 'transform', { x: 25 });
+    expect(store.getGuides()).toEqual(guides);
+    getNode.mockClear();
+    store.update();
+    store.getGuides();
+    expect(getNode).not.toHaveBeenCalled();
+
+    const both = [line('a'), line('b')];
+    store.setGuides(both);
+    graph.updateComponent('b', 'transform', { x: 30 });
     store.update();
     expect(store.getGuides()).toEqual([]);
     store.destroy();
   });
 
-  it('retains guides after an unrelated graph edit without rereading stable frames', () => {
-    const { graph, store, line } = setup();
-    const guides = [line('a')];
-    store.setGuides(guides);
-    graph.updateComponent('b', 'transform', { x: 25 });
-    expect(store.getGuides()).toEqual(guides);
-    const getNode = vi.spyOn(graph, 'getNode');
-    store.update();
-    store.getGuides();
-    expect(getNode).not.toHaveBeenCalled();
+  it('clears guides on source deletion and later graph replacement', () => {
+    const { graph, store, line, replaceGraph } = setup();
+    store.setGuides([line('a')]);
+    graph.removeNode('a');
+    expect(store.getGuides()).toEqual([]);
+
+    store.setGuides([line('b')]);
+    expect(store.getGuides()).toEqual([line('b')]);
+    replaceGraph();
+    expect(store.getGuides()).toEqual([]);
     store.destroy();
   });
-
-  it.each(['delete', 'replace'] as const)(
-    'clears guides on source %s',
-    (change) => {
-      const { graph, store, line, replaceGraph } = setup();
-      store.setGuides([line('a')]);
-      if (change === 'delete') graph.removeNode('a');
-      else replaceGraph();
-      expect(store.getGuides()).toEqual([]);
-      store.destroy();
-    },
-  );
 
   it('drops former sources on republish and releases them on clear and destroy', () => {
     const { graph, store, line, requestRender } = setup();

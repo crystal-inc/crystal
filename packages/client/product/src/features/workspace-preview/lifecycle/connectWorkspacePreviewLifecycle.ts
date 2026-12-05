@@ -4,7 +4,7 @@ export { workspacePreviewCheckpoint } from '../generation/workspacePreviewCheckp
 
 type LifecycleWorkspace = Pick<
   WorkspaceDoc,
-  'captureSnapshot' | 'getPages' | 'getRevision' | 'subscribeRevision'
+  'captureSnapshot' | 'getUserPages' | 'getRevision' | 'subscribeRevision'
 >;
 
 export interface ConnectWorkspacePreviewLifecycleOptions {
@@ -34,15 +34,23 @@ export function connectWorkspacePreviewLifecycle(
     void options.scheduler.flushBestEffort();
   };
 
-  const unsubscribe = options.workspace.subscribeRevision((revision) =>
-    options.scheduler.documentChanged(revision),
-  );
+  let cleaned = false;
+  // One identity read per task: a burst of transactions settles to one state.
+  let observed = false;
+  const unsubscribe = options.workspace.subscribeRevision(() => {
+    if (observed) return;
+    observed = true;
+    queueMicrotask(() => {
+      observed = false;
+      if (!cleaned)
+        options.scheduler.documentChanged(options.workspace.getRevision());
+    });
+  });
   options.scheduler.documentChanged(options.workspace.getRevision());
   document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('pagehide', onPageHide);
   options.scheduler.setCaptureAllowed(captureAllowed());
 
-  let cleaned = false;
   return () => {
     if (cleaned) return;
     cleaned = true;

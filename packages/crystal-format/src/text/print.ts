@@ -70,21 +70,35 @@ export function printSubtree(doc: CrystalDocument, id: string, indent: string, o
 }
 
 function printSubtreeWithReferences(doc: CrystalDocument, id: string, indent: string, options: PrintOptions): string {
-  const original = doc.nodes.get(id);
-  if (!original) return '';
-  const node = options.inlineReferences ? options.agentReferences?.node(original) ?? original : original;
-  const collapsed = options.collapse?.(original) === true;
-  const open = `${indent}${printOpenTag(node, { collapsed, inlineReferences: options.inlineReferences })}`;
-  const tag = tagForNode(node);
-  if (node.type === 'text') {
-    return `${open}>${node.text ? printRichText(node.text) : ''}</${tag}>\n`;
+  type Entry = { id: string; indent: string } | { closing: string };
+  const stack: Entry[] = [{ id, indent }];
+  let out = '';
+  while (stack.length) {
+    const entry = stack.pop()!;
+    if ('closing' in entry) {
+      out += entry.closing;
+      continue;
+    }
+    const original = doc.nodes.get(entry.id);
+    if (!original) continue;
+    const node = options.inlineReferences ? options.agentReferences?.node(original) ?? original : original;
+    const collapsed = options.collapse?.(original) === true;
+    const open = `${entry.indent}${printOpenTag(node, { collapsed, inlineReferences: options.inlineReferences })}`;
+    const tag = tagForNode(node);
+    if (node.type === 'text') {
+      out += `${open}>${node.text ? printRichText(node.text) : ''}</${tag}>\n`;
+      continue;
+    }
+    const children = childrenOf(doc, parentKey(node.pageId, node.id));
+    if (!children.length || collapsed) {
+      out += collapsed && children.length ? `${open} />{/* ${children.length} children */}\n` : `${open} />\n`;
+      continue;
+    }
+    out += `${open}>\n`;
+    stack.push({ closing: `${entry.indent}</${tag}>\n` });
+    const childIndent = `${entry.indent}  `;
+    for (let i = children.length - 1; i >= 0; i--) stack.push({ id: children[i]!, indent: childIndent });
   }
-  const children = childrenOf(doc, parentKey(node.pageId, node.id));
-  if (children.length === 0) return `${open} />\n`;
-  if (collapsed) return `${open} />{/* ${children.length} children */}\n`;
-  let out = `${open}>\n`;
-  for (const child of children) out += printSubtreeWithReferences(doc, child, `${indent}  `, options);
-  out += `${indent}</${tag}>\n`;
   return out;
 }
 
@@ -120,7 +134,8 @@ function printWithReferences(doc: CrystalDocument, options: PrintOptions): strin
   );
   const pages = options.pageIds ? pagesInOrder(doc.pages, options.pageIds) : doc.pages;
   for (const page of pages) {
-    const head = `  <Page id=${printAttrValue(page.id)} name=${printAttrValue(page.name)}`;
+    const role = page.role ? ` role=${printAttrValue(page.role)}` : '';
+    const head = `  <Page id=${printAttrValue(page.id)} name=${printAttrValue(page.name)}${role}`;
     const roots = childrenOf(doc, parentKey(page.id, null));
     if (roots.length === 0) {
       out += `${head} />\n`;

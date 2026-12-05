@@ -12,7 +12,6 @@ import {
   resolvePropertySourceNode,
   replaceReference,
   resolveAndWriteSource,
-  type TokenResolutionSnapshot,
   type TokenPreviewSelection,
 } from '@repo/engine/tokens';
 import {
@@ -25,6 +24,7 @@ import {
   type LocalSceneComponentPatch,
   type SceneGraphLike,
 } from '@repo/engine/scene';
+import { compositeSourceKey } from './compositeSourceKey';
 import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
 import {
   consumerAddressKey,
@@ -33,7 +33,7 @@ import {
 import { applyEditIntentsToGraph } from '../applyEditIntents';
 import { remapPropertySourceNodeReferences } from './remapPropertySourceNodeReferences';
 import {
-  collectSceneTargetTokenThemeOverrides,
+  createNodeAwareResolutionReader,
   toPropertySourceTokenSnapshot,
 } from './effectiveTokenSnapshot';
 import {
@@ -80,9 +80,7 @@ export function planValueSourcePreviews(
       consumers.set(key, address);
     }
   }
-  // Call-local reuse only: canonical token/mode state cannot change while the
-  // pure plan runs, and equivalent occurrence modes resolve the same context.
-  const snapshots = new Map<string, TokenResolutionSnapshot>();
+  const snapshotFor = createNodeAwareResolutionReader(doc, options.previewSelection);
   const result = new Map<
     string,
     ReadonlyMap<string, LocalSceneComponentPatch>
@@ -110,25 +108,7 @@ export function planValueSourcePreviews(
               ),
             }
           : original;
-        const overrides = collectSceneTargetTokenThemeOverrides(
-          doc,
-          pageId,
-          canonical,
-          address.sceneTarget,
-        );
-        const modeKey = JSON.stringify(
-          Object.entries(overrides ?? {}).sort(([a], [b]) =>
-            a < b ? -1 : a > b ? 1 : 0,
-          ),
-        );
-        let snapshot = snapshots.get(modeKey);
-        if (!snapshot) {
-          snapshot = doc.tokenStore.getResolutionSnapshot({
-            previewSelection: options.previewSelection,
-            ...(overrides ? { themeOverrides: overrides } : {}),
-          });
-          snapshots.set(modeKey, snapshot);
-        }
+        const snapshot = snapshotFor(pageId, canonical, address.sceneTarget);
         const bindingTarget = propertySourceTargetForConsumer(
           address,
           source,
@@ -137,11 +117,7 @@ export function planValueSourcePreviews(
         try {
           if (bindingTarget) {
             if (bindingTarget.kind === 'composite') {
-              const key = JSON.stringify([
-                address.sceneTarget,
-                source.source,
-                bindingTarget,
-              ]);
+              const key = compositeSourceKey(address, source.source, bindingTarget);
               if (composites.has(key)) continue;
               composites.add(key);
             }

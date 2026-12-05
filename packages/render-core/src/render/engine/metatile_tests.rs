@@ -240,8 +240,8 @@ fn overflowing_child_is_indexed_for_the_complete_ancestor_filter_chain() {
     );
     let region =
         super::compose::query_paint_region(&state.grid, &state.pool, world, 1.0, &state.modifiers);
-    assert!(region.candidates.contains(&2));
-    let relevant = crate::render::paint::relevant_ids_for_tile(&region.candidates, &state.pool);
+    assert!(region.candidates().contains(&2));
+    let relevant = region.into_relevant(&state.pool);
     assert!(
         super::tile_bleed_bucket(&state.pool, &relevant, 1.0, &state.modifiers) > 0,
         "region discovery must bootstrap the ancestor filters"
@@ -1800,6 +1800,38 @@ fn quota_shrink_restarts_a_partial_metatile_without_losing_cached_repaint() {
         actual, expected,
         "cancelled partial repaint must equal the fresh same-quota scene"
     );
+}
+
+#[test]
+fn continuous_zoom_across_the_label_threshold_finishes_the_current_tile() {
+    let (mut state, _) = seeded_production_state().expect("real Metal required");
+    // Keep the fixture's device-space bake at 1.0 while changing only whether
+    // screen-space labels are shown. Both sides have identical tile detail.
+    let middle = crate::delta::generated_layout_v2::LOD_MIN_LABEL;
+    let dpr = middle.recip();
+    state.bake_scale = middle;
+    let clock = crate::render::InstantClock::default();
+    let mut initial = None;
+    let mut published = false;
+    for frame in 0..8 {
+        let high = frame % 2 == 1;
+        let scale = middle * if high { 1.1 } else { 0.9 };
+        state.set_viewport(0., 0., scale, 1024., 1024., dpr);
+        state.render(1000., &clock);
+        assert_eq!(state.lod_flags.show_labels, high);
+        if frame == 0 {
+            let batch = state.inflight_metatile.as_ref().expect("first slice started").batch();
+            let tile = batch.origin();
+            let pixels = read_tile(state.textures.get_mut(tile).expect("seeded tile"));
+            initial = Some((tile, pixels));
+        } else if let Some((tile, old)) = &initial {
+            if state.textures.get_mut(*tile).is_some_and(|surface| read_tile(surface) != *old) {
+                published = true;
+                break;
+            }
+        }
+    }
+    assert!(published, "the same visible batch restarted on every chrome-only threshold crossing");
 }
 
 #[test]

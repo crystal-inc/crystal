@@ -3,6 +3,8 @@ name: "@repo/web-capture architecture"
 description: "Architecture and API docs for @repo/web-capture"
 globs: "packages/web-capture/**"
 applyTo: "packages/web-capture/**"
+paths:
+  - "packages/web-capture/**"
 ---
 
 # @repo/web-capture
@@ -14,9 +16,41 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
 - `capturePage(host, options)` is the ONE capture step sequence: pixel budget →
   start from the top → prepare (fonts, images, stability, a full-height pass for
   lazy content, animations settled) → resolve an element root (`root.path`, the
-  picker's structural path, plus `root.tag` when known; unresolved, or resolved to
-  an element of another tag → `CaptureRootNotFoundError`, never a body capture) → observe local scroll components → `extractPageLayers` → capture local pinned scenes (full-height page
-  captures only) → embed source fonts. The document keeps its canonical dimensions and normal flow. One `maxCaptureMs` deadline covers it all.
+  picker's structural path, plus `root.tag` when known, or `root.selector`, a CSS
+  selector whose first match is the root; unresolved, or resolved to
+  an element of another tag → `CaptureRootNotFoundError`, never a body capture) → observe local scroll components → decide which sticky
+  stories get states → take those stories' scroll distance out of their tracks →
+  `extractPageLayers` → give the tracks their distance back →
+  capture local pinned scenes (full-height page captures only) → embed source
+  fonts. One `maxCaptureMs` deadline covers it all.
+- Observing a scroll component clicks its controls (dots, tabs, next/previous) to
+  learn where each leads, and a control that changes the page outside its
+  component fails the capture, so a probe never leaves the page in another
+  state. `probeControls: false` clicks nothing: scrollers are captured by
+  scrolling alone, without controls, and such a page captures. The app's own
+  captures pass it, because the import reads no controls.
+- A sticky story's scroll distance is time, not room, so the page is measured
+  without it (`pipeline/collapse-scroll-tracks.ts`): its track is given its
+  height less that distance, whatever the page made it of (a tall height, a
+  min-height, an empty spacer or pseudo-element), and the browser lays out what
+  follows again. A track with something painted in the band (content scrolling
+  past the story, generated content, a control or frame, or the track's own
+  background image; a plain background colour is room), a band anything
+  outside the track paints into (a later sibling pulled up by a negative
+  margin), an `absolute` box below the band that would not move up by exactly
+  the distance (laid out against an ancestor or the page), a fixed owner, one
+  pinned by its bottom edge (`top: auto`, so it sits below its band), a track
+  that does not give up exactly the distance, or one that would resize the
+  story's stage keeps it. The story then says how much of its distance is left
+  (`activeEnd − start`, 0 when all of it went); its states are captured with the
+  track restored, and the source page gets every style back. A collapsed story
+  that ends without states (its owner not extracted as a frame, a state budget
+  spent) gets its distance back in the extracted tree, as the browser lays it
+  out with the track restored: what follows moves down and what holds or spans
+  it grows, without capturing the page again. Only when that cannot be done
+  exactly (a box spanning it paints an image or is turned, a fixed layer would
+  move, the page would pass the cap) is the page measured again collapsing only
+  the stories that kept theirs, and none if another one is lost.
   Launching, navigating, screenshots and network policy stay with the host.
   `assertCapturePixelBudget` is exported so a host can refuse an over-budget
   viewport before it launches a browser.
@@ -39,8 +73,8 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   the import. Sticky stories keep one owner and local alternatives captured
   from that owner alone. Conversion uses native editable component variants,
   with the definitions beside the page and one placed instance in its original
-  slot. The HTML runtime switches the instance presentation through an opt-in
-  transient variant API; document scrolling and controls preserve the normal continuation.
+  slot, showing the first screen; the import creates no behavior, so the HTML
+  preview shows the page as captured.
   Global navigation, cookie notices and neighboring sections are never repeated
   as scene content. Each copied local tree reserves unique transport keys in
   the capture session, preserves original identity and remaps every local reference.
@@ -128,8 +162,8 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   from those results. Up to 128 diagnostic-only matches use separate slots and
   merge into a supported candidate when it is admitted. Budget diagnostics
   identify the phase, limit and counts.
-  `@repo/workspace/web-import` resolves these records to ordinary behavior
-  entries consumed by the HTML preview runtime. Capture does not execute
+  `@repo/workspace/web-import` creates no behavior entries from these records:
+  an import keeps hover states, links and controls as plain layers. Capture does not execute
   or copy arbitrary source event handlers, form submissions or hidden UI states.
 - A full extraction reads at most four image resources concurrently: the current
   resource plus three upcoming reads. Completed lookahead occupies a slot until

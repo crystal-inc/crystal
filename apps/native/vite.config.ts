@@ -3,9 +3,13 @@ import {
   documentPreviewDependencies,
   documentPreviewPrebundle,
 } from '../../packages/client/product/scripts/document-preview-assets.ts';
+import { agentFunctionTimings } from './scripts/dev/agentFunctionTimings';
+import { agentCanvasCapture } from './scripts/dev/agentCanvasCapture';
 import { devApiProxy } from '../../scripts/dev-api-proxy.ts';
 import { analyticsSymbolsPlugin } from '../../scripts/analytics-symbols.ts';
 import { benchWorkspaceFilesPlugin } from '../../scripts/bench-workspace-files.ts';
+import { watchWorkspaceSourcesPlugin } from '../../scripts/watch-workspace-sources.ts';
+import { buildAssetFileNames } from '../../scripts/build-asset-names.ts';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -118,6 +122,9 @@ export default defineConfig({
     extensions: viteExtensions(nativePlatformTarget),
   },
   plugins: [
+    watchWorkspaceSourcesPlugin(workspaceRoot),
+    agentFunctionTimings(workspaceRoot),
+    agentCanvasCapture(),
     analyticsSymbolsPlugin(),
     documentPreviewAssets(),
     benchWorkspaceFilesPlugin(),
@@ -145,25 +152,24 @@ export default defineConfig({
   // a dependency's dynamic import (a Node-only branch, an on-demand module) is inlined.
   worker: {
     format: 'es',
-    rolldownOptions: { output: { codeSplitting: false } },
+    rolldownOptions: {
+      output: { codeSplitting: false, assetFileNames: buildAssetFileNames },
+    },
   },
   optimizeDeps: {
     // Product owns these dependencies; apps only depend on the product package.
-    include: ['kiwi-schema', 'pako', 'jszip', ...documentPreviewPrebundle].map(
-      (dependency) => `@repo/product > ${dependency}`,
-    ),
+    include: [
+      ...['kiwi-schema', 'pako', 'jszip', ...documentPreviewPrebundle].map(
+        (dependency) => `@repo/product > ${dependency}`,
+      ),
+      // Found only once a capture's font worker runs; a late find reloads the page mid-import.
+      '@repo/web-capture > wawoff2/decompress.js',
+    ],
     // HarfBuzz resolves its WASM beside import.meta.url. Prebundling moves the
     // module into Vite's cache without moving that binary.
     exclude: ['harfbuzzjs', ...documentPreviewDependencies],
   },
   build: {
-    rollupOptions: {
-      output: {
-        assetFileNames: (assetInfo) =>
-          assetInfo.name?.endsWith('.wasm')
-            ? 'assets/[name].[hash].wasm'
-            : 'assets/[name].[hash][extname]',
-      },
-    },
+    rollupOptions: { output: { assetFileNames: buildAssetFileNames } },
   },
 });

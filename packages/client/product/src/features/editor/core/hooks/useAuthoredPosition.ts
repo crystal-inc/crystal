@@ -21,6 +21,9 @@ import {
   subscribeCurrentLocalScene,
 } from '../engine/currentLocalScene';
 import { MIXED, type WithMixed } from '../utils/mixed';
+import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
+import { collectSceneTargetDependencies } from '../engine/sceneDependencies';
+import { createSceneDependencyTracker } from './sceneDependencies';
 
 interface Position {
   readonly x: WithMixed<number> | undefined;
@@ -37,6 +40,7 @@ export function useAuthoredPosition(
   targets: readonly ResolvedSceneTarget[],
   source: 'snapshot' | 'canonical' = 'snapshot',
 ): Position {
+  const doc = useWorkspaceDoc();
   const committedGraph = useSceneGraph();
   const session = useOptionalCanvasSession();
   const presenceSource = useWorkspacePresence();
@@ -81,6 +85,17 @@ export function useAuthoredPosition(
       };
     };
     let owned = create();
+    // Canonical batches reach this readout only through the targets' chains.
+    const dependencies = createSceneDependencyTracker(doc, committedGraph, {
+      collect: (collected) => {
+        if (committedGraph)
+          collectSceneTargetDependencies(
+            committedGraph,
+            targets.map(({ target }) => target),
+            collected,
+          );
+      },
+    });
     const selectedIds = new Set(
       targets.flatMap(({ target, node }) =>
         target.kind === 'node' ? [target.nodeId] : [target.instanceId, node.id],
@@ -271,8 +286,7 @@ export function useAuthoredPosition(
               notifyCurrent,
             ),
           );
-          if (committedGraph)
-            own(resources, committedGraph.subscribeAll(notifyCurrent));
+          own(resources, dependencies.subscribe(notifyCurrent));
           resources.own(() => localResources.dispose());
           bindLocal();
           own(
@@ -294,6 +308,7 @@ export function useAuthoredPosition(
       },
     };
   }, [
+    doc,
     graph,
     targets,
     committedGraph,

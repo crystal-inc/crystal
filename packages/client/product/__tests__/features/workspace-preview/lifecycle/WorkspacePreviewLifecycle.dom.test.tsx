@@ -16,20 +16,20 @@ const snapshot = {
 
 function fakeWorkspace() {
   const detachRevision = vi.fn();
-  let revisionListener: ((revision: string) => void) | undefined;
+  let revisionListener: (() => void) | undefined;
 
   return {
     detachRevision,
-    observe: (revision: string) => revisionListener?.(revision),
+    observe: () => revisionListener?.(),
     isObserved: () => revisionListener !== undefined,
     workspace: {
       captureSnapshot: () => snapshot,
-      getPages: () => [
+      getUserPages: () => [
         { id: 'workspace-1/first' },
         { id: 'workspace-1/second' },
       ],
       getRevision: () => 'initial-revision',
-      subscribeRevision: (listener: (revision: string) => void) => {
+      subscribeRevision: (listener: () => void) => {
         revisionListener = listener;
         return detachRevision;
       },
@@ -98,7 +98,7 @@ describe('WorkspacePreviewLifecycle', () => {
     expect(doc.isObserved()).toBe(true);
 
     act(() => {
-      doc.observe('observed-revision');
+      doc.observe();
       vi.advanceTimersByTime(WORKSPACE_PREVIEW_IDLE_MS * 3);
     });
 

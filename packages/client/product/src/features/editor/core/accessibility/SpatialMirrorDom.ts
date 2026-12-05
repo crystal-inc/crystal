@@ -26,18 +26,51 @@ import { transformAffine, type ViewportState } from '@repo/engine/geometry';
  * transform list serializes to exactly one `matrix()`. Named operations are an
  * authoring notation; what is written here is a resolved transform.
  */
-function applyNodeStyle(element: HTMLElement, node: AccessibleSceneNode): void {
-  const { width, height } = node.localTransform;
+function nodePresentation(node: AccessibleSceneNode): Presentation {
   const m = transformAffine(node.localTransform);
-  element.style.position = 'absolute';
-  element.style.left = '0';
-  element.style.top = '0';
-  element.style.width = `${width}px`;
-  element.style.height = `${height}px`;
-  element.style.transformOrigin = '0 0';
-  element.style.transform = `matrix(${m.a}, ${m.b}, ${m.c}, ${m.d}, ${m.tx}, ${m.ty})`;
-  element.style.pointerEvents = 'none';
-  element.style.overflow = node.clipsChildren ? 'hidden' : 'visible';
+  return {
+    role: node.role === 'img' ? 'image' : 'group',
+    name: node.name,
+    selected: node.selected ? 'true' : 'false',
+    disabled: node.disabled ? 'true' : null,
+    description: node.editing ? 'Editing' : null,
+    width: `${node.localTransform.width}px`,
+    height: `${node.localTransform.height}px`,
+    transform: `matrix(${m.a}, ${m.b}, ${m.c}, ${m.d}, ${m.tx}, ${m.ty})`,
+    overflow: node.clipsChildren ? 'hidden' : 'visible',
+  };
+}
+
+/** What one element currently shows; an upsert writes only the fields that differ. */
+interface Presentation {
+  readonly role: string;
+  readonly name: string;
+  readonly selected: string;
+  readonly disabled: string | null;
+  readonly description: string | null;
+  readonly width: string;
+  readonly height: string;
+  readonly transform: string;
+  readonly overflow: string;
+}
+const ATTRIBUTES = {
+  role: 'aria-roledescription',
+  name: 'aria-label',
+  selected: 'aria-selected',
+  disabled: 'aria-disabled',
+  description: 'aria-description',
+} as const;
+const STYLES = ['width', 'height', 'transform', 'overflow'] as const;
+
+function applyPresentation(element: HTMLElement, next: Presentation, previous: Presentation | undefined): void {
+  for (const key of Object.keys(ATTRIBUTES) as (keyof typeof ATTRIBUTES)[]) {
+    const value = next[key];
+    if (previous && previous[key] === value) continue;
+    if (value === null) element.removeAttribute(ATTRIBUTES[key]);
+    else element.setAttribute(ATTRIBUTES[key], value);
+  }
+  for (const key of STYLES)
+    if (!previous || previous[key] !== next[key]) element.style[key] = next[key];
 }
 
 export class SpatialMirrorDom {
@@ -49,6 +82,11 @@ export class SpatialMirrorDom {
   private readonly childGroups = new Map<string, HTMLElement>();
   private readonly childGroupOwners = new WeakMap<HTMLElement, string>();
   private readonly contextualElements = new Map<string, HTMLElement>();
+  private readonly presented = new WeakMap<HTMLElement, Presentation>();
+  // Each live container remembers its last graph order by identity. Removed
+  // groups and superseded graph lists can be collected independently.
+  private readonly childOrders = new WeakMap<HTMLElement, WeakRef<readonly string[]>>();
+  private busy = false;
   private destroyed = false;
 
   constructor(host: HTMLElement) {
@@ -108,11 +146,13 @@ export class SpatialMirrorDom {
    * the readiness signal a scene query observes before reading the mirror.
    */
   setBusy(busy: boolean): void {
-    if (this.destroyed) return;
+    if (this.destroyed || busy === this.busy) return;
+    this.busy = busy;
     if (busy) this.root.setAttribute('aria-busy', 'true');
     else this.root.removeAttribute('aria-busy');
   }
 
+  /** Show a node, writing only what changed since its last upsert. */
   upsert(node: AccessibleSceneNode): void {
     if (this.destroyed) return;
     if (node.hidden) {
@@ -124,28 +164,28 @@ export class SpatialMirrorDom {
     if (!element) {
       element = this.root.ownerDocument.createElement('div');
       element.dataset.nodeId = node.id;
+      element.setAttribute('role', 'treeitem');
+      Object.assign(element.style, {
+        position: 'absolute',
+        left: '0',
+        top: '0',
+        transformOrigin: '0 0',
+        pointerEvents: 'none',
+      });
       this.elements.set(node.id, element);
       this.elementIds.set(element, node.id);
     }
 
-    element.setAttribute('role', 'treeitem');
-    element.setAttribute('aria-roledescription', node.role === 'img' ? 'image' : 'group');
-    element.setAttribute('aria-label', node.name);
-    element.setAttribute('aria-selected', node.selected ? 'true' : 'false');
-    if (node.disabled) element.setAttribute('aria-disabled', 'true');
-    else element.removeAttribute('aria-disabled');
-
-    if (node.editing) element.setAttribute('aria-description', 'Editing');
-    else element.removeAttribute('aria-description');
-
-    applyNodeStyle(element, node);
+    const next = nodePresentation(node);
+    applyPresentation(element, next, this.presented.get(element));
+    this.presented.set(element, next);
 
     const container = node.parentId === null ? this.scene : this.ensureChildGroup(node.parentId);
-    if (element.parentElement !== container) {
-      const previousContainer = element.parentElement;
-      container.append(element);
-      this.pruneEmptyChildGroup(previousContainer);
-    }
+    if (element.parentElement === container) return;
+    const previousContainer = element.parentElement;
+    this.childOrders.delete(container);
+    container.append(element);
+    this.childDetached(previousContainer);
   }
 
   private ensureChildGroup(parentId: string): HTMLElement {
@@ -163,8 +203,10 @@ export class SpatialMirrorDom {
     return group;
   }
 
-  private pruneEmptyChildGroup(candidate: Element | null): void {
-    if (!(candidate instanceof HTMLElement) || candidate.childElementCount > 0) return;
+  private childDetached(candidate: HTMLElement | null): void {
+    if (!candidate) return;
+    this.childOrders.delete(candidate);
+    if (candidate.childElementCount > 0) return;
     const ownerId = this.childGroupOwners.get(candidate);
     if (ownerId === undefined) return;
     candidate.remove();
@@ -172,38 +214,53 @@ export class SpatialMirrorDom {
     this.elements.get(ownerId)?.removeAttribute('aria-expanded');
   }
 
-  remove(id: string): void {
+  /** Remove `id` with its whole branch; returns every node id that left the mirror. */
+  remove(id: string): string[] {
     const element = this.elements.get(id);
-    if (!element) return;
+    if (!element) return [];
 
     const parentGroup = element.parentElement;
-
+    const removed: string[] = [];
     const branch = [element, ...element.querySelectorAll<HTMLElement>('*')];
     for (const descendant of branch) {
       const descendantId = this.elementIds.get(descendant);
-      if (descendantId !== undefined) {
+      if (descendantId !== undefined && this.elements.get(descendantId) === descendant) {
+        removed.push(descendantId);
         this.elements.delete(descendantId);
         this.childGroups.delete(descendantId);
       }
     }
     element.remove();
-    this.pruneEmptyChildGroup(parentGroup);
+    this.childDetached(parentGroup);
+    return removed;
   }
 
-  placeBefore(id: string, siblingId: string | null): void {
+  /** Place `id` directly after its sibling `previousId`, or first when null. */
+  placeAfter(id: string, previousId: string | null): void {
     if (this.destroyed) return;
     const element = this.elements.get(id);
-    const parent = element?.parentElement;
-    if (!element || !parent) return;
-
-    if (siblingId === null) {
-      if (element.nextElementSibling) parent.append(element);
-      return;
+    const container = element?.parentElement;
+    if (!element || !container) return;
+    const previous = previousId === null ? null : this.elements.get(previousId);
+    if (previous === undefined || previous === element) return;
+    if (previous && previous.parentElement !== container) return;
+    const next = previous ? previous.nextElementSibling : container.firstElementChild;
+    if (next !== element) {
+      this.childOrders.delete(container);
+      container.insertBefore(element, next);
     }
+  }
 
-    const sibling = this.elements.get(siblingId);
-    if (!sibling || sibling === element || sibling.parentElement !== parent) return;
-    if (element.nextElementSibling !== sibling) parent.insertBefore(element, sibling);
+  orderChildren(parentId: string | null, ids: readonly string[]): void {
+    const container = parentId === null ? this.scene : this.childGroups.get(parentId);
+    if (this.destroyed || !container || this.childOrders.get(container)?.deref() === ids) return;
+    let previous: string | null = null;
+    for (const id of ids) {
+      if (!this.elements.has(id)) continue;
+      this.placeAfter(id, previous);
+      previous = id;
+    }
+    this.childOrders.set(container, new WeakRef(ids));
   }
 
   /**
@@ -247,6 +304,7 @@ export class SpatialMirrorDom {
   }
 
   clear(): void {
+    this.childOrders.delete(this.scene);
     this.scene.replaceChildren();
     this.elements.clear();
     this.childGroups.clear();

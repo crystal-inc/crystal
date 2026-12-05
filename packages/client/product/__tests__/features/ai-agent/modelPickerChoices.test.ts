@@ -232,4 +232,15 @@ describe('modelPickerChoices', () => {
       ),
     ).toEqual(['claude-opus-5-5', 'fable', 'sonnet']);
   });
+
+  it('prefers the plain alias over its context variant when both labels carry the release', () => {
+    expect(
+      ids(
+        modelPickerChoices([
+          model('sonnet[1m]', { displayName: 'Claude Sonnet 5.5 (1M context)' }),
+          model('sonnet', { displayName: 'Claude Sonnet 5.5' }),
+        ]),
+      ),
+    ).toEqual(['sonnet']);
+  });
 });

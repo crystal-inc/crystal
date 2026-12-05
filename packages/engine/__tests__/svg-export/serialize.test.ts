@@ -1,5 +1,6 @@
 import { uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
+import { expectSvgExportMatrixLoss } from '../import/_fidelityMatrixWitnesses';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { contourCornerRadii } from '../../src/geometry/cornerKernel';
@@ -93,7 +94,7 @@ describe('serializeNodeToSvg — geometry', () => {
   });
 
   it('writes the corner the shape is DRAWN with, not one SVG will re-clamp per axis', () => {
-    // CRY-127. `<rect rx ry>` carries SVG's OWN clamp, and it caps rx at half
+    // `<rect rx ry>` carries SVG's OWN clamp, and it caps rx at half
     // the width and ry at half the height INDEPENDENTLY. A circular corner that
     // the short edge cuts would therefore export as an ellipse stretched along
     // the long one: on 100 × 300 asking 200, a 50 × 150 ellipse where the canvas
@@ -338,7 +339,12 @@ describe('serializeNodeToSvg — node appearance blend modes', () => {
     // silently drops. Never-silent: degrade with an omitted outcome, no style=.
     const { svg, report } = blendedRect('linear-burn');
     expect(svg).not.toContain('mix-blend-mode');
-    expect(hasBlendOmit(report)).toBe(true);
+    const code = 'blend-mode-unsupported';
+    const omittedCodes = report.outcomes.flatMap((outcome) =>
+      outcome.kind === 'omitted' ? [outcome.reason.code] : [],
+    );
+    expect(omittedCodes).toEqual([code]);
+    expectSvgExportMatrixLoss('blend-mode', code);
   });
 
   it('does NOT emit invalid CSS for linear-dodge — reports it unsupported instead', () => {

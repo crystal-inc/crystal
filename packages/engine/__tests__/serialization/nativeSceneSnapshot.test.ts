@@ -277,35 +277,61 @@ describe('NativeSceneSnapshotV4', () => {
     expect([...decodeNativeSceneSnapshot(snapshot).getAllNodes()]).toEqual([]);
   });
 
-  it.each([
-    ['rotation', 41, { rotation: 41, skew: -13 }],
-    ['skew', 22, { rotation: 17, skew: 22 }],
-  ] as const)(
-    'round-trips both transform basis fields after a partial %s update',
-    (field, value, expected) => {
-      const graph = createStandaloneSceneGraph();
-      const source = node('rect', 'basis', {
-        transform: {
-          x: 1,
-          y: 2,
-          width: 30,
-          height: 40,
-          rotation: 17,
-          skew: -13,
-        },
-      });
-      graph.addNode(source);
-      graph.updateComponent(source.id, 'transform', { [field]: value });
+  it('reuses only snapshots certified by the codec across hash and render preflight', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('rect', 'root'));
+    const encoded = encodeNativeSceneSnapshot(graph, ['root']);
+    const foreign = Object.freeze({ ...encoded, rootIds: ['root'] });
+    const certified = parseNativeSceneSnapshot(foreign);
+    expect(certified).not.toBe(foreign);
+    for (const snapshot of [certified, encoded]) {
+      const owned = parseNativeSceneSnapshot(snapshot);
+      expect(owned).not.toBe(snapshot);
+      expect(Object.isFrozen(owned)).toBe(true);
+      expect(owned.nodes).toBe(snapshot.nodes);
+      expect(owned.rootIds).toBe(snapshot.rootIds);
+    }
+    const digest = hashNativeSceneSnapshot(certified);
+    foreign.rootIds[0] = 'missing';
+    expect(() => hashNativeSceneSnapshot(foreign)).toThrow();
+    expect(hashNativeSceneSnapshot(certified)).toBe(digest);
+  });
 
-      const snapshot = encodeNativeSceneSnapshot(graph, [source.id]);
-      const decoded = decodeNativeSceneSnapshot(snapshot);
-
-      expect(snapshot.nodes[0]?.components.transform).toMatchObject(expected);
-      expect(decoded.getNode(source.id)?.components.transform).toMatchObject(
+  it('round-trips both transform basis fields after independent partial writes', () => {
+    const graph = createStandaloneSceneGraph();
+    const cases = [
+      { field: 'rotation', value: 41, expected: { rotation: 41, skew: -13 } },
+      { field: 'skew', value: 22, expected: { rotation: 17, skew: 22 } },
+    ] as const;
+    for (const { field, value } of cases) {
+      graph.addNode(
+        node('rect', field, {
+          transform: {
+            x: 1,
+            y: 2,
+            width: 30,
+            height: 40,
+            rotation: 17,
+            skew: -13,
+          },
+        }),
+      );
+      graph.updateComponent(field, 'transform', { [field]: value });
+    }
+    const snapshot = encodeNativeSceneSnapshot(
+      graph,
+      cases.map(({ field }) => field),
+    );
+    const decoded = decodeNativeSceneSnapshot(snapshot);
+    for (const { field, expected } of cases) {
+      expect(
+        snapshot.nodes.find(({ id }) => id === field)?.components.transform,
+      ).toMatchObject(expected);
+      expect(decoded.getNode(field)?.components.transform).toMatchObject(
         expected,
       );
-    },
-  );
+    }
+  });
 
   it('preserves explicit multi-root order and nested fractional-index order', () => {
     const graph = createStandaloneSceneGraph();
@@ -533,53 +559,7 @@ describe('NativeSceneSnapshotV4', () => {
     expect(decoded.getNode('path')?.components.path?.fillRule).toBe('evenodd');
   });
 
-  it.each([
-    ['variant', ['set', 'variant', 'bound-child']],
-    ['bound-child', ['bound-child', 'set', 'variant']],
-  ] as const)(
-    'includes only the component-property definition owner when selecting %s directly',
-    (selectedId, expectedIds) => {
-      const graph = createStandaloneSceneGraph();
-      graph.addNode(
-        node('frame', 'set', {
-          componentSet: { defaultVariantId: 'variant', variantAxes: [] },
-          componentPropertyDefs: {
-            definitions: [
-              {
-                id: 'visible',
-                name: 'Visible',
-                type: 'boolean',
-                defaultValue: true,
-              },
-            ],
-          },
-        }),
-      );
-      graph.addNode(
-        node('frame', 'variant', { componentVariant: { coordinates: {} } }),
-        'set',
-      );
-      graph.addNode(
-        node('rect', 'bound-child', {
-          componentPropertyRefs: { visible: 'visible' },
-        }),
-        'variant',
-      );
-      graph.addNode(node('frame', 'unrelated'));
-
-      const snapshot = encodeNativeSceneSnapshot(graph, [selectedId]);
-
-      expect(snapshot.nodes.map(({ id }) => id)).toEqual(expectedIds);
-      expect(
-        encodeNativeSceneSnapshot(
-          decodeNativeSceneSnapshot(snapshot),
-          snapshot.rootIds,
-        ),
-      ).toEqual(snapshot);
-    },
-  );
-
-  it('re-encodes every direct selected-root role after decoding', () => {
+  it('round-trips each selected-root role and includes only its exact component owners', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(node('rect', 'ordinary'));
     graph.addNode(
@@ -602,7 +582,7 @@ describe('NativeSceneSnapshotV4', () => {
       'set',
     );
     graph.addNode(
-      node('rect', 'variant-bound', {
+      node('rect', 'bound-child', {
         componentPropertyRefs: { visible: 'set-visible' },
       }),
       'variant',
@@ -617,10 +597,24 @@ describe('NativeSceneSnapshotV4', () => {
       'ordinary',
       'set',
       'variant',
-      'variant-bound',
+      'bound-child',
       'instance',
     ]) {
       const snapshot = encodeNativeSceneSnapshot(graph, [selectedId]);
+      if (selectedId === 'variant') {
+        expect(snapshot.nodes.map(({ id }) => id)).toEqual([
+          'set',
+          'variant',
+          'bound-child',
+        ]);
+      }
+      if (selectedId === 'bound-child') {
+        expect(snapshot.nodes.map(({ id }) => id)).toEqual([
+          'bound-child',
+          'set',
+          'variant',
+        ]);
+      }
       expect(
         encodeNativeSceneSnapshot(
           decodeNativeSceneSnapshot(snapshot),
@@ -750,34 +744,8 @@ describe('NativeSceneSnapshotV4', () => {
     );
   });
 
-  it.each([
-    [
-      'variant before ordinary',
-      'ordinary before set',
-      ['variant', 'ordinary', 'outer-instance'],
-      true,
-    ],
-    [
-      'variant before ordinary',
-      'ordinary after set',
-      ['variant', 'ordinary', 'outer-instance'],
-      false,
-    ],
-    [
-      'ordinary before variant',
-      'ordinary before set',
-      ['ordinary', 'variant', 'outer-instance'],
-      true,
-    ],
-    [
-      'ordinary before variant',
-      'ordinary after set',
-      ['ordinary', 'variant', 'outer-instance'],
-      false,
-    ],
-  ] as const)(
-    'keeps selected roots detached with %s and %s',
-    (_rootOrder, _siblingPosition, rootIds, ordinaryBeforeSet) => {
+  it('keeps selected roots detached in each original root and sibling order', () => {
+    for (const ordinaryBeforeSet of [true, false]) {
       const graph = createStandaloneSceneGraph();
       graph.addNode(
         node('frame', 'outer-set', {
@@ -820,48 +788,56 @@ describe('NativeSceneSnapshotV4', () => {
       );
       graph.addNode(node('frame', 'unrelated'));
 
-      const snapshot = encodeNativeSceneSnapshot(graph, rootIds);
+      for (const rootIds of [
+        ['variant', 'ordinary', 'outer-instance'],
+        ['ordinary', 'variant', 'outer-instance'],
+      ]) {
+        const snapshot = encodeNativeSceneSnapshot(graph, rootIds);
 
-      expect(snapshot.rootIds).toEqual(rootIds);
-      expect(snapshot.nodes.map(({ id }) => id)).toEqual(
-        rootIds[0] === 'variant'
-          ? [
-              'outer-set',
-              'outer-variant',
-              'set',
-              'other-variant',
-              'variant',
-              'ordinary',
-              'outer-instance',
-            ]
-          : [
-              'ordinary',
-              'outer-set',
-              'outer-variant',
-              'set',
-              'other-variant',
-              'variant',
-              'outer-instance',
-            ],
-      );
-      expect(new Set(snapshot.nodes.map(({ id }) => id)).size).toBe(
-        snapshot.nodes.length,
-      );
-      expect(snapshot.nodes.some(({ id }) => id === 'unrelated')).toBe(false);
-      expect(snapshot.nodes.find(({ id }) => id === 'ordinary')?.parentId).toBe(
-        null,
-      );
-      expect(snapshot.nodes.find(({ id }) => id === 'variant')?.parentId).toBe(
-        'set',
-      );
+        expect(snapshot.rootIds).toEqual(rootIds);
+        expect(snapshot.nodes.map(({ id }) => id)).toEqual(
+          rootIds[0] === 'variant'
+            ? [
+                'outer-set',
+                'outer-variant',
+                'set',
+                'other-variant',
+                'variant',
+                'ordinary',
+                'outer-instance',
+              ]
+            : [
+                'ordinary',
+                'outer-set',
+                'outer-variant',
+                'set',
+                'other-variant',
+                'variant',
+                'outer-instance',
+              ],
+        );
+        expect(new Set(snapshot.nodes.map(({ id }) => id)).size).toBe(
+          snapshot.nodes.length,
+        );
+        expect(snapshot.nodes.some(({ id }) => id === 'unrelated')).toBe(false);
+        expect(
+          snapshot.nodes.find(({ id }) => id === 'ordinary')?.parentId,
+        ).toBe(null);
+        expect(
+          snapshot.nodes.find(({ id }) => id === 'variant')?.parentId,
+        ).toBe('set');
 
-      const decoded = decodeNativeSceneSnapshot(snapshot);
-      expect(decoded.getParent('ordinary')).toBeNull();
-      expect(decoded.getChildIds('outer-variant')).toEqual(['set']);
-      expect(decoded.getChildIds('set')).toEqual(['other-variant', 'variant']);
-      expect(encodeNativeSceneSnapshot(decoded, rootIds)).toEqual(snapshot);
-    },
-  );
+        const decoded = decodeNativeSceneSnapshot(snapshot);
+        expect(decoded.getParent('ordinary')).toBeNull();
+        expect(decoded.getChildIds('outer-variant')).toEqual(['set']);
+        expect(decoded.getChildIds('set')).toEqual([
+          'other-variant',
+          'variant',
+        ]);
+        expect(encodeNativeSceneSnapshot(decoded, rootIds)).toEqual(snapshot);
+      }
+    }
+  });
 
   it('rejects a selected component that falsely claims component-set membership', () => {
     const graph = createStandaloneSceneGraph();
@@ -949,28 +925,29 @@ describe('NativeSceneSnapshotV4', () => {
     expect(canonicalizeNativeSceneSnapshot(snapshot)).not.toContain('999');
   });
 
-  it.each([
-    [
-      'omitted default paragraph attrs',
-      (doc: MutableMarkedTextDoc) => {
-        delete doc.content[0].attrs.textAlign;
-      },
-    ],
-    [
-      'non-canonical mark order',
-      (doc: MutableMarkedTextDoc) => {
-        doc.content[0].content[0].marks.reverse();
-      },
-    ],
-    [
-      'duplicate marks',
-      (doc: MutableMarkedTextDoc) => {
-        const marks = doc.content[0].content[0].marks;
-        const firstMark = marks[0]!;
-        marks.push({ ...firstMark, attrs: { ...firstMark.attrs } });
-      },
-    ],
-  ])('rejects ProseMirror JSON with %s', (_label, mutate) => {
+  it('rejects independently malformed copies of canonical ProseMirror JSON', () => {
+    const mutations = [
+      [
+        'omitted default paragraph attrs',
+        (doc: MutableMarkedTextDoc) => {
+          delete doc.content[0].attrs.textAlign;
+        },
+      ],
+      [
+        'non-canonical mark order',
+        (doc: MutableMarkedTextDoc) => {
+          doc.content[0].content[0].marks.reverse();
+        },
+      ],
+      [
+        'duplicate marks',
+        (doc: MutableMarkedTextDoc) => {
+          const marks = doc.content[0].content[0].marks;
+          const firstMark = marks[0]!;
+          marks.push({ ...firstMark, attrs: { ...firstMark.attrs } });
+        },
+      ],
+    ] as const;
     const graph = createStandaloneSceneGraph();
     const text = node('text', 'text');
     text.components.text!.doc = buildTextListDocFragment(
@@ -990,14 +967,17 @@ describe('NativeSceneSnapshotV4', () => {
       [{ type: 'plain', level: 0 }],
     );
     graph.addNode(text);
-    const snapshot = JSON.parse(
-      JSON.stringify(encodeNativeSceneSnapshot(graph, ['text'])),
-    );
-    const doc = snapshot.nodes[0].components.text.doc;
-    expect(doc.content[0].content[0].marks).toHaveLength(2);
-    mutate(doc);
+    const encoded = JSON.stringify(encodeNativeSceneSnapshot(graph, ['text']));
+    for (const [label, mutate] of mutations) {
+      const snapshot = JSON.parse(encoded);
+      const doc = snapshot.nodes[0].components.text.doc;
+      expect(doc.content[0].content[0].marks).toHaveLength(2);
+      mutate(doc);
 
-    expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(/canonical/i);
+      expect(() => decodeNativeSceneSnapshot(snapshot), label).toThrow(
+        /canonical/i,
+      );
+    }
   });
 
   it('includes child and referenced component-definition closure exactly once', () => {
@@ -1310,7 +1290,7 @@ describe('NativeSceneSnapshotV4', () => {
     );
   });
 
-  it('rejects removed positional align-self state at the native boundary', () => {
+  it('rejects removed align-self and each invalid bound through the native layout child codec', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(
       node('rect', 'root', {
@@ -1321,172 +1301,175 @@ describe('NativeSceneSnapshotV4', () => {
         },
       }),
     );
-    expect(() =>
-      decodeNativeSceneSnapshot(
-        JSON.parse(JSON.stringify(encodeNativeSceneSnapshot(graph, ['root']))),
-      ),
-    ).not.toThrow();
+    const original = JSON.stringify(encodeNativeSceneSnapshot(graph, ['root']));
+    expect(() => decodeNativeSceneSnapshot(JSON.parse(original))).not.toThrow();
 
-    const tampered = JSON.parse(
-      JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
-    );
-    tampered.nodes[0].components.layoutChild.alignSelf = 'center';
-    expect(() => decodeNativeSceneSnapshot(tampered)).toThrow(/alignSelf/i);
+    const removed = JSON.parse(original);
+    removed.nodes[0].components.layoutChild.alignSelf = 'center';
+    expect(() => decodeNativeSceneSnapshot(removed)).toThrow(/alignSelf/i);
+    for (const [horizontal, message] of [
+      [{ min: -1 }, /min.*non-negative/i],
+      [{ max: -1 }, /max.*non-negative/i],
+      [{ min: 80, max: 20 }, /min.*must not exceed.*max/i],
+    ] as const) {
+      const copy = JSON.parse(original);
+      copy.nodes[0].components.layoutChild.bounds.horizontal = horizontal;
+      expect(() => decodeNativeSceneSnapshot(copy)).toThrow(message);
+    }
   });
 
-  it('rejects removed vertical-wrap state at the native document boundary', () => {
+  it('rejects vertical wrap, invalid Baseline axes and each missing Flex field on independent snapshots', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(
-      node('frame', 'root', {
+      node('frame', 'horizontal', {
         children: {
           flexLayout: {
             ...DEFAULT_FLEX_LAYOUT,
             direction: 'horizontal',
             wrap: true,
+            alignment: { horizontal: 'center', vertical: 'center' },
           },
         },
       }),
     );
-
-    const snapshot = JSON.parse(
-      JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
+    graph.addNode(
+      node('frame', 'vertical', {
+        children: {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            direction: 'vertical',
+            alignment: { horizontal: 'center', vertical: 'center' },
+          },
+        },
+      }),
     );
-    snapshot.nodes[0].components.children.flexLayout.direction = 'vertical';
-    expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(
+    graph.addNode(
+      node('frame', 'default', {
+        children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+      }),
+    );
+    const originals = {
+      horizontal: JSON.stringify(
+        encodeNativeSceneSnapshot(graph, ['horizontal']),
+      ),
+      vertical: JSON.stringify(encodeNativeSceneSnapshot(graph, ['vertical'])),
+      default: JSON.stringify(encodeNativeSceneSnapshot(graph, ['default'])),
+    };
+
+    const wrapped = JSON.parse(originals.horizontal);
+    wrapped.nodes[0].components.children.flexLayout.direction = 'vertical';
+    expect(() => decodeNativeSceneSnapshot(wrapped)).toThrow(
       /wrap.*horizontal|vertical.*wrap/i,
     );
-  });
-
-  it.each([
-    ['horizontal', 'horizontal'],
-    ['horizontal', 'vertical'],
-    ['vertical', 'vertical'],
-  ] as const)(
-    'rejects Baseline on the %s axis of a %s layout at the native boundary',
-    (axis, direction) => {
-      const graph = createStandaloneSceneGraph();
-      graph.addNode(
-        node('frame', 'root', {
-          children: {
-            flexLayout: {
-              ...DEFAULT_FLEX_LAYOUT,
-              direction,
-              alignment: { horizontal: 'center', vertical: 'center' },
-            },
-          },
-        }),
-      );
-
-      const snapshot = JSON.parse(
-        JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
-      );
-      snapshot.nodes[0].components.children.flexLayout.alignment[axis] =
-        'baseline';
-      expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(
+    for (const [axis, direction] of [
+      ['horizontal', 'horizontal'],
+      ['horizontal', 'vertical'],
+      ['vertical', 'vertical'],
+    ] as const) {
+      const copy = JSON.parse(originals[direction]);
+      // The Baseline fixtures originally used the default non-wrapping layout.
+      copy.nodes[0].components.children.flexLayout.wrap = false;
+      copy.nodes[0].components.children.flexLayout.alignment[axis] = 'baseline';
+      expect(() => decodeNativeSceneSnapshot(copy)).toThrow(
         /baseline.*horizontal layout.*vertical alignment/i,
       );
-    },
-  );
+    }
+    for (const field of ['wrap', 'counterAxis', 'stacking'] as const) {
+      const copy = JSON.parse(originals.default);
+      delete copy.nodes[0].components.children.flexLayout[field];
+      expect(() => decodeNativeSceneSnapshot(copy)).toThrow(
+        new RegExp(`${field}.*required`, 'i'),
+      );
+    }
+  });
 
-  it.each([
-    [{ min: -1 }, /min.*non-negative/i],
-    [{ max: -1 }, /max.*non-negative/i],
-    [{ min: 80, max: 20 }, /min.*must not exceed.*max/i],
-  ] as const)(
-    'rejects a non-canonical layout bound at the native boundary',
-    (horizontal, message) => {
-      const graph = createStandaloneSceneGraph();
+  it('round-trips each runtime-projected Flex hierarchy through one native document', () => {
+    const cases = [
+      {
+        name: 'main-axis Fill under Hug',
+        layout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'hug' as const, vertical: 'fixed' as const },
+        },
+        childSizing: {
+          horizontal: 'fill' as const,
+          vertical: 'fixed' as const,
+        },
+      },
+      {
+        name: 'only cross-axis Fill children under Hug',
+        layout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'fixed' as const, vertical: 'hug' as const },
+        },
+        childSizing: {
+          horizontal: 'fixed' as const,
+          vertical: 'fill' as const,
+        },
+      },
+      {
+        name: 'automatic distribution on a non-empty Hug main axis',
+        layout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'hug' as const, vertical: 'fixed' as const },
+          distribution: { mode: 'between' as const, gap: 10 },
+        },
+        childSizing: {
+          horizontal: 'fixed' as const,
+          vertical: 'fixed' as const,
+        },
+      },
+      {
+        name: 'wrapped cross-axis Fill',
+        layout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'fixed' as const, vertical: 'fixed' as const },
+          wrap: true,
+        },
+        childSizing: {
+          horizontal: 'fixed' as const,
+          vertical: 'fill' as const,
+        },
+      },
+    ];
+    const graph = createStandaloneSceneGraph();
+    const roots = cases.map(({ layout, childSizing }, index) => {
+      const root = `layout-${index}`;
+      graph.addNode(node('frame', root, { children: { flexLayout: layout } }));
       graph.addNode(
-        node('rect', 'root', {
-          layoutChild: {
-            sizing: { horizontal: 'fixed', vertical: 'fixed' },
-            participation: 'flow',
-            bounds: { horizontal: {}, vertical: {} },
-          },
-        }),
-      );
-      const snapshot = JSON.parse(
-        JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
-      );
-      snapshot.nodes[0].components.layoutChild.bounds.horizontal = horizontal;
-      expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(message);
-    },
-  );
-
-  it.each([
-    {
-      name: 'main-axis Fill under Hug',
-      layout: {
-        ...DEFAULT_FLEX_LAYOUT,
-        sizing: { horizontal: 'hug' as const, vertical: 'fixed' as const },
-      },
-      childSizing: { horizontal: 'fill' as const, vertical: 'fixed' as const },
-    },
-    {
-      name: 'only cross-axis Fill children under Hug',
-      layout: {
-        ...DEFAULT_FLEX_LAYOUT,
-        sizing: { horizontal: 'fixed' as const, vertical: 'hug' as const },
-      },
-      childSizing: { horizontal: 'fixed' as const, vertical: 'fill' as const },
-    },
-    {
-      name: 'automatic distribution on a non-empty Hug main axis',
-      layout: {
-        ...DEFAULT_FLEX_LAYOUT,
-        sizing: { horizontal: 'hug' as const, vertical: 'fixed' as const },
-        distribution: { mode: 'between' as const, gap: 10 },
-      },
-      childSizing: {
-        horizontal: 'fixed' as const,
-        vertical: 'fixed' as const,
-      },
-    },
-    {
-      name: 'wrapped cross-axis Fill',
-      layout: {
-        ...DEFAULT_FLEX_LAYOUT,
-        sizing: { horizontal: 'fixed' as const, vertical: 'fixed' as const },
-        wrap: true,
-      },
-      childSizing: { horizontal: 'fixed' as const, vertical: 'fill' as const },
-    },
-  ])(
-    'preserves $name for the runtime layout projection',
-    ({ layout, childSizing }) => {
-      const graph = createStandaloneSceneGraph();
-      graph.addNode(
-        node('frame', 'root', { children: { flexLayout: layout } }),
-      );
-      graph.addNode(
-        node('rect', 'child', {
+        node('rect', `${root}-child`, {
           layoutChild: {
             sizing: childSizing,
             participation: 'flow',
             bounds: { horizontal: {}, vertical: {} },
           },
         }),
-        'root',
+        root,
       );
-
-      const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
-      const restored = decodeNativeSceneSnapshot(
-        JSON.parse(JSON.stringify(snapshot)),
-      );
-      try {
-        expect(encodeNativeSceneSnapshot(restored, ['root'])).toEqual(snapshot);
+      return root;
+    });
+    const snapshot = encodeNativeSceneSnapshot(graph, roots);
+    const restored = decodeNativeSceneSnapshot(
+      JSON.parse(JSON.stringify(snapshot)),
+    );
+    try {
+      expect(encodeNativeSceneSnapshot(restored, roots)).toEqual(snapshot);
+      for (const [index, { name, layout, childSizing }] of cases.entries()) {
+        const root = roots[index]!;
         expect(
-          restored.getNode('root')?.components.children?.flexLayout,
+          restored.getNode(root)?.components.children?.flexLayout,
+          name,
         ).toEqual(layout);
         expect(
-          restored.getNode('child')?.components.layoutChild?.sizing,
+          restored.getNode(`${root}-child`)?.components.layoutChild?.sizing,
+          name,
         ).toEqual(childSizing);
-      } finally {
-        restored.destroy();
-        graph.destroy();
       }
-    },
-  );
+    } finally {
+      restored.destroy();
+      graph.destroy();
+    }
+  });
 
   it('preserves dormant wrapped cross-axis Fill on hidden and absolute children', () => {
     const graph = createStandaloneSceneGraph();
@@ -1527,26 +1510,6 @@ describe('NativeSceneSnapshotV4', () => {
       graph.destroy();
     }
   });
-
-  it.each(['wrap', 'counterAxis', 'stacking'] as const)(
-    'rejects a missing required current Flex %s field instead of migrating an old snapshot',
-    (field) => {
-      const graph = createStandaloneSceneGraph();
-      graph.addNode(
-        node('frame', 'root', {
-          children: { flexLayout: DEFAULT_FLEX_LAYOUT },
-        }),
-      );
-      const snapshot = JSON.parse(
-        JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
-      );
-      delete snapshot.nodes[0].components.children.flexLayout[field];
-
-      expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(
-        new RegExp(`${field}.*required`, 'i'),
-      );
-    },
-  );
 
   it('rejects unknown virtual property leaves and removed binding target metadata', () => {
     const graph = createStandaloneSceneGraph();
@@ -1614,12 +1577,13 @@ describe('NativeSceneSnapshotV4', () => {
     );
   });
 
-  it.each([
-    'bogus-target-key',
-    'transform:width:extra',
-    'appearance-visibility:extra',
-    'fill::paint',
-  ])('rejects non-canonical value-source target key %s', (targetKey) => {
+  it('rejects every non-canonical value-source target key independently', () => {
+    const keys = [
+      'bogus-target-key',
+      'transform:width:extra',
+      'appearance-visibility:extra',
+      'fill::paint',
+    ] as const;
     const graph = createStandaloneSceneGraph();
     graph.addNode(
       node('rect', 'root', {
@@ -1628,16 +1592,16 @@ describe('NativeSceneSnapshotV4', () => {
         },
       }),
     );
-    const snapshot = JSON.parse(
-      JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
-    );
-    snapshot.nodes[0].components.valueSources.sources = {
-      [targetKey]: { source: '{size.width}' },
-    };
-
-    expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(
-      /canonical binding target/i,
-    );
+    const original = JSON.stringify(encodeNativeSceneSnapshot(graph, ['root']));
+    for (const targetKey of keys) {
+      const snapshot = JSON.parse(original);
+      snapshot.nodes[0].components.valueSources.sources = {
+        [targetKey]: { source: '{size.width}' },
+      };
+      expect(() => decodeNativeSceneSnapshot(snapshot), targetKey).toThrow(
+        /canonical binding target/i,
+      );
+    }
   });
 
   it('rejects unrelated detached nodes and structurally malformed components', () => {

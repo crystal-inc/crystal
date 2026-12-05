@@ -22,6 +22,11 @@ export function activeTransaction(ydoc: Y.Doc): Y.Transaction | null {
   return ydoc._transaction;
 }
 
+/** A body edit is observable in the CRDT before its deep observers publish a revision. */
+export function hasUnpublishedTransactions(ydoc: Y.Doc): boolean {
+  return ydoc._transactionCleanups.length > 0;
+}
+
 /** True when `transaction` is the only transaction awaiting observer
  * publication. A transaction opened from an observer is queued behind the one
  * being published, whose changes may not have reached any read mirror yet. */

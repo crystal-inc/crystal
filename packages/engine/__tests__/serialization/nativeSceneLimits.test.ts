@@ -7,6 +7,9 @@ import { assertNativeSceneLimit } from '../../src/serialization/nativeSceneLimit
 import {
   createNativeSceneResourceBundle,
   encodeNativeSceneSnapshot,
+  decodeNativeSceneSnapshot,
+  decodeNativeSceneResourceBundle,
+  collectNativeSceneSelectedNodeIds,
   NATIVE_SCENE_RESOURCE_LIMITS,
   NATIVE_SCENE_SNAPSHOT_LIMITS,
   parseNativeSceneSnapshot,
@@ -39,112 +42,119 @@ function emptyResources(overrides: Record<string, unknown> = {}) {
 }
 
 describe('native scene locked limit boundaries', () => {
-  it.each([
-    ...Object.entries(NATIVE_SCENE_SNAPSHOT_LIMITS).map(
-      ([name, limit]) => [`snapshot.${name}`, limit] as const,
-    ),
-    ...Object.entries(NATIVE_SCENE_RESOURCE_LIMITS).map(
-      ([name, limit]) => [`resources.${name}`, limit] as const,
-    ),
-  ])(
-    'accepts %s exactly and rejects limit + 1 arithmetically',
-    (name, limit) => {
-      expect(() => assertNativeSceneLimit(limit, limit, name)).not.toThrow();
-      expect(() => assertNativeSceneLimit(limit + 1, limit, name)).toThrow(
-        name,
-      );
-    },
-  );
-
-  it('deterministically reaches node, root, depth, and string limits', () => {
-    const nodesAtLimit = Array.from(
-      { length: NATIVE_SCENE_SNAPSHOT_LIMITS.maxNodes },
-      (_unused, index) =>
-        snapshotNode(`node-${index}`, index === 0 ? null : 'node-0'),
-    );
-    const nodeSnapshot = {
-      schemaVersion: 4,
-      rootIds: ['node-0'],
-      nodes: nodesAtLimit,
-    };
-    expect(() => parseNativeSceneSnapshot(nodeSnapshot)).not.toThrow();
+  it('locks the snapshot and resource wire budgets and treats the upper bound as inclusive', () => {
+    expect(NATIVE_SCENE_SNAPSHOT_LIMITS).toEqual({
+      maxNodes: 10_000,
+      maxRoots: 256,
+      maxDepth: 9_999,
+      maxStringLength: 16_384,
+      maxCanonicalJsonBytes: 64 * 1024 * 1024,
+      maxComponentItems: 2_048,
+      maxPathVertices: 100_000,
+    });
+    expect(NATIVE_SCENE_RESOURCE_LIMITS).toEqual({
+      maxFonts: 128,
+      maxImages: 512,
+      maxPrograms: 256,
+      maxTokenSets: 256,
+      maxTokenThemes: 256,
+      maxTokenThemeGroups: 128,
+      maxActiveTokenThemes: 128,
+      maxTokensPerSet: 10_000,
+      maxEntryBytes: 20 * 1024 * 1024,
+      maxBundleBytes: 128 * 1024 * 1024,
+      maxImageDimension: 32_768,
+      maxImagePixels: 100_000_000,
+      maxCanonicalJsonBytes: 256 * 1024 * 1024,
+    });
+    const { maxBundleBytes } = NATIVE_SCENE_RESOURCE_LIMITS;
+    const label = 'Resource bundle total byte bound';
     expect(() =>
-      parseNativeSceneSnapshot({
-        ...nodeSnapshot,
-        nodes: [...nodesAtLimit, snapshotNode('node-over-limit', 'node-0')],
-      }),
-    ).toThrow(/nodes/i);
-
-    const rootsAtLimit = Array.from(
-      { length: NATIVE_SCENE_SNAPSHOT_LIMITS.maxRoots },
-      (_unused, index) => `root-${index}`,
-    );
-    const rootNodes = rootsAtLimit.map((id) => snapshotNode(id));
-    expect(() =>
-      parseNativeSceneSnapshot({
-        schemaVersion: 4,
-        nodes: rootNodes,
-        rootIds: rootsAtLimit,
-      }),
+      assertNativeSceneLimit(maxBundleBytes, maxBundleBytes, label),
     ).not.toThrow();
     expect(() =>
-      parseNativeSceneSnapshot({
-        schemaVersion: 4,
-        nodes: [...rootNodes, snapshotNode('root-over-limit')],
-        rootIds: [...rootsAtLimit, 'root-over-limit'],
-      }),
-    ).toThrow(/roots/i);
+      assertNativeSceneLimit(maxBundleBytes + 1, maxBundleBytes, label),
+    ).toThrow(`${label} exceeds limit ${maxBundleBytes}`);
+  });
 
-    const depthNodes = Array.from(
-      { length: NATIVE_SCENE_SNAPSHOT_LIMITS.maxDepth + 1 },
-      (_unused, index) =>
-        snapshotNode(
-          `depth-${index}`,
-          index === 0 ? null : `depth-${index - 1}`,
-        ),
+  it('rejects a declared resource byte overflow before inspecting array entries', () => {
+    const { maxEntryBytes } = NATIVE_SCENE_RESOURCE_LIMITS;
+    const oversized: number[] = [];
+    oversized[maxEntryBytes] = 0;
+    const fonts = [{ id: 'large', bytes: oversized }];
+    expect(() =>
+      decodeNativeSceneResourceBundle(emptyResources({ fonts })),
+    ).toThrow(
+      `resource bundle.fonts[0].bytes byte bound exceeds limit ${maxEntryBytes}`,
     );
+  });
+
+  it('admits one forest at the exact node, root and string limits and rejects each overflow', () => {
+    const { maxNodes, maxRoots, maxStringLength } =
+      NATIVE_SCENE_SNAPSHOT_LIMITS;
+    const firstRoot = snapshotNode('node-0');
+    const otherRoots = Array.from({ length: maxRoots - 1 }, (_, index) =>
+      snapshotNode(`node-${index + 1}`),
+    );
+    firstRoot.name = 'x'.repeat(maxStringLength);
+    const children = Array.from({ length: maxNodes - maxRoots }, (_, index) =>
+      snapshotNode(`node-${index + maxRoots}`, firstRoot.id),
+    );
+    const roots = [firstRoot, ...otherRoots];
+    const nodes = [firstRoot, ...children, ...otherRoots];
+    const rootIds = roots.map(({ id }) => id);
+    const snapshot = { schemaVersion: 4, rootIds, nodes };
+    const admitted = parseNativeSceneSnapshot(snapshot);
+    expect(admitted.nodes).toHaveLength(maxNodes);
+    expect(admitted.rootIds).toEqual(rootIds);
+    expect(admitted.nodes[0]?.name).toHaveLength(maxStringLength);
+
     expect(() =>
       parseNativeSceneSnapshot({
-        schemaVersion: 4,
-        nodes: depthNodes,
-        rootIds: ['depth-0'],
-      }),
-    ).not.toThrow();
-    expect(() =>
-      parseNativeSceneSnapshot({
-        schemaVersion: 4,
+        ...snapshot,
         nodes: [
-          ...depthNodes,
-          snapshotNode(
-            `depth-${NATIVE_SCENE_SNAPSHOT_LIMITS.maxDepth + 1}`,
-            `depth-${NATIVE_SCENE_SNAPSHOT_LIMITS.maxDepth}`,
-          ),
+          firstRoot,
+          ...children,
+          snapshotNode('node-over-limit', firstRoot.id),
+          ...otherRoots,
         ],
-        rootIds: ['depth-0'],
       }),
-    ).toThrow(/depth/i);
+    ).toThrow(/snapshot has too many nodes/i);
 
-    const stringNode = snapshotNode('string');
-    stringNode.name = 'x'.repeat(NATIVE_SCENE_SNAPSHOT_LIMITS.maxStringLength);
+    const extraRoot = { ...children[0]!, parentId: null };
     expect(() =>
       parseNativeSceneSnapshot({
         schemaVersion: 4,
-        nodes: [stringNode],
-        rootIds: ['string'],
+        nodes: [...roots, extraRoot],
+        rootIds: [...rootIds, extraRoot.id],
       }),
-    ).not.toThrow();
+    ).toThrow(/snapshot has too many roots/i);
+
+    const longName = { ...firstRoot, name: `${firstRoot.name}x` };
     expect(() =>
       parseNativeSceneSnapshot({
         schemaVersion: 4,
-        nodes: [
-          {
-            ...stringNode,
-            name: `${stringNode.name}x`,
-          },
-        ],
-        rootIds: ['string'],
+        nodes: [longName],
+        rootIds: [longName.id],
       }),
     ).toThrow(/long/i);
+  }, 30_000);
+
+  it('round-trips a deeply nested editable forest and rejects a disconnected cycle', () => {
+    const depth = 6000;
+    const nodes = Array.from({ length: depth }, (_, index) =>
+      snapshotNode(String(index), index === 0 ? null : String(index - 1)),
+    );
+    const input = { schemaVersion: 4, rootIds: ['0'], nodes };
+    const graph = decodeNativeSceneSnapshot(input);
+    expect(graph.getDescendants('0').length).toBe(depth - 1);
+    const encoded = encodeNativeSceneSnapshot(graph, ['0']);
+    expect(encoded.nodes.at(-1)?.id).toBe(String(depth - 1));
+    expect(collectNativeSceneSelectedNodeIds(encoded, ['0'])).toHaveLength(depth);
+    graph.removeNode('0');
+    expect(graph.getAllNodes().size).toBe(0);
+    nodes[1]!.parentId = String(depth - 1);
+    expect(() => parseNativeSceneSnapshot(input)).toThrow(/cycle/);
   }, 30_000);
 
   it('deterministically reaches component-item and path-vertex limits', () => {
@@ -193,119 +203,215 @@ describe('native scene locked limit boundaries', () => {
       atLimit.nodes[0]!.components.path!.subPaths[0]!.vertices,
     ).toHaveLength(NATIVE_SCENE_SNAPSHOT_LIMITS.maxPathVertices);
 
-    const tooManyItems = JSON.parse(JSON.stringify(atLimit));
-    tooManyItems.nodes[0].components.fills.fills.push(fill);
-    expect(() => parseNativeSceneSnapshot(tooManyItems)).toThrow(/too many/i);
-    const tooManyVertices = JSON.parse(JSON.stringify(atLimit));
-    tooManyVertices.nodes[0].components.path.subPaths[0].vertices.push({
-      x: 0,
-      y: 0,
-      handleIn: null,
-      handleOut: null,
-      vertexType: 'straight',
-    });
+    const atLimitNode = atLimit.nodes[0]!;
+    const { fills, path } = atLimitNode.components;
+    const subPath = path!.subPaths[0]!;
+    // Keep the companion component valid and small on each rejected wire.
+    const tooManyItems = {
+      ...atLimit,
+      nodes: [
+        {
+          ...atLimitNode,
+          components: {
+            ...atLimitNode.components,
+            fills: { ...fills!, fills: [...fills!.fills, fill] },
+            path: {
+              ...path!,
+              subPaths: [
+                { ...subPath, vertices: subPath.vertices.slice(0, 2) },
+              ],
+            },
+          },
+        },
+      ],
+    };
+    expect(() => parseNativeSceneSnapshot(tooManyItems)).toThrow(
+      /fills\.fills has too many items/i,
+    );
+
+    const tooManyVertices = {
+      ...atLimit,
+      nodes: [
+        {
+          ...atLimitNode,
+          components: {
+            ...atLimitNode.components,
+            fills: { ...fills!, fills: fills!.fills.slice(0, 1) },
+            path: {
+              ...path!,
+              subPaths: [
+                {
+                  ...subPath,
+                  vertices: [
+                    ...subPath.vertices,
+                    {
+                      x: 0,
+                      y: 0,
+                      handleIn: null,
+                      handleOut: null,
+                      vertexType: 'straight',
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      ],
+    };
     expect(() => parseNativeSceneSnapshot(tooManyVertices)).toThrow(
-      /vertices/i,
+      /subPaths has too many vertices/i,
     );
   }, 30_000);
 
-  it('deterministically reaches resource collection count limits', () => {
-    const fonts = Array.from(
-      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxFonts + 1 },
-      (_unused, index) => ({
-        id: `font-${index.toString().padStart(3, '0')}`,
-        family: 'Family',
-        weight: 400,
-        style: 'normal' as const,
-        bytes: [0],
-      }),
-    );
-    expect(() =>
-      createNativeSceneResourceBundle(
-        emptyResources({ fonts: fonts.slice(0, -1) }),
-      ),
-    ).not.toThrow();
-    expect(() =>
-      createNativeSceneResourceBundle(emptyResources({ fonts })),
-    ).toThrow(/font/i);
-
-    const images = Array.from(
-      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxImages + 1 },
-      (_unused, index) => ({
-        id: `image-${index.toString().padStart(3, '0')}`,
-        mimeType: 'image/png' as const,
-        width: 1,
-        height: 1,
-        bytes: [0],
-      }),
-    );
-    expect(() =>
-      createNativeSceneResourceBundle(
-        emptyResources({ images: images.slice(0, -1) }),
-      ),
-    ).not.toThrow();
-    expect(() =>
-      createNativeSceneResourceBundle(emptyResources({ images })),
-    ).toThrow(/image/i);
-
+  it('admits one full set of resource collections and rejects each independent count overflow', () => {
+    const limits = NATIVE_SCENE_RESOURCE_LIMITS;
+    const fonts = Array.from({ length: limits.maxFonts }, (_, index) => ({
+      id: `font-${index}`,
+      family: 'Family',
+      weight: 400,
+      style: 'normal' as const,
+      bytes: [0],
+    }));
+    const images = Array.from({ length: limits.maxImages }, (_, index) => ({
+      id: `image-${index}`,
+      mimeType: 'image/png' as const,
+      width: 1,
+      height: 1,
+      bytes: [0],
+    }));
     const tokenSets = Array.from(
-      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets + 1 },
-      (_unused, index) => ({ id: `set-${index}`, name: 'Set', tokens: {} }),
+      { length: limits.maxTokenSets },
+      (_, index) => ({
+        id: `set-${index}`,
+        name: 'Set',
+        tokens: {},
+      }),
     );
-    expect(() =>
-      createNativeSceneResourceBundle(
-        emptyResources({ tokenSets: tokenSets.slice(0, -1) }),
-      ),
-    ).not.toThrow();
-    expect(() =>
-      createNativeSceneResourceBundle(emptyResources({ tokenSets })),
-    ).toThrow(/sets/i);
-
+    const tokenSetStatuses = tokenSets.map(({ id: tokenSetId }) => ({
+      tokenSetId,
+      status: 'enabled' as const,
+    }));
     const themes = Array.from(
-      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemes + 1 },
-      (_unused, index) => ({
+      { length: limits.maxTokenThemes },
+      (_, index) => ({
         id: `mode-${index}`,
         name: 'Mode',
-        themeGroupId: 'group',
-        tokenSetStatuses: [],
+        themeGroupId: 'collection-0',
+        tokenSetStatuses: index === 0 ? tokenSetStatuses : [],
       }),
     );
+    const themeIds = themes.map(({ id }) => id);
+    const themeGroups = Array.from(
+      { length: limits.maxTokenThemeGroups },
+      (_, index) => ({
+        id: `collection-${index}`,
+        name: 'Group',
+        themeIds: index === 0 ? themeIds : [],
+      }),
+    );
+    const admitted = createNativeSceneResourceBundle(
+      emptyResources({
+        fonts,
+        images,
+        tokenSets,
+        themes,
+        themeGroups,
+      }),
+    );
+    expect(admitted.fonts).toHaveLength(limits.maxFonts);
+    expect(admitted.images).toHaveLength(limits.maxImages);
+    expect(admitted.tokenSets).toHaveLength(limits.maxTokenSets);
+    expect(admitted.themes).toHaveLength(limits.maxTokenThemes);
+    expect(admitted.themeGroups).toHaveLength(limits.maxTokenThemeGroups);
+    expect(
+      admitted.themes.find(({ id }) => id === 'mode-0')?.tokenSetStatuses,
+    ).toEqual(tokenSetStatuses);
+    expect(
+      admitted.themeGroups.find(({ id }) => id === 'collection-0')?.themeIds,
+    ).toEqual(themeIds);
+
     expect(() =>
       createNativeSceneResourceBundle(
         emptyResources({
-          themes: themes.slice(0, -1),
-          themeGroups: [
-            {
-              id: 'group',
-              name: 'Group',
-              themeIds: themes.slice(0, -1).map(({ id }) => id),
-            },
+          fonts: [...fonts, { ...fonts[0]!, id: 'font-over-limit' }],
+        }),
+      ),
+    ).toThrow(/resource bundle\.fonts count exceeds limit/i);
+    expect(() =>
+      createNativeSceneResourceBundle(
+        emptyResources({
+          images: [...images, { ...images[0]!, id: 'image-over-limit' }],
+        }),
+      ),
+    ).toThrow(/resource bundle\.images count exceeds limit/i);
+    expect(() =>
+      createNativeSceneResourceBundle(
+        emptyResources({
+          tokenSets: [
+            ...tokenSets,
+            { id: 'set-over-limit', name: 'Set', tokens: {} },
           ],
         }),
       ),
-    ).not.toThrow();
-    expect(() =>
-      createNativeSceneResourceBundle(emptyResources({ themes })),
-    ).toThrow(/themes/i);
+    ).toThrow(/resource bundle\.tokenSets count exceeds limit/i);
 
-    const themeGroups = Array.from(
-      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemeGroups + 1 },
-      (_unused, index) => ({
-        id: `collection-${index}`,
-        name: 'Group',
-        themeIds: [],
-      }),
-    );
+    const themesWithoutSelection = [
+      { ...themes[0]!, tokenSetStatuses: [] },
+      ...themes.slice(1),
+    ];
+    const extraTheme = {
+      ...themes[1]!,
+      id: 'mode-over-limit',
+      themeGroupId: 'collection-1',
+    };
     expect(() =>
       createNativeSceneResourceBundle(
         emptyResources({
-          themeGroups: themeGroups.slice(0, -1),
+          themes: [...themesWithoutSelection, extraTheme],
+          themeGroups: [
+            themeGroups[0]!,
+            { ...themeGroups[1]!, themeIds: [extraTheme.id] },
+          ],
         }),
       ),
-    ).not.toThrow();
+    ).toThrow(/resource bundle\.themes count exceeds limit/i);
     expect(() =>
-      createNativeSceneResourceBundle(emptyResources({ themeGroups })),
-    ).toThrow(/groups/i);
+      createNativeSceneResourceBundle(
+        emptyResources({
+          themeGroups: [
+            { ...themeGroups[0]!, themeIds: [] },
+            ...themeGroups.slice(1),
+            { id: 'collection-over-limit', name: 'Group', themeIds: [] },
+          ],
+        }),
+      ),
+    ).toThrow(/resource bundle\.themeGroups count exceeds limit/i);
+
+    const selected = themes[0]!;
+    const group = themeGroups[0]!;
+    expect(() =>
+      createNativeSceneResourceBundle(
+        emptyResources({
+          tokenSets,
+          themes: [
+            {
+              ...selected,
+              tokenSetStatuses: [...tokenSetStatuses, tokenSetStatuses[0]!],
+            },
+          ],
+          themeGroups: [{ ...group, themeIds: [selected.id] }],
+        }),
+      ),
+    ).toThrow(/tokenSetStatuses has too many entries/i);
+    expect(() =>
+      createNativeSceneResourceBundle(
+        emptyResources({
+          themes: themesWithoutSelection,
+          themeGroups: [{ ...group, themeIds: [...themeIds, themeIds[0]!] }],
+        }),
+      ),
+    ).toThrow(/themeIds has too many entries/i);
   });
 
   it('deterministically reaches active-mode and tokens-per-set limits', () => {
@@ -352,8 +458,8 @@ describe('native scene locked limit boundaries', () => {
 
     const tokens = Object.fromEntries(
       Array.from(
-        { length: NATIVE_SCENE_RESOURCE_LIMITS.maxTokensPerSet + 1 },
-        (_unused, index) => [
+        { length: NATIVE_SCENE_RESOURCE_LIMITS.maxTokensPerSet },
+        (_, index) => [
           `token-${index}`,
           {
             name: `Token ${index}`,
@@ -363,101 +469,13 @@ describe('native scene locked limit boundaries', () => {
         ],
       ),
     );
-    expect(() =>
-      createNativeSceneResourceBundle(
-        emptyResources({
-          tokenSets: [
-            {
-              id: 'set',
-              name: 'Set',
-              tokens: Object.fromEntries(
-                Object.entries(tokens).slice(0, -1),
-              ),
-            },
-          ],
-        }),
-      ),
-    ).not.toThrow();
-    expect(() =>
-      createNativeSceneResourceBundle(
-        emptyResources({
-          tokenSets: [{ id: 'set', name: 'Set', tokens: tokens }],
-        }),
-      ),
-    ).toThrow(/tokens/i);
-  });
-
-  it('deterministically reaches selected-set and collection-mode limits', () => {
-    const sets = Array.from(
-      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets },
-      (_unused, index) => ({ id: `set-${index}`, name: 'Set', tokens: {} }),
+    const tokenSet = { id: 'set', name: 'Set', tokens };
+    const input = emptyResources({ tokenSets: [tokenSet] });
+    expect(() => createNativeSceneResourceBundle(input)).not.toThrow();
+    tokens['token-over-limit'] = { ...tokens['token-0']!, name: 'Overflow' };
+    expect(() => createNativeSceneResourceBundle(input)).toThrow(
+      /has too many tokens/i,
     );
-    const tokenSetStatuses = sets.map(({ id: tokenSetId }) => ({
-      tokenSetId,
-      status: 'enabled' as const,
-    }));
-    expect(() =>
-      createNativeSceneResourceBundle(
-        emptyResources({
-          tokenSets: sets,
-          themes: [
-            { id: 'mode', name: 'Mode', themeGroupId: 'group', tokenSetStatuses },
-          ],
-          themeGroups: [{ id: 'group', name: 'Group', themeIds: ['mode'] }],
-        }),
-      ),
-    ).not.toThrow();
-    expect(() =>
-      createNativeSceneResourceBundle(
-        emptyResources({
-          tokenSets: sets,
-          themes: [
-            {
-              id: 'mode',
-              name: 'Mode',
-              themeGroupId: 'group',
-              tokenSetStatuses: [...tokenSetStatuses, tokenSetStatuses[0]!],
-            },
-          ],
-          themeGroups: [{ id: 'group', name: 'Group', themeIds: ['mode'] }],
-        }),
-      ),
-    ).toThrow(/tokenSetStatuses|entries/i);
-
-    const modes = Array.from(
-      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemes },
-      (_unused, index) => ({
-        id: `mode-${index}`,
-        name: 'Mode',
-        themeGroupId: 'collection',
-        tokenSetStatuses: [],
-      }),
-    );
-    const themeIds = modes.map(({ id }) => id);
-    expect(() =>
-      createNativeSceneResourceBundle(
-        emptyResources({
-          themes: modes,
-          themeGroups: [
-            { id: 'collection', name: 'Group', themeIds },
-          ],
-        }),
-      ),
-    ).not.toThrow();
-    expect(() =>
-      createNativeSceneResourceBundle(
-        emptyResources({
-          themes: modes,
-          themeGroups: [
-            {
-              id: 'collection',
-              name: 'Group',
-              themeIds: [...themeIds, themeIds[0]!],
-            },
-          ],
-        }),
-      ),
-    ).toThrow(/themeIds|entries/i);
   });
 
   it('deterministically reaches image dimension and pixel limits', () => {

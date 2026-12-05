@@ -12,6 +12,8 @@
  */
 
 import * as Y from 'yjs';
+import type { ImageBodyUse } from '@repo/engine/nodes';
+import { isStoredImageKey, sha256 } from '@repo/shared';
 import { TOKENS_ROOT } from '@repo/engine/tokens';
 import { WorkspaceSchemaVersionError } from './workspaceSchema';
 import type { WorkspaceStoredFontResource } from './WorkspaceDoc';
@@ -73,6 +75,12 @@ export const META_UPDATED_AT = 'updatedAt';
 export const META_CREATED_AT = 'createdAt';
 export const META_STORE_VERSION = 'storeVersion';
 export const META_BASE_FONT_SIZE = 'baseFontSize';
+/** Each imported omission merges independently; an arbitrary URL stays within the compact field limit. */
+export function importedImagePlaceholderField(source: string, use: ImageBodyUse): string {
+  return isStoredImageKey(source)
+    ? `importedImage:hash:${source}`
+    : `importedImage:${use}:${sha256(source)}`;
+}
 
 export const KNOWN_ROOTS = new Set([
   META,

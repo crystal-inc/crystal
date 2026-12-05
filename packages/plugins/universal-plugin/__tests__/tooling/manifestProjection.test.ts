@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PluginManifest } from '@crystal/plugin-runtime';
-import { projectHostManifest } from '../../src/tooling/manifestProjection';
+import { projectHostManifest } from '@crystal/universal-plugin/tooling';
 
 const manifest = (overrides: Partial<PluginManifest> = {}): PluginManifest => ({
   manifestVersion: 1,

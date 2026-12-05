@@ -96,11 +96,19 @@ impl RenderState {
     /// `program_pointer_live_visible`) asks for one only while the pointer the
     /// next logical frame would sample differs from the current one's.
     pub fn needs_animation_frame(&self, now_ms: f64) -> bool {
-        self.animation_instances_pending
-            || self.animation_player.needs_frame(now_ms)
+        self.has_pending_animation_inputs() || self.has_time_driven_pixels(now_ms)
+    }
+
+    pub(crate) fn has_pending_animation_inputs(&self) -> bool {
+        self.animation_instances_pending || self.growth_inputs_pending
             || self.resource_needs.animation_uploads_pending
-            || self.program_live_visible > 0
             || self.program_pointer_pending()
+    }
+
+    pub(crate) fn has_time_driven_pixels(&self, now_ms: f64) -> bool {
+        self.animation_player.growth.needs_frame
+            || self.animation_player.needs_frame(now_ms)
+            || self.program_live_visible > 0
     }
 
     /// Whether a pointer-reading program on screen would draw something new
@@ -156,7 +164,7 @@ impl RenderState {
     /// the Skia `Surface` wraps a `BackendRenderTarget` baked at a FIXED size at
     /// init. When the canvas backing store resizes, that target is stale, so Skia
     /// keeps drawing into the old-sized region (content stops tracking the canvas —
-    /// "canvas nie zmienia wielkości po resize"). The only other re-wrap paths
+    /// "the canvas does not change size after a resize"). The only other re-wrap paths
     /// (`init_gl` / `reinit_gl`) drop the WHOLE `RenderState`; this swaps ONLY the
     /// screen so a resize is cheap and cache-preserving.
     ///
@@ -186,25 +194,21 @@ impl RenderState {
         true
     }
 
-    /// Replace the screen surface WITHOUT invalidating tiles/caches. The screen is
-    /// recomposed from cached tile textures every frame (`blit_visible`), so a
-    /// fresh target of the SAME dimensions is sound — on Metal the swapchain
-    /// drawable rotates per frame, so the on-screen driver swaps the screen surface
-    /// each frame before rendering. Dimension CHANGES must go through
-    /// `resize_screen`, which owns the invalidation story.
-    ///
-    /// A mismatched size is a caller bug: debug builds panic (the `debug_assert`),
-    /// but release builds must NOT render into a mismatched target — the swap is
-    /// SKIPPED (old surface kept) with a one-shot `eprintln`, so a stray same-frame
-    /// resize can never silently blit into the wrong dimensions.
-    /// The on-screen surface's current pixel dimensions. On-screen drivers
-    /// compare this against the drawable they are about to wrap: one that no
-    /// longer matches must not be presented, since nothing will have drawn into
-    /// it (see `swap_screen`).
+    /// The on-screen surface's current pixel dimensions.
     pub fn screen_size(&self) -> (i32, i32) {
         (self.screen.width(), self.screen.height())
     }
 
+    /// The persistent screen a presenting target copies from. Its content is the
+    /// last rendered frame; drawing into it is the renderer's job alone.
+    pub fn screen_surface_mut(&mut self) -> &mut Surface {
+        &mut self.screen
+    }
+
+    /// Replace the screen surface WITHOUT invalidating tiles/caches: the next
+    /// render recomposes it completely. Dimension CHANGES must go through
+    /// `resize_screen`, which owns the invalidation story. A mismatched size is a
+    /// caller bug: debug builds panic; release keeps the old surface and warns once.
     pub fn swap_screen(&mut self, screen: Surface) {
         let old = (self.screen.width(), self.screen.height());
         let new = (screen.width(), screen.height());
@@ -333,7 +337,7 @@ impl RenderState {
         let center = viewport_center_tile(&self.bake_viewport());
         self.textures.set_viewport_center(center);
 
-        // The zoom-settle counter is RENDER-driven (`render_settle_frames`, updated in
+        // The zoom-settle counter is RENDER-driven (`zoom_motion`, sampled in
         // `render`), NOT tracked here: a `set_viewport`-driven counter froze the moment
         // a zoom gesture's events stopped. So `set_viewport` no longer touches settle
         // state — it just records the live scale + bake anchor above.
@@ -468,10 +472,21 @@ impl RenderState {
         {
             self.coverage.clear();
         }
-        if next.scene_reveals.is_empty() {
-            self.scene_reveal_region.clear();
+        if !self
+            .animation_player
+            .growth
+            .reveals(&self.chrome.scene_reveals)
+            .is_empty()
+            && self.chrome.scene_reveals != next.scene_reveals
+        {
+            self.program_effect_occurrences.get_mut().discard_revealed();
+            if next.scene_reveals.is_empty() {
+                self.scene_reveal_region.clear();
+                self.scene_presentation.finish();
+            }
         }
         self.animation_instances_pending |= self.chrome.animations != next.animations;
+        self.growth_inputs_pending |= self.chrome.frame_growth != next.frame_growth;
         self.chrome = next;
         true
     }
@@ -525,7 +540,7 @@ impl RenderState {
         let changed = std::mem::take(&mut self.pending_modifier_ids);
         self.compositor_translation = None;
         self.direct_modifier_paint = false;
-        self.direct_paint_plan = None;
+        self.discard_direct_paint();
         self.compositor_uses_group = false;
         // Canonical cleanup reprojects the grid without rasterizing an overlay.
         // It must not poison the next gesture's representation indefinitely.
@@ -543,10 +558,51 @@ impl RenderState {
         super::delta::invalidate_variants_and_repaint_instances(self, variants);
     }
 
+    /// A direct group only changes the screen. A concurrent edit can leave its
+    /// translation there, provided moving its sources cannot change another
+    /// cached occurrence or the input to a program-effect bake.
+    pub(super) fn can_keep_translation_direct(&self) -> bool {
+        if self.modifier_tiles_live || !self.modifiers.is_pure_translation_group() {
+            return false;
+        }
+        if self.pool.instance_count() == 0
+            && self.variant_facts.is_empty()
+            && self.snapshot_pool.is_empty()
+            && !self.program_users.has_effect_hosts()
+        {
+            return true;
+        }
+        let retained: std::collections::HashSet<_> =
+            self.snapshot_pool.retained_variant_ids().collect();
+        crate::scene::shapes_pool::dependent_variant_roots(
+            &self.pool,
+            self.modifiers.active_translation_roots(),
+            [],
+            |id| {
+                self.variant_facts.contains_key(&id)
+                    || retained.contains(&id)
+                    || self.program_users.is_effect_host(id)
+            },
+        )
+        .is_empty()
+    }
+
+    pub(super) fn tiles_use_committed_geometry(&self) -> bool {
+        self.direct_modifier_paint || self.compositor_translation.is_some()
+    }
+
+    pub(super) fn present_translation_directly(&mut self) {
+        self.compositor_translation = None;
+        self.compositor_uses_group = false;
+        self.direct_modifier_paint = true;
+        self.pending_modifier_ids.clear();
+        self.modifier_group_changed = false;
+    }
+
     /// Choose the cheapest correct representation once all writes for this frame
     /// are known. A pure, equal translation of every authored root can reuse the
-    /// committed tile textures directly in compose; every other modifier keeps
-    /// the established live-raster path.
+    /// committed tile textures. A subset can draw the translated scene directly
+    /// when no dependent cached output needs raster invalidation.
     pub(super) fn prepare_pending_modifiers_for_frame(&mut self) {
         if self.pending_modifier_ids.is_empty() && !self.modifier_group_changed {
             return;
@@ -584,17 +640,14 @@ impl RenderState {
         if let Some(translation) = common {
             self.compositor_translation = Some(translation);
             self.direct_modifier_paint = false;
-            self.direct_paint_plan = None;
+            self.discard_direct_paint();
             self.compositor_uses_group = self.modifiers.translation_group_value().is_some();
             self.pending_modifier_ids.clear();
             self.modifier_group_changed = false;
             return;
         }
-        if !self.modifier_tiles_live && self.modifiers.is_pure_translation_group() {
-            self.compositor_translation = None;
-            self.direct_modifier_paint = true;
-            self.pending_modifier_ids.clear();
-            self.modifier_group_changed = false;
+        if self.can_keep_translation_direct() {
+            self.present_translation_directly();
             return;
         }
         self.invalidate_pending_modifiers();
@@ -653,7 +706,7 @@ impl RenderState {
         }
         if self.modifiers.translation_group_membership_revision() != membership_revision {
             self.scene_presentation.clear();
-            self.direct_paint_plan = None;
+            self.discard_direct_paint();
         }
         if let Some(previously_rasterized_ids) = previously_rasterized_ids {
             self.pending_modifier_ids.extend(previously_rasterized_ids);
@@ -785,13 +838,34 @@ impl RenderState {
         super::resource_needs::invalidate_resource_roots(self, users);
     }
 
-    /// Host policy: the minimum time (ms) the live scale must hold still before a
-    /// zoom counts as settled, on top of the stable-frame count. A host that
-    /// renders on its own thread, independently of when input arrives, needs it
-    /// (see `zoom_settle_quiet_ms`); a host that renders once per input frame
-    /// leaves it at `0.0`. Negative or non-finite values mean `0.0`.
-    pub fn set_zoom_settle_quiet_ms(&mut self, ms: f64) {
-        self.zoom_settle_quiet_ms = if ms.is_finite() && ms > 0.0 { ms } else { 0.0 };
+    /// Host policy: the time (ms) a motion channel (zoom, presence, viewport)
+    /// must hold still to count as settled, in place of a render-tick count. A
+    /// host that renders on its own thread needs it and wakes at
+    /// `settle_due_ms`; one rendering once per input frame leaves it at `0.0`.
+    /// Negative or non-finite values mean `0.0`.
+    pub fn set_settle_quiet_ms(&mut self, ms: f64) {
+        self.settle_clock = super::settle::SettleClock::from_quiet_ms(ms);
+    }
+
+    /// When a settle the last frame left open closes under a quiet-time clock:
+    /// the host must render a frame then (to restore fidelity / re-tile a
+    /// settled zoom). `None` when nothing is settling, or under a tick clock,
+    /// whose frames report `Partial` instead.
+    pub fn settle_due_ms(&self) -> Option<f64> {
+        let clock = self.settle_clock;
+        // Fast mode ends once BOTH channels rest.
+        let fast_mode = (self.was_interacting && self.fast_mode_override.is_none())
+            .then(|| {
+                [&self.presence_motion, &self.viewport_motion]
+                    .into_iter()
+                    .filter_map(|channel| channel.quiet_until(clock))
+                    .reduce(f64::max)
+            })
+            .flatten();
+        let zoom = (!self.zoom_settled)
+            .then(|| self.zoom_motion.quiet_until(clock))
+            .flatten();
+        fast_mode.into_iter().chain(zoom).reduce(f64::min)
     }
 
     /// DEV-TOOLS: toggle the phantom-pixel correctness probe (see the `phantom_check`
@@ -816,7 +890,7 @@ impl RenderState {
         // transforms, so an empty/repeated CLEAN keeps its no-op return value.
         self.fast_presence_this_frame = false;
         self.fast_presence_ended_this_frame = true;
-        self.fast_presence_idle_frames = super::FAST_MODE_IDLE_FRAMES;
+        self.presence_motion.end();
         if !self.modifiers.is_empty() {
             self.scene_presentation.finish();
         }
@@ -827,7 +901,7 @@ impl RenderState {
         self.note_program_visibility_change();
         self.compositor_translation = None;
         self.direct_modifier_paint = false;
-        self.direct_paint_plan = None;
+        self.discard_direct_paint();
         self.compositor_uses_group = false;
         self.modifier_group_changed = false;
         if self.modifier_tiles_live {

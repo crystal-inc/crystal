@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { AgentTurnFailureCodeSchema } from '../agent/turn-failure';
 import { AppUsageEventSchema } from '../app-usage/contract';
 import { LegacyAnalyticsFeatureUsedSchema } from './compatibility/index';
+import { IMPORT_FAILURE_CODE_LIST } from './importFailures';
+import { IMPORT_SOURCES, IMPORT_WARNING_CODE_LIST } from './importWarnings';
 
 const id = z.string().min(1).max(512);
 const duration = z.number().int().min(0).max(86_400_000);
@@ -137,6 +139,30 @@ export const AnalyticsDataSchema = z.discriminatedUnion('type', [
       type: z.literal('output'),
       kind: z.enum(['export', 'import', 'share']),
       status,
+    })
+    .strict(),
+  z
+    .object({
+      /** One kind of warning an import reported, and how many times. */
+      type: z.literal('import.warning'),
+      source: z.enum(IMPORT_SOURCES),
+      code: z.enum(IMPORT_WARNING_CODE_LIST),
+      /** Names an `other` warning's kind: a slug, never the warning's text. */
+      detail: slug.optional(),
+      count,
+    })
+    .strict(),
+  z
+    .object({
+      /**
+       * Why an import that already created its file could not fill it. Only a
+       * closed code: never the address, the file or the error's text.
+       */
+      type: z.literal('import.failed'),
+      source: z.enum(IMPORT_SOURCES),
+      code: z.enum(IMPORT_FAILURE_CODE_LIST),
+      /** Who captured the page: Crystal's service, or this device. */
+      engine: z.enum(['crystal', 'device']).optional(),
     })
     .strict(),
   z

@@ -65,7 +65,7 @@ export function TypingGreeting({
   lead,
   className,
 }: {
-  /** The fixed start, e.g. `Hi Filip,` or `Hi,`. */
+  /** The fixed start, e.g. `Hi Maya,` or `Hi,`. */
   readonly lead: string;
   readonly className?: string;
 }) {

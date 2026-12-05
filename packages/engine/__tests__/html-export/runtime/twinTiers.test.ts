@@ -224,14 +224,33 @@ function keyedAncestor(node: Node): string | null {
 }
 
 describe('twin patch tiers', () => {
-  it('tier 1: a fill change mutates only that node body and runs no layout pass', () => {
+  it('tier 1: leaves identical patches inert and changes only the filled body without layout', () => {
     const { graph, root, a } = fixture();
     const { preview, twin, behavior, host } = boot(graph, root);
-    graph.updateCollectionItem(a.id, 'fills', graph.ensureCollectionItemId(a.id, 'fills', 0)!, {
-      visible: true,
-      opacity: 1,
-      paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+    const {
+      runs: initialRuns,
+      cleanups: initialCleanups,
+      compiles: initialCompiles,
+    } = behavior.stats;
+    const initialLayouts = preview.stats.layouts;
+    expect(applyAndRecord(patchOf(graph, root))).toEqual([]);
+    expect(preview.stats.layouts).toBe(initialLayouts);
+    expect(behavior.stats).toMatchObject({
+      runs: initialRuns,
+      cleanups: initialCleanups,
+      compiles: initialCompiles,
     });
+
+    graph.updateCollectionItem(
+      a.id,
+      'fills',
+      graph.ensureCollectionItemId(a.id, 'fills', 0)!,
+      {
+        visible: true,
+        opacity: 1,
+        paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+      },
+    );
     const layouts = preview.stats.layouts;
     const { runs, cleanups } = behavior.stats;
     const records = applyAndRecord(patchOf(graph, root));
@@ -252,49 +271,30 @@ describe('twin patch tiers', () => {
 
   const edits: Record<string, (graph: SceneGraph, id: string) => void> = {
     'stroke weight': (graph, id) =>
-      graph.updateCollectionItem(id, 'strokes', graph.ensureCollectionItemId(id, 'strokes', 0)!, {
-        weight: uniformValue(3),
-      }),
+      graph.updateCollectionItem(
+        id,
+        'strokes',
+        graph.ensureCollectionItemId(id, 'strokes', 0)!,
+        {
+          weight: uniformValue(3),
+        },
+      ),
     'drop shadow radius': (graph, id) =>
-      graph.updateCollectionItem(id, 'effects', graph.ensureCollectionItemId(id, 'effects', 0)!, { radius: 12 }),
+      graph.updateCollectionItem(
+        id,
+        'effects',
+        graph.ensureCollectionItemId(id, 'effects', 0)!,
+        { radius: 12 },
+      ),
     'corner radius': (graph, id) =>
       graph.updateComponent(id, 'cornerRadius', {
         cornerRadius: uniformValue(20),
       }),
   };
 
-  it.each(Object.keys(edits))(
-    'tier 1: a %s change runs no layout pass',
-    (edit) => {
-      const { graph, root, a } = fixture();
-      const { preview, twin, behavior, host } = boot(graph, root);
-      const before = patchOf(graph, root);
-      edits[edit]!(graph, a.id);
-      const after = patchOf(graph, root);
-      // The edit reached the patch: paint markup or the look sheet changed.
-      expect(
-        after.bodyHtml !== before.bodyHtml || after.lookCss !== before.lookCss,
-      ).toBe(true);
-      const layouts = preview.stats.layouts;
-      const { runs, cleanups } = behavior.stats;
-      const records = applyAndRecord(after);
-      const lookStyle = document.querySelector('style[data-crystal-look]')!;
-      expect(records.length).toBeGreaterThan(0);
-      // Only A's own markup and the look sheet are written.
-      for (const r of records)
-        expect(
-          keyedAncestor(r.target) === a.id || lookStyle.contains(r.target),
-        ).toBe(true);
-      expect(preview.stats.layouts).toBe(layouts);
-      expect(twin.stats).toMatchObject({ modelReplacements: 0, relayouts: 0 });
-      expect(behavior.stats).toMatchObject({ runs, cleanups });
-      expect(host.patchFailures).toEqual([]);
-    },
-  );
-
-  it('tier 1: a corner radius change writes the new radius on A alone', () => {
+  it('tier 1: applies separate stroke, shadow and corner radius changes without layout', () => {
     const { graph, root, a, b } = fixture();
-    boot(graph, root);
+    const { preview, twin, behavior, host } = boot(graph, root);
     const radiusOf = (id: string) =>
       keyed(id)!.style.getPropertyValue('--crystal-radius');
     const rxOf = (id: string) =>
@@ -303,15 +303,37 @@ describe('twin patch tiers', () => {
       );
     expect(radiusOf(b.id)).toBe('8px 8px 8px 8px');
     const bMarkup = keyed(b.id)!.outerHTML;
-    graph.updateComponent(a.id, 'cornerRadius', {
-      cornerRadius: uniformValue(20),
-    });
-    const records = applyAndRecord(patchOf(graph, root));
+    let before = patchOf(graph, root);
+    for (const [label, apply] of Object.entries(edits)) {
+      apply(graph, a.id);
+      const after = patchOf(graph, root);
+      expect(
+        after.bodyHtml !== before.bodyHtml || after.lookCss !== before.lookCss,
+        label,
+      ).toBe(true);
+      const layouts = preview.stats.layouts;
+      const { runs, cleanups } = behavior.stats;
+      const records = applyAndRecord(after);
+      const lookStyle = document.querySelector('style[data-crystal-look]')!;
+      expect(records.length, label).toBeGreaterThan(0);
+      for (const r of records)
+        expect(
+          keyedAncestor(r.target) === a.id || lookStyle.contains(r.target),
+          label,
+        ).toBe(true);
+      expect(preview.stats.layouts, label).toBe(layouts);
+      expect(twin.stats, label).toMatchObject({
+        modelReplacements: 0,
+        relayouts: 0,
+      });
+      expect(behavior.stats, label).toMatchObject({ runs, cleanups });
+      expect(host.patchFailures, label).toEqual([]);
+      before = after;
+    }
     expect(radiusOf(a.id)).toBe('20px 20px 20px 20px');
     expect(rxOf(a.id).length).toBeGreaterThan(0);
     expect(rxOf(a.id).every((rx) => rx === '20')).toBe(true);
     expect(keyed(b.id)!.outerHTML).toBe(bMarkup);
-    expect(records.some((r) => keyedAncestor(r.target) === b.id)).toBe(false);
   });
 
   it('tier 1: an opacity change swaps the look sheet and touches no node element', () => {
@@ -399,16 +421,6 @@ describe('twin patch tiers', () => {
       repaints: 0,
     });
     expect(preview.stats.layouts).toBe(layouts + 1);
-  });
-
-  it('an identical patch produces no mutation, no layout and no entry run', () => {
-    const { graph, root } = fixture();
-    const { preview, behavior } = boot(graph, root);
-    const layouts = preview.stats.layouts;
-    const { runs, cleanups, compiles } = behavior.stats;
-    expect(applyAndRecord(patchOf(graph, root))).toEqual([]);
-    expect(preview.stats.layouts).toBe(layouts);
-    expect(behavior.stats).toMatchObject({ runs, cleanups, compiles });
   });
 });
 

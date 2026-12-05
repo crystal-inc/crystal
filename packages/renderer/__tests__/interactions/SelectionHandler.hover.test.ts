@@ -20,6 +20,7 @@ import { LocalScene, componentLayerId } from '@repo/engine/scene';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
+import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import {
   down,
   primaryDown,
@@ -79,12 +80,15 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
       expect(h.ctx.state.select).not.toHaveBeenCalled();
       handler.onPointerMove(move(point.x, point.y), makeCanvas());
       expect(h.selection.hoveredId).toBe(nested.id);
+      // A label yields to content drawn under the pointer, so point at the
+      // name band above the frame (world 20, -10).
+      const labelPoint = { x: 140, y: 30 };
       h.setLabelHit(frame.id);
-      expect(handler.resolveTarget(point, true)).toEqual({
+      expect(handler.resolveTarget(labelPoint, true)).toEqual({
         kind: 'node',
         nodeId: frame.id,
       });
-      handler.onPointerMove(move(point.x, point.y), makeCanvas());
+      handler.onPointerMove(move(labelPoint.x, labelPoint.y), makeCanvas());
       expect(h.selection.hoveredId).toBe(frame.id);
     } finally {
       handler.destroy();
@@ -141,12 +145,14 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
       );
       handler.cancelClickSequence();
       expect(handler.resolveClickTarget(point, true)).toEqual(childTarget);
+      // A label yields to content under the pointer: click its name band.
+      const labelPoint = { x: 20, y: -10 };
       h.setLabelHit('root');
-      expect(handler.resolveClickTarget(point)).toEqual({
+      expect(handler.resolveClickTarget(labelPoint)).toEqual({
         kind: 'node',
         nodeId: 'root',
       });
-      expect(handler.resolveClickTarget(point)).toEqual({
+      expect(handler.resolveClickTarget(labelPoint)).toEqual({
         kind: 'node',
         nodeId: 'root',
       });
@@ -255,7 +261,7 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     }
   });
 
-  it('sets hoveredId to a rect when the cursor is over it', () => {
+  it('hovers a rectangle in Move and releases that hover when switching to Frame', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
       transform: { x: 50, y: 50, width: 100, height: 80, rotation: 0 },
@@ -269,42 +275,30 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     handler.onPointerMove(move(100, 90), canvas);
 
     expect(h.selection.hoveredId).toBe(rect.id);
+
+    h.setActiveTool('frame');
+    handler.onPointerMove(move(100, 90), canvas);
+    expect(h.selection.hoveredId).toBeNull();
   });
 
-  it('sets hoveredId to the frame when hovering an empty frame body', () => {
-    const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
-    });
-    graph.addNode(frame);
-
-    const h = makeHarness(graph);
-    handler.init(h.ctx);
-    const canvas = makeCanvas();
-
-    handler.onPointerMove(move(100, 100), canvas);
-
-    expect(h.selection.hoveredId).toBe(frame.id);
-  });
-
-  it('keeps hoveredId null when hovering a frame-with-children body (avoiding children)', () => {
+  it('hovers the empty ordinary frame body but releases it when an authored child exists', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
     });
     graph.addNode(frame);
-    const child = createNode('rect', {
-      transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
-    });
-    graph.addNode(child, frame.id);
-
     const h = makeHarness(graph);
     handler.init(h.ctx);
     const canvas = makeCanvas();
 
-    // (200, 200) is inside the frame but outside the child (10,10)-(60,60).
-    handler.onPointerMove(move(200, 200), canvas);
+    handler.onPointerMove(move(100, 100), canvas);
+    expect(h.selection.hoveredId).toBe(frame.id);
 
+    graph.addNode(createNode('rect', {
+      transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
+    }), frame.id);
+    reconcileSpatialIndex(graph, h.ctx.spatialIndex, new Set(['__all__']));
+    handler.onPointerMove(move(200, 200), canvas);
     expect(h.selection.hoveredId).toBeNull();
   });
 
@@ -313,18 +307,15 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
   // shared; an AL-only expected parent would hide a regression, not resolve it.
   it.each(
     [0, 1, 3].flatMap((sections) =>
-      [false, true].flatMap((autoLayout) =>
-        (['none', 'root', 'other', 'nested'] as const).map((selection) => ({
-          sections,
-          selection,
-          layout: autoLayout ? 'Auto Layout' : 'ordinary',
-          autoLayout,
-        })),
-      ),
+      [false, true].map((autoLayout) => ({
+        sections,
+        layout: autoLayout ? 'Auto Layout' : 'ordinary',
+        autoLayout,
+      })),
     ),
   )(
-    'keeps $layout root children reachable with $selection selected under $sections Sections, without opening grandchildren',
-    async ({ sections, selection, autoLayout }) => {
+    'keeps $layout root children reachable under $sections Sections, without opening grandchildren',
+    async ({ sections, autoLayout }) => {
       const graph = createStandaloneSceneGraph();
       let parentId: string | null = null;
       for (let level = 0; level < sections; level++) {
@@ -358,33 +349,44 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
       graph.addNode(nested, frame.id);
       graph.addNode(child, nested.id);
       graph.addNode(other);
-      const h = makeHarness(graph);
-      handler.init(h.ctx);
       const canvas = makeCanvas();
+      const startingSelections = {
+        none: null,
+        root: frame.id,
+        other: other.id,
+        nested: nested.id,
+      };
       try {
-        const selected = {
-          none: null,
-          root: frame.id,
-          other: other.id,
-          nested: nested.id,
-        }[selection];
-        if (selected !== null) h.selection.selectedIds.add(selected);
+        // Only the authored graph is shared. Each starting selection enters
+        // the handler with its own local scene, index, input state and cache.
+        for (const [mode, selected] of Object.entries(startingSelections)) {
+          const h = makeHarness(graph);
+          const freshHandler = new SelectionHandler();
+          freshHandler.init(h.ctx);
+          try {
+            if (selected !== null) h.selection.selectedIds.add(selected);
 
-        // Ordinary pointing reaches only the root's direct child, even when
-        // the nested frame is already selected or another branch is selected.
-        handler.onPointerMove(move(70, 70), canvas);
-        expect.soft(h.selection.hoveredId).toBe(nested.id);
-        handler.onPointerDown(down(70, 70), canvas);
-        await handler.onPointerUp(up(70, 70), canvas);
-        expect(h.selection.selectedIds).toEqual(new Set([nested.id]));
+            // Ordinary pointing reaches only the root's direct child.
+            freshHandler.onPointerMove(move(70, 70), canvas);
+            expect
+              .soft(h.selection.hoveredId, `hover with ${mode} selected`)
+              .toBe(nested.id);
+            freshHandler.onPointerDown(down(70, 70), canvas);
+            await freshHandler.onPointerUp(up(70, 70), canvas);
+            expect
+              .soft(h.selection.selectedIds, `click with ${mode} selected`)
+              .toEqual(new Set([nested.id]));
+          } finally {
+            freshHandler.destroy();
+          }
+        }
       } finally {
-        handler.destroy();
         graph.destroy();
       }
     },
   );
 
-  it('hovers an Auto Layout frame body outside its child and the child inside it', () => {
+  it('hovers an Auto Layout child and keeps the empty body selectable from each starting selection', async () => {
     const graph = createStandaloneSceneGraph();
     const frame = createTestNode('frame', {
       transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
@@ -398,139 +400,78 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
       transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
     });
     graph.addNode(child, frame.id);
-
-    const h = makeHarness(graph);
-    handler.init(h.ctx);
+    const other = createTestNode('rect', {
+      transform: { x: 600, y: 0, width: 100, height: 100 },
+    });
+    graph.addNode(other);
     const canvas = makeCanvas();
-
-    handler.onPointerMove(move(200, 200), canvas);
-    expect(h.selection.hoveredId).toBe(frame.id);
-
-    handler.onPointerMove(move(30, 30), canvas);
-    expect(h.selection.hoveredId).toBe(child.id);
+    const startingSelections = { none: null, root: frame.id, other: other.id };
+    try {
+      for (const [mode, selected] of Object.entries(startingSelections)) {
+        const h = makeHarness(graph);
+        const freshHandler = new SelectionHandler();
+        freshHandler.init(h.ctx);
+        try {
+          if (selected !== null) h.selection.selectedIds.add(selected);
+          freshHandler.onPointerMove(move(200, 200), canvas);
+          expect
+            .soft(h.selection.hoveredId, `hover with ${mode} selected`)
+            .toBe(frame.id);
+          if (selected === null) {
+            freshHandler.onPointerMove(move(30, 30), canvas);
+            expect.soft(h.selection.hoveredId).toBe(child.id);
+            freshHandler.onPointerMove(move(200, 200), canvas);
+            expect.soft(h.selection.hoveredId).toBe(frame.id);
+          }
+          freshHandler.onPointerDown(down(200, 200), canvas);
+          await freshHandler.onPointerUp(up(200, 200), canvas);
+          expect
+            .soft(h.selection.selectedIds, `click with ${mode} selected`)
+            .toEqual(new Set([frame.id]));
+        } finally {
+          freshHandler.destroy();
+        }
+      }
+    } finally {
+      graph.destroy();
+    }
   });
 
-  it.each(['none', 'root', 'other'] as const)(
-    'hovers and selects the empty Auto Layout body with %s selected',
-    async (selection) => {
-      const graph = createStandaloneSceneGraph();
-      const frame = createTestNode('frame', {
-        transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
-        children: {
-          clipContent: false,
-          flexLayout: { ...DEFAULT_FLEX_LAYOUT },
-        },
-      });
-      graph.addNode(frame);
-      graph.addNode(
-        createTestNode('rect', {
-          transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
-        }),
-        frame.id,
-      );
-      const other = createTestNode('rect', {
-        transform: { x: 600, y: 0, width: 100, height: 100 },
-      });
-      graph.addNode(other);
-      const h = makeHarness(graph);
-      handler.init(h.ctx);
-      const canvas = makeCanvas();
-      const selected = { none: null, root: frame.id, other: other.id }[
-        selection
-      ];
-      if (selected !== null) h.selection.selectedIds.add(selected);
-
-      handler.onPointerMove(move(200, 200), canvas);
-      expect(h.selection.hoveredId).toBe(frame.id);
-      handler.onPointerDown(down(200, 200), canvas);
-      await handler.onPointerUp(up(200, 200), canvas);
-
-      expect(h.selection.selectedIds).toEqual(new Set([frame.id]));
-    },
-  );
-
-  it('sets hoveredId to the frame when hovering its name label (via hitTestLabel)', () => {
+  it('hovers frame and Section labels outside their bounds and selects the empty Section body', async () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
     });
     graph.addNode(frame);
-    const child = createNode('rect', {
+    graph.addNode(createNode('rect', {
       transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
+    }), frame.id);
+    const section = createNode('section', {
+      transform: { x: 600, y: 0, width: 300, height: 300, rotation: 0 },
     });
-    graph.addNode(child, frame.id);
+    graph.addNode(section);
 
     const h = makeHarness(graph);
     handler.init(h.ctx);
     const canvas = makeCanvas();
 
-    // Simulate the renderer plugin reporting a label hit for the frame.
     h.setLabelHit(frame.id);
-
-    // Label sits above the frame; coords land outside the frame's body so
-    // engine hit-test alone would miss. Label hit must win.
     handler.onPointerMove(move(20, -10), canvas);
-
     expect(h.selection.hoveredId).toBe(frame.id);
-  });
-
-  it('hovers and selects an empty section body like an empty frame', () => {
-    const graph = createStandaloneSceneGraph();
-    const section = createNode('section', {
-      transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
-    });
-    graph.addNode(section);
-
-    const h = makeHarness(graph);
-    handler.init(h.ctx);
-    const canvas = makeCanvas();
-
-    handler.onPointerMove(move(150, 150), canvas);
-    expect(h.selection.hoveredId).toBe(section.id);
-
-    handler.onPointerDown(down(150, 150), canvas);
-    handler.onPointerUp(up(150, 150), canvas);
-    expect(h.selection.selectedIds).toEqual(new Set([section.id]));
-  });
-
-  it('sets hoveredId to the section when hovering its name label', () => {
-    const graph = createStandaloneSceneGraph();
-    const section = createNode('section', {
-      transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
-    });
-    graph.addNode(section);
-
-    const h = makeHarness(graph);
-    handler.init(h.ctx);
-    const canvas = makeCanvas();
 
     h.setLabelHit(section.id);
-    handler.onPointerMove(move(20, -10), canvas);
-
+    handler.onPointerMove(move(620, -10), canvas);
     expect(h.selection.hoveredId).toBe(section.id);
-  });
 
-  it('hovers the GROUP (not the descendant) when the cursor is over a group child', () => {
-    // A group is an atomic selection unit — hover mirrors click, so hovering a
-    // group's descendant highlights the group. Both routes share findClickTarget.
-    const graph = createStandaloneSceneGraph();
-    const group = createNode('group', {
-      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
-    });
-    graph.addNode(group);
-    const child = createNode('rect', {
-      transform: { x: 50, y: 50, width: 100, height: 80, rotation: 0 },
-    });
-    graph.addNode(child, group.id);
+    h.setLabelHit(null);
+    handler.onPointerMove(move(500, 150), canvas);
+    expect(h.selection.hoveredId).toBeNull();
 
-    const h = makeHarness(graph);
-    handler.init(h.ctx);
-    const canvas = makeCanvas();
-
-    // (100, 90) is inside the child rect.
-    handler.onPointerMove(move(100, 90), canvas);
-
-    expect(h.selection.hoveredId).toBe(group.id);
+    handler.onPointerMove(move(750, 150), canvas);
+    expect(h.selection.hoveredId).toBe(section.id);
+    handler.onPointerDown(down(750, 150), canvas);
+    await handler.onPointerUp(up(750, 150), canvas);
+    expect(h.selection.selectedIds).toEqual(new Set([section.id]));
   });
 
   it('hovers the deep child while the primary modifier is held, as a primary-click selects', () => {
@@ -629,28 +570,16 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
       return { h, inner, child, canvas: makeCanvas() };
     }
 
-    it('hovers the child under the pointer, not the frame around it', () => {
-      const { h, child, canvas } = selectedChildScene();
+    it('follows hover from the selected child to the uncovered frame and back through a click', async () => {
+      const { h, inner, child, canvas } = selectedChildScene();
 
       handler.onPointerMove(move(150, 140), canvas);
-
       expect(h.selection.hoveredId).toBe(child.id);
-    });
-
-    it('hovers the frame where nothing else is under the pointer', () => {
-      const { h, inner, canvas } = selectedChildScene();
-
       handler.onPointerMove(move(300, 300), canvas);
-
       expect(h.selection.hoveredId).toBe(inner.id);
-    });
-
-    it('keeps the child selected when it is clicked again', async () => {
-      const { h, child, canvas } = selectedChildScene();
 
       handler.onPointerDown(down(150, 140), canvas);
       await handler.onPointerUp(up(150, 140), canvas);
-
       expect(h.selection.selectedIds).toEqual(new Set([child.id]));
     });
   });
@@ -762,25 +691,7 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     expect(h.selection.hoveredId).toBe(group.id);
   });
 
-  it('skips hover and clears any previous hoveredId when activeTool !== "move"', () => {
-    const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', {
-      transform: { x: 50, y: 50, width: 100, height: 80, rotation: 0 },
-    });
-    graph.addNode(rect);
 
-    const h = makeHarness(graph);
-    handler.init(h.ctx);
-    const canvas = makeCanvas();
-
-    // Seed a stale hovered id so we can assert the handler clears it.
-    h.selection.hoveredId = rect.id;
-    h.setActiveTool('frame');
-
-    handler.onPointerMove(move(100, 90), canvas);
-
-    expect(h.selection.hoveredId).toBeNull();
-  });
 });
 
 /**
@@ -827,7 +738,7 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
     return graph;
   }
 
-  it('hovers the dragged element where it is DRAWN, not where it was committed', () => {
+  it('follows drag and resize presence while leaving stationary and old extents distinct', () => {
     const graph = twoRects();
     const h = makeHarness(graph);
     handler.init(h.ctx);
@@ -837,34 +748,31 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
     h.setPresence(dragPresence(graph, 'a', 150, 0));
 
     handler.onPointerMove(move(200, 50), canvas);
-
     expect(h.selection.hoveredId).toBe('a');
-  });
-
-  it('stops hovering the pre-drag footprint, where nothing is drawn any more', () => {
-    const graph = twoRects();
-    const h = makeHarness(graph);
-    handler.init(h.ctx);
-    const canvas = makeCanvas();
-
-    h.setPresence(dragPresence(graph, 'a', 150, 0));
 
     handler.onPointerMove(move(50, 50), canvas);
-
     expect(h.selection.hoveredId).toBeNull();
-  });
-
-  it('still reaches a stationary element, measured where IT is drawn', () => {
-    const graph = twoRects();
-    const h = makeHarness(graph);
-    handler.init(h.ctx);
-    const canvas = makeCanvas();
-
-    h.setPresence(dragPresence(graph, 'a', 150, 0));
 
     handler.onPointerMove(move(350, 50), canvas);
-
     expect(h.selection.hoveredId).toBe('b');
+
+    // x=120 is in the resized box alone, outside the dragged and committed boxes.
+    handler.onPointerMove(move(120, 50), canvas);
+    expect(h.selection.hoveredId).toBeNull();
+
+    h.setPresence(
+      boxGesturePresence('resize', 'a', {
+        x: 0,
+        y: 0,
+        width: 250,
+        height: 100,
+        rotation: 0,
+      }),
+    );
+    handler.onPointerMove(move(120, 50), canvas);
+    expect(h.selection.hoveredId).toBe('a');
+    handler.onPointerMove(move(180, 50), canvas);
+    expect(h.selection.hoveredId).toBe('a');
   });
 
   it('keeps the outline on the dragged element when it is dragged OVER another', () => {
@@ -878,28 +786,6 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
     h.setPresence(dragPresence(graph, 'a', 300, 0));
 
     handler.onPointerMove(move(350, 50), canvas);
-
-    expect(h.selection.hoveredId).toBe('a');
-  });
-
-  it('follows a live RESIZE into the area the element has grown into', () => {
-    const graph = twoRects();
-    const h = makeHarness(graph);
-    handler.init(h.ctx);
-    const canvas = makeCanvas();
-
-    h.setPresence(
-      boxGesturePresence('resize', 'a', {
-        x: 0,
-        y: 0,
-        width: 250,
-        height: 100,
-        rotation: 0,
-      }),
-    );
-
-    // 180 is outside the committed 0..100 box and inside the live 0..250 one.
-    handler.onPointerMove(move(180, 50), canvas);
 
     expect(h.selection.hoveredId).toBe('a');
   });
@@ -1324,6 +1210,7 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
     );
     const sceneScan = vi.spyOn(graph, 'getAllNodes');
     const overlayScan = vi.spyOn(h.ctx.localScene, 'getEffectiveNodes');
+    const overlayMap = vi.spyOn(h.ctx.localScene, 'getEffectiveNodeMap');
     try {
       handler.onPointerMove(move(80, 20), canvas);
       expect(h.selection.hoveredId).toBeNull();
@@ -1335,6 +1222,7 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
       expect(h.selection.selectedIds.has('preview-ghost')).toBe(false);
       expect(sceneScan).not.toHaveBeenCalled();
       expect(overlayScan).not.toHaveBeenCalled();
+      expect(overlayMap).not.toHaveBeenCalled();
     } finally {
       handler.destroy();
       preview.clear();
@@ -1583,4 +1471,105 @@ it('reprojects the stationary Auto Layout pointer after a viewport change', () =
   handler.onPointerMove(move(120, 60), makeCanvas());
   h.ctx.state.getViewport = () => ({ x: 20, y: 10, scale: 2 });
   expect(handler.autoLayoutPointer?.worldPoint).toEqual({ x: 50, y: 25 });
+});
+
+describe('ordinary root frame entry', () => {
+  const fixtures = [0, 1, 3].flatMap((sections) => [
+    { sections, sectionSelected: false, selections: ['none', 'root'] },
+    ...(sections > 0
+      ? [{
+          sections,
+          sectionSelected: true,
+          selections: sections > 1
+            ? ['outer-section', 'inner-section']
+            : ['outer-section'],
+        }]
+      : []),
+  ]);
+
+  it.each(fixtures)(
+    'hovers and selects B through $sections Sections, then requires a completed second click for C (Section selected: $sectionSelected)',
+    async ({ sections, sectionSelected, selections }) => {
+      const graph = createStandaloneSceneGraph();
+      let parentId: string | null = null;
+      const sectionIds: string[] = [];
+      for (let i = 0; i < sections; i++) {
+        const section = createNode('section', {
+          transform: { x: 0, y: 0, width: 800, height: 600, rotation: 0 },
+        });
+        graph.addNode(section, parentId);
+        parentId = section.id;
+        sectionIds.push(section.id);
+      }
+      const a = createNode('frame', {
+        transform: { x: 50, y: 50, width: 400, height: 400, rotation: 0 },
+      });
+      const b = createNode('frame', {
+        transform: { x: 60, y: 60, width: 200, height: 200, rotation: 0 },
+      });
+      const c = createNode(sectionSelected ? 'rect' : 'frame', {
+        transform: { x: 40, y: 40, width: 60, height: 60, rotation: 0 },
+      });
+      graph.addNode(a, parentId);
+      graph.addNode(b, a.id);
+      graph.addNode(c, b.id);
+      const canvas = makeCanvas();
+      try {
+        for (const selected of selections) {
+          const h = makeHarness(graph);
+          if (selected === 'root') h.selection.selectedIds.add(a.id);
+          if (selected === 'outer-section' && sectionIds[0])
+            h.selection.selectedIds.add(sectionIds[0]);
+          if (selected === 'inner-section' && parentId)
+            h.selection.selectedIds.add(parentId);
+          const handler = new SelectionHandler();
+          handler.init(h.ctx);
+          try {
+            if (sectionSelected) {
+              handler.onPointerMove(move(80, 80), canvas);
+              expect.soft(h.selection.hoveredId, selected).toBeNull();
+            }
+            handler.onPointerMove(move(180, 180), canvas);
+            expect.soft(h.selection.hoveredId, selected).toBe(b.id);
+            handler.onPointerDown(down(180, 180), canvas);
+            await handler.onPointerUp(up(180, 180), canvas);
+            expect.soft(h.selection.selectedIds, selected).toEqual(new Set([b.id]));
+            handler.onPointerMove(move(180, 180), canvas);
+            expect.soft(h.selection.hoveredId, selected).toBe(b.id);
+            handler.onPointerDown(down(180, 180), canvas);
+            expect.soft(h.selection.selectedIds, selected).toEqual(new Set([b.id]));
+            await handler.onPointerUp(up(180, 180), canvas);
+            expect.soft(h.selection.selectedIds, selected).toEqual(new Set([c.id]));
+          } finally {
+            handler.destroy();
+          }
+        }
+      } finally {
+        graph.destroy();
+      }
+    },
+  );
+});
+
+it('does not make a coincident Section an entry barrier for its frame', async () => {
+  const graph = createStandaloneSceneGraph();
+  const box = { x: 0, y: 0, width: 200, height: 200, rotation: 0 };
+  const section = createNode('section', { transform: box });
+  const frame = createNode('frame', { transform: box });
+  graph.addNode(section);
+  graph.addNode(frame, section.id);
+  const h = makeHarness(graph);
+  const handler = new SelectionHandler();
+  handler.init(h.ctx);
+  const canvas = makeCanvas();
+  try {
+    handler.onPointerMove(move(100, 100), canvas);
+    expect(h.selection.hoveredId).toBe(frame.id);
+    handler.onPointerDown(down(100, 100), canvas);
+    await handler.onPointerUp(up(100, 100), canvas);
+    expect(h.selection.selectedIds).toEqual(new Set([frame.id]));
+  } finally {
+    handler.destroy();
+    graph.destroy();
+  }
 });

@@ -23,7 +23,9 @@ import {
 import {
   PAGE_CANVAS_BACKGROUND,
   PAGE_EMPTY_CANVAS_INTRO_PENDING,
+  PAGE_ROLE,
 } from './pageKeys';
+import { parsePageRole, type PageRole } from './pageRole';
 import {
   parsePageCanvasBackground,
   type PageCanvasBackground,
@@ -197,6 +199,11 @@ export class WorkspacePage {
   /** The page's own canvas background, or `null` to use the reader's default. */
   get canvasBackground(): PageCanvasBackground | null {
     return parsePageCanvasBackground(this.record.read(PAGE_CANVAS_BACKGROUND));
+  }
+
+  /** What the page is for, or `null` for an ordinary page. */
+  get role(): PageRole | null {
+    return parsePageRole(this.record.read(PAGE_ROLE));
   }
 
   /** True only until this newly-created page receives its first node. */

@@ -12,6 +12,7 @@ export {
   type PageLayerExtractionV1,
 } from './extract-page-layers';
 export {
+  CaptureControlChangedPageError,
   CaptureFailedError,
   CaptureLimitError,
   CaptureRootNotFoundError,

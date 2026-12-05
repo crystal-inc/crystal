@@ -7,6 +7,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { LoadingScreen } from '@/shared/app-shell/layouts/LoadingScreen';
 import { flushSync } from 'react-dom';
 import { OverlayProvider } from '@repo/ui-kit/overlays';
+import { reportMissingRecoveryImages } from '@/features/local-library/reportMissingRecoveryImages';
 import { LocalHostUnavailable } from '@/features/product-access/LocalHostUnavailable';
 import { ProductIdentityBoundary } from '@/features/product-access/ProductIdentityBoundary';
 import { createProductSessionLifecycle } from '@/features/auth/productSessionLifecycle';
@@ -148,6 +149,7 @@ import {
 import { getClientHost } from '@/platform';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { AgentDiscoveryStartup } from '@/features/agent/queries/AgentDiscoveryStartup';
+import { LocalAiSetupNotices } from '@/features/ai-agent/setup/LocalAiSetupNotices';
 import { AuthServicesProvider } from '@/features/auth';
 import { SettingsBar, SettingsPage } from '@/features/settings/SettingsPage';
 import { useSettingsShortcut } from '@/features/settings/useSettingsShortcut';
@@ -174,6 +176,7 @@ import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureSc
 import { EditorErrorBoundary } from '@/features/editor/ui/status/EditorErrorBoundary';
 import { EditorLoadingScreen } from '@/features/editor/ui/status/EditorLoadingScreen';
 import { EditorLoadingSurface } from '@/features/editor/templates/primary/EditorLoadingSurface';
+import { ImportJobGate } from '@/features/import-jobs/ui/ImportJobGate';
 import { WorkspaceSwitchChromeProvider } from '@/features/editor/templates/primary/shell/WorkspaceSwitchChrome';
 import { workspaceRefKey } from '@repo/workspace';
 import { workspaceOpenErrorMessage } from '@/features/editor/core/workspace/workspaceOpenErrorMessage';
@@ -390,10 +393,21 @@ function ProductScreen({
               />
             }
           >
-            <EditorScreen
+            <ImportJobGate
               workspaceId={route.workspaceId}
-              conversationId={route.conversationId}
-            />
+              importing={
+                <EditorLoadingSurface
+                  workspaceId={route.workspaceId}
+                  reference={reference}
+                  onBack={backToDashboard}
+                />
+              }
+            >
+              <EditorScreen
+                workspaceId={route.workspaceId}
+                conversationId={route.conversationId}
+              />
+            </ImportJobGate>
           </WorkspaceRuntimeProvider>
         </EditorErrorBoundary>
       );
@@ -894,7 +908,10 @@ function ProductServiceAcquisition({
                   await stoppingDeviceServices;
                   await services.dispose?.();
                 },
-                () => services.exportRecovery?.() ?? Promise.resolve(),
+                async () => {
+                  const missing = await services.exportRecovery?.();
+                  if (missing) reportMissingRecoveryImages(missing);
+                },
               );
             else
               void stoppingDeviceServices
@@ -958,6 +975,7 @@ function MountedProduct({
         <AgentSessionProvider service={services.agent}>
           <ProductEditorLifetime auth={auth} documents={documents}>
             {services.agent ? <AgentDiscoveryStartup /> : null}
+            <LocalAiSetupNotices />
             <WorkspaceCatalogProvider service={services.workspaceCatalog}>
               <WorkspacePreviewRuntimeProvider
                 service={services.workspacePreview}

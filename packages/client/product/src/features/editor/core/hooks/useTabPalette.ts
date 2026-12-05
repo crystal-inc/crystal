@@ -1,3 +1,4 @@
+import { SPACES_ENABLED } from '../editor-tabs/spacesEnabled';
 import { useCodeProjectOptions } from '../queries/useCodeProjectOptions';
 import { detectBrowserUrl } from '../browser/detectBrowserUrl';
 import { palettePreview } from '../editor-tabs/palettePreview';
@@ -61,7 +62,7 @@ export function useTabPalette({
   const catalog = useTabWorkspaceOptions();
   const codeProjects = useCodeProjectOptions(currentWorkspaceId);
   const pages = useSyncExternalStore(doc.subscribePages.bind(doc), () =>
-    doc.getPages(),
+    doc.getUserPages(),
   );
   const authority = getWorkspaceEditAuthority(doc);
   const editable = useSyncExternalStore(
@@ -81,9 +82,11 @@ export function useTabPalette({
   const currentName =
     workspaces.find((workspace) => workspace.id === currentWorkspaceId)?.name ??
     'current workspace';
-  const browserUrl = mode.kind === 'start' ? detectBrowserUrl(query) : null;
+  // Every browser, Space and code-project preview opens a Space.
+  const browserUrl =
+    SPACES_ENABLED && mode.kind === 'start' ? detectBrowserUrl(query) : null;
   const items: TabPaletteItem[] = [];
-  if (mode.kind === 'start') {
+  if (SPACES_ENABLED && mode.kind === 'start') {
     const projects = (codeProjects.data ?? []).filter(
       (project) => !needle || project.name.toLocaleLowerCase().includes(needle),
     );
@@ -144,7 +147,7 @@ export function useTabPalette({
       section: 'Open or create',
       disabled: !editable,
     });
-  if (mode.kind === 'start' && 'new space'.includes(needle))
+  if (SPACES_ENABLED && mode.kind === 'start' && 'new space'.includes(needle))
     items.push({
       id: 'new-space',
       kind: 'new-space',
@@ -152,7 +155,7 @@ export function useTabPalette({
       detail: 'Start with two empty panels',
       section: 'Open or create',
     });
-  if (mode.kind === 'start' && 'new browser'.includes(needle))
+  if (SPACES_ENABLED && mode.kind === 'start' && 'new browser'.includes(needle))
     items.push({
       id: 'new-browser',
       kind: 'new-browser',

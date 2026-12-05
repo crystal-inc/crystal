@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { createNode } from '@repo/engine/nodes';
 import {
   HANDLE_BIT,
   ALL_HANDLES_MASK,
@@ -8,40 +9,46 @@ import {
   handlePointsFromCorners,
   maskOverlappingCornerHandles,
 } from '../../src/rendering/helpers/selectionGeometry';
-import type { BaseNode } from '@repo/engine/nodes';
 
-function textNode(autoResize: 'fixed' | 'auto-width' | 'auto-height'): BaseNode {
-  return {
-    id: 't',
-    type: 'text',
-    name: 'T',
-    parentId: null,
-    components: {
-      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      text: { autoResize } as never,
-    },
-  } as unknown as BaseNode;
-}
-
-function rectNode(): BaseNode {
-  return {
-    id: 'r',
-    type: 'rect',
-    name: 'R',
-    parentId: null,
-    components: {
-      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-    },
-  } as unknown as BaseNode;
-}
+const SIDES = HANDLE_BIT.e | HANDLE_BIT.w;
+const ALL_SIDES = SIDES | HANDLE_BIT.n | HANDLE_BIT.s;
 
 describe('selectionGeometry', () => {
-  describe('maskOverlappingCornerHandles', () => {
-    const mask = ALL_HANDLES_MASK;
-    const corners = (width: number, height: number, rotation = 0) =>
-      rotatedScreenCorners({
+  it('keeps the handle policy for drawing nodes and each text sizing mode', () => {
+    const rect = createNode('rect');
+    const text = createNode('text');
+    expect(handleMaskForNode(rect)).toBe(ALL_HANDLES_MASK);
+
+    text.components.text!.autoResize = 'fixed';
+    expect(handleMaskForNode(text)).toBe(ALL_HANDLES_MASK);
+    text.components.text!.autoResize = 'auto-width';
+    expect(handleMaskForNode(text)).toBe(SIDES);
+    text.components.text!.autoResize = 'auto-height';
+    expect(handleMaskForNode(text)).toBe(
+      SIDES | HANDLE_BIT.nw | HANDLE_BIT.ne | HANDLE_BIT.se | HANDLE_BIT.sw,
+    );
+
+    const tiny = rotatedScreenCorners({
+      x: 50,
+      y: 60,
+      w: 2,
+      h: 2,
+      rotation: 0,
+      skew: 0,
+    });
+    expect(maskOverlappingCornerHandles(SIDES, tiny)).toBe(SIDES);
+  });
+
+  it('hides corner handles only when their projected squares overlap', () => {
+    for (const [width, height, rotation, expected] of [
+      [8, 24, 0, ALL_HANDLES_MASK],
+      [24, 8, 0, ALL_HANDLES_MASK],
+      [7.99, 24, 0, ALL_SIDES],
+      [24, 7.99, 0, ALL_SIDES],
+      [10, 24, 45, ALL_SIDES],
+      [12, 24, 45, ALL_HANDLES_MASK],
+    ] as const) {
+      const corners = rotatedScreenCorners({
         x: 50,
         y: 60,
         w: width,
@@ -49,110 +56,67 @@ describe('selectionGeometry', () => {
         rotation,
         skew: 0,
       });
-
-    it('keeps corners when their 8px squares only touch', () => {
-      expect(maskOverlappingCornerHandles(mask, corners(8, 24))).toBe(mask);
-      expect(maskOverlappingCornerHandles(mask, corners(24, 8))).toBe(mask);
-    });
-
-    it('hides all four corners when either screen dimension makes a pair overlap', () => {
-      for (const points of [corners(7.99, 24), corners(24, 7.99)]) {
-        expect(maskOverlappingCornerHandles(mask, points)).toBe(
-          HANDLE_BIT.n | HANDLE_BIT.e | HANDLE_BIT.s | HANDLE_BIT.w,
-        );
-      }
-    });
-
-    it('uses the projected square footprints for rotated boxes', () => {
-      expect(maskOverlappingCornerHandles(mask, corners(10, 24, 45))).toBe(
-        HANDLE_BIT.n | HANDLE_BIT.e | HANDLE_BIT.s | HANDLE_BIT.w,
-      );
-      expect(maskOverlappingCornerHandles(mask, corners(12, 24, 45))).toBe(
-        mask,
-      );
-    });
-
-    it('preserves a node mask that exposes no corner squares', () => {
-      const sides = HANDLE_BIT.e | HANDLE_BIT.w;
-      expect(maskOverlappingCornerHandles(sides, corners(2, 2))).toBe(sides);
-    });
-
-    it('depends on screen footprints, not pan or the world size', () => {
-      const projected = (width: number, scale: number, pan: number) =>
-        rotatedScreenCorners(
-          screenBoxFromWorld(
-            { x: 10, y: 20, width, height: 40 / scale, rotation: 0, skew: 0 },
-            { x: pan, y: -pan, scale },
-          ),
-        );
-      const expected =
-        HANDLE_BIT.n | HANDLE_BIT.e | HANDLE_BIT.s | HANDLE_BIT.w;
-      expect(maskOverlappingCornerHandles(mask, projected(16, 0.49, 0))).toBe(
+      expect(maskOverlappingCornerHandles(ALL_HANDLES_MASK, corners)).toBe(
         expected,
       );
-      expect(
-        maskOverlappingCornerHandles(mask, projected(32, 0.245, 500)),
-      ).toBe(expected);
-    });
+    }
   });
 
-  describe('handleMaskForNode', () => {
-    it('returns all 8 handles for a non-text node', () => {
-      expect(handleMaskForNode(rectNode())).toBe(ALL_HANDLES_MASK);
+  it('projects pan and zoom before testing the selection handles in screen pixels', () => {
+    const box = screenBoxFromWorld(
+      { x: 10, y: 20, width: 100, height: 50, rotation: 30, skew: -12 },
+      { x: 5, y: 7, scale: 2 },
+    );
+    expect(box).toEqual({
+      x: 25,
+      y: 47,
+      w: 200,
+      h: 100,
+      rotation: 30,
+      skew: -12,
     });
 
-    it('returns all 8 handles for a fixed-size text node', () => {
-      expect(handleMaskForNode(textNode('fixed'))).toBe(ALL_HANDLES_MASK);
-    });
-
-    it('returns only the e/w side handles for auto-width text', () => {
-      const mask = handleMaskForNode(textNode('auto-width'));
-      expect(mask).toBe(HANDLE_BIT.e | HANDLE_BIT.w);
-    });
-
-    it('returns sides + corners (no n/s mid) for auto-height text', () => {
-      const mask = handleMaskForNode(textNode('auto-height'));
-      const expected =
-        HANDLE_BIT.e | HANDLE_BIT.w | HANDLE_BIT.nw | HANDLE_BIT.ne | HANDLE_BIT.se | HANDLE_BIT.sw;
-      expect(mask).toBe(expected);
-    });
-  });
-
-  describe('screenBoxFromWorld', () => {
-    it('projects a world box through scale + pan', () => {
-      const box = screenBoxFromWorld(
-        { x: 10, y: 20, width: 100, height: 50, rotation: 30, skew: -12 },
-        { x: 5, y: 7, scale: 2 },
+    for (const [width, scale, pan] of [
+      [16, 0.49, 0],
+      [32, 0.245, 500],
+    ] as const) {
+      const projected = screenBoxFromWorld(
+        { x: 10, y: 20, width, height: 40 / scale, rotation: 0, skew: 0 },
+        { x: pan, y: -pan, scale },
       );
-      // Both angles survive the projection unchanged — a uniform scale plus a
-      // translation cannot turn or shear anything.
-      expect(box).toEqual({ x: 25, y: 47, w: 200, h: 100, rotation: 30, skew: -12 });
-    });
+      expect(
+        maskOverlappingCornerHandles(
+          ALL_HANDLES_MASK,
+          rotatedScreenCorners(projected),
+        ),
+      ).toBe(ALL_SIDES);
+    }
   });
 
-  describe('rotatedScreenCorners', () => {
-    it('gives 4 axis-aligned corners for a 0-rotation box', () => {
-      const corners = rotatedScreenCorners({ x: 10, y: 20, w: 40, h: 30, rotation: 0, skew: 0 });
-      // nw, ne, se, sw
-      expect(corners[0]).toEqual({ x: 10, y: 20 });
-      expect(corners[1]).toEqual({ x: 50, y: 20 });
-      expect(corners[2]).toEqual({ x: 50, y: 50 });
-      expect(corners[3]).toEqual({ x: 10, y: 50 });
+  it('returns the corner and side handle coordinates in the frame of the box', () => {
+    const corners = rotatedScreenCorners({
+      x: 10,
+      y: 20,
+      w: 40,
+      h: 30,
+      rotation: 0,
+      skew: 0,
     });
-  });
-
-  describe('handlePointsFromCorners', () => {
-    it('produces the 8 handle screen points in nw,n,ne,e,se,s,sw,w order', () => {
-      const corners = rotatedScreenCorners({ x: 0, y: 0, w: 40, h: 20, rotation: 0, skew: 0 });
-      const pts = handlePointsFromCorners(corners);
-      expect(pts.nw).toEqual({ x: 0, y: 0 });
-      expect(pts.n).toEqual({ x: 20, y: 0 });
-      expect(pts.ne).toEqual({ x: 40, y: 0 });
-      expect(pts.e).toEqual({ x: 40, y: 10 });
-      expect(pts.se).toEqual({ x: 40, y: 20 });
-      expect(pts.s).toEqual({ x: 20, y: 20 });
-      expect(pts.sw).toEqual({ x: 0, y: 20 });
-      expect(pts.w).toEqual({ x: 0, y: 10 });
+    expect(corners).toEqual([
+      { x: 10, y: 20 },
+      { x: 50, y: 20 },
+      { x: 50, y: 50 },
+      { x: 10, y: 50 },
+    ]);
+    expect(handlePointsFromCorners(corners)).toEqual({
+      nw: { x: 10, y: 20 },
+      n: { x: 30, y: 20 },
+      ne: { x: 50, y: 20 },
+      e: { x: 50, y: 35 },
+      se: { x: 50, y: 50 },
+      s: { x: 30, y: 50 },
+      sw: { x: 10, y: 50 },
+      w: { x: 10, y: 35 },
     });
   });
 });

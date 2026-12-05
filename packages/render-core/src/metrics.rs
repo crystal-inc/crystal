@@ -262,6 +262,10 @@ pub struct FrameMetrics {
     /// overhead — the pre-pass paying O(all text) to lay out O(0). The direct proof
     /// for the "text cost is unconditional, not proportional to work" diagnosis.
     pub text_nodes_laid_out: u32,
+    /// Resource-discovery steps taken this frame (`prepare_resource_needs`):
+    /// occurrences walked plus their image and text continuations. A work
+    /// count, so a camera move that re-walks unchanged roots shows here.
+    pub resource_discovery_steps: u32,
     /// RETAIN INSTRUMENTATION (coverage-aware retain). Previous-generation tile
     /// snapshots still live at frame end — the `retained_prev` under-layer that
     /// bridges the zoom-settle so the periphery never blanks. > 0 during a settle =
@@ -463,6 +467,7 @@ thread_local! {
         paint: PaintBreakdown::ZERO,
         text_nodes_scanned: 0,
         text_nodes_laid_out: 0,
+        resource_discovery_steps: 0,
         retained_tiles: 0,
         direct_candidates_us: 0,
         direct_tree_us: 0,

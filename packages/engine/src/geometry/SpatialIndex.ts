@@ -82,13 +82,26 @@ export class SpatialIndex {
   bulkLoad(entries: Iterable<[string, Bounds]>): void {
     this.tree.clear();
     this.items.clear();
-    const items: SpatialItem[] = [];
+    for (const [id, bounds] of entries) this.items.set(id, toItem(id, bounds));
+    this.tree.load([...this.items.values()]);
+  }
+
+  /**
+   * Insert or replace many entries at once, keeping every other one. RBush
+   * bulk-builds the batch into one subtree and grafts it, rather than
+   * splitting nodes once per entry as {@link insert} would.
+   */
+  insertMany(entries: Iterable<readonly [string, Bounds]>): void {
+    // Keyed by id: an id repeated in the batch is loaded once, with its last box.
+    const batch = new Map<string, SpatialItem>();
     for (const [id, bounds] of entries) {
+      const existing = this.items.get(id);
+      if (existing && !batch.has(id)) this.tree.remove(existing);
       const item = toItem(id, bounds);
       this.items.set(id, item);
-      items.push(item);
+      batch.set(id, item);
     }
-    this.tree.load(items);
+    this.tree.load([...batch.values()]);
   }
 
   /** Ids whose AABB intersects `rect`. */
@@ -116,7 +129,6 @@ export class SpatialIndex {
     const kept = this.items;
     this.tree.clear();
     this.items = new Map();
-    const items: SpatialItem[] = [];
     for (const [id, bounds] of entries) {
       const previous = bounds === null ? kept.get(id) : undefined;
       if (bounds === null && previous === undefined) continue;
@@ -131,9 +143,8 @@ export class SpatialIndex {
               id,
             };
       this.items.set(id, item);
-      items.push(item);
     }
-    this.tree.load(items);
+    this.tree.load([...this.items.values()]);
   }
 
   clear(): void {

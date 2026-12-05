@@ -187,6 +187,8 @@ export type WakeSource =
    * and splitting them needs a change in that file.
    */
   | 'resource-push'
+  /** A component source on the active page changed: exactly its instances. */
+  | 'component-source'
   /**
    * The scene delta streaming a large scene in after its first frame: the
    * roots the canvas did not show yet, a bounded batch per frame, until the
@@ -233,6 +235,7 @@ export const WAKE_SOURCES: readonly WakeSource[] = Object.freeze([
   'surface-resize',
   'context-restore',
   'resource-push',
+  'component-source',
   'scene-stream',
   'debug-toggle',
   'local-scene',
@@ -353,6 +356,8 @@ export interface FrameMetricsSample {
    * sums render work must skip these samples or it counts the same frame twice.
    */
   rendered: boolean;
+  /** Native render work and delayed GPU markers advance independently of the shell tick. */
+  nativeObservation?: { core: boolean; gpu: boolean; missed: number };
   /** The TS-engine per-stage timings measured around this frame's shell work. */
   tsEngine: TsEngineTiming;
   /** The TS-engine per-frame counters — what those stages did, not how long. */

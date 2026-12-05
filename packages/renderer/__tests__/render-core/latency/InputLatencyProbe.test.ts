@@ -40,36 +40,7 @@ describe('InputLatencyProbe explicit visual identity lifecycle', () => {
     vi.useRealTimers();
   });
 
-  it('assigns input identity from the scene and viewport state at the event boundary', () => {
-    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
-    probe.setEnabled(true);
-    const ownedCanvas = canvas();
-    const uninstall = installInputLatencyProbe(ownedCanvas, probe);
-    const event = { timeStamp: performance.now(), clientX: 0, clientY: 0 };
-
-    markInputLatency('drag', event, ownedCanvas, {
-      sceneRevision: 12,
-      viewport: { x: 1, y: 2, scale: 3 },
-    });
-    expect(probe.latestPendingIdentity()).toEqual({
-      inputSeq: 1,
-      sceneRevision: 12,
-      viewportRevision: 1,
-    });
-
-    markInputLatency('drag', event, ownedCanvas, {
-      sceneRevision: 13,
-      viewport: { x: 4, y: 2, scale: 3 },
-    });
-    expect(probe.latestPendingIdentity()).toEqual({
-      inputSeq: 2,
-      sceneRevision: 13,
-      viewportRevision: 2,
-    });
-    uninstall();
-  });
-
-  it('keeps ownership canvas- and host-specific when two engines coexist', () => {
+  it('captures changing event identities only on the owning canvas and host', () => {
     const canvasA = canvas();
     const canvasB = canvas();
     const hostA = {};
@@ -83,8 +54,8 @@ describe('InputLatencyProbe explicit visual identity lifecycle', () => {
     const event = { timeStamp: performance.now(), clientX: 0, clientY: 0 };
 
     markInputLatency('drag', event, canvasA, {
-      sceneRevision: 11,
-      viewport: { x: 0, y: 0, scale: 1 },
+      sceneRevision: 12,
+      viewport: { x: 1, y: 2, scale: 3 },
     });
     markInputLatency('selection', event, canvasB, {
       sceneRevision: 22,
@@ -97,7 +68,7 @@ describe('InputLatencyProbe explicit visual identity lifecycle', () => {
     expect(getInputLatencyProbeForHost(hostB)).toBe(probeB);
     expect(probeA.latestPendingIdentity()).toEqual({
       inputSeq: 1,
-      sceneRevision: 11,
+      sceneRevision: 12,
       viewportRevision: 1,
     });
     expect(probeB.latestPendingIdentity()).toEqual({
@@ -105,6 +76,13 @@ describe('InputLatencyProbe explicit visual identity lifecycle', () => {
       sceneRevision: 22,
       viewportRevision: 1,
     });
+
+    markInputLatency('drag', event, canvasA, {
+      sceneRevision: 13,
+      viewport: { x: 4, y: 2, scale: 3 },
+    });
+    expect(probeA.latestPendingIdentity()).toEqual(input(2, 13, 2));
+    expect(probeB.latestPendingIdentity()).toEqual(input(1, 22, 1));
 
     uninstallA();
     expect(getInputLatencyProbe(canvasA)).toBeNull();
@@ -189,10 +167,11 @@ describe('InputLatencyProbe explicit visual identity lifecycle', () => {
     ]);
   });
 
-  it('labels native receipt duration as a non-absolute upper bound', () => {
+  it('matches native receipts by identity and reports only valid non-absolute bounds', () => {
     const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
     probe.setEnabled(true);
-    probe.markInput(input(7), 100, 0, 0, canvas());
+    const ownedCanvas = canvas();
+    probe.markInput(input(7), 100, 0, 0, ownedCanvas);
 
     expect(
       probe.onPresentedFrame({
@@ -215,6 +194,7 @@ describe('InputLatencyProbe explicit visual identity lifecycle', () => {
         frameId: 44,
         sceneRevision: 12,
         viewportRevision: 3,
+        inputMs: 100,
         nativePresentedAtMs: 8,
         receiptUpperBoundMs: 18,
         absoluteLatencyEligible: false,
@@ -227,52 +207,17 @@ describe('InputLatencyProbe explicit visual identity lifecycle', () => {
       }),
     ]);
     expect(probe.takeResolvedSamples()).toEqual([]);
-  });
 
-  it('emits non-numeric unsupported when a receipt upper bound is invalid', () => {
-    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
-    probe.setEnabled(true);
-    probe.markInput(input(7), 100, 0, 0, canvas());
+    probe.markInput(input(8), 120, 0, 0, ownedCanvas);
+    probe.markInput(input(9), 125, 0, 0, ownedCanvas);
+    expect(probe.onPresentedFrame({ ...input(9), frameId: 45, presentedAtMs: 1 }, 126))
+      .toEqual([expect.objectContaining({ kind: 'confirmed', inputSeq: 9 })]);
+    expect(probe.onPresentedFrame({ ...input(8), frameId: 46, presentedAtMs: 999 }, 1_000))
+      .toEqual([expect.objectContaining({ kind: 'confirmed', inputSeq: 8 })]);
 
-    expect(
-      probe.onPresentedFrame(
-        { ...input(7), frameId: 44, presentedAtMs: 8 },
-        99,
-      ),
-    ).toEqual([
-      {
-        kind: 'unsupported',
-        inputSeq: 7,
-        sceneRevision: 12,
-        viewportRevision: 3,
-      },
-    ]);
-  });
-
-  it('cannot select an input by changing only timestamps', () => {
-    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
-    probe.setEnabled(true);
-    probe.markInput(input(7), 100, 0, 0, canvas());
-    probe.markInput(input(8), 105, 0, 0, canvas());
-
-    expect(
-      probe.onPresentedFrame({
-        ...input(8),
-        frameId: 45,
-        presentedAtMs: 1,
-      }, 106),
-    ).toEqual([
-      expect.objectContaining({ kind: 'confirmed', inputSeq: 8 }),
-    ]);
-    expect(
-      probe.onPresentedFrame({
-        ...input(7),
-        frameId: 46,
-        presentedAtMs: 999,
-      }, 1_000),
-    ).toEqual([
-      expect.objectContaining({ kind: 'confirmed', inputSeq: 7 }),
-    ]);
+    probe.markInput(input(10), 1_010, 0, 0, ownedCanvas);
+    expect(probe.onPresentedFrame({ ...input(10), frameId: 47, presentedAtMs: 8 }, 1_009))
+      .toEqual([{ kind: 'unsupported', ...input(10) }]);
   });
 
   it('claims the latest frame identity and supersedes every older coalesced input', () => {
@@ -388,65 +333,25 @@ describe('InputLatencyProbe explicit visual identity lifecycle', () => {
     ]);
   });
 
-  it('resolves a matching commit with no visual work as unpainted', () => {
+  it('resolves direct and asynchronously bound commits with no visual work', () => {
     const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
     probe.setEnabled(true);
-    probe.markInput(input(7), 100, 0, 0, canvas());
-
+    const ownedCanvas = canvas();
+    probe.markInput(input(7), 100, 0, 0, ownedCanvas);
     expect(probe.onCommit(input(7), false)).toEqual([
-      {
-        kind: 'unpainted',
-        inputSeq: 7,
-        sceneRevision: 12,
-        viewportRevision: 3,
-      },
+      { kind: 'unpainted', ...input(7) },
     ]);
-  });
+    expect(probe.latestPendingIdentity()).toBeNull();
 
-  it('terminalizes a settled reservation whose exact native commit has no visual work', () => {
-    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
-    probe.setEnabled(true);
-    const reservation = probe.reserveInput(7, 100, 0, 0, canvas(), 'drag')!;
-    probe.bindInput(reservation, input(7));
-
-    expect(probe.onCommit(input(7), false)).toEqual([
-      {
-        kind: 'unpainted',
-        inputSeq: 7,
-        sceneRevision: 12,
-        viewportRevision: 3,
-        gesture: 'drag',
-      },
+    const reservation = probe.reserveInput(8, 110, 0, 0, ownedCanvas, 'drag')!;
+    expect(probe.bindInput(reservation, input(8))).toBe(true);
+    expect(probe.onCommit(input(8), false)).toEqual([
+      { kind: 'unpainted', ...input(8), gesture: 'drag' },
     ]);
     expect(probe.latestPendingIdentity()).toBeNull();
   });
 
-  it('times out without attaching a numeric latency', () => {
-    const probe = new InputLatencyProbe({
-      supportsPresentedFrames: true,
-      timeoutMs: 10,
-    });
-    probe.setEnabled(true);
-    probe.markInput(input(7), 100, 0, 0, canvas());
-
-    expect(
-      probe.onFrame({
-        rendered: false,
-        tilesRerastered: 0,
-        nowMs: 111,
-        visualIdentity: null,
-      }),
-    ).toEqual([
-      {
-        kind: 'timed-out',
-        inputSeq: 7,
-        sceneRevision: 12,
-        viewportRevision: 3,
-      },
-    ]);
-  });
-
-  it('schedules timeout delivery without waiting for a later visual frame', () => {
+  it('delivers non-numeric timeouts with an idle frame or independently from the timer', () => {
     vi.useFakeTimers();
     const wake = vi.fn();
     const probe = new InputLatencyProbe({
@@ -455,14 +360,20 @@ describe('InputLatencyProbe explicit visual identity lifecycle', () => {
       onResolutionPending: wake,
     });
     probe.setEnabled(true);
-    probe.markInput(input(7), 100, 0, 0, canvas());
+    const ownedCanvas = canvas();
+    probe.markInput(input(7), 100, 0, 0, ownedCanvas);
+    expect(probe.onFrame({
+      rendered: false,
+      tilesRerastered: 0,
+      nowMs: 111,
+      visualIdentity: null,
+    })).toEqual([{ kind: 'timed-out', ...input(7) }]);
+    expect(probe.takeResolvedSamples()).toEqual([]);
 
+    probe.markInput(input(8), 112, 0, 0, ownedCanvas);
     vi.advanceTimersByTime(10);
-
     expect(wake).toHaveBeenCalledTimes(1);
-    expect(probe.takeResolvedSamples()).toEqual([
-      expect.objectContaining({ kind: 'timed-out', inputSeq: 7 }),
-    ]);
+    expect(probe.takeResolvedSamples()).toEqual([{ kind: 'timed-out', ...input(8) }]);
     expect(probe.takeResolvedSamples()).toEqual([]);
   });
 

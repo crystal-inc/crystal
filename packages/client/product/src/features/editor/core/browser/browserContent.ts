@@ -17,6 +17,7 @@ import {
   type BrowserState,
 } from '@/platform/BrowserHost';
 import type {
+  BrowserTabCapturer,
   EditorContentAdapter,
   EditorViewDescriptor,
 } from '../editor-space/editorSpace';
@@ -98,6 +99,8 @@ export interface BrowserContentRequest {
   navigate(url: string): Promise<boolean>;
   retry(): Promise<void>;
   subscribeFocusAddress(listener: () => void): () => void;
+  /** The mounted view's capture source, answering from its prewarmed captures; `null` once gone. */
+  publishCapturer(capturer: BrowserTabCapturer | null): void;
 }
 
 /** Restore the last observed engine URL. Native history and profiles are engine-owned. */
@@ -152,6 +155,7 @@ function ownBrowserContent(
   let requestedUrl = state.requestedUrl ?? initial.url;
   let creationFailed = false;
   let popup: ((url: string) => void) | undefined;
+  let capturer: BrowserTabCapturer | null = null;
   const addressListeners = new Set<() => void>();
   let unsubscribe: (() => void) | undefined;
   const listeners = new Set<() => void>();
@@ -221,6 +225,7 @@ function ownBrowserContent(
       codeProject: state.codeProject,
       getSnapshot,
       getSession: () => runtime.session,
+      getCapturer: () => capturer,
       ensureSession,
       ...(initialHtml
         ? {
@@ -304,6 +309,9 @@ function ownBrowserContent(
       } else if (target) await runtime.session?.navigate(target);
       else await runtime.session?.reload();
     },
+    publishCapturer(next) {
+      capturer = controller.signal.aborted ? null : next;
+    },
     start(onOpenUrl) {
       if (controller.signal.aborted) return;
       popup = onOpenUrl;
@@ -317,6 +325,7 @@ function ownBrowserContent(
     close() {
       if (controller.signal.aborted) return;
       controller.abort();
+      capturer = null;
       initialHtml = undefined;
       unsubscribe?.();
       listeners.clear();

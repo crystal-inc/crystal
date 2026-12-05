@@ -121,6 +121,20 @@ impl EffectiveTextNeeds {
         self.paint_pending = false;
     }
 
+    /// A new generation over the same inputs that keeps what the `kept` roots
+    /// discovered: their required paragraphs, failures, and the queued layout
+    /// of those paragraphs. Everything else is discovered again.
+    pub(super) fn restart_keeping(&mut self, kept: &HashSet<u32>) {
+        self.required.retain(|root, _| kept.contains(root));
+        self.failed_roots.retain(|root, _| kept.contains(root));
+        self.seen = self.required.values().flatten().copied().collect();
+        let seen = &self.seen;
+        self.jobs.retain(|job| seen.contains(&(job.node, job.key)));
+        self.failed_keys.retain(|key| seen.contains(key));
+        self.published = false;
+        self.paint_pending = false;
+    }
+
     pub(super) fn fail(&mut self, root: u32, reason: TextFailure) {
         self.failed_roots.insert(root, reason);
     }
@@ -239,6 +253,17 @@ impl EffectiveTextNeeds {
             })
     }
 
+    /// Whether no paragraph `root` needs is still to come: each is laid out
+    /// with its paints, or failed and will not arrive.
+    pub(super) fn root_settled(&self, root: u32, layouts: &OverrideTextLayoutCache) -> bool {
+        self.required.get(&root).is_none_or(|keys| {
+            keys.iter().all(|key| {
+                self.failed_keys.contains(key)
+                    || layouts.get(key).is_some_and(crate::render::text::text_paints_ready)
+            })
+        })
+    }
+
     pub(super) fn pending(&self) -> bool {
         !self.jobs.is_empty() || self.paint_pending
     }
@@ -284,7 +309,7 @@ pub(super) fn layout_limit() -> usize {
     let limit = super::text_nodes::MAX_TEXT_LAYOUTS_PER_FRAME as usize;
     #[cfg(test)]
     {
-        return TEST_LAYOUT_LIMIT.with(|test_limit| limit.min(test_limit.get()));
+        TEST_LAYOUT_LIMIT.with(|test_limit| limit.min(test_limit.get()))
     }
     #[cfg(not(test))]
     {
@@ -312,7 +337,7 @@ pub(super) fn with_test_layout_limit<T>(limit: usize, body: impl FnOnce() -> T) 
 pub(super) fn discovery_limit() -> usize {
     #[cfg(test)]
     {
-        return TEST_DISCOVERY_LIMIT.with(|limit| 8192.min(limit.get()));
+        TEST_DISCOVERY_LIMIT.with(|limit| 8192.min(limit.get()))
     }
     #[cfg(not(test))]
     {

@@ -323,6 +323,7 @@ export { calculateActiveFontCap } from './shapes/text/harfbuzzjs/calculateActive
 export {
   onFontRegistered,
   getAllRegistered,
+  getRegisteredAllSubsets,
   isBundledFont,
   isCodepointCovered,
 } from './shapes/text/harfbuzzjs/fontRegistry';
@@ -391,6 +392,19 @@ export * from './render-core/resource-budget/SharedResourceBudget';
 export { projectPlannedEditIntents } from './interactions/projectPlannedEditIntents';
 
 export type { SceneReveal, SceneRevealPort } from './render-core/SceneReveal';
+export type {
+  BeginLandingOptions,
+  LandingHandle,
+  LandingOutcome,
+  LandingPhase,
+  LandingPort,
+  LandingProgress,
+  LandingSource,
+} from './core/arrivalStaging/types';
+export {
+  LANDING_MIN_NODES,
+  PASTE_LANDING_LABEL,
+} from './core/arrivalStaging/ArrivalStaging';
 export {
   resolveBoxLabelPlacementFromCorners,
   projectBoxLabelPlacement,
@@ -412,3 +426,4 @@ export type {
   CanvasAnimationLease,
   CanvasAnimationPort,
 } from './render-core/animations/types';
+export { MAX_FRAME_GROWTH_TRACKS } from './render-core/animations/types';

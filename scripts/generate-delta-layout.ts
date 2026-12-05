@@ -55,6 +55,8 @@ type FieldType =
   | "u16"
   | "u32"
   | "i32"
+  | "f64"
+  | "f64x8"
   | "f32"
   | "u8x3"
   | "u8x4"
@@ -73,6 +75,8 @@ const TYPE_SIZE: Record<FieldType, number> = {
   u32: 4,
   i32: 4,
   f32: 4,
+  f64: 8,
+  f64x8: 64,
   u8x3: 3,
   u8x4: 4,
   f32x4: 16,
@@ -185,6 +189,8 @@ interface SchemaV2 {
   animationMagic: number;
   animationLimits: Record<string, number>;
   animationLayout: Record<string, Field[]>;
+  animationInstanceFlags: Record<string, number>;
+  animationEasing: Record<string, number>;
   magic: string;
   version: number;
   header: Field[];
@@ -775,7 +781,9 @@ export const LOD_MIN_LABEL = ${vc.lodMinLabel};
 `;
 }
 
-function emitRustV2(): string {
+/** `items` is emitted after the generated layout and before its tests, so the
+ *  test module stays last in the file. */
+function emitRustV2(items = ""): string {
   const positionOffsetConsts = positionV2.fields
     .map((f) => `pub const POSITION_OFFSET_${upperSnake(f.name)}: usize = ${f.offset};`)
     .join("\n");
@@ -1121,7 +1129,7 @@ pub const LOD_SHADOWS: f32 = ${rustF32(vc.lodShadows)};
 pub const LOD_SOLID_FILLS: f32 = ${rustF32(vc.lodSolidFills)};
 pub const LOD_HIDE_TEXT: f32 = ${rustF32(vc.lodHideText)};
 pub const LOD_MIN_LABEL: f32 = ${rustF32(vc.lodMinLabel)};
-
+${items}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1329,7 +1337,7 @@ function writeGenerated(path: string, contents: string): void {
 }
 
 writeGenerated(tsV2Out, emitTsV2() + emitAnimationLayout("ts"));
-writeGenerated(rustV2Out, emitRustV2() + emitAnimationLayout("rs"));
+writeGenerated(rustV2Out, emitRustV2(emitAnimationLayout("rs")));
 
 console.log(`generated ${tsV2Out}`);
 console.log(`generated ${rustV2Out}`);
@@ -1343,6 +1351,10 @@ function emitAnimationLayout(language: "ts" | "rs"): string {
     constant("ANIMATION_MAGIC", schemaV2.animationMagic, "u32")];
   for (const [name, value] of Object.entries(schemaV2.animationLimits))
     lines.push(constant(`ANIMATION_MAX_${name}`, value));
+  for (const [name, value] of Object.entries(schemaV2.animationInstanceFlags))
+    lines.push(constant(`ANIMATION_INSTANCE_FLAG_${upperSnake(name)}`, value, "u32"));
+  for (const [name, value] of Object.entries(schemaV2.animationEasing))
+    lines.push(constant(`ANIMATION_EASING_${upperSnake(name)}`, value, "u32"));
   for (const [name, fields] of Object.entries(schemaV2.animationLayout)) {
     const record = layout(fields);
     const prefix = `ANIMATION_${upperSnake(name)}`;

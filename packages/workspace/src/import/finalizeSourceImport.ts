@@ -29,9 +29,10 @@
  *
  * ## Pages
  *
- * Each IR page maps to a doc page positionally: existing pages are reused (the
- * fresh-import workspace already carries a seeded default page), and any surplus
- * IR pages are allocated with `doc.addPage`. Page allocation happens BEFORE the
+ * Each IR page maps to a doc page positionally: existing user pages (or the
+ * `intoPages` given) are reused; an IR page with the `library` role goes to the
+ * document's one library page instead and keeps its name. Existing pages are reused (the fresh-import workspace already carries a
+ * seeded default page), and any surplus IR pages are allocated with `doc.addPage`. Page allocation happens BEFORE the
  * atomic on purpose — Yjs delivers the page-registry observer (which registers a
  * new page so `doc.getPage(id)` can see it) only AFTER the outermost transaction
  * commits, so a page created inside the atomic would be invisible to the very
@@ -51,11 +52,17 @@ import {
   bindImageNodeAssets,
   describeSourceIRProblem,
   validateSourceIR,
+  validateSourceIRSteps,
   type ImportWarning,
   type SourceImportIR,
   type SourceIRProblem,
 } from '@repo/engine/import';
-import { insertNodeForest } from '../operations/insertNodeForest';
+import {
+  insertNodeForest,
+  insertNodeForestInSlices,
+  type ForestInsertSlices,
+} from '../operations/insertNodeForest';
+import { runStepsInSlices } from '../operations/writeInSlices';
 import { AtomicError } from '../atomic/AtomicError';
 import { WorkspaceActionRunner } from '../mutations';
 import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
@@ -94,6 +101,18 @@ export class SourceImportValidationError extends Error {
 export interface FinalizeSourceImportOptions {
   /** Undo-stack label for the single atomic this import commits as. */
   readonly label: string;
+  /**
+   * Name each page after its IR page (default). False keeps the names of the
+   * pages it imports into, for an import into a file someone already works in.
+   */
+  readonly renamePages?: boolean;
+  /** The existing pages it may write into, in order (default all); it adds pages for the rest. */
+  readonly intoPages?: readonly string[];
+  /**
+   * Write the nodes in slices that yield between them, so a large import
+   * never holds the thread. Still one action: one undo step, one update out.
+   */
+  readonly slices?: ForestInsertSlices;
 }
 
 export interface FinalizeSourceImportResult {
@@ -110,27 +129,47 @@ export async function finalizeSourceImport(
 ): Promise<FinalizeSourceImportResult> {
   // 1. Validate the WHOLE IR off-document FIRST. A defect aborts before any
   //    write with a typed error — the document is never partially mutated.
-  const validation = validateSourceIR(ir);
+  //    Sliced, a large IR is validated in turns too: it takes longer than a
+  //    frame, and nothing is written before it passes.
+  const validation = options.slices
+    ? await runStepsInSlices(validateSourceIRSteps(ir), options.slices)
+    : validateSourceIR(ir);
   if (!validation.ok)
     throw new SourceImportValidationError(validation.problems);
+  // Validation and the write each take a turn of their own when sliced.
+  await options.slices?.yield();
 
   // Map IR pages to doc pages positionally. Allocation is OUTSIDE the atomic (see
   // the "Pages" note above — the page-registry observer only registers a new page
   // after the outermost transaction commits).
-  const existingPages = doc.getPages();
+  // A library page's content goes to the document's library page; the rest
+  // map onto the user pages in order.
+  const existingPages =
+    options.intoPages ?? doc.getUserPages().map((page) => page.id);
   const pageIds: string[] = [];
-  for (let i = 0; i < ir.pages.length; i += 1) {
-    const existing = existingPages[i];
-    pageIds.push(existing ? existing.id : doc.addPage(ir.pages[i]!.meta.name));
+  let userPage = 0;
+  for (const irPage of ir.pages) {
+    if (irPage.meta.role === 'library') {
+      // The empty page is kept outside history, so undoing the import is one step.
+      let libraryId = doc.getLibraryPage()?.id;
+      if (!libraryId)
+        doc.writeOutsideHistory(() => {
+          libraryId = doc.ensureLibraryPage();
+        });
+      pageIds.push(libraryId!);
+      continue;
+    }
+    const existing = existingPages[userPage];
+    userPage += 1;
+    pageIds.push(existing ?? doc.addPage(irPage.meta.name));
   }
 
   const rootIdsByPage = new Map<string, readonly string[]>();
 
-  // One labeled action through the sanctioned runner. The body is synchronous,
-  // so every write (asset stage, node insert, page rename) lands in a single Yjs
-  // transaction under the action origin → one undo step.
+  // One labeled action through the sanctioned runner → one undo step, also
+  // when the node writes are sliced across turns of the thread.
   const runner = new WorkspaceActionRunner(doc, { ownerId: 'source-import' });
-  const outcome = await runner.run(options.label, (mutation) => {
+  const outcome = await runner.run(options.label, async (mutation) => {
     // 2. Stage assets content-addressed; dedup — skip a hash already registered.
     doc.stageBinaryResourcesForAtomic({
       fonts: ir.fonts ?? [],
@@ -138,14 +177,23 @@ export async function finalizeSourceImport(
         .filter(([id]) => !doc.hasImage(id))
         .map(([id, bytes]) => ({ id, bytes })),
     });
+    await options.slices?.yield();
 
     // 3. Insert each page's nodes (parents-first is a validated invariant → no
     //    re-sort) and name the page after its IR meta.
     for (let i = 0; i < ir.pages.length; i += 1) {
       const irPage = ir.pages[i]!;
       const pageId = pageIds[i]!;
-      insertNodeForest(mutation.scene(pageId), bindImageNodeAssets(irPage));
-      doc.renamePage(pageId, irPage.meta.name);
+      const nodes = bindImageNodeAssets(irPage);
+      if (options.slices)
+        await insertNodeForestInSlices(
+          mutation.scene(pageId),
+          nodes,
+          options.slices,
+        );
+      else insertNodeForest(mutation.scene(pageId), nodes);
+      if (options.renamePages !== false && irPage.meta.role !== 'library')
+        doc.renamePage(pageId, irPage.meta.name);
       rootIdsByPage.set(pageId, irPage.rootIds);
     }
   });
@@ -160,4 +208,3 @@ export async function finalizeSourceImport(
 
   return { warnings: ir.warnings, rootIdsByPage };
 }
-

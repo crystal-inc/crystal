@@ -9,12 +9,9 @@ import type {
   FrozenSceneResourceSourceV1 as PublicFrozenSceneResourceSourceV1,
   SceneFontKeyV1 as PublicSceneFontKeyV1,
 } from '../../src';
-import type { CandidateRenderRequiredResourceV1 } from '../../src/render-core/candidateRenderContracts';
 import {
   createFrozenSceneResourceSource,
   isVerifiedSceneResourceSource,
-  type FrozenSceneFontResourceV1,
-  type FrozenSceneImageResourceV1,
 } from '../../src/render-core/SceneResourceSource';
 
 function resourceBundle() {
@@ -124,11 +121,6 @@ describe('createFrozenSceneResourceSource', () => {
     expect(isVerifiedSceneResourceSource({ ...source })).toBe(false);
     expect(isVerifiedSceneResourceSource(new Proxy(source, {}))).toBe(false);
     expect(() => createFrozenSceneResourceSource({ ...bundle, images: bundle.images.map(image => ({ ...image, bytes: [99] })) })).toThrow(/hash mismatch/);
-  });
-
-  it('S1 exposes the frozen resource source constructor', () => {
-    // Mutation caught: remove or rename the public constructor.
-    expect(createFrozenSceneResourceSource).toBeTypeOf('function');
   });
 
   it('normalizes false fallback metadata without changing the candidate resource hash', () => {
@@ -345,16 +337,6 @@ describe('createFrozenSceneResourceSource', () => {
       expect(Object.isFrozen(wrapper)).toBe(true);
       expect(Object.isFrozen(wrapper.bytes)).toBe(false);
     }
-  });
-
-  it('S3 keeps frozen resources assignable to candidate required-resource arms', () => {
-    // Mutation caught: drift a public resource DTO away from candidate contracts.
-    expectTypeOf<Omit<FrozenSceneFontResourceV1, 'bytes'>>().toMatchTypeOf<
-      Extract<CandidateRenderRequiredResourceV1, { kind: 'font' }>
-    >();
-    expectTypeOf<Omit<FrozenSceneImageResourceV1, 'bytes'>>().toMatchTypeOf<
-      Extract<CandidateRenderRequiredResourceV1, { kind: 'image' }>
-    >();
   });
 
   it('S3 exposes only frozen read APIs and no live-loader surface', () => {

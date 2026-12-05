@@ -4,6 +4,7 @@ import { parseTokenId } from '@repo/engine/tokens';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import { setPropertySource } from '../../src/operations/values/setPropertySource';
+import { areValueSourcesMaterialized } from '../../src/operations/values/areValueSourcesMaterialized';
 import {
   propagateAllValueSources,
   propagateValueSources,
@@ -138,6 +139,15 @@ describe('setPropertySource', () => {
         { ok: false, error: { code: 'no-op' } },
       ]);
       expect(graph.getNode(card.id)?.components.transform.width).toBe(20);
+
+      const stored = graph.getNode(card.id)!;
+      const bound = [{ node: stored, pageId: page.id }];
+      expect(areValueSourcesMaterialized(doc, bound)).toBe(true);
+      graph.updateComponent(frame.id, 'themeOverrides', { overrides: { scheme: 'light' } });
+      // Only the ancestor changed. A live geometry read must recheck the
+      // child's 20px against its new 10px theme before propagation runs.
+      expect(graph.getNode(card.id)).toBe(stored);
+      expect(areValueSourcesMaterialized(doc, bound)).toBe(false);
     } finally {
       await doc.destroy();
     }

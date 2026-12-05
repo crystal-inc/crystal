@@ -13,11 +13,11 @@
 //!  ── previous end_frame returned ──┐
 //!                                   │  between_frames  (messages, deltas, idle)
 //!            begin_frame entry ─────┤
-//!                                   │  next_drawable   (BLOCKS on swapchain backpressure)
-//!            begin_frame returned ──┤
-//!                                   │  render          (the whole RenderState::render)
+//!                                   │  render          (begin_frame + RenderState::render)
 //!                 render returned ──┤
-//!                                   │  present         (flush_and_submit + present_drawable)
+//!                                   │  next_drawable   (submit, then BLOCK on swapchain backpressure)
+//!   acquire_presentation returned ──┤
+//!                                   │  present         (copy into the drawable + present)
 //!              end_frame returned ──┘
 //!  └──────────── present_to_present ─────────────────────────────────────────┘
 //! ```
@@ -25,7 +25,7 @@
 //! Two properties are load-bearing:
 //!
 //! * **`present_to_present` is the headline.** It is the analogue of the web
-//!   host's `dt` and the only number that describes what reaches the screen.
+//!   host's `dt` for submissions. The display callback has its own timestamp.
 //! * **The four phases sum to it EXACTLY**, because every one of them is the gap
 //!   between two consecutive reads of the same monotonic clock. A blocking
 //!   drawable acquisition therefore shows up as `next_drawable_us` rather than as
@@ -44,6 +44,24 @@
 //! plumbing exists for it. The shared TypeScript parser is length-tolerant and
 //! ignores trailing bytes; the native host reads this block by its magic.
 
+use std::sync::{Arc, Mutex};
+use super::PresentedFrameCallback;
+
+/// Optional measurement of positively confirmed drawables while the profiler reads metrics.
+/// Callbacks may arrive out of submission order. The latest time is in Metal host seconds.
+#[derive(Debug, Default, Clone)]
+struct DisplayMetrics {
+    observed: u32,
+    displayed: u32,
+    displayed_full: u32,
+    latest_time: f64,
+    // Callback order is retained even when the WebView is busy or callbacks arrive late.
+    times: std::collections::VecDeque<f64>,
+}
+
+const DISPLAY_HISTORY: usize = 128;
+pub const NATIVE_DISPLAY_METRICS_BYTES: usize = 24;
+
 /// Serialized size of the appended native-present block, in bytes.
 pub const NATIVE_PRESENT_METRICS_BYTES: usize = 32;
 
@@ -60,27 +78,28 @@ pub const NATIVE_PRESENT_METRICS_MAGIC: u32 = u32::from_le_bytes(*b"NPM1");
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct NativePresentMetrics {
     /// Previous `end_frame` return → this `end_frame` return. THE headline:
-    /// what actually reaches the screen. `0` before a second frame presents.
+    /// submission cadence. `0` before a second submission.
     pub present_to_present_us: u32,
     /// Previous `end_frame` return → this cycle's `begin_frame` entry: message
     /// handling (frame commits, delta apply, chrome), export stepping, failed
     /// drawable attempts, and idle. Not renderer work — the loop's other life.
     pub between_frames_us: u32,
-    /// The `begin_frame` call that acquired the drawable. On the on-screen target
-    /// this is `nextDrawable()`, which Apple documents as BLOCKING on swapchain
-    /// backpressure — the number that separates "we are slow" from "we are being
-    /// paced by the display".
+    /// The `acquire_presentation` call, after render: submitting the frame and,
+    /// on the on-screen target, `nextDrawable()`, which Apple documents as
+    /// BLOCKING on swapchain backpressure — the number that separates "we are
+    /// slow" from "we are being paced by the display".
     pub next_drawable_us: u32,
-    /// `RenderState::render` — scene work: decode, text layout, tile paint, blit.
+    /// `begin_frame` + `RenderState::render` — scene work: decode, text layout,
+    /// tile paint, blit. `begin_frame` itself never waits.
     pub render_us: u32,
-    /// The `end_frame` call: `flush_and_submit` plus presenting the drawable.
+    /// The `end_frame` call: copying into the drawable and presenting it.
     pub present_us: u32,
     /// Cycles that reached `end_frame` since the render thread started. The
     /// reader divides its own delta of this by its own wall-clock delta to get a
     /// true average frame rate, independent of how often it polls.
     pub presented_frames: u32,
-    /// `begin_frame` returns that produced no drawable (pool momentarily
-    /// exhausted, or a drawable whose size no longer matches the screen surface).
+    /// Attempts that produced no drawable (pool exhausted past the layer's
+    /// timeout, or a drawable whose size no longer matches the screen surface).
     /// Cheap to ignore when small; a climbing number is backpressure or a resize
     /// race, and either way the frame did not happen.
     pub missed_drawables: u32,
@@ -169,6 +188,8 @@ pub(crate) struct PresentRecorder {
     drawable_acquired_us: u64,
     render_returned_us: u64,
     latest: NativePresentMetrics,
+    display: Arc<Mutex<DisplayMetrics>>,
+    render_bands: [u32; 32],
 }
 
 impl PresentRecorder {
@@ -176,17 +197,69 @@ impl PresentRecorder {
         Self::default()
     }
 
+    pub(crate) fn observe_display(
+        &self,
+        full: bool,
+        on_displayed: Option<PresentedFrameCallback>,
+    ) -> PresentedFrameCallback {
+        let mut stats = self.display.lock().unwrap_or_else(|err| err.into_inner());
+        stats.observed = stats.observed.saturating_add(1);
+        let display = Arc::clone(&self.display);
+        Box::new(move |time| {
+            if let Some(on_displayed) = on_displayed {
+                on_displayed(time);
+            }
+            let mut stats = display.lock().unwrap_or_else(|err| err.into_inner());
+            stats.displayed = stats.displayed.saturating_add(1);
+            stats.displayed_full = stats.displayed_full.saturating_add(u32::from(full));
+            stats.latest_time = stats.latest_time.max(time);
+            if stats.times.len() == DISPLAY_HISTORY {
+                stats.times.pop_front();
+            }
+            stats.times.push_back(time);
+        })
+    }
+
+    pub(crate) fn render_band_bytes(&self) -> [u8; 132] {
+        let mut bytes = [0; 132];
+        bytes[..4].copy_from_slice(b"NRH1");
+        for (out, value) in bytes[4..].chunks_exact_mut(4).zip(self.render_bands) {
+            out.copy_from_slice(&value.to_le_bytes());
+        }
+        bytes
+    }
+
+    /// The history and summary in a metrics reply describe the same set of
+    /// displayed drawables. A Metal callback can update both between reads.
+    pub(crate) fn display_blocks(&self) -> (Vec<u8>, [u8; NATIVE_DISPLAY_METRICS_BYTES]) {
+        let stats = self.display.lock().unwrap_or_else(|err| err.into_inner());
+        let mut history = Vec::with_capacity(12 + stats.times.len() * 8);
+        history.extend_from_slice(b"NDH1");
+        history.extend_from_slice(&stats.displayed.to_le_bytes());
+        history.extend_from_slice(&(stats.times.len() as u32).to_le_bytes());
+        for time in &stats.times {
+            history.extend_from_slice(&time.to_le_bytes());
+        }
+        let mut summary = [0; NATIVE_DISPLAY_METRICS_BYTES];
+        summary[0..4].copy_from_slice(b"NDM1");
+        summary[4..8].copy_from_slice(&stats.observed.to_le_bytes());
+        summary[8..12].copy_from_slice(&stats.displayed.to_le_bytes());
+        summary[12..16].copy_from_slice(&stats.displayed_full.to_le_bytes());
+        summary[16..24].copy_from_slice(&stats.latest_time.to_le_bytes());
+        (history, summary)
+    }
+
     /// Immediately BEFORE `FrameTarget::begin_frame`.
     pub(crate) fn cycle_started(&mut self, now_ms: f64) {
         self.attempt_started_us = ms_to_us(now_ms);
     }
 
-    /// `begin_frame` returned `true` — the drawable is in hand.
+    /// `acquire_presentation` returned `true` — the drawable is in hand.
     pub(crate) fn drawable_acquired(&mut self, now_ms: f64) {
         self.drawable_acquired_us = ms_to_us(now_ms);
     }
 
-    /// `begin_frame` returned `false` — no frame this turn.
+    /// `begin_frame` or `acquire_presentation` returned `false` — no frame shown.
     pub(crate) fn drawable_missed(&mut self) {
         self.latest.missed_drawables = self.latest.missed_drawables.saturating_add(1);
     }
@@ -200,9 +273,15 @@ impl PresentRecorder {
     /// the cycle.
     pub(crate) fn presented(&mut self, now_ms: f64) {
         let presented_us = ms_to_us(now_ms);
-        self.latest.next_drawable_us = span_us(self.attempt_started_us, self.drawable_acquired_us);
-        self.latest.render_us = span_us(self.drawable_acquired_us, self.render_returned_us);
-        self.latest.present_us = span_us(self.render_returned_us, presented_us);
+        self.latest.render_us = span_us(self.attempt_started_us, self.render_returned_us);
+        self.latest.next_drawable_us = span_us(self.render_returned_us, self.drawable_acquired_us);
+        // This same native cycle already records render_us. Count it at its
+        // owner, including while a blocked WebView cannot renew a metrics lease.
+        let ms = self.latest.render_us / 1000;
+        let band = if ms < 16 { ms } else { (15 + ms / 16).min(31) };
+        let count = &mut self.render_bands[band as usize];
+        *count = count.saturating_add(1);
+        self.latest.present_us = span_us(self.drawable_acquired_us, presented_us);
         match self.last_present_us {
             // The first presented frame has no predecessor to measure against:
             // reporting the time since thread start would be a made-up interval.
@@ -229,12 +308,52 @@ impl PresentRecorder {
 mod tests {
     use super::*;
 
+    #[test]
+    fn display_counts_only_confirmed_drawables_including_partial_and_out_of_order() {
+        let recorder = PresentRecorder::new();
+        let full = recorder.observe_display(true, None);
+        let partial = recorder.observe_display(false, None);
+        drop(recorder.observe_display(true, None));
+        let stats = || recorder.display.lock().unwrap().clone();
+        assert_eq!(stats().observed, 3);
+        assert_eq!(stats().displayed, 0);
+        partial(12.5);
+        full(12.0);
+        assert_eq!(stats().displayed, 2);
+        assert_eq!(stats().displayed_full, 1);
+        assert_eq!(stats().latest_time, 12.5);
+        let (history, summary) = recorder.display_blocks();
+        assert_eq!(history[4..8], summary[8..12]);
+        assert_eq!(&history[0..4], b"NDH1");
+        assert_eq!(&history[12..20], &12.5f64.to_le_bytes());
+        assert_eq!(&history[20..28], &12f64.to_le_bytes());
+        for index in 0..130 {
+            recorder.observe_display(true, None)(20.0 + f64::from(index));
+        }
+        let (history, summary) = recorder.display_blocks();
+        assert_eq!(history[4..8], summary[8..12]);
+        assert_eq!(history.len(), 12 + 128 * 8);
+        assert_eq!(&history[4..8], &132u32.to_le_bytes());
+        assert_eq!(&history[12..20], &22f64.to_le_bytes());
+    }
+
     /// Drive one full cycle at explicit instants (ms).
-    fn cycle(recorder: &mut PresentRecorder, begin: f64, acquired: f64, rendered: f64, end: f64) {
+    fn cycle(recorder: &mut PresentRecorder, begin: f64, rendered: f64, acquired: f64, end: f64) {
         recorder.cycle_started(begin);
-        recorder.drawable_acquired(acquired);
         recorder.render_returned(rendered);
+        recorder.drawable_acquired(acquired);
         recorder.presented(end);
+    }
+
+    #[test]
+    fn measured_render_bands_include_all_submissions_and_keep_the_budget_boundary_exact() {
+        let mut recorder = PresentRecorder::new();
+        for ms in [0.1, 15.999, 16.0, 31.999, 32.0, 255.0, 256.0, 800.0] {
+            cycle(&mut recorder, 0., ms, ms, ms);
+        }
+        assert_eq!(recorder.render_bands.iter().sum::<u32>(), 8);
+        assert_eq!(recorder.render_bands[15..18], [1, 2, 1]);
+        assert_eq!(recorder.render_bands[30..], [1, 2]);
     }
 
     /// The FIRST frame has nothing to measure an interval against, and saying so
@@ -244,7 +363,7 @@ mod tests {
     #[test]
     fn the_first_presented_frame_reports_no_interval_but_real_phases() {
         let mut recorder = PresentRecorder::new();
-        cycle(&mut recorder, 10.0, 14.0, 20.0, 21.0);
+        cycle(&mut recorder, 10.0, 16.0, 20.0, 21.0);
 
         let snapshot = recorder.snapshot();
         assert_eq!(snapshot.present_to_present_us, 0);
@@ -263,8 +382,8 @@ mod tests {
     #[test]
     fn the_four_phases_sum_to_present_to_present() {
         let mut recorder = PresentRecorder::new();
-        cycle(&mut recorder, 0.0, 0.5, 8.0, 8.25);
-        cycle(&mut recorder, 9.0, 12.0, 20.0, 20.5);
+        cycle(&mut recorder, 0.0, 7.5, 8.0, 8.25);
+        cycle(&mut recorder, 9.0, 17.0, 20.0, 20.5);
 
         let s = recorder.snapshot();
         assert_eq!(
@@ -317,8 +436,8 @@ mod tests {
     #[test]
     fn a_blocking_drawable_acquisition_is_reported_as_drawable_time() {
         let mut recorder = PresentRecorder::new();
-        cycle(&mut recorder, 0.0, 0.1, 1.0, 1.1);
-        cycle(&mut recorder, 1.2, 16.4, 17.2, 17.3);
+        cycle(&mut recorder, 0.0, 0.9, 1.0, 1.1);
+        cycle(&mut recorder, 1.2, 2.0, 17.2, 17.3);
 
         let s = recorder.snapshot();
         assert!(

@@ -10,15 +10,15 @@ import { UNGROUPED_TOKEN_THEME_GROUP_ID } from '@repo/engine/tokens';
 import { useTokenActions } from '@/features/editor/core/tokens';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 import { useTokenThemeManagement } from '../../themes/hooks/useTokenThemeManagement';
+import { HEADER_TEXT_BUTTON_CLASS } from './headerButtonStyles';
 import { themeHeaderLayout, type ThemeGroupRow } from '../domain/themeControls';
 
-const ADD_BUTTON =
-  'flex h-[30px] shrink-0 items-center justify-center rounded-[7px] px-1.5 text-label font-[420] text-app-label-faint transition-colors hover:text-foreground';
+const ADD_BUTTON = HEADER_TEXT_BUTTON_CLASS;
 
 function AddThemeContent() {
   return (
     <span className='flex items-center justify-center gap-1.5 whitespace-nowrap'>
-      <Plus aria-hidden='true' size={14} strokeWidth={1.75} />
+      <Plus aria-hidden='true' size={14} strokeWidth={1.5} />
       Add theme
     </span>
   );
@@ -83,7 +83,7 @@ function ThemeRow({
       {row.control === 'segmented' ? (
         <div role='group' aria-labelledby={labelId} className='w-full min-w-0'>
           <SegmentedControl
-            className='h-[30px] w-fit max-w-full !overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>button]:!h-[30px] [&>button]:w-24 [&>button]:flex-none [&>button:last-child]:px-2'
+            className='h-7 w-fit max-w-full !overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>button]:!h-7 [&>button]:w-24 [&>button]:flex-none [&>button:last-child]:px-2'
             value={row.activeThemeId}
             onChange={(id) => onChoose(row.groupId, id)}
             options={row.themes.map((theme) => ({
@@ -109,7 +109,7 @@ function ThemeRow({
             }))}
             placeholder='Choose theme'
             aria-label={label}
-            className='!h-[30px] w-24 shrink-0 font-medium'
+            className='!h-7 w-24 shrink-0 font-medium'
           />
           <button
             type='button'
@@ -207,7 +207,7 @@ export function ThemeGroupControls({
             onClick={(event) =>
               setSummaryAnchor(summaryAnchor ? null : event.currentTarget)
             }
-            className='flex h-[30px] w-24 shrink-0 items-center gap-1.5 rounded-md bg-app-tile px-2 text-label font-medium'
+            className='flex h-7 w-24 shrink-0 items-center gap-1.5 rounded-md bg-app-tile px-2 text-label font-medium'
           >
             <span className='truncate'>{layout.summary}</span>
             <ChevronDown

@@ -1,3 +1,4 @@
+import { fontTupleKey } from '@repo/engine/nodes';
 import { createCacheScope } from '@repo/shared';
 
 /**
@@ -42,7 +43,7 @@ export class WireFontIds {
 
   /** Intern a `{family,weight,italic}` tuple; the id never changes once assigned. */
   fontIdFor(family: string, weight: number, italic: boolean): number {
-    const key = `${family}|${weight}|${italic ? 1 : 0}`;
+    const key = fontTupleKey(family, weight, italic);
     const existing = this.fontIds.get(key);
     if (existing !== undefined) return existing;
     const id = this.nextFontId++;
@@ -68,6 +69,11 @@ export class WireFontIds {
     const id = this.nextFontFaceId++;
     this.fontFaceIds.set(key, id);
     return id;
+  }
+
+  /** Synchronous read of the names assigned to this output's font ids. */
+  readFontIds(): ReadonlyMap<string, number> {
+    return this.fontIds;
   }
 
   dispose(): void {

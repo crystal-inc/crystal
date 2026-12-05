@@ -503,6 +503,15 @@ export function createNativeBrowserHost(
         await release();
       }
     },
+    async resolvePageHost(url) {
+      // Native bounds the lookup itself; a refusal or an odd answer tells nothing.
+      const answer: unknown = await invoke('browser_resolve_host', {
+        url,
+      }).catch(() => 'unknown');
+      return answer === 'resolves' || answer === 'unresolvable'
+        ? answer
+        : 'unknown';
+    },
     async captureScreenshot({ url, viewport, signal }) {
       const opened = await openSession(url, viewport, signal);
       if (!opened.ok) return opened;
@@ -551,8 +560,12 @@ export function createNativeBrowserHost(
             capturePage(captureHost(sessionId), {
               viewport: { ...viewport, fullHeight: true },
               limits: CAPTURE_LIMITS,
+              // This client's import reads no scroll controls, so the page is never clicked.
+              probeControls: false,
               ...(signal ? { signal } : {}),
-              ...(request.rootPath
+              ...(request.rootSelector
+                ? { root: { selector: request.rootSelector } }
+                : request.rootPath
                 ? {
                     root: {
                       path: request.rootPath,
@@ -615,6 +628,7 @@ export function createNativeBrowserHost(
         page = await preparePageCapture(captureHost(sessionId), {
           viewport: { ...viewport, fullHeight: true },
           limits: CAPTURE_LIMITS,
+          probeControls: false,
           ...(signal ? { signal } : {}),
         });
       } catch (error) {
@@ -950,6 +964,13 @@ export function createNativeBrowserHost(
         },
         setPicking: (on) => command('browser_set_picking', { on }),
         clearSelection: () => command('browser_clear_selection'),
+        elementAt: async (x, y) => {
+          await pending;
+          if (closed || !created) return null;
+          const answer = await invoke('browser_element_at', { id, x, y });
+          if (typeof answer !== 'string') throw invalidEvent();
+          return pickedElement(JSON.parse(answer));
+        },
         // A background hint, not a user command: a failure must not read as a
         // page error. Native drops stale pill presses on its own anyway.
         setPickerBusy: (busy) => {

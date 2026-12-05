@@ -21,7 +21,6 @@ import {
   nodeSceneTarget,
   resolveInstanceTree,
   sceneTargetKey,
-  type ResolvedInstanceTree,
   type ResolvedSceneTarget,
   type SceneGraphLike,
   type SceneTarget,
@@ -56,8 +55,7 @@ import {
 } from '../gestures/MarqueeInteraction';
 import { hitTestGrab } from '../helpers/hitTestGrab';
 import {
-  hitTestInstanceTree,
-  instanceLayerHitDistance,
+  findInstanceLayerHit,
   resolveInstanceClickTarget,
 } from '../helpers/hitTestInstanceTree';
 import {
@@ -104,8 +102,8 @@ interface DeferredBoxClick {
 }
 
 interface InstanceBodyHit {
-  readonly tree: ResolvedInstanceTree;
   readonly raw: ResolvedSceneTarget;
+  readonly distance: number;
   readonly target: SceneTarget;
   readonly childEntry: SceneTarget | null;
 }
@@ -569,22 +567,51 @@ export class SelectionHandler extends BaseInputHandler {
     // instance itself, and a user cannot see the boundary that would explain
     // why the hairline inside one is harder to point at than the hairline
     // beside it.
-    const raw = hitTestInstanceTree(
+    const hit = findInstanceLayerHit(
       tree,
       worldPoint,
       screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, state.getViewport()),
       screenDistanceToWorld(GRAB_HIT_PADDING, state.getViewport()),
     );
-    if (!raw) return null;
+    if (!hit) return null;
     return {
-      tree,
-      raw,
+      raw: hit.layer,
+      distance: hit.distance,
       ...resolveInstanceClickTarget(
         tree,
-        raw,
-        new Set(state.getSelection().targets.keys()),
+        hit.layer,
+        state.getSelection().targets.values(),
       ),
     };
+  }
+
+  /**
+   * A name label is the weakest grab surface: content drawn under the pointer
+   * wins over it, except the label's owner and its ancestors, which the label
+   * sits on by construction. Content within grab reach only still loses.
+   */
+  private labelYieldsTo(
+    graph: SceneGraphLike,
+    labelId: string,
+    rawHitId: string | null,
+    worldPoint: Point,
+    selectedIds: ReadonlySet<string>,
+  ): boolean {
+    if (rawHitId === null || rawHitId === labelId) return false;
+    if (graph.getAncestors(labelId).some((node) => node.id === rawHitId))
+      return false;
+    const viewport = this.context.state.getViewport();
+    return (
+      nodeHitDistance(
+        graph,
+        rawHitId,
+        worldPoint,
+        SLICE_OUTLINE_HIT_PX / viewport.scale,
+        selectedIds,
+        0,
+        this.instanceEffectiveBox(),
+      ) === 0
+    );
   }
 
   /** The spacing knob a press here would pick, with the arbitration it wins or loses. */
@@ -644,7 +671,14 @@ export class SelectionHandler extends BaseInputHandler {
       candidates.push({ kind: 'transform', distancePx: transform });
     if (corner !== null)
       candidates.push({ kind: 'corner', distancePx: corner });
-    if (labels?.hitTestLabel(x, y))
+    // A label that yields to the content under the pointer is no surface here
+    // either, as for the press and the hover.
+    const labelId = labels?.hitTestLabel(x, y) ?? null;
+    if (
+      labels &&
+      labelId &&
+      !this.labelYieldsTo(scene.graph, labelId, rawHitId, worldPoint, selectedIds)
+    )
       candidates.push({
         kind: 'label',
         distancePx: labels.hitTestLabelDistance?.(x, y) ?? 0,
@@ -659,13 +693,7 @@ export class SelectionHandler extends BaseInputHandler {
     ) {
       candidates.push({
         kind: 'body',
-        distancePx:
-          instanceLayerHitDistance(
-            instanceBody.raw,
-            worldPoint,
-            SLICE_OUTLINE_HIT_PX / viewport.scale,
-            GRAB_HIT_PADDING / viewport.scale,
-          ) * viewport.scale,
+        distancePx: instanceBody.distance * viewport.scale,
       });
     } else if (!instanceBody && rawHitId && rawHitId !== spacingHit.frameId)
       candidates.push({
@@ -758,6 +786,11 @@ export class SelectionHandler extends BaseInputHandler {
       this.instanceEffectiveBox(),
       unindexed,
     );
+    if (
+      labelHitId &&
+      this.labelYieldsTo(graph, labelHitId, rawHitId, worldPoint, selectedIds)
+    )
+      labelHitId = null;
 
     // Arbitrate only when a visible AL control overlaps the press. Other
     // selections retain the established control/label dispatch untouched.
@@ -1496,12 +1529,31 @@ export class SelectionHandler extends BaseInputHandler {
     const labels = this.context.getPlugin<{
       hitTestLabel(x: number, y: number): string | null;
     }>('containerLabels');
-    const labelId = labels?.hitTestLabel(canvasX, canvasY) ?? null;
+    // Engine hit-test (world-space, deepest visible): the label yields to it.
+    const selectedIds = selectedNodeIds(state.getSelection());
+    const rawId = hitTestGrab(
+      graph,
+      worldPoint,
+      state.getViewport(),
+      this.context.spatialIndex,
+      selectedIds,
+      this.instanceEffectiveBox(),
+      unindexed,
+    );
+    let labelId = labels?.hitTestLabel(canvasX, canvasY) ?? null;
+    if (
+      labelId &&
+      this.labelYieldsTo(graph, labelId, rawId, worldPoint, selectedIds)
+    )
+      labelId = null;
     // A control owns its full hit allowance, not only the painted handle.
     // Reuse press arbitration so labels and overlapping AL bodies keep priority.
     const spacing =
       state.isEditable() && this.isAutoLayoutPointerRelevant()
-        ? this.spacingPressAt(worldPoint, { x: canvasX, y: canvasY })
+        ? this.spacingPressAt(worldPoint, { x: canvasX, y: canvasY }, rawId, {
+            graph,
+            unindexed,
+          })
         : null;
     if (
       state.isEditable() &&
@@ -1516,20 +1568,9 @@ export class SelectionHandler extends BaseInputHandler {
     if (labelId)
       return { target: nodeSceneTarget(labelId), guardedChild: null };
 
-    // 2. Engine hit-test (world-space, deepest visible) → step-by-step drill.
-    //    Hover follows what would actually be selected by a single click:
-    //    walk up to the first ancestor whose parent is "open" (selected, or a
-    //    top-level frame/section).
-    const selectedIds = selectedNodeIds(state.getSelection());
-    const rawId = hitTestGrab(
-      graph,
-      worldPoint,
-      state.getViewport(),
-      this.context.spatialIndex,
-      selectedIds,
-      this.instanceEffectiveBox(),
-      unindexed,
-    );
+    // 2. Step-by-step drill from the engine hit. Hover follows what would
+    //    actually be selected by a single click: walk up to the first ancestor
+    //    whose parent is "open" (selected, or a top-level frame/section).
     const ordinary = rawId
       ? resolveClickTarget(graph, rawId, pointingScopeIds(state.getSelection()))
       : null;

@@ -1,5 +1,5 @@
 import { z } from 'zod/v4';
-import type { CanonicalJsonValue } from '@repo/shared';
+import { mcpToolDescriptor } from '../mcp-host/toolDescriptor';
 import {
   CodeProjectPreviewConfigSchema,
   CodeProjectPreviewStateSchema,
@@ -235,17 +235,7 @@ function projectTool(
     | typeof LegacyAgentCodeProjectInputSchema,
   description: readonly string[],
 ) {
-  const { $schema: _dialect, ...inputJsonSchema } = z.toJSONSchema(input, {
-    target: 'draft-7',
-  });
-  return {
-    name: 'code_project',
-    description: description.join(' '),
-    inputJsonSchema: inputJsonSchema as Readonly<
-      Record<string, CanonicalJsonValue>
-    >,
-    readOnly: false,
-  };
+  return mcpToolDescriptor('code_project', description.join(' '), input, false);
 }
 export const LEGACY_AGENT_CODE_PROJECT_TOOL = projectTool(
   LegacyAgentCodeProjectInputSchema,
@@ -254,4 +244,12 @@ export const LEGACY_AGENT_CODE_PROJECT_TOOL = projectTool(
 export const AGENT_CODE_PROJECT_TOOL = projectTool(
   AgentCodeProjectInputSchema,
   [...projectDescription, ...syncDescription],
+);
+export const CODE_PROJECT_DESCRIPTION =
+  'Create, attach, list or inspect local projects. Create defaults to React + TypeScript + Vite with npm; template="empty" creates an empty directory. Attach preserves existing files. Work in the returned absolute directory. set_preview_command saves the startup command; open_preview starts the preview when needed and returns its process and URL. After restarting it yourself, register the new process and URL with register_preview_process.';
+export const CODE_PROJECT_TOOL = mcpToolDescriptor(
+  'code_project',
+  CODE_PROJECT_DESCRIPTION,
+  CodeProjectInputSchema,
+  false,
 );

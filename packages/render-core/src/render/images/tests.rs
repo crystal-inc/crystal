@@ -150,39 +150,76 @@ fn fill_stretches_to_the_whole_box() {
 }
 
 #[test]
-fn contain_letterboxes_a_square_image_in_a_wide_box() {
+fn contain_letterboxes_where_cover_fills_and_clips() {
     // 200×100 box, 100×100 solid green image, contain → min-scale = 100/100
     // = 1 vs 200/100 = 2 → scale 1, dst 100×100 centered at x = 50. Side
     // bands [0,50) and [150,200) stay WHITE (transparent over white clear).
     let img = solid_png(100, 100, Color::from_rgb(0, 200, 0));
     let img = decode(&img);
     let eff = box_eff(200.0, 100.0, [0.0; 4]);
-    let mut surface =
-        paint_to_surface(200, 100, &eff, Some((&img, true)), ImageFit::Contain, 0.0, 1.0);
+    let mut surface = paint_to_surface(
+        200,
+        100,
+        &eff,
+        Some((&img, true)),
+        ImageFit::Contain,
+        0.0,
+        1.0,
+    );
     // Left letterbox band — empty (white).
-    assert_close(read_px(&mut surface, 10, 50), [255, 255, 255, 255], 4, "contain left band");
+    assert_close(
+        read_px(&mut surface, 10, 50),
+        [255, 255, 255, 255],
+        4,
+        "contain left band",
+    );
     // Center — the green image.
-    assert_close(read_px(&mut surface, 100, 50), [0, 200, 0, 255], 6, "contain center");
+    assert_close(
+        read_px(&mut surface, 100, 50),
+        [0, 200, 0, 255],
+        6,
+        "contain center",
+    );
     // Right letterbox band — empty.
-    assert_close(read_px(&mut surface, 190, 50), [255, 255, 255, 255], 4, "contain right band");
-}
+    assert_close(
+        read_px(&mut surface, 190, 50),
+        [255, 255, 255, 255],
+        4,
+        "contain right band",
+    );
 
-#[test]
-fn cover_fills_the_box_and_clips_overflow() {
-    // 200×100 box, 100×100 green image, cover → max-scale = max(2, 1) = 2 →
-    // dst 200×200 centered at y = -50, clipped to the box. EVERY box pixel
-    // is green (no empty band) AND nothing paints outside [0,100) in y.
-    let img = solid_png(100, 100, Color::from_rgb(0, 200, 0));
-    let img = decode(&img);
-    let eff = box_eff(200.0, 100.0, [0.0; 4]);
-    let mut surface =
-        paint_to_surface(200, 120, &eff, Some((&img, true)), ImageFit::Cover, 0.0, 1.0);
+    // Cover on the same source and box fills the former letterbox bands and
+    // clips the excess below the box.
+    let mut surface = paint_to_surface(
+        200,
+        120,
+        &eff,
+        Some((&img, true)),
+        ImageFit::Cover,
+        0.0,
+        1.0,
+    );
     // Corners + center inside the box — all green (full cover).
     assert_close(read_px(&mut surface, 5, 5), [0, 200, 0, 255], 6, "cover TL");
-    assert_close(read_px(&mut surface, 195, 95), [0, 200, 0, 255], 6, "cover BR");
-    assert_close(read_px(&mut surface, 100, 50), [0, 200, 0, 255], 6, "cover center");
+    assert_close(
+        read_px(&mut surface, 195, 95),
+        [0, 200, 0, 255],
+        6,
+        "cover BR",
+    );
+    assert_close(
+        read_px(&mut surface, 100, 50),
+        [0, 200, 0, 255],
+        6,
+        "cover center",
+    );
     // Below the box (y = 110) — clipped → still white.
-    assert_close(read_px(&mut surface, 100, 110), [255, 255, 255, 255], 4, "cover clip below box");
+    assert_close(
+        read_px(&mut surface, 100, 110),
+        [255, 255, 255, 255],
+        4,
+        "cover clip below box",
+    );
 }
 
 // ── (b) mask at corner radius ────────────────────────────────────────────
@@ -204,26 +241,29 @@ fn rounded_corner_clips_the_image_at_the_corner() {
 // ── (c) placeholder when the asset is unregistered ───────────────────────
 
 #[test]
-fn missing_asset_paints_the_gray_placeholder() {
-    // No image → silhouette filled `#E8E8E8` (ImageLoader.ts:36). Sample a
-    // spot away from the centered icon (top-left interior).
+fn missing_asset_paints_the_gray_placeholder_and_its_icon() {
+    let provider = EmptyImageProvider;
+    assert!(provider.image(0).is_none());
+    let missing = provider.image(42);
+    assert!(missing.is_none());
+    let missing = missing.map(|(image, mipmapped, _)| (image, mipmapped));
     let eff = box_eff(200.0, 200.0, [0.0; 4]);
-    let mut surface =
-        paint_to_surface(200, 200, &eff, None, ImageFit::Fill, 0.0, 1.0);
-    assert_close(read_px(&mut surface, 10, 10), [0xE8, 0xE8, 0xE8, 255], 2, "placeholder gray");
-}
+    let mut surface = paint_to_surface(200, 200, &eff, missing, ImageFit::Fill, 0.0, 1.0);
+    // Keep an interior sample clear of the icon, whose sun is centred around (87.5, 92.5).
+    assert_close(
+        read_px(&mut surface, 10, 10),
+        [0xE8, 0xE8, 0xE8, 255],
+        2,
+        "placeholder gray",
+    );
 
-// ── (e) placeholder WITH icon (the photo glyph) ──────────────────────────
-
-#[test]
-fn placeholder_draws_the_photo_icon_when_the_box_is_big_enough() {
-    // 200×200 → icon_size = 50 (> 4). The sun dot is a `#CCCCCC` fill at
-    // (cx - 12.5, cy - 7.5) r = 7.5 = (87.5, 92.5) — sample its center.
-    let eff = box_eff(200.0, 200.0, [0.0; 4]);
-    let mut surface =
-        paint_to_surface(200, 200, &eff, None, ImageFit::Fill, 0.0, 1.0);
     // Sun dot center → icon fill `#CCCCCC`.
-    assert_close(read_px(&mut surface, 88, 92), [0xCC, 0xCC, 0xCC, 255], 6, "icon sun dot fill");
+    assert_close(
+        read_px(&mut surface, 88, 92),
+        [0xCC, 0xCC, 0xCC, 255],
+        6,
+        "icon sun dot fill",
+    );
     // The icon frame stroke runs the rect at x = cx - icon_size = 50 (width
     // 1.5, anti-aliased over the #E8E8E8 placeholder). The stroke DARKENS
     // the gray toward #AAAAAA — assert it's meaningfully darker than the
@@ -415,6 +455,54 @@ fn fit_device_footprint_fill_matches_the_box_exactly() {
     assert_eq!((dw, dh), (200.0, 80.0));
 }
 
+// ── Export sizing: the device size an export paints a whole source at ─────
+
+fn export_image(fit: ImageFit) -> crate::scene::paint_data::ImageRef {
+    crate::scene::paint_data::ImageRef {
+        asset_id: 1,
+        fit,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn export_footprint_follows_every_fit() {
+    // A 400 × 100 box drawn at half size (200 × 50 device px) over a 1000 × 1000 source.
+    let footprint = |image| image_source_device_footprint(&image, (400.0, 100.0), (200.0, 50.0), (1000, 1000));
+    assert_eq!(footprint(export_image(ImageFit::Fill)), (200.0, 50.0));
+    assert_eq!(footprint(export_image(ImageFit::Contain)), (50.0, 50.0));
+    // Cover scales by the dominating edge; the overflow is clipped, not absent.
+    assert_eq!(footprint(export_image(ImageFit::Cover)), (200.0, 200.0));
+    // A crop showing the middle quarter of the source stretches that quarter
+    // across the box: the whole source sits at four times the box.
+    let mut crop = export_image(ImageFit::Crop);
+    crop.crop = Some([0.25, 0.0, 0.375, 0.0, 0.25, 0.375]);
+    assert_eq!(footprint(crop), (800.0, 200.0));
+    // A tile period is the native size × tile_scale in local units, here at
+    // half a device pixel per local unit.
+    let mut tile = export_image(ImageFit::Tile);
+    tile.tile_scale = Some(0.1);
+    assert_eq!(footprint(tile), (50.0, 50.0));
+}
+
+#[test]
+fn export_footprint_answers_native_when_it_cannot_measure() {
+    let image = export_image(ImageFit::Fill);
+    assert_eq!(image_source_device_footprint(&image, (0.0, 10.0), (0.0, 5.0), (640, 480)), (640.0, 480.0));
+    let mut crop = export_image(ImageFit::Crop);
+    crop.crop = Some([f32::NAN, 0.0, 0.0, 0.0, 1.0, 0.0]);
+    assert_eq!(image_source_device_footprint(&crop, (10.0, 10.0), (5.0, 5.0), (640, 480)), (640.0, 480.0));
+}
+
+#[test]
+fn export_raster_target_rounds_up_per_axis_and_never_exceeds_native() {
+    assert_eq!(export_raster_target((159.2, 119.9), (2000, 1500)), Some((160, 120)));
+    // Each axis on its own: a fill that squeezes one axis keeps the other sharp.
+    assert_eq!(export_raster_target((100.0, 1400.0), (1000, 1000)), Some((100, 1000)));
+    assert_eq!(export_raster_target((f32::INFINITY, 0.2), (300, 200)), Some((300, 1)));
+    assert_eq!(export_raster_target((10.0, 10.0), (0, 10)), None);
+}
+
 // ── (8e.2) upload-target downscale: texture sized to displayed footprint ──
 
 #[test]
@@ -494,13 +582,6 @@ fn world_opacity_fades_both_image_and_placeholder() {
     let mut surface2 = paint_to_surface(50, 50, &eff, None, ImageFit::Fill, 0.0, 0.5);
     let pp = read_px(&mut surface2, 5, 5);
     assert!(pp[0] > 238 && pp[0] < 250, "faded placeholder gray, got {pp:?}");
-}
-
-#[test]
-fn empty_provider_misses_every_lookup() {
-    let p = EmptyImageProvider;
-    assert!(p.image(0).is_none());
-    assert!(p.image(42).is_none());
 }
 
 // ── (P2/P3) tone adjustments / crop / tile ───────────────────────────────
@@ -650,7 +731,7 @@ fn exposure_plus_brightens_the_image() {
 }
 
 #[test]
-fn crop_selects_the_expected_quadrant() {
+fn crop_maps_the_requested_corners_and_preserves_the_full_source_without_a_transform() {
     // The quad asset (TL red, TR green, BL blue, BR yellow). A crop transform
     // to the TOP-RIGHT quadrant maps the box's unit square onto source
     // [0.5,0]→[1,0.5] (normalized) → the green pixel → the whole box is green.
@@ -664,7 +745,12 @@ fn crop_selects_the_expected_quadrant() {
         ..Default::default()
     };
     let mut surface = paint_ref_to_surface(100, 100, &eff, Some((&img, false)), &tr, 0.0, 1.0);
-    assert_close(read_px(&mut surface, 50, 50), [0, 255, 0, 255], 8, "crop TR = green");
+    assert_close(
+        read_px(&mut surface, 50, 50),
+        [0, 255, 0, 255],
+        8,
+        "crop TR = green",
+    );
 
     // BOTTOM-LEFT quadrant → blue.
     let bl = ImageRef {
@@ -674,30 +760,37 @@ fn crop_selects_the_expected_quadrant() {
         ..Default::default()
     };
     let mut surface2 = paint_ref_to_surface(100, 100, &eff, Some((&img, false)), &bl, 0.0, 1.0);
-    assert_close(read_px(&mut surface2, 50, 50), [0, 0, 255, 255], 8, "crop BL = blue");
-}
+    assert_close(
+        read_px(&mut surface2, 50, 50),
+        [0, 0, 255, 255],
+        8,
+        "crop BL = blue",
+    );
 
-#[test]
-fn crop_identity_shows_the_full_image() {
-    // An identity crop (or absent crop) under Crop fit maps the full source
-    // into the box — the quad asset stretched, so each corner shows its own
-    // quadrant colour.
-    let img = decode(&quad_png());
-    let eff = box_eff(100.0, 100.0, [0.0; 4]);
+    // An absent crop maps the same source onto the whole box.
     let full = ImageRef {
         asset_id: 0,
         fit: ImageFit::Crop,
         crop: None,
         ..Default::default()
     };
-    let mut surface =
-        paint_ref_to_surface(100, 100, &eff, Some((&img, false)), &full, 0.0, 1.0);
-    assert_close(read_px(&mut surface, 10, 10), [255, 0, 0, 255], 8, "full crop TL = red");
-    assert_close(read_px(&mut surface, 90, 90), [255, 255, 0, 255], 8, "full crop BR = yellow");
+    let mut surface = paint_ref_to_surface(100, 100, &eff, Some((&img, false)), &full, 0.0, 1.0);
+    assert_close(
+        read_px(&mut surface, 10, 10),
+        [255, 0, 0, 255],
+        8,
+        "full crop TL = red",
+    );
+    assert_close(
+        read_px(&mut surface, 90, 90),
+        [255, 255, 0, 255],
+        8,
+        "full crop BR = yellow",
+    );
 }
 
 #[test]
-fn tile_repeats_the_source_across_the_box() {
+fn tile_repeats_the_source_at_both_native_and_doubled_periods() {
     // A 10×10 top-red / bottom-blue tile, drawn at tile_scale=1 (1 image px →
     // 1 local unit → a 10-unit tile) into a 40-tall box → the red/blue band
     // repeats every 10 units, i.e. FOUR times. Sample the centre of each
@@ -719,37 +812,38 @@ fn tile_repeats_the_source_across_the_box() {
     // Band centres: red at y≈2,12,22,32 ; blue at y≈7,17,27,37.
     for y in [2, 12, 22, 32] {
         let px = read_px(&mut surface, 20, y);
-        assert!(px[0] > 150 && px[2] < 80, "tile red band at y={y}, got {px:?}");
+        assert!(
+            px[0] > 150 && px[2] < 80,
+            "tile red band at y={y}, got {px:?}"
+        );
     }
     for y in [7, 17, 27, 37] {
         let px = read_px(&mut surface, 20, y);
-        assert!(px[2] > 150 && px[0] < 80, "tile blue band at y={y}, got {px:?}");
+        assert!(
+            px[2] > 150 && px[0] < 80,
+            "tile blue band at y={y}, got {px:?}"
+        );
     }
-}
 
-#[test]
-fn tile_scale_doubles_the_tile_size() {
-    // tile_scale=2 → 1 image px maps to 2 local units → the 10px tile becomes
-    // 20 local units → the 40-tall box holds TWO vertical repeats, so the
-    // bands are twice as tall: red [0,10) blue [10,20) red [20,30) blue [30,40).
-    let img = decode(&top_bottom_png(
-        10,
-        10,
-        Color::from_rgb(220, 0, 0),
-        Color::from_rgb(0, 0, 220),
-    ));
-    let eff = box_eff(40.0, 40.0, [0.0; 4]);
-    let tiled = ImageRef {
-        asset_id: 0,
-        fit: ImageFit::Tile,
+    // Doubling the scale doubles the period to 20 local units.
+    let doubled = ImageRef {
         tile_scale: Some(2.0),
-        ..Default::default()
+        ..tiled
     };
-    let mut surface = paint_ref_to_surface(40, 40, &eff, Some((&img, false)), &tiled, 0.0, 1.0);
+    let mut surface = paint_ref_to_surface(40, 40, &eff, Some((&img, false)), &doubled, 0.0, 1.0);
     // Red band [0,10) → y=5 ; blue [10,20) → y=15 ; red [20,30) → y=25.
-    assert!(read_px(&mut surface, 20, 5)[0] > 150, "scale2 red band 0..10");
-    assert!(read_px(&mut surface, 20, 15)[2] > 150, "scale2 blue band 10..20");
-    assert!(read_px(&mut surface, 20, 25)[0] > 150, "scale2 red band 20..30");
+    assert!(
+        read_px(&mut surface, 20, 5)[0] > 150,
+        "scale2 red band 0..10"
+    );
+    assert!(
+        read_px(&mut surface, 20, 15)[2] > 150,
+        "scale2 blue band 10..20"
+    );
+    assert!(
+        read_px(&mut surface, 20, 25)[0] > 150,
+        "scale2 red band 20..30"
+    );
 }
 
 // ── full-walk golden: Kind::Image through paint_tile + an ImageProvider ──

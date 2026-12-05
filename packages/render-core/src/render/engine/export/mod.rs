@@ -19,13 +19,16 @@
 use skia_safe::{EncodedImageFormat, Matrix};
 
 use crate::export::framing::ExportFraming;
-use crate::render::instances::resolved_painted_outset;
+use crate::render::effects::painted_outset_per_side;
+use crate::render::instances::{instance_variant_footprint, resolved_painted_outset};
 use crate::render::text::{text_paint_extent, TextLayoutProvider};
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shape::Kind;
+#[cfg(test)]
+use crate::scene::shapes_pool::ROOT_PARENT;
 use crate::scene::shapes_pool::{
-    local_affine, SceneWalk, SceneWalkEvent, SceneWalkOptions, ShapeSource, ROOT_PARENT,
+    local_affine, SceneWalk, SceneWalkEvent, SceneWalkOptions, ShapeSource,
 };
 
 /// Format code as it crosses the FFI: `0` = PNG, `1` = JPEG, `2` = raw RGBA.
@@ -146,7 +149,9 @@ pub(super) fn raster_export_format_supported(format: u32) -> bool {
 /// clipped by the export edge. v1 clips to the node's own box (`contentsOnly =
 /// true`): the framing is the node's transform box, so a child that overflows is
 /// cut by the surface edge. With `contents_only = false`, the visual bounds of
-/// every descendant are unioned iteratively. `None` when the id is unknown or
+/// every visible descendant are unioned iteratively, including the directional footprint
+/// of each instance's variant in the instance's own coordinate system.
+/// `None` when the id is unknown or
 /// the resulting box is degenerate (≤ 0 in either axis).
 ///
 /// A TEXT node contributes `text_paint_extent` rather than its transform box:
@@ -162,14 +167,16 @@ pub(super) fn export_bounds(
     id: u32,
     contents_only: bool,
 ) -> Option<(f32, f32, f32, f32)> {
-    pool.get(id)?;
+    // An explicitly requested hidden root still defines its blank raster's
+    // frame. Its descendants cannot contribute pixels in either export mode.
+    let root_only = contents_only || !pool.get(id)?.visible;
     let roots = [id];
     let mut walk = SceneWalk::new(
         pool,
         &roots,
         SceneWalkOptions {
             follow_instance_variants: false,
-            visible_only: false,
+            visible_only: !root_only,
         },
     );
     let mut union: Option<(f32, f32, f32, f32)> = None;
@@ -178,19 +185,32 @@ pub(super) fn export_bounds(
             continue;
         };
         let Some(shape) = pool.get(nid) else { continue };
-        let node_aabb = pool.parent_world_affine(nid, modifiers).map(|parent| {
-            let eff = modifiers.effective_local(shape);
-            let [l, t, r, b] = if matches!(shape.kind, Kind::Text) {
-                text_paint_extent(shape.text.as_ref(), eff.w, eff.h, text_layout.layout(nid))
-            } else {
-                [0.0, 0.0, eff.w, eff.h]
-            };
-            // The LOCAL rect is mapped by the node's own world affine, so a
-            // rotated / skewed / mirrored text node frames around where its marks
-            // actually land rather than around an upright rectangle beside them.
-            parent.concat(&local_affine(&eff)).map_rect_aabb_ltrb(l, t, r, b)
+        let Some(parent) = pool.parent_world_affine(nid, modifiers) else { continue };
+        let eff = modifiers.effective_local(shape);
+        let world = parent.concat(&local_affine(&eff));
+        let local_body = if matches!(shape.kind, Kind::Text) {
+            text_paint_extent(shape.text.as_ref(), eff.w, eff.h, text_layout.layout(nid))
+        } else {
+            [0., 0., eff.w, eff.h]
+        };
+        let variant = if root_only {
+            None
+        } else {
+            instance_variant_footprint(pool, shape, modifiers, text_layout)
+        };
+        let reach = if variant.is_some() {
+            painted_outset_per_side(shape)
+        } else {
+            // Preserve the export's uniform margin around the root appearance.
+            [resolved_painted_outset(pool, shape); 4]
+        };
+        let body = super::paint_bounds::world_paint_bounds(&world, local_body, reach);
+        // The occurrence and its natural-sized variant have distinct boxes.
+        // Project each before union so a rotated overflow only grows the sides it reaches.
+        let variant = variant.map(|rect| {
+            world.map_rect_aabb_ltrb(rect.left, rect.top, rect.right, rect.bottom)
         });
-        if let Some(aabb) = node_aabb.map(|b| b.outset(resolved_painted_outset(pool, shape))) {
+        for aabb in std::iter::once(body).chain(variant) {
             if aabb.w > 0.0 && aabb.h > 0.0 {
                 union = Some(match union {
                     None => (aabb.x, aabb.y, aabb.x + aabb.w, aabb.y + aabb.h),
@@ -203,7 +223,7 @@ pub(super) fn export_bounds(
                 });
             }
         }
-        if contents_only {
+        if root_only {
             return union.map(|(l, t, r, b)| (l, t, r - l, b - t));
         }
     }
@@ -289,18 +309,8 @@ pub(super) fn selection_export_bounds(
     }
     let mut union: Option<(f32, f32, f32, f32)> = None;
     for &id in ids {
-        let mut parent = pool.get(id)?.parent;
-        let mut hops = 0;
-        while parent != ROOT_PARENT {
-            if selected.contains(&parent) || hops >= 10_000 {
-                return None;
-            }
-            let Some(shape) = pool.get(parent) else {
-                break;
-            };
-            parent = shape.parent;
-            hops += 1;
-        }
+        let mut parents = crate::scene::shapes_pool::parent_chain(pool, pool.get(id)?.parent);
+        if parents.any(|shape| selected.contains(&shape.id)) || parents.cyclic { return None; }
         let (x, y, w, h) = export_bounds(pool, modifiers, text_layout, id, contents_only)?;
         if ![x, y, w, h].into_iter().all(f32::is_finite) || w <= 0.0 || h <= 0.0 {
             return None;
@@ -362,29 +372,11 @@ pub(super) fn parent_world_matrix(
     modifiers: &Modifiers,
     id: u32,
 ) -> Matrix {
-    let mut chain: Vec<u32> = Vec::new();
-    let mut current = match pool.get(id) {
-        Some(s) => s,
-        None => return Matrix::default(),
-    };
-    let mut hops = 0usize;
-    while current.parent != ROOT_PARENT && hops < 10_000 {
-        let Some(parent) = pool.get(current.parent) else {
-            break; // unknown ancestor (forward reference) — treat as root
-        };
-        chain.push(parent.id);
-        current = parent;
-        hops += 1;
-    }
-    // chain is nearest→farthest ancestor; compose root-down so the nearest
-    // ancestor applies last (matches `backdrop_world_matrix`).
+    let Some(shape) = pool.get(id) else { return Matrix::default() };
+    let chain: Vec<_> = crate::scene::shapes_pool::parent_chain(pool, shape.parent).collect();
     let mut world = Matrix::default();
-    for &node_id in chain.iter().rev() {
-        let Some(shape) = pool.get(node_id) else {
-            continue;
-        };
-        let eff = modifiers.effective_local(shape);
-        world = world * local_matrix(&eff);
+    for ancestor in chain.into_iter().rev() {
+        world = world * local_matrix(&modifiers.effective_local(ancestor));
     }
     world
 }
@@ -409,6 +401,7 @@ pub(crate) fn slice_region_base(
 }
 
 mod encoded;
+mod image_plan;
 mod job;
 mod pdf;
 pub(crate) use pdf::PdfExportQueue;
@@ -425,6 +418,8 @@ mod tests;
 
 #[cfg(all(test, feature = "metal", target_os = "macos"))]
 mod resource_admission_tests_metal;
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+mod image_footprint_tests_metal;
 /// Offscreen-export regressions that need a real GPU context (gated on the native
 /// Metal build). Two independent bugs are covered:
 ///   * text scrolled off-screen exported BLANK-of-text (the frame text cache

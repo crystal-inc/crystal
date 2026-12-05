@@ -102,7 +102,7 @@ function setup() {
     isDestroyed: () => destroyed,
     markDirty: vi.fn(),
   });
-  const uninstall = channel.install();
+  let uninstall = channel.install();
   cleanups.push(() => {
     uninstall();
     channel.dispose();
@@ -138,9 +138,9 @@ function setup() {
     },
     /** What a page switch does: a new serializer, the channel reinstalled. */
     rebind: () => {
-      serializer = second;
+      serializer = serializer === first ? second : first;
       uninstall();
-      cleanups.push(channel.install());
+      uninstall = channel.install();
     },
     first,
     second,
@@ -161,7 +161,7 @@ afterEach(() => {
 });
 
 describe('asset identity across page switches', () => {
-  it('finishes an engine-owned decode across a page switch without starting it again', async () => {
+  it('retains in-flight and resident assets across page switches and re-pushes on restore', async () => {
     const run = setup();
     run.add(1);
     const assetId = run.first.resolveAssetId('asset:0');
@@ -173,31 +173,31 @@ describe('asset identity across page switches', () => {
     expect(run.registerRgba.mock.calls[0]![0]).toBe(assetId);
     expect(run.second.resolveAssetId('asset:0')).toBe(assetId);
     expect(decodeToRgba).toHaveBeenCalledTimes(1);
-  });
 
-  it('keeps pushed assets on the core instead of decoding them again per page', async () => {
-    const run = setup();
-    run.add(3);
+    run.add(2);
     await run.drain();
     await run.channel.awaitPending();
     expect(run.registerRgba).toHaveBeenCalledTimes(3);
-    const ids = [0, 1, 2].map((i) => run.first.resolveAssetId(`asset:${i}`));
+    const ids = [0, 1, 2].map((i) => run.second.resolveAssetId(`asset:${i}`));
 
     run.rebind();
     expect(run.decodes).toHaveLength(0);
     await run.channel.awaitPending();
     // Same wire ids on the new page, so the core's bitmaps still answer them.
     expect(
-      [0, 1, 2].map((i) => run.second.resolveAssetId(`asset:${i}`)),
+      [0, 1, 2].map((i) => run.first.resolveAssetId(`asset:${i}`)),
     ).toEqual(ids);
     expect(run.decodes).toHaveLength(0);
     expect(run.registerRgba).toHaveBeenCalledTimes(3);
 
-    // A context restore still re-pushes everything.
-    run.switchPage();
+    // A context restore still re-pushes everything on the same serializer.
+    run.channel.pushAll();
     await run.drain();
     await run.channel.awaitPending();
     expect(run.registerRgba).toHaveBeenCalledTimes(6);
+    expect(run.registerRgba.mock.calls.slice(3).map(([id]) => id).sort()).toEqual(
+      [...ids].sort(),
+    );
   });
 });
 

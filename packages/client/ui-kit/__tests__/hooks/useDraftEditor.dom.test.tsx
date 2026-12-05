@@ -1,11 +1,3 @@
-/**
- * Behavioural tests for `useDraftEditor`. Renders a tiny fixture component
- * that wires the hook to a plain `<input>` and asserts the four core flows:
- *   1. valid commit
- *   2. parse error keeps the draft + surfaces `error`
- *   3. retyping clears the error indicator
- *   4. Escape discards the draft without committing
- */
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import React, { useState } from 'react';
 import { render, screen, cleanup } from '@testing-library/react';
@@ -42,23 +34,32 @@ function NumberInput({ value, onCommit }: FixtureProps) {
 }
 
 /** Stateful host that owns the external value and forwards updates. */
-function ControlledHost({ initial, onCommit }: { initial: number; onCommit?: (n: number) => void }) {
+function ControlledHost({
+  initial,
+  onCommit,
+}: {
+  initial: number;
+  onCommit?: (n: number) => void;
+}) {
   const [n, setN] = useState(initial);
   return (
-    <NumberInput
-      value={n}
-      onCommit={(v) => {
-        setN(v);
-        onCommit?.(v);
-      }}
-    />
+    <>
+      <NumberInput
+        value={n}
+        onCommit={(v) => {
+          setN(v);
+          onCommit?.(v);
+        }}
+      />
+      <button onClick={() => setN(99)}>bump</button>
+    </>
   );
 }
 
 describe('useDraftEditor', () => {
   afterEach(() => cleanup());
 
-  it('valid commit calls onCommit and clears the draft', async () => {
+  it('commits valid drafts, exposes an invalid draft, then clears the error on correction', async () => {
     const onCommit = vi.fn();
     const user = userEvent.setup();
     render(<ControlledHost initial={10} onCommit={onCommit} />);
@@ -68,82 +69,50 @@ describe('useDraftEditor', () => {
     await user.clear(input);
     await user.keyboard('42');
     await user.keyboard('{Enter}');
-
-    expect(onCommit).toHaveBeenCalledWith(42);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(42);
     expect(input.value).toBe('42');
     expect(input.getAttribute('aria-invalid')).toBeNull();
-  });
+    onCommit.mockClear();
 
-  it('parse error keeps the draft and marks the input invalid', async () => {
-    const onCommit = vi.fn();
-    const user = userEvent.setup();
-    render(<ControlledHost initial={10} onCommit={onCommit} />);
-
-    const input = screen.getByLabelText('number') as HTMLInputElement;
     await user.click(input);
     await user.clear(input);
     await user.keyboard('abc');
     await user.keyboard('{Enter}');
-
     expect(onCommit).not.toHaveBeenCalled();
     expect(input.value).toBe('abc');
     expect(input.getAttribute('aria-invalid')).toBe('true');
     expect(input.getAttribute('title')).toMatch(/Not a number/);
-  });
-
-  it('retyping after an error clears the invalid state', async () => {
-    const onCommit = vi.fn();
-    const user = userEvent.setup();
-    render(<ControlledHost initial={10} onCommit={onCommit} />);
-
-    const input = screen.getByLabelText('number') as HTMLInputElement;
-    await user.click(input);
-    await user.clear(input);
-    await user.keyboard('abc');
-    await user.keyboard('{Enter}');
-    expect(input.getAttribute('aria-invalid')).toBe('true');
 
     await user.click(input);
     await user.clear(input);
     expect(input.getAttribute('aria-invalid')).toBeNull();
     await user.keyboard('5');
     await user.keyboard('{Enter}');
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(5);
+    expect(input.value).toBe('5');
+    expect(input.getAttribute('aria-invalid')).toBeNull();
 
-    expect(onCommit).toHaveBeenCalledWith(5);
+    await user.click(screen.getByRole('button', { name: 'bump' }));
+    expect(input.value).toBe('99');
+    expect(onCommit).toHaveBeenCalledTimes(1);
   });
 
-  it('Escape discards the draft and reverts to the external value', async () => {
+  it('follows an idle external update and Escape reverts to that value', async () => {
     const onCommit = vi.fn();
     const user = userEvent.setup();
     render(<ControlledHost initial={10} onCommit={onCommit} />);
 
     const input = screen.getByLabelText('number') as HTMLInputElement;
-    await user.click(input);
-    await user.clear(input);
-    await user.keyboard('99');
-    await user.keyboard('{Escape}');
-
-    expect(onCommit).not.toHaveBeenCalled();
-    expect(input.value).toBe('10');
-    expect(input.getAttribute('aria-invalid')).toBeNull();
-  });
-
-  it('external value updates flow through when idle', async () => {
-    const user = userEvent.setup();
-    function Host() {
-      const [n, setN] = useState(10);
-      return (
-        <>
-          <NumberInput value={n} onCommit={setN} />
-          <button onClick={() => setN(99)}>bump</button>
-        </>
-      );
-    }
-    render(<Host />);
-
-    const input = screen.getByLabelText('number') as HTMLInputElement;
     expect(input.value).toBe('10');
     await user.click(screen.getByRole('button', { name: 'bump' }));
     expect(input.value).toBe('99');
+
+    await user.click(input);
+    await user.clear(input);
+    await user.keyboard('71');
+    await user.keyboard('{Escape}');
+    expect(input.value).toBe('99');
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+    expect(onCommit).not.toHaveBeenCalled();
   });
 });

@@ -2,6 +2,7 @@ import { createElement, isValidElement } from 'react';
 import { toast as sonnerToast } from 'sonner';
 import { ToastCard } from './ToastCard';
 import type { NoticeSeverity } from './noticePresentation';
+import type { IconComponent } from '../icons';
 
 /** An optional action button on a toast. Returning `false` from `action` keeps the toast open. */
 export interface ToastButton {
@@ -9,9 +10,39 @@ export interface ToastButton {
   action: () => boolean | void;
   /** Filled recovery action by default; callers may choose a quiet text link. */
   variant?: 'primary' | 'link';
+  /** Show only this icon; `text` stays the button's accessible name. */
+  icon?: IconComponent;
 }
 
-export type ToastPlacement = 'bottom-center' | 'bottom-right';
+/**
+ * `app` (default): the bottom-right corner, for what concerns the app.
+ * `canvas`: the top of the canvas, for what concerns the canvas; the app corner
+ * when no canvas is on screen.
+ */
+export type ToastPlacement = 'app' | 'canvas';
+
+let canvasToasters = 0;
+const canvasListeners = new Set<() => void>();
+const canvasChanged = () => {
+  for (const listener of canvasListeners) listener();
+};
+/** A mounted `CanvasToaster` registers itself; the returned function unregisters it. */
+export function registerCanvasToaster(): () => void {
+  canvasToasters += 1;
+  canvasChanged();
+  let registered = true;
+  return () => {
+    if (!registered) return;
+    registered = false;
+    canvasToasters -= 1;
+    canvasChanged();
+  };
+}
+/** When the canvas comes or goes, so a lasting toast can be shown again where it belongs. */
+export function subscribeCanvasToasters(listener: () => void): () => void {
+  canvasListeners.add(listener);
+  return () => canvasListeners.delete(listener);
+}
 
 export interface ToastOptions {
   /** Auto-dismiss delay in ms. `0`, negative, or non-finite → sticky (no auto-dismiss). Default 4000. */
@@ -22,6 +53,15 @@ export interface ToastOptions {
   button?: ToastButton;
   placement?: ToastPlacement;
   dismissible?: boolean;
+  /** Show a spinner: something is still in progress. */
+  busy?: boolean;
+  /** A toast shown again with the same id replaces it in place. */
+  id?: string;
+  /**
+   * The toast closed: the user dismissed it or its button, it timed out, or the handle (or
+   * another toast with its id being dismissed) removed it. Replacing it in place is not closing.
+   */
+  onDismiss?: () => void;
 }
 
 /** The cancel handle `notify` returns — the imperative counterpart of an auto-dismiss timer. */
@@ -36,13 +76,15 @@ export interface Toast {
   severity: NoticeSeverity;
   placement: ToastPlacement;
   dismissible: boolean;
+  busy: boolean;
   button?: ToastButton;
 }
 
 /** Show a notification; timers and dismissal are owned by Sonner. */
 export function notify(message: string, opts: ToastOptions = {}): ToastHandle {
   const duration = opts.durationMs ?? 4000;
-  const placement = opts.placement ?? 'bottom-center';
+  const placement: ToastPlacement =
+    opts.placement === 'canvas' && canvasToasters > 0 ? 'canvas' : 'app';
   const severity = opts.severity ?? 'info';
   const id = sonnerToast.custom(
     (id) =>
@@ -54,14 +96,17 @@ export function notify(message: string, opts: ToastOptions = {}): ToastHandle {
           button: opts.button,
           placement,
           dismissible: opts.dismissible ?? false,
+          busy: opts.busy ?? false,
         },
       }),
     {
+      ...(opts.id === undefined ? {} : { id: opts.id }),
+      ...(opts.onDismiss === undefined ? {} : { onDismiss: opts.onDismiss }),
       toasterId: placement,
       duration: duration > 0 && Number.isFinite(duration) ? duration : Infinity,
       dismissible: false,
       style:
-        placement === 'bottom-right'
+        placement === 'app'
           ? { left: 'auto', right: 0, width: '100%' }
           : {
               left: '50%',

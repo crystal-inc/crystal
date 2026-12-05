@@ -395,28 +395,7 @@ function generateCorpus(): Corpus {
 describe('rectangle geometry TypeScript/Rust parity corpus', () => {
   const corpus = generateCorpus();
 
-  it('matches every hand-derived independent oracle', () => {
-    for (const testCase of corpus.cases) {
-      if (testCase.oracle !== 'manual') continue;
-      const contour = contourOf(testCase.input);
-      expect(contour.closed, testCase.name).toBe(true);
-      expect(contour.vertices, testCase.name).toHaveLength(
-        testCase.expected.vertices.length,
-      );
-      contour.vertices.forEach((vertex, index) => {
-        expectVertexClose(
-          vertex,
-          testCase.expected.vertices[index]!,
-          `${testCase.name}[${index}]`,
-        );
-      });
-      expect(effectiveRadiiOf(testCase.input), testCase.name).toEqual(
-        testCase.effectiveRadii,
-      );
-    }
-  });
-
-  it('states an effective radius the contour itself confirms', () => {
+  it('matches the independent oracles and confirms each effective radius in its contour', () => {
     // The field the renderer's clamp is compared against is not allowed to be
     // an independent claim: a corner with no effective radius must be a single
     // sharp vertex ON the box corner, and a corner with one must place both its
@@ -424,7 +403,24 @@ describe('rectangle geometry TypeScript/Rust parity corpus', () => {
     for (const testCase of corpus.cases) {
       const { width, height, smoothing } = testCase.input;
       const ring = boxRing(width, height);
-      const vertices = contourOf(testCase.input).vertices;
+      const contour = contourOf(testCase.input);
+      const { vertices } = contour;
+      if (testCase.oracle === 'manual') {
+        expect(contour.closed, testCase.name).toBe(true);
+        expect(contour.vertices, testCase.name).toHaveLength(
+          testCase.expected.vertices.length,
+        );
+        contour.vertices.forEach((vertex, index) => {
+          expectVertexClose(
+            vertex,
+            testCase.expected.vertices[index]!,
+            `${testCase.name}[${index}]`,
+          );
+        });
+        expect(effectiveRadiiOf(testCase.input), testCase.name).toEqual(
+          testCase.effectiveRadii,
+        );
+      }
 
       // At any smoothing, a corner with no effective radius is a single sharp
       // vertex and a corner with one is not — so the count of sharp vertices

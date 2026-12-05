@@ -15,57 +15,121 @@ import {
 } from '../../src/mutations';
 
 describe('WorkspaceActionRunner', () => {
-  it('exposes the exact frozen origin and closes rollback registration when the callback settles', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'mutation-action-scope' });
+  it('expires the action origin, rollback registration, scene and nested token capabilities together', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'mutation-action-scope',
+    });
+    const page = doc.getPages()[0]!;
     const runner = new WorkspaceActionRunner(doc, { ownerId: 'scope-owner' });
     let retained!: WorkspaceActionScope;
+    let retainedContext!: WorkspaceMutationContext;
+    let retainedScene!: SceneGraphLike;
+    let retainedTokens!: TokenStore;
+    let retainedPreview!: OwnedTokenPreviewStore;
+    const tokenId = parseTokenId('var-spacing');
     const rollback = vi.fn();
     let lateRegistrationError: unknown;
 
-    const result = await runner.run('Scoped action', (_mutation, scope) => {
-      retained = scope;
-      expect(Object.isFrozen(scope)).toBe(true);
-      expect(Object.isFrozen(scope.origin)).toBe(true);
-      scope.onRollback(rollback);
-      queueMicrotask(() => {
-        try {
-          scope.onRollback(() => undefined);
-        } catch (cause) {
-          lateRegistrationError = cause;
-        }
+    try {
+      const result = await runner.run('Scoped action', (mutation, scope) => {
+        retained = scope;
+        retainedContext = mutation;
+        retainedScene = mutation.scene(page.id);
+        expect('run' in mutation).toBe(false);
+        expect('atomic' in mutation).toBe(false);
+        expect('ydoc' in mutation).toBe(false);
+        expect('close' in mutation).toBe(false);
+        expect(Object.isFrozen(scope)).toBe(true);
+        expect(Object.isFrozen(scope.origin)).toBe(true);
+        scope.onRollback(rollback);
+        queueMicrotask(() => {
+          try {
+            scope.onRollback(() => undefined);
+          } catch (cause) {
+            lateRegistrationError = cause;
+          }
+        });
+        retainedTokens = mutation.tokens();
+        retainedTokens.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+        expect(
+          retainedTokens.setToken('tokens', tokenId, {
+            id: tokenId,
+            setId: 'tokens',
+            path: 'spacing',
+            name: 'spacing',
+            type: 'number',
+            value: { type: 'number', source: '8' },
+          }).ok,
+        ).toBe(true);
+        retainedPreview = retainedTokens
+          .getPreviewStore()
+          .forOwner(Symbol('retained-preview'));
+        return 'done';
       });
-      return 'done';
-    });
 
-    expect(result).toMatchObject({ ok: true, value: 'done' });
-    if (!result.ok) throw new Error('expected success');
-    expect(retained.origin).toBe(result.origin);
-    expect(rollback).not.toHaveBeenCalled();
-    expect(lateRegistrationError).toBeInstanceOf(Error);
-    expect(() => retained.onRollback(() => undefined)).toThrow(/no longer active/i);
-    await doc.destroy();
+      expect(result).toMatchObject({ ok: true, value: 'done' });
+      if (!result.ok) throw new Error('expected success');
+      expect(retained.origin).toBe(result.origin);
+      expect(rollback).not.toHaveBeenCalled();
+      expect(lateRegistrationError).toBeInstanceOf(Error);
+      expect(() => retained.onRollback(() => undefined)).toThrow(
+        /no longer active/i,
+      );
+      const inactive = 'WorkspaceMutationContext is no longer active';
+      expect(() => retainedContext.scene(page.id)).toThrowError(inactive);
+      expect(() => retainedScene.getRootIds()).toThrowError(inactive);
+      expect(() => retainedTokens.getToken(tokenId)).toThrowError(inactive);
+      const token = doc.tokenStore.getToken(tokenId)!;
+      expect(token.path).toBe('spacing');
+      expect(() =>
+        retainedPreview.set({
+          ...token,
+          value: { type: 'number', source: '12' },
+        }),
+      ).toThrowError(inactive);
+      expect(doc.tokenStore.getPreviewStore().hasPreviews()).toBe(false);
+      expect(doc.undo.undoStackLength).toBe(1);
+      doc.undo.undo();
+      expect(doc.tokenStore.getSet('tokens')).toBeUndefined();
+    } finally {
+      await doc.destroy();
+    }
   });
 
-  it('runs rollback handlers in LIFO order before returning a body failure', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'mutation-rollback-handlers' });
+  it('rolls back partial writes and LIFO handlers without publishing a committed event', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'mutation-rollback-handlers',
+    });
     const page = doc.getPages()[0]!;
     const runner = new WorkspaceActionRunner(doc);
     const order: string[] = [];
+    const committed = vi.fn();
+    runner.subscribeCommitted(committed);
 
-    const result = await runner.run('Doomed with handlers', (mutation, scope) => {
-      scope.onRollback(() => order.push('first'));
-      scope.onRollback(() => order.push('second'));
-      mutation.scene(page.id).addNode({ ...createTestNode('rect'), id: 'partial-handler' });
-      throw new Error('body failed');
-    });
+    const result = await runner.run(
+      'Doomed with handlers',
+      (mutation, scope) => {
+        scope.onRollback(() => order.push('first'));
+        scope.onRollback(() => order.push('second'));
+        mutation
+          .scene(page.id)
+          .addNode({ ...createTestNode('rect'), id: 'partial-handler' });
+        throw new Error('body failed');
+      },
+    );
 
     expect(result).toMatchObject({
       ok: false,
-      error: { rolledBack: true, cause: expect.objectContaining({ message: 'body failed' }) },
+      error: {
+        code: 'WorkspaceActionFailed',
+        rolledBack: true,
+        cause: expect.objectContaining({ message: 'body failed' }),
+      },
     });
     expect(order).toEqual(['second', 'first']);
     expect(page.sceneGraph.getNode('partial-handler')).toBeUndefined();
     expect(doc.undo.undoStackLength).toBe(0);
+    expect(committed).not.toHaveBeenCalled();
     await doc.destroy();
   });
 
@@ -175,122 +239,6 @@ describe('WorkspaceActionRunner', () => {
     await doc.destroy();
   });
 
-  it('invalidates the context and every retained scene capability after the callback', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'mutation-scope' });
-    const page = doc.getPages()[0]!;
-    const runner = new WorkspaceActionRunner(doc);
-    let retainedContext!: WorkspaceMutationContext;
-    let retainedScene!: SceneGraphLike;
-
-    const result = await runner.run('Read only in scope', (mutation) => {
-      retainedContext = mutation;
-      retainedScene = mutation.scene(page.id);
-      expect('run' in mutation).toBe(false);
-      expect('atomic' in mutation).toBe(false);
-      expect('ydoc' in mutation).toBe(false);
-      expect('close' in mutation).toBe(false);
-    });
-
-    expect(result.ok).toBe(true);
-    expect(() => retainedContext.scene(page.id)).toThrowError(
-      'WorkspaceMutationContext is no longer active',
-    );
-    expect(() => retainedScene.getRootIds()).toThrowError(
-      'WorkspaceMutationContext is no longer active',
-    );
-    await doc.destroy();
-  });
-
-  it('exposes one expiring token capability inside the same atomic action', async () => {
-    const doc = await WorkspaceTesting.open({
-      workspaceId: 'mutation-token-capability',
-    });
-    const runner = new WorkspaceActionRunner(doc);
-    let retained!: TokenStore;
-    const tokenId = parseTokenId('var-spacing');
-
-    const result = await runner.run('Create token', (mutation) => {
-      retained = mutation.tokens();
-      retained.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
-      expect(
-        retained.setToken('tokens', tokenId, {
-          id: tokenId,
-          setId: 'tokens',
-          path: 'spacing',
-          name: 'spacing',
-          type: 'number',
-          value: { type: 'number', source: '8' },
-        }).ok,
-      ).toBe(true);
-    });
-
-    expect(result.ok).toBe(true);
-    expect(doc.tokenStore.getToken(tokenId)?.path).toBe('spacing');
-    expect(doc.undo.undoStackLength).toBe(1);
-    expect(() => retained.getToken(tokenId)).toThrowError(
-      'WorkspaceMutationContext is no longer active',
-    );
-    doc.undo.undo();
-    expect(doc.tokenStore.getSet('tokens')).toBeUndefined();
-    await doc.destroy();
-  });
-
-  it('expires writable sub-capabilities returned by a mutation capability', async () => {
-    const doc = await WorkspaceTesting.open({
-      workspaceId: 'mutation-nested-token-capability',
-    });
-    const runner = new WorkspaceActionRunner(doc);
-    const tokenId = parseTokenId('var-spacing');
-    const owner = Symbol('retained-preview');
-    let retainedPreview!: OwnedTokenPreviewStore;
-
-    const result = await runner.run('Capture nested capability', (mutation) => {
-      const store = mutation.tokens();
-      store.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
-      store.setToken('tokens', tokenId, {
-        id: tokenId,
-        setId: 'tokens',
-        path: 'spacing',
-        name: 'spacing',
-        type: 'number',
-        value: { type: 'number', source: '8' },
-      });
-      retainedPreview = store.getPreviewStore().forOwner(owner);
-    });
-
-    expect(result.ok).toBe(true);
-    expect(() =>
-      retainedPreview.set({
-        ...doc.tokenStore.getToken(tokenId)!,
-        value: { type: 'number', source: '12' },
-      }),
-    ).toThrowError('WorkspaceMutationContext is no longer active');
-    expect(doc.tokenStore.getPreviewStore().hasPreviews()).toBe(false);
-    await doc.destroy();
-  });
-
-  it('rolls back partial writes and does not publish a committed event on failure', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'mutation-rollback' });
-    const page = doc.getPages()[0]!;
-    const runner = new WorkspaceActionRunner(doc);
-    const committed = vi.fn();
-    runner.subscribeCommitted(committed);
-
-    const result = await runner.run('Doomed', (mutation) => {
-      mutation.scene(page.id).addNode({ ...createTestNode('rect'), id: 'partial' });
-      throw new Error('boom');
-    });
-
-    expect(result).toMatchObject({
-      ok: false,
-      error: { code: 'WorkspaceActionFailed', rolledBack: true },
-    });
-    expect(page.sceneGraph.getNode('partial')).toBeUndefined();
-    expect(doc.undo.undoStackLength).toBe(0);
-    expect(committed).not.toHaveBeenCalled();
-    await doc.destroy();
-  });
-
   it('publishes committed state before an external local-scene projector runs', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'mutation-project-after' });
     const page = doc.getPages()[0]!;
@@ -319,43 +267,39 @@ describe('WorkspaceActionRunner', () => {
     await doc.destroy();
   });
 
-  it('rejects a nested user action without opening another undo item', async () => {
+  it('rejects nested authoring in the active scope and permits a committed observer to start the next action', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'mutation-nested' });
     const page = doc.getPages()[0]!;
     const runner = new WorkspaceActionRunner(doc);
     let nestedResult: Awaited<ReturnType<typeof runner.run>> | undefined;
-
-    const outer = await runner.run('Outer', async (mutation) => {
-      mutation.scene(page.id).addNode({ ...createTestNode('rect'), id: 'outer' });
-      nestedResult = await runner.run('Inner', () => {
-        throw new Error('nested callback must not execute');
-      });
-    });
-
-    expect(outer.ok).toBe(true);
-    expect(nestedResult).toMatchObject({
-      ok: false,
-      error: { code: 'NestedWorkspaceAction' },
-    });
-    expect(page.sceneGraph.getNode('outer')).toBeDefined();
-    expect(doc.undo.undoStackLength).toBe(1);
-    expect(doc.undo.peekUndoLabel()).toBe('Outer');
-    await doc.destroy();
-  });
-
-  it('publishes committed events after releasing the active-action scope', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'mutation-after-scope' });
-    const runner = new WorkspaceActionRunner(doc);
     let followUp: Promise<Awaited<ReturnType<typeof runner.run>>> | undefined;
     const unsubscribe = runner.subscribeCommitted(() => {
       unsubscribe();
       followUp = runner.run('Follow up', () => undefined);
     });
 
-    const first = await runner.run('First', () => undefined);
+    try {
+      const outer = await runner.run('Outer', async (mutation) => {
+        mutation
+          .scene(page.id)
+          .addNode({ ...createTestNode('rect'), id: 'outer' });
+        nestedResult = await runner.run('Inner', () => {
+          throw new Error('nested callback must not execute');
+        });
+      });
 
-    expect(first.ok).toBe(true);
-    await expect(followUp).resolves.toMatchObject({ ok: true });
-    await doc.destroy();
+      expect(outer.ok).toBe(true);
+      expect(nestedResult).toMatchObject({
+        ok: false,
+        error: { code: 'NestedWorkspaceAction' },
+      });
+      await expect(followUp).resolves.toMatchObject({ ok: true });
+      expect(page.sceneGraph.getNode('outer')).toBeDefined();
+      expect(doc.undo.undoStackLength).toBe(1);
+      expect(doc.undo.peekUndoLabel()).toBe('Outer');
+    } finally {
+      unsubscribe();
+      await doc.destroy();
+    }
   });
 });

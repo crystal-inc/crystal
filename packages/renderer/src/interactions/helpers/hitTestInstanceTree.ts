@@ -1,32 +1,15 @@
 import type { Point } from '@repo/engine/geometry';
 import { getHitTestConfig, isInertContainer } from '@repo/engine/nodes';
 import {
-  nodeClipContainsPoint,
+  createInstanceClipTest,
   nodeBoxDistance,
   nodeShapeDistance,
   onNodeOutlineBand,
-  sceneTargetKey,
-  type ResolvedInstanceTree,
+  type KeyedResolvedInstanceTree,
   type ResolvedSceneTarget,
   type SceneTarget,
-  type SceneTargetKey,
   type ClickTarget,
 } from '@repo/engine/scene';
-
-/**
- * Whether the point survives every clip on the way down to this layer.
- *
- * A clip is the ancestor's stroke-free fill contour in its own local space, so
- * rounded and smoothed corners agree with what render-core masks away.
- */
-function survivesClips(
-  target: ResolvedSceneTarget,
-  worldPoint: Point,
-): boolean {
-  return target.clipChain.every((clip) =>
-    nodeClipContainsPoint(clip.node, clip.worldAffine, worldPoint),
-  );
-}
 
 /**
  * The smallest grab tolerance at which this logical layer takes the point — `0`
@@ -49,18 +32,13 @@ function survivesClips(
  * unit outside its own outline. Measuring to the CLIPPED region would mean
  * intersecting the contour with the clip, which nothing here does yet.
  */
-export function instanceLayerHitDistance(
+function instanceLayerHitDistance(
   target: ResolvedSceneTarget,
   worldPoint: Point,
   outlineTolerance: number,
   maxDistance: number,
 ): number {
   const node = target.node;
-  if (!node.components.appearance.visible || isInertContainer(node)) {
-    return Infinity;
-  }
-  if (!survivesClips(target, worldPoint)) return Infinity;
-
   if (getHitTestConfig(node).outlineOnly) {
     // A slice's band is its own, on both sides of its outline, and no grab
     // allowance widens it — the same exception `nodeHitDistance` makes, through
@@ -100,16 +78,23 @@ export function instanceLayerHitDistance(
  * pointer that is actually ON something, at distance 0 — still goes to the
  * topmost, and the walk stops there because nothing can beat zero.
  */
-export function hitTestInstanceTree(
-  tree: ResolvedInstanceTree,
+export function findInstanceLayerHit(
+  tree: Pick<KeyedResolvedInstanceTree, 'layers'>,
   worldPoint: Point,
   outlineTolerance = 0,
   grabTolerance = 0,
-): ResolvedSceneTarget | null {
+): { layer: ResolvedSceneTarget; distance: number } | null {
+  let survivesClips: ReturnType<typeof createInstanceClipTest> | undefined;
   let nearest: ResolvedSceneTarget | null = null;
   let nearestDistance = Infinity;
   for (let index = tree.layers.length - 1; index >= 0; index--) {
     const target = tree.layers[index]!;
+    const node = target.node;
+    if (!node.components.appearance.visible || isInertContainer(node)) continue;
+    if (target.clipAncestor) {
+      survivesClips ??= createInstanceClipTest(worldPoint);
+      if (!survivesClips(target.clipAncestor)) continue;
+    }
     const distance = instanceLayerHitDistance(
       target,
       worldPoint,
@@ -117,53 +102,56 @@ export function hitTestInstanceTree(
       grabTolerance,
     );
     if (distance > grabTolerance) continue;
-    if (distance === 0) return target;
+    if (distance === 0) return { layer: target, distance };
     if (distance < nearestDistance) {
       nearest = target;
       nearestDistance = distance;
     }
   }
-  return nearest;
+  return nearest && { layer: nearest, distance: nearestDistance };
+}
+
+export function hitTestInstanceTree(
+  tree: Pick<KeyedResolvedInstanceTree, 'layers'>,
+  worldPoint: Point,
+  outlineTolerance = 0,
+  grabTolerance = 0,
+): ResolvedSceneTarget | null {
+  const hit = findInstanceLayerHit(tree, worldPoint, outlineTolerance, grabTolerance);
+  return hit?.layer ?? null;
 }
 
 /** Pointing stays on selected containers; double-click enters their direct child. */
 export function resolveInstanceClickTarget(
-  tree: ResolvedInstanceTree,
+  tree: KeyedResolvedInstanceTree,
   hit: ResolvedSceneTarget,
-  selectedKeys: ReadonlySet<SceneTargetKey>,
+  selection: Iterable<SceneTarget>,
 ): ClickTarget<SceneTarget> {
-  if (selectedKeys.has(sceneTargetKey(hit.target))) {
-    return { target: hit.target, childEntry: null };
-  }
-  const byKey = new Map(
-    tree.layers.map((layer) => [sceneTargetKey(layer.target), layer]),
-  );
-  const entered = new Set<SceneTargetKey>();
-  for (const key of selectedKeys) {
-    let parent = byKey.get(key)?.parentTarget ?? null;
-    while (parent !== null && !entered.has(sceneTargetKey(parent))) {
-      const parentKey = sceneTargetKey(parent);
-      entered.add(parentKey);
-      parent = byKey.get(parentKey)?.parentTarget ?? null;
+  const hierarchy = tree.hierarchy;
+  const logicalHit = hierarchy.logicalLayer(hit);
+  const selected = new Set<ResolvedSceneTarget>();
+  const entered = new Set<ResolvedSceneTarget>();
+  for (const target of selection) {
+    const layer = hierarchy.find(target);
+    if (!layer) continue;
+    if (layer === logicalHit) return { target: hit.target, childEntry: null };
+    selected.add(layer);
+    let parent = hierarchy.logicalParentOf(layer);
+    while (parent && !entered.has(parent)) {
+      entered.add(parent);
+      parent = hierarchy.logicalParentOf(parent);
     }
   }
-  let current = hit;
+  let current = logicalHit;
   let childEntry: SceneTarget | null = null;
-  while (true) {
-    if (selectedKeys.has(sceneTargetKey(current.target))) {
-      return { target: current.target, childEntry };
-    }
-    const parent = current.parentTarget;
-    if (parent === null) return { target: current.target, childEntry };
-    const parentKey = sceneTargetKey(parent);
-    if (selectedKeys.has(parentKey)) {
-      return { target: parent, childEntry: current.target };
-    }
-    if (entered.has(parentKey)) return { target: current.target, childEntry };
-    const resolvedParent = byKey.get(parentKey);
-    if (resolvedParent === undefined)
-      return { target: tree.root.target, childEntry: current.target };
+  let parent = hierarchy.logicalParentOf(current);
+  while (parent) {
+    if (selected.has(parent))
+      return { target: parent.target, childEntry: current.target };
+    if (entered.has(parent)) return { target: current.target, childEntry };
     childEntry = current.target;
-    current = resolvedParent;
+    current = parent;
+    parent = hierarchy.logicalParentOf(current);
   }
+  return { target: current.target, childEntry };
 }

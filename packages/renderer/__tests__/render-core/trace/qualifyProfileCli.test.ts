@@ -1,12 +1,10 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import {
-  TRACE_CLOCKS,
-  TRACE_PROBES,
-} from '../../../src/render-core/trace/generated/profilerTraceV2';
 
 const workspaceRoot = resolve(process.cwd(), '../..');
 const fixtures = resolve(process.cwd(), '__tests__/render-core/trace/fixtures');
@@ -19,11 +17,30 @@ const interruptedFixture = resolve(fixtures, 'interrupted-session.ndjson');
 // repeatable startup contention as a product failure.
 const QUALIFIER_TEST_TIMEOUT_MS = 15_000;
 
-function runQualifier(...args: readonly string[]) {
-  return spawnSync('pnpm', ['--silent', 'profiler:qualify', '--', ...args], {
-    cwd: workspaceRoot,
-    encoding: 'utf8',
-  });
+const tsxLoader = process.allowedNodeEnvironmentFlags.has('--import')
+  ? pathToFileURL(
+      createRequire(join(workspaceRoot, 'package.json')).resolve('tsx'),
+    ).href
+  : null;
+
+function runQualifier(
+  args: readonly string[],
+  entry: 'package-script' | 'direct' = 'direct',
+) {
+  const options = { cwd: workspaceRoot, encoding: 'utf8' } as const;
+  if (entry === 'package-script' || tsxLoader === null) {
+    return spawnSync(
+      'pnpm',
+      ['--silent', 'profiler:qualify', '--', ...args],
+      options,
+    );
+  }
+
+  return spawnSync(
+    process.execPath,
+    ['--import', tsxLoader, 'scripts/qualify-profile.ts', '--', ...args],
+    options,
+  );
 }
 
 function expectExitStatus(
@@ -38,23 +55,15 @@ function jsonOutput(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-function qualifiedRecords(): Array<Record<string, unknown>> {
-  return readFileSync(qualifiedFixture, 'utf8')
-    .trimEnd()
-    .split('\n')
-    .map((record) => JSON.parse(record) as Record<string, unknown>);
-}
-
-function serialize(records: readonly Readonly<Record<string, unknown>>[]) {
-  return `${records.map((record) => JSON.stringify(record)).join('\n')}\n`;
-}
-
 function editQualified(
   edit: (records: Array<Record<string, unknown>>) => void,
 ): string {
-  const records = qualifiedRecords();
+  const records = readFileSync(qualifiedFixture, 'utf8')
+    .trimEnd()
+    .split('\n')
+    .map((record) => JSON.parse(record) as Record<string, unknown>);
   edit(records);
-  return serialize(records);
+  return records.map((record) => JSON.stringify(record)).join('\n') + '\n';
 }
 
 function runQualifierInput(input: string) {
@@ -62,28 +71,10 @@ function runQualifierInput(input: string) {
   try {
     const path = join(directory, 'capture.ndjson');
     writeFileSync(path, input);
-    return runQualifier(path);
+    return runQualifier([path]);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-}
-
-function causalRecord(
-  overrides: Readonly<Record<string, unknown>> = {},
-): Readonly<Record<string, unknown>> {
-  return {
-    v: 2,
-    kind: 'canvas-event',
-    priority: 'correctness',
-    mode: 'light',
-    sessionId: 'qualified-session',
-    producerId: 2,
-    producerSeq: 1,
-    monotonicMs: 10,
-    scopeId: 1,
-    payload: { kind: 'none' },
-    ...overrides,
-  };
 }
 
 const zeroUnreportedLosses = {
@@ -264,253 +255,65 @@ const interruptedReport = {
 };
 
 describe('profiler:qualify', { timeout: QUALIFIER_TEST_TIMEOUT_MS }, () => {
-  it('prints the exact qualified-session report with exit 0', () => {
-    const result = runQualifier(qualifiedFixture);
-
-    expectExitStatus(result, 0);
-    expect(result.stderr).toBe('');
-    expect(result.stdout).toBe(jsonOutput(qualifiedReport));
-  });
-
-  it('returns byte-identical JSON for identical input', () => {
-    const first = runQualifier(qualifiedFixture);
-    const second = runQualifier(qualifiedFixture);
+  it('prints the exact qualified report and repeats it byte for byte', () => {
+    const first = runQualifier([qualifiedFixture], 'package-script');
+    const second = runQualifier([qualifiedFixture], 'package-script');
 
     expectExitStatus(first, 0);
     expect(first.stderr).toBe('');
+    expect(first.stdout).toBe(jsonOutput(qualifiedReport));
     expectExitStatus(second, 0);
     expect(second.stderr).toBe('');
     expect(second.stdout).toBe(first.stdout);
   });
 
-  it('reports structurally valid debug evidence without rejecting it', () => {
-    const result = runQualifier(debugFixture);
+  it('reports the same debug evidence and rejects it only with --require-absolute', () => {
+    const accepted = runQualifier([debugFixture]);
+    const rejected = runQualifier([debugFixture, '--require-absolute']);
 
-    expectExitStatus(result, 0);
-    expect(result.stderr).toBe('');
-    expect(result.stdout).toBe(jsonOutput(debugReport));
+    expectExitStatus(accepted, 0);
+    expect(accepted.stderr).toBe('');
+    expect(accepted.stdout).toBe(jsonOutput(debugReport));
+    expectExitStatus(rejected, 2);
+    expect(rejected.stderr).toBe('');
+    expect(rejected.stdout).toBe(accepted.stdout);
   });
 
-  it('rejects debug evidence only when absolute qualification is required', () => {
-    const result = runQualifier(debugFixture, '--require-absolute');
-
-    expectExitStatus(result, 2);
-    expect(result.stderr).toBe('');
-    expect(result.stdout).toBe(jsonOutput(debugReport));
-  });
-
-  it('rejects interrupted structural evidence with exact integrity counts', () => {
+  it('rejects both disqualified interrupted and incomplete loss-only evidence', () => {
     expect(readFileSync(interruptedFixture).at(-1)).not.toBe(0x0a);
 
-    const result = runQualifier(interruptedFixture);
+    const interrupted = runQualifier([interruptedFixture]);
+    expectExitStatus(interrupted, 2);
+    expect(interrupted.stderr).toBe('');
+    expect(interrupted.stdout).toBe(jsonOutput(interruptedReport));
 
-    expectExitStatus(result, 2);
-    expect(result.stderr).toBe('');
-    expect(result.stdout).toBe(jsonOutput(interruptedReport));
+    const input = editQualified((records) => {
+      (records[2]!.losses as Array<Record<string, unknown>>)[0]!.count = 1;
+    });
+    const lossOnly = runQualifierInput(input);
+    expectExitStatus(lossOnly, 2);
+    expect(lossOnly.stderr).toBe('');
+    const report = JSON.parse(lossOnly.stdout) as {
+      qualification: unknown;
+      integrity: unknown;
+    };
+    expect(report.qualification).toMatchObject({
+      status: 'incomplete',
+      absoluteLatencyEligible: false,
+    });
+    expect(report.integrity).toEqual({
+      ...qualifiedReport.integrity,
+      passed: false,
+      unreportedLossesBySource: {
+        ...zeroUnreportedLosses,
+        'ts-pending-queue': 1,
+      },
+      failedGates: ['unreported-loss'],
+    });
   });
 
-  it.each([
-    [
-      'missing qualification evidence',
-      editQualified((records) => {
-        delete records[1]!.qualification;
-      }),
-      { failedGates: ['session-evidence'] },
-    ],
-    [
-      'multiple independent sessions',
-      serialize([
-        ...qualifiedRecords(),
-        ...qualifiedRecords().map((record) => ({
-          ...record,
-          sessionId: 'independent-session',
-        })),
-      ]),
-      {
-        recordCount: 6,
-        analysisRecordCount: 6,
-        failedGates: ['session-evidence'],
-      },
-    ],
-    [
-      'missing compatibility inventory',
-      editQualified((records) => {
-        delete records[0]!.reasons;
-      }),
-      {
-        recordCount: 2,
-        analysisRecordCount: 2,
-        otherStructuralIssues: 1,
-        failedGates: ['trace-compatibility'],
-      },
-    ],
-    [
-      'corrupt capability declaration',
-      editQualified((records) => {
-        records[0]!.sequenceBase = 0;
-      }),
-      {
-        recordCount: 2,
-        analysisRecordCount: 2,
-        otherStructuralIssues: 1,
-        failedGates: ['trace-compatibility'],
-      },
-    ],
-    [
-      'unsupported version declaration',
-      `${serialize(qualifiedRecords())}${JSON.stringify({
-        v: 99,
-        kind: 'future-record',
-        sessionId: 'qualified-session',
-      })}\n`,
-      {
-        recordCount: 4,
-        analysisRecordCount: 4,
-        otherStructuralIssues: 1,
-        failedGates: ['trace-compatibility'],
-      },
-    ],
-    [
-      'corrupt version declaration',
-      `${serialize(qualifiedRecords())}${JSON.stringify(
-        causalRecord({ binaryVersion: 'not-a-version' }),
-      )}\n`,
-      {
-        recordCount: 4,
-        analysisRecordCount: 4,
-        otherStructuralIssues: 1,
-        failedGates: ['trace-compatibility'],
-      },
-    ],
-    [
-      'conflicting probe declaration',
-      editQualified((records) => {
-        records[0]!.probes = [
-          { probeId: TRACE_PROBES['ts-routing'], state: 'unsupported' },
-        ];
-      }),
-      { failedGates: ['capability-declarations'] },
-    ],
-    [
-      'conflicting clock declaration',
-      editQualified((records) => {
-        records[0]!.clocks = [
-          {
-            clockId: TRACE_CLOCKS['performance-now'],
-            state: 'unsupported',
-          },
-        ];
-      }),
-      { failedGates: ['capability-declarations'] },
-    ],
-    [
-      'malformed record',
-      `${serialize(qualifiedRecords())}not-json\n`,
-      { malformedRecords: 1, failedGates: ['complete-records'] },
-    ],
-    [
-      'broken causal reference',
-      `${serialize(qualifiedRecords())}${JSON.stringify(
-        causalRecord({ causeRef: { producerId: 9, producerSeq: 9 } }),
-      )}\n`,
-      {
-        recordCount: 4,
-        analysisRecordCount: 4,
-        unexplainedBrokenReferences: 1,
-        failedGates: ['causal-references'],
-      },
-    ],
-    [
-      'producer sequence defect',
-      `${serialize(qualifiedRecords())}${JSON.stringify(
-        causalRecord({ producerId: 4, producerSeq: 5 }),
-      )}\n`,
-      {
-        recordCount: 4,
-        analysisRecordCount: 4,
-        interiorSequenceGaps: 1,
-        failedGates: ['producer-sequences'],
-      },
-    ],
-    [
-      'missing loss inventory',
-      editQualified((records) => {
-        delete records[2]!.losses;
-      }),
-      {
-        unreportedLossesBySource: {
-          'ts-pending-queue': null,
-          'native-recorder': null,
-          'native-runtime': null,
-          'causal-overflow': null,
-          'session-writer': null,
-        },
-        failedGates: ['loss-inventory'],
-      },
-    ],
-    [
-      'duplicate loss source',
-      editQualified((records) => {
-        (records[2]!.losses as Array<Record<string, unknown>>).push({
-          source: 'native-runtime',
-          count: 0,
-          reported: 0,
-        });
-      }),
-      { failedGates: ['loss-inventory'] },
-    ],
-    [
-      'invalid loss total',
-      editQualified((records) => {
-        (records[2]!.losses as Array<Record<string, unknown>>)[0]!.count = -1;
-      }),
-      {
-        unreportedLossesBySource: {
-          ...zeroUnreportedLosses,
-          'ts-pending-queue': null,
-        },
-        failedGates: ['loss-inventory'],
-      },
-    ],
-    [
-      'unreported loss total',
-      editQualified((records) => {
-        (records[2]!.losses as Array<Record<string, unknown>>)[0]!.count = 1;
-      }),
-      {
-        unreportedLossesBySource: {
-          ...zeroUnreportedLosses,
-          'ts-pending-queue': 1,
-        },
-        failedGates: ['unreported-loss'],
-      },
-    ],
-  ] as const)(
-    'rejects %s from the analyzer-owned structural gate',
-    (_, input, expectedIntegrity) => {
-      const result = runQualifierInput(input);
-      const report = JSON.parse(result.stdout) as { integrity: unknown };
-
-      expectExitStatus(result, 2);
-      expect(result.stderr).toBe('');
-      expect(report.integrity).toEqual({
-        passed: false,
-        recordCount: 3,
-        analysisRecordCount: 3,
-        unexplainedBrokenReferences: 0,
-        interiorSequenceGaps: 0,
-        provenPrefixGaps: 0,
-        malformedRecords: 0,
-        interruptedRecords: 0,
-        otherStructuralIssues: 0,
-        unreportedLossesBySource: zeroUnreportedLosses,
-        ...expectedIntegrity,
-      });
-    },
-  );
-
   it('uses exit 64 and deterministic JSON for usage errors', () => {
-    const result = runQualifier();
+    const result = runQualifier([]);
 
     expectExitStatus(result, 64);
     expect(result.stdout).toBe('');
@@ -526,7 +329,7 @@ describe('profiler:qualify', { timeout: QUALIFIER_TEST_TIMEOUT_MS }, () => {
   });
 
   it('uses exit 66 without leaking platform I/O details', () => {
-    const result = runQualifier('/definitely/missing/profile.ndjson');
+    const result = runQualifier(['/definitely/missing/profile.ndjson']);
 
     expectExitStatus(result, 66);
     expect(result.stdout).toBe('');

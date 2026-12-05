@@ -66,7 +66,7 @@ fn complete_package_preserves_runtime_resources_and_rechecks_every_file() {
     fs::create_dir(&staging).unwrap();
     let executable = storage::stage(&archive, &staging, &artifact, |f, b| {
         use std::io::Write;
-        f.write_all(b).map_err(storage::io_error)
+        f.write_all(b).map_err(disk::io_error)
     })
     .unwrap();
     assert_eq!(executable, staging.join("bin/codex"));
@@ -117,7 +117,7 @@ fn package_rejects_missing_required_programs_before_ready() {
         fs::create_dir(&staging).unwrap();
         let result = storage::stage(&archive, &staging, &artifact, |f, b| {
             use std::io::Write;
-            f.write_all(b).map_err(storage::io_error)
+            f.write_all(b).map_err(disk::io_error)
         })
         .and_then(|exe| storage::validate(&exe, &artifact, false));
         assert!(result.is_err(), "missing {omitted} must not qualify");
@@ -135,7 +135,7 @@ fn current_codex_package_without_bundled_zsh_is_accepted() {
     fs::create_dir(&staging).unwrap();
     let executable = storage::stage(&archive, &staging, &artifact, |f, b| {
         use std::io::Write;
-        f.write_all(b).map_err(storage::io_error)
+        f.write_all(b).map_err(disk::io_error)
     })
     .unwrap();
     storage::validate(&executable, &artifact, false).unwrap();
@@ -156,7 +156,7 @@ fn package_reuses_download_integrity_when_a_signed_catalog_adds_executable_metad
     fs::create_dir(&staging).unwrap();
     let executable = storage::stage(&archive, &staging, &resolved, |f, b| {
         use std::io::Write;
-        f.write_all(b).map_err(storage::io_error)
+        f.write_all(b).map_err(disk::io_error)
     })
     .unwrap();
     assert!(resolved.compatible_payload(&qualified));
@@ -224,7 +224,7 @@ fn package_archives_reject_links_duplicates_and_expansion_beyond_admission() {
         fs::create_dir(&staging).unwrap();
         let result = storage::stage(&archive, &staging, &artifact, |f, b| {
             use std::io::Write;
-            f.write_all(b).map_err(storage::io_error)
+            f.write_all(b).map_err(disk::io_error)
         });
         assert!(result.is_err(), "{failure}");
     }
@@ -260,7 +260,7 @@ fn package_helper_checks_the_bin_directory_and_every_owned_ancestor() {
     let root = tempfile::tempdir().unwrap();
     let (artifact, _) = package(None);
     let owner = Installation::for_test(root.path(), artifact.clone(), u64::MAX);
-    storage::private_directory(owner.executable().parent().unwrap()).unwrap();
+    disk::private_directory(owner.executable().parent().unwrap()).unwrap();
     for directory in owner.executable().parent().unwrap().ancestors().take(5) {
         let original = directory.with_extension("original");
         fs::rename(directory, &original).unwrap();
@@ -285,7 +285,7 @@ fn package_migrates_a_legacy_selection_without_reusing_or_deleting_its_cli() {
     legacy.version = "0.162.0".into();
     legacy.executable_name = "codex-aarch64-apple-darwin".into();
     let old = Installation::for_test(root.path(), legacy.clone(), u64::MAX);
-    storage::private_directory(&old.installation()).unwrap();
+    disk::private_directory(&old.installation()).unwrap();
     fs::write(old.executable(), b"old CLI must survive").unwrap();
     retention::mark(&old.installation(), &legacy).unwrap();
     retention::record_current(&root.path().join("data"), &[legacy]).unwrap();
@@ -316,7 +316,7 @@ fn package_migrates_a_legacy_selection_without_reusing_or_deleting_its_cli() {
 fn qualify_official_package(mut artifact: Artifact, archive: &std::path::Path) {
     artifact.validate_descriptor().unwrap();
     assert_eq!(
-        storage::file_digest(archive).unwrap(),
+        disk::file_digest(archive).unwrap(),
         artifact.download_sha256
     );
     let root = tempfile::tempdir().unwrap();

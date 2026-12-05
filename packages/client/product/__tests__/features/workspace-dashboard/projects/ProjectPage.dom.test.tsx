@@ -36,6 +36,7 @@ import {
 } from '../../workspace-catalog/_fakeCatalog';
 import { signedInProductAuth } from '../../auth/_testProductRuntime';
 import { pickFiles as hostPickFiles } from '../../../_setup/clientHost';
+import { getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
 
 const mocks = vi.hoisted(() => ({
   importFigFile: vi.fn(),
@@ -371,7 +372,7 @@ describe('Project page', () => {
     expect(screen.getByRole('button', { name: 'New file' })).toBeTruthy();
   });
 
-  it('passes the exact Project placement to .fig and web imports while preserving warning ownership', async () => {
+  it('passes the exact Project placement to .fig and web imports, and opens each at once', async () => {
     const user = userEvent.setup();
     const fake = createFakeWorkspaceCatalog();
     fake.catalog.listProjects = vi.fn(async () => [project()]);
@@ -379,17 +380,12 @@ describe('Project page', () => {
     const webDispose = vi.fn();
     mocks.importFigFile.mockResolvedValue({
       workspaceId: 'fig-workspace',
-      warnings: [
-        {
-          feature: 'Blend mode',
-          reason: 'Unsupported blend mode was replaced.',
-        },
-      ],
+      warnings: [],
       dispose: figDispose,
     });
     mocks.importWebPage.mockResolvedValue({
       workspaceId: 'web-workspace',
-      warnings: ['A fixed element was flattened.'],
+      warnings: [],
       dispose: webDispose,
     });
     renderProject(fake.catalog);
@@ -410,14 +406,18 @@ describe('Project page', () => {
         }),
       ),
     );
-    expect((await screen.findByRole('status')).textContent).toContain(
-      'Unsupported blend mode was replaced.',
+    // No warnings step: the file opens while its content is written in.
+    await waitFor(() =>
+      expect(window.location.pathname).toBe('/editor/fig-workspace'),
     );
-    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(figDispose).toHaveBeenCalledOnce();
-    expect(editorScreen).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+    expect(figDispose).not.toHaveBeenCalled();
 
-    await user.click(getImporter('Import from web'));
+    window.history.back();
+    await waitFor(() =>
+      expect(window.location.pathname).toBe('/projects/project-1'),
+    );
+    await user.click(await findImporter('Import from web'));
     await user.type(
       screen.getByRole('textbox', { name: 'Website URL' }),
       'crystal.dev',
@@ -433,30 +433,20 @@ describe('Project page', () => {
         }),
       ),
     );
-    expect((await screen.findByRole('status')).textContent).toContain(
-      'A fixed element was flattened.',
-    );
-    await user.click(screen.getByRole('button', { name: 'Open file' }));
     await waitFor(() =>
       expect(window.location.pathname).toBe('/editor/web-workspace'),
     );
     expect(webDispose).not.toHaveBeenCalled();
   });
 
-  it('imports a .crystal from the button and from a drop, with warnings owned by the page', async () => {
+  it('imports a .crystal from the button and from a drop, opening the file at once', async () => {
     const user = userEvent.setup();
     const fake = createFakeWorkspaceCatalog();
     fake.catalog.listProjects = vi.fn(async () => [project()]);
     const dispose = vi.fn();
     mocks.importCrystalFile.mockResolvedValue({
       workspaceId: 'crystal-workspace',
-      warnings: [
-        {
-          feature: 'Geometry',
-          reason:
-            '2 fractional position/size values were rounded to whole pixels.',
-        },
-      ],
+      warnings: [],
       dispose,
     });
     renderProject(fake.catalog);
@@ -491,13 +481,10 @@ describe('Project page', () => {
         }),
       ),
     );
-    expect((await screen.findByRole('status')).textContent).toContain(
-      'rounded to whole pixels',
-    );
-    await user.click(screen.getByRole('button', { name: 'Open file' }));
     await waitFor(() =>
       expect(window.location.pathname).toBe('/editor/crystal-workspace'),
     );
+    expect(screen.queryByRole('button', { name: 'Open file' })).toBeNull();
     expect(dispose).not.toHaveBeenCalled();
 
     // drop: a png and a crystal together import only the crystal, and never
@@ -525,10 +512,78 @@ describe('Project page', () => {
     );
     expect(mocks.importCrystalFile.mock.calls[0]![0].name).toBe('Drop.crystal');
     expect(hostPickFiles).not.toHaveBeenCalled();
-    expect((await screen.findByRole('status')).textContent).toContain(
-      'rounded to whole pixels',
+    await waitFor(() =>
+      expect(window.location.pathname).toBe('/editor/crystal-workspace'),
     );
   });
+
+  it.each([
+    ['Import .fig', 'Launch.fig'],
+    ['Import .crystal', 'Launch.crystal'],
+  ] as const)(
+    'after %s picks a file the import menu shows nothing more',
+    async (importer, name) => {
+      const user = userEvent.setup();
+      const fake = createFakeWorkspaceCatalog();
+      fake.catalog.listProjects = vi.fn(async () => [project()]);
+      mocks.importFigFile.mockReturnValue(new Promise(() => {}));
+      mocks.importCrystalFile.mockReturnValue(new Promise(() => {}));
+      renderProject(fake.catalog);
+      const file = new File([], name);
+      hostPickFiles.mockResolvedValueOnce({
+        status: 'selected',
+        files: [{ name, size: 0, mediaType: '', toFile: async () => file }],
+      });
+      await user.click(await findImporter(importer));
+      await waitFor(() =>
+        expect(
+          mocks.importFigFile.mock.calls.length +
+            mocks.importCrystalFile.mock.calls.length,
+        ).toBe(1),
+      );
+      const menu = screen.getByRole('dialog', { name: 'Import a file' });
+      expect(
+        within(menu)
+          .getAllByRole('button')
+          .map((button) => button.textContent),
+      ).toEqual(['Import .fig', 'Import .crystal', 'Import from web']);
+      expect(getImporter(importer).hasAttribute('disabled')).toBe(false);
+    },
+  );
+
+  it.each(['Import .fig', 'Import .crystal'] as const)(
+    'a %s that fails after its file exists shows only the failure toast',
+    async (importer) => {
+      const user = userEvent.setup();
+      const fake = createFakeWorkspaceCatalog();
+      fake.catalog.listProjects = vi.fn(async () => [project()]);
+      const committed = new CommittedWorkspaceError(
+        {
+          runtime: {} as never,
+          origin: {} as never,
+          phase: 'completion',
+        },
+        new Error('navigation refused'),
+      );
+      mocks.importFigFile.mockRejectedValueOnce(committed);
+      mocks.importCrystalFile.mockRejectedValueOnce(committed);
+      renderProject(fake.catalog);
+      const name = importer === 'Import .fig' ? 'Late.fig' : 'Late.crystal';
+      const file = new File([], name);
+      hostPickFiles.mockResolvedValueOnce({
+        status: 'selected',
+        files: [{ name, size: 0, mediaType: '', toFile: async () => file }],
+      });
+      await user.click(await findImporter(importer));
+      await waitFor(() =>
+        expect(getToastsSnapshot().at(-1)?.message).toBe('Import failed'),
+      );
+      expect(
+        screen.queryByText('File created, but setup did not finish.'),
+      ).toBeNull();
+      expect(getImporter(importer).hasAttribute('disabled')).toBe(false);
+    },
+  );
 
   it('disposes a web import that resolves after the Project collection unmounts without navigating', async () => {
     const user = userEvent.setup();
@@ -734,7 +789,7 @@ it.each(['retired scope', 'revoked creation', 'unmounted'] as const)(
   },
 );
 
-it('a committed hosted import never repeats automatically and keeps original child recovery explicit', async () => {
+it('a committed hosted import never repeats automatically and shows only the failure toast', async () => {
   const auth = signedInProductAuth();
   const fixture = hostedCreatedWorkspaceFixture(auth.session, projectLocation);
   const fake = createFakeWorkspaceCatalog();
@@ -777,9 +832,14 @@ it('a committed hosted import never repeats automatically and keeps original chi
   try {
     await findImporter('Import .fig');
     await uploadFig('Committed.fig');
-    await screen.findByText('File created, but setup did not finish.');
+    await waitFor(() =>
+      expect(getToastsSnapshot().at(-1)?.message).toBe('Import failed'),
+    );
+    expect(
+      screen.queryByText('File created, but setup did not finish.'),
+    ).toBeNull();
     expect(mocks.importFigFile).toHaveBeenCalledOnce();
-    expect(getImporter('Import .fig').hasAttribute('disabled')).toBe(true);
+    expect(getImporter('Import .fig').hasAttribute('disabled')).toBe(false);
     expect(
       fixture.requests.filter(
         (r) => new URL(r.url).pathname === '/rpc/catalog/workspaces/create',
@@ -793,11 +853,6 @@ it('a committed hosted import never repeats automatically and keeps original chi
     });
     expect(options.assertCurrent).toEqual(expect.any(Function));
     expect(window.location.pathname).toBe(`/projects/${projectId}`);
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Import another file' }),
-    );
-    expect(getImporter('Import .fig').hasAttribute('disabled')).toBe(false);
-    expect(mocks.importFigFile).toHaveBeenCalledOnce();
   } finally {
     view.unmount();
     fixture.destroy();
@@ -840,81 +895,6 @@ it('all hosted project import triggers pause while actual parent authority refet
     );
     expect(getImporter('Import .crystal').hasAttribute('disabled')).toBe(true);
     expect(getImporter('Import from web').hasAttribute('disabled')).toBe(true);
-  } finally {
-    held.resolve();
-    view.unmount();
-    fixture.destroy();
-    vi.unstubAllGlobals();
-  }
-});
-
-it('hosted Crystal warning Open pauses for parent refetch while Dismiss still releases its owned result', async () => {
-  const auth = signedInProductAuth();
-  const fixture = hostedCreatedWorkspaceFixture(auth.session, projectLocation);
-  const fake = createFakeWorkspaceCatalog();
-  const local = createTestProductServices();
-  const held = deferred<void>();
-  const created = await fixture.create(
-    'warning-child-' + crypto.randomUUID(),
-    fake.catalog,
-  );
-  const dispose = vi.fn();
-  mocks.importCrystalFile.mockResolvedValueOnce({
-    workspaceId: created.id,
-    warnings: [{ feature: 'Geometry', reason: 'Controlled warning' }],
-    dispose,
-  });
-  window.history.replaceState(null, '', `/projects/${projectId}`);
-  const view = render(
-    <ProductApp
-      composition={createTestProductComposition({
-        screens: { editor: editorScreen },
-        services: {
-          ...local,
-          auth,
-          workspaceCatalog: {
-            ...local.workspaceCatalog,
-            createWorkspaceCatalog: async () => fake.catalog,
-            getHostedRuntime: () => fixture.runtime,
-          },
-        },
-      })}
-    />,
-  );
-  try {
-    const file = new File([], 'Warnings.crystal');
-    hostPickFiles.mockResolvedValueOnce({
-      status: 'selected',
-      files: [
-        {
-          name: file.name,
-          size: file.size,
-          mediaType: file.type,
-          toFile: async () => file,
-        },
-      ],
-    });
-    await userEvent.click(await findImporter('Import .crystal'));
-    await screen.findByRole('button', { name: 'Open file' });
-    fixture.waitForParentRead(() => held.promise);
-    const notify = vi.mocked(fake.catalog.subscribe).mock.calls[0]?.[0];
-    if (!notify)
-      throw new Error('Actual catalog invalidation subscription must exist');
-    notify();
-    await waitFor(() =>
-      expect(
-        screen
-          .getByRole('button', { name: 'Open file' })
-          .hasAttribute('disabled'),
-      ).toBe(true),
-    );
-    expect(
-      screen.getByRole('button', { name: 'Dismiss' }).hasAttribute('disabled'),
-    ).toBe(false);
-    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(dispose).toHaveBeenCalledOnce();
-    expect(screen.queryByRole('button', { name: 'Open file' })).toBeNull();
-    expect(window.location.pathname).toBe(`/projects/${projectId}`);
   } finally {
     held.resolve();
     view.unmount();
@@ -1067,13 +1047,12 @@ it.each(['fig'] as const)(
         await settled.promise;
       });
       await act(async () => parent.resolve());
-      await screen.findByText('File created, but setup did not finish.');
-      expect(screen.getByText(h.id)).toBeTruthy();
+      await waitFor(() =>
+        expect(getToastsSnapshot().at(-1)?.message).toBe('Import failed'),
+      );
       expect(
-        screen
-          .getByRole('button', { name: h.trigger })
-          .hasAttribute('disabled'),
-      ).toBe(true);
+        screen.queryByText('File created, but setup did not finish.'),
+      ).toBeNull();
       expect(h.importMock).toHaveBeenCalledOnce();
       expect(
         h.server.requests.filter((r) =>
@@ -1131,7 +1110,7 @@ it('review: web committed close reopens recovery for the same exact child withou
   }
 });
 
-it.each(['fig', 'web'] as const)(
+it.each(['web'] as const)(
   'review: %s warning acceptance pauses through actual parent refetch without disposing its successful handoff',
   async (format) => {
     const h = reviewHostedImport(format);
@@ -1197,7 +1176,50 @@ it.each(['fig', 'web'] as const)(
   },
 );
 
-it.each(['fig', 'web'] as const)(
+it('review: fig opens its created file at once, also through a parent refetch', async () => {
+  const h = reviewHostedImport('fig');
+  const metadata = deferred<void>();
+  const parent = deferred<void>();
+  const dispose = vi.fn();
+  h.server.waitForCreateResponse(() => metadata.promise);
+  h.importMock.mockImplementationOnce(
+    async (_input: unknown, options: RegisterImportedWorkspaceOptions) => {
+      const result = await registerImportedWorkspace({
+        ...options,
+        workspaceName: 'Review',
+        generateId: () => h.id,
+        populate: async () => undefined,
+      });
+      dispose.mockImplementation(result.dispose);
+      return { ...result, dispose, warnings: [] };
+    },
+  );
+  try {
+    h.pick();
+    await h.start();
+    await waitFor(() =>
+      expect(
+        h.server.requests.filter((r) =>
+          new URL(r.url).pathname.endsWith('/workspaces/create'),
+        ),
+      ).toHaveLength(1),
+    );
+    h.refetch(parent);
+    await act(async () => metadata.resolve());
+    await waitFor(() =>
+      expect(window.location.pathname).toBe(`/editor/${h.id}`),
+    );
+    expect(screen.queryByRole('button', { name: 'Open file' })).toBeNull();
+    expect(dispose).not.toHaveBeenCalled();
+    expect(h.importMock).toHaveBeenCalledOnce();
+  } finally {
+    metadata.resolve();
+    parent.resolve();
+    h.stop();
+  }
+});
+
+it.each(['web'] as const)(
   'review: %s zero-warning success is held through parent refetch without early navigation or disposal',
   async (format) => {
     const h = reviewHostedImport(format);
@@ -1281,7 +1303,7 @@ it.each(['fig', 'web'] as const)(
   },
 );
 
-it.each(['fig', 'web'] as const)(
+it.each(['web'] as const)(
   'review: %s actual retired original owner cannot retain or publish a committed receipt',
   async (format) => {
     const h = reviewHostedImport(format);

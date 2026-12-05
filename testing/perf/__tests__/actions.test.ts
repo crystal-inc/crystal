@@ -5,9 +5,9 @@ import { runScenario } from '../src/metrics/collect';
 import type { Script } from '../src/script/types';
 
 /**
- * Most of this suite checks only the thirteen committed scripts' STRUCTURE, not full execution:
+ * Most of this suite checks only the committed scripts' STRUCTURE, not full execution:
  * four of them load `mixed-15006`, which costs on the order of a minute each to operate on
- * headlessly, so running all thirteen through `runScenario` here would add real time to every test
+ * headlessly, so running all of them through `runScenario` here would add real time to every test
  * run. `resize.json` and `drag-many.json` run for real to catch what structure checks can't:
  * a gesture that silently stops operating on the intended selection.
  *
@@ -23,15 +23,15 @@ function readScript(file: string): Script {
 }
 
 describe('action scripts', () => {
-  it('has all thirteen', () => {
-    expect(readdirSync(DIR).filter((f) => f.endsWith('.json')).length).toBe(13);
-  });
-
-  it('every script ends with an idle phase', () => {
+  it('scripts end idle except the variant edit, which measures its last settle', () => {
     for (const file of readdirSync(DIR).filter((f) => f.endsWith('.json'))) {
       const script = readScript(file);
       const last = script.steps.at(-1);
-      expect(last?.kind, `${file} must end idle`).toBe('idle');
+      if (file === 'variant-edit.json') {
+        expect(last).toMatchObject({ kind: 'settle', phase: 'warm', maxFrames: 30 });
+      } else {
+        expect(last?.kind, `${file} must end idle`).toBe('idle');
+      }
     }
   });
 

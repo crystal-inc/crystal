@@ -134,15 +134,15 @@ it('keeps paste references at the caret, supports undo, and floats previews with
     const outside = document.createElement('button');
     document.body.append(outside);
     outside.focus();
+    // A drop lands at the caret the user left, not where it was released.
     flushSync(() =>
-      inputRef.current?.insertAttachments(
-        [{ id: 'paste-0', kind: 'image', name: 'reference.png', previewUrl }],
-        { x: 200, y: 500 },
-      ),
+      inputRef.current?.insertAttachments([
+        { id: 'paste-0', kind: 'image', name: 'reference.png', previewUrl },
+      ]),
     );
     await expect
       .poll(() => host.querySelector('.ProseMirror')?.textContent)
-      .toBe('Use #1 here#1');
+      .toBe('Use #1#1 here');
     await userEvent.keyboard('{Backspace}');
     await expect
       .poll(() => host.querySelector('.ProseMirror')?.textContent)

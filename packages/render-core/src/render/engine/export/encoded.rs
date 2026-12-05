@@ -27,8 +27,7 @@ use super::{
 use crate::export::framing::ExportFraming;
 use crate::render::engine::frame::remaining_budget_ms;
 use crate::render::engine::providers::{ExportAssets, RenderedInstances, TextLayouts};
-use crate::render::engine::raster::ensure_cpu_source;
-use crate::render::engine::resources::pinned_assets::AssetExportSnapshot;
+use crate::render::engine::resources::pinned_assets::RasterAssetSnapshot;
 use crate::render::engine::resources::pinned_fonts::{
     FontExportSnapshotCursor, FontExportSnapshotStep,
 };
@@ -174,7 +173,7 @@ impl RenderState {
         compute_node_export_geometry(
             &self.pool,
             &self.modifiers,
-            &TextLayouts(&self.text_layout, &self.text_override_layout),
+            &self.text_layouts(),
             id,
             scale,
             contents_only,
@@ -257,7 +256,23 @@ impl RenderState {
         request: RegionExportRequest,
         format: RegionExportFormat,
     ) -> ExportRequestId {
-        self.accept_export(ExportRequest::Region(request, format), Modifiers::new())
+        self.begin_region_export_with_text_budget(request, format, DEFAULT_EXPORT_TEXT_WORKING_BYTES)
+    }
+
+    /// [`RenderState::begin_region_export_with_format`] with its own text-layout
+    /// working budget (`export_text_working_bytes`; `0` = the default). A region
+    /// lays out every text of the document, so a page preview sizes it to the page.
+    pub fn begin_region_export_with_text_budget(
+        &mut self,
+        request: RegionExportRequest,
+        format: RegionExportFormat,
+        text_working_bytes: usize,
+    ) -> ExportRequestId {
+        self.accept_export_with(
+            ExportRequest::Region(request, format),
+            Modifiers::new(),
+            export_text_working_bytes(text_working_bytes),
+        )
     }
 
     /// Put `request` at the back of the export queue — and, when nothing is ahead
@@ -371,7 +386,7 @@ impl RenderState {
             return Some(ExportStart {
                 // Slice owns a crop region, not content: preserve complete root
                 // order and let the surface boundary perform the final crop.
-                // TODO(CRY-89): Composite document masks in this full-scene pass
+                // TODO: Composite document masks in this full-scene pass
                 // before the Slice crop, with PNG/JPG/SVG/PDF parity coverage.
                 roots: ExportRootSelection::Document,
                 // Editor drag/resize previews, selection, pan, zoom, and chrome
@@ -533,6 +548,7 @@ impl RenderState {
             program_time_s,
         } = start;
         let text_working_remaining_bytes = accepted.text_working_bytes;
+        let roots_selection = roots;
         let (roots, resource_snapshot_remaining_bytes) = {
             let shapes = self.pool.pinned(&accepted.pin);
             let single;
@@ -555,6 +571,15 @@ impl RenderState {
         // decoded/parsed before the bounded occurrence walk selects them.
         let assets = AssetStore::empty_export();
         let fonts = crate::text::fonts::FontStore::with_bundled();
+        // Only a fixed crop of the whole document can leave content unshown;
+        // every other export draws everything it walks.
+        let image_view = match (&roots_selection, &framing) {
+            (ExportRootSelection::Document, ExportFramingPlan::Fixed { base, device, .. }) => {
+                Some((base, *device))
+            }
+            _ => None,
+        };
+        let image_plan = super::image_plan::ExportImagePlan::new(image_view, paint_scale);
         let mut job = ExportJob {
             pin: accepted.pin,
             programs: accepted.programs,
@@ -603,6 +628,8 @@ impl RenderState {
             resource_snapshot_remaining_bytes,
             asset_ids: Vec::new(),
             asset_id_set: std::collections::HashSet::new(),
+            image_plan,
+            images_omitted: Vec::new(),
             font_family_ids: Vec::new(),
             font_family_id_set: std::collections::HashSet::new(),
             node_geometry: None,
@@ -639,7 +666,7 @@ impl RenderState {
                 let Some((x, y, w, h)) = selection_export_bounds(
                     &shapes,
                     &job.modifiers,
-                    &TextLayouts(&job.subtree_text, &job.override_text),
+                    &TextLayouts(&job.subtree_text, &job.override_text, None),
                     &job.roots,
                     *contents_only,
                 ) else {
@@ -663,7 +690,7 @@ impl RenderState {
                 let Some((device_left, device_top, dw, dh)) = compute_node_export_geometry(
                     &shapes,
                     &job.modifiers,
-                    &TextLayouts(&job.subtree_text, &job.override_text),
+                    &TextLayouts(&job.subtree_text, &job.override_text, None),
                     *id,
                     *scale,
                     *contents_only,
@@ -739,6 +766,7 @@ impl RenderState {
                         bytes,
                         node_geometry: job.node_geometry,
                         effects_omitted: std::mem::take(&mut job.effects_omitted),
+                        images_omitted: std::mem::take(&mut job.images_omitted),
                     }),
                     None => match job.failure {
                         Some(ExportJobFailure::ResourceLimit) => ExportOutcome::ResourceLimit,
@@ -852,7 +880,7 @@ impl RenderState {
                     Err(error) => {
                         job.failure = Some(match error {
                             SceneWalkError::Cycle => ExportJobFailure::SceneCycle,
-                            SceneWalkError::Limit | SceneWalkError::DepthLimit => {
+                            SceneWalkError::Limit => {
                                 ExportJobFailure::ResourceLimit
                             }
                         });
@@ -861,6 +889,7 @@ impl RenderState {
                         return;
                     }
                 };
+                job.image_plan.enter(pool, modifiers, &node);
                 let component_text_bytes =
                     node.occurrence.component_text.map(str::len).unwrap_or(0);
                 let Some(cursor) = ResourceOccurrenceCursor::new(
@@ -883,7 +912,7 @@ impl RenderState {
                 .take()
                 .expect("resource occurrence installed above");
             match occurrence.advance(pool) {
-                ResourceOccurrenceStep::InspectedImage(asset_id) => {
+                ResourceOccurrenceStep::InspectedImage(image) => {
                     job.resource_items_inspected = match job.resource_items_inspected.checked_add(1)
                     {
                         Some(items) if items <= SCENE_WALK_VISIT_LIMIT => items,
@@ -894,9 +923,17 @@ impl RenderState {
                             return;
                         }
                     };
-                    if asset_id.is_some_and(|asset_id| {
+                    // An image the export cannot show is never prepared.
+                    let assets = &self.assets;
+                    let pin = &job.pin;
+                    let shown = image.filter(|image| {
+                        job.image_plan.image(image, || {
+                            assets.pinned(pin).get(image.asset_id)?.pixel_dimensions()
+                        })
+                    });
+                    if shown.is_some_and(|image| {
                         !admit_resource_id(
-                            asset_id,
+                            image.asset_id,
                             &mut job.asset_ids,
                             &mut job.asset_id_set,
                             &mut job.resource_snapshot_remaining_bytes,
@@ -1095,34 +1132,27 @@ impl RenderState {
         if !job.resources_snapshotted {
             while job.snapshotted_assets < job.asset_ids.len() {
                 let id = job.asset_ids[job.snapshotted_assets];
-                let snapshot = self.assets.export_snapshot_selected_into(
+                let snapshot = self.assets.export_raster_snapshot_into(
                     &job.pin,
                     id,
+                    job.image_plan.footprint(id),
                     &mut job.assets,
                     &mut job.resource_snapshot_remaining_bytes,
                 );
                 match snapshot {
-                    AssetExportSnapshot::Missing => {}
-                    AssetExportSnapshot::ResourceBytes => {
-                        job.failure = Some(ExportJobFailure::ResourceBytes);
-                        job.surface = None;
-                        job.phase = ExportPhase::Done;
-                        return;
-                    }
-                    AssetExportSnapshot::Added { reservation } => {
-                        let materialized = job.assets.get_mut(&id).is_some_and(ensure_cpu_source);
-                        if !materialized {
-                            let Some(refunded) = job
-                                .resource_snapshot_remaining_bytes
-                                .checked_add(reservation)
-                            else {
+                    // Painted as the placeholder, as an unregistered asset is.
+                    RasterAssetSnapshot::Missing | RasterAssetSnapshot::Added { .. } => {}
+                    // Painted as the placeholder and reported, rather than
+                    // failing every other pixel of the export.
+                    RasterAssetSnapshot::Omitted => {
+                        if let Some(node) = job.image_plan.node(id) {
+                            if job.images_omitted.try_reserve(1).is_err() {
                                 job.failure = Some(ExportJobFailure::ResourceBytes);
                                 job.surface = None;
                                 job.phase = ExportPhase::Done;
                                 return;
-                            };
-                            job.resource_snapshot_remaining_bytes = refunded;
-                            job.assets.discard_export_entry(id);
+                            }
+                            job.images_omitted.push(node);
                         }
                     }
                 }
@@ -1307,7 +1337,7 @@ impl RenderState {
 
             // Base and character-override text both come from export-local maps
             // created from this request's retained shapes and fonts.
-            let text = TextLayouts(&*subtree_text, &*override_text);
+            let text = TextLayouts(&*subtree_text, &*override_text, None);
             // Programs draw at the export's frozen frame (its time, no pointer,
             // a stateful fill's first frame), never the canvas's live state.
             let programs = crate::render::programs::ExportPrograms::new(
@@ -1391,7 +1421,7 @@ impl RenderState {
                 if let Err(error) = paint_result {
                     slice_failure = Some(match error {
                         crate::render::paint::PaintWalkError::Cycle => ExportJobFailure::SceneCycle,
-                        crate::render::paint::PaintWalkError::DepthLimit => {
+                        crate::render::paint::PaintWalkError::ResourceLimit => {
                             ExportJobFailure::ResourceLimit
                         }
                     });

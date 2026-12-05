@@ -9,6 +9,7 @@ import { createNode } from '../../src/nodes/factory';
 import { textSchema } from '../../src/nodes/text/schema';
 import { setIdGenerator } from '@repo/shared';
 import {
+  autoFitInset,
   deepCloneSubtree,
   deepCloneForest,
   isInsideComponent,
@@ -89,30 +90,24 @@ describe('deepCloneForest', () => {
 });
 
 describe('resolveChildrenIds', () => {
-  it('returns childrenIds for regular frame', () => {
-    const g = createStandaloneSceneGraph();
+  it('returns a plain frame’s children and an empty list for its leaf', () => {
+    const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
-    g.addNode(frame);
     const child = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
-    g.addNode(child, frame.id);
-    const result = resolveChildrenIds(g, g.getNode(frame.id)!);
-    expect(result).toEqual([child.id]);
+    graph.addNode(frame);
+    graph.addNode(child, frame.id);
+
+    expect(resolveChildrenIds(graph, graph.getNode(frame.id)!)).toEqual([
+      child.id,
+    ]);
+    expect(resolveChildrenIds(graph, graph.getNode(child.id)!)).toEqual([]);
   });
 
-  it('returns empty array for node without children', () => {
-    const g = createStandaloneSceneGraph();
-    const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    g.addNode(rect);
-    expect(resolveChildrenIds(g, g.getNode(rect.id)!)).toEqual([]);
-  });
-
-  it('does not expose shared variant node ids as children of an instance', () => {
+  it('does not expose instance children with either a resolved or missing variant', () => {
     const g = createStandaloneSceneGraph();
     const componentSet = createNode('frame', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -143,69 +138,39 @@ describe('resolveChildrenIds', () => {
 
     const result = resolveChildrenIds(g, g.getNode(instance.id)!);
     expect(result).toEqual([]);
-  });
 
-  it('returns empty array for instance with missing variant', () => {
-    const g = createStandaloneSceneGraph();
-    const instance = createNode('frame', {
+    const missingVariant = createNode('frame', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
-    g.addNode(instance);
-    g.updateComponent(instance.id, 'instance', {
+    g.addNode(missingVariant);
+    g.updateComponent(missingVariant.id, 'instance', {
       componentSetId: 'missing',
       variantId: 'also-missing',
     });
-    expect(resolveChildrenIds(g, g.getNode(instance.id)!)).toEqual([]);
+    expect(resolveChildrenIds(g, g.getNode(missingVariant.id)!)).toEqual([]);
   });
 });
 
 describe('isInsideComponent', () => {
-  it('returns false for root node', () => {
-    const g = createStandaloneSceneGraph();
-    const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+  it('looks for a component among ancestors, excluding the node itself', () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode('rect');
+    const component = createNode('frame');
+    const child = createNode('rect');
+    const nested = createNode('frame');
+    graph.addNode(root);
+    graph.addNode(component);
+    graph.updateComponent(component.id, 'componentVariant', {
+      coordinates: {},
     });
-    g.addNode(rect);
-    expect(isInsideComponent(g, rect.id)).toBe(false);
-  });
+    graph.addNode(child, component.id);
+    graph.addNode(nested, component.id);
+    graph.updateComponent(nested.id, 'componentVariant', { coordinates: {} });
 
-  it('returns true for child of component', () => {
-    const g = createStandaloneSceneGraph();
-    const comp = createNode('frame', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    g.addNode(comp);
-    g.updateComponent(comp.id, 'componentVariant', { coordinates: {} });
-    const child = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    g.addNode(child, comp.id);
-    expect(isInsideComponent(g, child.id)).toBe(true);
-  });
-
-  it('returns true for nested component', () => {
-    const g = createStandaloneSceneGraph();
-    const outer = createNode('frame', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    g.addNode(outer);
-    g.updateComponent(outer.id, 'componentVariant', { coordinates: {} });
-    const inner = createNode('frame', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    g.addNode(inner, outer.id);
-    g.updateComponent(inner.id, 'componentVariant', { coordinates: {} });
-    expect(isInsideComponent(g, inner.id)).toBe(true);
-  });
-
-  it('returns false for top-level component', () => {
-    const g = createStandaloneSceneGraph();
-    const comp = createNode('frame', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    g.addNode(comp);
-    g.updateComponent(comp.id, 'componentVariant', { coordinates: {} });
-    expect(isInsideComponent(g, comp.id)).toBe(false);
+    expect(isInsideComponent(graph, root.id)).toBe(false);
+    expect(isInsideComponent(graph, component.id)).toBe(false);
+    expect(isInsideComponent(graph, child.id)).toBe(true);
+    expect(isInsideComponent(graph, nested.id)).toBe(true);
   });
 });
 
@@ -362,39 +327,27 @@ describe('deepCloneSubtree', () => {
     expect(deepCloneSubtree(g, 'missing', 'independent')).toEqual([]);
   });
 
-  it('does not throw when cloning a text node (no DataCloneError)', () => {
-    const g = createStandaloneSceneGraph();
+  it('clones an empty text node into a distinct fragment', () => {
+    const graph = createStandaloneSceneGraph();
     const text = createNode('text', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
-    g.addNode(text);
-    expect(() => deepCloneSubtree(g, text.id, 'independent')).not.toThrow();
-  });
+    graph.addNode(text);
+    const original = graph.getNode(text.id)!;
 
-  it('cloned text node has a different Y.XmlFragment instance from the original', () => {
-    const g = createStandaloneSceneGraph();
-    const text = createNode('text', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    g.addNode(text);
-    const origNode = g.getNode(text.id)!;
-
-    const clones = deepCloneSubtree(g, text.id, 'independent');
+    const clones = deepCloneSubtree(graph, text.id, 'independent');
     expect(clones).toHaveLength(1);
-
     expect(clones[0]!.components.text).toBeDefined();
     expect(clones[0]!.components.text!.doc).not.toBe(
-      origNode.components.text!.doc,
+      original.components.text!.doc,
     );
   });
 
-  it('cloned text node can be inserted into the graph without error', () => {
-    const g = createStandaloneSceneGraph();
-    // Seed the node with real content so the round-trip is exercised.
+  it('inserts a populated text clone and keeps its edits independent of the source', () => {
+    const graph = createStandaloneSceneGraph();
     const text = createNode('text', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
-    // Overwrite the factory's empty fragment with content-bearing one.
     const ydoc = new Y.Doc();
     const fragment = ydoc.get('text-doc', Y.XmlFragment);
     const docNode = textSchema.nodes.doc!.create(null, [
@@ -402,89 +355,59 @@ describe('deepCloneSubtree', () => {
     ]);
     prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
     text.components.text!.doc = fragment;
-    g.addNode(text);
+    graph.addNode(text);
 
-    const clones = deepCloneSubtree(g, text.id, 'independent');
+    const clones = deepCloneSubtree(graph, text.id, 'independent');
     expect(clones).toHaveLength(1);
+    graph.addNode(clones[0]!);
 
-    // addNode must not throw — the clone has its own Y.XmlFragment
-    expect(() => g.addNode(clones[0]!)).not.toThrow();
-
-    // Both nodes must exist in the graph with distinct ids
-    const origInGraph = g.getNode(text.id);
-    const cloneInGraph = g.getNode(clones[0]!.id);
-    expect(origInGraph).toBeDefined();
-    expect(cloneInGraph).toBeDefined();
-    expect(cloneInGraph!.id).not.toBe(origInGraph!.id);
-  });
-
-  it('cloned text node PM JSON matches the original content', () => {
-    const g = createStandaloneSceneGraph();
-    const text = createNode('text', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    const ydoc = new Y.Doc();
-    const fragment = ydoc.get('text-doc', Y.XmlFragment);
-    const docNode = textSchema.nodes.doc!.create(null, [
-      textSchema.nodes.paragraph!.create(null, textSchema.text('Hello')),
-    ]);
-    prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
-    text.components.text!.doc = fragment;
-    g.addNode(text);
-
-    const clones = deepCloneSubtree(g, text.id, 'independent');
-    g.addNode(clones[0]!);
-
-    const origInGraph = g.getNode(text.id)!;
-    const cloneInGraph = g.getNode(clones[0]!.id)!;
-
-    const origJson = yXmlFragmentToProsemirrorJSON(
-      origInGraph.components.text!.doc,
+    const original = graph.getNode(text.id)!;
+    const clone = graph.getNode(clones[0]!.id)!;
+    expect(clone.id).not.toBe(original.id);
+    const originalJSON = yXmlFragmentToProsemirrorJSON(
+      original.components.text!.doc,
     );
-    const cloneJson = yXmlFragmentToProsemirrorJSON(
-      cloneInGraph.components.text!.doc,
-    );
-    expect(cloneJson).toEqual(origJson);
-    expect(cloneJson.content[0].content?.[0]?.text).toBe('Hello');
-  });
+    const cloneFragment = clone.components.text!.doc;
+    const cloneJSON = yXmlFragmentToProsemirrorJSON(cloneFragment);
+    expect(cloneJSON).toEqual(originalJSON);
+    expect(cloneJSON.content[0].content?.[0]?.text).toBe('Hello');
 
-  it('mutating the cloned text fragment does NOT affect the original', () => {
-    const g = createStandaloneSceneGraph();
-    const text = createNode('text', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    const ydoc = new Y.Doc();
-    const fragment = ydoc.get('text-doc', Y.XmlFragment);
-    const docNode = textSchema.nodes.doc!.create(null, [
-      textSchema.nodes.paragraph!.create(null, textSchema.text('Hello')),
-    ]);
-    prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
-    text.components.text!.doc = fragment;
-    g.addNode(text);
-
-    const clones = deepCloneSubtree(g, text.id, 'independent');
-    g.addNode(clones[0]!);
-
-    const cloneInGraph = g.getNode(clones[0]!.id)!;
-    const cloneFragment = cloneInGraph.components.text!.doc;
-
-    // Append a new paragraph to the clone's fragment.
-    const newPara = textSchema.nodes.paragraph!.create(
+    const paragraph = textSchema.nodes.paragraph!.create(
       null,
       textSchema.text('World'),
     );
     prosemirrorJSONToYXmlFragment(
       textSchema,
-      { type: 'doc', content: [newPara.toJSON()] },
+      { type: 'doc', content: [paragraph.toJSON()] },
       cloneFragment,
     );
+    expect(
+      yXmlFragmentToProsemirrorJSON(cloneFragment).content[0].content?.[0]
+        ?.text,
+    ).toBe('World');
 
-    // The original fragment must remain unchanged.
-    const origInGraph = g.getNode(text.id)!;
-    const origJson = yXmlFragmentToProsemirrorJSON(
-      origInGraph.components.text!.doc,
+    const after = yXmlFragmentToProsemirrorJSON(
+      graph.getNode(text.id)!.components.text!.doc,
     );
-    expect(origJson.content).toHaveLength(1);
-    expect(origJson.content[0].content?.[0]?.text).toBe('Hello');
+    expect(after).toEqual(originalJSON);
+    expect(after.content).toHaveLength(1);
+    expect(after.content[0].content?.[0]?.text).toBe('Hello');
+  });
+});
+
+describe('autoFitInset', () => {
+  const variant = () =>
+    createNode('frame', { componentVariant: { coordinates: {} } });
+
+  it('is the set padding around two or more variants and none around one', () => {
+    const set = createNode('frame', {
+      componentSet: { defaultVariantId: 'v', variantAxes: [] },
+    });
+    expect(autoFitInset(set, [variant(), variant()])).toBe(20);
+    expect(autoFitInset(set, [variant()])).toBe(0);
+  });
+
+  it('is the type padding for a container that is not a set', () => {
+    expect(autoFitInset(createNode('group'), [createNode('rect')])).toBe(0);
   });
 });

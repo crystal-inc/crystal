@@ -5,11 +5,12 @@ import {
 } from '@repo/engine/nodes';
 import { noteInteractionOp } from '../../interactions/interactionCost';
 import {
-  createInstanceTreeWorkBudget,
+  createPageInstanceTreeWorkBudget,
   resolveEffectiveInstanceRoot,
   resolveInstanceTreeResult,
   type ComponentIndexReader,
   type InstanceTreeWorkBudget,
+  type ResolveInstanceTreeInput,
   LocalScene,
   type LocalSceneView,
   type SceneGraphLike,
@@ -33,6 +34,11 @@ export interface ResolvedInstanceGeometryGraph extends SceneGraphLike {
   /** Resolution reads overrides, variants and possibly another page without exact source permits. */
   readonly hasUnprovedGeometryInput: (nodeId: string) => boolean;
   readonly rejectedInstanceId: () => string | undefined;
+  /**
+   * A node's parent without resolving it: resolution never moves a node, so
+   * walking the hierarchy (depth ordering) costs no instance walk.
+   */
+  readonly parentIdOf: (nodeId: string) => string | null | undefined;
 }
 
 const NO_TRANSFORM_PATCHES: EffectiveTransformPatches = new Map();
@@ -83,6 +89,7 @@ export function effectiveSceneGraph(
         .getEffectiveChildEntries(parentId)
         .map(({ id, index }) => ({ id, index })),
     getRootIds: () => getChildIds(null),
+    getNodeCount: () => localScene.getEffectiveNodeCount?.(),
     getAllNodes: () => {
       // An empty overlay over this very graph projects every node to itself:
       // the committed map IS the answer, without copying a large page.
@@ -91,11 +98,18 @@ export function effectiveSceneGraph(
         LocalScene.readNativeEmptyBase(localScene, graph)
       )
         return graph.getAllNodes();
-      const nodes = new Map<string, BaseNode>();
-      for (const node of localScene.getEffectiveNodes()) {
+      // Projection changes a node only where its effective parent differs
+      // from its own (a reparent claim) or a transform patch names it.
+      const nodes = localScene.getEffectiveNodeMap();
+      const projectAt = (id: string): void => {
+        const node = nodes.get(id);
+        if (!node) return;
         const projected = project(node);
-        if (projected) nodes.set(projected.id, projected);
-      }
+        if (projected) nodes.set(id, projected);
+        else nodes.delete(id);
+      };
+      for (const id of localScene.reparentedIds()) projectAt(id);
+      for (const id of transformPatches.keys()) projectAt(id);
       return nodes;
     },
   });
@@ -157,6 +171,8 @@ export function resolvedInstanceGeometryGraph(input: {
   readonly workBudget?: InstanceTreeWorkBudget;
   /** One caller-owned text admission ledger for this read view. */
   readonly textProjection?: InstanceTextLayoutProjection;
+  /** Resolutions shared with the caller's other readers. */
+  readonly memo?: ResolveInstanceTreeInput['memo'];
 }): ResolvedInstanceGeometryGraph {
   const components = projectedComponentIndex(
     input.pageId,
@@ -164,7 +180,7 @@ export function resolvedInstanceGeometryGraph(input: {
     input.components,
   );
   const projected = new Map<string, BaseNode | undefined>();
-  const workBudget = input.workBudget ?? createInstanceTreeWorkBudget();
+  let workBudget = input.workBudget;
   let rejectedInstanceId: string | undefined;
   const graph = projectedSceneGraph(input.graph, (id) => {
     if (projected.has(id)) return projected.get(id);
@@ -173,12 +189,18 @@ export function resolvedInstanceGeometryGraph(input: {
       projected.set(id, source);
       return source;
     }
+    // Every page admits the default allowance. Only a view that spends it
+    // needs its exact cardinality, including hidden nodes and preview ghosts.
+    workBudget ??= createPageInstanceTreeWorkBudget(
+      () => input.graph.getNodeCount?.() ?? input.graph.getAllNodes().size,
+    );
     const result = resolveInstanceTreeResult({
       pageId: input.pageId,
       graph: input.graph,
       components,
       instanceId: id,
       workBudget,
+      memo: input.memo,
       projectLayoutNode: (node, occurrenceKey, sourceNode) =>
         projectInstanceLayoutNode(
           input.textProjection,
@@ -198,6 +220,7 @@ export function resolvedInstanceGeometryGraph(input: {
     rejectedInstanceId: () => rejectedInstanceId,
     hasUnprovedGeometryInput: (id: string) =>
       isInstanceGeometryInput(input.graph, id),
+    parentIdOf: (id: string) => input.graph.getNode(id)?.parentId,
   });
 }
 

@@ -23,15 +23,10 @@ export function coalesceCapturedText(
     y = 0,
   ): boolean =>
     children.every((child) => {
-      // An inline anchor/target must remain addressable after paragraph reflow.
+      // Imports create no behaviors, so links and states reflow; opaque sources stay measured.
       if (
-        child.interaction &&
-        (child.interaction.domId ||
-          child.interaction.href !== undefined ||
-          child.interaction.position ||
-          child.interaction.states?.length ||
-          child.interaction.opaqueControl ||
-          child.interaction.unsupported?.length)
+        child.interaction?.opaqueControl ||
+        child.interaction?.unsupported?.length
       )
         return false;
       if (child.kind === 'text') {

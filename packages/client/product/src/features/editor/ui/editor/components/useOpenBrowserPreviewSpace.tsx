@@ -1,3 +1,4 @@
+import { findScenePage } from '../../../core/engine/scenePage';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { getClientHost } from '@/platform';
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
@@ -22,7 +23,7 @@ export function useOpenBrowserPreviewSpace() {
     if (!editor || !source || (canvas && !canvas.binding.isCurrent())) return;
     const page =
       canvas?.binding.getPage() ??
-      source.getPages().find((page) => page.sceneGraph === graph);
+      findScenePage(source, graph);
     const key =
       page &&
       JSON.stringify([

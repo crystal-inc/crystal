@@ -5,105 +5,64 @@ import { createNode } from '@repo/engine/nodes';
 /** One detached journal contains changed membership and its precise metadata.
  * Structural changes remain full; incremental prefixes union across batches. */
 describe('getRecentNodeChanges', () => {
-  it('keeps x/y-only transform writes distinct from a size change across batches', () => {
+  it('reports an addition, a transform edit and a detached journal', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect');
-    graph.addNode(node);
-    graph.getRecentNodeChanges();
+    try {
+      const node = createNode('rect');
+      graph.addNode(node);
 
-    graph.updateComponent(node.id, 'transform', { x: 10 });
-    graph.updateComponent(node.id, 'transform', { y: 20 });
-    expect(graph.getRecentNodeChanges().get(node.id)?.positionOnly).toBe(true);
+      const added = graph.getRecentNodeChanges();
+      expect(added.has(node.id)).toBe(true);
+      expect(added.get(node.id)?.touched).toBeUndefined();
 
-    graph.updateComponent(node.id, 'transform', { x: 30 });
-    graph.updateComponent(node.id, 'transform', { width: 200 });
-    expect(graph.getRecentNodeChanges().get(node.id)?.positionOnly).toBe(false);
+      graph.updateComponent(node.id, 'transform', { x: 50 });
+      const moved = graph.getRecentNodeChanges();
+      expect(moved.has(node.id)).toBe(true);
+      expect([...moved.get(node.id)!.touched!]).toEqual(['transform']);
 
-    graph.updateComponent(node.id, 'transform', { x: 40 });
-    graph.getRecentNodeChanges();
-    expect(graph.getRecentNodeChanges().size).toBe(0);
+      graph.updateComponent(node.id, 'transform', { y: 99 });
+      const first = graph.getRecentNodeChanges();
+      expect(first.size).toBe(1);
+      expect(graph.getRecentNodeChanges().size).toBe(0);
+      expect(first.has(node.id)).toBe(true);
+    } finally {
+      graph.destroy();
+    }
   });
 
-  it('a transform edit reports exactly {transform}', () => {
+  it('keeps component keys and position-only precision across observer batches', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    graph.addNode(node);
-    // Drain the structural "added" change first.
-    graph.getRecentNodeChanges();
+    try {
+      const node = createNode('rect');
+      graph.addNode(node);
+      graph.getRecentNodeChanges();
+      const fillId =
+        graph.getNode(node.id)!.components.fills!.fills[0]!.referenceId!;
 
-    graph.updateComponent(node.id, 'transform', { x: 50 });
+      graph.updateCollectionItem(node.id, 'fills', fillId, { opacity: 0.5 });
+      const fillKeys = graph.getRecentNodeChanges().get(node.id)?.touched;
+      expect(fillKeys).toEqual(new Set(['fills']));
 
-    const changes = graph.getRecentNodeChanges();
-    expect(changes.has(node.id)).toBe(true);
-    expect([...changes.get(node.id)!.touched!]).toEqual(['transform']);
-  });
+      graph.updateComponent(node.id, 'transform', { x: 10 });
+      graph.updateComponent(node.id, 'transform', { y: 20 });
+      expect(graph.getRecentNodeChanges().get(node.id)?.positionOnly).toBe(true);
 
-  it('a fills edit reports {fills} and NOT transform', () => {
-    const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    graph.addNode(node);
-    graph.getRecentNodeChanges();
+      graph.updateComponent(node.id, 'transform', { x: 30 });
+      graph.updateComponent(node.id, 'transform', { width: 200 });
+      expect(graph.getRecentNodeChanges().get(node.id)?.positionOnly).toBe(false);
 
-    // rect ships with default fills; patch the first fill's opacity.
-    const fillId = graph.getNode(node.id)!.components.fills!.fills[0]!.referenceId!;
-    graph.updateCollectionItem(node.id, 'fills', fillId, { opacity: 0.5 });
+      graph.updateComponent(node.id, 'transform', { x: 40 });
+      graph.getRecentNodeChanges();
+      expect(graph.getRecentNodeChanges().size).toBe(0);
 
-    const keys = graph.getRecentNodeChanges().get(node.id)?.touched;
-    expect(keys).toBeDefined();
-    expect(keys!.has('fills')).toBe(true);
-    expect(keys!.has('transform')).toBe(false);
-  });
-
-  it('unions component keys across multiple batches before a single drain', () => {
-    const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    graph.addNode(node);
-    graph.getRecentNodeChanges();
-
-    // Two separate observer batches between drains.
-    graph.updateComponent(node.id, 'transform', { x: 10 });
-    const fillId = graph.getNode(node.id)!.components.fills!.fills[0]!.referenceId!;
-    graph.updateCollectionItem(node.id, 'fills', fillId, { opacity: 0.25 });
-
-    const keys = graph.getRecentNodeChanges().get(node.id)?.touched;
-    expect(keys).toBeDefined();
-    expect([...keys!].sort()).toEqual(['fills', 'transform']);
-  });
-
-  it('a freshly ADDED node is reported as a full change', () => {
-    const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    graph.addNode(node);
-
-    const changes = graph.getRecentNodeChanges();
-
-    expect(changes.has(node.id)).toBe(true);
-    expect(changes.get(node.id)?.touched).toBeUndefined();
-  });
-
-  it('drain clears: a second immediate read returns empty', () => {
-    const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    graph.addNode(node);
-    graph.getRecentNodeChanges();
-
-    graph.updateComponent(node.id, 'transform', { y: 99 });
-
-    const first = graph.getRecentNodeChanges();
-    expect(first.size).toBe(1);
-
-    const second = graph.getRecentNodeChanges();
-    expect(second.size).toBe(0);
+      // Two separate observer batches must both survive one later drain.
+      graph.updateComponent(node.id, 'transform', { x: 10 });
+      graph.updateCollectionItem(node.id, 'fills', fillId, { opacity: 0.25 });
+      const keys = graph.getRecentNodeChanges().get(node.id)?.touched;
+      expect(keys).toEqual(new Set(['fills', 'transform']));
+    } finally {
+      graph.destroy();
+    }
   });
 });
 

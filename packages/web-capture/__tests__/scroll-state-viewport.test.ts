@@ -164,8 +164,22 @@ describe('a scroll state keeps only its viewport', () => {
     expect(inView[0]!.documentY).toBeLessThan(900 + VIEWPORT.height);
   });
 
-  it('captures only the sticky owner for each local state', async () => {
+  it('captures only the sticky owner for each local state and restores the source', async () => {
     const { host, grabs } = await openStory();
+    const evaluate = host.evaluate;
+    const restorations: unknown[] = [];
+    host.evaluate = <A, R>(fn: (arg: A) => R, arg: A): Promise<Awaited<R>> => {
+      const scroll = (
+        arg as { scroll?: { left: number; top: number } } | undefined
+      )?.scroll;
+      if (
+        fn.toString().includes('await frame()') &&
+        scroll?.top === 0 &&
+        scroll.left === 0
+      )
+        restorations.push(scroll);
+      return evaluate(fn, arg);
+    };
     const result = await capturePage(host, {
       viewport: { ...VIEWPORT, pixelRatio: 1, fullHeight: true },
     });
@@ -194,27 +208,6 @@ describe('a scroll state keeps only its viewport', () => {
           ? node.children.flatMap(images)
           : [];
     for (const state of states) expect(images(state)).toHaveLength(1);
-  });
-
-  it('restores the original viewport and releases local scene registries', async () => {
-    const { host } = await openStory();
-    const evaluate = host.evaluate;
-    const restorations: unknown[] = [];
-    host.evaluate = <A, R>(fn: (arg: A) => R, arg: A): Promise<Awaited<R>> => {
-      const scroll = (
-        arg as { scroll?: { left: number; top: number } } | undefined
-      )?.scroll;
-      if (
-        fn.toString().includes('await frame()') &&
-        scroll?.top === 0 &&
-        scroll.left === 0
-      )
-        restorations.push(scroll);
-      return evaluate(fn, arg);
-    };
-    await capturePage(host, {
-      viewport: { ...VIEWPORT, pixelRatio: 1, fullHeight: true },
-    });
     expect(restorations.length).toBeGreaterThan(0);
     expect(
       await host.evaluate(() => ({ x: scrollX, y: scrollY }), undefined),

@@ -1,7 +1,10 @@
 //! Immutable sampled animation definitions shared by every rendering backend.
 pub mod decode;
+pub mod follow;
+pub mod frame_growth;
 pub mod paint;
 pub mod player;
+pub mod transition;
 
 #[derive(Debug)]
 pub struct AnimationClip {
@@ -20,13 +23,45 @@ pub struct Primitive {
     pub kind: u32,
     pub tint_slot: u32,
     pub bounds: [f32; 4],
-    pub samples: Vec<Sample>,
+    pub samples: SampleTrack,
     pub variants: Vec<ImageVariant>,
     pub points: Vec<[f32; 2]>,
     pub closed: bool,
     pub width_css_px: f32,
     pub radius: f32,
 }
+/// The full opacity/transform timeline and the keyframes needed for visibility.
+#[derive(Debug)]
+pub struct SampleTrack {
+    frames: Vec<Sample>,
+    visibility: std::ops::Range<usize>,
+}
+
+impl From<Vec<Sample>> for SampleTrack {
+    fn from(frames: Vec<Sample>) -> Self {
+        let mut visible = frames
+            .iter()
+            .enumerate()
+            .filter(|(_, frame)| frame.opacity > 0.);
+        let visibility = match visible.next() {
+            None => 0..0,
+            Some((first, pose)) if visible.all(|(_, frame)| frame.transform == pose.transform) => {
+                first..first + 1
+            }
+            Some(_) => 0..frames.len(),
+        };
+        Self { frames, visibility }
+    }
+}
+
+impl SampleTrack {
+    fn any_visible_pose(&self, mut visible: impl FnMut([f32; 6]) -> bool) -> bool {
+        self.frames[self.visibility.clone()]
+            .iter()
+            .any(|s| s.opacity > 0. && visible(s.transform))
+    }
+}
+
 #[derive(Debug)]
 pub struct Sample {
     pub time_ms: f32,
@@ -89,3 +124,5 @@ impl crate::render::RenderState {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod follow_tests;

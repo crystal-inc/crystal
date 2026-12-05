@@ -215,7 +215,7 @@ export function useEditorTabActions() {
       controller.getSnapshot().lastPageByWorkspace?.[identity.key];
     return (
       (previousPageId ? doc.getPage(previousPageId) : undefined) ??
-      doc.getPages()[0]
+      doc.getUserPages()[0]
     );
   };
   const closeSpaceTab = (viewId?: string) => {
@@ -375,7 +375,7 @@ export function useEditorTabActions() {
   ) => {
     const stillCurrent = captureNavigation();
     const pageId = await runWorkspaceAction(doc, 'Add page', () =>
-      doc.addPage(name ?? nextPageName(doc.getPages())),
+      doc.addPage(name ?? nextPageName(doc.getUserPages())),
     );
     if (!stillCurrent()) return;
     const page = doc.getPage(pageId);

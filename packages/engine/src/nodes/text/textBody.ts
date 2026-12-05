@@ -1,4 +1,5 @@
 import type * as Y from 'yjs';
+import { hasUnpublishedTransactions } from '../../crdt/yjsTransactions';
 import {
   applyListKindToYFragment,
   applyMarkToYFragment,
@@ -126,9 +127,98 @@ let lastRevision = 0;
 /** Owner: the fragment itself (weak). Valid while observed; capacity is the
  * set of live, revision-queried bodies. */
 const revisions = new WeakMap<Y.XmlFragment, number>();
+/** A body's revision while edited inside unpublished transactions, keyed by
+ * the document's write stamp. Owner: the fragment (weak); one entry each. */
+const drafts = new WeakMap<Y.XmlFragment, { stamp: string; revision: number }>();
+
+interface TransactionTracker {
+  readonly open: Set<Y.Transaction>;
+  /** Every unpublished transaction began after tracking started. */
+  complete: boolean;
+}
+/** Owner: the document (weak); one tracker per revision-queried document. */
+const trackers = new WeakMap<Y.Doc, TransactionTracker>();
+/** Owner: the transaction (weak). `changed` only grows, so its size validates. */
+type BodyWrite = { size: number; dirty: boolean } | 'published';
+const touched = new WeakMap<Y.Transaction, WeakMap<Y.XmlFragment, BodyWrite>>();
+
+function transactionBodies(tx: Y.Transaction): WeakMap<Y.XmlFragment, BodyWrite> {
+  let bodies = touched.get(tx);
+  if (!bodies) touched.set(tx, (bodies = new WeakMap()));
+  return bodies;
+}
 
 function advanceTextBodyRevision(fragment: Y.XmlFragment): void {
   if (revisions.has(fragment)) revisions.set(fragment, ++lastRevision);
+}
+
+function trackerOf(doc: Y.Doc): TransactionTracker {
+  let tracker = trackers.get(doc);
+  if (tracker) return tracker;
+  const created: TransactionTracker = {
+    open: new Set(),
+    complete: !hasUnpublishedTransactions(doc),
+  };
+  doc.on('beforeTransaction', (tx: Y.Transaction) => created.open.add(tx));
+  doc.on('afterTransaction', (tx: Y.Transaction) => created.open.delete(tx));
+  doc.on('afterAllTransactions', () => {
+    created.complete = true;
+  });
+  trackers.set(doc, (tracker = created));
+  return tracker;
+}
+
+/** Did this transaction write inside the body without publishing its revision yet? */
+function hasUnpublishedBodyWrite(tx: Y.Transaction, fragment: Y.XmlFragment): boolean {
+  const byFragment = transactionBodies(tx);
+  const known = byFragment.get(fragment);
+  if (known === 'published') return false;
+  if (known && (known.dirty || known.size === tx.changed.size)) return known.dirty;
+  let dirty = false;
+  for (const type of tx.changed.keys()) {
+    for (let at = type as unknown as Y.AbstractType<unknown> | null; at; ) {
+      if (at === (fragment as Y.AbstractType<unknown>)) dirty = true;
+      const parent: unknown = at._item?.parent;
+      at = dirty ? null : (parent as Y.AbstractType<unknown> | null) ?? null;
+    }
+    if (dirty) break;
+  }
+  byFragment.set(fragment, { size: tx.changed.size, dirty });
+  return dirty;
+}
+
+/** Any write in the document's open transactions moves a clock or a delete set. */
+function writeStamp(doc: Y.Doc, open: Iterable<Y.Transaction>): string {
+  let clocks = 0;
+  for (const structs of doc.store.clients.values()) {
+    const last = structs[structs.length - 1];
+    if (last) clocks += last.id.clock + last.length;
+  }
+  let deletions = 0;
+  for (const tx of open)
+    for (const ranges of tx.deleteSet.clients.values()) deletions += ranges.length;
+  return `${clocks}:${deletions}`;
+}
+
+/** A body untouched by the open transactions keeps its revision; an edited one
+ * gets one that holds until the next write. */
+function unpublishedRevision(fragment: Y.XmlFragment, doc: Y.Doc, known: number): number {
+  const tracker = trackerOf(doc);
+  if (tracker.complete) {
+    let dirty = false;
+    for (const tx of tracker.open)
+      if (hasUnpublishedBodyWrite(tx, fragment)) {
+        dirty = true;
+        break;
+      }
+    if (!dirty) return known;
+  }
+  const stamp = writeStamp(doc, tracker.open);
+  const draft = drafts.get(fragment);
+  if (draft?.stamp === stamp) return draft.revision;
+  const revision = ++lastRevision;
+  drafts.set(fragment, { stamp, revision });
+  return revision;
 }
 
 /**
@@ -146,10 +236,22 @@ function advanceTextBodyRevision(fragment: Y.XmlFragment): void {
  */
 export function textBodyRevision(fragment: Y.XmlFragment): number {
   const known = revisions.get(fragment);
-  if (known !== undefined) return known;
+  if (known !== undefined) {
+    // A raw Yjs writer can read twice inside its transaction, between edits:
+    // deep observers have not published those edits yet.
+    const doc = fragment.doc;
+    return doc && hasUnpublishedTransactions(doc)
+      ? unpublishedRevision(fragment, doc, known)
+      : known;
+  }
   const revision = ++lastRevision;
-  if (fragment.doc === null) return revision;
+  const doc = fragment.doc;
+  if (doc === null) return revision;
+  trackerOf(doc);
   revisions.set(fragment, revision);
-  fragment.observeDeep(() => advanceTextBodyRevision(fragment));
+  fragment.observeDeep((_events, tx) => {
+    transactionBodies(tx).set(fragment, 'published');
+    advanceTextBodyRevision(fragment);
+  });
   return revision;
 }

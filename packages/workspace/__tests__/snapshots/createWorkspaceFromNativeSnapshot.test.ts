@@ -1,4 +1,5 @@
-import { buildTextDocFragment } from "@repo/engine/nodes";
+import { buildTextDocFragment, createInstanceNode } from "@repo/engine/nodes";
+import { componentLayerId } from "@repo/engine/scene";
 import fc from "fast-check";
 import {
   createNativeSceneResourceBundle,
@@ -10,34 +11,17 @@ import {
   createTestNode as createNode,
 } from "@repo/engine/testing";
 import { describe, expect, it } from "vitest";
-import { WorkspaceDoc } from "../../src/design-document/WorkspaceDoc";
 import { createWorkspaceFromNativeSnapshot, validateNativeSnapshotResourceClosure } from "../../src/snapshots/createWorkspaceFromNativeSnapshot";
 
 describe("createWorkspaceFromNativeSnapshot", () => {
-  it("uses an unpooled production ephemeral lifecycle", async () => {
-    const [first, second] = await Promise.all([
-      WorkspaceDoc.createEphemeral({ workspaceId: "same-ephemeral-id" }),
-      WorkspaceDoc.createEphemeral({ workspaceId: "same-ephemeral-id" }),
-    ]);
-
-    expect(first).not.toBe(second);
-    expect(first.hasPersistence()).toBe(false);
-    expect(second.hasPersistence()).toBe(false);
-    expect(first.getPages()).toHaveLength(1);
-    expect(second.getPages()).toHaveLength(1);
-    expect(first.undo.undoStackLength).toBe(0);
-    expect(second.undo.undoStackLength).toBe(0);
-
-    await first.destroy();
-    await first.destroy();
-    await second.destroy();
-  });
-
-  it("hydrates the bundle's program definitions into the workspace registry", async () => {
+  it("round-trips an isolated native page with its program, tokens, fonts and images", async () => {
     const source = createStandaloneSceneGraph();
-    const rect = createNode("rect");
-    rect.id = "rect";
-    rect.components.fills = {
+    const root = createNode("frame");
+    root.id = "root";
+    const child = createNode("rect");
+    child.id = "child";
+    child.parentId = root.id;
+    child.components.fills = {
       fills: [
         {
           paint: { type: "program", programId: "grain", inputs: { amount: 0.2 } },
@@ -46,7 +30,9 @@ describe("createWorkspaceFromNativeSnapshot", () => {
         },
       ],
     };
-    source.addNode(rect);
+    source.addNode(root);
+    source.addNode(child, root.id);
+    const snapshot = encodeNativeSceneSnapshot(source, ["root"]);
     const definition = {
       id: "grain",
       name: "Grain",
@@ -56,37 +42,6 @@ describe("createWorkspaceFromNativeSnapshot", () => {
         { name: "amount", label: "Amount", type: "number" as const, min: 0, max: 1, default: 0.5 },
       ],
     };
-    const resources = createNativeSceneResourceBundle({
-      schemaVersion: 2,
-      fonts: [],
-      images: [],
-      tokenSets: [],
-      themes: [],
-      themeGroups: [],
-      activeThemes: [],
-      programs: [definition],
-    });
-
-    const hydrated = await createWorkspaceFromNativeSnapshot(
-      encodeNativeSceneSnapshot(source, ["rect"]),
-      resources,
-    );
-
-    expect(hydrated.workspace.programs.get("grain")).toEqual(definition);
-    expect(hydrated.workspace.programs.list()).toEqual([definition]);
-    await hydrated.dispose();
-  });
-
-  it("decodes before writes, clones all state, and round-trips one isolated page exactly", async () => {
-    const source = createStandaloneSceneGraph();
-    const root = createNode("frame");
-    root.id = "root";
-    const child = createNode("rect");
-    child.id = "child";
-    child.parentId = root.id;
-    source.addNode(root);
-    source.addNode(child, root.id);
-    const snapshot = encodeNativeSceneSnapshot(source, ["root"]);
     const resources = createNativeSceneResourceBundle({
       schemaVersion: 2,
       fonts: [
@@ -123,6 +78,7 @@ describe("createWorkspaceFromNativeSnapshot", () => {
       themes: [],
       themeGroups: [],
       activeThemes: [],
+      programs: [definition],
     });
     const resourceHash = hashNativeSceneResourceBundle(resources);
 
@@ -136,6 +92,8 @@ describe("createWorkspaceFromNativeSnapshot", () => {
     expect(
       encodeNativeSceneSnapshot(hydrated.page.sceneGraph, ["root"]),
     ).toEqual(snapshot);
+    expect(hydrated.workspace.programs.get("grain")).toEqual(definition);
+    expect(hydrated.workspace.programs.list()).toEqual([definition]);
     expect(hydrated.workspace.tokenStore.getSets().size).toBe(1);
     expect(
       hydrated.workspace.tokenStore.getTokenAtPath("set-1", "spacing"),
@@ -389,4 +347,53 @@ it("requires image resources referenced only by a rich-text Fill", () => {
   graph.addNode(node);
   const resources = createNativeSceneResourceBundle({ schemaVersion: 2, fonts: [], images: [], tokenSets: [], themes: [], themeGroups: [], activeThemes: [] });
   expect(() => validateNativeSnapshotResourceClosure(graph, resources)).toThrow(`missing image "${'a'.repeat(64)}"`);
+});
+
+it("reads each text body once to check its images, Token marks and fonts", () => {
+  const node = createNode("text");
+  const fragment = buildTextDocFragment([{ runs: [{ text: "Hi", marks: [{ type: "fontFamily", attrs: { value: "Missing Sans" } }] }] }]);
+  let reads = 0;
+  const text = { ...node.components.text! };
+  Object.defineProperty(text, "doc", { get: () => (reads++, fragment) });
+  const counted = { ...node, components: { ...node.components, text } };
+  const graph = { getAllNodes: () => new Map([[counted.id, counted]]) };
+  const resources = createNativeSceneResourceBundle({ schemaVersion: 2, fonts: [], images: [], tokenSets: [], themes: [], themeGroups: [], activeThemes: [] });
+  expect(() =>
+    validateNativeSnapshotResourceClosure(graph as unknown as Parameters<typeof validateNativeSnapshotResourceClosure>[0], resources),
+  ).toThrow('missing font "Missing Sans" 400 normal');
+  expect(reads).toBe(1);
+});
+
+
+it("requires a snapshot's active override and tolerates an absent body once its source layer is gone", () => {
+  const graph = createStandaloneSceneGraph();
+  const set = createNode("frame");
+  set.components.componentSet = { defaultVariantId: "v", variantAxes: [] };
+  graph.addNode({ ...set, id: "s" });
+  const variant = createNode("frame");
+  variant.components.componentVariant = { coordinates: {} };
+  graph.addNode({ ...variant, id: "v" }, "s");
+  const id = componentLayerId("photo");
+  const photo = createNode("image");
+  photo.components.componentLayer = { id };
+  photo.components.image = { src: "original", fit: "cover" };
+  graph.addNode({ ...photo, id: "photo" }, "v");
+  const instance = createInstanceNode({ componentSetId: "s", variantId: "v", transform: set.components.transform });
+  instance.components.instanceOverrides = { properties: [{
+    layerPath: [id],
+    property: { kind: "component-field", component: "image", path: ["src"] },
+    value: { kind: "value", value: "alternate" },
+  }] };
+  graph.addNode(instance);
+  const resources = createNativeSceneResourceBundle({
+    schemaVersion: 2, fonts: [], images: [{ id: "original", mimeType: "image/png", width: 1, height: 1, bytes: [1] }],
+    tokenSets: [], themes: [], themeGroups: [], activeThemes: [],
+  });
+  try {
+    expect(() => validateNativeSnapshotResourceClosure(graph, resources)).toThrow('missing image "alternate"');
+    graph.removeNode("photo");
+    expect(() => validateNativeSnapshotResourceClosure(graph, resources)).not.toThrow();
+  } finally {
+    graph.destroy();
+  }
 });

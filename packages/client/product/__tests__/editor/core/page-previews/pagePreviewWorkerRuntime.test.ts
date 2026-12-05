@@ -40,7 +40,6 @@ async function runtimeOver(
         });
     },
     {
-      canRender: () => true,
       createCanvas: () => {
         throw new Error('no canvas in this test');
       },

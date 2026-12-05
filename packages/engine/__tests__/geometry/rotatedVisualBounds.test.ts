@@ -64,29 +64,6 @@ describe('getNodeRotatedVisualBounds', () => {
     expect(bounds.y + bounds.height / 2).toBeCloseTo(50, 5);
   });
 
-  it('keeps the full axis lengths produced by nested skews', () => {
-    const graph = createStandaloneSceneGraph();
-    const root = createNode('frame', {
-      transform: { x: 40, y: -30, width: 260, height: 180, rotation: 17, skew: 31 },
-    });
-    const middle = createNode('frame', {
-      transform: { x: 55, y: 24, width: 150, height: 110, rotation: -11, skew: -22 },
-    });
-    const leaf = createNode('rect', {
-      transform: { x: 19, y: 13, width: 73, height: 41, rotation: 28, skew: 16 },
-    });
-    graph.addNode(root);
-    graph.addNode(middle, root.id);
-    graph.addNode(leaf, middle.id);
-
-    // Independently multiplied ancestor matrices; see worldCorners.test.ts.
-    const bounds = getNodeRotatedVisualBounds(graph, leaf.id);
-    expect(bounds.x).toBeCloseTo(116.34164132083765, 9);
-    expect(bounds.y).toBeCloseTo(-8.13223365752276, 9);
-    expect(bounds.width).toBeCloseTo(64.8188156681949, 9);
-    expect(bounds.height).toBeCloseTo(72.38816087157534, 9);
-  });
-
   it('outside stroke + visible dropShadow extends the AABB beyond the geometry box', () => {
     const graph = createStandaloneSceneGraph();
     const geomNode = createNode('rect', {

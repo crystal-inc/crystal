@@ -117,6 +117,7 @@ struct Node {
     skew: f32,
     /// An instance's override record giving source node `.0` the effect `.1`.
     effect_override: Option<(u32, EffectSpec)>,
+    clip_content: bool,
     /// A raw component-props section (refs, then an instance's values).
     component_props: Option<Vec<u8>>,
 }
@@ -139,6 +140,7 @@ fn rect(id: u32, rect: (f32, f32, f32, f32), fill: u32) -> Node {
         variant: 0,
         skew: 0.0,
         effect_override: None,
+        clip_content: false,
         component_props: None,
     }
 }
@@ -154,6 +156,7 @@ fn frame(id: u32, rect: (f32, f32, f32, f32)) -> Node {
         variant: 0,
         skew: 0.0,
         effect_override: None,
+        clip_content: false,
         component_props: None,
     }
 }
@@ -305,6 +308,9 @@ fn record(n: &Node) -> Vec<u8> {
     core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&n.parent.to_le_bytes());
     core[OFFSET_KIND] = n.kind;
     core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
+    if n.clip_content {
+        core[OFFSET_FLAGS] |= render_core::delta::generated_layout_v2::CORE_FLAG_CLIP_CONTENT;
+    }
     core[OFFSET_BLENDMODE] = BLEND_NORMAL;
     core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
     core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
@@ -478,15 +484,6 @@ fn output_is_clipped_to_the_box_plus_bleed() {
 }
 
 #[test]
-fn effect_wraps_children() {
-    let (mut state, _) = scene(&[
-        frame(1, (100.0, 100.0, 200.0, 200.0)).with_effect(IDENTITY),
-        rect(2, (50.0, 50.0, 100.0, 100.0), RED).child_of(1),
-    ]);
-    assert_rgb_near(pixel(&mut state, 200, 200), [255, 0, 0], 2, "the child");
-}
-
-#[test]
 fn live_effect_inside_a_component_instance_animates() {
     // Three instances of a variant whose root carries a clock effect.
     let mut nodes = vec![rect(10, (5000.0, 5000.0, 100.0, 100.0), BLUE).with_effect(CLOCK)];
@@ -508,11 +505,28 @@ fn live_effect_inside_a_component_instance_animates() {
 }
 
 #[test]
-fn a_static_effect_rebakes_only_when_its_content_changes() {
+fn replacing_a_program_effect_releases_only_its_content_before_the_next_frame() {
+    let bounds = (80.0, 80.0, 50.0, 50.0);
+    let (mut state, clock) = scene(&[
+        rect(1, bounds, RED).with_effect(FLOOD),
+        rect(2, (180.0, 80.0, 50.0, 50.0), RED).with_effect(FLOOD),
+    ]);
+    assert!(state.program_effect_bake_density(1).is_some());
+    assert_eq!(state.apply_deltas(&delta(false, &[rect(1, bounds, BLUE).with_shadow(3.0, 4.0)])), 0);
+    assert_eq!(state.program_effect_bake_density(1), None);
+    assert!(state.program_effect_bake_density(2).is_some());
+    settle(&mut state, &clock);
+    assert_rgb_near(pixel(&mut state, 100, 100), [0, 0, 255], 2, "edited node");
+    assert_rgb_near(pixel(&mut state, 200, 100), [0, 255, 0], 2, "unchanged effect");
+}
+
+#[test]
+fn an_identity_effect_wraps_its_child_and_rebakes_only_after_the_edit() {
     let (mut state, clock) = scene(&[
         frame(1, (100.0, 100.0, 200.0, 200.0)).with_effect(IDENTITY),
-        rect(2, (0.0, 0.0, 100.0, 100.0), RED).child_of(1),
+        rect(2, (50.0, 50.0, 100.0, 100.0), RED).child_of(1),
     ]);
+    assert_rgb_near(pixel(&mut state, 200, 200), [255, 0, 0], 2, "the child");
     clock.advance_ms(100.0);
     assert_eq!(frame_at(&mut state, &clock), 0, "nothing changed: no bake");
 
@@ -520,13 +534,13 @@ fn a_static_effect_rebakes_only_when_its_content_changes() {
     assert_eq!(
         state.apply_deltas(&delta(
             false,
-            &[rect(2, (0.0, 0.0, 100.0, 100.0), BLUE).child_of(1)]
+            &[rect(2, (50.0, 50.0, 100.0, 100.0), BLUE).child_of(1)]
         )),
         0
     );
     settle(&mut state, &clock);
     assert_rgb_near(
-        pixel(&mut state, 150, 150),
+        pixel(&mut state, 200, 200),
         [0, 0, 255],
         2,
         "the edit shows",
@@ -594,7 +608,7 @@ fn an_unusable_effect_draws_the_subtree_without_it() {
 fn a_tall_node_bakes_at_full_density_within_the_pixel_budget() {
     // 1440 × 5000 = 7.2 M pixels at 1×: one side past 2048, well under the
     // device's texture side and the per-bake pixel budget.
-    let (mut state, _) = scene(&[rect(1, (0.0, 0.0, 1440.0, 5000.0), RED).with_effect(IDENTITY)]);
+    let (state, _) = scene(&[rect(1, (0.0, 0.0, 1440.0, 5000.0), RED).with_effect(IDENTITY)]);
     assert_eq!(state.program_effect_bake_density(1), Some(1.0));
     assert_eq!(frame_metrics().program_effect_density_reductions, 0);
     assert!(state
@@ -1127,7 +1141,8 @@ fn export_scene() -> Vec<Node> {
 }
 
 #[test]
-fn raster_export_of_a_time_driven_program_is_identical_across_two_exports() {
+fn raster_and_pdf_export_preserve_program_pixels_and_bleed() {
+    use render_core::export::pdf::DegradationCode;
     let (mut state, clock) = scene(&export_scene());
     // The canvas has run its clock; the export draws time 0 regardless.
     clock.advance_ms(1234.0);
@@ -1158,12 +1173,7 @@ fn raster_export_of_a_time_driven_program_is_identical_across_two_exports() {
     // the red part (local x 110) shows from local x 90.
     assert_rgb_near(at(&image, 40 + 95, 290), [255, 0, 0], 2, "shifted content");
     assert_rgb_near(at(&image, 40 + 60, 290), [0, 0, 255], 2, "blue body");
-}
 
-#[test]
-fn pdf_export_rasterizes_program_nodes_with_their_bleed() {
-    use render_core::export::pdf::DegradationCode;
-    let (mut state, _) = scene(&export_scene());
     let (bytes, report) = state.export_node_pdf(1, true).expect("pdf export");
     for node in [2, 3, 4] {
         assert!(
@@ -1286,17 +1296,13 @@ fn unbakeable_scene() -> Vec<Node> {
 }
 
 #[test]
-fn a_raster_export_reports_an_effect_it_could_not_draw() {
+fn raster_and_pdf_report_unbakeable_program_effects() {
+    use render_core::export::pdf::DegradationCode;
     let (mut state, _) = scene(&unbakeable_scene());
     let id = begin_png(&mut state, 1, 1.0);
     let (_, omitted) = finish_png(&mut state, id);
     assert_eq!(omitted, vec![6, 8], "in paint order");
-}
 
-#[test]
-fn a_pdf_island_whose_effect_could_not_draw_is_reported_failed() {
-    use render_core::export::pdf::DegradationCode;
-    let (mut state, _) = scene(&unbakeable_scene());
     let (_, report) = state.export_node_pdf(1, true).expect("pdf export");
     let has = |node: u32, code: DegradationCode| {
         report
@@ -1336,7 +1342,8 @@ fn unusable_scene() -> Vec<Node> {
 }
 
 #[test]
-fn a_raster_export_reports_unusable_program_effects() {
+fn raster_and_pdf_report_unusable_program_effects() {
+    use render_core::export::pdf::DegradationCode;
     let (mut state, _) = scene(&unusable_scene());
     let id = begin_png(&mut state, 1, 1.0);
     let (bytes, omitted) = finish_png(&mut state, id);
@@ -1344,12 +1351,7 @@ fn a_raster_export_reports_unusable_program_effects() {
     // The usable effect of the stack still draws.
     let image = decode_rgba(&bytes);
     assert_rgb_near(at(&image, 290, 90), [0, 255, 0], 2, "the usable flood");
-}
 
-#[test]
-fn a_pdf_island_with_an_unusable_program_effect_is_reported_failed() {
-    use render_core::export::pdf::DegradationCode;
-    let (mut state, _) = scene(&unusable_scene());
     let (_, report) = state.export_node_pdf(1, true).expect("pdf export");
     for node in [9, 10] {
         let has = |code: DegradationCode| {
@@ -1367,4 +1369,109 @@ fn a_pdf_island_with_an_unusable_program_effect_is_reported_failed() {
             "node {node}: never claimed rasterized: {report:?}"
         );
     }
+}
+
+#[test]
+fn live_effect_population_follows_camera_edits_and_definition_replacement() {
+    let bounds = (100., 100., 96., 96.);
+    let (mut state, clock) = scene(&[rect(1, bounds, RED).with_effect(CLOCK)]);
+    frame_at(&mut state, &clock);
+    assert_eq!(frame_metrics().program_live_visible, 1);
+    assert_eq!(state.register_program(&definition(CLOCK, 1, IDENTITY_SRC, 0.)), REGISTER_PROGRAM_OK);
+    frame_at(&mut state, &clock);
+    assert_eq!(frame_metrics().program_live_visible, 0);
+    assert_eq!(state.register_program(&definition(CLOCK, 1, CLOCK_SRC, 0.)), REGISTER_PROGRAM_OK);
+    let offscreen = rect(2, (5000., 100., 96., 96.), BLUE).with_effect(CLOCK);
+    assert_eq!(state.apply_deltas(&delta(true, &[offscreen])), 0);
+    frame_at(&mut state, &clock);
+    assert_eq!(frame_metrics().program_live_visible, 0);
+    state.set_viewport(-4950., 0., 1., SIZE as f32, SIZE as f32, 1.);
+    frame_at(&mut state, &clock);
+    assert_eq!(frame_metrics().program_live_visible, 1);
+    state.unregister_program(CLOCK);
+    frame_at(&mut state, &clock);
+    assert_eq!(frame_metrics().program_live_visible, 0);
+}
+
+fn set_reveals(state: &mut RenderState, reveals: &[(u32, f32, f32)]) {
+    use render_core::delta::generated_layout_v2::{
+        CHROME_HEADER_OFFSET_SCENEREVEALCOUNT, CHROME_HEADER_SIZE, CHROME_SCENE_REVEAL_OFFSET_CLIP,
+        CHROME_SCENE_REVEAL_OFFSET_ID, CHROME_SCENE_REVEAL_OFFSET_OPACITY,
+        CHROME_SCENE_REVEAL_RECORD_SIZE,
+    };
+    let mut chrome = vec![0; CHROME_HEADER_SIZE + reveals.len() * CHROME_SCENE_REVEAL_RECORD_SIZE];
+    chrome[CHROME_HEADER_OFFSET_SCENEREVEALCOUNT..][..2].copy_from_slice(&(reveals.len() as u16).to_le_bytes());
+    for (record, &(id, clip, opacity)) in chrome[CHROME_HEADER_SIZE..]
+        .chunks_exact_mut(CHROME_SCENE_REVEAL_RECORD_SIZE).zip(reveals) {
+        record[CHROME_SCENE_REVEAL_OFFSET_ID..][..4].copy_from_slice(&id.to_le_bytes());
+        record[CHROME_SCENE_REVEAL_OFFSET_CLIP..][..4].copy_from_slice(&clip.to_le_bytes());
+        record[CHROME_SCENE_REVEAL_OFFSET_OPACITY..][..4].copy_from_slice(&opacity.to_le_bytes());
+    }
+    state.set_chrome(&chrome);
+}
+
+/// A screen-only reveal must traverse the same effect content and output as
+/// the ordinary painter, even after the canonical content has been baked.
+#[test]
+fn revealed_program_content_and_output_match_an_identity_effect() {
+    let root = Node { kind: KIND_FRAME, clip_content: true, ..rect(1, (100., 100., 100., 80.), BLUE) };
+    let child = rect(2, (10., 20., 30., 30.), RED).child_of(1);
+    let (mut plain, clock) = scene(&[root.clone(), child.clone()]);
+    let (mut filtered, _) = scene(&[root.with_effect(IDENTITY), child]);
+    for (id, clip, opacity) in [(1, 1., 0.5), (2, 1., 0.5), (1, 0.5, 1.)] {
+        for state in [&mut plain, &mut filtered] {
+            set_reveals(state, &[(id, clip, opacity)]);
+            frame_at(state, &clock);
+        }
+        for (x, y) in [(108, 108), (125, 135), (125, 145), (150, 170)] {
+            assert_eq!(pixel(&mut filtered, x, y), pixel(&mut plain, x, y),
+                "identity program changed reveal id={id} clip={clip} opacity={opacity} at {x},{y}");
+        }
+    }
+    for state in [&mut plain, &mut filtered] {
+        state.set_chrome(&[]);
+        frame_at(state, &clock);
+    }
+    for (x, y) in [(108, 108), (125, 135), (125, 145), (150, 170)] {
+        assert_eq!(pixel(&mut filtered, x, y), pixel(&mut plain, x, y));
+    }
+}
+
+#[test]
+fn more_revealed_effect_contents_than_one_render_can_bake_converge() {
+    let count = render_core::render::programs::MAX_ON_DEMAND_EFFECT_BAKES + 2;
+    let mut nodes = Vec::new();
+    let mut reveals = Vec::new();
+    for i in 0..count {
+        let root = 2 * i + 1;
+        nodes.push(rect(root, (40. * i as f32, 10., 34., 34.), BLUE).with_effect(IDENTITY));
+        nodes.push(rect(root + 1, (2., 2., 30., 30.), RED).child_of(root));
+        reveals.push((root + 1, 1., 0.));
+    }
+    let (mut state, clock) = scene(&nodes);
+    set_reveals(&mut state, &reveals);
+    settle(&mut state, &clock);
+    for i in 0..count {
+        assert_eq!(pixel(&mut state, 40 * i as i32 + 10, 20), [0, 0, 255, 255]);
+    }
+    state.set_chrome(&[]);
+    settle(&mut state, &clock);
+    for i in 0..count {
+        assert_eq!(pixel(&mut state, 40 * i as i32 + 10, 20), [255, 0, 0, 255]);
+    }
+}
+
+#[test]
+fn reveal_of_an_offscreen_child_reaches_pixels_sampled_by_a_visible_shader() {
+    let (mut state, clock) = scene(&[
+        rect(1, (10., 10., 2300., 80.), BLUE).with_effect(SHIFT),
+        rect(2, (2100., 20., 60., 40.), RED).child_of(1),
+    ]);
+    let source = "half4 main(float2 p) { return content.eval(p + float2(1800, 0)); }";
+    assert_eq!(state.register_program(&definition(SHIFT, 1, source, 0.)), REGISTER_PROGRAM_OK);
+    settle(&mut state, &clock);
+    assert_eq!(pixel(&mut state, 320, 40), [255, 0, 0, 255]);
+    set_reveals(&mut state, &[(2, 1., 0.)]);
+    settle(&mut state, &clock);
+    assert_eq!(pixel(&mut state, 320, 40), [0, 0, 255, 255]);
 }

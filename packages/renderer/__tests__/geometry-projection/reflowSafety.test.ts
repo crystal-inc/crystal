@@ -266,45 +266,49 @@ it('bounds semantic ancestor discovery before traversing a deep scene', () => {
   expect(project).not.toHaveBeenCalled();
 });
 
-it.each([
-  {
-    name: 'invalid input',
-    error: new GeometryInvalidInputError([
-      { code: 'invalid-value', path: 'container.padding.left' },
-    ]),
-    kind: 'invalid-input' as const,
-  },
-  {
-    name: 'missing bounds',
-    error: new GeometryMissingBoundsError('missing-child'),
-    kind: 'missing-bounds' as const,
-  },
-])(
-  'returns bounded diagnostics and zero writes for $name',
-  ({ error, kind }) => {
-    const { graph, root } = graphWithRoot();
-    const update = vi.spyOn(graph, 'updateComponent');
-    const result = projectSceneGeometry(graph, {
-      environment: environment({
-        name: 'failing-stage',
-        project() {
-          throw error;
-        },
-      }),
-      allowedNodeIds: [root.id],
-      maxPasses: 8,
-    });
+it('returns bounded, fresh diagnostics and zero writes for stage failures', () => {
+  const cases = [
+    {
+      name: 'invalid input',
+      error: new GeometryInvalidInputError([
+        { code: 'invalid-value', path: 'container.padding.left' },
+      ]),
+      kind: 'invalid-input' as const,
+    },
+    {
+      name: 'missing bounds',
+      error: new GeometryMissingBoundsError('missing-child'),
+      kind: 'missing-bounds' as const,
+    },
+  ];
+  const { graph, root } = graphWithRoot();
+  const update = vi.spyOn(graph, 'updateComponent');
+  try {
+    for (const { name, error, kind } of cases) {
+      const project = vi.fn(() => {
+        throw error;
+      });
+      const result = projectSceneGeometry(graph, {
+        environment: environment({ name: 'failing-stage', project }),
+        allowedNodeIds: [root.id],
+        maxPasses: 8,
+      });
 
-    expect(result.patches).toEqual([]);
-    expect(result.diagnostics[0]).toMatchObject({
-      kind,
-      stages: ['failing-stage'],
-      affectedNodeIds:
-        kind === 'missing-bounds' ? ['missing-child', root.id] : [root.id],
-    });
-    expect(update).not.toHaveBeenCalled();
-  },
-);
+      expect.soft(project, name).toHaveBeenCalled();
+      expect.soft(result.patches, name).toEqual([]);
+      expect.soft(result.diagnostics[0], name).toMatchObject({
+        kind,
+        stages: ['failing-stage'],
+        affectedNodeIds:
+          kind === 'missing-bounds' ? ['missing-child', root.id] : [root.id],
+      });
+      expect.soft(update, name).not.toHaveBeenCalled();
+    }
+  } finally {
+    update.mockRestore();
+    graph.destroy();
+  }
+});
 
 it('uses one versioned ABI and fences both revision and generation', () => {
   const { graph, root } = graphWithRoot();

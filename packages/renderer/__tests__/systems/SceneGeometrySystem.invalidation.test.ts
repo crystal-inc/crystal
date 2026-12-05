@@ -49,7 +49,12 @@ function context(graph: Graph) {
   } as never;
 }
 
-function seed(type: NodeType, flex = false, rotated = true) {
+function seed(
+  type: NodeType,
+  flex = false,
+  rotated = true,
+  extraRoots: readonly NodeType[] = [],
+) {
   const graph = createStandaloneSceneGraph();
   const root = createNode(type, {
     transform: {
@@ -66,6 +71,13 @@ function seed(type: NodeType, flex = false, rotated = true) {
   });
   root.id = 'root';
   graph.addNode(root);
+  for (const extraType of extraRoots) {
+    const extra = createNode(extraType, {
+      transform: { x: 40, y: 80, width: 300, height: 200, rotation: 30, skew: 12 },
+    });
+    extra.id = extraType;
+    graph.addNode(extra);
+  }
   if (type === 'frame' || type === 'group') {
     const nested = createNode('frame', {
       transform: { x: 25, y: 30, width: 100, height: 80, rotation: -15 },
@@ -246,16 +258,31 @@ describe('SceneGeometrySystem deletion', () => {
     }
   });
 
-  it('commits a reflow of the Flex container a deleted child left', () => {
+  it('scopes a deletion to its old Flex parent and commits the matching reflow', () => {
     withGeometryPair(hugRow, (committed, reference) => {
-      const change = departedContainerInvalidations(committed.graph, ['b']);
-      committed.graph.batchUpdate(() => {
-        committed.graph.removeNode('b');
-        materializeSceneGeometry(committed.graph, change);
+      const { graph } = committed;
+      const change = departedContainerInvalidations(graph, ['b', 'lone']);
+      graph.batchUpdate(() => {
+        graph.removeNode('b');
+        graph.removeNode('lone');
+        materializeSceneGeometry(graph, change);
       });
+
+      const index = buildGeometryDependencyIndex(graphGeometryRead(reference.graph));
+      const lookup = (id: string) => indexedFlowParent(index, id);
       reference.graph.removeNode('b');
+      reference.graph.removeNode('lone');
+      const dirty = drain(reference.graph);
+      expect(geometryInvalidationsForDirty(reference.graph, dirty)).toBeUndefined();
+      const facts = geometryInvalidationsForDirty(reference.graph, dirty, false, lookup);
+      expect(new Set(facts?.map(({ nodeId }) => nodeId))).toEqual(new Set(['row']));
+      expect(facts?.every(({ reason }) => reason === 'delete')).toBe(true);
+      expect(geometryInvalidationsForDirty(reference.graph, {
+        ...dirty,
+        nodes: new Set(['never-indexed']),
+      }, false, lookup)).toBeUndefined();
       materializeSceneGeometry(reference.graph, ['row']);
-      expect(committed.graph.getNode('row')?.components.transform).toEqual(
+      expect(graph.getNode('row')?.components.transform).toEqual(
         reference.graph.getNode('row')?.components.transform,
       );
     });
@@ -298,30 +325,6 @@ describe('SceneGeometrySystem deletion', () => {
     }
   });
 
-  it('reflows only the container a deleted node left', () => {
-    const { graph, close } = hugRow();
-    try {
-      const index = buildGeometryDependencyIndex(graphGeometryRead(graph));
-      graph.removeNode('b');
-      graph.removeNode('lone');
-      const dirty = drain(graph);
-      const lookup = (id: string) => indexedFlowParent(index, id);
-      // Deleting used to be unclassified, which projected the whole page.
-      expect(geometryInvalidationsForDirty(graph, dirty)).toBeUndefined();
-      const facts = geometryInvalidationsForDirty(graph, dirty, false, lookup);
-      expect(new Set(facts?.map(({ nodeId }) => nodeId))).toEqual(
-        new Set(['row']),
-      );
-      expect(facts?.every(({ reason }) => reason === 'delete')).toBe(true);
-      expect(geometryInvalidationsForDirty(graph, {
-        ...dirty,
-        nodes: new Set(['never-indexed']),
-      }, false, lookup)).toBeUndefined();
-    } finally {
-      close();
-    }
-  });
-
   it('settles a deletion exactly as a whole-scene projection does', () => {
     withGeometryPair(hugRow, (optimized, reference) => {
       const rowWidth = () =>
@@ -340,15 +343,31 @@ describe('SceneGeometrySystem deletion', () => {
 });
 
 describe('SceneGeometrySystem semantic invalidation', () => {
-  it.each([
-    'rect',
-    'ellipse',
-    'polygon',
-    'star',
-    'path',
-    'frame',
-    'group',
-  ] as const)(
+  it('skips scans and fixpoints for each settled leaf shape in one scene', () => {
+    const leafKinds = ['ellipse', 'polygon', 'star', 'path'] as const;
+    const owner = seed('rect', false, true, leafKinds);
+    const allNodes = vi.spyOn(owner.graph, 'getAllNodes');
+    try {
+      for (const [index, id] of ['root', ...leafKinds].entries()) {
+        const position = { x: 250 + index, y: -130 - index };
+        owner.graph.updateComponent(id, 'transform', position);
+        const dirty = drain(owner.graph);
+        expect.soft(dirty.nodes, id).toEqual(new Set([id]));
+        allNodes.mockClear();
+        owner.system.update(dirty);
+        expect.soft(allNodes, id).not.toHaveBeenCalled();
+        expect.soft(owner.system.takeFrameStats().passes, id).toBe(0);
+        expect.soft(owner.graph.getNode(id)?.components.transform, id).toMatchObject(position);
+        owner.system.update();
+        expect.soft(owner.system.takeFrameStats().passes, `idle after ${id}`).toBe(0);
+      }
+    } finally {
+      allNodes.mockRestore();
+      owner.close();
+    }
+  });
+
+  it.each(['frame', 'group'] as const)(
     'does no scene scan or fixpoint for a settled %s root translation',
     (type) => {
       const { graph, system } = seed(type);

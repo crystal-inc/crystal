@@ -58,6 +58,7 @@ use crate::render::arrows::draw_polyline_arrowheads;
 use crate::render::geometry::{
     bezier_path, budgeted_corner_radii, rrect_with_radii, silhouette, silhouette_is_closed,
 };
+use crate::render::lod::EdgeAntiAlias;
 use crate::render::paints::{apply_user_blend, skia_paint};
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::paint_data::{EndpointKind, BlendMode, PointsData, StrokeCap, StrokePosition};
@@ -91,9 +92,9 @@ pub fn draw_shape_strokes(
     eff: &EffectiveLocal,
     world_opacity: f32,
     flatten_gradients: bool,
-    anti_alias: bool,
+    edges: EdgeAntiAlias,
 ) {
-    draw_shape_strokes_dashed(canvas, shape, eff, world_opacity, flatten_gradients, anti_alias, None);
+    draw_shape_strokes_dashed(canvas, shape, eff, world_opacity, flatten_gradients, edges, None);
 }
 
 /// `draw_shape_strokes` with an optional dash pattern applied to EVERY stroke
@@ -108,7 +109,7 @@ pub fn draw_shape_strokes_dashed(
     eff: &EffectiveLocal,
     world_opacity: f32,
     flatten_gradients: bool,
-    anti_alias: bool,
+    edges: EdgeAntiAlias,
     dash: Option<DashPattern>,
 ) {
     if !shape.strokes.iter().any(|s| s.visible && s.width > 0.0) {
@@ -143,8 +144,10 @@ pub fn draw_shape_strokes_dashed(
         // site below (not precomputed as a native mode) so linear-burn — which
         // rides a custom blender, not a `SkBlendMode` — is honored on every
         // route: per-side fill, alignment arms, arrowheads, and the outside layer.
+        // A per-side ring carries only its widest side's width; its other sides can be hairlines.
+        let thickness = if stroke.border_contour.is_some() { 0.0 } else { stroke.width };
         let mut paint =
-            skia_paint(&stroke.paint, stroke.opacity, eff.w, eff.h, flatten_gradients, anti_alias);
+            skia_paint(&stroke.paint, stroke.opacity, eff.w, eff.h, flatten_gradients, edges.for_thickness(thickness));
         paint.set_alpha_f(paint.alpha_f() * world_opacity);
 
         // PER-SIDE stroke (task 4.7): the engine transported a precomputed
@@ -427,7 +430,7 @@ mod tests {
         let eff = EffectiveLocal::from_shape(shape);
         surface.canvas().save();
         surface.canvas().translate((shape.x, shape.y));
-        draw_shape_strokes_dashed(surface.canvas(), shape, &eff, world_opacity, false, true, dash);
+        draw_shape_strokes_dashed(surface.canvas(), shape, &eff, world_opacity, false, EdgeAntiAlias::ALWAYS, dash);
         surface.canvas().restore();
         surface
     }

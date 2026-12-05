@@ -61,7 +61,7 @@ mod program_diagnostic_tests {
     use super::*;
 
     fn artifact() -> render_core::render::engine::RasterExportArtifact {
-        render_core::render::engine::RasterExportArtifact { bytes: vec![1], node_geometry: Some([0, 0, 1, 1]), effects_omitted: Vec::new() }
+        render_core::render::engine::RasterExportArtifact { bytes: vec![1], node_geometry: Some([0, 0, 1, 1]), effects_omitted: Vec::new(), images_omitted: Vec::new() }
     }
 
     #[test]
@@ -1152,6 +1152,7 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
         Ok(owned)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn admit_font(
         &self,
         session_id: u64,

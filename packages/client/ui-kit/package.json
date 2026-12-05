@@ -35,6 +35,7 @@
     "./inputs/SegmentedControl": "./src/inputs/SegmentedControl.tsx",
     "./layout/PropertyGrid": "./src/layout/PropertyGrid.tsx",
     "./feedback/notify": "./src/feedback/notify.ts",
+    "./feedback/LastingToast": "./src/feedback/LastingToast.tsx",
     "./feedback/Toaster": "./src/feedback/Toaster.tsx",
     "./feedback/InlineNotice": "./src/feedback/InlineNotice.tsx",
     "./list/drag": "./src/list/drag/index.ts",

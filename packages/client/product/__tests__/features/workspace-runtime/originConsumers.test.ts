@@ -326,7 +326,7 @@ it('preview acquisition retains its origin and releases the acquired service lea
   for (const [index, ref] of refs.entries()) {
     const opened = await source.open(ref);
     expect(opened.ref).toEqual(ref);
-    expect(opened.doc.getPages()[0]?.name).toBe(
+    expect(opened.doc.getUserPages()[0]?.name).toBe(
       ['Library A', 'Library B', 'Cloud'][index],
     );
     await opened.close();

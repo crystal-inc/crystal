@@ -79,8 +79,10 @@ describe('Token store workspace import', () => {
     }
   });
 
-  it('rejects replace when a persisted node Theme override would dangle', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'token-import-node-theme' });
+  it('rejects the same dangling node Theme in preflight and commit without changing state', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'token-import-node-theme',
+    });
     try {
       const page = doc.getPages()[0]!;
       const node = createTestNode('rect', {
@@ -90,43 +92,16 @@ describe('Token store workspace import', () => {
       const beforeBytes = doc.captureSnapshot().update;
       const beforeUndo = doc.undo.undoStackLength;
 
-      const result = await importTokenStore(doc, {
-        format: 'native',
-        mode: 'replace',
-        input: nativeStore(),
-      });
-
-      expect(result).toMatchObject({
-        ok: false,
-        diagnostics: [{ code: 'dangling-relation' }],
-      });
-      expect(doc.captureSnapshot().update).toEqual(beforeBytes);
-      expect(doc.undo.undoStackLength).toBe(beforeUndo);
-    } finally {
-      await doc.destroy();
-    }
-  });
-
-  it('refuses in the shared preflight exactly what the commit refuses, writing nothing', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'token-import-preflight' });
-    try {
-      const page = doc.getPages()[0]!;
-      page.sceneGraph.addNode(
-        createTestNode('rect', {
-          themeOverrides: { overrides: { density: 'compact' } },
-        }),
-      );
-      const beforeBytes = doc.captureSnapshot().update;
-
+      const input = nativeStore();
       const replace = prepareWorkspaceTokenStoreImport(doc, {
         format: 'native',
         mode: 'replace',
-        input: nativeStore(),
+        input,
       });
       const append = prepareWorkspaceTokenStoreImport(doc, {
         format: 'native',
         mode: 'append',
-        input: nativeStore(),
+        input,
       });
 
       expect(replace).toMatchObject({
@@ -136,6 +111,19 @@ describe('Token store workspace import', () => {
       // Append keeps every existing Theme, so the override still resolves.
       expect(append.ok).toBe(true);
       expect(doc.captureSnapshot().update).toEqual(beforeBytes);
+
+      const result = await importTokenStore(doc, {
+        format: 'native',
+        mode: 'replace',
+        input,
+      });
+
+      expect(result).toMatchObject({
+        ok: false,
+        diagnostics: [{ code: 'dangling-relation' }],
+      });
+      expect(doc.captureSnapshot().update).toEqual(beforeBytes);
+      expect(doc.undo.undoStackLength).toBe(beforeUndo);
     } finally {
       await doc.destroy();
     }

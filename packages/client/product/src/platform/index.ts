@@ -11,6 +11,7 @@ export {
   type BrowserHtmlDocument,
   type BrowserPickerAction,
   type BrowserSession,
+  type PageHostLookup,
   type PreparedBrowserCapture,
   type BrowserState,
   type BrowserViewRect,
@@ -25,6 +26,8 @@ export type {
   LocalFileDragEvent,
   LocalFileReference,
   LocalAiHost,
+  LocalAiSetupIssue,
+  LocalAiSetupState,
   LocalAgentHost,
   LocalAgentUpdate,
   ManagedProvider,
@@ -32,6 +35,7 @@ export type {
   NativeRenderCoreHost,
   NavigationHost,
   NativeInvokeTimingSample,
+  NativeQueueAdmission,
   PerformanceDiagnosticsHost,
   PickDirectoryResult,
   PickedFile,
@@ -66,3 +70,5 @@ export type {
   LocalLibraryRecoveryCopy,
 } from './localLibrary';
 export * from './localLibraryIdentity';
+
+export { createSameOriginModuleWorker } from './createSameOriginModuleWorker';

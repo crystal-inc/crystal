@@ -4,6 +4,11 @@ import {
   parsePenpotFile,
   type ParsedPenpotFile,
 } from '@/features/penpot-import/parsePenpotFile';
+import { parsePenpotFileInBackground } from '@/features/penpot-import/background/parsePenpotFileInBackground';
+import { PenpotImportError } from '@/features/penpot-import/PenpotImportError';
+import { BACKGROUND_TASKS } from '@/shared/background/backgroundTaskRegistry';
+import { createBackgroundTaskRunner } from '@/shared/background/runBackgroundTask';
+import { startFakeBackgroundWorker } from '../../shared/background/_fakeBackgroundWorker';
 
 const FILE_ID = '73b59a94-3ea3-8189-8007-3d36adc8c3e3';
 const PAGE_ID = '260aea33-4e55-808c-8007-3d4f2efe4230';
@@ -311,4 +316,30 @@ it('classifies an unsupported archive without leaking parser detail', async () =
 it('classifies a damaged ZIP through the importer instead of leaking its library exception', async () => {
   const file = new File([new Uint8Array([80, 75, 0, 0, 0, 0, 0, 0])], 'damaged.penpot');
   await expect(parsePenpotFile(file)).rejects.toMatchObject({ code: 'invalid-design', userMessage: 'This .penpot file contains invalid design data.' });
+});
+
+describe('parsing in the background', () => {
+  const fakeWorkerRunner = () =>
+    createBackgroundTaskRunner({
+      start: () => startFakeBackgroundWorker(BACKGROUND_TASKS),
+    });
+
+  it('answers what parsing here answers, across a worker boundary', async () => {
+    const runner = fakeWorkerRunner();
+    const parsed = await parsePenpotFileInBackground(await archive(), { runner });
+    runner.dispose();
+    expect(parsed).toStrictEqual(await parsePenpotFile(await archive()));
+  });
+
+  it('rebuilds a refusal as the error the import throws', async () => {
+    const runner = fakeWorkerRunner();
+    const file = new File([new Uint8Array([80, 75, 0, 0, 0, 0, 0, 0])], 'damaged.penpot');
+    const failure = parsePenpotFileInBackground(file, { runner });
+    await expect(failure).rejects.toBeInstanceOf(PenpotImportError);
+    await expect(failure).rejects.toMatchObject({
+      code: 'invalid-design',
+      userMessage: 'This .penpot file contains invalid design data.',
+    });
+    runner.dispose();
+  });
 });

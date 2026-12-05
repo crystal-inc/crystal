@@ -41,15 +41,17 @@ afterEach(async () => {
 });
 
 describe('native files without desktop automation', () => {
-  it('round-trips a real .crystal archive through the native file port and disk', async () => {
-    const source = fileURLToPath(
+  it('round-trips a real .crystal archive and retains imported bytes after source removal', async () => {
+    const fixture = fileURLToPath(
       new URL(
         '../../../../testing/e2e/fixtures/documents/round-trip.crystal',
         import.meta.url,
       ),
     );
-    const original = new Uint8Array(await readFile(source));
-    const destination = join(directory, 'round-trip.crystal');
+    const original = new Uint8Array(await readFile(fixture));
+    const source = join(directory, 'round-trip.crystal');
+    const destination = join(directory, 'exported.crystal');
+    await writeFile(source, original);
     ports.open.mockResolvedValue(source);
     ports.save.mockResolvedValue(destination);
     const files = createNativeFileHost();
@@ -62,6 +64,12 @@ describe('native files without desktop automation', () => {
     expect(await files.save(file, file.name)).toBe('saved');
     expect(new Uint8Array(await readFile(destination))).toEqual(original);
     expect(new Uint8Array(await readFile(source))).toEqual(original);
+
+    await rm(source);
+    const retained = await picked.files[0].toFile();
+    expect(retained).toBe(file);
+    expect(new Uint8Array(await retained.arrayBuffer())).toEqual(original);
+    expect(ports.readFile).toHaveBeenCalledOnce();
   });
 
   it('selects directories as path context without reading bytes or providing a preview', async () => {
@@ -94,12 +102,13 @@ describe('native files without desktop automation', () => {
     ).toEqual({ status: 'cancelled' });
   });
 
-  it('selects files and folders together without materializing folder contents', async () => {
+  it('selects mixed files and folders and preserves picker cancellation and errors', async () => {
     ports.invoke.mockResolvedValue([
       { path: '/chosen/photo.png', kind: 'file' },
       { path: '/chosen/references.png', kind: 'directory' },
     ]);
-    const result = await createNativeFileHost(true).pickFiles({
+    const host = createNativeFileHost(true);
+    const result = await host.pickFiles({
       kind: 'file-or-directory',
       selection: 'multiple',
     });
@@ -119,10 +128,8 @@ describe('native files without desktop automation', () => {
       'DIRECTORY_CONTEXT_ONLY',
     );
     expect(ports.readFile).not.toHaveBeenCalled();
-  });
 
-  it('preserves cancellation and errors from the mixed picker', async () => {
-    const host = createNativeFileHost(true);
+    ports.invoke.mockClear();
     ports.invoke.mockResolvedValue(null);
     expect(
       await host.pickFiles({
@@ -130,11 +137,17 @@ describe('native files without desktop automation', () => {
         selection: 'multiple',
       }),
     ).toEqual({ status: 'cancelled' });
+    expect(ports.invoke).toHaveBeenLastCalledWith('pick_file_entries', {
+      multiple: true,
+    });
     ports.invoke.mockRejectedValue(Error('picker unavailable'));
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(
       await host.pickFiles({ kind: 'file-or-directory', selection: 'single' }),
     ).toEqual({ status: 'failed', code: 'system', retryable: true });
+    expect(ports.invoke).toHaveBeenLastCalledWith('pick_file_entries', {
+      multiple: false,
+    });
   });
 
   it('keeps file attachments available when the native platform has no mixed picker', async () => {
@@ -187,24 +200,7 @@ describe('native files without desktop automation', () => {
     expect(new Uint8Array(await readFile(destination))).toEqual(bytes);
   });
 
-  it('keeps an imported body stable after its source is removed', async () => {
-    const source = join(directory, 'source.crystal');
-    const bytes = new Uint8Array([0, 255, 3]);
-    await writeFile(source, bytes);
-    ports.open.mockResolvedValue(source);
-    const selected = await createNativeFileHost().pickFiles({
-      selection: 'single',
-    });
-    if (selected.status !== 'selected') throw Error('No selected file');
-    const before = await selected.files[0].toFile();
-    await rm(source);
-    const after = await selected.files[0].toFile();
-    expect(after).toBe(before);
-    expect(new Uint8Array(await after.arrayBuffer())).toEqual(bytes);
-    expect(ports.readFile).toHaveBeenCalledOnce();
-  });
-
-  it('does not write or report success when file selection is cancelled', async () => {
+  it('reports cancellation and write failure without reporting a file saved', async () => {
     ports.open.mockResolvedValue(null);
     ports.save.mockResolvedValue(null);
     const files = createNativeFileHost();
@@ -216,17 +212,16 @@ describe('native files without desktop automation', () => {
     );
     expect(ports.readFile).not.toHaveBeenCalled();
     expect(ports.writeFile).not.toHaveBeenCalled();
-  });
 
-  it('reports failed export when disk write fails', async () => {
     ports.save.mockResolvedValue(join(directory, 'full.crystal'));
     ports.writeFile.mockRejectedValue(
       Object.assign(Error('disk full'), { code: 'ENOSPC' }),
     );
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect(
-      await createNativeFileHost().save(new Uint8Array([1]), 'full.crystal'),
-    ).toBe('failed');
+    expect(await files.save(new Uint8Array([1]), 'full.crystal')).toBe(
+      'failed',
+    );
+    expect(ports.writeFile).toHaveBeenCalledOnce();
   });
 
   it('retains both selected files and reports a real missing source', async () => {

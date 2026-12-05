@@ -57,7 +57,7 @@ function centerOf(patch: Partial<TransformComponent>) {
 }
 
 describe('rotateScope', () => {
-  it('rotates two members in one scope as a rigid body (audit R1)', () => {
+  it('rotates the pair centres and orientations without changing their separation (audit R1)', () => {
     const g = ROTATE_TWO_IN_ONE_PARENT;
     const scope = scopeFrom(g.members, boxAt(g.pivot));
     const patches = applyScopeTransform(
@@ -69,18 +69,15 @@ describe('rotateScope', () => {
       expect(c.x).toBeCloseTo(expected.x, 2);
       expect(c.y).toBeCloseTo(expected.y, 2);
     }
-  });
-
-  it('adds the delta to each member rotation (audit R1)', () => {
-    const g = ROTATE_TWO_IN_ONE_PARENT;
-    const scope = scopeFrom(g.members, boxAt(g.pivot));
-    const patches = applyScopeTransform(
-      scope,
-      rotateScope(scope, { pivot: g.pivot, deltaDeg: g.deltaDeg }),
-    );
-    for (const m of g.members) {
-      expect(patches.get(m.id)!.rotation).toBeCloseTo(g.expectedRotation, 6);
+    for (const member of g.members) {
+      expect(patches.get(member.id)!.rotation).toBeCloseTo(
+        g.expectedRotation,
+        6,
+      );
     }
+    const a = centerOf(patches.get('a')!);
+    const b = centerOf(patches.get('b')!);
+    expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeCloseTo(300, 6);
   });
 
   it('keeps the pair rigid while the lone member spins in place (audit R5)', () => {
@@ -107,18 +104,6 @@ describe('rotateScope', () => {
       expect(c.x).toBeCloseTo(e.x, 2);
       expect(c.y).toBeCloseTo(e.y, 2);
     }
-  });
-
-  it('preserves the distance between members — the rigid-body invariant', () => {
-    const g = ROTATE_TWO_IN_ONE_PARENT;
-    const scope = scopeFrom(g.members, boxAt(g.pivot));
-    const patches = applyScopeTransform(
-      scope,
-      rotateScope(scope, { pivot: g.pivot, deltaDeg: g.deltaDeg }),
-    );
-    const a = centerOf(patches.get('a')!);
-    const b = centerOf(patches.get('b')!);
-    expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeCloseTo(300, 6);
   });
 
   it('turns about the explicit pivot', () => {
@@ -152,60 +137,33 @@ describe('rotateScope produces a rigid rotation', () => {
     // angle in, so the expectation is the delta itself and not a wrapped copy
     // of the implementation's own arithmetic.
     for (const deltaDeg of [-137, -30, -0.5, 0, 12.75, 90, 179]) {
-      const { rotation, skew, scaleX, scaleY } = decomposeAffine(
-        rotateScope(ROTATED_PAIR, {
-          pivot: ORIENTED_PAIR_AABB_CENTRE,
-          deltaDeg,
-        }),
-      );
+      const matrix = rotateScope(ROTATED_PAIR, {
+        pivot: ORIENTED_PAIR_AABB_CENTRE,
+        deltaDeg,
+      });
+      const { rotation, skew, scaleX, scaleY } = decomposeAffine(matrix);
       expect(rotation, `delta ${deltaDeg}`).toBeCloseTo(deltaDeg, 9);
       expect(skew, `delta ${deltaDeg}`).toBeCloseTo(0, 9);
       expect(scaleX, `delta ${deltaDeg}`).toBeCloseTo(1, 9);
       expect(scaleY, `delta ${deltaDeg}`).toBeCloseTo(1, 9);
+      if (deltaDeg === 0) expect(matrix).toEqual(IDENTITY_AFFINE);
+
+      // At 30°, this lopsided scope's published box centre is about 43 units
+      // from its frame centre. Only the supplied published-box pivot can stay.
+      if (deltaDeg === 90) {
+        const pivotImage = mapAffinePoint(matrix, ORIENTED_PAIR_AABB_CENTRE);
+        expect(pivotImage.x).toBeCloseTo(ORIENTED_PAIR_AABB_CENTRE.x, 5);
+        expect(pivotImage.y).toBeCloseTo(ORIENTED_PAIR_AABB_CENTRE.y, 5);
+
+        const frameImage = mapAffinePoint(matrix, ORIENTED_PAIR_FRAME_CENTRE);
+        expect(
+          Math.hypot(
+            frameImage.x - ORIENTED_PAIR_FRAME_CENTRE.x,
+            frameImage.y - ORIENTED_PAIR_FRAME_CENTRE.y,
+          ),
+        ).toBeGreaterThan(1);
+      }
     }
-  });
-
-  it('is the identity at a delta of zero', () => {
-    expect(
-      rotateScope(ROTATED_PAIR, {
-        pivot: ORIENTED_PAIR_AABB_CENTRE,
-        deltaDeg: 0,
-      }),
-    ).toEqual(IDENTITY_AFFINE);
-  });
-});
-
-/**
- * The frozen audit values cannot distinguish the pivot: their scopes have zero
- * rotation. This lopsided 30° fixture separates the published-box centre from
- * the members' frame centre by ~43 units.
- */
-describe('rotateScope turns a scope about its explicit pivot', () => {
-  it('leaves that pivot exactly where it is', () => {
-    const matrix = rotateScope(ROTATED_PAIR, {
-      pivot: ORIENTED_PAIR_AABB_CENTRE,
-      deltaDeg: 90,
-    });
-    const image = mapAffinePoint(matrix, ORIENTED_PAIR_AABB_CENTRE);
-    expect(image.x).toBeCloseTo(ORIENTED_PAIR_AABB_CENTRE.x, 5);
-    expect(image.y).toBeCloseTo(ORIENTED_PAIR_AABB_CENTRE.y, 5);
-  });
-
-  it('MOVES the centre of the box measured in the members own frame', () => {
-    // A rotation fixes exactly one point. If the matrix also held the frame
-    // centre still, the pivot would be that point — which the measurement in
-    // `__goldens__/scopeTransforms.ts` rules out, and which would put the
-    // rotation centre away from the middle of the box the chrome draws.
-    const matrix = rotateScope(ROTATED_PAIR, {
-      pivot: ORIENTED_PAIR_AABB_CENTRE,
-      deltaDeg: 90,
-    });
-    const image = mapAffinePoint(matrix, ORIENTED_PAIR_FRAME_CENTRE);
-    const moved = Math.hypot(
-      image.x - ORIENTED_PAIR_FRAME_CENTRE.x,
-      image.y - ORIENTED_PAIR_FRAME_CENTRE.y,
-    );
-    expect(moved).toBeGreaterThan(1);
   });
 
   it('fixes the supplied pivot, whatever the delta', () => {
@@ -231,7 +189,7 @@ describe('rotateScope compositions', () => {
 });
 
 describe('rotateScope is a pure read of the snapshot', () => {
-  it('never writes to the scope it is given', () => {
+  it('repeats the same explicit turn without writing to the scope', () => {
     const scope = scopeFrom(
       ORIENTED_PAIR,
       ORIENTED_PAIR_AABB,
@@ -241,23 +199,12 @@ describe('rotateScope is a pure read of the snapshot', () => {
     Object.freeze(scope.members);
     for (const member of scope.members) Object.freeze(member.transform);
 
-    expect(() =>
-      rotateScope(scope, { pivot: ORIENTED_PAIR_AABB_CENTRE, deltaDeg: 30 }),
-    ).not.toThrow();
+    const input = { pivot: ORIENTED_PAIR_AABB_CENTRE, deltaDeg: 30 };
+    const first = rotateScope(scope, input);
     expect(scope.orientation).toBe(ORIENTED_PAIR_ORIENTATION);
-  });
-
-  it('returns the same matrix when called repeatedly with the same delta', () => {
-    const scope = scopeFrom(
-      ORIENTED_PAIR,
-      ORIENTED_PAIR_AABB,
-      ORIENTED_PAIR_ORIENTATION,
-    );
-    expect(
-      rotateScope(scope, { pivot: ORIENTED_PAIR_AABB_CENTRE, deltaDeg: 30 }),
-    ).toEqual(
-      rotateScope(scope, { pivot: ORIENTED_PAIR_AABB_CENTRE, deltaDeg: 30 }),
-    );
+    const expected = { ...first };
+    expect(rotateScope(scope, { ...input })).toEqual(expected);
+    expect(scope.orientation).toBe(ORIENTED_PAIR_ORIENTATION);
   });
 });
 

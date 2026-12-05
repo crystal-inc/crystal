@@ -127,6 +127,8 @@ describe('frame-commit wire parity (TS encoder ↔ Rust decoder)', () => {
         sceneRevision: 12,
         viewportRevision: 3,
         presentedAtMs: 118,
+        demand: 'fresh',
+        containedInputSeq: 9,
       },
     });
     expect(decoded.superseded).toEqual({
@@ -157,6 +159,23 @@ describe('frame-commit wire parity (TS encoder ↔ Rust decoder)', () => {
       ticket: 42,
       programPointerLive: true,
     });
+  });
+
+  it('rejects v2 composition bytes that cannot describe a presented frame', () => {
+    const presented = rustPackedReplyFixture.cases.find(
+      (c) => c.name === 'presented-safe-max',
+    )!.hex;
+    const unknownDemand = bytesFromHex(presented);
+    unknownDemand[52] = 4;
+    expect(decodeFrameCommitReply(unknownDemand)).toBeNull();
+    const olderThanTicket = bytesFromHex(presented);
+    new DataView(olderThanTicket.buffer).setBigUint64(56, 6n, true);
+    expect(decodeFrameCommitReply(olderThanTicket)).toBeNull();
+    const pending = bytesFromHex(
+      rustPackedReplyFixture.cases.find((c) => c.name === 'pending')!.hex,
+    );
+    pending[52] = 1;
+    expect(decodeFrameCommitReply(pending)).toBeNull();
   });
 
   it('rejects a reply carrying flag bits it does not know', () => {

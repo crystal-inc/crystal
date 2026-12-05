@@ -32,6 +32,7 @@ export type AiNoticeAction =
   | 'retry-turn'
   | 'retry-connection'
   | 'reload-models'
+  | 'set-up-agents'
   | 'dismiss';
 
 export interface AiNotice {
@@ -39,6 +40,8 @@ export interface AiNotice {
   readonly id: string;
   readonly severity: AiNoticeSeverity;
   readonly message: string;
+  /** A second, quieter line under the message. */
+  readonly detail?: string;
   readonly action?: AiNoticeAction;
 }
 
@@ -47,6 +50,7 @@ export const AI_NOTICE_ACTION_LABELS: Readonly<Record<AiNoticeAction, string>> =
     'retry-turn': 'Try again',
     'retry-connection': 'Retry',
     'reload-models': 'Reload',
+    'set-up-agents': 'Set up',
     dismiss: 'Dismiss',
   };
 
@@ -139,9 +143,17 @@ export function selectedModelNotice(
 
 export type AgentModelCatalogStatus = 'loading' | 'ready' | 'error';
 
+/** Nothing is wrong: no device CLI is installed or signed in yet. */
+const NOT_SET_UP: ReadonlySet<AvailabilityCode> = new Set([
+  'agent.executable-missing',
+  'agent.provider-not-authenticated',
+]);
+
 /**
  * The notice for the model catalog as a whole: it failed to load, or it loaded
  * and offers nothing to run. `null` while loading or while anything is usable.
+ * A catalog that is empty only because no agent has been set up yet is not a
+ * problem: it offers the setup instead of a warning.
  */
 export function modelCatalogNotice({
   status,
@@ -161,6 +173,22 @@ export function modelCatalogNotice({
     };
   if (status !== 'ready') return null;
   if (modelPickerChoices(models).length > 0) return null;
+  const reasons = [
+    ...diagnostics
+      .map((diagnostic) => diagnostic.code)
+      .filter((code) => code !== 'agent.device-required'),
+    ...models.flatMap((model) =>
+      model.unavailableReason ? [model.unavailableReason] : [],
+    ),
+  ];
+  if (reasons.length > 0 && reasons.every((code) => NOT_SET_UP.has(code)))
+    return {
+      id: 'catalog:set-up',
+      severity: 'info',
+      message: 'Set up your agents',
+      detail: 'Connect Claude or Codex to work with AI on this device.',
+      action: 'set-up-agents',
+    };
   const reason =
     diagnostics.find(
       (diagnostic) => diagnostic.code !== 'agent.device-required',
@@ -634,18 +662,6 @@ function agentToolRunningLabel({
   }
 }
 
-export function agentToolCardDetail({
-  status,
-}: Readonly<{ status: AgentToolCardStatus }>): string | null {
-  return status === 'failed' ? 'Failed.' : null;
-}
-
-export function agentToolCardDetailSeverity({
-  status,
-}: Readonly<{ status: AgentToolCardStatus }>): AiNoticeSeverity {
-  return status === 'failed' ? 'error' : 'info';
-}
-
 /** Why an agent turn ended `failed`, by the contract's closed code. */
 const AGENT_TURN_FAILURE_MESSAGES: Readonly<
   Record<AgentTurnFailureCode, string>
@@ -831,12 +847,6 @@ export const AGENT_CONNECTION_LOST_NOTICE: AiNotice = {
   action: 'retry-connection',
 };
 
-export const AGENT_TURN_STOPPING_NOTICE: AiNotice = {
-  id: 'agent-turn:stopping',
-  severity: 'info',
-  message: 'Stopping the agent… Changes made so far remain.',
-};
-
 export const AGENT_STREAM_CLOSED_NOTICE: AiNotice = {
   id: 'agent-stream:closed',
   severity: 'error',
@@ -846,7 +856,7 @@ export const AGENT_STREAM_CLOSED_NOTICE: AiNotice = {
 export const AGENT_TURN_ACTION_LABELS = {
   undo: 'Undo turn',
   retry: 'Retry',
-  selectLayers: 'Select changed layers',
+  showChanges: 'Show changes',
   zoomToFrame: AGENT_ZOOM_FRAME_LABEL,
 } as const;
 

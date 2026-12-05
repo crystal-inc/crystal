@@ -75,7 +75,7 @@ export function GpuTimingLane({ readout }: { readout: GpuReadout }) {
       {gpuMs === null ? (
         <Metric
           value={samples > 0 ? 'pending' : 'off'}
-          name={samples > 0 ? '' : 'enable with ?glaze.gpuTiming=1'}
+          name={samples > 0 ? '' : 'enable with ?crystal.gpuTiming=1'}
         />
       ) : (
         <>

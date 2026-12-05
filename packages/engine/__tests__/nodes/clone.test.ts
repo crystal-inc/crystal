@@ -4,7 +4,7 @@ import {
   prosemirrorJSONToYXmlFragment,
   yXmlFragmentToProsemirrorJSON,
 } from 'y-prosemirror';
-import { cloneNode } from '../../src/nodes/clone';
+import { cloneNode, cloneNodes } from '../../src/nodes/clone';
 import { createNode } from '../../src/nodes/factory';
 import { textSchema } from '../../src/nodes/text/schema';
 import { setIdGenerator, uniformValue } from '@repo/shared';
@@ -33,7 +33,7 @@ function makeTextNodeWithContent(text: string) {
 }
 
 describe('cloneNode — stroke dash', () => {
-  it('clones a dashed stroke with an INDEPENDENT dashPattern array', () => {
+  it('copies dashes independently and keeps the adjacent solid stroke undashed', () => {
     const node = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       strokes: {
@@ -48,26 +48,6 @@ describe('cloneNode — stroke dash', () => {
             dashCap: 'round',
             dashOffset: 1,
           },
-        ],
-      },
-    });
-
-    const cloned = cloneNode(node, 'variant');
-    const clonedStroke = cloned.components.strokes!.strokes[0]!;
-    expect(clonedStroke.dashPattern).toEqual([8, 4]);
-    expect(clonedStroke.dashCap).toBe('round');
-    expect(clonedStroke.dashOffset).toBe(1);
-
-    // Independent array — mutating the clone leaves the source untouched.
-    clonedStroke.dashPattern![0] = 99;
-    expect(node.components.strokes!.strokes[0]!.dashPattern).toEqual([8, 4]);
-  });
-
-  it('a stroke with no dashPattern clones as solid', () => {
-    const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      strokes: {
-        strokes: [
           {
             paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
             weight: uniformValue(1),
@@ -78,99 +58,83 @@ describe('cloneNode — stroke dash', () => {
         ],
       },
     });
+
     const cloned = cloneNode(node, 'variant');
-    expect(cloned.components.strokes!.strokes[0]!.dashPattern).toBeUndefined();
+    const clonedStroke = cloned.components.strokes!.strokes[0]!;
+    expect(clonedStroke.dashPattern).toEqual([8, 4]);
+    expect(clonedStroke.dashCap).toBe('round');
+    expect(clonedStroke.dashOffset).toBe(1);
+    expect(cloned.components.strokes!.strokes[1]!.dashPattern).toBeUndefined();
+
+    // Independent array — mutating the clone leaves the source untouched.
+    clonedStroke.dashPattern![0] = 99;
+    expect(node.components.strokes!.strokes[0]!.dashPattern).toEqual([8, 4]);
   });
 });
 
 describe('cloneNode — text component', () => {
-  it('produces a different Y.XmlFragment instance from the original', () => {
-    const { node } = makeTextNodeWithContent('Hello');
-    const cloned = cloneNode(node, 'variant');
-
-    expect(cloned.components.text).toBeDefined();
-    expect(cloned.components.text!.doc).not.toBe(node.components.text!.doc);
-  });
-
-  it('cloned fragment lives in a different Y.Doc than the original', () => {
-    const { node, ydoc: originalDoc } = makeTextNodeWithContent('Hello');
-    const cloned = cloneNode(node, 'variant');
-
-    // The cloned fragment's parent Y.Doc is a temp doc created inside cloneNode —
-    // it must be a different instance from the one we seeded the original with.
-    expect(cloned.components.text!.doc.doc).not.toBe(originalDoc);
-  });
-
-  it('cloned fragment contains the same PM JSON content as the original', () => {
-    const { node } = makeTextNodeWithContent('Hello');
-    const cloned = cloneNode(node, 'variant');
-
-    const origJson = yXmlFragmentToProsemirrorJSON(node.components.text!.doc);
-    const cloneJson = yXmlFragmentToProsemirrorJSON(
-      cloned.components.text!.doc,
-    );
-    expect(cloneJson).toEqual(origJson);
-  });
-
-  it('preserves every non-doc text container field across a clone', () => {
-    const { node } = makeTextNodeWithContent('Hello');
-    const t = node.components.text!;
-    t.autoResize = 'fixed';
-    t.verticalAlign = 'middle';
-    t.textTruncation = 'ending';
-    t.maxLines = 3;
-    t.leadingTrim = 'cap-height';
-    t.hangingPunctuation = true;
-    t.hangingList = true;
+  it('copies text and container fields into a private document with the same node ID', () => {
+    const { node, ydoc } = makeTextNodeWithContent('Hello');
+    const text = node.components.text!;
+    const containerFields = {
+      autoResize: 'fixed',
+      verticalAlign: 'middle',
+      textTruncation: 'ending',
+      maxLines: 3,
+      leadingTrim: 'cap-height',
+      hangingPunctuation: true,
+      hangingList: true,
+    } as const satisfies Partial<typeof text>;
+    Object.assign(text, containerFields);
 
     const cloned = cloneNode(node, 'variant');
-    const ct = cloned.components.text!;
-    expect(ct.autoResize).toBe('fixed');
-    expect(ct.verticalAlign).toBe('middle');
-    expect(ct.textTruncation).toBe('ending');
-    expect(ct.maxLines).toBe(3);
-    expect(ct.leadingTrim).toBe('cap-height');
-    expect(ct.hangingPunctuation).toBe(true);
-    expect(ct.hangingList).toBe(true);
-  });
-
-  it('mutating the clone fragment does NOT affect the original content', () => {
-    const { node } = makeTextNodeWithContent('Hello');
-    const cloned = cloneNode(node, 'variant');
-
-    // Insert a new paragraph into the clone's fragment.
+    expect(cloned.id).toBe(node.id);
+    expect(cloned.components.text).toMatchObject(containerFields);
     const cloneDoc = cloned.components.text!.doc;
-    const extraPara = textSchema.nodes.paragraph!.create(
+    expect(cloneDoc).not.toBe(text.doc);
+    expect(cloneDoc.doc).not.toBe(ydoc);
+
+    const original = yXmlFragmentToProsemirrorJSON(text.doc);
+    expect(yXmlFragmentToProsemirrorJSON(cloneDoc)).toEqual(original);
+    const paragraph = textSchema.nodes.paragraph!.create(
       null,
       textSchema.text('World'),
     );
     prosemirrorJSONToYXmlFragment(
       textSchema,
-      { type: 'doc', content: [extraPara.toJSON()] },
+      { type: 'doc', content: [paragraph.toJSON()] },
       cloneDoc,
     );
+    expect(
+      yXmlFragmentToProsemirrorJSON(cloneDoc).content[0].content?.[0]?.text,
+    ).toBe('World');
 
-    // Original must be unchanged.
-    const origJson = yXmlFragmentToProsemirrorJSON(node.components.text!.doc);
-    expect(origJson.content).toHaveLength(1);
-    const firstPara = origJson.content[0];
-    expect(firstPara.content?.[0]?.text).toBe('Hello');
+    const after = yXmlFragmentToProsemirrorJSON(text.doc);
+    expect(after).toEqual(original);
+    expect(after.content).toHaveLength(1);
+    expect(after.content[0].content?.[0]?.text).toBe('Hello');
   });
 
-  it('clone inherits the same id as the original (caller must reassign)', () => {
-    const { node } = makeTextNodeWithContent('Hi');
-    const cloned = cloneNode(node, 'variant');
-    expect(cloned.id).toBe(node.id);
-  });
+  it('copies a batch into one private document, each body independent', () => {
+    const a = makeTextNodeWithContent('Alpha').node;
+    const b = makeTextNodeWithContent('Beta').node;
+    const [ca, cb] = cloneNodes([a, b], 'independent', (node) => node.id);
+    const fa = ca!.components.text!.doc;
+    const fb = cb!.components.text!.doc;
+    expect(fa.doc).toBe(fb.doc);
+    expect(fa.doc).not.toBe(a.components.text!.doc.doc);
 
-  it('does not throw when cloning a text node (no DataCloneError)', () => {
-    const { node } = makeTextNodeWithContent('Safe clone');
-    expect(() => cloneNode(node, 'variant')).not.toThrow();
+    fa.doc!.transact(() => fa.delete(0, fa.length));
+    expect(yXmlFragmentToProsemirrorJSON(fa).content ?? []).toHaveLength(0);
+    const textOf = (fragment: Y.XmlFragment) =>
+      yXmlFragmentToProsemirrorJSON(fragment).content[0].content[0].text;
+    expect(textOf(fb)).toBe('Beta');
+    expect(textOf(a.components.text!.doc)).toBe('Alpha');
   });
 });
 
 describe('cloneNode — non-text components unaffected', () => {
-  it('clones a rect node correctly', () => {
+  it('copies a plain rect transform and leaves its optional components absent', () => {
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
@@ -179,11 +143,16 @@ describe('cloneNode — non-text components unaffected', () => {
     expect(cloned.components.text).toBeUndefined();
     expect(cloned.components.transform).toEqual(rect.components.transform);
     expect(cloned.components.transform).not.toBe(rect.components.transform);
+    expect(cloned.components.exportSettings).toBeUndefined();
+    expect(cloned.components.layoutChild).toBeUndefined();
+    expect(cloneNode(rect, 'independent').components).not.toHaveProperty(
+      'behavior',
+    );
   });
 });
 
 describe('cloneNode — valueSources component', () => {
-  it('deep-clones a value-source entry incl. its color modifier', () => {
+  it('copies value-source entries and isolates changes to their color modifiers', () => {
     const node = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
@@ -192,6 +161,10 @@ describe('cloneNode — valueSources component', () => {
         'fill:ref-1:paint': {
           source: '{brand.primary}',
           modifier: { type: 'darken', value: '0.1', space: 'lch' },
+        },
+        'fill:r:paint': {
+          source: '{a}',
+          modifier: { type: 'alpha', value: '0.5', space: 'srgb' },
         },
       },
     };
@@ -216,22 +189,6 @@ describe('cloneNode — valueSources component', () => {
     expect(src).not.toBe(
       node.components.valueSources!.sources['fill:ref-1:paint'],
     );
-  });
-
-  it('mutating the clone modifier does NOT leak into the original', () => {
-    const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    node.components.valueSources = {
-      sources: {
-        'fill:r:paint': {
-          source: '{a}',
-          modifier: { type: 'alpha', value: '0.5', space: 'srgb' },
-        },
-      },
-    };
-    const cloned = cloneNode(node, 'variant');
-
     (
       cloned.components.valueSources!.sources['fill:r:paint']!.modifier as {
         value: string;
@@ -243,7 +200,7 @@ describe('cloneNode — valueSources component', () => {
     ).toBe('0.5');
   });
 
-  it('clones an image-paint fill as an independent value', () => {
+  it('clones plain image paint and copies crop and adjustments independently', () => {
     const node = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
@@ -254,26 +211,6 @@ describe('cloneNode — valueSources component', () => {
           opacity: 1,
           visible: true,
         },
-      ],
-    };
-
-    const cloned = cloneNode(node, 'variant');
-    const paint = cloned.components.fills!.fills[0]!.paint;
-
-    expect(paint).toEqual({
-      type: 'image',
-      imageHash: 'abc',
-      scaleMode: 'fill',
-    });
-    expect(paint).not.toBe(node.components.fills!.fills[0]!.paint);
-  });
-
-  it('deep-clones image-paint crop and adjustments', () => {
-    const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    node.components.fills = {
-      fills: [
         {
           paint: {
             type: 'image',
@@ -295,8 +232,16 @@ describe('cloneNode — valueSources component', () => {
         },
       ],
     };
-    const source = node.components.fills.fills[0]!.paint;
-    const cloned = cloneNode(node, 'variant').components.fills!.fills[0]!.paint;
+    const [plain, cropped] = cloneNode(node, 'variant').components.fills!.fills;
+    expect(plain!.paint).toEqual({
+      type: 'image',
+      imageHash: 'abc',
+      scaleMode: 'fill',
+    });
+    expect(plain!.paint).not.toBe(node.components.fills.fills[0]!.paint);
+
+    const source = node.components.fills.fills[1]!.paint;
+    const cloned = cropped!.paint;
     if (source.type !== 'image' || cloned.type !== 'image')
       throw new Error('expected image paint');
     expect(cloned).toEqual(source);
@@ -340,15 +285,6 @@ describe('cloneNode — exportSettings component', () => {
     cloned.components.exportSettings!.settings[0]!.scale = 99;
     expect(node.components.exportSettings.settings[0]!.scale).toBe(2);
   });
-
-  it('omits exportSettings when the source has none', () => {
-    const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    expect(
-      cloneNode(node, 'variant').components.exportSettings,
-    ).toBeUndefined();
-  });
 });
 
 describe('cloneNode — layoutChild component', () => {
@@ -373,13 +309,6 @@ describe('cloneNode — layoutChild component', () => {
     expect(cloned.components.layoutChild).not.toBe(node.components.layoutChild);
     cloned.components.layoutChild!.bounds.horizontal.min = 99;
     expect(node.components.layoutChild!.bounds.horizontal.min).toBe(3);
-  });
-
-  it('omits layoutChild when the source has none', () => {
-    const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    expect(cloneNode(node, 'variant').components.layoutChild).toBeUndefined();
   });
 });
 
@@ -529,11 +458,6 @@ describe('cloneNode — behavior component', () => {
       );
     },
   );
-  it('omits behavior when the source has none', () => {
-    expect(
-      cloneNode(createNode('rect'), 'independent').components,
-    ).not.toHaveProperty('behavior');
-  });
 });
 
 describe('cloneNode — program paints and effects', () => {
@@ -554,7 +478,8 @@ describe('cloneNode — program paints and effects', () => {
     const src = node.components.fills!.fills[0]!.paint as unknown as {
       inputs: Record<string, number[]>;
     };
-    const dst = clone.components.fills!.fills[0]!.paint as unknown as typeof src;
+    const dst = clone.components.fills!.fills[0]!
+      .paint as unknown as typeof src;
     dst.inputs.speed![0] = 99;
     expect(src.inputs.speed).toEqual([1, 2]);
   });
@@ -565,7 +490,12 @@ describe('cloneNode — program paints and effects', () => {
     });
     node.components.effects = {
       effects: [
-        { type: 'program', programId: 'p', inputs: { speed: [1, 2] }, visible: true },
+        {
+          type: 'program',
+          programId: 'p',
+          inputs: { speed: [1, 2] },
+          visible: true,
+        },
       ],
     };
     const clone = cloneNode(node, 'variant');

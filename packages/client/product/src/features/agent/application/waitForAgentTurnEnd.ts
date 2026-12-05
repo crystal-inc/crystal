@@ -4,6 +4,8 @@ import type { AgentTimelineRegistry } from './agentTimelineRegistry';
 /** How one watched turn ended: its terminal turn, or the stream closing before it did. */
 export type AgentTurnEnd =
   | { readonly kind: 'ended'; readonly turn: AgentTimelineTurn }
+  /** Only with `orPaused`: the turn stopped without ending and can be resumed. */
+  | { readonly kind: 'paused'; readonly turn: AgentTimelineTurn }
   | { readonly kind: 'stream-closed' };
 
 /**
@@ -16,7 +18,12 @@ export function waitForAgentTurnEnd(
   timelines: AgentTimelineRegistry,
   sessionId: string,
   turnId: string,
-  options?: { signal: AbortSignal; stopOnConnectionLost?: boolean },
+  options?: {
+    signal: AbortSignal;
+    stopOnConnectionLost?: boolean;
+    /** A pause settles the wait too: a paused turn will not end by itself. */
+    orPaused?: boolean;
+  },
 ): Promise<AgentTurnEnd> {
   return new Promise((resolve, reject) => {
     const signal = options?.signal;
@@ -40,6 +47,8 @@ export function waitForAgentTurnEnd(
       );
       let end: AgentTurnEnd | null = null;
       if (turn && isTerminalPhase(turn.phase)) end = { kind: 'ended', turn };
+      else if (turn && options?.orPaused && turn.phase === 'paused')
+        end = { kind: 'paused', turn };
       else if (
         snapshot.connection === 'closed' ||
         (options?.stopOnConnectionLost && snapshot.connection === 'lost')

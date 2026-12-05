@@ -47,144 +47,146 @@ function rectWith(skew?: number) {
 
 /** Reopen the persisted state in a second document, the way a collaborator or
  *  a reload would — no shadow from the writing session can mask a lost field. */
-function reopen(ydoc: Y.Doc): SceneGraph {
+function withReopened(ydoc: Y.Doc, inspect: (graph: SceneGraph) => void): void {
   const clone = new Y.Doc();
   Y.applyUpdate(clone, Y.encodeStateAsUpdate(ydoc));
-  return new SceneGraph(clone, clone.getMap<Y.Map<unknown>>('nodes'), ORIGIN);
+  const graph = new SceneGraph(
+    clone,
+    clone.getMap<Y.Map<unknown>>('nodes'),
+    ORIGIN,
+  );
+  try {
+    inspect(graph);
+  } finally {
+    graph.destroy();
+    clone.destroy();
+  }
 }
 
 describe('transform skew — Yjs round-trip', () => {
-  it('persists skew written at node creation', () => {
-    const { graph } = freshGraph();
-    const node = rectWith(30);
-    graph.addNode(node);
+  it('persists creation skew, keeps fractional angles, and omits the zero default on cold read', () => {
+    const { ydoc, yNodes, graph } = freshGraph();
+    try {
+      const integer = rectWith(30);
+      const fractional = rectWith(30.5);
+      const unsheared = rectWith();
+      graph.addNode(integer);
+      expect(graph.getNode(integer.id)?.components.transform.skew).toBe(30);
+      expect(yNodes.get(integer.id)?.get(TRANSFORM_BASIS)).toEqual({
+        rotation: 0,
+        skew: 30,
+      });
+      graph.addNode(fractional);
+      graph.addNode(unsheared);
 
-    expect(graph.getNode(node.id)?.components.transform.skew).toBe(30);
+      withReopened(ydoc, (reloaded) => {
+        expect(reloaded.getNode(integer.id)?.components.transform.skew).toBe(30);
+        // Unlike a rect's authored position and size, skew is not pixel-snapped.
+        expect(reloaded.getNode(fractional.id)?.components.transform.skew).toBe(
+          30.5,
+        );
+        const read = reloaded.getNode(unsheared.id)?.components.transform;
+        expect(read).not.toHaveProperty('skew');
+        expect(read).toEqual({
+          x: 0,
+          y: 0,
+          width: 100,
+          height: 100,
+          rotation: 0,
+        });
+      });
+    } finally {
+      graph.destroy();
+      ydoc.destroy();
+    }
   });
 
-  it('reaches the Y.Map itself, not just the shadow', () => {
-    const { yNodes, graph } = freshGraph();
-    const node = rectWith(30);
-    graph.addNode(node);
-
-    expect(yNodes.get(node.id)?.get(TRANSFORM_BASIS)).toEqual({
-      rotation: 0,
-      skew: 30,
-    });
-  });
-
-  it('survives a reopen of the persisted document', () => {
+  it('writes skew, preserves the other basis angle, and preserves skew on an unrelated edit', () => {
     const { ydoc, graph } = freshGraph();
-    const node = rectWith(30);
-    graph.addNode(node);
+    try {
+      const plain = rectWith();
+      const rotates = rectWith(30);
+      const shears = rectWith(30);
+      const moves = rectWith(30);
+      for (const node of [plain, rotates, shears, moves]) graph.addNode(node);
 
-    expect(reopen(ydoc).getNode(node.id)?.components.transform.skew).toBe(30);
-  });
+      graph.updateComponent(plain.id, 'transform', { skew: 12 });
+      expect(graph.getNode(plain.id)?.components.transform.skew).toBe(12);
+      graph.updateComponent(rotates.id, 'transform', { rotation: 23 });
+      graph.updateComponent(shears.id, 'transform', { rotation: 23 });
+      graph.updateComponent(shears.id, 'transform', { skew: 12 });
+      graph.updateComponent(moves.id, 'transform', { x: 40 });
+      expect(graph.getNode(moves.id)?.components.transform).toMatchObject({
+        x: 40,
+        skew: 30,
+      });
 
-  it('persists skew written through a component partial update', () => {
-    const { ydoc, graph } = freshGraph();
-    const node = rectWith();
-    graph.addNode(node);
-
-    graph.updateComponent(node.id, 'transform', { skew: 12 });
-
-    expect(graph.getNode(node.id)?.components.transform.skew).toBe(12);
-    expect(reopen(ydoc).getNode(node.id)?.components.transform.skew).toBe(12);
-  });
-
-  it('merges a skew-only partial with the stored rotation', () => {
-    const { ydoc, graph } = freshGraph();
-    const node = rectWith(30);
-    graph.addNode(node);
-    graph.updateComponent(node.id, 'transform', { rotation: 23 });
-
-    graph.updateComponent(node.id, 'transform', { skew: 12 });
-
-    expect(reopen(ydoc).getNode(node.id)?.components.transform).toMatchObject({
-      rotation: 23,
-      skew: 12,
-    });
-  });
-
-  it('merges a rotation-only partial with the stored skew', () => {
-    const { ydoc, graph } = freshGraph();
-    const node = rectWith(30);
-    graph.addNode(node);
-
-    graph.updateComponent(node.id, 'transform', { rotation: 23 });
-
-    expect(reopen(ydoc).getNode(node.id)?.components.transform).toMatchObject({
-      rotation: 23,
-      skew: 30,
-    });
-  });
-
-  it('keeps skew when an unrelated transform field is updated', () => {
-    const { graph } = freshGraph();
-    const node = rectWith(30);
-    graph.addNode(node);
-
-    graph.updateComponent(node.id, 'transform', { x: 40 });
-
-    expect(graph.getNode(node.id)?.components.transform).toMatchObject({
-      x: 40,
-      skew: 30,
-    });
-  });
-
-  it('does not round skew the way it rounds position and size', () => {
-    const { ydoc, graph } = freshGraph();
-    const node = rectWith(30.5);
-    graph.addNode(node);
-
-    // A rect's x/y/width/height are pixel-snapped on write; skew is an angle,
-    // so the same policy must leave it alone.
-    expect(reopen(ydoc).getNode(node.id)?.components.transform.skew).toBe(30.5);
-  });
-
-  it('omits the default from the read-back POJO, so unsheared nodes are unchanged', () => {
-    const { ydoc, graph } = freshGraph();
-    const node = rectWith();
-    graph.addNode(node);
-
-    const read = reopen(ydoc).getNode(node.id)?.components.transform;
-    expect(read).not.toHaveProperty('skew');
-    expect(read).toEqual({ x: 0, y: 0, width: 100, height: 100, rotation: 0 });
+      withReopened(ydoc, (reloaded) => {
+        expect(reloaded.getNode(plain.id)?.components.transform.skew).toBe(12);
+        expect(reloaded.getNode(rotates.id)?.components.transform).toMatchObject(
+          { rotation: 23, skew: 30 },
+        );
+        expect(reloaded.getNode(shears.id)?.components.transform).toMatchObject(
+          { rotation: 23, skew: 12 },
+        );
+      });
+    } finally {
+      graph.destroy();
+      ydoc.destroy();
+    }
   });
 });
 
 describe('transform rotation — canonical write boundary', () => {
-  it.each([
-    [180, -180],
-    [540, -180],
-    [-180, -180],
-    [-540, -180],
-    [330, -30],
-    [-30, -30],
-    [360, 0],
-    [-0, 0],
-  ])('writes %s as canonical %s', (input, expected) => {
-    const { graph } = freshGraph();
-    const node = rectWith();
-    graph.addNode(node);
-
-    graph.updateComponent(node.id, 'transform', { rotation: input });
-
-    expect(graph.getNode(node.id)?.components.transform.rotation).toBe(expected);
+  it('writes every rotation as its expected canonical angle on an unrotated node', () => {
+    const { ydoc, graph } = freshGraph();
+    try {
+      for (const [input, expected] of [
+        [180, -180],
+        [540, -180],
+        [-180, -180],
+        [-540, -180],
+        [330, -30],
+        [-30, -30],
+        [360, 0],
+        [-0, 0],
+      ] as const) {
+        const node = rectWith();
+        graph.addNode(node);
+        graph.updateComponent(node.id, 'transform', { rotation: input });
+        expect(
+          graph.getNode(node.id)?.components.transform.rotation,
+          `rotation ${Object.is(input, -0) ? '-0' : input}`,
+        ).toBe(expected);
+      }
+    } finally {
+      graph.destroy();
+      ydoc.destroy();
+    }
   });
 
-  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
-    'rejects non-finite rotation %s before persistence',
-    (rotation) => {
-      const { ydoc, graph } = freshGraph();
+  it('rejects every non-finite rotation before persistence', () => {
+    const { ydoc, graph } = freshGraph();
+    try {
       const node = rectWith();
       graph.addNode(node);
       const before = Y.encodeStateVector(ydoc);
-
-      expect(() => graph.updateComponent(node.id, 'transform', { rotation })).toThrow();
-      expect(Y.encodeStateVector(ydoc)).toEqual(before);
-    },
-  );
+      for (const rotation of [
+        Number.NaN,
+        Number.POSITIVE_INFINITY,
+        Number.NEGATIVE_INFINITY,
+      ]) {
+        expect(
+          () => graph.updateComponent(node.id, 'transform', { rotation }),
+          String(rotation),
+        ).toThrow();
+        expect(Y.encodeStateVector(ydoc), String(rotation)).toEqual(before);
+      }
+    } finally {
+      graph.destroy();
+      ydoc.destroy();
+    }
+  });
 });
 
 /**
@@ -200,36 +202,34 @@ describe('transform skew — fail-closed at the Yjs boundary', () => {
     expect(() => rectWith(SINGULAR)).toThrow(/skew/);
   });
 
-  // The state-vector check is what makes this test about the WRITE guard.
-  // Without it the case still passes with the write guard removed: the bad
-  // value lands in the document, and the throw merely arrives later, from the
-  // shadow rebuild that the write itself triggers. "It threw" is not the same
-  // claim as "it refused".
-  it('updateComponent fails closed on a singular skew, before mutating Yjs', () => {
+  it('refuses a singular skew before persistence and reports the precise field', () => {
     const { ydoc, graph } = freshGraph();
-    const node = rectWith(30);
-    graph.addNode(node);
-    const before = Y.encodeStateVector(ydoc);
+    try {
+      const node = rectWith(30);
+      graph.addNode(node);
+      const before = Y.encodeStateVector(ydoc);
 
-    expect(() =>
-      graph.updateComponent(node.id, 'transform', { skew: SINGULAR }),
-    ).toThrow(SceneSchemaError);
-    expect(Y.encodeStateVector(ydoc)).toEqual(before);
-  });
-
-  it('leaves the stored skew untouched when a partial update is refused', () => {
-    const { ydoc, graph } = freshGraph();
-    const node = rectWith(30);
-    graph.addNode(node);
-
-    expect(() =>
-      graph.updateComponent(node.id, 'transform', { skew: SINGULAR }),
-    ).toThrow(SceneSchemaError);
-
-    // The refusal must not have half-written the patch: the previous value
-    // survives, in the shadow and in the persisted document alike.
-    expect(graph.getNode(node.id)?.components.transform.skew).toBe(30);
-    expect(reopen(ydoc).getNode(node.id)?.components.transform.skew).toBe(30);
+      // A late shadow-rebuild error would also throw, but would already have written Yjs.
+      let error: unknown;
+      try {
+        graph.updateComponent(node.id, 'transform', { skew: SINGULAR });
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(SceneSchemaError);
+      expect((error as SceneSchemaError).issue).toMatchObject({
+        component: 'transform',
+        fields: ['skew'],
+      });
+      expect(Y.encodeStateVector(ydoc)).toEqual(before);
+      expect(graph.getNode(node.id)?.components.transform.skew).toBe(30);
+      withReopened(ydoc, (reloaded) => {
+        expect(reloaded.getNode(node.id)?.components.transform.skew).toBe(30);
+      });
+    } finally {
+      graph.destroy();
+      ydoc.destroy();
+    }
   });
 
   it('refuses a singular skew arriving in the same patch as valid fields', () => {
@@ -243,7 +243,9 @@ describe('transform skew — fail-closed at the Yjs boundary', () => {
     // Fail closed means the whole patch is refused, not partly applied — the
     // valid sibling field must not have been written on the way to the throw.
     expect(graph.getNode(node.id)?.components.transform.x).toBe(0);
-    expect(reopen(ydoc).getNode(node.id)?.components.transform.x).toBe(0);
+    withReopened(ydoc, (reloaded) => {
+      expect(reloaded.getNode(node.id)?.components.transform.x).toBe(0);
+    });
   });
 
   it('accepts a steep but invertible skew through the partial path', () => {
@@ -254,9 +256,9 @@ describe('transform skew — fail-closed at the Yjs boundary', () => {
 
     graph.updateComponent(node.id, 'transform', { skew: steep });
 
-    expect(reopen(ydoc).getNode(node.id)?.components.transform.skew).toBe(
-      steep,
-    );
+    withReopened(ydoc, (reloaded) => {
+      expect(reloaded.getNode(node.id)?.components.transform.skew).toBe(steep);
+    });
   });
 
   it('rebuildShadow throws on a singular skew already in the document', () => {
@@ -275,32 +277,5 @@ describe('transform skew — fail-closed at the Yjs boundary', () => {
     yNode.set(TRANSFORM_BASIS, { rotation: 0, skew: SINGULAR });
 
     expect(() => rebuildShadow(yNode)).toThrow(SceneSchemaError);
-  });
-
-  it('names the offending component and field in the typed error', () => {
-    const { graph } = freshGraph();
-    const node = rectWith(30);
-    graph.addNode(node);
-
-    try {
-      graph.updateComponent(node.id, 'transform', { skew: SINGULAR });
-      expect.unreachable('the singular skew should have been refused');
-    } catch (err) {
-      expect(err).toBeInstanceOf(SceneSchemaError);
-      expect((err as SceneSchemaError).issue).toMatchObject({
-        component: 'transform',
-        fields: ['skew'],
-      });
-    }
-  });
-
-  it('omits zero skew decoded from the complete basis', () => {
-    const { ydoc, graph } = freshGraph();
-    const node = rectWith();
-    graph.addNode(node);
-
-    expect(
-      reopen(ydoc).getNode(node.id)?.components.transform,
-    ).not.toHaveProperty('skew');
   });
 });

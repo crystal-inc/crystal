@@ -1,3 +1,4 @@
+import { visitSceneHierarchy } from '@repo/engine/scene';
 import type { TransformComponent } from '@repo/engine/nodes';
 import {
   resolveProgramInputs,
@@ -335,6 +336,14 @@ export class DeltaWireRegistry {
   }
 
   /**
+   * Whether the mirror holds the node: an UPSERT placed it. Interning is not
+   * that — a record referencing a node (an instance's variant) interns it.
+   */
+  isEmitted(nodeId: string): boolean {
+    return this.parentOf.has(nodeId);
+  }
+
+  /**
    * Intern an image src, assigning a fresh monotonic asset id on first sight.
    * On first sight ALSO kicks off the asset's byte load (fire-and-forget,
    * coalesced + idempotent in the registry) so the bytes land on the SEPARATE
@@ -439,21 +448,24 @@ export class DeltaWireRegistry {
    * subtree on the reader and survives the REMOVE, so it keeps its id.
    */
   retireSubtree(nodeId: string): void {
-    this.releaseNodeResources(nodeId);
-    this.projectedTransforms.delete(nodeId);
-    const children = this.childOrder.get(nodeId);
-    if (children !== undefined) {
-      for (const childId of [...children]) {
-        if (this.parentOf.get(childId) !== nodeId) continue;
-        this.retireSubtree(childId);
-      }
-    }
-    this.childOrder.delete(nodeId);
-    if (this.interned.delete(nodeId)) {
-      this.retired.add(nodeId);
-      this.onRetire?.(nodeId);
-    }
-    this.parentOf.delete(nodeId);
+    visitSceneHierarchy(
+      [nodeId],
+      (id) => {
+        this.releaseNodeResources(id);
+        this.projectedTransforms.delete(id);
+        return this.childOrder
+          .get(id)
+          ?.filter((child) => this.parentOf.get(child) === id);
+      },
+      (id) => {
+        this.childOrder.delete(id);
+        if (this.interned.delete(id)) {
+          this.retired.add(id);
+          this.onRetire?.(id);
+        }
+        this.parentOf.delete(id);
+      },
+    );
   }
 }
 

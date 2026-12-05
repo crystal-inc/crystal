@@ -549,6 +549,20 @@ fn offscreen_text_readbacks_reject_content_box_type_delete_and_font_changes() {
         assert!(!state.text_layout_snapshot(1).is_empty());
         if matches!(change, "fallback" | "emoji") {
             for tx in [0.0, -100_000.0] {
+                if change == "emoji" && tx < 0.0 {
+                    // The visible pass removed the emoji alias. Restore and warm
+                    // it before testing a separate removal while offscreen.
+                    state.register_font(
+                        999,
+                        999,
+                        include_bytes!("../src/text/text_fonts/Inter-Regular.ttf"),
+                        400,
+                        0,
+                        2,
+                    );
+                    assert_eq!(settle_at(&mut state, &clock, 0.0), 1);
+                    assert!(!state.text_layout_snapshot(1).is_empty());
+                }
                 settle_at(&mut state, &clock, tx);
                 let before_registration = state.text_layout_snapshot(1);
                 state.register_font(

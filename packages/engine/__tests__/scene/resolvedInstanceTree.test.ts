@@ -15,11 +15,13 @@ import {
 import {
   componentLayerId,
   createInstanceTreeWorkBudget,
+  instanceTreeWorkLimitForPage,
   resolveInstanceTree,
   resolveInstanceTreeResult,
   resolveSceneTarget,
   sceneTargetKey,
   type ComponentIndexReader,
+  type ComponentSourceScene,
   type ComponentLayerPath,
   type SceneTarget,
 } from '../../src/scene';
@@ -32,7 +34,7 @@ function pathKey(path: ComponentLayerPath): string {
 }
 
 function testComponentIndex(
-  graph: SceneGraph,
+  graph: ComponentSourceScene,
   entries: {
     readonly sets: readonly BaseNode[];
     readonly variants: readonly {
@@ -492,6 +494,7 @@ describe('resolved instance tree', () => {
       instanceId: root.id,
     })!;
 
+    expect(cold.root.activeVariant).toBe(graph.getNode(variant.id));
     expect(cold.root.node.components.transform).toMatchObject({
       width: 40,
       height: 30,
@@ -553,7 +556,7 @@ describe('resolved instance tree', () => {
     });
   });
 
-  it('resolves occurrence children against a parent-owned Fill root size', () => {
+  it.each([0, 64])('resolves occurrence children against a parent-owned Fill root size at depth %i', (depth) => {
     const graph = createStandaloneSceneGraph();
     const { set, variant } = setAndVariant(graph, 'fill-root', {
       width: 40,
@@ -589,6 +592,19 @@ describe('resolved instance tree', () => {
       'fill-root-source-child',
       variant.id,
     );
+    let parentId = variant.id;
+    graph.batchUpdate(() => {
+      for (let i = 0; i < depth; i++) {
+        const id = `fill-level-${i}`;
+        parentId = addNode(graph, createTestNode('frame', {
+          transform: { width: 40, height: 20 },
+          componentLayer: { id: componentLayerId(id) },
+          children: graph.getNode(variant.id)!.components.children,
+          layoutChild: layer.components.layoutChild,
+        }), id, parentId).id;
+      }
+      if (depth) graph.moveNode(layer.id, parentId);
+    });
     const parent = addNode(
       graph,
       createTestNode('frame', {
@@ -645,7 +661,7 @@ describe('resolved instance tree', () => {
     ).toBe(200);
     expect(
       occurrence.status === 'resolved' &&
-        occurrence.tree.layers[0]?.node.components.transform.width,
+        occurrence.tree.layers.at(-1)?.node.components.transform.width,
     ).toBe(200);
   });
 
@@ -741,7 +757,7 @@ describe('resolved instance tree', () => {
     });
   });
 
-  it('addresses the same source layer independently in two instances', () => {
+  it('addresses two occurrences independently without materializing either in the graph', () => {
     const graph = createStandaloneSceneGraph();
     const { set, variant } = setAndVariant(graph, 'button', {
       x: 300,
@@ -767,12 +783,23 @@ describe('resolved instance tree', () => {
       ],
     });
 
+    const beforeIds = [...graph.getAllNodes().keys()];
     const firstTree = resolveInstanceTree({
       pageId: PAGE_ID,
       graph,
       components,
       instanceId: first.id,
     });
+    const firstTarget = {
+      kind: 'instance-layer',
+      instanceId: first.id,
+      layerPath: [layerId],
+    };
+    expect(firstTree?.layers.map(({ target }) => target)).toEqual([firstTarget]);
+    const firstLayer = firstTree!.layers[0]!;
+    expect([...graph.getAllNodes().keys()]).toEqual(beforeIds);
+    expect(graph.getNode(sceneTargetKey(firstLayer.target))).toBeUndefined();
+
     const secondTree = resolveInstanceTree({
       pageId: PAGE_ID,
       graph,
@@ -780,9 +807,7 @@ describe('resolved instance tree', () => {
       instanceId: second.id,
     });
 
-    expect(firstTree?.layers).toHaveLength(1);
     expect(secondTree?.layers).toHaveLength(1);
-    const firstLayer = firstTree!.layers[0]!;
     const secondLayer = secondTree!.layers[0]!;
     expect(firstLayer.sourceNode.id).toBe(source.id);
     expect(secondLayer.sourceNode.id).toBe(source.id);
@@ -797,48 +822,16 @@ describe('resolved instance tree', () => {
       x: 510,
       y: 95,
     });
-  });
 
-  it('does not materialize resolved layers in the scene graph', () => {
-    const graph = createStandaloneSceneGraph();
-    const { set, variant } = setAndVariant(graph, 'button');
-    const layerId = componentLayerId('label');
-    const source = addNode(
-      graph,
-      createTestNode('rect', {
-        componentLayer: { id: layerId },
-      }),
-      'source-label',
-      variant.id,
-    );
-    const root = instance(graph, 'button-instance', set, variant, 100, 50);
-    const components = testComponentIndex(graph, {
-      sets: [set],
-      variants: [{ setId: set.id, node: variant }],
-      layers: [
-        { setId: set.id, variantId: variant.id, path: [layerId], node: source },
-      ],
+    expect(firstTree?.layers.map(({ target }) => target)).toEqual([firstTarget]);
+    expect(secondLayer.target).toEqual({
+      kind: 'instance-layer',
+      instanceId: second.id,
+      layerPath: [layerId],
     });
-    const beforeIds = [...graph.getAllNodes().keys()];
-
-    const tree = resolveInstanceTree({
-      pageId: PAGE_ID,
-      graph,
-      components,
-      instanceId: root.id,
-    });
-
-    expect(tree?.layers.map((layer) => layer.target)).toEqual([
-      {
-        kind: 'instance-layer',
-        instanceId: root.id,
-        layerPath: [layerId],
-      },
-    ]);
     expect([...graph.getAllNodes().keys()]).toEqual(beforeIds);
-    expect(
-      graph.getNode(sceneTargetKey(tree!.layers[0]!.target)),
-    ).toBeUndefined();
+    expect(graph.getNode(sceneTargetKey(firstLayer.target))).toBeUndefined();
+    expect(graph.getNode(sceneTargetKey(secondLayer.target))).toBeUndefined();
   });
 
   it('resolves a complete logical path through a nested instance', () => {
@@ -1930,7 +1923,7 @@ describe('resolved instance tree', () => {
     ).toBeUndefined();
   });
 
-  it('rejects deep clipped occurrences before quadratic path output allocation', () => {
+  it('resolves a deep clipped occurrence and materializes only requested paths and clips', () => {
     const graph = createStandaloneSceneGraph();
     const { set, variant } = setAndVariant(graph, 'deep-output');
     let parentId = variant.id;
@@ -1953,15 +1946,72 @@ describe('resolved instance tree', () => {
       layers: [],
     });
 
-    expect(
-      resolveInstanceTreeResult({
-        pageId: PAGE_ID,
-        graph,
-        components,
-        instanceId: root.id,
-      }),
-    ).toEqual({ status: 'rejected' });
+    const result = resolveInstanceTreeResult({ pageId: PAGE_ID, graph, components, instanceId: root.id });
+    expect(result.status).toBe('resolved');
+    if (result.status !== 'resolved') throw new Error('missing occurrence');
+    const leaf = result.tree.layers.at(-1)!;
+    expect(leaf.layerPath).toHaveLength(1_100);
+    expect(leaf.layerPath.at(-1)).toBe('layer-1099');
+    expect(leaf.clipChain.length).toBeGreaterThanOrEqual(1_099);
+    expect(leaf.target.kind === 'instance-layer' && leaf.target.layerPath).toBe(leaf.layerPath);
+    const parent = result.tree.layers.at(-2)!;
+    expect(leaf.clipAncestor?.parent).toBe(parent.clipAncestor);
+    expect(leaf.clipAncestor?.clip).toBe(leaf.clipChain.at(-1));
+    expect(leaf.parentTarget?.kind === 'instance-layer' && leaf.parentTarget.layerPath).toBe(parent.layerPath);
   });
+
+  it('resolves a chain of 4096 nested component instances through the innermost layer', () => {
+    const graph = createStandaloneSceneGraph();
+    const depth = 4096;
+    // Component sources can live on another page. Build its read index directly
+    // so this resolver regression does not benchmark thousands of unrelated CRDT writes.
+    const nodes = new Map<string, BaseNode>();
+    const sets: BaseNode[] = [];
+    const variants: { setId: string; node: BaseNode }[] = [];
+    const childIds = new Map<string, string[]>();
+    for (let i = 0; i < depth; i++) {
+      const setId = `set-${i}`;
+      const variantId = `variant-${i}`;
+      const set = { ...createTestNode('frame', { componentSet: { defaultVariantId: variantId, variantAxes: [] } }), id: setId };
+      const variant = { ...createTestNode('frame', { componentVariant: { coordinates: {} } }), id: variantId, parentId: setId };
+      sets.push(set);
+      variants.push({ setId, node: variant });
+      nodes.set(setId, set);
+      nodes.set(variantId, variant);
+      const leaf = i + 1 === depth;
+      const id = leaf ? 'leaf' : `instance-${i + 1}`;
+      const child = createTestNode(leaf ? 'rect' : 'frame', {
+        componentLayer: { id: componentLayerId(id) },
+        ...(leaf ? {} : { instance: { componentSetId: `set-${i + 1}`, variantId: `variant-${i + 1}` } }),
+      });
+      nodes.set(id, { ...child, id, parentId: variantId });
+      childIds.set(setId, [variantId]);
+      childIds.set(variantId, [id]);
+    }
+    const source: ComponentSourceScene = {
+      getNode: id => nodes.get(id),
+      getChildIds: id => childIds.get(id) ?? [],
+      getChildren: id => (childIds.get(id) ?? []).map(child => nodes.get(child)!),
+      getDescendants: () => { throw new Error('occurrence projection must visit direct children'); },
+    };
+    const root = instance(graph, 'root', sets[0]!, variants[0]!.node, 0, 0);
+    const components = testComponentIndex(source, { sets, variants, layers: [] });
+    const tree = resolveInstanceTree({ pageId: PAGE_ID, graph, components, instanceId: root.id });
+    expect(tree?.layers).toHaveLength(depth);
+    const leaf = tree!.layers.at(-1)!;
+    expect(leaf.node.id).toBe('leaf');
+    expect(leaf.layerPath).toHaveLength(depth);
+    const hierarchy = tree!.hierarchy;
+    const selected = hierarchy.find({
+      kind: 'instance-layer',
+      instanceId: root.id,
+      layerPath: leaf.layerPath,
+    });
+    expect(selected).toBe(leaf);
+    expect(hierarchy.parentOf(leaf)).toBe(tree!.layers[depth - 2]);
+    expect(hierarchy.childrenOf(tree!.root)).toEqual([tree!.layers[0]]);
+    graph.destroy();
+  }, 30_000);
 
   it('honors a caller-owned aggregate occurrence work budget', () => {
     const graph = createStandaloneSceneGraph();
@@ -2088,7 +2138,7 @@ describe('resolved instance tree', () => {
     return { graph, components, entries };
   }
 
-  it('keeps the source layer behavior, entry ids included, on every occurrence', () => {
+  it('keeps behavior entry ids on occurrences and mints them for an independent duplicate', () => {
     const { graph, components, entries } = behaviorFixture();
     for (const instanceId of ['inst-a', 'inst-b']) {
       const tree = resolveInstanceTree({
@@ -2106,10 +2156,7 @@ describe('resolved instance tree', () => {
       );
       expect(layer.node.components.behavior!.entries[0]!.id).toBe('src-e1');
     }
-  });
 
-  it('mints fresh entry ids only for a genuine duplicate', () => {
-    const { graph, entries } = behaviorFixture();
     const source = graph.getNode('source-label')!;
     const clone = cloneNode(source, 'independent');
     const clonedEntry = clone.components.behavior!.entries[0]!;
@@ -2117,5 +2164,16 @@ describe('resolved instance tree', () => {
     const { id: _cloneId, ...clonedContent } = clonedEntry;
     const { id: _sourceId, ...sourceContent } = entries[0]!;
     expect(clonedContent).toEqual(sourceContent);
+  });
+});
+
+describe('instanceTreeWorkLimitForPage', () => {
+  it('keeps the default for an ordinary page and grows with a large one', () => {
+    // A small page with a multiplying instance tree is still refused at the
+    // default; a page that is simply large is allowed work in proportion.
+    expect(instanceTreeWorkLimitForPage(0)).toBe(1_000_000);
+    expect(instanceTreeWorkLimitForPage(10_000)).toBe(1_000_000);
+    expect(instanceTreeWorkLimitForPage(100_000)).toBe(6_400_000);
+    expect(instanceTreeWorkLimitForPage(100_000.9)).toBe(6_400_000);
   });
 });

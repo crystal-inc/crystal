@@ -13,6 +13,10 @@ const productPreviewLoaderPath = join(
   root,
   'packages/client/product/src/features/editor/core/render-core/loadPreviewRenderCore.ts',
 );
+const sceneMirrorLoaderPath = join(
+  root,
+  'packages/client/product/src/features/editor/core/render-core/loadSceneMirrorViewer.ts',
+);
 const productDeclarationPath = join(
   root,
   'packages/client/product/src/shared/render-core/render-core.d.ts',
@@ -52,6 +56,7 @@ function matchingPaths(pattern: RegExp): string[] {
 const webLoader = readIfPresent(webLoaderPath);
 const productLoader = readFileSync(productLoaderPath, 'utf8');
 const productPreviewLoader = readFileSync(productPreviewLoaderPath, 'utf8');
+const sceneMirrorLoader = readFileSync(sceneMirrorLoaderPath, 'utf8');
 const sourceFiles = [
   ...enumerateSourceFiles(join(root, 'apps/web/src')),
   ...enumerateSourceFiles(join(root, 'packages/client/product/src')),
@@ -86,7 +91,7 @@ const turbo = JSON.parse(readFileSync(join(root, 'turbo.json'), 'utf8')) as {
 };
 
 describe('web host render-core loader ownership', () => {
-  it('keeps the full visible loader in web and only a narrow offscreen loader in product', () => {
+  it('keeps the editor renderer in web and restricts Product to preview and scene replay loaders', () => {
     expect(existsSync(webLoaderPath)).toBe(true);
     expect(existsSync(productPreviewLoaderPath)).toBe(true);
     expect(
@@ -96,6 +101,7 @@ describe('web host render-core loader ownership', () => {
     ).toEqual([
       'apps/web/src/host/loadRenderCore.web.ts',
       'packages/client/product/src/features/editor/core/render-core/loadPreviewRenderCore.ts',
+      'packages/client/product/src/features/editor/core/render-core/loadSceneMirrorViewer.ts',
     ]);
 
     expect(webLoader).toContain(
@@ -125,6 +131,22 @@ describe('web host render-core loader ownership', () => {
     ]) {
       expect(productPreviewLoader).not.toContain(visibleRendererMarker);
     }
+
+    // The mirror paints a replay into its own canvas while the editor opens.
+    expect(sceneMirrorLoader).toContain('SceneMirrorReplayTarget');
+    for (const editorOwnerMarker of [
+      'CanvasStateProvider',
+      'WebRenderCoreHostV1',
+      'samplePixel',
+      'FRAME_METRICS_BYTES',
+    ]) {
+      expect(sceneMirrorLoader).not.toContain(editorOwnerMarker);
+    }
+    expect(
+      matchingPaths(/from\s+['"][^'"]*\/loadSceneMirrorViewer['"]/g),
+    ).toEqual([
+      'packages/client/product/src/features/editor/core/render-mirror/sceneMirrorPreview.ts',
+    ]);
   });
 
   it('keeps one ambient generated-module declaration beside the shared preview consumer', () => {

@@ -18,7 +18,8 @@ import { useActiveTool } from './useTool';
  *                       vertex controls)
  *   - 'frame-presets' — the frame tool is active AND on its Frame sub-tool
  *                       (preset sizes)
- *   - 'selection'     — one or more nodes selected
+ *   - 'selection'     — one or more nodes selected (settled, not a pending
+ *                       pointer selection)
  *   - 'default'       — nothing to inspect: show the canvas view options
  *
  * Order matters. The frame tool ordinarily outranks selection: picking the
@@ -45,9 +46,11 @@ export type InspectorContent =
 export function useInspectorContent(): InspectorContent {
   const canvas = useSharedInspectorSession();
   const ports = useCanvasPorts();
+  // The presented selection, like the panel's own content: a press or a
+  // marquee in flight keeps the previous view instead of opening it empty.
   const selection = useStore(
     canvas?.binding.state.selection ?? ports.selection,
-    (state) => state.selection,
+    (state) => state.settledSelection,
   );
   const editingPathId = useStore(
     canvas?.binding.state.selection ?? ports.selection,

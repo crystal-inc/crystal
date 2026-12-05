@@ -7,6 +7,7 @@
  * this is the one place under `__tests__` allowed to read Yjs keys.
  */
 import * as Y from 'yjs';
+import { isTextLayoutFormat } from '@repo/engine/nodes';
 
 type RawFact =
   | {
@@ -76,21 +77,6 @@ function copyWriteFacts(
   return facts;
 }
 
-const TEXT_GEOMETRY_KEYS = new Set([
-  'fontSize',
-  'fontFamily',
-  'fontWeight',
-  'fontStyle',
-  'lineHeight',
-  'letterSpacing',
-  'textCase',
-  'paragraphIndent',
-  'listStyle',
-  'bulletStyle',
-  'paragraphSpacing',
-  'textAlign',
-]);
-
 function hasQuantities(key: string): boolean {
   return (
     [
@@ -101,7 +87,7 @@ function hasQuantities(key: string): boolean {
       'transform:basis',
     ].includes(key) ||
     (key.startsWith('text:mark:') &&
-      TEXT_GEOMETRY_KEYS.has(key.slice('text:mark:'.length))) ||
+      isTextLayoutFormat(key.slice('text:mark:'.length))) ||
     [
       'text:content',
       'text:doc',
@@ -136,12 +122,12 @@ function normalizedKeys(fact: RawFact): readonly string[] {
     if (fact.path[0] !== 'text:doc') return [];
     if (fact.inserted || fact.deleted) return ['text:content'];
     return fact.formatKeys
-      .filter((key) => TEXT_GEOMETRY_KEYS.has(key))
+      .filter((key) => isTextLayoutFormat(key))
       .map((key) => `text:mark:${key}`);
   }
   if (fact.path[0] === 'text:doc') {
     return fact.keys
-      .filter(({ key }) => TEXT_GEOMETRY_KEYS.has(key))
+      .filter(({ key }) => isTextLayoutFormat(key))
       .map(({ key }) => `text:mark:${key}`);
   }
   if (fact.path.length > 0) return fact.path[0] === 'strokes' ? ['stroke'] : [];

@@ -20,6 +20,9 @@ import type { NativePresentMetrics } from '@repo/renderer/render-core/readback/F
 
 /** Serialized size of the appended block. Mirrors `NATIVE_PRESENT_METRICS_BYTES`. */
 export const NATIVE_PRESENT_METRICS_BYTES = 32;
+const DISPLAY_BYTES = 24;
+const RENDER_BANDS_BYTES = 4 + 32 * 4;
+const DISPLAY_MAGIC = 0x314d444e; // NDM1
 
 /** ASCII `NPM1`, little-endian. Mirrors `NATIVE_PRESENT_METRICS_MAGIC`. */
 export const NATIVE_PRESENT_METRICS_MAGIC = 0x314d504e;
@@ -108,7 +111,24 @@ function readBlockAt(
   if (view.getUint32(0, true) !== NATIVE_PRESENT_METRICS_MAGIC) return null;
   const ms = (byteOffset: number): number =>
     view.getUint32(byteOffset, true) / 1000;
+  // NDM1 precedes NPM1 in builds that report Metal drawable confirmations.
+  const display = offset >= DISPLAY_BYTES ? new DataView(buf, offset - DISPLAY_BYTES, DISPLAY_BYTES) : null;
+  const bandsOffset = offset - DISPLAY_BYTES - RENDER_BANDS_BYTES;
+  const bands = bandsOffset >= 0 && display?.getUint32(0, true) === DISPLAY_MAGIC
+    ? new DataView(buf, bandsOffset, RENDER_BANDS_BYTES)
+    : null;
   return {
+    ...(bands?.getUint32(0, true) === 0x3148524e ? { // NRH1
+      renderTimeBands: Array.from({ length: 32 }, (_, i) => bands.getUint32(4 + i * 4, true)),
+    } : {}),
+    ...(display?.getUint32(0, true) === DISPLAY_MAGIC ? {
+      display: {
+        observed: display.getUint32(4, true),
+        displayed: display.getUint32(8, true),
+        displayedFull: display.getUint32(12, true),
+        latestTimeSeconds: display.getFloat64(16, true),
+      }
+    } : {}),
     presentToPresentMs: ms(4),
     betweenFramesMs: ms(8),
     nextDrawableMs: ms(12),
@@ -117,4 +137,16 @@ function readBlockAt(
     presentedFrames: view.getUint32(24, true),
     missedDrawables: view.getUint32(28, true),
   };
+}
+
+/** Actual Metal display timestamps in callback order, independent of WebView progress. */
+export function readDisplayHistory(buf: ArrayBuffer, offset: number) {
+  if (offset < 0 || offset + 12 > buf.byteLength) return null;
+  const view = new DataView(buf, offset);
+  if (view.getUint32(0, true) !== 0x3148444e) return null; // NDH1
+  const total = view.getUint32(4, true);
+  const count = view.getUint32(8, true);
+  if (count > 128 || count > total || 12 + count * 8 > view.byteLength) return null;
+  const times = Array.from({ length: count }, (_, i) => view.getFloat64(12 + i * 8, true) * 1000);
+  return { total, times };
 }

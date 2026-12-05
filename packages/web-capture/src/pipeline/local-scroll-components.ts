@@ -1,5 +1,5 @@
 import type { WebImportLayerNode } from '@repo/api-contracts';
-import { CaptureFailedError, type CaptureHost } from '../capture-host';
+import { CaptureControlChangedPageError, type CaptureHost } from '../capture-host';
 import { parseColor } from '../css-paints';
 
 type ScrollFacts = NonNullable<
@@ -23,9 +23,17 @@ export async function observeLocalScrollComponents(
   host: CaptureHost,
   stateKey: string,
   rootKey?: string,
+  probeControls = true,
 ): Promise<LocalScrollComponent[]> {
-  return (await observeLocalScrollComponentScope(host, stateKey, rootKey))
-    .components;
+  return (
+    await observeLocalScrollComponentScope(
+      host,
+      stateKey,
+      rootKey,
+      false,
+      probeControls,
+    )
+  ).components;
 }
 
 /** Observe a mounted component's actual scrollers without replacing the page registry. */
@@ -34,10 +42,11 @@ export async function observeLocalScrollComponentScope(
   stateKey: string,
   rootKey?: string,
   excludeRoot = false,
+  probeControls = true,
 ): Promise<LocalScrollComponentScope> {
   const observed = await host
     .evaluate(
-      async ({ stateKey, rootKey, excludeRoot }) => {
+      async ({ stateKey, rootKey, excludeRoot, probeControls }) => {
         const state = globalThis as unknown as Record<string, unknown>;
         const entries = state[stateKey] as
           | { el: HTMLElement; document: boolean }[]
@@ -340,6 +349,7 @@ export async function observeLocalScrollComponentScope(
             observedSelection = false;
           try {
             if (
+              probeControls &&
               selected.length > 1 &&
               selected.length <= 24 &&
               selectedIndex >= 0
@@ -527,16 +537,14 @@ export async function observeLocalScrollComponentScope(
           discoveredCount: observedCandidates.length,
         };
       },
-      { stateKey, rootKey: rootKey ?? null, excludeRoot },
+      { stateKey, rootKey: rootKey ?? null, excludeRoot, probeControls },
     )
     .catch((error: unknown) => {
       if (
         error instanceof Error &&
         error.message.includes('CRYSTAL_CAPTURE_UNSAFE_SCROLL_CONTROL')
       )
-        throw new CaptureFailedError(
-          'capture failed: a scroll control changed content outside its component',
-        );
+        throw new CaptureControlChangedPageError();
       throw error;
     });
   return {

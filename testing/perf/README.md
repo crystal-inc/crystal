@@ -194,7 +194,7 @@ the other two.
 ## Scenario scripts
 
 `src/script/types.ts` defines a `Script` (`{ id, scene, steps }`) as DATA — a
-`Step` union of `pointer`, `key`, `camera`, `tool`, `idle`, and `settle`. `scene` names
+`Step` union of `pointer`, `key`, `camera`, `tool`, `resize-node`, `idle`, and `settle`. `scene` names
 a `SCENE_MANIFEST` id; it is inert to the interpreter itself, read by whatever
 loads the scene before running the script (`runScenario`, below), not by
 `runScript`.
@@ -218,6 +218,9 @@ step, in order:
   is ignored when `hover` is true, and `from` itself is visited by a real
   `pointermove` (there is no `pointerdown` to carry it otherwise). Omitted,
   every existing script's click/drag/release shape is unchanged byte-for-byte.
+- **`resize-node`** changes a layer's width through the scene graph. The
+  `variant-edit` script installs a variant with one child and four instances
+  before measurement, then resizes the source child twice and settles each edit.
 - **`key`** dispatches `keydown` (`repeat` times, each `flushFrames(1)`
   between, `event.repeat` true after the first) then one `keyup`, on `window`
   — where `KeyboardEmitter` (`@repo/renderer`) listens, live under headless
@@ -610,7 +613,7 @@ A gate can never be declared on `geometryPatches` / `geometryPasses` /
 map `collect.ts` exports, not a second copy of the four names) and throw
 rather than silently treating a `null` value as a measured `0`.
 
-**The committed `gates.json`** declares three gates, each measured for real
+**The committed `gates.json`** declares five gates, each measured
 against `mixed-1506` and `mixed-4506` (a ~2.99x node-count separation —
 `4506 / 1506`, computed from `SCENE_MANIFEST`, not a round "3x"):
 
@@ -619,9 +622,10 @@ against `mixed-1506` and `mixed-4506` (a ~2.99x node-count separation —
 | `effectiveSceneGraph` | `marquee` | `O(1)`   | `12 / 12` = 1.000 |
 | `resolveSceneTarget`  | `resize`  | `O(1)`   | `5 / 5` = 1.000   |
 | `framesSignalled`     | `pan`     | `O(1)`   | `12 / 12` = 1.000 |
+| `deltaRecords`        | `variant-edit` | `O(1)` | `10 / 10` = 1.000 |
+| `framesSignalled`     | `variant-edit` | `O(1)` | `2 / 2` = 1.000 |
 
-All three are genuinely flat, not merely within a wide tolerance — `tolerance:
-1.3` on every gate. Resize replaces hover for the resolver gate because the
+Each gate uses a tolerance of 1.3. Resize replaces hover for the resolver gate because the
 parent-entry fast path now correctly handles every hit in the hover script
 without calling that resolver. `mixed-15006` is deliberately excluded from the
 committed gates: even after batched scene loading, adding it to every scaling
@@ -736,6 +740,10 @@ scene's bytes (re-blessed in `sceneManifest.ts`) and three metrics joined the se
 (`hostProgramRegistrations`, `programLiveVisible`, `programEffectBakes`): a
 version-1 baseline reads as "no usable baseline" rather than attributing those
 moves to the pull request under review.
+
+Version 3 exists because a scene load now drains staged landings and a
+streaming page before counters reset, which moves counters against an older
+baseline.
 
 ### What the comment says
 

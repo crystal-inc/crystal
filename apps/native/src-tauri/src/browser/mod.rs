@@ -14,6 +14,8 @@ mod capture;
 #[cfg(target_os = "macos")]
 mod capture_session;
 #[cfg(target_os = "macos")]
+mod host_lookup;
+#[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
 mod snapshot;
@@ -154,7 +156,7 @@ pub async fn browser_screenshot(webview: tauri::Webview, id: String, capture_id:
         use tauri::Manager;
         let (send, receive) = tokio::sync::oneshot::channel();
         on_main(webview.app_handle(), move || macos::screenshot(&id, capture_id, options, Box::new(move |result| { let _ = send.send(result); }))).await?;
-        return receive.await.map_err(|_| "screenshot-failed".to_string())?;
+        receive.await.map_err(|_| "screenshot-failed".to_string())?
     }
     #[cfg(not(target_os = "macos"))]
     { let _ = (id, capture_id, options); Err("Embedded browsing is available on macOS".into()) }
@@ -220,6 +222,33 @@ pub async fn browser_set_picker_busy(
         Err("Embedded browsing is available on macOS".into())
     }
 }
+/// What the element picker would pick at a viewport point of the guest's current document, as
+/// JSON; `"null"` when nothing pickable is there. Bounded to 2 s.
+#[tauri::command]
+pub async fn browser_element_at(
+    webview: tauri::Webview,
+    id: String,
+    x: f64,
+    y: f64,
+) -> Result<String, String> {
+    trusted_caller(&webview)?;
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        let (send, receive) = tokio::sync::oneshot::channel();
+        on_main(webview.app_handle(), move || macos::element_at(&id, x, y, send)).await?;
+        match tokio::time::timeout(std::time::Duration::from_secs(2), receive).await {
+            Ok(Ok(answer)) => answer,
+            Ok(Err(_)) => Err("Browser session is closed".into()),
+            Err(_) => Err("Element lookup timed out".into()),
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (id, x, y);
+        Err("Embedded browsing is available on macOS".into())
+    }
+}
 #[tauri::command]
 pub async fn browser_clear_selection(webview: tauri::Webview, id: String) -> Result<(), String> {
     trusted_caller(&webview)?;
@@ -232,6 +261,27 @@ pub async fn browser_clear_selection(webview: tauri::Webview, id: String) -> Res
     {
         let _ = id;
         Err("Embedded browsing is available on macOS".into())
+    }
+}
+
+/// Whether `url`'s host name resolves on this device (`host_lookup.rs`):
+/// `"resolves"`, `"unresolvable"` (the resolver says the name does not exist)
+/// or `"unknown"` — which includes no answer within its bound. Contacts nothing
+/// but the system resolver, off the main thread.
+#[tauri::command]
+pub async fn browser_resolve_host(
+    webview: tauri::Webview,
+    url: String,
+) -> Result<&'static str, String> {
+    trusted_caller(&webview)?;
+    #[cfg(target_os = "macos")]
+    {
+        return Ok(host_lookup::lookup(&url).await.wire());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = url;
+        Ok("unknown")
     }
 }
 

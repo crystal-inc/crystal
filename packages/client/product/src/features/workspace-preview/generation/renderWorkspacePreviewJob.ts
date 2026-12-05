@@ -2,6 +2,7 @@ import type { ViewportState } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraphLike } from '@repo/engine/scene';
 import { cssToRgb24 } from '@repo/paint';
 import { createTextLayoutMetricsChannel } from '@repo/renderer/render-core/readback/TextLayoutMetricsChannel';
+import { sceneTextWorkingBytes } from '@repo/renderer/render-core/readback/export/textWorkingBytes';
 import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
 import type { prepareCandidateRenderGeometryReadWithMetrics } from '@repo/renderer/render-core/candidateRenderGeometry';
 import { capturePreparedScene } from '@repo/renderer/render-core/capture';
@@ -27,7 +28,7 @@ import type { WorkspacePreviewFraming } from './workspacePreviewViewport';
 
 export type PreviewClone = Pick<
   WorkspaceDoc,
-  'getPages' | 'destroy' | 'componentIndex'
+  'getPages' | 'getUserPages' | 'destroy' | 'componentIndex'
 >;
 export type PreviewSerializer = Pick<
   DeltaSerializerV2,
@@ -108,7 +109,7 @@ export async function renderWorkspacePreviewJob({
       signal,
       async (lateClone) => lateClone.destroy(),
     );
-    const pages = clone.getPages();
+    const pages = clone.getUserPages();
     const page = input.pageId
       ? pages.find((value) => value.id === input.pageId)
       : pages[0];
@@ -256,14 +257,22 @@ export async function renderPreviewPage({
         dpr: 1,
         background: format === 'png' ? 0 : cssToRgb24(background),
         format,
+        // A region lays out every text of the page, past the default's ~500 paragraphs.
+        textWorkingBytes: sceneTextWorkingBytes(page.sceneGraph),
       },
       signal,
     });
+    // An image the renderer could not prepare within its budget is drawn as a
+    // placeholder and reported, exactly as an unreadable one is.
+    const drawnShort = result.diagnostics.length > 0;
     return {
       bytes: result.bytes,
       mimeType: result.mimeType,
-      ...(resources.missingImages
-        ? { incomplete: resources.missingImages.length > 0 }
+      ...(resources.missingImages || drawnShort
+        ? {
+            incomplete:
+              (resources.missingImages?.length ?? 0) > 0 || drawnShort,
+          }
         : {}),
     };
   } catch (error) {

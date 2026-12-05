@@ -17,6 +17,8 @@ import {
 } from '@repo/engine/scene';
 import { resolvedTargetVisualBounds } from './resolvedSelectionGeometry';
 
+export { isLinearSegmentNode } from './linearSegmentSelection';
+
 /** Renderer-facing read model; Product owns mutation and ordering semantics. */
 export interface RendererSceneSelection {
   /** Immutable between selection writes; hover and drop-target changes retain it. */
@@ -30,6 +32,8 @@ export interface RendererSceneRead {
   readonly graph: SceneGraphLike;
   readonly components: ComponentIndexReader;
   readonly projectLayoutNode?: ResolveInstanceTreeInput['projectLayoutNode'];
+  /** Resolutions shared with the canvas's other readers. */
+  readonly memo?: ResolveInstanceTreeInput['memo'];
 }
 
 export type SelectionEligibility<T> =

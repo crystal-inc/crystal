@@ -36,5 +36,5 @@ rejected, because shortening a rewritten region could erase existing content.
 The edit region can cover only part of a large repeated series. Style propagation requires one
 recent, unambiguous attribute edit and at least one matching edit from the model; it skips authored,
 hidden, locked and bound peers, then revalidates the full patch. The caption shows the actual number
-of layers in that patch. The synthetic live audit and offline replay are in `docs/audits/`; neither
-proves quality on varied real design work, which still needs continued manual evaluation.
+of layers in that patch. Synthetic audits do not prove quality on varied real design work, which
+still needs continued manual evaluation.

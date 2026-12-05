@@ -82,6 +82,18 @@ interface DocumentFontBootstrapResult {
 }
 
 /**
+ * A document's fonts on their way in. `local` settles once every face the
+ * document carries or this device has cached is registered (or has failed):
+ * text measured after it measures against the document's own faces rather
+ * than against a fallback it would have to measure again. `done` also waits
+ * for the faces fetched from the network.
+ */
+export interface DocumentFontLoad {
+  readonly local: Promise<void>;
+  readonly done: Promise<DocumentFontBootstrapResult>;
+}
+
+/**
  * Module-level token identifying which `DocObserverHandle` currently owns the
  * shared harfbuzz doc-font-count slot. Each `attach` claims ownership (last
  * attach wins), mirroring how a page switch re-points the live observer. Under
@@ -233,13 +245,24 @@ export function createDocObserverHandle(
  * `scanned` is the page's font scan when the caller already holds one (the
  * same scan it handed the observer); omitted, the page is scanned here.
  */
-export async function loadDocumentFonts(
+export function loadDocumentFonts(
   page: Pick<WorkspacePage, 'sceneGraph'>,
   loader: FontLoader = getSharedFontLoader(),
   handle?: DocObserverHandle,
   embedded: readonly WorkspaceFontResource[] = [],
   scanned: readonly UsedFont[] = scanDocFonts(page.sceneGraph),
 ): Promise<DocumentFontBootstrapResult> {
+  return startDocumentFontLoad(page, loader, handle, embedded, scanned).done;
+}
+
+/** {@link loadDocumentFonts}, telling apart the faces already on this device. */
+export function startDocumentFontLoad(
+  page: Pick<WorkspacePage, 'sceneGraph'>,
+  loader: FontLoader = getSharedFontLoader(),
+  handle?: DocObserverHandle,
+  embedded: readonly WorkspaceFontResource[] = [],
+  scanned: readonly UsedFont[] = scanDocFonts(page.sceneGraph),
+): DocumentFontLoad {
   const fontCount = new Set(
     documentFontRequirements(scanned, embedded).map((f) =>
       fontTupleKey(f.family, f.weight, f.italic),
@@ -261,7 +284,7 @@ export async function loadDocumentFonts(
     setCurrentDocFontCount(fontCount);
   }
 
-  return ensureDocumentFontsResident(page, loader, scanned, embedded);
+  return startFontsResident(scanned, loader, embedded);
 }
 
 /** Saved fallback faces participate in shaping without being named by a text node. */
@@ -311,22 +334,69 @@ export function ensureDocumentFontsResident(
 }
 
 /** `ensureDocumentFontsResident` for fonts already scanned, with no page at hand. */
-export async function ensureFontsResident(
+export function ensureFontsResident(
   scanned: readonly UsedFont[],
   loader: FontLoader = getSharedFontLoader(),
   embedded: readonly WorkspaceFontResource[] = [],
 ): Promise<DocumentFontBootstrapResult> {
+  return startFontsResident(scanned, loader, embedded).done;
+}
+
+function startFontsResident(
+  scanned: readonly UsedFont[],
+  loader: FontLoader,
+  embedded: readonly WorkspaceFontResource[],
+): DocumentFontLoad {
+  const failed: UsedFont[] = [];
+  // Each face's local step answers with the face when it still needs the
+  // network (no copy here, or a cached copy that would not register).
+  const localSteps = registerLocalFonts(scanned, embedded, failed);
+  // A face goes to the network as soon as its own local step answers.
+  const remote = localSteps.then((steps) =>
+    Promise.all(
+      steps.map(async (step) => {
+        const font = await step;
+        if (font === null) return;
+        try {
+          await loader.ensureFontLoaded(font.family, font.weight, font.italic);
+        } catch (err) {
+          failed.push(font);
+          console.warn(
+            `[loadDocumentFonts] failed to load ${font.family} ${font.weight}${font.italic ? ' italic' : ''}`,
+            err,
+          );
+        }
+      }),
+    ),
+  );
+  return {
+    local: localSteps.then(
+      (steps) => Promise.all(steps).then(() => undefined),
+      () => undefined,
+    ),
+    done: remote.then(() => ({ scanned, failed })),
+  };
+}
+
+async function registerLocalFonts(
+  scanned: readonly UsedFont[],
+  embedded: readonly WorkspaceFontResource[],
+  failed: UsedFont[],
+): Promise<readonly Promise<UsedFont | null>[]> {
   const required = documentFontRequirements(scanned, embedded);
-  if (required.length === 0) return { scanned, failed: [] };
+  if (required.length === 0) return [];
 
   // Embedded faces own their tuples, including saved fallbacks. Read only
   // the remaining tuples' canonical binaries from both persistence stores;
   // unrelated families and deferred subsets stay on disk.
   const cacheRequired = required.filter(
     (font) =>
-      !findDocumentFonts(embedded, font.family, font.weight, font.italic).length,
+      !findDocumentFonts(embedded, font.family, font.weight, font.italic)
+        .length,
   );
-  const cached = cacheRequired.length ? await loadCachedFonts(cacheRequired) : [];
+  const cached = cacheRequired.length
+    ? await loadCachedFonts(cacheRequired)
+    : [];
   const cachedByTuple = new Map<string, CachedFontEntry>();
   // Two-pass deterministic preference, independent of IDB enumeration order:
   //   pass 1 — accept ONLY canonical multi-subset entries (`subsetTag === 'latin'`).
@@ -354,78 +424,66 @@ export async function ensureFontsResident(
     cachedByTuple.set(k, entry);
   }
 
-  const failed: UsedFont[] = [];
-  await Promise.all(
-    required.map(async (font) => {
-      const exact = findDocumentFonts(
-        embedded,
-        font.family,
-        font.weight,
-        font.italic,
-      );
-      if (exact.length) {
-        try {
-          await registerDocumentFonts(
-            exact,
-            font.family,
-            font.weight,
-            font.italic,
-          );
-        } catch (error) {
-          failed.push(font);
-          console.warn(
-            `[loadDocumentFonts] exact document font failed for ${font.family}`,
-            error,
-          );
-        }
-        return;
-      }
-      const hit = cachedByTuple.get(
-        fontTupleKey(font.family, font.weight, font.italic),
-      );
-      if (hit) {
-        // Cache hit: register the cached TTF directly and bump LRU
-        // position. Skips both the manifest CSS fetch and the binary
-        // fetch entirely. Failures here drop through to the network path
-        // below — a corrupt cached binary shouldn't black-hole the font.
-        try {
-          // Preserve persisted axes when available (variable font with
-          // explicit `wght` stamp); otherwise default to `{ wght: weight }`.
-          // Static single-weight binaries don't carry axes — the hint is
-          // ignored when the binary lacks a wght axis, and used to pin the
-          // right weight when it has one.
-          const axes = hit.axes ?? { wght: font.weight };
-          await registerFont(font.family, hit.ttf, {
-            weight: font.weight,
-            italic: font.italic,
-            axes,
-          });
-          touchFont(
-            font.family,
-            font.weight,
-            font.italic,
-            hit.source,
-            hit.subsetTag,
-          );
-          return;
-        } catch (err) {
-          console.warn(
-            `[loadDocumentFonts] cached binary for ${font.family} ${font.weight}${font.italic ? ' italic' : ''} failed to register — refetching`,
-            err,
-          );
-          // Fall through to the loader path below.
-        }
-      }
+  return required.map(async (font): Promise<UsedFont | null> => {
+    const exact = findDocumentFonts(
+      embedded,
+      font.family,
+      font.weight,
+      font.italic,
+    );
+    if (exact.length) {
       try {
-        await loader.ensureFontLoaded(font.family, font.weight, font.italic);
-      } catch (err) {
+        await registerDocumentFonts(
+          exact,
+          font.family,
+          font.weight,
+          font.italic,
+        );
+      } catch (error) {
         failed.push(font);
         console.warn(
-          `[loadDocumentFonts] failed to load ${font.family} ${font.weight}${font.italic ? ' italic' : ''}`,
-          err,
+          `[loadDocumentFonts] exact document font failed for ${font.family}`,
+          error,
         );
       }
-    }),
-  );
-  return { scanned, failed };
+      return null;
+    }
+    const hit = cachedByTuple.get(
+      fontTupleKey(font.family, font.weight, font.italic),
+    );
+    if (hit) {
+      // Cache hit: register the cached TTF directly and bump LRU
+      // position. Skips both the manifest CSS fetch and the binary
+      // fetch entirely. Failures here drop through to the network path
+      // below — a corrupt cached binary shouldn't black-hole the font.
+      try {
+        // Preserve persisted axes when available (variable font with
+        // explicit `wght` stamp); otherwise default to `{ wght: weight }`.
+        // Static single-weight binaries don't carry axes — the hint is
+        // ignored when the binary lacks a wght axis, and used to pin the
+        // right weight when it has one.
+        const axes = hit.axes ?? { wght: font.weight };
+        await registerFont(font.family, hit.ttf, {
+          weight: font.weight,
+          italic: font.italic,
+          axes,
+        });
+        touchFont(
+          font.family,
+          font.weight,
+          font.italic,
+          hit.source,
+          hit.subsetTag,
+        );
+        return null;
+      } catch (err) {
+        console.warn(
+          `[loadDocumentFonts] cached binary for ${font.family} ${font.weight}${font.italic ? ' italic' : ''} failed to register — refetching`,
+          err,
+        );
+        // Falls through to the loader.
+      }
+    }
+    return font;
+  });
 }

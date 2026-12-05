@@ -148,30 +148,51 @@ describe('LiveEditSession', () => {
     expect(afterCommit).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])(
-    'cancels back to the exact canonical view without an action, duringPublication=%s',
-    (duringPublication) => {
-      const { canonical, preview, release, projection, runAction, session } =
-        harness();
-      session.begin();
-      if (duringPublication) {
-        const publish = projection.preview;
-        projection.preview = (owner, intent) => {
-          publish(owner, intent);
-          session.cancel();
-        };
-      }
-      session.preview(99);
-      if (!duringPublication) session.cancel();
-      expect(canonical).toEqual({ value: 10, writes: 0 });
-      expect(preview.value).toBeNull();
-      expect(runAction).not.toHaveBeenCalled();
-      expect(release).toHaveBeenCalledTimes(1);
-      for (const key of ['latestIntent', 'snapshot', 'commitIdentity'])
-        expect(Reflect.get(session, key)).toBeUndefined();
-      expect(Reflect.get(session, 'hasIntent')).toBe(false);
-    },
-  );
+  function expectCancellation({
+    canonical,
+    preview,
+    release,
+    runAction,
+    session,
+  }: ReturnType<typeof harness>) {
+    expect(canonical).toEqual({ value: 10, writes: 0 });
+    expect(preview.value).toBeNull();
+    expect(runAction).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(1);
+    for (const key of ['latestIntent', 'snapshot', 'commitIdentity'])
+      expect(Reflect.get(session, key)).toBeUndefined();
+    expect(Reflect.get(session, 'hasIntent')).toBe(false);
+  }
+
+  it('releases a settled preview on default cancellation, pointer loss, or target deletion', () => {
+    const settled = harness();
+    settled.session.begin();
+    settled.session.preview(99);
+    expect(settled.preview.value).toBe(99);
+    settled.session.cancel();
+    expectCancellation(settled);
+
+    for (const reason of ['pointer-loss', 'target-deleted'] as const) {
+      const explicit = harness();
+      explicit.session.begin();
+      explicit.session.preview(12);
+      expect(explicit.preview.value, reason).toBe(12);
+      explicit.session.cancel(reason);
+      expectCancellation(explicit);
+    }
+  });
+
+  it('releases the exact canonical view if cancelled during preview publication', () => {
+    const edit = harness();
+    edit.session.begin();
+    const publish = edit.projection.preview;
+    edit.projection.preview = (owner, intent) => {
+      publish(owner, intent);
+      edit.session.cancel();
+    };
+    edit.session.preview(99);
+    expectCancellation(edit);
+  });
 
   it('releases exactly once when cancellation wins before begin', () => {
     const { release, session } = harness();
@@ -184,20 +205,6 @@ describe('LiveEditSession', () => {
       'LiveEditSession can only begin once',
     );
   });
-
-  it.each(['pointer-loss', 'target-deleted'] as const)(
-    'uses the same terminal cleanup for %s',
-    (reason) => {
-      const { release, runAction, session } = harness();
-      session.begin();
-      session.preview(12);
-
-      session.cancel(reason);
-
-      expect(release).toHaveBeenCalledTimes(1);
-      expect(runAction).not.toHaveBeenCalled();
-    },
-  );
 
   it('consumes commit/cancel/release exactly once across duplicate terminal calls', async () => {
     const { canonical, release, runAction, session } = harness();

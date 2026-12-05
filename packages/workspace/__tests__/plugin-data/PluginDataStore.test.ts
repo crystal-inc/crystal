@@ -5,41 +5,55 @@ import { PluginDataSchemaError } from '../../src/plugin-data/PluginDataStore';
 import * as Y from 'yjs';
 
 describe('PluginDataStore', () => {
-  it('rejects missing or different plugin-data schema state without repairing persisted data', async () => {
+  it('rejects missing and malformed plugin-data state on independent cold opens', async () => {
     const source = await WorkspaceTesting.open({
       workspaceId: 'plugin-data-invalid-source',
     });
-    source.ydoc.getMap('pluginData').clear();
-    const update = Y.encodeStateAsUpdate(source.ydoc);
-    const diagnostic = await WorkspaceTesting.inspectUpdateGate({ workspaceId: 'plugin-data-invalid-open' }, update);
-
-    expect(diagnostic.error).toBeInstanceOf(PluginDataSchemaError);
-    expect(diagnostic.stateChanged).toBe(false);
-    expect(diagnostic.afterFailure).toEqual(diagnostic.beforeGate);
+    const pristine = Y.encodeStateAsUpdate(source.ydoc);
     await source.destroy();
-  });
 
-  it('rejects malformed nested plugin data without repairing persisted data', async () => {
-    const source = await WorkspaceTesting.open({ workspaceId: 'plugin-data-malformed-source' });
-    const targets = source.ydoc.getMap('pluginData').get('targets') as Y.Map<Y.Map<unknown>>;
-    const target = new Y.Map<unknown>();
-    const privateScopes = new Y.Map<Y.Map<unknown>>();
-    const entries = new Y.Map<unknown>();
-    entries.set('state', 42);
-    privateScopes.set('plugin.a', entries);
-    target.set('private', privateScopes);
-    targets.set('node', target);
-    const update = Y.encodeStateAsUpdate(source.ydoc);
+    async function expectRejected(
+      workspaceId: string,
+      damage: (root: Y.Map<unknown>) => void,
+      detail: string,
+    ) {
+      const fixture = new Y.Doc();
+      try {
+        Y.applyUpdate(fixture, pristine);
+        damage(fixture.getMap('pluginData'));
+        const diagnostic = await WorkspaceTesting.inspectUpdateGate(
+          { workspaceId },
+          Y.encodeStateAsUpdate(fixture),
+        );
+        expect(diagnostic.error).toBeInstanceOf(PluginDataSchemaError);
+        expect(diagnostic.error).toMatchObject({ detail });
+        expect(diagnostic.stateChanged).toBe(false);
+        expect(diagnostic.stateVectorChanged).toBe(false);
+        expect(diagnostic.afterFailure).toEqual(diagnostic.beforeGate);
+      } finally {
+        fixture.destroy();
+      }
+    }
 
-    const diagnostic = await WorkspaceTesting.inspectUpdateGate(
-      { workspaceId: 'plugin-data-malformed-open' },
-      update,
+    await expectRejected(
+      'plugin-data-invalid-open',
+      (root) => root.clear(),
+      'unsupported version undefined',
     );
-
-    expect(diagnostic.error).toBeInstanceOf(PluginDataSchemaError);
-    expect(diagnostic.stateChanged).toBe(false);
-    expect(diagnostic.afterFailure).toEqual(diagnostic.beforeGate);
-    await source.destroy();
+    await expectRejected(
+      'plugin-data-malformed-open',
+      (root) => {
+        const targets = root.get('targets') as Y.Map<Y.Map<unknown>>;
+        const target = new Y.Map<unknown>();
+        const privateScopes = new Y.Map<Y.Map<unknown>>();
+        const entries = new Y.Map<unknown>();
+        entries.set('state', 42);
+        privateScopes.set('plugin.a', entries);
+        target.set('private', privateScopes);
+        targets.set('node', target);
+      },
+      'private entry plugin.a/state for node must be a non-empty string',
+    );
   });
 
   it('isolates private plugin identities and shared namespaces; empty value deletes', async () => {
@@ -88,48 +102,47 @@ describe('PluginDataStore', () => {
     expect(doc.pluginData.readPrivate(node.id, 'plugin.a', 'state')).toBe('');
   });
 
-  it('rejects invalid writes without changing or notifying storage', async () => {
+  it('rejects writes silently and publishes accepted actions through Undo and Redo', async () => {
     const doc = await WorkspaceTesting.open({
-      workspaceId: 'plugin-data-validation',
+      workspaceId: 'plugin-data-validation-and-undo',
     });
     const listener = vi.fn();
     const unsubscribe = doc.pluginData.subscribe(listener);
-    const result = doc.pluginData.writeShared({
-      targetId: 'node',
-      namespace: 'x',
-      key: 'state',
-      value: 'bad',
-    });
-    expect(result).toMatchObject({
-      ok: false,
-      error: { kind: 'InvalidNamespace' },
-    });
-    expect(listener).not.toHaveBeenCalled();
-    unsubscribe();
-  });
+    try {
+      const before = Y.encodeStateAsUpdate(doc.ydoc);
+      const result = doc.pluginData.writeShared({
+        targetId: 'node',
+        namespace: 'x',
+        key: 'state',
+        value: 'bad',
+      });
+      expect(result).toMatchObject({
+        ok: false,
+        error: { kind: 'InvalidNamespace' },
+      });
+      expect(listener).not.toHaveBeenCalled();
+      expect(Y.encodeStateAsUpdate(doc.ydoc)).toEqual(before);
 
-  it('participates in observer delivery and atomic undo/redo', async () => {
-    const doc = await WorkspaceTesting.open({
-      workspaceId: 'plugin-data-undo',
-    });
-    const listener = vi.fn();
-    doc.pluginData.subscribe(listener);
-    await doc.atomic('Plugin data', () => {
-      expect(
-        doc.pluginData.writePrivate({
-          targetId: 'node',
-          pluginId: 'plugin.a',
-          key: 'state',
-          value: 'saved',
-        }).ok,
-      ).toBe(true);
-    });
-    expect(listener).toHaveBeenCalled();
-    expect(doc.pluginData.readPrivate('node', 'plugin.a', 'state')).toBe('saved');
-    doc.undo.undo();
-    expect(doc.pluginData.readPrivate('node', 'plugin.a', 'state')).toBe('');
-    doc.undo.redo();
-    expect(doc.pluginData.readPrivate('node', 'plugin.a', 'state')).toBe('saved');
+      await doc.atomic('Plugin data', () => {
+        expect(
+          doc.pluginData.writePrivate({
+            targetId: 'node',
+            pluginId: 'plugin.a',
+            key: 'state',
+            value: 'saved',
+          }).ok,
+        ).toBe(true);
+      });
+      expect(listener).toHaveBeenCalled();
+      expect(doc.pluginData.readPrivate('node', 'plugin.a', 'state')).toBe('saved');
+      doc.undo.undo();
+      expect(doc.pluginData.readPrivate('node', 'plugin.a', 'state')).toBe('');
+      doc.undo.redo();
+      expect(doc.pluginData.readPrivate('node', 'plugin.a', 'state')).toBe('saved');
+    } finally {
+      unsubscribe();
+      await doc.destroy();
+    }
   });
 
   it('cascades node-owned data with deletion and restores it with the same undo', async () => {

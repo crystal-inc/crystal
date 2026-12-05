@@ -4,24 +4,25 @@
 //! raster; never inlined (large recursive fn).
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use skia_safe::{Canvas, Matrix, Paint, Rect};
 
 use crate::render::effects::{
     draw_effects_at, fused_leaf_blur_sigma, push_effect_layers_at, EffectScope,
 };
-use crate::render::geometry::silhouette;
+use crate::render::geometry::{silhouette, silhouette_min_thickness};
 use crate::render::images::{draw_image, ImageDraw};
-use crate::render::instances::{draw_instance, resolved_painted_outset_per_side};
+use crate::render::instances::{draw_instance, subtree_painted_outset_per_side};
 use crate::render::paints::apply_user_blend;
 use crate::render::strokes::draw_shape_strokes;
 use crate::render::text::{
-    effective_layout_box, paint_text, paint_text_shadows, text_paint_extent, text_stroke,
-    text_vertical_offset, OccurrenceTextLayoutKey,
+    paint_text, paint_text_shadows, text_paint_extent,
+    text_vertical_offset,
 };
 use crate::render::transform::{instance_source_pose_base_matrix, local_matrix};
 use crate::scene::paint_data::BlendMode;
-use crate::scene::shape::Kind;
+use crate::scene::shape::{Kind, Shape};
 
 use super::cull::{gradient_below_perceptible, is_subpixel_leaf, rects_touch, shadow_perceptible};
 use super::fills::draw_shape_fills;
@@ -76,21 +77,11 @@ impl ActivePath {
     }
 }
 
-/// Recursion-depth cap for `paint_subtree` (P0 #13, defense-in-depth). This
-/// function recurses through the REAL Rust call stack (unlike the explicit-
-/// stack DFS in `ShapesPool::remove` / `update_subtree_tiles`), so a
-/// parent-link cycle would stack-overflow-abort here instead of hang. The
-/// primary defense is `apply_delta_v2`'s `would_create_parent_cycle` wire
-/// guard, which makes a cycle unconstructible in the first place — this cap
-/// mirrors the codebase's existing hop-cap convention (`ShapesPool::
-/// owning_variants_of` / `parent_world_affine`, 10_000) so it should never
-/// actually trigger in practice.
-pub(crate) const MAX_PAINT_DEPTH: usize = 10_000;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PaintWalkError {
     Cycle,
-    DepthLimit,
+    /// The heap could not reserve storage for the next active canvas scope.
+    ResourceLimit,
 }
 
 /// Which part of the root's existing paint scope belongs to this pass.
@@ -113,15 +104,14 @@ impl RootPaintScope {
     }
 }
 
-/// Recursively paint a shape and its subtree into the tile canvas.
+/// Paint a shape and its subtree in authored order.
 ///
 /// * `pass` — the walk-wide read-only inputs (pool, modifiers, tile cell,
 ///   LOD flatten flag).
 /// * `parent_matrix` — the parent's accumulated WORLD matrix (D10: matrices
 ///   compose hierarchically; includes any dragged ancestor's overlay).
 /// * `world_opacity` — accumulated ancestor opacity (multiplicative).
-/// * `depth` — recursion depth from the root of this walk (0 at the root
-///   call in `entry.rs`); see `MAX_PAINT_DEPTH`.
+/// * `depth` — enclosing occurrence depth, including any filtered ancestors.
 ///
 /// The node's WHOLE scope — body, clip, children — runs under one
 /// `save()` + `concat(local)`, so a frame's clip naturally rotates with the
@@ -161,39 +151,181 @@ pub(super) fn paint_subtree_scope(
     active: &mut ActivePath,
     scope: RootPaintScope,
 ) -> Result<Option<Paint>, PaintWalkError> {
-    let captures_source = scope.captures_source();
-    let Some(source) = pass.pool.get(id) else {
+    let mut next = Some(PaintNode {
+        id,
+        parent_matrix: *parent_matrix,
+        opacity: world_opacity,
+        overrides: pass.overrides.cloned().map(Arc::new),
+        inline_variant: false,
+        check_effective_leaf: false,
+        scope,
+    });
+    let mut open: Vec<OpenNode> = Vec::new();
+    let mut error = None;
+    loop {
+        if let Some(node) = next.take() {
+            match enter_node(canvas, pass, node, depth + open.len(), active) {
+                Ok(Some(frame)) if frame.children.len() == 0 && frame.variant.is_none() => {
+                    let composition = frame.finish(canvas, active);
+                    if open.is_empty() {
+                        return Ok(composition);
+                    }
+                }
+                Ok(Some(frame)) => {
+                    if open.try_reserve(1).is_err() {
+                        frame.finish(canvas, active);
+                        error = Some(PaintWalkError::ResourceLimit);
+                    } else {
+                        open.push(frame);
+                    }
+                }
+                Ok(None) => {}
+                Err(cause) => error = Some(cause),
+            }
+        }
+        let Some(frame) = open.last_mut() else {
+            return error.map_or(Ok(None), Err);
+        };
+        if frame.in_variant {
+            canvas.restore();
+            frame.in_variant = false;
+        }
+        if error.is_none() {
+            if let Some((node, source_base)) = frame.variant.take() {
+                canvas.save();
+                canvas.concat(&source_base);
+                frame.in_variant = true;
+                next = Some(node);
+                continue;
+            }
+            let child = if frame.node.overrides.is_some() {
+                // Width, visibility, effects and component swaps can differ from
+                // the source. Cull after resolving this occurrence's shape.
+                frame.children.next()
+            } else {
+                frame.children.find(|&&id| {
+                    pass.pool.get(id).is_some_and(|s| {
+                        !is_subpixel_leaf(s, pass.pool, pass.factor, pass.modifiers, pass.text_layout)
+                    })
+                })
+            };
+            if let Some(&id) = child {
+                next = Some(PaintNode {
+                    id,
+                    parent_matrix: frame.world,
+                    opacity: frame.scope.body_opacity,
+                    overrides: frame.node.overrides.clone(),
+                    inline_variant: frame.node.inline_variant,
+                    check_effective_leaf: frame.node.overrides.is_some(),
+                    scope: RootPaintScope::Complete,
+                });
+                continue;
+            }
+        }
+        let frame = open.pop().expect("current node");
+        let composition = frame.finish(canvas, active);
+        if open.is_empty() {
+            return error.map_or(Ok(composition), Err);
+        }
+    }
+}
+
+struct PaintNode<'a> {
+    id: u32,
+    parent_matrix: Matrix,
+    opacity: f32,
+    overrides: Option<Arc<OverrideContext<'a>>>,
+    inline_variant: bool,
+    check_effective_leaf: bool,
+    scope: RootPaintScope,
+}
+
+/// A canvas scope remains open until both its variant and its authored children
+/// have finished. Its continuation lives with its resources on the heap.
+struct OpenNode<'a> {
+    node: PaintNode<'a>,
+    source: &'a Shape,
+    effective: Option<Box<Shape>>,
+    eff: crate::scene::modifiers::EffectiveLocal,
+    world: Matrix,
+    scope: NodeScope,
+    intersects: bool,
+    layers: ScopeLayers,
+    restore_count: usize,
+    children: std::slice::Iter<'a, u32>,
+    variant: Option<(PaintNode<'a>, Matrix)>,
+    in_variant: bool,
+}
+
+impl OpenNode<'_> {
+    fn finish(self, canvas: &Canvas, active: &mut ActivePath) -> Option<Paint> {
+        let shape = self.effective.as_deref().unwrap_or(self.source);
+        let composition = self.scope.finish_layers(
+            canvas,
+            &shape.kind,
+            || Some(shape),
+            &self.eff,
+            self.intersects,
+            self.layers,
+        );
+        canvas.restore_to_count(self.restore_count);
+        active.leave(self.node.id);
+        composition
+    }
+}
+
+fn enter_node<'a>(
+    canvas: &Canvas,
+    base: &PaintPass<'a>,
+    node: PaintNode<'a>,
+    depth: usize,
+    active: &mut ActivePath,
+) -> Result<Option<OpenNode<'a>>, PaintWalkError> {
+    let id = node.id;
+    let Some(source) = base.pool.get(id) else {
         return Ok(None);
     };
-    let overridden = pass.overrides.and_then(|ov| ov.apply_shape(id, source));
-    let effective_source = overridden.as_ref().unwrap_or(source);
-    let instance_body = if matches!(source.kind, Kind::Instance)
+    let relevant = if node.inline_variant {
+        None
+    } else {
+        base.relevant
+    };
+    let pass = &PaintPass {
+        overrides: node.overrides.as_deref(),
+        relevant,
+        ..*base
+    };
+    let captures_source = node.scope.captures_source();
+    let overridden = pass
+        .overrides
+        .and_then(|ov| ov.apply_shape(id, source).map(Box::new));
+    let effective_source = overridden.as_deref().unwrap_or(source);
+    // An inherited record can move a nested variant's descendants beyond
+    // either authored box. Their resolved bodies own the final visibility test.
+    let inherited_variant = matches!(source.kind, Kind::Instance)
+        && pass.overrides.is_some_and(|lens| lens.can_change_variant_contents());
+    if node.check_effective_leaf && !inherited_variant
+        && is_subpixel_leaf(effective_source, pass.pool, pass.factor, pass.modifiers, pass.text_layout)
+    {
+        return Ok(None);
+    }
+    let has_instance_appearance = matches!(source.kind, Kind::Instance)
         && (!effective_source.fills.is_empty()
             || !effective_source.strokes.is_empty()
-            || !effective_source.effects.is_empty())
-    {
-        // An instance's own appearance sections are override payload for its
-        // active variant root, not a second body painted on the outer instance.
-        let mut body = effective_source.clone();
+            || !effective_source.effects.is_empty());
+    let instance_body = has_instance_appearance.then(|| {
+        // The outer instance's appearance overrides its variant root.
+        let mut body = Box::new(effective_source.clone());
         body.fills.clear();
         body.strokes.clear();
         body.effects.clear();
-        Some(body)
-    } else {
-        None
-    };
-    let s = if let Some(body) = instance_body.as_ref() {
         body
-    } else if let Some(effective) = overridden.as_ref() {
-        effective
-    } else {
-        source
-    };
-    // Baking this node's subtree for its own program effects: it paints as
-    // their input, without what applies to their output.
+    });
+    let s = instance_body.as_deref().unwrap_or(effective_source);
+    // A procedural effect captures its source before its output appearance.
     let content_root = (pass.program_content_root == Some(id))
-        .then(|| super::program_effect::content_root_body(s));
-    let s = content_root.as_ref().unwrap_or(s);
+        .then(|| Box::new(super::program_effect::content_root_body(s)));
+    let s = content_root.as_deref().unwrap_or(s);
 
     // Skip invisible subtrees entirely (children inherit invisibility).
     //
@@ -221,16 +353,6 @@ pub(super) fn paint_subtree_scope(
         return Ok(None);
     }
 
-    // Defense-in-depth cycle guard (P0 #13) — see `MAX_PAINT_DEPTH`. Bails out
-    // of this node (and everything below it) without painting rather than
-    // recursing further — matching the hop-cap convention's "stop, don't
-    // panic" behavior. Only reachable if a parent-link cycle somehow slipped
-    // past `apply_delta_v2`'s wire guard, or a legitimate subtree nests
-    // absurdly (10_000+) deep — both pathological, neither a real document.
-    if depth >= MAX_PAINT_DEPTH {
-        return Err(PaintWalkError::DepthLimit);
-    }
-
     // METRICS (8a.1): count this node as VISITED by the per-tile paint walk —
     // summed over every painted tile this frame. The number that validates the
     // tiling hypothesis (must stay ~flat as scene size grows). Counted AFTER the
@@ -239,7 +361,7 @@ pub(super) fn paint_subtree_scope(
     // with no candidate in the tile is never reached here.
     crate::metrics::bump_paint_walk_nodes();
 
-    let reveal = pass.scene_reveals.iter().find(|reveal| reveal.id == id);
+    let reveal = pass.scene_reveals.and_then(|plan| plan.nodes.get(&id));
     if reveal.is_some_and(|reveal| reveal.opacity <= 0.) {
         return Ok(None);
     }
@@ -247,7 +369,7 @@ pub(super) fn paint_subtree_scope(
     // Artificial growth affects only the painted body. Existing children keep
     // canonical coordinates and clipping, including at zero painted height.
     let local = local_matrix(&canonical_eff);
-    let world_matrix = *parent_matrix * local;
+    let world_matrix = node.parent_matrix * local;
     let eff = crate::scene::modifiers::EffectiveLocal {
         h: canonical_eff.h * reveal.map_or(1., |reveal| reveal.clip),
         ..canonical_eff
@@ -301,13 +423,28 @@ pub(super) fn paint_subtree_scope(
         s,
         effective_source,
         canonical_eff,
-        world_opacity,
+        node.opacity,
         captures_source,
     );
     let body_opacity = node_scope.body_opacity;
-    let child_opacity = body_opacity;
-    let aabb = world_matrix.map_rect(node_scope.body_rect).0;
-    let intersects = rects_touch(aabb, pass.tile_world);
+    let mut intersects = rects_touch(
+        world_matrix.map_rect(node_scope.body_rect).0,
+        pass.tile_world,
+    );
+    if inherited_variant {
+        intersects = true;
+    } else if !intersects && matches!(s.kind, Kind::Instance) {
+        // A direct hit on the instance body proves visibility without walking
+        // its entire source hierarchy again at each nested occurrence.
+        let [l, t, r, b] = subtree_painted_outset_per_side(
+            pass.pool,
+            effective_source,
+            pass.modifiers,
+            pass.text_layout,
+        );
+        let full = Rect::new(-l, -t, canonical_eff.w + r, canonical_eff.h + b);
+        intersects = rects_touch(world_matrix.map_rect(full).0, pass.tile_world);
+    }
 
     // SHADOW LOD (per-effect, device-size): drop/inner/text shadows paint when the
     // global `show_shadows` flag is on (normal zoom) OR — the fix — when THIS shape's
@@ -329,6 +466,12 @@ pub(super) fn paint_subtree_scope(
         return Ok(None);
     }
 
+    // Fade the complete output, including a procedural effect's replacement
+    // draw. A bake of this node is the input to that draw, before its opacity.
+    let restore_count = canvas.save_count();
+    if let Some(reveal) = reveal.filter(|r| r.opacity < 1. && pass.program_content_root != Some(id)) {
+        begin_reveal_opacity(canvas, reveal.opacity);
+    }
     // PROGRAM EFFECTS: drawn from a node-local image of the subtree, in place
     // of painting it (see `program_effect`).
     if !captures_source {
@@ -337,27 +480,27 @@ pub(super) fn paint_subtree_scope(
             pass,
             s,
             &eff,
+            &local,
             &world_matrix,
             &node_scope,
             depth,
             active,
         ) {
+            canvas.restore_to_count(restore_count);
             return result.map(|()| None);
         }
     }
 
     if !active.enter(id) {
+        canvas.restore_to_count(restore_count);
         return Err(PaintWalkError::Cycle);
     }
-    let mut walk_error = None;
 
     // Enter the node's coordinate space. The canvas already carries the tile
     // transform (and the ancestors' matrices, concat'd by the recursion), so
     // CONCAT — never set_matrix — preserves it.
     canvas.save();
     canvas.concat(&local);
-    let opacity_layer = begin_reveal_opacity(canvas, reveal);
-
     // GROUP COMPOSITION LAYER (C.4 — D2/D4): pushed OUTSIDE the blur layer so a
     // group's opacity/blend applies to the FINAL (already-blurred) result. One
     // layer carries both the alpha and any real blend.
@@ -389,109 +532,83 @@ pub(super) fn paint_subtree_scope(
     let fused_blur = node_scope.fused_blur;
     let layers = node_scope.begin_layers(canvas, pass, || Some(s), &eff);
 
+    let mut variant = None;
     if intersects {
         paint_body(
             canvas,
             pass,
             s,
-            source,
             eff,
             body_opacity,
             shadows_visible,
             fused_blur,
             world_matrix,
-            depth,
-            active,
-            &mut walk_error,
         );
-    }
-
-    // Frame clip: pushed inside this node's matrix scope, so it rotates WITH
-    // the frame and bounds the subtree (popped by the restore below).
-    //
-    // C.3 (re-baseline, matrix §5 — clip through the shared silhouette, rounded
-    // + squircle corners): route the clip through the SAME `geometry::silhouette` the fills use,
-    // instead of a bare `clip_rrect`/`clip_rect`. This fixes today's TS bug
-    // where `ClipRegion` masks the child container with a SHARP rect
-    // (`traits/ClipRegion.ts:25` is `rect(0,0,w,h)` — radii ignored), AND adds
-    // squircle clipping that `clip_rrect` could never express (it has no
-    // cornerSmoothing channel). The silhouette reads the gesture-effective
-    // `eff` (live size during a resize) and already applies the shared
-    // corner budget. For a radius-0 frame `silhouette` returns a plain rect path
-    // — `clip_path` over a rect path is equivalent to `clip_rect`, so radius-0
-    // clipping (the tile_paint golden's frame) stays binary-identical. AA on
-    // the clip remains anti-aliased.
-    node_scope.clip_children(canvas);
-
-    let children = pass
-        .relevant
-        .map_or_else(|| pass.pool.children_of(id), |tree| tree.children_of(id));
-    for &child in children {
-        // SUB-PIXEL LEAF SKIP (8c.2 — geometry LOD): drop a LEAF child whose
-        // painted device footprint is below one device pixel at the current
-        // scale·dpr. Skipped BEFORE descending, so the child is never visited
-        // (paint_walk_nodes drops too). Leaf-only — a sub-pixel container may
-        // hold larger descendants, so `is_subpixel_leaf` returns false for it and
-        // the recursion proceeds. Per-frame + scale-driven ⇒ the leaf paints
-        // again on zoom-in. See the module SUB-PIXEL NODE SKIP note.
-        if let Some(child_shape) = pass.pool.get(child) {
-            if is_subpixel_leaf(child_shape, pass.pool, pass.factor) {
-                continue;
+        if matches!(s.kind, Kind::Instance) {
+            let swapped = source
+                .component_prop_refs
+                .and_then(|refs| refs[2])
+                .and_then(|def| pass.overrides.and_then(|lens| lens.resolve_swap(def)));
+            if let Some(id) = swapped.or(s.instance_variant) {
+                let snapshot = (pass.overrides.is_none()
+                    && pass
+                        .scene_reveals
+                        .is_none_or(|plan| !plan.variants.contains(&id)))
+                .then(|| {
+                    pass.instances
+                        .resolved_instance_snapshot(id, pass.instances.props_hash(s.id))
+                })
+                .flatten();
+                if let Some(snapshot) = snapshot {
+                    draw_instance(canvas, Some(snapshot), body_opacity);
+                } else if let Some(master) = base.pool.get(id) {
+                    let source_base =
+                        instance_source_pose_base_matrix(&pass.modifiers.effective_local(master));
+                    let overrides = OverrideContext::nested(
+                        source,
+                        source,
+                        source.id,
+                        id,
+                        node.overrides.clone(),
+                    );
+                    variant = Some((
+                        PaintNode {
+                            id,
+                            parent_matrix: world_matrix * source_base,
+                            opacity: body_opacity,
+                            overrides: overrides.map(Arc::new),
+                            inline_variant: true,
+                            check_effective_leaf: false,
+                            scope: RootPaintScope::Complete,
+                        },
+                        source_base,
+                    ));
+                }
             }
         }
-        // `child_opacity` == `body_opacity`: when a D2 alpha layer wraps this
-        // subtree, children paint at the ancestor opacity (the layer applies
-        // s.opacity once on the flattened group), so overlapping children no
-        // longer multiply their alphas independently — that's the flatten.
-        if let Err(error) = paint_subtree(
-            canvas,
-            pass,
-            child,
-            &world_matrix,
-            child_opacity,
-            depth + 1,
-            active,
-        ) {
-            walk_error.get_or_insert(error);
-            break;
-        }
     }
-
-    // INNER SHADOWS (C.2): OVER the body AND over the children — TS parity:
-    // applyEffects.ts APPENDS each innerShadow container via addChild, so it
-    // lands after the graphics AND after ClipRegion's childContainer (a
-    // frame's children) — see the effects.rs EFFECT ORDER note. Still inside
-    // this node's matrix scope (local space) and inside any clip pushed above,
-    // so the SrcIn-clipped shadow can't escape the silhouette. LOD-gated on the
-    // same `show_shadows` flag as drops (inner shadows are shadows — matrix:
-    // "drop/inner znikają, blur zostaje"). Painted only when this node's own
-    // body is in the tile (`intersects`) — the inner shadow is the shape's own
-    // silhouette, never a child's. A non-slice kind only (slices are markers).
-    // Renders in fast-mode too — a cached tile must carry its inner shadow.
-    // Pop the blur layers (each restore composites one blurred layer), then the
-    // group composition layer (D2/D4 — composites the flattened/blended unit),
-    // then the node's matrix/clip scope.
-    let captured_group =
-        node_scope.finish_layers(canvas, &s.kind, || Some(s), &eff, intersects, layers);
-    if opacity_layer {
-        canvas.restore();
-    }
-    canvas.restore();
-    active.leave(id);
-    walk_error.map_or_else(|| Ok(captured_group), Err)
+    node_scope.clip_children(canvas);
+    let children = relevant.map_or_else(|| base.pool.children_of(id), |tree| tree.children_of(id));
+    Ok(Some(OpenNode {
+        node,
+        source,
+        effective: content_root.or(instance_body).or(overridden),
+        eff,
+        world: world_matrix,
+        scope: node_scope,
+        intersects,
+        layers,
+        restore_count,
+        children: children.iter(),
+        variant,
+        in_variant: false,
+    }))
 }
 
-pub(super) fn begin_reveal_opacity(
-    canvas: &Canvas,
-    reveal: Option<&crate::scene::chrome_state::ChromeSceneReveal>,
-) -> bool {
-    let Some(reveal) = reveal.filter(|reveal| reveal.opacity < 1.) else {
-        return false;
-    };
+pub(super) fn begin_reveal_opacity(canvas: &Canvas, opacity: f32) {
     let mut paint = Paint::default();
-    paint.set_alpha_f(reveal.opacity);
-    canvas.save_layer(&skia_safe::canvas::SaveLayerRec::default().paint(&paint));
-    true
+    paint.set_alpha_f(opacity);
+    tracked_save_layer(canvas, &paint);
 }
 
 /// Static decisions of a node scope. Their inputs do not change when only a
@@ -650,9 +767,9 @@ pub(super) fn prepare_node_scope(
     } else {
         s
     };
-    let [l, t, r, b] = resolved_painted_outset_per_side(pass.pool, cull_shape);
+    let [l, t, r, b] = crate::render::effects::painted_outset_per_side(cull_shape);
     let [bl, bt, br, bb] = if matches!(s.kind, Kind::Text) {
-        text_paint_extent(s.text.as_ref(), eff.w, eff.h, pass.text_layout.layout(s.id))
+        text_paint_extent(s.text.as_ref(), eff.w, eff.h, super::occurrence_paragraph(pass.pool, pass.text_layout, pass.overrides, s, (eff.w, eff.h)))
     } else {
         [0., 0., eff.w, eff.h]
     };
@@ -688,18 +805,13 @@ pub(super) fn prepare_node_scope(
 pub(super) fn paint_body(
     canvas: &Canvas,
     pass: &PaintPass,
-    s: &crate::scene::shape::Shape,
-    source: &crate::scene::shape::Shape,
+    s: &Shape,
     eff: crate::scene::modifiers::EffectiveLocal,
     body_opacity: f32,
     shadows_visible: bool,
     fused_blur: Option<f32>,
     world_matrix: Matrix,
-    depth: usize,
-    active: &mut ActivePath,
-    walk_error: &mut Option<PaintWalkError>,
 ) {
-    let id = s.id;
     // PAINT BREAKDOWN: this node paints its body into this tile — tally its kind.
     bump_paint_kind(&s.kind);
     if matches!(s.kind, Kind::Slice) {
@@ -713,7 +825,7 @@ pub(super) fn paint_body(
                 &eff,
                 body_opacity,
                 pass.screen_scale,
-                !pass.fast_mode,
+                pass.edges().for_thickness(0.0),
             );
         }
     } else {
@@ -776,98 +888,6 @@ pub(super) fn paint_body(
                 crate::metrics::with_paint(|p| p.image_draws = p.image_draws.saturating_add(1));
             }
         }
-        // INSTANCE (C.7, §14.5 + BLOK 4 / P7): an instance paints its active
-        // variant's SNAPSHOT when the pre-pass baked one (a variant referenced
-        // by ≥ VARIANT_SNAPSHOT_MIN_INSTANCES visible instances — the
-        // paint-once/blit-many win), at the instance ORIGIN at the variant's
-        // natural size (TS parity: InstanceRenderer puts a Sprite of the
-        // variant texture at the instance's childContainer (0,0)).
-        //
-        // INLINE FALLBACK (P7): below the promotion threshold (a component
-        // used once or twice — the common real-doc case) the variant subtree
-        // paints DIRECTLY into the tile: always sharp at any zoom (no
-        // stepped-snapshot softness — the C.7 zoom-flat blur), no snapshot
-        // VRAM, and nested instances now RESOLVE (each paints via its own
-        // snapshot-or-inline instead of the v1 not-recursed gap). The base
-        // transform shares source-pose cancellation with the snapshot path:
-        // source X/Y/rotation do not place instance content. The subtree
-        // walks with `relevant: None` — the variant's nodes live at THEIR
-        // world position in the grid, so the tile's candidate set can't prune
-        // them (the per-node AABB∩tile cull still applies via the matrices).
-        // A missing/unresolved variant paints nothing.
-        // An instance has no own fills/strokes/effects/children (a frame with
-        // the `instance` component carries none on the wire), so the fill/
-        // stroke passes below are no-ops and the child loop is empty.
-        if matches!(s.kind, Kind::Instance) {
-            // CP-E — INSTANCE-SWAP. When this instance is painted INSIDE an
-            // outer instance's subtree (`pass.overrides` set) AND it binds its
-            // `mainComponent` (slot 2) to a swap def the outer instance
-            // overrides, repoint to the target componentSet's default variant —
-            // the SAME override lens B.1a uses for `visible`, extended from
-            // "hide a child" to "swap a child's identity". Outside an instance
-            // scope, or with no swap override, `swapped` is `None` and the
-            // effective variant is the instance's own `instance_variant` —
-            // UNCHANGED (the un-swapped path is byte-identical to before).
-            let swapped = pass.overrides.and_then(|ov| {
-                source
-                    .component_prop_refs
-                    .and_then(|refs| refs[2])
-                    .and_then(|swap_def| ov.resolve_swap(swap_def))
-            });
-            if let Some(variant) = swapped.or(s.instance_variant) {
-                // B.1a — the RESOLVED-instance snapshot key: (variant, props_hash).
-                // The pre-pass computed `props_hash` (a stable digest of the
-                // REFERENCED value subset) and the walk reads it back so the
-                // lookup key matches the bake key exactly. `props_hash == 0` is
-                // the zero-override shared-per-variant snapshot (common case).
-                let props_hash = pass.instances.props_hash(id);
-                if let Some(snapshot) = (pass.overrides.is_none() && pass.scene_reveals.is_empty())
-                    .then(|| {
-                        pass.instances
-                            .resolved_instance_snapshot(variant, props_hash)
-                    })
-                    .flatten()
-                {
-                    draw_instance(canvas, Some(snapshot), body_opacity);
-                } else if let Some(v) = pass.pool.get(variant) {
-                    // INLINE FALLBACK (below the snapshot promotion threshold):
-                    // walk the variant subtree live THROUGH this instance's
-                    // override lens, so a per-instance-hidden child is skipped.
-                    // `component_props` present ⇒ build the lens; absent ⇒ None
-                    // (renders the variant as-is, exactly as before B.1a).
-                    let overrides = OverrideContext::for_nested_instance(
-                        s,
-                        source,
-                        source.id,
-                        variant,
-                        pass.overrides,
-                    );
-                    // Source placement is editor geometry, not instance content.
-                    let effective_variant = pass.modifiers.effective_local(v);
-                    let source_base = instance_source_pose_base_matrix(&effective_variant);
-                    canvas.save();
-                    canvas.concat(&source_base);
-                    let inline_parent = world_matrix * source_base;
-                    let inline_pass = PaintPass {
-                        relevant: None,
-                        overrides: overrides.as_ref(),
-                        ..*pass
-                    };
-                    if let Err(error) = paint_subtree(
-                        canvas,
-                        &inline_pass,
-                        variant,
-                        &inline_parent,
-                        body_opacity,
-                        depth + 1,
-                        active,
-                    ) {
-                        walk_error.get_or_insert(error);
-                    }
-                    canvas.restore();
-                }
-            }
-        }
         // GRADIENT LOD (per-effect, device-size): flatten a gradient to a solid
         // ONLY when the shape it fills is a near-dot on screen (its ramp is then
         // imperceptible AND there are the most of them → the batchable-solid win).
@@ -883,9 +903,9 @@ pub(super) fn paint_body(
             &eff,
             body_opacity,
             flatten_gradient,
-            // FAST-MODE (B1): edge AA off while moving; on at rest so goldens stay
-            // byte-identical.
-            !pass.fast_mode,
+            // FAST-MODE (B1): edge AA off while moving, except on thin features;
+            // on at rest so goldens stay byte-identical.
+            pass.edges().for_thickness(silhouette_min_thickness(s, &eff)),
             pass.path_simplify_area,
             fused_blur,
             super::fills::ProgramScope {
@@ -925,34 +945,7 @@ pub(super) fn paint_body(
             // extreme zoom-out a glyph just collapses into a cheap sub-pixel
             // smudge (Skia clips it) — never a box. A cache miss (text not laid
             // out yet) simply paints nothing.
-            // CP-D — TEXT (characters). Inside an instance's variant subtree
-            // (`pass.overrides` set), a text node whose `characters` ref
-            // (slot 1) resolves an override STRING re-lays-out that string in
-            // the node's BASE STYLE — baked by the render pre-pass, keyed by
-            // `(id, override_text_hash)`. Paint THAT layout instead of the
-            // node's own. Any miss — no override lens (ordinary text), an
-            // un-overridden instance (`resolve_text` → None), a base style the
-            // node lacks (override not baked), or the snapshot path (never bakes
-            // override text) — falls back to `layout(id)` (the node's own base
-            // text). So the un-overridden path is byte-identical to before.
-            let cached = pass
-                .overrides
-                .and_then(|ov| {
-                    let definition = s.component_prop_refs.and_then(|refs| refs[1]);
-                    let text = s.text.as_ref()?;
-                    let (box_w, box_h) =
-                        effective_layout_box(text.auto_resize, (eff.w, eff.h), None);
-                    let source = ov.text_source(id, definition);
-                    let key = OccurrenceTextLayoutKey::new(
-                        source.revision(pass.pool, id),
-                        source,
-                        box_w,
-                        box_h,
-                        text_stroke(s.strokes.as_slice()),
-                    ).with_paint_box(eff.w, eff.h);
-                    pass.text_layout.layout_override(id, key)
-                })
-                .or_else(|| pass.text_layout.layout(id));
+            let cached = super::occurrence_paragraph(pass.pool, pass.text_layout, pass.overrides, s, (eff.w, eff.h));
             if let Some(cached) = cached {
                 // Vertical-align shift (B.7) — CHEAP, computed here per frame,
                 // NO layout (reads the cached `total_height`).
@@ -989,14 +982,14 @@ pub(super) fn paint_body(
         // note), and BEFORE the frame clip below: a frame's own stroke
         // straddles its outline, so clipping it to its own bounds would
         // halve it.
-        // FAST-MODE (B1): stroke edge AA off while moving (matches the fill pass).
+        // FAST-MODE (B1): stroke edge AA off while moving, except thin strokes.
         draw_shape_strokes(
             canvas,
             s,
             &eff,
             body_opacity,
             flatten_gradient,
-            !pass.fast_mode,
+            pass.edges(),
         );
         for _ in 0..frost_layers {
             canvas.restore();

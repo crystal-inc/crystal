@@ -31,9 +31,15 @@ it('computes a certified immutable binary entry digest once across bundle constr
     themeGroups: [],
     activeThemes: [],
   };
+  const checked = vi.spyOn(Object, 'isFrozen');
+  const enumerated = vi.spyOn(Object, 'values');
   const first = createNativeSceneResourceBundle(input);
   const second = createNativeSceneResourceBundle(input);
   const decoded = decodeNativeSceneResourceBundle({ ...second });
+  const inspectedBytes = [...checked.mock.calls, ...enumerated.mock.calls].some(([value]) => value === bytes);
+  checked.mockRestore();
+  enumerated.mockRestore();
+  expect(inspectedBytes).toBe(false);
   expect(digest).toHaveBeenCalledTimes(1);
   expect(first.fonts[0]!.contentHash).toBe(second.fonts[0]!.contentHash);
   expect(decoded.fonts[0]!.bytes).toBe(bytes);

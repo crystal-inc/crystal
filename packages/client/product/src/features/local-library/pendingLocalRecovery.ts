@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import type { WorkspaceDoc, WorkspaceRef } from '@repo/workspace';
 export interface PendingRecoveryPart {
   readonly kind: 'document' | 'catalog';
   readonly accountId: string;
@@ -7,6 +8,29 @@ export interface PendingRecoveryPart {
   readonly update: Uint8Array;
   readonly bootstrap?: unknown;
 }
+export async function capturePendingRecoveryDocuments(
+  documents: readonly { doc: WorkspaceDoc; ref: WorkspaceRef }[],
+  accountId: string,
+) {
+  const parts: PendingRecoveryPart[] = [];
+  const missing = new Set<string>();
+  for (const { doc, ref } of documents) {
+    if (ref.origin.kind !== 'local' || ref.origin.accountId !== accountId)
+      continue;
+    const { snapshot, missingOverrideImages } =
+      await doc.captureRecoverySnapshot();
+    parts.push({
+      kind: 'document',
+      accountId,
+      libraryId: ref.origin.libraryId,
+      workspaceId: ref.workspaceId,
+      update: snapshot.update,
+    });
+    for (const key of missingOverrideImages) missing.add(key);
+  }
+  return { parts, missingOverrideImages: [...missing] };
+}
+
 const magic = new TextEncoder().encode('CLRP1');
 async function sha(bytes: Uint8Array) {
   return [

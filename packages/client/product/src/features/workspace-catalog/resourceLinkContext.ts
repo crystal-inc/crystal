@@ -113,9 +113,10 @@ export function createResourceOriginTransport(
       next.delete('x-crystal-resource-link');
       for (const [name, value] of Object.entries(headers()))
         next.set(name, value);
-      const response = await scope.fetch(
-        new Request(request, { headers: next }),
-      );
+      const response = await scope.fetch(request, {
+        headers: next,
+        signal: init?.signal ?? request.signal,
+      });
       assertActive();
       return response;
     },

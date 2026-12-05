@@ -61,52 +61,62 @@ it('Yjs: is pure and idempotent', () => {
   expect(programsYjsV6.migrate(once)).toBe(once);
 });
 
-it.each([4, 7, '5', undefined])(
-  'Yjs: refuses a source at schema %s rather than guessing',
-  (version) => {
-    expect(() => programsYjsV6.migrate(withYjsVersion(version))).toThrow(
-      'Expected workspace schema 5',
-    );
-  },
-);
+it('rejects older, newer, string and absent Yjs schema markers', () => {
+  for (const version of [4, 7, '5', undefined]) {
+    expect.soft(
+      () => programsYjsV6.migrate(withYjsVersion(version)),
+      `Yjs schema ${String(version)}`,
+    ).toThrow('Expected workspace schema 5');
+  }
+});
 
-async function compactSource(version: number) {
+async function compactSources() {
   const doc = await WorkspaceTesting.openCompact({
     workspaceId: `programs-step-${crypto.randomUUID()}`,
   });
   const capture = decodeCompactWorkspaceCapture(doc.captureSnapshot().update);
   const pageId = doc.getPages()[0]!.id;
   await doc.destroy();
-  const state = decodeSnapshot(capture.committed);
-  state.mergeSet(state.record('meta', 'meta'), 'storeVersion', version, {
-    seq: state.headSeq,
-    op: 0,
-  });
-  state.settle(state.headSeq);
-  const pending = [
-    {
-      opId: 'retained-pending',
-      baseSeq: state.headSeq,
-      ops: [
-        {
-          op: 'set' as const,
-          kind: 'page' as const,
-          id: pageId,
-          key: 'sys:name',
-          value: 'Pending name',
-        },
-      ],
-    },
-  ];
-  return encodeCompactWorkspaceCapture({
-    ...capture,
-    committed: encodeSnapshot(state),
-    pending,
-  });
+  return (version: number) => {
+    const state = decodeSnapshot(capture.committed);
+    state.mergeSet(state.record('meta', 'meta'), 'storeVersion', version, {
+      seq: state.headSeq,
+      op: 0,
+    });
+    state.settle(state.headSeq);
+    const pending = [
+      {
+        opId: 'retained-pending',
+        baseSeq: state.headSeq,
+        ops: [
+          {
+            op: 'set' as const,
+            kind: 'page' as const,
+            id: pageId,
+            key: 'sys:name',
+            value: 'Pending name',
+          },
+        ],
+      },
+    ];
+    return encodeCompactWorkspaceCapture({
+      ...capture,
+      committed: encodeSnapshot(state),
+      pending,
+    });
+  };
 }
 
-it('Compact: changes only the version cell, keeping head, pending work and resources', async () => {
-  const source = await compactSource(5);
+it('migrates only Compact schema 5 and preserves the exact head, pending work and resources', async () => {
+  const sourceAtVersion = await compactSources();
+  for (const version of [4, 7]) {
+    expect.soft(
+      () => programsCompactV6.migrate(sourceAtVersion(version)),
+      `Compact schema ${version}`,
+    ).toThrow('Expected workspace schema 5');
+  }
+
+  const source = sourceAtVersion(5);
   const before = source.slice();
   const output = programsCompactV6.migrate(source);
   expect(source).toEqual(before);
@@ -126,13 +136,3 @@ it('Compact: changes only the version cell, keeping head, pending work and resou
   expect(state.get('meta', 'meta', 'storeVersion')).toBe(6);
   expect(programsCompactV6.migrate(output)).toBe(output);
 });
-
-it.each([4, 7])(
-  'Compact: refuses a source at schema %s rather than guessing',
-  async (version) => {
-    const source = await compactSource(version);
-    expect(() => programsCompactV6.migrate(source)).toThrow(
-      'Expected workspace schema 5',
-    );
-  },
-);

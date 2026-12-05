@@ -6,6 +6,7 @@ import { useProductCapability } from '@/features/product-access/useProductAccess
 import type { Profile } from '@repo/api-contracts';
 import { ContextMenu, Tooltip } from '@repo/ui-kit/overlays';
 import { ChevronDown, LogOut, Settings2 } from '@repo/ui-kit/icons';
+import { OverflowFadeText } from '@repo/ui-kit/layout/OverflowFadeText';
 import { MenuShortcutBadge } from '@/shared/app-shell/menu/ShortcutBadge';
 import { useOpenSettings } from '@/features/settings/useOpenSettings';
 import { SETTINGS_SHORTCUT } from '@/features/settings/useSettingsShortcut';
@@ -107,12 +108,20 @@ function SignedInAccountMenu({
           alt='Account picture'
         />
         {sidebar ? (
-          <span
-            className='min-w-0 flex-1 truncate text-[13px] leading-5 text-[var(--dashboard-text-secondary,var(--foreground))]'
-            {...REPLAY_PRIVATE}
-          >
-            {name}
-          </span>
+          <>
+            <OverflowFadeText
+              className='min-w-0 flex-1 text-[13px] leading-5 text-[var(--dashboard-text-secondary,var(--foreground))]'
+              {...REPLAY_PRIVATE}
+            >
+              {name}
+            </OverflowFadeText>
+            <Settings2
+              aria-hidden='true'
+              size={16}
+              strokeWidth={1.5}
+              className='shrink-0 text-[var(--dashboard-text-tertiary)]'
+            />
+          </>
         ) : !compact ? (
           <>
             <span
@@ -128,7 +137,10 @@ function SignedInAccountMenu({
           </>
         ) : null}
       </ContextMenu.ButtonTrigger>
-      <ContextMenu.Content className='w-60 max-w-[calc(100vw-16px)]'>
+      <ContextMenu.Content
+        className='w-60 max-w-[calc(100vw-16px)]'
+        matchTriggerWidth={sidebar}
+      >
         <div className='flex items-center gap-3 px-3 pt-2 pb-3'>
           <Avatar
             profile={profile ?? { email, displayName: name, avatarUrl: null }}
@@ -136,12 +148,12 @@ function SignedInAccountMenu({
             alt='Account picture'
           />
           <div className='min-w-0 flex-1' {...REPLAY_PRIVATE}>
-            <p className='truncate text-title font-medium text-foreground'>
-              {name}
+            <p className='text-title font-medium text-foreground'>
+              <OverflowFadeText>{name}</OverflowFadeText>
             </p>
             <Tooltip text={email}>
-              <p className='mt-1 truncate text-label text-foreground-muted'>
-                {email}
+              <p className='mt-1 text-label text-foreground-muted'>
+                <OverflowFadeText>{email}</OverflowFadeText>
               </p>
             </Tooltip>
           </div>

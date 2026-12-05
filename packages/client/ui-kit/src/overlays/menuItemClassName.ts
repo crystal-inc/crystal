@@ -1,4 +1,5 @@
 import { cn } from '../utils/cn';
+import { MENU_ROW_RADIUS_CLASS_NAME } from './menuSurfaceMetrics';
 
 type MenuItemPresentation = 'interactive' | 'disabled';
 type MenuItemDensity = 'compact' | 'comfortable';
@@ -38,7 +39,7 @@ export function menuItemClassName(
 
   return cn(
     'flex w-full items-center gap-2.5 text-left font-normal transition-[color,background-color,transform] [&>svg]:size-3.5 [&>svg]:shrink-0',
-    selectionSurface === 'toolbar' ? 'rounded-[12px]' : 'rounded-md',
+    MENU_ROW_RADIUS_CLASS_NAME,
     content ? 'text-section-label' : 'text-menu-item [&>svg]:size-3.5',
     density === 'comfortable' ? 'h-8 px-3' : 'h-7 px-2',
     presentation === 'interactive'

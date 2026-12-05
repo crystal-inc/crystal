@@ -106,6 +106,7 @@ pub extern "C" fn export_region(
     height: f32,
     dpr: f32,
     background: u32,
+    text_working_bytes: u32,
 ) -> u32 {
     let request = RegionExportRequest {
         viewport_x,
@@ -116,7 +117,15 @@ pub extern "C" fn export_region(
         dpr,
         background_rgb: background,
     };
-    with_state_mut(|state| state.map_or(0, |state| state.begin_region_export(request)))
+    with_state_mut(|state| {
+        state.map_or(0, |state| {
+            state.begin_region_export_with_text_budget(
+                request,
+                RegionExportFormat::Jpeg,
+                text_working_bytes as usize,
+            )
+        })
+    })
 }
 
 #[no_mangle]
@@ -127,6 +136,7 @@ pub extern "C" fn export_region_png(
     width: f32,
     height: f32,
     dpr: f32,
+    text_working_bytes: u32,
 ) -> u32 {
     let request = RegionExportRequest {
         viewport_x,
@@ -139,7 +149,11 @@ pub extern "C" fn export_region_png(
     };
     with_state_mut(|state| {
         state.map_or(0, |state| {
-            state.begin_region_export_with_format(request, RegionExportFormat::TransparentPng)
+            state.begin_region_export_with_text_budget(
+                request,
+                RegionExportFormat::TransparentPng,
+                text_working_bytes as usize,
+            )
         })
     })
 }

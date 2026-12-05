@@ -57,6 +57,9 @@ it.each([1, 5000])(
       const scale = count > 3 ? 0.5 : 1;
       editor.setViewport({ x: 0, y: 0, scale });
       editor.flushFrames(5);
+      // A large arrival lands over several frames (renderer staging).
+      for (let i = 0; i < 2000 && editor.pending() > 0; i += 1)
+        editor.flushFrames(1);
       editor.select(
         Array.from({ length: count }, (_, i) =>
           nodeSceneTarget(`variant-${i}`),

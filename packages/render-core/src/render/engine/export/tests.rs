@@ -90,7 +90,7 @@ fn statuses_and_outcomes_are_id_addressed_and_consumed_once() {
     let first = queue.pop_queued().expect("first request");
     queue.activate(first.id, ());
     assert_eq!(queue.status(first_id), ExportStatus::Active);
-    queue.terminalize_active(ExportOutcome::Completed(super::RasterExportArtifact { bytes: vec![1, 2, 3], node_geometry: None, effects_omitted: Vec::new() }));
+    queue.terminalize_active(ExportOutcome::Completed(super::RasterExportArtifact { bytes: vec![1, 2, 3], node_geometry: None, effects_omitted: Vec::new(), images_omitted: Vec::new() }));
     assert_eq!(queue.status(first_id), ExportStatus::Completed);
 
     let second = queue.pop_queued().expect("second request");
@@ -104,7 +104,7 @@ fn statuses_and_outcomes_are_id_addressed_and_consumed_once() {
     );
     assert_eq!(
         queue.take_outcome(first_id),
-        Some(ExportOutcome::Completed(super::RasterExportArtifact { bytes: vec![1, 2, 3], node_geometry: None, effects_omitted: Vec::new() })),
+        Some(ExportOutcome::Completed(super::RasterExportArtifact { bytes: vec![1, 2, 3], node_geometry: None, effects_omitted: Vec::new(), images_omitted: Vec::new() })),
     );
     assert_eq!(queue.take_outcome(first_id), None);
     assert_eq!(queue.take_outcome(second_id), None);
@@ -335,7 +335,7 @@ fn raster_export_paint_rejects_a_cycle_instead_of_encoding_partial_pixels() {
 }
 
 #[test]
-fn region_roots_share_one_clear_and_the_world_to_screen_matrix() {
+fn region_roots_share_one_clear_and_empty_regions_encode_their_own_background() {
     let mut pool = ShapesPool::new();
     // Ordered roots must both remain visible; a clear per root would erase red.
     pool.upsert(solid_rect(1, 0.0, 0.0, 10.0, 10.0, 0xFF0000FF));
@@ -359,13 +359,9 @@ fn region_roots_share_one_clear_and_the_world_to_screen_matrix() {
     assert_eq!(&read_px(&mut surface, 10, 8)[0..3], &[255, 0, 0]);
     assert_eq!(&read_px(&mut surface, 30, 8)[0..3], &[0, 0, 255]);
     assert_eq!(&read_px(&mut surface, 0, 0)[0..3], &[12, 34, 56]);
-}
 
-#[test]
-fn empty_region_paints_and_encodes_its_requested_background() {
-    let pool = ShapesPool::new();
-    let modifiers = Modifiers::new();
-    let mut surface = surfaces::raster_n32_premul((8, 6)).expect("raster surface");
+    pool.clear();
+    assert!(pool.roots().is_empty());
     paint_export_roots(
         surface.canvas(),
         &pool,
@@ -382,7 +378,9 @@ fn empty_region_paints_and_encodes_its_requested_background() {
     let png =
         encode_export(&surface.image_snapshot(), None, EXPORT_FORMAT_PNG, 100).expect("png bytes");
     assert_eq!(&png[1..4], b"PNG");
-    assert_eq!(&read_px(&mut surface, 4, 3)[0..3], &[7, 8, 9]);
+    for (x, y) in [(4, 3), (10, 8), (30, 8)] {
+        assert_eq!(&read_px(&mut surface, x, y)[0..3], &[7, 8, 9]);
+    }
 }
 
 #[test]
@@ -792,6 +790,217 @@ fn contents_only_false_expands_to_the_subtree_visual_union() {
         export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, 1, false),
         Some((10.0, 20.0, 65.0, 30.0))
     );
+}
+
+#[test]
+fn overflow_export_prunes_hidden_subtrees_and_keeps_the_requested_root_box() {
+    let mut pool = ShapesPool::new();
+    let mut root = solid_rect(1, 0., 0., 100., 100., 0xffffffff);
+    root.kind = Kind::Frame;
+    pool.upsert(root);
+    let mut hidden = solid_rect(2, 25000., 0., 30., 10., 0xff0000ff);
+    hidden.parent = 1;
+    hidden.kind = Kind::Frame;
+    hidden.visible = false;
+    pool.upsert(hidden);
+    let mut leaf = solid_rect(3, 1000., 0., 30., 10., 0x00ff00ff);
+    leaf.parent = 2;
+    pool.upsert(leaf);
+
+    let geometry = |id, contents_only| {
+        compute_node_export_geometry(
+            &pool,
+            &Modifiers::new(),
+            &EmptyTextLayoutProvider,
+            id,
+            1.,
+            contents_only,
+        )
+    };
+    for contents_only in [true, false] {
+        assert_eq!(geometry(1, contents_only), Some((0, 0, 100, 100)));
+        // A direct raster export of a hidden root still has a transparent canvas.
+        assert_eq!(geometry(2, contents_only), Some((25000, 0, 30, 10)));
+    }
+}
+
+#[test]
+fn directional_export_keeps_instance_overflow_inside_a_wide_frame() {
+    let mut pool = ShapesPool::new();
+    let mut frame = solid_rect(1, 0., 0., 3000., 100., 0xFFFFFFFF);
+    frame.kind = Kind::Frame;
+    pool.upsert(frame);
+    let mut variant = solid_rect(2, 500., 300., 100., 100., 0xFFFFFFFF);
+    variant.kind = Kind::Frame;
+    pool.upsert(variant);
+    let mut child = solid_rect(3, 2500., 0., 100., 100., 0xFFFFFFFF);
+    child.parent = 2;
+    pool.upsert(child);
+    pool.upsert(Shape {
+        id: 4,
+        parent: 1,
+        kind: Kind::Instance,
+        instance_variant: Some(2),
+        w: 100.,
+        h: 100.,
+        ..Default::default()
+    });
+
+    let bounds = |id, contents_only| {
+        compute_node_export_geometry(&pool, &Modifiers::new(), &EmptyTextLayoutProvider, id, 1., contents_only)
+    };
+    assert_eq!(bounds(1, false), Some((0, 0, 3000, 100)));
+    assert_eq!(bounds(4, false), Some((0, 0, 2600, 100)));
+    assert_eq!(bounds(4, true), Some((0, 0, 100, 100)));
+
+    // Resizing the occurrence changes its own box, while its variant still
+    // paints at natural size. The footprint must use the same effective box.
+    let mut resized = Modifiers::new();
+    resized.set_box(4, 0., 0., 50., 50., 0., 0., false);
+    assert_eq!(
+        compute_node_export_geometry(&pool, &resized, &EmptyTextLayoutProvider, 4, 1., false),
+        Some((0, 0, 2600, 100))
+    );
+}
+
+#[test]
+fn directional_export_rotates_instance_overflow_and_its_child_shadow() {
+    let mut pool = ShapesPool::new();
+    let mut variant = solid_rect(1, 500., 300., 100., 100., 0xFFFFFFFF);
+    variant.kind = Kind::Frame;
+    pool.upsert(variant);
+    let mut child = solid_rect(2, 150., 30., 20., 20., 0xFFFFFFFF);
+    child.parent = 1;
+    child.effects.push(Effect {
+        kind: EffectKind::DropShadow,
+        offset: (50., 0.),
+        radius: 0.,
+        spread: 0.,
+        visible: true,
+        rgba: 0x000000FF,
+        blend_mode: BlendMode::Normal,
+        program: None,
+    });
+    pool.upsert(child);
+    pool.upsert(Shape {
+        id: 3,
+        parent: ROOT_PARENT,
+        kind: Kind::Instance,
+        instance_variant: Some(1),
+        x: 200.,
+        y: 300.,
+        w: 100.,
+        h: 100.,
+        rotation: 90.,
+        ..Default::default()
+    });
+
+    // Local [0, 220] × [0, 100] rotates clockwise about the instance center.
+    let bounds = export_bounds(&pool, &Modifiers::new(), &EmptyTextLayoutProvider, 3, false).unwrap();
+    for (actual, expected) in [bounds.0, bounds.1, bounds.2, bounds.3]
+        .into_iter()
+        .zip([200., 300., 100., 220.])
+    {
+        assert!((actual - expected).abs() < 0.001, "unexpected bounds {bounds:?}");
+    }
+}
+
+fn rotated_stroked_rect(x: f32) -> Shape {
+    use crate::scene::paint_data::{Stroke, StrokeCap, StrokePosition};
+
+    let mut rect = solid_rect(1, x, 100., 100., 100., 0xFF0000FF);
+    rect.rotation = 45.;
+    rect.strokes.push(Stroke {
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        position: StrokePosition::Outside,
+        cap: StrokeCap::Butt,
+        opacity: 1.,
+        width: 20.,
+        dash: vec![],
+        dash_phase: 0.,
+        paint: PaintData::Solid { rgba: 0x0000FFFF },
+        border_contour: None,
+    });
+    rect
+}
+
+#[test]
+fn export_framing_contains_the_painted_corners_of_a_rotated_outside_stroke() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(rotated_stroked_rect(100.));
+    let modifiers = Modifiers::new();
+    // The full painter, on a roomy surface, is the independent reference.
+    let mut reference = surfaces::raster_n32_premul((300, 300)).unwrap();
+    paint_export_subtree(
+        reference.canvas(),
+        &pool,
+        &modifiers,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
+        1,
+        &Matrix::default(),
+        1.,
+        Color::TRANSPARENT,
+    );
+    let tips = [(54, 150), (245, 150), (150, 54), (150, 245)];
+    for (x, y) in tips {
+        assert_eq!(read_px(&mut reference, x, y), [0, 0, 255, 255]);
+    }
+    for contents_only in [true, false] {
+        let (left, top, width, height) = compute_node_export_geometry(
+            &pool,
+            &modifiers,
+            &EmptyTextLayoutProvider,
+            1,
+            1.,
+            contents_only,
+        )
+        .unwrap();
+        for (x, y) in tips {
+            assert!(
+                (left..left + width).contains(&x) && (top..top + height).contains(&y),
+                "painted pixel ({x}, {y}) outside export ({left}, {top}, {width}, {height})",
+            );
+        }
+    }
+}
+
+#[test]
+fn visible_resource_priority_includes_the_tile_touched_by_a_rotated_stroke() {
+    use crate::scene::paint_data::{ImageFit, ImageRef};
+
+    // Move the blue tip from x=54 to x=508. The visible-resource pass must still admit
+    // the node for tile 0, even though its unstroked body begins on tile 1.
+    let mut pool = ShapesPool::new();
+    let mut image_stroke = rotated_stroked_rect(554.);
+    image_stroke.strokes[0].paint = PaintData::Image {
+        image: ImageRef {
+            asset_id: 7,
+            fit: ImageFit::Fill,
+            adjust: None,
+            crop: None,
+            tile_scale: None,
+        },
+    };
+    pool.upsert(image_stroke);
+    let tile = crate::tiles::grid::TileRange {
+        min_col: 0,
+        max_col: 0,
+        min_row: 0,
+        max_row: 0,
+    };
+    assert!(super::super::snapshot_variants::node_overlaps_range(
+        &pool,
+        &Modifiers::new(),
+        1,
+        tile,
+        &EmptyTextLayoutProvider,
+        1.,
+        1.,
+    ));
 }
 
 /// GAP 2 — variant snapshot base matrix (export). An instance renders its

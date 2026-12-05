@@ -76,10 +76,15 @@ describe('reversible contained-sibling capture', () => {
     expect(reversible).not.toBeNull();
     applyReversibleSiblingReparent(graph, reversible!);
     expect(graph.getNode(contained.id)?.parentId).toBe(frame.id);
+    expect(graph.getNode(contained.id)?.components.transform).toMatchObject({
+      x: 20,
+      y: 30,
+    });
     expect(graph.getNode(descendant.id)?.parentId).toBe(contained.id);
     expect(getWorldTransform(graph, contained.id)).toMatchObject(worldBefore);
 
     revertReversibleSiblingReparent(graph, reversible!);
+    expect(graph.getNode(contained.id)?.parentId).toBeNull();
     expect(graph.getRootIds()).toEqual(originalRootOrder);
     expect(graph.getNode(contained.id)?.components.transform).toEqual(
       originalTransform,

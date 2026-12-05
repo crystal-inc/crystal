@@ -1,4 +1,5 @@
 import {
+  MAX_COLLABORATION_SELECTED_NODES,
   CollaborationServerFrameSchema,
   CollaborationGestureSchema,
   CollaborationStateSchema,
@@ -28,6 +29,7 @@ import {
   encodeGesture,
   encodeDocumentPreview,
   selectPagePreview,
+  isPreviewOverEntryLimit,
 } from './previewCodec';
 
 type AppliedHead = Pick<
@@ -54,8 +56,12 @@ export interface CollaboratorIdentity {
 const gestureKey = (connection: string, view: string, gesture: string) =>
   `${connection}/${view}/${gesture}`;
 
+
+const NO_SHARED_SELECTION: string[] = [];
 export class WorkspaceViewPresence extends LocalPresenceProvider {
   private state: CollaborationView | null = null;
+  /** The list the last published view was copied from, compared by identity. */
+  private selectedSource: readonly string[] | null = null;
   private readonly invalidationListeners = new Set<() => void>();
   private documentPreview: AuthoredDocumentPreview | null = null;
   private scenePreview: AuthoredScenePreview | null = null;
@@ -171,10 +177,11 @@ export class WorkspaceViewPresence extends LocalPresenceProvider {
       previous.pageId === next.pageId &&
       previous.cursor?.x === next.cursor?.x &&
       previous.cursor?.y === next.cursor?.y &&
-      previous.selectedNodeIds.length === next.selectedNodeIds.length &&
-      previous.selectedNodeIds.every(
-        (id, index) => id === next.selectedNodeIds[index],
-      )
+      (next.selectedNodeIds === this.selectedSource ||
+        (previous.selectedNodeIds.length === next.selectedNodeIds.length &&
+          previous.selectedNodeIds.every(
+            (id, index) => id === next.selectedNodeIds[index],
+          )))
     )
       return;
     if (previous && previous.pageId !== next.pageId) {
@@ -189,12 +196,23 @@ export class WorkspaceViewPresence extends LocalPresenceProvider {
       viewId: this.viewId,
       pageId: next.pageId,
       cursor: next.cursor,
-      selectedNodeIds: [...next.selectedNodeIds],
+      // The publisher hands over the same list while the selection stands,
+      // so a cursor move over a large selection copies nothing. A selection
+      // the protocol cannot carry is shared as none: the whole state would
+      // otherwise be refused, taking this view's cursor with it, after being
+      // validated id by id on every pointer move.
+      selectedNodeIds:
+        previous && next.selectedNodeIds === this.selectedSource
+          ? previous.selectedNodeIds
+          : next.selectedNodeIds.length > MAX_COLLABORATION_SELECTED_NODES
+            ? NO_SHARED_SELECTION
+            : [...next.selectedNodeIds],
       activity: next.cursor ? 'active' : 'idle',
       ...(previous?.pageId === next.pageId && previous.textSelection
         ? { textSelection: previous.textSelection }
         : {}),
     };
+    this.selectedSource = next.selectedNodeIds;
     this.owner.localChanged();
   }
 
@@ -257,20 +275,27 @@ export class WorkspaceViewPresence extends LocalPresenceProvider {
         return undefined;
       }
     }
-    if (
-      this.scenePreview &&
-      this.sharedGesture &&
-      this.scenePreview.previewId === this.sharedGesture.gestureId
-    )
-      return encodeCombinedPreview(
-        this.scenePreview,
-        this.sharedGesture,
-        this.frameSequence,
-      );
-    if (this.scenePreview)
-      return encodeAuthoredPreview(this.scenePreview, this.frameSequence);
-    if (this.sharedGesture)
-      return encodeGesture(this.sharedGesture, this.frameSequence);
+    // A preview the protocol cannot carry is not shared, exactly as a
+    // document preview over the same limit is not.
+    try {
+      if (
+        this.scenePreview &&
+        this.sharedGesture &&
+        this.scenePreview.previewId === this.sharedGesture.gestureId
+      )
+        return encodeCombinedPreview(
+          this.scenePreview,
+          this.sharedGesture,
+          this.frameSequence,
+        );
+      if (this.scenePreview)
+        return encodeAuthoredPreview(this.scenePreview, this.frameSequence);
+      if (this.sharedGesture)
+        return encodeGesture(this.sharedGesture, this.frameSequence);
+    } catch (error) {
+      if (isPreviewOverEntryLimit(error)) return undefined;
+      throw error;
+    }
     return this.finishing;
   }
   dispose(): void {
@@ -544,15 +569,30 @@ export class WorkspaceCollaboration {
     updateId: string,
     origin?: unknown,
   ): CollaborationGestureAssociation | null {
+    return this.associateQueuedUpdate(
+      updateId,
+      this.resolveQueuedAssociation(origin),
+    );
+  }
+  /** The gesture a local update written now under `origin` finishes. */
+  resolveQueuedAssociation(
+    origin?: unknown,
+  ): CollaborationGestureAssociation | null {
     const registered =
       origin !== null &&
       typeof origin === 'object' &&
       this.actionAssociations.has(origin);
-    const association = registered
+    return registered
       ? (this.actionAssociations.get(origin as object) ?? null)
       : this.actionAssociation === undefined
         ? this.currentCommitAssociation()
         : this.actionAssociation;
+  }
+  /** Correlate a queued update with an association resolved when it was written. */
+  associateQueuedUpdate(
+    updateId: string,
+    association: CollaborationGestureAssociation | null,
+  ): CollaborationGestureAssociation | null {
     if (association) {
       this.pendingCommits.set(updateId, association);
       const view = this.getLocalState().views.find(

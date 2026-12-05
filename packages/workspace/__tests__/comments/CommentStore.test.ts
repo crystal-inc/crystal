@@ -42,8 +42,10 @@ function codeOf(fn: () => unknown): string | undefined {
 }
 
 describe('CommentStore', () => {
-  it('creates a thread with its first message and lists it on its page', async () => {
-    const doc = await open('comments-create');
+  it('publishes the new thread, ignores a no-op edit, and resolves and reopens it after unsubscribe', async () => {
+    const doc = await open('comments-thread-lifecycle');
+    let calls = 0;
+    const stop = doc.comments.subscribe(() => calls++);
     const id = doc.comments.createThread({
       anchor: POINT('p1'),
       body: '  Hi ',
@@ -60,35 +62,31 @@ describe('CommentStore', () => {
     // Snapshot is stable until a change.
     expect(doc.comments.listThreads()).toBe(doc.comments.listThreads());
     expect(doc.comments.listThreads('p1')).toBe(doc.comments.listThreads('p1'));
-  });
-
-  it('notifies subscribers on every change and stops after unsubscribe', async () => {
-    const doc = await open('comments-subscribe');
-    let calls = 0;
-    const stop = doc.comments.subscribe(() => calls++);
-    const id = doc.comments.createThread({
-      anchor: POINT('p1'),
-      body: 'a',
-      author: ANA,
-    });
     expect(calls).toBe(1);
+
+    const messageId = threads[0]!.messages[0]!.id;
+    const revision = doc.getRevision();
+    doc.comments.editMessage(id, messageId, '  Hi ', ANA);
+    expect(doc.comments.getThread(id)!.messages[0]!.editedAt).toBeUndefined();
+    expect(doc.getRevision()).toBe(revision);
+    expect(calls).toBe(1);
+
     stop();
     doc.comments.reply(id, { body: 'b', author: BOB });
+    expect(doc.comments.getThread(id)!.messages[1]!.body).toBe('b');
     expect(calls).toBe(1);
-  });
 
-  it('saving an unchanged message does not mark it edited', async () => {
-    const doc = await open('comments-unchanged-edit');
-    const threadId = doc.comments.createThread({
-      anchor: POINT('p1'),
-      body: 'first',
-      author: ANA,
-    });
-    const messageId = doc.comments.getThread(threadId)!.messages[0]!.id;
-    const revision = doc.getRevision();
-    doc.comments.editMessage(threadId, messageId, '  first ', ANA);
-    expect(doc.comments.getThread(threadId)!.messages[0]!.editedAt).toBeUndefined();
-    expect(doc.getRevision()).toBe(revision);
+    doc.comments.setStatus(id, 'resolved', BOB);
+    let thread = doc.comments.getThread(id)!;
+    expect(thread.status).toBe('resolved');
+    expect(thread.resolvedBy).toEqual(BOB);
+    expect(thread.resolvedAt).toBeTypeOf('number');
+    doc.comments.setStatus(id, 'open', ANA);
+    thread = doc.comments.getThread(id)!;
+    expect(thread.status).toBe('open');
+    expect(thread.resolvedBy).toBeUndefined();
+    expect(thread.resolvedAt).toBeUndefined();
+    expect(calls).toBe(1);
   });
 
   it('replies, edits and deletes only by the author', async () => {
@@ -145,25 +143,6 @@ describe('CommentStore', () => {
         }),
       ),
     ).toBe('anchor');
-  });
-
-  it('resolves and reopens', async () => {
-    const doc = await open('comments-resolve');
-    const id = doc.comments.createThread({
-      anchor: POINT('p1'),
-      body: 'x',
-      author: ANA,
-    });
-    doc.comments.setStatus(id, 'resolved', BOB);
-    let thread = doc.comments.getThread(id)!;
-    expect(thread.status).toBe('resolved');
-    expect(thread.resolvedBy).toEqual(BOB);
-    expect(thread.resolvedAt).toBeTypeOf('number');
-    doc.comments.setStatus(id, 'open', ANA);
-    thread = doc.comments.getThread(id)!;
-    expect(thread.status).toBe('open');
-    expect(thread.resolvedBy).toBeUndefined();
-    expect(thread.resolvedAt).toBeUndefined();
   });
 
   it('records and updates an agent hand-off message', async () => {

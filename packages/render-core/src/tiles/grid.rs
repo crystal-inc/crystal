@@ -312,21 +312,27 @@ impl TileGrid {
     /// decouples the index scale from the bake scale: a zoom no longer re-keys the
     /// index, so it no longer triggers an O(scene) reindex (only deltas mutate it).
     pub fn ids_in_world(&self, bounds: &Bounds) -> HashSet<u32> {
+        let mut out = HashSet::new();
+        self.visit_occupied_cells(bounds, |ids| out.extend(ids.iter().copied()));
+        out
+    }
+
+    /// Visit only occupied canonical cells, leaving deduplication and storage
+    /// to the caller (owned sets or a reusable dense-slot query).
+    pub(crate) fn visit_occupied_cells(&self, bounds: &Bounds, mut visit: impl FnMut(&HashSet<u32>)) {
         #[cfg(debug_assertions)]
         let _function_scope = crate::diagnostics::functions::Scope::enter(
             crate::diagnostics::functions::Function::GridQuery,
         );
         let range = Self::index_range(bounds);
-        let mut out = HashSet::new();
         if range.is_empty() {
-            return out;
+            return;
         }
         for (_, column) in self.tile_to_ids.range(range.min_col..=range.max_col) {
             for (_, ids) in column.range(range.min_row..=range.max_row) {
-                out.extend(ids.iter().copied());
+                visit(ids);
             }
         }
-        out
     }
 
     /// Tiles a shape currently occupies, if tracked.
@@ -492,7 +498,7 @@ mod tests {
     }
 
     #[test]
-    fn update_dirties_union_of_old_and_new_tiles() {
+    fn moving_and_removing_a_shape_dirty_its_occupied_tiles() {
         let mut grid = TileGrid::new();
         grid.insert(1, one(0, 0));
         // Drain the insert's dirty so we isolate the update's contribution.
@@ -507,13 +513,9 @@ mod tests {
         // The shape is now in (5,5) and no longer in (0,0).
         assert!(grid.ids_in((5, 5)).unwrap().contains(&1));
         assert!(grid.ids_in((0, 0)).is_none());
-    }
 
-    #[test]
-    fn remove_dirties_old_tiles() {
-        let mut grid = TileGrid::new();
         grid.insert(
-            1,
+            2,
             TileRange {
                 min_col: 0,
                 min_row: 0,
@@ -523,7 +525,7 @@ mod tests {
         );
         let _ = grid.take_dirty();
 
-        grid.remove(1);
+        grid.remove(2);
         let mut dirty = grid.take_dirty();
         dirty.sort_unstable();
         assert_eq!(dirty, vec![(0, 0), (0, 1)]);
@@ -531,7 +533,8 @@ mod tests {
         // Id no longer present in either tile.
         assert!(grid.ids_in((0, 0)).is_none());
         assert!(grid.ids_in((0, 1)).is_none());
-        assert!(grid.tiles_of(1).is_none());
+        assert!(grid.tiles_of(2).is_none());
+        assert_eq!(grid.tiles_of(1), Some(one(5, 5)));
     }
 
     #[test]

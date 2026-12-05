@@ -3,7 +3,7 @@ use crate::scene::shapes_pool::{instance_source_pose_base, Affine, local_affine}
 use std::collections::HashSet;
 
 use crate::render::paint::{
-    ComponentValuesSource, EffectiveOccurrence, MAX_PAINT_DEPTH, NestedOccurrenceScope,
+    ComponentValuesSource, EffectiveOccurrence, NestedOccurrenceScope,
     NestedScopeCursor, NestedScopeStep, OccurrenceResolveCursor, OccurrenceResolveStep,
     OccurrenceResolver, OccurrenceScope,
 };
@@ -26,7 +26,7 @@ struct Frame {
     variant_scheduled: bool,
 }
 
-pub(in crate::render::engine) struct EffectiveOccurrenceResourceWalk {
+pub(in crate::render) struct EffectiveOccurrenceResourceWalk {
     indexed_roots: bool,
     next_root: usize,
     stack: Vec<Frame>,
@@ -35,7 +35,9 @@ pub(in crate::render::engine) struct EffectiveOccurrenceResourceWalk {
     resolver: OccurrenceResolver,
 }
 
-pub(in crate::render::engine) struct EffectiveOccurrenceResourceNode<'a> {
+pub(in crate::render) struct EffectiveOccurrenceResourceNode<'a> {
+    pub depth: usize,
+    pub variant_root: bool,
     pub source_id: u32,
     pub root_id: u32,
     pub world: Affine,
@@ -43,14 +45,14 @@ pub(in crate::render::engine) struct EffectiveOccurrenceResourceNode<'a> {
     pub occurrence: EffectiveOccurrence<'a>,
 }
 
-pub(in crate::render::engine) enum EffectiveOccurrenceResourceStep<'a> {
+pub(in crate::render) enum EffectiveOccurrenceResourceStep<'a> {
     Inspected,
     Node(Box<EffectiveOccurrenceResourceNode<'a>>),
     Complete,
 }
 
 impl EffectiveOccurrenceResourceWalk {
-    pub(in crate::render::engine) fn new() -> Self {
+    pub(in crate::render) fn new() -> Self {
         Self {
             indexed_roots: false,
             next_root: 0,
@@ -59,6 +61,22 @@ impl EffectiveOccurrenceResourceWalk {
             budget: SceneWalkBudget::production(),
             resolver: OccurrenceResolver::new(),
         }
+    }
+
+    /// Begin at an instance's virtual source root. Its exterior visibility and
+    /// position belong to the caller. Even a hidden representative can supply the
+    /// override values for a texture shared with visible instances.
+    pub(in crate::render) fn for_instance_variant(owner: u32, variant: u32) -> Self {
+        let mut walk = Self::new();
+        walk.push(owner, None, Affine::IDENTITY);
+        walk.active.insert(owner);
+        walk.next_root = 1;
+        let root = &mut walk.stack[0];
+        root.entered = true;
+        root.next_child = usize::MAX;
+        root.variant = Some(variant);
+        root.variant_values = Some(ComponentValuesSource::Shape(owner));
+        walk
     }
 
     /// Index candidates already include ordinary descendants. Only instance
@@ -79,18 +97,18 @@ impl EffectiveOccurrenceResourceWalk {
     }
 
     #[cfg(test)]
-    pub(in crate::render::engine) fn resolution_work_units(&self) -> usize {
+    pub(in crate::render) fn resolution_work_units(&self) -> usize {
         self.resolver.work_units()
     }
 
     #[cfg(test)]
     #[allow(dead_code)]
-    pub(in crate::render::engine) fn visits(&self) -> usize {
+    pub(in crate::render) fn visits(&self) -> usize {
         self.budget.visits()
     }
 
     #[cfg(test)]
-    pub(in crate::render::engine) fn next<'a>(
+    pub(in crate::render) fn next<'a>(
         &mut self,
         source: &'a dyn ShapeSource,
         roots: &[u32],
@@ -104,7 +122,7 @@ impl EffectiveOccurrenceResourceWalk {
         }
     }
 
-    pub(in crate::render::engine) fn advance<'a>(
+    pub(in crate::render) fn advance<'a>(
         &mut self,
         source: &'a dyn ShapeSource,
         roots: &[u32],
@@ -112,7 +130,7 @@ impl EffectiveOccurrenceResourceWalk {
         self.advance_with_modifiers(source, roots, None)
     }
 
-    pub(super) fn advance_with_modifiers<'a>(
+    pub(in crate::render) fn advance_with_modifiers<'a>(
         &mut self,
         source: &'a dyn ShapeSource,
         roots: &[u32],
@@ -134,7 +152,7 @@ impl EffectiveOccurrenceResourceWalk {
                 let parent = modifiers
                     .and_then(|m| source.parent_world_affine(root, m))
                     .unwrap_or(Affine::IDENTITY);
-                self.push(root, None, parent)?;
+                self.push(root, None, parent);
             }
 
             let frame_index = self.stack.len() - 1;
@@ -191,6 +209,8 @@ impl EffectiveOccurrenceResourceWalk {
                 self.stack[frame_index].variant_values = Some(occurrence.values);
                 return Ok(EffectiveOccurrenceResourceStep::Node(Box::new(
                     EffectiveOccurrenceResourceNode {
+                        depth: frame_index,
+                        variant_root: frame_index > 0 && self.stack[frame_index - 1].variant_scheduled,
                         source_id: id,
                         root_id: roots[self.next_root - 1],
                         world,
@@ -209,7 +229,7 @@ impl EffectiveOccurrenceResourceWalk {
                 let child = children[self.stack[frame_index].next_child];
                 self.stack[frame_index].next_child += 1;
                 let scope = self.stack[frame_index].scope.clone();
-                self.push(child, scope, self.stack[frame_index].world)?;
+                self.push(child, scope, self.stack[frame_index].world);
                 continue;
             }
 
@@ -266,7 +286,7 @@ impl EffectiveOccurrenceResourceWalk {
                         let parent = self.stack[frame_index]
                             .world
                             .concat(&instance_source_pose_base(&local));
-                        self.push(variant, scope, parent)?;
+                        self.push(variant, scope, parent);
                         continue;
                     }
                 }
@@ -283,10 +303,7 @@ impl EffectiveOccurrenceResourceWalk {
         id: u32,
         scope: Option<OccurrenceScope>,
         parent_world: Affine,
-    ) -> Result<(), SceneWalkError> {
-        if self.stack.len() >= MAX_PAINT_DEPTH {
-            return Err(SceneWalkError::DepthLimit);
-        }
+    ) {
         self.stack.push(Frame {
             id,
             parent_world,
@@ -302,7 +319,6 @@ impl EffectiveOccurrenceResourceWalk {
             variant_scope_ready: false,
             variant_scheduled: false,
         });
-        Ok(())
     }
 }
 
@@ -535,7 +551,7 @@ mod tests {
     }
 
     #[test]
-    fn overdeep_instance_resolution_returns_a_typed_limit() {
+    fn deep_instance_resource_resolution_visits_the_last_variant() {
         const DEPTH: u32 = 5_100;
         const FIRST_VARIANT: u32 = 30_000;
         const FIRST_INSTANCE: u32 = 40_000;
@@ -554,16 +570,11 @@ mod tests {
         }
 
         let mut walk = EffectiveOccurrenceResourceWalk::new();
-        loop {
-            match walk.next(&pool, &[1]) {
-                Ok(Some(_)) => {}
-                Ok(None) => panic!("overdeep chain unexpectedly completed"),
-                Err(error) => {
-                    assert_eq!(error, SceneWalkError::DepthLimit);
-                    break;
-                }
-            }
+        let mut last = None;
+        while let Some(node) = walk.next(&pool, &[1]).unwrap() {
+            last = Some(node.source_id);
         }
+        assert_eq!(last, Some(FIRST_VARIANT + DEPTH - 1));
     }
 
     #[test]

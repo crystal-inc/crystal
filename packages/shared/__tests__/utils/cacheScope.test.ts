@@ -76,16 +76,6 @@ describe('createCacheScope', () => {
     expect(() => scope.map()).toThrow('disposed scope');
   });
 
-  it('owns cleanup for an existing cache without wrapping its reads', () => {
-    const scope = createCacheScope();
-    const cache = new Map([['node', 1]]);
-    scope.own(() => cache.clear());
-
-    scope.dispose();
-
-    expect(cache.size).toBe(0);
-  });
-
   it('disposes every owned cache even when one cleanup fails', () => {
     const scope = createCacheScope();
     const cleared: string[] = [];

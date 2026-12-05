@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { WebImportLayerTree } from '@repo/api-contracts';
 import { WorkspaceTesting } from '../../src/testing';
 import { finalizeSourceImport } from '../../src/operations';
@@ -7,6 +7,7 @@ import { computeImageHash } from '@repo/shared';
 import {
   sampleTree,
   SAMPLE_ASSET_DATA_URL,
+  SAMPLE_ASSET_ID,
 } from '../../src/web-import/testing';
 
 /** Decode a base64 `data:` URL body to raw bytes (mirrors the converter's decode). */
@@ -18,10 +19,73 @@ function dataUrlBytes(dataUrl: string): Uint8Array {
   return bytes;
 }
 
-/** A frame root holding two image children that reference the SAME asset bytes. */
-function twoIdenticalImagesTree(): WebImportLayerTree {
-  const child = (name: string, assetId: string) => ({
-    kind: 'image' as const,
+describe('convertWebLayersToSourceIR', () => {
+  it('stages one content-addressed image for duplicate source assets and finalizes both nodes', async () => {
+    const source = structuredClone(sampleTree);
+    const root = source.root;
+    if (root.kind !== 'frame') throw new Error('Expected the authored frame');
+    const original = root.children.find((node) => node.kind === 'image');
+    if (!original) throw new Error('Expected the authored image');
+    root.children.push({ ...original, name: 'Repeated photo', assetId: 'copy' });
+    source.assets.push({ id: 'copy', dataUrl: SAMPLE_ASSET_DATA_URL });
+    const ir = await convertWebLayersToSourceIR(source);
+    expect(ir.pages).toHaveLength(1);
+    const importedPage = ir.pages[0]!;
+    expect(importedPage.nodes.length).toBeGreaterThan(1);
+    expect(importedPage.rootIds).toHaveLength(1);
+
+    const bytes = dataUrlBytes(SAMPLE_ASSET_DATA_URL);
+    // SHA-256 of the PNG bytes authored in the fixture, independent of the importer.
+    const expectedHash =
+      'a7c3b756173296d4b5f895b8d4e559640db80a573b3c639b788537b7c627971e';
+    const images = importedPage.nodes.filter((node) => node.type === 'image');
+    expect(images.map((node) => node.name)).toEqual(['Hero photo', 'Repeated photo']);
+    expect(ir.assets.size).toBe(1);
+    expect(ir.assets.get(expectedHash)).toEqual(bytes);
+    expect(importedPage.imageNodeAssets.size).toBe(2);
+    for (const image of images) {
+      expect(importedPage.imageNodeAssets.get(image.id)).toBe(expectedHash);
+      expect(image.components.image?.src).toBe(SAMPLE_ASSET_DATA_URL);
+    }
+
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'web-import-finalize',
+    });
+    const stage = vi.spyOn(doc, 'stageBinaryResourcesForAtomic');
+    try {
+      const page = doc.getPages()[0]!;
+      expect(doc.hasImage(expectedHash)).toBe(false);
+      await finalizeSourceImport(doc, ir, { label: 'Import web page' });
+      expect(stage).toHaveBeenCalledExactlyOnceWith({
+        fonts: [],
+        images: [{ id: expectedHash, bytes }],
+      });
+      expect(doc.getImage(expectedHash)).toEqual(bytes);
+      expect(
+        images.map((image) => page.sceneGraph.getNode(image.id)?.components.image?.src),
+      ).toEqual([expectedHash, expectedHash]);
+    } finally {
+      stage.mockRestore();
+      await doc.destroy();
+    }
+  });
+
+});
+
+it('reports each broken image on its own node and still stages a later valid image', async () => {
+  const cases = [
+    { name: 'Broken photo', assetId: 'bad', reason: /could not be decoded.*base64/i },
+    { name: 'No comma', assetId: 'nc', reason: /could not be decoded/i },
+    {
+      name: 'Blob image',
+      assetId: 'blob',
+      reason:
+        'Image source could not be staged for "Blob image" — unsupported "blob:" URL (expected a data: URL); blob URLs do not survive capture',
+    },
+    { name: 'Missing photo', assetId: 'missing', reason: /Image asset missing for "Missing photo"/ },
+  ];
+  const image = (name: string, assetId: string): WebImportLayerTree['root'] => ({
+    kind: 'image',
     name,
     rect: { x: 0, y: 0, width: 50, height: 50 },
     opacity: 1,
@@ -29,114 +93,7 @@ function twoIdenticalImagesTree(): WebImportLayerTree {
     cornerRadius: 0,
     assetId,
   });
-  return {
-    root: {
-      kind: 'frame',
-      name: 'Root',
-      rect: { x: 0, y: 0, width: 200, height: 200 },
-      opacity: 1,
-      fills: [],
-      cornerRadius: 0,
-      children: [child('Photo A', 'a1'), child('Photo B', 'a2')],
-    },
-    // Two DISTINCT asset ids carrying byte-identical data URLs.
-    assets: [
-      { id: 'a1', dataUrl: SAMPLE_ASSET_DATA_URL },
-      { id: 'a2', dataUrl: SAMPLE_ASSET_DATA_URL },
-    ],
-  };
-}
-
-describe('convertWebLayersToSourceIR', () => {
-  it('produces a single page whose nodes are the converted forest', async () => {
-    const ir = await convertWebLayersToSourceIR(sampleTree);
-
-    expect(ir.pages).toHaveLength(1);
-    expect(ir.pages[0]!.nodes.length).toBeGreaterThan(1);
-    expect(ir.pages[0]!.rootIds).toHaveLength(1);
-  });
-
-  it('stages each image node bytes content-addressed + records the hash ref', async () => {
-    const ir = await convertWebLayersToSourceIR(sampleTree);
-    const page = ir.pages[0]!;
-
-    const imageNode = page.nodes.find((n) => n.type === 'image');
-    expect(imageNode).toBeDefined();
-
-    const expectedHash = computeImageHash(dataUrlBytes(SAMPLE_ASSET_DATA_URL));
-    // The bytes live once in the content-addressed asset store...
-    expect(ir.assets.has(expectedHash)).toBe(true);
-    expect(ir.assets.get(expectedHash)).toEqual(
-      dataUrlBytes(SAMPLE_ASSET_DATA_URL),
-    );
-    // ...and the image NODE references them via imageNodeAssets.
-    expect(page.imageNodeAssets.get(imageNode!.id)).toBe(expectedHash);
-    // The data-URL stays on the node as the transitional render channel (decision b).
-    expect(imageNode!.components.image?.src).toBe(SAMPLE_ASSET_DATA_URL);
-  });
-
-  it('dedups byte-identical images to ONE asset entry', async () => {
-    const ir = await convertWebLayersToSourceIR(twoIdenticalImagesTree());
-    const page = ir.pages[0]!;
-
-    const imageNodes = page.nodes.filter((n) => n.type === 'image');
-    expect(imageNodes).toHaveLength(2);
-
-    // One shared hash for both nodes; a single entry in the asset store.
-    expect(ir.assets.size).toBe(1);
-    const hashes = [...page.imageNodeAssets.values()];
-    expect(hashes).toHaveLength(2);
-    expect(new Set(hashes).size).toBe(1);
-  });
-
-  it('normalizes string warnings up to ImportWarning { feature, reason }', async () => {
-    // An image node whose asset is missing → the converter emits a string warning.
-    const tree: WebImportLayerTree = {
-      root: {
-        kind: 'frame',
-        name: 'Root',
-        rect: { x: 0, y: 0, width: 100, height: 100 },
-        opacity: 1,
-        fills: [],
-        cornerRadius: 0,
-        children: [
-          {
-            kind: 'image',
-            name: 'Broken image',
-            rect: { x: 0, y: 0, width: 50, height: 50 },
-            opacity: 1,
-            fills: [],
-            cornerRadius: 0,
-            assetId: 'missing-asset',
-          },
-        ],
-      },
-      assets: [],
-    };
-
-    const ir = await convertWebLayersToSourceIR(tree);
-
-    expect(ir.warnings.length).toBeGreaterThan(0);
-    for (const warning of ir.warnings) {
-      expect(typeof warning.feature).toBe('string');
-      expect(warning.feature.length).toBeGreaterThan(0);
-      expect(typeof warning.reason).toBe('string');
-    }
-    expect(
-      ir.warnings.some((w) =>
-        w.reason.includes('Image asset missing for "Broken image"'),
-      ),
-    ).toBe(true);
-  });
-});
-
-/** A single image layer under a frame root, with a hand-built asset payload. */
-function imageUnderFrame(
-  name: string,
-  assetId: string,
-  assets: WebImportLayerTree['assets'],
-): WebImportLayerTree {
-  return {
+  const ir = await convertWebLayersToSourceIR({
     root: {
       kind: 'frame',
       name: 'Root',
@@ -145,126 +102,37 @@ function imageUnderFrame(
       fills: [],
       cornerRadius: 0,
       children: [
-        {
-          kind: 'image',
-          name,
-          rect: { x: 0, y: 0, width: 50, height: 50 },
-          opacity: 1,
-          fills: [],
-          cornerRadius: 0,
-          assetId,
-        },
+        ...cases.map(({ name, assetId }) => image(name, assetId)),
+        image('Valid photo', SAMPLE_ASSET_ID),
       ],
     },
-    assets,
-  };
-}
-
-describe('convertWebLayersToSourceIR — asset failure diagnostics (never-silent)', () => {
-  it('reports a malformed data URL (invalid base64) as a typed node-located warning and continues', async () => {
-    // A malformed base64 payload makes `atob` throw — the resolver must NOT crash
-    // the import; the bad image is dropped, everything else survives.
-    const tree = imageUnderFrame('Broken photo', 'bad', [
+    assets: [
       { id: 'bad', dataUrl: 'data:image/png;base64,@@@not-base64@@@' },
-    ]);
-
-    const ir = await convertWebLayersToSourceIR(tree);
-    const page = ir.pages[0]!;
-
-    // The rest of the tree imported (root frame + the image node still exist).
-    const imageNode = page.nodes.find((n) => n.name === 'Broken photo')!;
-    expect(page.nodes.find((n) => n.name === 'Root')).toBeDefined();
-    expect(imageNode).toBeDefined();
-    // No asset was staged for the undecodable image.
-    expect(page.imageNodeAssets.has(imageNode.id)).toBe(false);
-    expect(ir.assets.size).toBe(0);
-    // A typed, node-located diagnostic names the decode failure.
-    expect(
-      ir.warnings.some(
-        (w) =>
-          w.nodeId === imageNode.id &&
-          w.feature === 'asset' &&
-          /could not be decoded/i.test(w.reason) &&
-          /base64/i.test(w.reason),
-      ),
-    ).toBe(true);
-  });
-
-  it('reports a data URL missing its "," separator (silent-drop path) as a typed warning', async () => {
-    const tree = imageUnderFrame('No comma', 'nc', [
       { id: 'nc', dataUrl: 'data:image/png;base64' },
-    ]);
-
-    const ir = await convertWebLayersToSourceIR(tree);
-    const imageNode = ir.pages[0]!.nodes.find((n) => n.name === 'No comma')!;
-    expect(ir.assets.size).toBe(0);
-    expect(
-      ir.warnings.some(
-        (w) =>
-          w.nodeId === imageNode.id &&
-          w.feature === 'asset' &&
-          /could not be decoded/i.test(w.reason),
-      ),
-    ).toBe(true);
+      { id: 'blob', dataUrl: 'blob:https://example.com/abc-123' },
+      { id: SAMPLE_ASSET_ID, dataUrl: SAMPLE_ASSET_DATA_URL },
+    ],
   });
-
-  it('reports a blob: URL src (unresolvable post-capture) as a typed node-located warning', async () => {
-    // A blob URL can't survive capture — the asset bytes are gone. It reaches the
-    // node's image src verbatim; the resolver must report it, not silently skip.
-    const tree = imageUnderFrame('Blob image', 'b', [
-      { id: 'b', dataUrl: 'blob:https://example.com/abc-123' },
-    ]);
-
-    const ir = await convertWebLayersToSourceIR(tree);
-    const imageNode = ir.pages[0]!.nodes.find((n) => n.name === 'Blob image')!;
-    expect(ir.assets.size).toBe(0);
-    expect(
-      ir.warnings.some(
-        (w) =>
-          w.nodeId === imageNode.id &&
-          w.feature === 'asset' &&
-          /blob/i.test(w.reason),
-      ),
-    ).toBe(true);
-  });
-
-  it('reports a missing asset with the offending node id (mode 4)', async () => {
-    const tree = imageUnderFrame('Missing photo', 'missing-asset', []);
-
-    const ir = await convertWebLayersToSourceIR(tree);
-    const imageNode = ir.pages[0]!.nodes.find(
-      (n) => n.name === 'Missing photo',
-    )!;
-    expect(imageNode).toBeDefined();
-    expect(
-      ir.warnings.some(
-        (w) =>
-          w.nodeId === imageNode.id &&
-          w.feature === 'asset' &&
-          w.reason.includes('Image asset missing for "Missing photo"'),
-      ),
-    ).toBe(true);
-  });
-});
-
-describe('web import → finalizeSourceImport', () => {
-  it('stages the image into the doc registry + inserts the referencing node', async () => {
-    const doc = await WorkspaceTesting.open({
-      workspaceId: 'web-import-finalize',
-    });
-    const page = doc.getPages()[0]!;
-
-    const ir = await convertWebLayersToSourceIR(sampleTree);
-    await finalizeSourceImport(doc, ir, { label: 'Import web page' });
-
-    const expectedHash = computeImageHash(dataUrlBytes(SAMPLE_ASSET_DATA_URL));
-    expect(doc.getImage(expectedHash)).toEqual(
-      dataUrlBytes(SAMPLE_ASSET_DATA_URL),
+  const page = ir.pages[0]!;
+  expect(page.nodes.some((node) => node.name === 'Root')).toBe(true);
+  for (const { name, reason } of cases) {
+    const node = page.nodes.find((node) => node.name === name);
+    if (!node) throw new Error(`Missing image layer: ${name}`);
+    expect.soft(page.imageNodeAssets.has(node.id), name).toBe(false);
+    expect.soft(ir.warnings, name).toContainEqual(
+      expect.objectContaining({
+        nodeId: node.id,
+        feature: 'asset',
+        reason: typeof reason === 'string' ? reason : expect.stringMatching(reason),
+      }),
     );
-
-    const imageNode = ir.pages[0]!.nodes.find((n) => n.type === 'image')!;
-    expect(page.sceneGraph.getNode(imageNode.id)).toBeDefined();
-  });
+  }
+  const survivor = page.nodes.find((node) => node.name === 'Valid photo');
+  if (!survivor) throw new Error('Expected the later valid image');
+  const bytes = dataUrlBytes(SAMPLE_ASSET_DATA_URL);
+  const hash = computeImageHash(bytes);
+  expect([...page.imageNodeAssets]).toEqual([[survivor.id, hash]]);
+  expect([...ir.assets]).toEqual([[hash, bytes]]);
 });
 
 it('preserves exact source fonts and editable text through workspace finalization', async () => {

@@ -61,20 +61,8 @@ definePagePreviewReaderContract(async () => {
 const id = 'workspace' as WorkspaceId;
 
 describe('HostedPagePreviewRepository', () => {
-  it('reads a malformed server response as no page previews', async () => {
-    const reader = new HostedPagePreviewRepository(
-      {
-        list: async () => [{ workspaceId: id, pageId: 'page', preset: 'other' }],
-        readAsset: async () => null,
-      },
-      { assertActive: () => {} },
-    );
-    expect(await reader.list(id)).toEqual([]);
-  });
-
-  it('drops a response that lists another file\'s records', async () => {
-    const server = fakeServer();
-    server.records.set('x', {
+  it('drops malformed and foreign records and decodes only readable assets', async () => {
+    const foreign: WireRecord = {
       workspaceId: 'other',
       pageId: 'page',
       preset: 'page-card-v1',
@@ -84,42 +72,34 @@ describe('HostedPagePreviewRepository', () => {
       height: 450,
       incomplete: false,
       renderedAt: 1,
-    });
-    server.client.list.mockImplementation(async () => [...server.records.values()]);
-    const reader = new HostedPagePreviewRepository(server.client, {
-      assertActive: () => {},
-    });
-    expect(await reader.list(id)).toEqual([]);
-  });
-
-  it('reads a malformed or missing asset as absent', async () => {
+    };
+    const list = vi.fn()
+      .mockResolvedValueOnce([{ workspaceId: id, pageId: 'page', preset: 'other' }])
+      .mockResolvedValueOnce([foreign]);
+    const readAsset = vi.fn()
+      .mockResolvedValueOnce({ bytesBase64: 'not base64!', mimeType: 'image/jpeg' })
+      .mockRejectedValueOnce(Object.assign(new Error('not found'), { status: 404 }))
+      .mockResolvedValueOnce({ bytesBase64: '/9j/2Q==', mimeType: 'image/jpeg' });
     const reader = new HostedPagePreviewRepository(
-      {
-        list: async () => [],
-        readAsset: async ({ reference }) => {
-          if (reference === 'gone')
-            throw Object.assign(new Error('not found'), { status: 404 });
-          return { bytesBase64: 'not base64!', mimeType: 'image/jpeg' };
-        },
-      },
+      { list, readAsset },
       { assertActive: () => {} },
     );
+
+    const otherRequested = 'requested-other' as WorkspaceId;
+    expect(await reader.list(id)).toEqual([]);
+    expect(await reader.list(otherRequested)).toEqual([]);
+    expect(list.mock.calls).toEqual([[{ workspaceId: id }], [{ workspaceId: otherRequested }]]);
     expect(await reader.readAsset('bad')).toBeNull();
     expect(await reader.readAsset('gone')).toBeNull();
-  });
-
-  it('decodes base64 asset bytes', async () => {
-    const reader = new HostedPagePreviewRepository(
-      {
-        list: async () => [],
-        readAsset: async () => ({ bytesBase64: '/9j/2Q==', mimeType: 'image/jpeg' }),
-      },
-      { assertActive: () => {} },
-    );
     expect(await reader.readAsset('ref')).toEqual({
       bytes: new Uint8Array([255, 216, 255, 217]),
       mimeType: 'image/jpeg',
     });
+    expect(readAsset.mock.calls).toStrictEqual([
+      [{ reference: 'bad' }],
+      [{ reference: 'gone' }],
+      [{ reference: 'ref' }],
+    ]);
   });
 
   it('refuses to answer once its session retired', async () => {

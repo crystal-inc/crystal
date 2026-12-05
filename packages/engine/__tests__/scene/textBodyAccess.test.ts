@@ -75,6 +75,20 @@ describe('SceneGraph text-body capability', () => {
     expect(graph.getTextBodyRevision('t')!).toBeGreaterThan(afterEdit);
   });
 
+  it('cannot reuse a pre-edit revision during an unpublished body transaction', () => {
+    const graph = graphWithText();
+    const fragment = graph.textBodyFragment('t')!;
+    const before = graph.getTextBodyRevision('t');
+    fragment.doc!.transact(() => {
+      setPlainTextOnYFragment(fragment, 'first');
+      const first = graph.getTextBodyRevision('t');
+      expect(first).not.toBe(before);
+      setPlainTextOnYFragment(fragment, 'second');
+      expect(graph.getTextBodyRevision('t')).not.toBe(first);
+    });
+    expect(graph.getTextBodyRevision('t')).toBe(graph.getTextBodyRevision('t'));
+  });
+
   it('gives a replaced body a revision no earlier body had', () => {
     const graph = graphWithText();
     const before = graph.getTextBodyRevision('t')!;

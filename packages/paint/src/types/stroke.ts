@@ -8,7 +8,7 @@ import type { BlendMode } from './blend';
  * pattern (a `[0, gap]` array with round caps draws dots); `'square'` extends
  * the cap by half the stroke width. This is the neutral superset both hosts
  * map to — the mainstream tool's `strokeCap` maps directly, Penpot's preset `strokeStyle`
- * degrades to/from it (see `docs/.../paint-stroke-effect-spec.md` P1.0).
+ * degrades to/from it.
  */
 export type StrokeCap = 'butt' | 'round' | 'square';
 

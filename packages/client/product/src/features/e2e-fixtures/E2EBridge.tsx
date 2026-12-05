@@ -1,4 +1,5 @@
-import { useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import {
   getWorkspaceEditAuthority,
@@ -30,6 +31,8 @@ import {
   parseE2EAutocompleteCompletion,
   stageE2EAutocompleteCompletion,
 } from './autocompleteTransport';
+import { installE2EPerfProbe } from './perf/perfProbe';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 
 const READY_LABELS = {
   wasm: 'Canvas renderer: WASM',
@@ -60,6 +63,8 @@ export function E2EBridge() {
     authority?.getSnapshot ?? getLocalEditStatus,
     authority?.getSnapshot ?? getLocalEditStatus,
   );
+  const agent = useOptionalAgentSessionService();
+  useEffect(() => installE2EPerfProbe(getCurrentDoc, agent), [agent]);
   const viewportInputRef = useRef<HTMLInputElement>(null);
   const clipboardInputRef = useRef<HTMLInputElement>(null);
   const completionInputRef = useRef<HTMLInputElement>(null);

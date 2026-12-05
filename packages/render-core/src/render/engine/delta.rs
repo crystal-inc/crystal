@@ -2,8 +2,12 @@ use super::tile_space::clamped_bake_scale;
 use super::tiles::{
     reindex_grid, update_subtree_tiles, update_subtrees_tiles, update_subtrees_tiles_and_invalidate,
 };
+use super::reveal_hold::HeldPixels;
 use super::RenderState;
 use crate::scene::apply_delta_v2::{apply_delta_v2, AppliedDelta, DeltaError};
+use crate::scene::shape::NodeChange;
+use crate::scene::shapes_pool::{dependent_variant_roots, ShapeSource, ShapesPool};
+#[cfg(test)]
 use crate::scene::shapes_pool::ROOT_PARENT;
 use crate::tiles::grid::TileGrid;
 
@@ -32,6 +36,7 @@ pub(super) fn invalidate_variants_and_repaint_instances(
         {
             state.variant_invalidation_counts_for_test.0 += 1;
         }
+        state.variant_bounds.get_mut().invalidate(variant_id);
         state.snapshot_pool.invalidate_variant(variant_id);
         for instance_id in state.pool.instances_of(variant_id) {
             #[cfg(test)]
@@ -41,54 +46,6 @@ pub(super) fn invalidate_variants_and_repaint_instances(
             update_subtree_tiles(state, instance_id);
         }
     }
-}
-
-/// Close changed subtrees over reverse instance uses. A retained fact root is
-/// still a dependency even after its last external instance has been detached.
-/// Delta and font invalidation share this traversal; only their seeds differ.
-pub(super) fn dependent_variant_roots(
-    pool: &crate::scene::shapes_pool::ShapesPool,
-    changed: impl IntoIterator<Item = u32>,
-    known_roots: impl IntoIterator<Item = u32>,
-    retained_root: impl Fn(u32) -> bool,
-) -> std::collections::HashSet<u32> {
-    let mut stale: std::collections::HashSet<u32> = known_roots.into_iter().collect();
-    let mut pending: Vec<u32> = changed.into_iter().collect();
-    for &root in &stale {
-        pending.extend(pool.instances_of(root));
-    }
-    // Call-local witnesses cover only ancestors whose entire bounded walk
-    // finished. Retained roots and reverse uses are immutable during this call.
-    let mut completed = std::collections::HashSet::new();
-    let mut path = Vec::new();
-    while let Some(id) = pending.pop() {
-        path.clear();
-        let mut current = id;
-        let mut complete = false;
-        for _ in 0..=10_000 {
-            if (pool.is_variant_key(current) || retained_root(current)) && stale.insert(current) {
-                pending.extend(pool.instances_of(current));
-            }
-            let Some(shape) = pool.get(current) else {
-                complete = true;
-                break;
-            };
-            if shape.parent == ROOT_PARENT || completed.contains(&shape.parent) {
-                complete = true;
-                break;
-            }
-            // Only shared ancestors need a completion witness; a flat scene
-            // neither allocates path entries nor hashes every independent leaf.
-            current = shape.parent;
-            path.push(current);
-        }
-        // A depth-guard cutoff is incomplete: later seeds must still explore it
-        // with their own original budget. No witness escapes this call.
-        if complete {
-            completed.extend(path.drain(..));
-        }
-    }
-    stale
 }
 
 fn changed_variant_roots(
@@ -121,19 +78,25 @@ pub(super) fn stale_variants(
 ) -> std::collections::HashSet<u32> {
     let snapshots: std::collections::HashSet<u32> =
         state.snapshot_pool.retained_variant_ids().collect();
+    let bounds = state.variant_bounds.borrow();
     changed_variant_roots(&state.pool, applied, |id| {
-        state.variant_facts.contains_key(&id) || snapshots.contains(&id)
+        state.variant_facts.contains_key(&id) || snapshots.contains(&id) || bounds.contains(id)
     })
 }
 
 /// Invalidate one dependency closure for facts, snapshots and instance tiles.
 /// Compute it before eviction so dormant cached roots participate in the walk.
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
 pub(super) fn invalidate_stale_variants(state: &mut RenderState, applied: &AppliedDelta) {
+    let dirty = stale_variants(state, applied);
+    invalidate_changed_variants(state, applied, dirty);
+}
+
+fn invalidate_changed_variants(state: &mut RenderState, applied: &AppliedDelta, dirty: std::collections::HashSet<u32>) {
     #[cfg(debug_assertions)]
     let _scope = crate::diagnostics::functions::Scope::enter(
         crate::diagnostics::functions::Function::DeltaVariantInvalidate,
     );
-    let dirty = stale_variants(state, applied);
     if !applied.removed.is_empty() {
         // Removed parent chains are gone. Preserve the conservative fact reset.
         state.variant_facts.clear();
@@ -191,10 +154,10 @@ impl RenderState {
         // microseconds into `FrameMetrics.delta_apply_us`. `Instant` is the
         // monotonic wall clock on both native and `wasm32-unknown-emscripten`
         // (the native bench's `Clock` is the same `Instant` source). The inner
-        // `apply_deltas_inner` carries the real work + its early returns, so the
+        // `apply_scene_edit` carries the real work + its early returns, so the
         // timing brackets every exit path uniformly.
         let start = std::time::Instant::now();
-        let result = self.apply_deltas_inner(buf);
+        let result = self.apply_scene_edit(|pool| apply_delta_v2(pool, buf));
         let micros = start.elapsed().as_micros().min(u32::MAX as u128) as u32;
         crate::metrics::record_pending_delta_apply_us(micros);
 
@@ -207,6 +170,7 @@ impl RenderState {
                 (0, changed)
             }
             Err(err) => {
+                *self.variant_bounds.get_mut() = Default::default();
                 self.text_layout.clear();
                 self.retained_text_layout.clear();
                 // A body-level rejection can occur after earlier records mutated
@@ -236,14 +200,33 @@ impl RenderState {
         }
     }
 
-    fn apply_deltas_inner(&mut self, buf: &[u8]) -> Result<bool, DeltaError> {
-        // A direct paint plan owns structural data from one exact scene
-        // revision. Release it at the mutation boundary, including rejected
-        // deltas, so a large old scene is not retained until a later render.
-        self.invalidate_paint_commands();
-        // Resolve modifier ancestry while the old graph is still intact. A delta
-        // can remove/reparent its seeds, including on partial body failure.
-        self.invalidate_pending_modifiers();
+    fn validate_translation_after_scene_delta(&mut self) {
+        // The edit can place the group inside a newly referenced variant or
+        // program effect. Its dependent pixels now need live invalidation.
+        if self.direct_modifier_paint && !self.can_keep_translation_direct() {
+            self.invalidate_pending_modifiers();
+        }
+    }
+
+    /// Apply one scene edit to the pool and bring every derived owner up to
+    /// date. `edit` is the wire decoder; tests may supply an equivalent one.
+    fn apply_scene_edit(
+        &mut self,
+        edit: impl FnOnce(&mut ShapesPool) -> Result<AppliedDelta, DeltaError>,
+    ) -> Result<bool, DeltaError> {
+        // Only a direct drag can retain its plan across material edits.
+        if !self.direct_modifier_paint {
+            self.discard_direct_paint();
+        }
+        self.invalidate_recorded_scene();
+        // Resolve old ownership before a removal/reparent. A screen-only drag
+        // has no live tile pixels to materialize. The direct painter includes
+        // the moving subtrees even if the edit adds a root outside the group.
+        if self.can_keep_translation_direct() {
+            self.present_translation_directly();
+        } else {
+            self.invalidate_pending_modifiers();
+        }
         // A scene mutation may change which component-property def-ids a variant
         // subtree references, whether one reads the backdrop, or what text it
         // draws, so the cached per-variant facts are stale — the passes that read
@@ -258,16 +241,20 @@ impl RenderState {
         // (`invalidate_stale_variants`), so the wholesale drop only ever survives
         // a failed delta.
         self.variant_refs_dirty = true;
+        let previous_scene = self.pool.scene_revision();
+        let previous_effect_epoch = self.program_effect_epoch;
+        let previous_instance_count = self.pool.instance_count();
         let applied = {
             #[cfg(debug_assertions)]
             let _scope = crate::diagnostics::functions::Scope::enter(
                 crate::diagnostics::functions::Function::DeltaModel,
             );
-            match apply_delta_v2(&mut self.pool, buf) {
+            match edit(&mut self.pool) {
                 Ok(applied) => applied,
                 Err(error) => {
                     // A body-level failure can leave earlier records written
                     // with no list of which; re-read the program usages whole.
+                    self.discard_direct_paint();
                     self.program_users.rebuild(&self.pool);
                     // Which nodes were written is unknown, so no state can be
                     // trusted to belong to the node now under its id.
@@ -278,7 +265,33 @@ impl RenderState {
         };
 
         if applied.bulk {
+            // A new id space: no retained traversal or body describes it.
+            self.discard_direct_paint();
             self.scene_presentation.clear();
+            self.reveal_hold.release();
+            self.staged_text.clear();
+            // A bulk starts a new node namespace. No prior height or linked
+            // world placement may be adopted by a reused numeric node ID.
+            let old = std::mem::take(&mut self.chrome.frame_growth);
+            if !old.tracks.is_empty() || !old.placements.is_empty() {
+                self.chrome
+                    .scene_reveals
+                    .retain(|row| !old.tracks.iter().any(|t| t.id == row.id));
+                self.chrome
+                    .animations
+                    .retain(|i| !old.placements.contains_key(&i.id));
+                self.animation_instances_pending = true;
+            }
+            // Nor may a followed node's number: follow resumes once the sender
+            // names the node in the new id space.
+            for instance in &mut self.chrome.animations {
+                if instance.follow_node.take().is_some() {
+                    self.animation_instances_pending = true;
+                }
+            }
+            self.animation_player.discard_frame_growth(&old);
+            self.growth_inputs_pending = false;
+            self.scene_reveal_region.clear();
             self.resource_needs = Default::default();
             // Full reset: new id space, new scene — rebuild the grid wholesale
             // and drop any Partial continuation (it was scheduled against the
@@ -287,6 +300,7 @@ impl RenderState {
             // so every cached paragraph is stale. The pre-pass would prune
             // these anyway (the pool's text versions reset), but clearing here
             // is the explicit new-scene reset.
+            *self.variant_bounds.get_mut() = Default::default();
             self.text_layout.clear();
             self.retained_text_layout.clear();
             // A new id space: every cached fact describes a subtree that no
@@ -325,12 +339,14 @@ impl RenderState {
             // The usage index and the stamped bleeds first: the grid indexes
             // each node by a reach that includes its program effects' bleed.
             self.program_users.rebuild(&self.pool);
+            self.program_effect_frame_bakes.clear();
             self.program_effect_stamps.clear();
             self.program_effect_extents.clear();
             let users: Vec<u32> = self.program_users.nodes().map(|(id, _)| id).collect();
             for id in users {
                 super::program_effects::stamp_program_bleed(self, id);
             }
+            self.validate_translation_after_scene_delta();
             reindex_grid(self);
             self.baked_step = self.zoom_step;
             // A new id space: no program state belongs to a node of it.
@@ -370,21 +386,59 @@ impl RenderState {
         for &id in &applied.removed {
             self.program_users.remove_node(id);
             self.programs.drop_node_state(id);
-            self.program_effect_stamps.remove(&id);
-            self.program_effect_extents.remove(&id);
+            super::program_effects::forget_host(self, id);
         }
         for &id in &applied.upserted {
             super::program_effects::stamp_program_bleed(self, id);
+            let was_effect_host = self.program_users.is_effect_host(id);
             if let Some(shape) = self.pool.get(id) {
                 self.program_users.index_node(shape);
+            }
+            if was_effect_host && !self.program_users.is_effect_host(id) {
+                super::program_effects::forget_host(self, id);
             }
             self.programs
                 .retain_node_states(id, self.program_users.programs_of(id));
         }
+        let dirty_variants = stale_variants(self, &applied);
+        // Instance edits can change which owner supplied overrides or which
+        // variant a nested swap draws. Leave those to the full revision reset.
+        if applied.removed.is_empty()
+            && self.pool.instance_count() == previous_instance_count
+            && applied.upserted.iter().all(|&id| self.pool.get(id).is_none_or(|s|
+                s.instance_variant.is_none() && s.instance_overrides.is_none() && s.component_props.is_none()))
+        {
+            self.variant_bounds.get_mut().advance_scene(previous_scene, &self.pool, &dirty_variants);
+        }
+        self.validate_translation_after_scene_delta();
+        // Snapshot the screen before the revealed tiles start re-baking in place;
+        // hold it only once the projection shows the reveal reaches the screen.
+        let revealed = revealed_roots(&self.pool, &applied);
+        let screen = (!revealed.is_empty()).then(|| self.screen_for_reveal());
         // One paint projection supplies both canonical membership and
         // invalidation at every cached bake factor. Reusing bounds here avoids
         // repeating the hierarchy and text/effect extent derivation.
         update_subtrees_tiles_and_invalidate(self, &applied.upserted);
+        if let Some(screen) = screen {
+            let reached = self.reveal_tiles(&revealed, &screen);
+            if !reached.is_empty() {
+                let tiles: Vec<_> = screen
+                    .tiles
+                    .into_iter()
+                    .filter(|(tile, _)| reached.contains(tile))
+                    .map(|(tile, shown)| {
+                        let held = match shown {
+                            ShownPixels::Held(held) => held,
+                            ShownPixels::Older(sources) => self
+                                .compose_stand_in(&sources)
+                                .map_or(HeldPixels::Empty, HeldPixels::StandIn),
+                        };
+                        (tile, held)
+                    })
+                    .collect();
+                self.reveal_hold.hold(screen.factor, tiles);
+            }
+        }
         // A node that moved out of, or was removed from, under a program
         // effect changed that effect's input: re-project the effect's node.
         let left_hosts: Vec<u32> = applied
@@ -404,7 +458,8 @@ impl RenderState {
         // instances sit elsewhere on the canvas — the edited subtree's own tile-dirty
         // above never reaches them). TS parity with InstanceRenderer's per-variant
         // regeneration, extended to the instance tiles the snapshot-only path missed.
-        invalidate_stale_variants(self, &applied);
+        let local_material = dirty_variants.is_empty();
+        invalidate_changed_variants(self, &applied, dirty_variants);
         // REORDER changes paint order only (membership + geometry untouched), so
         // the MOVED children's tiles must re-rasterize to show the new z-order.
         // `apply_delta_v2` already diffed old vs new order and handed us exactly
@@ -418,10 +473,269 @@ impl RenderState {
         // delta lands MID-ZOOM (grid baked at a stale band) the touched entries
         // mix spaces until the settle re-tile bumps `bake_scale` to the live band —
         // the same accepted mid-sweep caveat as the stale-scale blit (see `render`).
+        // Whole-subtree outputs (variants, program effects) drop everything.
+        // Otherwise keep the traversal when provably unaffected, else the next
+        // frame rebuilds it from its key while reusing the recorded bodies.
+        if let Some(plan) = &mut self.direct_paint_plan {
+            if !(self.direct_modifier_paint
+                && local_material
+                && previous_effect_epoch == self.program_effect_epoch)
+            {
+                self.direct_paint_plan = None;
+            } else if edit_keeps_paint_traversal(&self.pool, &applied) {
+                plan.keep_across_edit(previous_scene, &self.pool, &self.grid, applied.changes.keys().copied());
+            }
+        }
         Ok(!applied.upserted.is_empty()
             || !applied.removed.is_empty()
             || !applied.reordered_moved.is_empty())
     }
+}
+
+/// The nodes this edit made visible: own `visible` flag turned on and nothing
+/// above them hides them. A node inserted visible is no reveal.
+fn revealed_roots(pool: &ShapesPool, applied: &AppliedDelta) -> Vec<u32> {
+    applied
+        .changes
+        .iter()
+        .filter(|(&id, &change)| {
+            change.contains(NodeChange::VISIBILITY)
+                && pool.get(id).is_some_and(|shape| shape.visible)
+                && super::frame::shown_with_ancestors(pool, id)
+        })
+        .map(|(&id, _)| id)
+        .collect()
+}
+
+/// The tiles on screen at one bake factor, with the pixels they show now.
+struct ScreenSnapshot {
+    factor: f32,
+    range: crate::tiles::grid::TileRange,
+    tiles: Vec<(crate::tiles::grid::Tile, ShownPixels)>,
+}
+
+/// What a tile on screen shows: held as is, or older tiles composed into a
+/// stand-in only once the reveal is known to reach it.
+enum ShownPixels {
+    Held(HeldPixels),
+    Older(Vec<(skia_safe::Rect, Option<skia_safe::Image>)>),
+}
+
+impl RenderState {
+    /// The pixels every tile on screen shows now (`reveal_hold`): a tile baked
+    /// at the current factor its texture, one still drawn from older factors
+    /// (a zoom settle) those older tiles, and an empty one nothing. Snapshots
+    /// are copy-on-write: only a tile that re-bakes before release pays for a
+    /// second texture.
+    fn screen_for_reveal(&mut self) -> ScreenSnapshot {
+        let vp = self.bake_viewport();
+        let factor = vp.factor();
+        let (visible, _) = super::tile_space::visible_interest_rects(&vp);
+        let older: Vec<f32> = self.bake_factors.values().fold(Vec::new(), |mut factors, &bf| {
+            if (bf - factor).abs() > 1e-3 && !factors.iter().any(|&f| (f - bf).abs() <= 1e-3) {
+                factors.push(bf);
+            }
+            factors
+        });
+        let tiles = visible
+            .tiles()
+            .map(|tile| {
+                let current = self
+                    .bake_factors
+                    .get(&tile)
+                    .is_some_and(|&baked| (baked - factor).abs() <= 1e-3);
+                let shown = if current {
+                    ShownPixels::Held(
+                        self.textures
+                            .get_mut(tile)
+                            .map_or(HeldPixels::Empty, |surface| HeldPixels::Tile(surface.image_snapshot())),
+                    )
+                } else {
+                    ShownPixels::Older(self.older_tiles_under(tile, factor, &older))
+                };
+                (tile, shown)
+            })
+            .collect();
+        ScreenSnapshot { factor, range: visible, tiles }
+    }
+
+    /// What `blit_visible` draws over `tile` at `factor` from older bake
+    /// factors (live textures, then retained generations), one source per
+    /// region in the tile's own space, newest first.
+    fn older_tiles_under(
+        &mut self,
+        tile: crate::tiles::grid::Tile,
+        factor: f32,
+        older: &[f32],
+    ) -> Vec<(skia_safe::Rect, Option<skia_safe::Image>)> {
+        use crate::tiles::grid::{tile_baked_world_rect, world_to_tiles};
+        let world = tile_baked_world_rect(tile, factor);
+        let local = |source: crate::tiles::grid::Tile, source_factor: f32| {
+            let rect = tile_baked_world_rect(source, source_factor);
+            skia_safe::Rect::from_xywh(
+                (rect.x - world.x) * factor,
+                (rect.y - world.y) * factor,
+                rect.w * factor,
+                rect.h * factor,
+            )
+        };
+        // Newest first: live textures, then retained generations newest to oldest.
+        let mut sources: Vec<(skia_safe::Rect, Option<skia_safe::Image>)> = Vec::new();
+        for &source_factor in older {
+            for source in world_to_tiles(&world, source_factor, 1.0).tiles() {
+                if self.bake_factors.get(&source).is_some_and(|&bf| (bf - source_factor).abs() <= 1e-3) {
+                    let image = self.textures.get_mut(source).map(|surface| surface.image_snapshot());
+                    sources.push((local(source, source_factor), image));
+                }
+            }
+        }
+        for generation in self.retained_prev.generations().iter().rev() {
+            for source in world_to_tiles(&world, generation.factor, 1.0).tiles() {
+                if let Some(image) = generation.tiles.get(&source) {
+                    sources.push((local(source, generation.factor), image.clone()));
+                }
+            }
+        }
+        sources
+    }
+
+    /// `sources` stretched into one image at the tile's own resolution; `None`
+    /// when none reaches it.
+    fn compose_stand_in(
+        &mut self,
+        sources: &[(skia_safe::Rect, Option<skia_safe::Image>)],
+    ) -> Option<skia_safe::Image> {
+        if !sources.iter().any(|(_, image)| image.is_some()) {
+            return None;
+        }
+        let size = crate::tiles::grid::TILE_SIZE as i32;
+        let mut surface = super::alloc_render_target(&mut self.ctx, size, size)?;
+        let canvas = surface.canvas();
+        canvas.clear(skia_safe::Color::TRANSPARENT);
+        let sampling = skia_safe::SamplingOptions::from(skia_safe::FilterMode::Linear);
+        for (index, (dest, image)) in sources.iter().enumerate() {
+            let Some(image) = image else { continue };
+            canvas.save();
+            for (newer, _) in &sources[..index] {
+                canvas.clip_rect(newer, skia_safe::ClipOp::Difference, false);
+            }
+            canvas.draw_image_rect_with_sampling_options(image, None, dest, sampling, &skia_safe::Paint::default());
+            canvas.restore();
+        }
+        Some(surface.image_snapshot())
+    }
+
+    /// The screen tiles the indexed paint of the subtrees under `roots`
+    /// reaches; a reveal off screen has nothing to hold.
+    fn reveal_tiles(
+        &self,
+        roots: &[u32],
+        screen: &ScreenSnapshot,
+    ) -> std::collections::HashSet<crate::tiles::grid::Tile> {
+        reached_screen_tiles(
+            roots,
+            screen.range,
+            screen.factor,
+            |id| self.grid.tiles_of(id),
+            |id| self.pool.children_of(id),
+        )
+    }
+}
+
+/// The tiles of `screen` that the indexed ranges of the subtrees under
+/// `roots` reach at `factor`. Stops once every screen tile is reached.
+fn reached_screen_tiles<'a>(
+    roots: &[u32],
+    screen: crate::tiles::grid::TileRange,
+    factor: f32,
+    tiles_of: impl Fn(u32) -> Option<crate::tiles::grid::TileRange>,
+    children_of: impl Fn(u32) -> &'a [u32],
+) -> std::collections::HashSet<crate::tiles::grid::Tile> {
+    use super::resource_needs::range_world;
+    use crate::tiles::grid::{world_to_tiles, CANONICAL_INDEX_FACTOR};
+    let whole = screen.tiles().count();
+    let mut reached = std::collections::HashSet::new();
+    let mut stack = roots.to_vec();
+    while let Some(id) = stack.pop() {
+        if let Some(range) = tiles_of(id) {
+            let world = range_world(range, CANONICAL_INDEX_FACTOR);
+            let tiles = world_to_tiles(&world, factor, 1.0).intersection(&screen);
+            reached.extend(tiles.tiles());
+            if reached.len() == whole {
+                break;
+            }
+        }
+        stack.extend_from_slice(children_of(id));
+    }
+    reached
+}
+
+#[cfg(test)]
+impl RenderState {
+    /// Upsert existing, non-reparented shapes as one delta would, for edits
+    /// the test wire builders cannot express (strokes, text, effects).
+    pub(super) fn apply_shapes_for_test(&mut self, shapes: Vec<crate::scene::shape::Shape>) {
+        let applied = self.apply_scene_edit(|pool| {
+            let mut applied = AppliedDelta::default();
+            for shape in shapes {
+                let old = pool.get(shape.id).expect("an existing shape");
+                assert_eq!(old.parent, shape.parent, "reparenting needs the decoder");
+                if *old != shape {
+                    applied.upserted.push(shape.id);
+                    let id = shape.id;
+                    let change = pool.replace_shape(shape);
+                    applied.note(id, change);
+                }
+            }
+            Ok(applied)
+        });
+        assert!(applied.is_ok());
+        self.content_epoch = self.content_epoch.wrapping_add(1);
+        self.note_program_visibility_change();
+    }
+}
+
+#[cfg(test)]
+impl RenderState {
+    /// Insert, update and remove shapes as one decoded delta would: one scene
+    /// edit, reparenting included. Removal cascades to descendants.
+    pub(super) fn apply_edit_for_test(&mut self, upserts: Vec<crate::scene::shape::Shape>, removes: &[u32]) {
+        let applied = self.apply_scene_edit(|pool| {
+            let mut applied = AppliedDelta::default();
+            for shape in upserts {
+                if pool.get(shape.id) != Some(&shape) {
+                    applied.upserted.push(shape.id);
+                    let id = shape.id;
+                    let change = pool.replace_shape(shape);
+                    applied.note(id, change);
+                }
+            }
+            for &id in removes {
+                let removed = pool.remove(id);
+                for &gone in &removed {
+                    applied.note(gone, NodeChange::HIERARCHY);
+                }
+                applied.removed.extend(removed);
+            }
+            Ok(applied)
+        });
+        assert!(applied.is_ok());
+        self.content_epoch = self.content_epoch.wrapping_add(1);
+        self.note_program_visibility_change();
+    }
+}
+
+/// Whether a plan's relevant set and bleed bucket survive this edit, given no
+/// tile membership changed: body, scope and placement edits only, and none
+/// that can move the bleed bucket (a node with effects, a move under effects).
+fn edit_keeps_paint_traversal(pool: &ShapesPool, applied: &AppliedDelta) -> bool {
+    let kept = NodeChange::BODY | NodeChange::SCOPE | NodeChange::PLACEMENT;
+    let effects = pool.effect_node_count() > 0;
+    applied.changes.iter().all(|(&id, &change)| {
+        kept.contains(change)
+            && !(effects && change.contains(NodeChange::PLACEMENT))
+            && pool.get(id).is_some_and(|shape| shape.effects.is_empty())
+    })
 }
 
 #[cfg(test)]
@@ -429,6 +743,37 @@ mod tests {
     use super::*;
     use crate::scene::shape::{Kind, Shape};
     use crate::scene::shapes_pool::ShapesPool;
+
+    #[test]
+    fn reached_screen_tiles_stops_once_the_whole_screen_is_reached() {
+        use crate::tiles::grid::{TileRange, CANONICAL_INDEX_FACTOR};
+        let screen = TileRange {
+            min_col: 0,
+            min_row: 0,
+            max_col: 3,
+            max_row: 1,
+        };
+        let whole = TileRange {
+            min_col: -2,
+            min_row: -2,
+            max_col: 10,
+            max_row: 10,
+        };
+        let children: Vec<u32> = (2..1002).collect();
+        let visited = std::cell::Cell::new(0);
+        let reached = reached_screen_tiles(
+            &[1],
+            screen,
+            CANONICAL_INDEX_FACTOR,
+            |_| {
+                visited.set(visited.get() + 1);
+                Some(whole)
+            },
+            |id| if id == 1 { &children } else { &[] },
+        );
+        assert_eq!(reached.len(), 8);
+        assert_eq!(visited.get(), 1, "a covered screen ends the walk");
+    }
 
     fn node(id: u32, parent: u32) -> Shape {
         Shape {
@@ -553,7 +898,7 @@ mod tests {
         }
         while let Some(id) = pending.pop() {
             let mut current = id;
-            for _ in 0..=10_000 {
+            for _ in 0..=pool.len() {
                 if (pool.is_variant_key(current) || retained_root(current)) && stale.insert(current)
                 {
                     pending.extend(pool.instances_of(current));

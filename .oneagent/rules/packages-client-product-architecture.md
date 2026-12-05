@@ -3,6 +3,8 @@ name: "@repo/product architecture"
 description: "Architecture and API docs for @repo/product"
 globs: "packages/client/product/**"
 applyTo: "packages/client/product/**"
+paths:
+  - "packages/client/product/**"
 ---
 
 # @repo/product
@@ -42,7 +44,12 @@ remains a connection failure rather than creating files the editor cannot access
 `WorkspaceDoc`; its view adapters isolate page, pointer, selection and live-edit
 sessions. The authenticated document socket negotiates v3 collaboration while
 v2 retains its document-only protocol. Cursor frames are coalesced; immutable
-document updates continue through the existing durable queue.
+document updates continue through the existing durable queue. An atomic action
+released in the task that wrote it reaches that queue once, as its merged update.
+A hold that outlives that task freezes each held update in the queue and removes
+it once the merged update that sends them is durable. Those copies stay unsendable
+until the hold releases, even past the document's sync lifetime, and a client
+attaching mid-hold defers its catch-up until then.
 
 Explicit authored preview producers publish sparse scene patches. Private
 LocalScene owners and canvas preferences remain local. A gesture can span
@@ -226,6 +233,9 @@ workspace-surface     — the WorkspaceSurface implementation
 figma-import          — .fig file import
 crystal-file          — .crystal export and import
 web-import            — the "import web page" flow (capture → @repo/workspace/web-import → new workspace)
+import-jobs           — the one import path (`startImportJob`) every importer runs
+                        through: the job registry, the loading-surface gate, the
+                        failure toast and its retry
 canvas-autocomplete   — the canvas ghost: a .crystal window around the selection,
                         voted model completions previewed in LocalScene, Tab to
                         apply as one undo entry, Esc to dismiss (has its own README)
@@ -246,6 +256,15 @@ of the page." and the selection stays, since it is still on the live page.
 step (`core/operations/insertCapturedLayers`); **Copy** publishes it to the
 canvas clipboard for an ordinary paste. Only the native host provides
 `capturePage` today.
+
+The device agent places pages the same way, through its `browser` tool's
+`place_on_canvas` action (`core/browser/placeBrowserPageOnCanvas`): a `url`
+(an open tab showing it answers from its kept capture, else a fresh hidden
+load) or a `viewId`, and optionally one `element` — the first match of a CSS
+`selector`, or the element the picker would pick at a `point` of that tab's
+viewport (`BrowserSession.elementAt`, native `browser_element_at`). It lands
+exactly as Insert does and answers only the canvas `pageId` and the placed
+`rootIds`, so the agent never reads a page to rebuild it.
 
 `web-import/api/captureClient.createWebLayersCaptureRequest` owns API capture
 format and viewport defaults for both authenticated scoped requests and the
@@ -446,6 +465,29 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   "This file is too large for AI on this device." The composer offers no
   attachments on a local document; the device agent takes none yet.
 
+## MCP tools the editor runs itself
+
+An external agent connected over MCP (Codex, Claude Code, Cursor) reaches the
+open document through `features/mcp-host`. Most tools are the document tools
+the server or the on-device helper executes; `McpWorkspaceAttachment` adds the
+ones only the open editor can answer (`createEditorMcpTools`), each appended to
+the catalog and answering its own calls (`withEditorMcpTools`). A tool whose
+capability this host lacks is left out of the catalog rather than refused.
+
+- `export`: Crystal's own export (`produceExport`, the export panel's
+  pipeline) as PNG, JPG, SVG or PDF. PNG/JPG come back as images and SVG as
+  text, bounded per call (`EXPORT_TOOL_LIMITS`); PDF, or `destination: "save"`,
+  goes to the save flow. It writes nothing to the document.
+- `navigate`: show a page, select nodes, and frame nodes, the selection or the
+  page; it answers the page, the selection and the visible world rectangle.
+- `comments`: list, read, reply to, resolve and reopen comment threads through
+  the document's `CommentStore`, under its write guard. A connection may edit
+  or delete only the messages it wrote itself. Off on the compact store.
+
+`export` and `navigate` need the canvas, so a document open without one offers
+only `comments`. Their input contracts live in `@repo/api-contracts`
+(`mcp-host/editor-tools`).
+
 ## Behind one auth boundary
 
 `ProductApp` wraps the product in `AuthBoundary`. Signed-out visitors see the
@@ -615,10 +657,13 @@ served module in dev; `startPagePreviewWorker.tauri.ts`), and WebKit drops what
 is posted to a module worker before its module has run, so the editor waits for
 its `started` before sending anything. A host whose workers cannot render (no
 WebGL2 `OffscreenCanvas`) stops forwarding updates and bakes the same pages
-on the editor's thread instead, one page per idle slice, from one snapshot per
-pass while the document holds still. A compact-backed document bakes that way
-from the start: its changes are batches a worker replica of Yjs updates could
-not follow. In the browser the worker is the module
+on the editor's thread instead — only while the editor is hidden, the rule the
+file card follows: rebuilding one copy of a 12k-node document blocks the thread
+for about a second, which no idle slice bounds. A pass renders every queued
+page from one copy and ends when the editor is shown again or the document
+moves; pages queued while it is on screen wait. A compact-backed document bakes
+that way from the start: its changes are batches a worker replica of Yjs
+updates could not follow. In the browser the worker is the module
 the build emits beside the app. `apps/native/__tests__/host/pagePreviewWorker.webkit.test.ts`
 runs the app's worker in WebKit, built and served, from a page on another
 origin, and `apps/web/__tests__/host/pagePreviewWorker.chromium.test.ts` the
@@ -635,23 +680,158 @@ dashboard card) is `fromWorkspace` → `print` → `collectAssets` → `pack` �
 application document service, verify hosted export access, and drain the
 native persistence barrier before capturing bytes. Hosted acquisition waits
 for authenticated authority; the helper never guesses a document store from
-an ID. Import (`Import .crystal` on the dashboard, or a
-web drop on the workspace list) refuses a file over `MAX_CONTAINER_BYTES`
-before reading it, then runs `unpack` and a strict `parse`, and refuses a
-design with no pages, so a refused file creates no workspace; it then
-populates a NEW workspace with `restoreAssets` and one
-`applyPatch(diff(fromWorkspace(doc), parsed))`. What the workspace could not
-take is reported, not thrown: each `ApplyRejection` becomes an `Import`
-warning, and a rounding report counts the fractional `x y w h` values the
-engine will round to whole pixels on write (types where
-`shouldWriteExactTransformByType` holds are exempt) as one `Geometry` warning.
-Both surface through the shared `ImportWarningsSummary`.
+an ID.
+
+**Importing a file into a new one.** Every importer — a web page, `.fig`,
+`.penpot`, `.crystal` — runs through one path (`features/import-jobs`,
+`startImportJob`): it creates the file, starts its job, reports a failure once
+as a closed code and keeps the file for a retry; an importer brings only how
+it fills the file. A foreign format is a small spec (`convertedFileImport`):
+convert the input to the source IR, then `finalizeSourceImport` it into the
+file's untouched pages; `.crystal` is the same path with no conversion (its
+own patch write), and a web page fills a frame holding its place on the canvas
+instead of the loading surface. For a file (the Import menu, or a `.crystal`
+dropped on a file list) a file over the format's size limit is refused
+before anything exists; otherwise the new file is created empty and opened at
+once (`useNewFileImport`: after the pick the menu shows nothing more, and a
+failure before the file opens is the same `Import failed` toast), and a job (`importJobs`) reads the input in the background and writes it
+in. The file's route shows its ordinary loading surface (`ImportJobGate`)
+from the start until the content is in; the gate sits inside the document
+runtime, so the editor's own open and connection states replace it, and a
+failed open releases it. There is no canvas placeholder and
+no warnings step: warnings are counted (`import.warning`), never shown. A
+failure keeps the file, opens it, and shows only the `Import failed` toast with
+its retry (`ImportJobNotice`), which runs the import again with the same input
+held in memory; the reason goes to `import.failed` as a closed code with the
+format as its source. A refused design (unreadable, no pages) is such a
+failure: like a page the capture could not load, it is known only once the
+input is read, after the file exists. The job ends with the account, the
+hosted scope or the file's deletion (`importIntoNewFile`). A file the server
+created whose setup then failed is opened and filled the same way, a web page's
+too (`registerFileForJob`).
+
+`.crystal` reading runs `unpack` and a strict `parse` in the background,
+refuses a design with no pages, plans the absent images (`planAssetRestore`)
+and diffs the design from an empty document; the job writes it with
+`applyAssetRestore` and one
+`applyPatch(rebaseOntoFreshDocument(patch, fromWorkspace(doc)))` while the
+file is as it was created. Once anyone has changed it (an edit made before
+the job opened it, or before a retry) it writes `rebaseAlongside` instead,
+keeping whatever the file holds and dropping only the pages it was created
+with that are still empty and untouched; a write that landed is never
+repeated: when saving it then fails, the retry only saves the file again and
+hands it to the editor, and that failure is not an `import.failed`. What the
+workspace could not take is counted, not thrown: each `ApplyRejection` is an
+`Import` warning, and the fractional `x y w h` values the engine will round to
+whole pixels on write (types where `shouldWriteExactTransformByType` holds are
+exempt) are one `Geometry` warning. Duplicate and the prepared benchmarks copy
+through `createWorkspaceFromCrystalFile` instead: the container is read first,
+so a refused one creates nothing, and the file is handed out complete.
+
+Figma keeps the copies of library components a file uses on a canvas flagged
+`internalOnly`, which its UI never shows. `.fig` import puts that canvas's
+components on the document's library page (see `@repo/workspace`, Page roles)
+and leaves out its other roots (brushes, style samples), counted as one warning;
+a canvas with no components adds no page. Every place a user sees, picks, opens
+or counts pages reads `getUserPages()`, so the library page is never a tab, a
+pages-panel row, a preview or an active page. Its components are listed in the
+components panel and insertable, but offer no Go to main component, and zooming
+to a node on it does not navigate.
+
+`.fig` and `.penpot` write into the untouched pages only, adding their own
+pages beside any page the user already worked on. A `.penpot` archive is
+parsed in the background and converted on the editor's thread inside the job
+(its text is measured with a DOM canvas); the file is named after the archive.
 
 Known gaps. FONTS: `restoreAssets` registers a bundle's fonts, but the editor
 loads fonts by family from its cache / CDN and the product never calls
 `addFont`, so a bundle carries zero fonts in practice. NATIVE DROP is not
 supported — the native host has no read-by-path capability, so the Tauri app
 imports through the button only.
+
+## Background tasks
+
+Large pure data transforms run off the editor's thread, so the canvas keeps
+its frames while they work. `shared/background` owns the mechanism:
+
+- A task is one module: `defineBackgroundTask({ name, run(input, { signal,
+  emit }) })`, listed in `backgroundTaskRegistry.ts`. Input and output are
+  structured-clone data; buffers named in `transfer` move both ways. A task
+  touches no document, scene, store or DOM: whatever cannot be cloned (a text
+  body's `Y.XmlFragment`) is encoded by the task and decoded by its caller.
+  A large result can go ahead in parts (`emit`), each read by the editor in a
+  task of its own.
+- `runBackgroundTask(task, input, { signal, transfer, onPart })` runs it in
+  ONE shared worker, started on first use and stopped 30 s after its last run,
+  at once when its last pending run is cancelled, or when it crashes (every
+  pending run then rejects with `BackgroundWorkerCrashed`). Without `Worker`
+  (tests) the task runs on the calling thread. The worker starts like the page
+  preview worker: a module URL on web, a Blob in the app. It sets its own id
+  generator, so ids it mints never repeat the editor's.
+- An RPC call can take its answer undecoded (`callForRawResponseBody`, wired
+  into every RPC link): auth, headers and typed errors are unchanged, and the
+  bytes are decoded in the background (`decodeRpcResponseBody`).
+
+The importers use it:
+
+- **Web pages** (`web-import/convert-captured-page`): the server's capture
+  answer, or a device's own unchecked capture (Import from web, Insert and
+  Copy in the built-in browser, the on-device agent's page capture), is
+  checked against the layer-tree contract, converted to the source IR and,
+  for a browser capture, renamed and validated there.
+- **`.fig`** (`figma-import/convert-fig-file`): parse, tree, component
+  library and conversion. The size limit is checked before the file is
+  created.
+- **`.crystal`** (`crystal-file/prepare-import`): see File exchange.
+- **`.penpot`** (`penpot-import/parse-penpot-file`): the archive parse only;
+  the conversion measures text with a DOM canvas and stays on the editor's
+  thread.
+
+A source IR comes back with its nodes in parts (`shared/background/sourceIRParts`)
+and its text bodies are rebuilt in frame-sized slices; a `.crystal` patch comes
+back in parts too. An importer's own error is answered as its code and message
+and rebuilt on the editor's side, so its user copy is unchanged.
+
+## An import holding its place
+
+Import from web and Insert from the built-in browser open at once: a frame
+holds the page's place on the canvas (`core/operations/landing/holdImportPlace`,
+over the workspace's `beginPlaceholderImport`), named after the page's host,
+while the page is converted in the background, written hidden in slices, prepared off screen and
+revealed in one frame where the frame then is. The frame is never in undo
+history: undo while the page loads works on the user's own actions, and only
+the revealed page becomes one undo step (deleting the frame cancels the import).
+When the canvas stops preparing it (the user switched page), what was written
+is hidden in the document and the rest is written hidden until the reveal.
+
+`ImportSkeletonOverlay` draws a loading veil over every such frame through
+render-core's animation layer, so it repaints no tile (`importSkeletonClip`):
+
+- **Tiles.** The frame fills in a grid of nearly square tiles of about
+  150 world units, the way the canvas bakes its own, so tiles look alike on
+  every frame; only a frame that would need more than 240 of them gets
+  proportionally larger ones (render-core draws at most 256 primitives per
+  clip). Each frame's grid follows its own size, so the overlay builds the
+  clips of the frames shown and acquires them only once a frame needs one.
+  The tiles light in rings shaped like the frame, so the fill meets all four
+  edges together; each ring starts 390 ms after the one inside it, so the
+  wave moves at the same pace on every frame. Within a ring the tiles start
+  one after another, evenly spaced over up to a further 1.21 s (less in the
+  inner rings) in a fixed shuffled order. Each tile only fades — in over
+  350 ms, held until 0.52 s, out over 0.86 s — and is never resized. A new wave
+  leaves the middle every 2.25 s, before the last one reaches the edges, so
+  the middle never sits empty for long; at most half of all tiles, and of the
+  edge tiles, are lit at once, like the agent's loader. There is no first
+  pass: from its first frame the veil shows this steady pattern over the whole
+  frame, rather than an empty frame filling in ring by ring.
+- **Colours.** The tiles' tint is translucent, so it sits on any canvas
+  colour: on a light canvas (relative luminance above 0.18) `#0F1320` at 9 %,
+  on a dark one white at 10 %. A change of theme or page background draws
+  the veil anew in the new tone.
+- **Hand-off.** Once a frame goes — its content revealed in its place, or the
+  import given up — its veil fades out over 320 ms (ease-out cubic) where it
+  was, over the content showing beneath it.
+- **Reduced motion.** Every tile in place, still, and no fade-out.
 
 ## Video export
 
@@ -868,8 +1048,7 @@ retaining the concurrent Yjs foundation. Transfer preserves file identity/histor
 
 Web/native apps remain composition roots. A native shared link requires an explicitly configured
 public application origin paired to its backend; missing/invalid configuration makes copying
-unavailable. See the [Teams release checklist](../../../docs/audits/2026-10-07-teams-release-checklist.md)
-for exact evidence layers and deferred host acceptance. Local unit/DOM/backend checks do not
+unavailable. Local unit/DOM/backend checks do not
 establish browser/native runtime or production release readiness.
 
 ## Free and Pro product access

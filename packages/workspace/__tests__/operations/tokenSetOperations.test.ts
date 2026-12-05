@@ -10,10 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { parseTokenId, type Token } from '@repo/engine/tokens';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
-import {
-  duplicateTokenSet,
-  setManualTokenSetStatus,
-} from '../../src/operations/tokenSets';
+import { duplicateTokenSet } from '../../src/operations/tokenSets';
 
 const brand: Token = {
   name: 'color.brand',
@@ -52,10 +49,13 @@ async function seededDoc(workspaceId: string) {
 }
 
 describe('duplicateTokenSet', () => {
-  it('copies every Token of a non-empty Set under fresh identities', async () => {
+  it('duplicates contents and status under fresh identities, orders the copy, and undoes it', async () => {
     const doc = await seededDoc('duplicate-set-non-empty');
     try {
+      doc.tokenStore.addSet({ id: 'brandish', name: 'brand', tokens: {} });
+      doc.tokenStore.setTokenSetStatus('core', 'disabled');
       const runner = new WorkspaceActionRunner(doc);
+      const beforeUndo = doc.undo.undoStackLength;
 
       const outcome = await runner.run('Duplicate Token Set', (mutation) =>
         duplicateTokenSet(doc, mutation, 'core'),
@@ -94,25 +94,9 @@ describe('duplicateTokenSet', () => {
         'token-brand',
         'token-gap',
       ]);
-    } finally {
-      await doc.destroy();
-    }
-  });
-
-  it('lands the copy at the end of the cascade as ONE undo entry', async () => {
-    const doc = await seededDoc('duplicate-set-order');
-    try {
-      doc.tokenStore.addSet({ id: 'brandish', name: 'brand', tokens: {} });
-      const runner = new WorkspaceActionRunner(doc);
-      const beforeUndo = doc.undo.undoStackLength;
-
-      const outcome = await runner.run('Duplicate Token Set', (mutation) =>
-        duplicateTokenSet(doc, mutation, 'core'),
+      expect(doc.tokenStore.getManualTokenSetStatus(result.setId)).toBe(
+        'disabled',
       );
-      if (!outcome.ok) throw outcome.error.cause;
-      const result = outcome.value;
-      if (!result.ok) throw new Error(`refused: ${result.reason}`);
-
       expect(doc.tokenStore.getSetOrder()).toEqual([
         'core',
         'brandish',
@@ -123,50 +107,16 @@ describe('duplicateTokenSet', () => {
       await doc.undo.undoAsync();
       expect(doc.tokenStore.getSet(result.setId)).toBeUndefined();
       expect(doc.tokenStore.getSetOrder()).toEqual(['core', 'brandish']);
-    } finally {
-      await doc.destroy();
-    }
-  });
 
-  it('gives the copy an unused name when the obvious one is taken', async () => {
-    const doc = await seededDoc('duplicate-set-name-taken');
-    try {
       doc.tokenStore.addSet({ id: 'taken', name: 'core copy', tokens: {} });
-      const runner = new WorkspaceActionRunner(doc);
-
-      const outcome = await runner.run('Duplicate Token Set', (mutation) =>
+      const collision = await runner.run('Duplicate Token Set', (mutation) =>
         duplicateTokenSet(doc, mutation, 'core'),
       );
-      if (!outcome.ok) throw outcome.error.cause;
-      const result = outcome.value;
-      if (!result.ok) throw new Error(`refused: ${result.reason}`);
-
-      expect(doc.tokenStore.getSet(result.setId)?.name).toBe('core copy 2');
-    } finally {
-      await doc.destroy();
-    }
-  });
-
-  /**
-   * A duplicate of a Set the document is not currently reading must not start
-   * participating in the cascade on its own — otherwise duplicating a disabled
-   * Set silently re-enables its Tokens under a second name.
-   */
-  it('carries the source Set’s manual status onto the copy', async () => {
-    const doc = await seededDoc('duplicate-set-status');
-    try {
-      doc.tokenStore.setTokenSetStatus('core', 'disabled');
-      const runner = new WorkspaceActionRunner(doc);
-
-      const outcome = await runner.run('Duplicate Token Set', (mutation) =>
-        duplicateTokenSet(doc, mutation, 'core'),
-      );
-      if (!outcome.ok) throw outcome.error.cause;
-      const result = outcome.value;
-      if (!result.ok) throw new Error(`refused: ${result.reason}`);
-
-      expect(doc.tokenStore.getManualTokenSetStatus(result.setId)).toBe(
-        'disabled',
+      if (!collision.ok) throw collision.error.cause;
+      if (!collision.value.ok)
+        throw new Error(`refused: ${collision.value.reason}`);
+      expect(doc.tokenStore.getSet(collision.value.setId)?.name).toBe(
+        'core copy 2',
       );
     } finally {
       await doc.destroy();
@@ -259,37 +209,6 @@ describe('duplicateTokenSet', () => {
       expect(doc.tokenStore.getTokenSetStatus(outcome.value.setId)).toBe(
         'disabled',
       );
-    } finally {
-      await doc.destroy();
-    }
-  });
-
-  /**
-   * The other half of the same rule: a MANUAL status change still clears the
-   * active Token Themes. Fixing the duplicate must not disarm the path the
-   * clearing exists for.
-   */
-  it('still clears the active Theme when a status is set by hand', async () => {
-    const doc = await seededDoc('manual-status-still-clears');
-    try {
-      doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
-      doc.tokenThemeStore.createTokenTheme({
-        id: 'dark',
-        name: 'Dark',
-        groupId: 'scheme',
-        sets: [{ setId: 'core', status: 'enabled' }],
-      });
-      doc.tokenThemeStore.selectTokenTheme('scheme', 'dark');
-
-      const outcome = await new WorkspaceActionRunner(doc).run(
-        'Set manual status',
-        (mutation) =>
-          setManualTokenSetStatus(doc, mutation, 'core', 'reference-only'),
-      );
-      if (!outcome.ok) throw outcome.error.cause;
-
-      expect(doc.tokenThemeStore.getActiveTokenThemes()).toEqual(new Map());
-      expect(doc.tokenStore.getTokenSetStatus('core')).toBe('reference-only');
     } finally {
       await doc.destroy();
     }

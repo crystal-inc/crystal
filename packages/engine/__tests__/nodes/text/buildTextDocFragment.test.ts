@@ -36,7 +36,7 @@ function toJson(fragment: ReturnType<typeof buildTextDocFragment>): {
 }
 
 describe('buildTextDocFragment', () => {
-  it('builds a single populated paragraph with a run and marks', () => {
+  it('builds a standalone marked paragraph and preserves attributes on an unmarked paragraph', () => {
     const fragment = buildTextDocFragment([
       {
         runs: [
@@ -55,6 +55,7 @@ describe('buildTextDocFragment', () => {
     expect(json.type).toBe('doc');
     expect(json.content).toHaveLength(1);
     const run = json.content?.[0]?.content?.[0];
+    expect(fragment.toString()).toContain('Hello world');
     expect(run?.type).toBe('text');
     expect(run?.text).toBe('Hello world');
     expect(run?.marks?.find((m) => m.type === 'fontSize')?.attrs?.value).toBe(
@@ -63,10 +64,8 @@ describe('buildTextDocFragment', () => {
     expect(run?.marks?.find((m) => m.type === 'fills')?.attrs?.value).toEqual(
       RED_FILLS,
     );
-  });
 
-  it('carries paragraph attrs through to the paragraph node', () => {
-    const fragment = buildTextDocFragment([
+    const attributed = buildTextDocFragment([
       {
         attrs: {
           textAlign: 'center',
@@ -77,7 +76,9 @@ describe('buildTextDocFragment', () => {
       },
     ]);
 
-    const para = toJson(fragment).content?.[0];
+    const para = toJson(attributed).content?.[0];
+    expect(para?.content?.[0]?.text).toBe('X');
+    expect(para?.content?.[0]?.marks ?? []).toEqual([]);
     expect(para?.attrs?.textAlign).toBe('center');
     expect(para?.attrs?.paragraphSpacing).toBe(8);
     expect(para?.attrs?.paragraphIndent).toBe(12);
@@ -90,7 +91,7 @@ describe('buildTextDocFragment', () => {
     expect(para?.content ?? []).toHaveLength(0);
   });
 
-  it('builds one paragraph per entry, preserving order (multi-paragraph)', () => {
+  it('preserves the paragraph order for both all-populated and mixed input', () => {
     const fragment = buildTextDocFragment([
       { runs: [{ text: 'Line1', marks: [] }] },
       { runs: [{ text: 'Line2', marks: [] }] },
@@ -102,26 +103,17 @@ describe('buildTextDocFragment', () => {
     expect(paras[0]?.content?.[0]?.text).toBe('Line1');
     expect(paras[1]?.content?.[0]?.text).toBe('Line2');
     expect(paras[2]?.content?.[0]?.text).toBe('Line3');
-  });
 
-  it('mixes populated and empty paragraphs (blank line between text)', () => {
-    const fragment = buildTextDocFragment([
+    const mixed = buildTextDocFragment([
       { runs: [{ text: 'A', marks: [] }] },
       { runs: [] },
       { runs: [{ text: 'B', marks: [] }] },
     ]);
 
-    const paras = toJson(fragment).content ?? [];
-    expect(paras).toHaveLength(3);
-    expect(paras[0]?.content?.[0]?.text).toBe('A');
-    expect(paras[1]?.content ?? []).toHaveLength(0);
-    expect(paras[2]?.content?.[0]?.text).toBe('B');
-  });
-
-  it('returns a Y.XmlFragment usable as a TextComponent doc', () => {
-    const fragment = buildTextDocFragment([
-      { runs: [{ text: 'hi', marks: [] }] },
-    ]);
-    expect(fragment.toString()).toContain('hi');
+    const blocks = toJson(mixed).content ?? [];
+    expect(blocks).toHaveLength(3);
+    expect(blocks[0]?.content?.[0]?.text).toBe('A');
+    expect(blocks[1]?.content ?? []).toHaveLength(0);
+    expect(blocks[2]?.content?.[0]?.text).toBe('B');
   });
 });

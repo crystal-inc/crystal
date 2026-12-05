@@ -1,6 +1,8 @@
 import {
   expandCornerValue,
+  isLegacyImageHash,
   isPerCornerValue,
+  isStoredImageKey,
   uniformCorners,
   uniformValue,
   uniformValueOrNull,
@@ -37,6 +39,11 @@ function emitImageBody(node: BaseNode, ctx: SerializeContext): string {
   if (!hasComponent(node, 'image')) return '';
   const t = node.components.transform;
   const img = node.components.image;
+  const resolved = ctx.image?.(img.src);
+  if (resolved === null && (isStoredImageKey(img.src) || isLegacyImageHash(img.src))) {
+    ctx.addDegradation('image-asset-missing', 'Image asset is unavailable');
+    return '';
+  }
 
   // The SVG `<image>` carries only `src` + the node box; every other image
   // attribute is dropped (the output stretches to the box regardless). Rule 2
@@ -67,7 +74,7 @@ function emitImageBody(node: BaseNode, ctx: SerializeContext): string {
   }
 
   // preserveAspectRatio="none" mirrors the default 'fill' fit (stretch to box).
-  return `<image href="${escapeXmlAttr(img.src)}" x="0" y="0" width="${fmt(t.width, ctx.precision)}" height="${fmt(t.height, ctx.precision)}" preserveAspectRatio="none"/>`;
+  return `<image href="${escapeXmlAttr(resolved ?? img.src)}" x="0" y="0" width="${fmt(t.width, ctx.precision)}" height="${fmt(t.height, ctx.precision)}" preserveAspectRatio="none"/>`;
 }
 
 interface Geometry {

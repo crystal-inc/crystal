@@ -125,7 +125,19 @@ export async function capturePreparedScene(
         mimeType: input.options.format === 'png' ? 'image/png' : 'image/jpeg',
         width: Math.ceil(input.options.width * input.options.dpr),
         height: Math.ceil(input.options.height * input.options.dpr),
-        diagnostics: [],
+        // What the renderer drew short of the scene (an image over the export's
+        // budget, painted as a placeholder) rides with the pixels it affects.
+        diagnostics: result.report.outcomes.flatMap((outcome) =>
+          outcome.kind === 'vector'
+            ? []
+            : [
+                {
+                  kind: 'lossy-rendering' as const,
+                  feature: outcome.reason.code,
+                  nodeId: outcome.nodeId,
+                },
+              ],
+        ),
       };
     }
   }

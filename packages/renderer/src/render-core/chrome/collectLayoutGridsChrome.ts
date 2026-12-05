@@ -44,6 +44,8 @@ export interface CollectLayoutGridsChromeInputs {
 export interface LayoutGridsChromeCollection {
   readonly bands: readonly FlatLayoutGrid[];
   readonly hasGeometrySensitiveSources: boolean;
+  /** Nodes carrying at least one layout grid, visible or not. */
+  readonly sourceCount: number;
 }
 
 /**
@@ -64,6 +66,7 @@ export function collectLayoutGridsChrome(
 ): FlatLayoutGrid[] | LayoutGridsChromeCollection {
   const { graph, presence, worldTransformCache } = inputs;
   const out: FlatLayoutGrid[] = [];
+  let sourceCount = 0;
   const sourceSummary = options?.includeSourceSummary
     ? { hasGeometrySensitiveSources: false }
     : null;
@@ -72,6 +75,7 @@ export function collectLayoutGridsChrome(
     if (!hasComponent(node, 'layoutGrids')) continue;
     const grids = node.components.layoutGrids.grids;
     if (grids.length === 0) continue;
+    sourceCount += 1;
 
     const world = getEffectiveWorldTransform(
       graph,
@@ -139,5 +143,6 @@ export function collectLayoutGridsChrome(
     : {
         bands: out,
         hasGeometrySensitiveSources: sourceSummary.hasGeometrySensitiveSources,
+        sourceCount,
       };
 }

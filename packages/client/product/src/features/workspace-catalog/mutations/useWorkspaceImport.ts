@@ -27,6 +27,8 @@ interface Result {
   warnings: readonly unknown[];
   dispose(): void;
   committed?: CommittedWorkspace;
+  /** The content lands later in an import job, which counts the success. */
+  filledByJob?: boolean;
 }
 
 /** One original gesture owns capture, creation, held completion and receipt recovery. */
@@ -289,7 +291,8 @@ export function useWorkspaceImport<Input, Imported extends Result>({
       attempt.assertOwned();
       if (owner.current.disabled) throw new ImportPausedError();
       const result = await mutation.mutateAsync({ attempt, input });
-      observeProduct({ type: 'output', kind: 'import', status: 'succeeded' });
+      if (!result.filledByJob)
+        observeProduct({ type: 'output', kind: 'import', status: 'succeeded' });
       if (!owns(attempt)) {
         result.dispose();
         return;
@@ -299,7 +302,9 @@ export function useWorkspaceImport<Input, Imported extends Result>({
       if (result.warnings.length || owner.current.disabled) setPending(result);
       else accept();
     } catch (failure) {
-      if (!(failure instanceof ImportPausedError))
+      if (!owns(attempt))
+        observeProduct({ type: 'output', kind: 'import', status: 'cancelled' });
+      else if (!(failure instanceof ImportPausedError))
         observeProduct({ type: 'output', kind: 'import', status: 'failed' });
       failed(attempt, failure);
     } finally {

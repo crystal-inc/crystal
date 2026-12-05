@@ -131,6 +131,36 @@ pub fn run_frame<Work: FrameWork>(
     max_tiles: usize,
     max_cost: u32,
     read_cost: impl Fn() -> u32,
+    paint_tile: impl FnMut(Work),
+) -> FrameType {
+    run_frame_admitted(
+        pending,
+        budget_ms,
+        clock,
+        max_tiles,
+        max_cost,
+        read_cost,
+        |_, _| true,
+        paint_tile,
+    )
+}
+
+/// [`run_frame`] that also asks `admit(painted_items, start_ms)` BEFORE
+/// pulling each item. A refused item stays in `pending` and the frame returns
+/// `Partial`, so a caller that predicts what an item costs keeps the frame from
+/// starting work that would end past its deadline instead of only stopping
+/// after it. The first item is subject to `admit` too: the caller decides
+/// whether this frame owes progress (`engine::frame_admission`). `admit` must
+/// return `true` once `pending` is empty, or a drained schedule reads `Partial`.
+#[allow(clippy::too_many_arguments)]
+pub fn run_frame_admitted<Work: FrameWork>(
+    pending: &mut impl Iterator<Item = Work>,
+    budget_ms: f64,
+    clock: &impl Clock,
+    max_tiles: usize,
+    max_cost: u32,
+    read_cost: impl Fn() -> u32,
+    mut admit: impl FnMut(usize, f64) -> bool,
     mut paint_tile: impl FnMut(Work),
 ) -> FrameType {
     #[cfg(debug_assertions)]
@@ -141,10 +171,15 @@ pub fn run_frame<Work: FrameWork>(
     let max_tiles = max_tiles.max(1);
     let start = clock.now_ms();
     let mut painted: usize = 0;
+    let mut items: usize = 0;
 
     loop {
+        if !admit(items, start) {
+            return FrameType::Partial;
+        }
         match pending.next() {
             Some(work) => {
+                items += 1;
                 let tile_count = work.tile_count();
                 paint_tile(work);
                 painted += tile_count;
@@ -247,31 +282,7 @@ pub fn run_reindex(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A fake clock that advances by `step` ms on each `now_ms()` call. With one
-    /// call per batch boundary (plus the initial `start` read), this makes
-    /// elapsed time a deterministic function of how many batches were painted.
-    struct FakeClock {
-        t: std::cell::Cell<f64>,
-        step: f64,
-    }
-
-    impl FakeClock {
-        fn new(step: f64) -> Self {
-            FakeClock {
-                t: std::cell::Cell::new(0.0),
-                step,
-            }
-        }
-    }
-
-    impl Clock for FakeClock {
-        fn now_ms(&self) -> f64 {
-            let v = self.t.get();
-            self.t.set(v + self.step);
-            v
-        }
-    }
+    use crate::render::test_fixtures::FakeClock;
 
     #[test]
     fn heavy_tiles_stop_at_the_deadline_not_the_batch_boundary() {
@@ -311,6 +322,58 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_item_is_left_in_pending_and_the_frame_is_partial() {
+        // Tiles cost 6 ms; the caller admits an item only while 6 ms still
+        // fit in 16. The third would end at 18 ms, so it is never started.
+        struct SharedClock(std::rc::Rc<std::cell::Cell<f64>>);
+        impl Clock for SharedClock {
+            fn now_ms(&self) -> f64 {
+                self.0.get()
+            }
+        }
+        let t = std::rc::Rc::new(std::cell::Cell::new(0.0));
+        let clock = SharedClock(t.clone());
+        let mut pending = (0..8).map(|i| (i, 0));
+        let mut painted = Vec::new();
+        let result = run_frame_admitted(
+            &mut pending,
+            16.0,
+            &clock,
+            usize::MAX,
+            u32::MAX,
+            || 0,
+            |_, start| t.get() - start + 6.0 <= 16.0,
+            |tile| {
+                t.set(t.get() + 6.0);
+                painted.push(tile);
+            },
+        );
+        assert_eq!(result, FrameType::Partial);
+        assert_eq!(painted, vec![(0, 0), (1, 0)]);
+        assert_eq!(pending.next(), Some((2, 0)), "the refused tile was not taken");
+    }
+
+    #[test]
+    fn a_refused_first_item_paints_nothing() {
+        let clock = FakeClock::new(0.1);
+        let mut pending = vec![(0, 0)].into_iter();
+        let mut painted = 0;
+        let result = run_frame_admitted(
+            &mut pending,
+            16.0,
+            &clock,
+            usize::MAX,
+            u32::MAX,
+            || 0,
+            |_, _| false,
+            |_| painted += 1,
+        );
+        assert_eq!(result, FrameType::Partial);
+        assert_eq!(painted, 0);
+        assert_eq!(pending.next(), Some((0, 0)));
+    }
+
+    #[test]
     fn all_tiles_fit_in_budget_returns_full() {
         // A small tile set + a clock that barely advances + a generous budget →
         // every tile painted, FrameType::Full.
@@ -339,42 +402,6 @@ mod tests {
     }
 
     #[test]
-    fn budget_exceeded_returns_partial_and_keeps_remaining() {
-        // node_batch = 1 so the clock is checked after every tile. The clock
-        // advances by 10ms per check; budget is 10ms. Reads:
-        //   start = 0 (clock now 10)
-        //   tile 0 → check at now=10, elapsed 10 >= 10 → STOP after 1 tile.
-        let tiles = vec![(0, 0), (1, 0), (2, 0), (3, 0)];
-        let mut pending = tiles.into_iter();
-        let clock = FakeClock::new(10.0);
-        let mut painted = Vec::new();
-
-        let result = run_frame(
-            &mut pending,
-            10.0,
-            &clock,
-            usize::MAX,
-            u32::MAX,
-            || 0,
-            |t| painted.push(t),
-        );
-
-        assert_eq!(result, FrameType::Partial, "budget hit → Partial");
-        assert_eq!(
-            painted,
-            vec![(0, 0)],
-            "only the first tile painted this frame"
-        );
-        // The remaining tiles are NOT painted but REMAIN in `pending`.
-        let remaining: Vec<Tile> = pending.collect();
-        assert_eq!(
-            remaining,
-            vec![(1, 0), (2, 0), (3, 0)],
-            "unpainted tiles stay in the iterator"
-        );
-    }
-
-    #[test]
     fn next_frame_continues_from_where_it_stopped() {
         // Same iterator across two frames. Frame 1 paints some tiles (set A) and
         // returns Partial; frame 2 paints the rest (set B) and returns Full.
@@ -396,6 +423,11 @@ mod tests {
         );
         assert_eq!(r1, FrameType::Partial);
         assert_eq!(painted_a, vec![(0, 0)], "frame 1 painted set A");
+        assert_eq!(
+            pending.as_slice(),
+            &tiles[1..],
+            "unpainted tiles stay in the iterator"
+        );
 
         // Frame 2: generous budget → drains the rest.
         let clock2 = FakeClock::new(0.1);
@@ -415,6 +447,8 @@ mod tests {
             vec![(1, 0), (2, 0), (3, 0), (4, 0), (5, 0)],
             "frame 2 painted set B — the rest, resuming from the stop point"
         );
+
+        assert_eq!(pending.next(), None, "no entries survive the full frame");
 
         // A ∪ B == all tiles; A ∩ B == ∅.
         let mut union: Vec<Tile> = painted_a.iter().chain(painted_b.iter()).copied().collect();

@@ -68,6 +68,8 @@ describe('HTML behavior emission', () => {
         `</div></div><div data-crystal-behavior="${e1.id}"><span>Hi</span></div></div>`,
       ),
     );
+    expect(html).not.toContain('<script');
+    expect(html).not.toContain('script-src');
   });
 
   it('omits disabled entries from the CSS and HTML', () => {
@@ -113,18 +115,6 @@ describe('HTML behavior emission', () => {
     expect(html.indexOf('id="crystal-behavior"')).toBeLessThan(
       html.lastIndexOf('<script>'),
     );
-  });
-
-  it('keeps a CSS/HTML-only standalone export script-free', () => {
-    const { html } = exportHtml([
-      createBehaviorEntry({
-        kind: 'hover',
-        css: 'color:red',
-        html: '<i>a</i>',
-      }),
-    ]);
-    expect(html).not.toContain('<script');
-    expect(html).not.toContain('script-src');
   });
 
   it('emits an empty behavior style and the runtime for the twin host', () => {
@@ -368,9 +358,9 @@ describe('HTML behavior emission — a variant root on every instance', () => {
       js: 'el.focus()',
     });
 
-  it('binds the variant behavior on both instances under the variant as owner', () => {
+  it('binds both instances under the variant owner and admits its entry once with or without the source set', () => {
     const entry = hover();
-    const { root, instances, exportRoots } = variantRootFixture([entry]);
+    const { set, root, instances, exportRoots } = variantRootFixture([entry]);
     const { html, warnings } = exportRoots([root.id]);
     expect(warnings.filter((w) => w.code.startsWith('behavior'))).toEqual([]);
     for (const instance of instances)
@@ -385,19 +375,22 @@ describe('HTML behavior emission — a variant root on every instance', () => {
     expect(manifestOf(html).entries).toEqual([
       expect.objectContaining({ entryId: entry.id, nodeId: 'variant' }),
     ]);
-  });
 
-  it('admits the entry once when the component set is exported alongside', () => {
-    const entry = hover();
-    const { set, root, exportRoots } = variantRootFixture([entry]);
-    const { html, warnings } = exportRoots([set.id, root.id]);
-    expect(warnings.filter((w) => w.code.startsWith('behavior'))).toEqual([]);
-    expect(nodeTags(html, 'variant')).toEqual([
+    const { html: withSet, warnings: withSetWarnings } = exportRoots([
+      set.id,
+      root.id,
+    ]);
+    expect(
+      withSetWarnings.filter((w) => w.code.startsWith('behavior')),
+    ).toEqual([]);
+    expect(nodeTags(withSet, 'variant')).toEqual([
       expect.not.stringContaining('data-crystal-behavior-owner'),
     ]);
-    expect(html.split('.crystal-body{&:hover')).toHaveLength(2);
-    expect(html.split(`data-crystal-behavior="${entry.id}"`)).toHaveLength(4);
-    expect(manifestOf(html).entries).toHaveLength(1);
+    expect(withSet.split('.crystal-body{&:hover')).toHaveLength(2);
+    expect(withSet.split(`data-crystal-behavior="${entry.id}"`)).toHaveLength(
+      4,
+    );
+    expect(manifestOf(withSet).entries).toHaveLength(1);
   });
 
   it('keeps an instance that carries its own behavior on its own entries', () => {

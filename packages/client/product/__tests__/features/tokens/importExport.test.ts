@@ -12,7 +12,7 @@ import {
 import { addTestSet } from '../../_tokenTestUtils';
 
 describe('token import replacement preflight', () => {
-  it('rejects a malformed canonical Glaze export before deleting or notifying', async () => {
+  it('rejects a malformed canonical token export before deleting or notifying', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: `tokens-import-${crypto.randomUUID()}`,
     });
@@ -27,7 +27,7 @@ describe('token import replacement preflight', () => {
     const file = new File(
       [
         JSON.stringify({
-          kind: 'glaze-token-store',
+          kind: 'crystal-token-store',
           schemaVersion: 1,
           sets: { imported: { name: 'Imported', tokens: null } },
           modes: {},

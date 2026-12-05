@@ -26,14 +26,18 @@ import {
   type SceneChangeSourceClassifier,
 } from '@repo/engine/scene';
 import { WorkspacePage } from './WorkspacePage';
-import { clonePageInto } from './pageClone';
+import { beginPageClone, clonePageInto } from './pageClone';
+import { writeInSlices, type WriteSlices } from '../operations/writeInSlices';
 import {
   PAGE_CANVAS_BACKGROUND,
   PAGE_EMPTY_CANVAS_INTRO_PENDING,
+  PAGE_ROLE,
 } from './pageKeys';
+import type { PageRole } from './pageRole';
 import type { PageCanvasBackground } from './pageCanvasBackground';
 import type { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import type { ComponentRegistry } from '../indexes/ComponentRegistry';
+import type { NodePageIndex } from '../indexes/NodePageIndex';
 import type { PluginDataStore } from '../plugin-data/PluginDataStore';
 
 /**
@@ -46,6 +50,8 @@ export interface WorkspacePagesHost {
   readonly ydoc: Y.Doc;
   readonly valueSourceIndex: ValueSourceIndex;
   readonly componentRegistry: ComponentRegistry;
+  /** Node id → Yjs pages; compact pages answer through their own document. */
+  readonly nodePageIndex: NodePageIndex;
   readonly pluginData: PluginDataStore;
   registerAtomicRollback(callback: () => void): void;
   /** The document's change-source classifier, installed on every page graph. */
@@ -56,7 +62,7 @@ export interface WorkspacePagesHost {
 export interface WorkspacePageRegistry {
   getPages(): readonly WorkspacePage[];
   getPage(id: string): WorkspacePage | undefined;
-  addPage(name: string, index?: string, id?: string): string;
+  addPage(name: string, index?: string, id?: string, role?: PageRole): string;
   setPageCanvasBackground(
     id: string,
     background: PageCanvasBackground | null,
@@ -69,6 +75,18 @@ export interface WorkspacePageRegistry {
     index?: string,
     groupId?: string | null,
   ): string;
+  /**
+   * `duplicatePage` written over several transactions, `slices.budgetMs` each,
+   * yielding between them. Inside one action it stays one undo step; the copy
+   * equals what `duplicatePage` writes.
+   */
+  duplicatePageInSlices(
+    id: string,
+    slices: WriteSlices,
+    newName?: string,
+    index?: string,
+    groupId?: string | null,
+  ): Promise<string>;
   subscribePageList(cb: () => void): () => void;
   bootstrapInitial(): void;
   isPageObserverAttached(): boolean;
@@ -79,8 +97,8 @@ export interface WorkspacePageRegistry {
 
 /**
  * Attach the cross-page indexes to one page: merged lifecycle hooks
- * (value sources, component registry, plugin-data cleanup) and a rebuild
- * against the page's existing content.
+ * (value sources, component registry, plugin-data cleanup, plus the storage's
+ * own `storageHooks`) and a rebuild against the page's existing content.
  */
 export function bindPageIndexes(
   host: Pick<
@@ -92,6 +110,7 @@ export function bindPageIndexes(
   >,
   page: WorkspacePage,
   rebuildComponentRegistry: boolean,
+  storageHooks: NodeLifecycleHooks = {},
 ): void {
   page.sceneGraph.setChangeSourceClassifier(host.classifyChangeSource);
   const valueSourceHooks = host.valueSourceIndex.createHooksForPage(
@@ -106,7 +125,10 @@ export function bindPageIndexes(
     onNodeRemoved: (nodeId) => host.pluginData.removeTarget(nodeId),
   };
   page.setHooks(
-    mergeHooks(mergeHooks(valueSourceHooks, registryHooks), pluginDataHooks),
+    mergeHooks(
+      mergeHooks(mergeHooks(valueSourceHooks, registryHooks), pluginDataHooks),
+      storageHooks,
+    ),
   );
   // Rebuild indexes against any pre-existing content (cold-loaded pages).
   host.valueSourceIndex.rebuildPage(page.id, page.sceneGraph);
@@ -171,6 +193,7 @@ export class WorkspacePages implements WorkspacePageRegistry {
     name: string,
     index?: string,
     id: string = `page-${crypto.randomUUID()}`,
+    role?: PageRole,
   ): string {
     if (this.yPages.has(id))
       throw new Error(`[WorkspacePages] page "${id}" already exists`);
@@ -181,6 +204,7 @@ export class WorkspacePages implements WorkspacePageRegistry {
       yPage.set(SYS_INDEX, index ?? indexAfter(this.lastPageIndex()));
       yPage.set(SYS_VERSION, 1);
       yPage.set(PAGE_EMPTY_CANVAS_INTRO_PENDING, true);
+      if (role) yPage.set(PAGE_ROLE, role);
       yPage.set(NODES, new Y.Map<Y.Map<unknown>>());
       this.yPages.set(id, yPage);
     });
@@ -265,6 +289,37 @@ export class WorkspacePages implements WorkspacePageRegistry {
         groupId,
       });
     });
+    return newPageId;
+  }
+
+  async duplicatePageInSlices(
+    id: string,
+    slices: WriteSlices,
+    newName?: string,
+    index?: string,
+    groupId: string | null = null,
+  ): Promise<string> {
+    const newPageId = `page-${crypto.randomUUID()}`;
+    let writer: ReturnType<typeof beginPageClone> = null;
+    transact(this.ydoc, this.host, () => {
+      writer = beginPageClone({
+        yPages: this.yPages,
+        sourceId: id,
+        newPageId,
+        newName,
+        index: index ?? indexAfter(this.lastPageIndex()),
+        groupId,
+      });
+    });
+    const nodes = writer as ReturnType<typeof beginPageClone>;
+    if (nodes)
+      await writeInSlices(
+        {
+          ...slices,
+          write: (slice) => transact(this.ydoc, this.host, slice),
+        },
+        (more) => nodes.writeSlice(more),
+      );
     return newPageId;
   }
 
@@ -354,7 +409,13 @@ export class WorkspacePages implements WorkspacePageRegistry {
     const metaObserver = () => this.notifyPageListListeners();
     yPage.observe(metaObserver);
     this.pageMetaObservers.set(id, metaObserver);
-    bindPageIndexes(this.host, page, rebuildComponentRegistry);
+    bindPageIndexes(
+      this.host,
+      page,
+      rebuildComponentRegistry,
+      this.host.nodePageIndex.createHooksForPage(id),
+    );
+    this.host.nodePageIndex.addPage(page);
   }
 
   private notifyPageListListeners(): void {
@@ -369,6 +430,7 @@ export class WorkspacePages implements WorkspacePageRegistry {
       if (!liveIds.has(id)) {
         this.host.valueSourceIndex.removePage(id);
         this.host.componentRegistry.removePage(id);
+        this.host.nodePageIndex.removePage(id);
         const observer = this.pageMetaObservers.get(id);
         if (observer) {
           // The yPage is already detached; unobserve is a no-op but safe.

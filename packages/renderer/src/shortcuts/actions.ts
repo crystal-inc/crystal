@@ -21,12 +21,15 @@ import {
   filterToTopLevel,
   orderedSiblingNodes,
   nodeSceneTarget,
+  sceneTargetKey,
+  type SceneTarget,
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import {
   assignNumberedNodeNames,
   withNumberedNodeNames,
   applyPreparedSiblingReparent,
+  insertionPointAfter,
   maybeCleanupNode,
   prepareSiblingAbsorption,
   removeNodesPreservingComponentInstances,
@@ -287,7 +290,18 @@ export async function handleDelete(
   });
 
   for (const id of locksToClear) context.state.clearLock(id);
-  for (const id of deletionIds) context.state.deselect(nodeSceneTarget(id));
+  // One selection write for the whole deletion. Deselecting id by id replaces
+  // the selection once per removed node, and every replacement is observed —
+  // quadratic in the size of what was deleted.
+  const deletedKeys = new Set(
+    deletionIds.map((id) => sceneTargetKey(nodeSceneTarget(id))),
+  );
+  const current = context.state.getSelection().targets;
+  const remaining: SceneTarget[] = [];
+  for (const [key, target] of current) {
+    if (!deletedKeys.has(key)) remaining.push(target);
+  }
+  if (remaining.length !== current.size) context.state.select(remaining);
 }
 
 /**
@@ -392,6 +406,8 @@ export function pasteInternalClipboard(
   context: SharedEngineContext,
   items: readonly InternalClipboardItem[],
   paste: PasteContext = { selectedIds: [] },
+  /** Every root the paste wrote, its companions included. */
+  onRootsPlaced?: (rootIds: readonly string[]) => void,
 ): string[] {
   if (items.length === 0) return [];
   validateClipboardCompanions(items);
@@ -407,7 +423,15 @@ export function pasteInternalClipboard(
   // The previously pasted root, so the next item lands after it rather than
   // between the anchor and it.
   let previousRootId: string | null = null;
+  /** Where the last root placed directly after its anchor landed. */
+  let lastAfter: {
+    readonly rootId: string;
+    readonly parentId: string | null;
+    readonly index: number;
+  } | null = null;
   const newIds: string[] = [];
+  /** The sources and every pasted root so far: never absorbed by a copy. */
+  const excludedFromAbsorption = new Set<string>(sourceIds);
   // Track every clone id created in this paste — roots AND descendants —
   // so the cleanup pass at the end can sweep degenerate child clones too,
   // not just the top-level roots. Without this, an empty text node nested
@@ -434,107 +458,133 @@ export function pasteInternalClipboard(
   );
   let subtreeIndex = 0;
 
-  withNumberedNodeNames((assignName) => {
-    for (const item of items) {
-      if (item.kind === 'variant') {
-        const componentSet = graph.getNode(item.componentSetId);
-        if (componentSet && hasComponent(componentSet, 'componentSet')) {
-          const named = { type: 'frame' as const, name: componentSet.name };
-          assignName(graph, named);
-          context.state.createInstance(
-            componentSet.id,
-            pastedPosition(componentSet.components.transform),
-            item.variantId,
-            named.name,
-          );
+  // One graph batch for the whole paste: written node by node, every insert
+  // was its own transaction — an observer pass, a re-sorted sibling order and
+  // a scene publication per node, which made a large paste quadratic. Reads
+  // inside the batch see its earlier writes.
+  graph.batchUpdate(() =>
+    withNumberedNodeNames((assignName) => {
+      for (const item of items) {
+        if (item.kind === 'variant') {
+          const componentSet = graph.getNode(item.componentSetId);
+          if (componentSet && hasComponent(componentSet, 'componentSet')) {
+            const named = { type: 'frame' as const, name: componentSet.name };
+            assignName(graph, named);
+            context.state.createInstance(
+              componentSet.id,
+              pastedPosition(componentSet.components.transform),
+              item.variantId,
+              named.name,
+            );
+          }
+          continue;
         }
-        continue;
-      }
 
-      const clones = forest[subtreeIndex++]!;
-      if (clones.length === 0) continue;
-      for (const clone of clones) assignName(graph, clone);
+        const clones = forest[subtreeIndex++]!;
+        if (clones.length === 0) continue;
+        for (const clone of clones) assignName(graph, clone);
 
-      const materializedGeometry = new Set(
-        item.materializedGeometryNodeIds ?? [],
-      );
-      const addClone = (
-        index: number,
-        parentId: string | null,
-        siblingIndex?: number,
-      ) => {
-        const node = clones[index]!;
-        if (materializedGeometry.has(item.nodes[index]!.id))
-          graph.addNode(node, parentId ?? undefined, siblingIndex, {
-            preserveFractionalTransform: true,
-          });
-        else context.state.addNode(node, parentId, siblingIndex);
-      };
-
-      let destination = planPasteDestination(
-        graph,
-        clones[0]!,
-        item.destinationParentId,
-        target,
-        previousRootId,
-        paste.viewport,
-      );
-      if (item.companionOfRootId !== undefined) {
-        const owner = placedRoots.get(item.companionOfRootId)!;
-        const parentId = owner.clone.parentId;
-        const parent = parentId === null ? undefined : graph.getNode(parentId);
-        if (
-          parentId !== null &&
-          (!parent || !canAcceptChildInGraph(graph, parent, clones[0]!))
-        )
-          throw new Error(
-            'Clipboard companion has an invalid destination parent',
-          );
-        const original = item.nodes[0]!.components.transform;
-        const primaryOriginal = owner.source.components.transform;
-        const primaryPlaced = owner.clone.components.transform;
-        destination = {
-          kind: 'original',
-          parentId,
-          index: undefined,
-          position: {
-            x: primaryPlaced.x + original.x - primaryOriginal.x,
-            y: primaryPlaced.y + original.y - primaryOriginal.y,
-          },
+        const materializedGeometry = new Set(
+          item.materializedGeometryNodeIds ?? [],
+        );
+        const addClone = (
+          index: number,
+          parentId: string | null,
+          siblingIndex?: number,
+        ) => {
+          const node = clones[index]!;
+          if (materializedGeometry.has(item.nodes[index]!.id))
+            graph.addNode(node, parentId ?? undefined, siblingIndex, {
+              preserveFractionalTransform: true,
+            });
+          else context.state.addNode(node, parentId, siblingIndex);
         };
-      }
-      clones[0]!.components.transform = {
-        ...clones[0]!.components.transform,
-        ...destination.position,
-      };
-      addClone(0, destination.parentId, destination.index);
-      placedRoots.set(item.rootId, {
-        source: item.nodes[0]!,
-        clone: graph.getNode(clones[0]!.id)!,
-      });
-      if (destination.kind === 'after') previousRootId = clones[0]!.id;
-      newIds.push(clones[0]!.id);
-      if (item.companionOfRootId === undefined)
-        selectedCloneIds.add(clones[0]!.id);
-      allCloneIds.push(clones[0]!.id);
-      absorbSiblingsExceptPasted(
-        context.state.getGraph(),
-        clones[0]!.id,
-        new Set([...sourceIds, ...newIds]),
-      );
 
-      for (let i = 1; i < clones.length; i++) {
-        const child = clones[i]!;
-        const parent = child.parentId
-          ? graph.getNode(child.parentId)
-          : undefined;
-        if (!parent || !canAcceptChildInGraph(graph, parent, child))
-          throw new Error('Clipboard child has an invalid destination parent');
-        addClone(i, child.parentId);
-        allCloneIds.push(child.id);
+        let destination = planPasteDestination(
+          graph,
+          clones[0]!,
+          item.destinationParentId,
+          target,
+          previousRootId,
+          paste.viewport,
+          (anchorId) =>
+            // The root placed last sits at a known slot; the next goes right
+            // after it. Searching the parent's live child order for it again,
+            // once per root, made a paste quadratic in the roots it places.
+            lastAfter !== null && lastAfter.rootId === anchorId
+              ? { parentId: lastAfter.parentId, index: lastAfter.index + 1 }
+              : insertionPointAfter(graph, anchorId),
+        );
+        if (item.companionOfRootId !== undefined) {
+          const owner = placedRoots.get(item.companionOfRootId)!;
+          const parentId = owner.clone.parentId;
+          const parent =
+            parentId === null ? undefined : graph.getNode(parentId);
+          if (
+            parentId !== null &&
+            (!parent || !canAcceptChildInGraph(graph, parent, clones[0]!))
+          )
+            throw new Error(
+              'Clipboard companion has an invalid destination parent',
+            );
+          const original = item.nodes[0]!.components.transform;
+          const primaryOriginal = owner.source.components.transform;
+          const primaryPlaced = owner.clone.components.transform;
+          destination = {
+            kind: 'original',
+            parentId,
+            index: undefined,
+            position: {
+              x: primaryPlaced.x + original.x - primaryOriginal.x,
+              y: primaryPlaced.y + original.y - primaryOriginal.y,
+            },
+          };
+        }
+        clones[0]!.components.transform = {
+          ...clones[0]!.components.transform,
+          ...destination.position,
+        };
+        addClone(0, destination.parentId, destination.index);
+        placedRoots.set(item.rootId, {
+          source: item.nodes[0]!,
+          clone: graph.getNode(clones[0]!.id)!,
+        });
+        if (destination.kind === 'after') {
+          previousRootId = clones[0]!.id;
+          lastAfter = {
+            rootId: clones[0]!.id,
+            parentId: destination.parentId,
+            index: destination.index!,
+          };
+        }
+        newIds.push(clones[0]!.id);
+        excludedFromAbsorption.add(clones[0]!.id);
+        if (item.companionOfRootId === undefined)
+          selectedCloneIds.add(clones[0]!.id);
+        allCloneIds.push(clones[0]!.id);
+        const absorbed = absorbSiblingsExceptPasted(
+          context.state.getGraph(),
+          clones[0]!.id,
+          excludedFromAbsorption,
+        );
+        // Reparenting a sibling before the anchor changes its actual slot.
+        if (absorbed) lastAfter = null;
+
+        for (let i = 1; i < clones.length; i++) {
+          const child = clones[i]!;
+          const parent = child.parentId
+            ? graph.getNode(child.parentId)
+            : undefined;
+          if (!parent || !canAcceptChildInGraph(graph, parent, child))
+            throw new Error(
+              'Clipboard child has an invalid destination parent',
+            );
+          addClone(i, child.parentId);
+          allCloneIds.push(child.id);
+        }
       }
-    }
-  }, 'collision-only');
+    }, 'collision-only'),
+  );
 
   // Cleanup any degenerate clone (empty text doc, zero-size shape) — applied
   // across the FULL clone set, not just the paste roots. `maybeCleanupNode`
@@ -542,12 +592,13 @@ export function pasteInternalClipboard(
   // is recursive), so the order here doesn't matter — the descendants-of-
   // already-removed-parents case folds into a free no-op.
   const updatedGraph = context.state.getGraph();
-  for (const id of allCloneIds) {
-    maybeCleanupNode(updatedGraph, id);
-  }
+  updatedGraph.batchUpdate(() => {
+    for (const id of allCloneIds) maybeCleanupNode(updatedGraph, id);
+  });
   const survivingIds = newIds.filter(
     (id) => updatedGraph.getNode(id) !== undefined,
   );
+  onRootsPlaced?.(survivingIds);
   if (survivingIds.length > 0) {
     // ClipboardHandler invokes this inside its single Paste commit. Persist the
     // current Flex fixpoint here so clone semantics and both nested/owning
@@ -567,13 +618,15 @@ function absorbSiblingsExceptPasted(
   graph: SceneGraphLike,
   rootId: string,
   excludedIds: ReadonlySet<string>,
-): void {
+): boolean {
   const prepared = prepareSiblingAbsorption(graph, rootId);
-  if (!prepared) return;
+  if (!prepared) return false;
   const children = prepared.children.filter(({ id }) => !excludedIds.has(id));
   if (children.length > 0) {
     applyPreparedSiblingReparent(graph, { ...prepared, children });
+    return true;
   }
+  return false;
 }
 
 /**

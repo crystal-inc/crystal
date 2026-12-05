@@ -11,7 +11,7 @@ import {
   collectAggregatedBehavior,
   collectInstanceLayerBehavior,
 } from '@/features/editor/core/operations/behavior/collectAggregatedBehavior';
-import { createBehaviorDependencies } from '@/features/editor/core/operations/behavior/behaviorScope';
+import { createSceneDependencies } from '@/features/editor/core/engine/sceneDependencies';
 import { resolveTestSceneTarget } from '@test/_sceneTargetTestUtils';
 
 let doc: WorkspaceDoc;
@@ -124,7 +124,7 @@ describe('collectAggregatedBehavior', () => {
   });
 
   it('records what it read: visited nodes, navigate targets and covered roots', () => {
-    const dependencies = createBehaviorDependencies();
+    const dependencies = createSceneDependencies();
     collectAggregatedBehavior({
       pageId: doc.getPages()[0]!.id,
       graph,
@@ -142,7 +142,7 @@ describe('collectAggregatedBehavior', () => {
   it('records every component set the resolved tree renders, nested ones included', () => {
     seedNestedSourceScene(graph);
     graph.addNode(behaviorLayerUnderInnerSource('Pulse'), 'varB');
-    const dependencies = createBehaviorDependencies();
+    const dependencies = createSceneDependencies();
     const rows = collectAggregatedBehavior({
       pageId: doc.getPages()[0]!.id,
       graph,

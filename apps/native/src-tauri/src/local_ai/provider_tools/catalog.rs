@@ -156,6 +156,17 @@ impl Artifact {
             })
             .min(2 * 1024 * 1024 * 1024)
     }
+    /// The pinned download that installs this artifact.
+    pub fn source(&self) -> crate::local_ai::downloads::Source<'_> {
+        crate::local_ai::downloads::Source {
+            url: &self.url,
+            version: &self.version,
+            architecture: &self.architecture,
+            sha256: &self.download_sha256,
+            bytes: self.download_bytes,
+            installation_budget: self.installation_budget(),
+        }
+    }
     pub fn executable_relative_path(&self) -> std::path::PathBuf {
         if self.format == Format::CodexPackage {
             std::path::PathBuf::from("bin").join(&self.executable_name)

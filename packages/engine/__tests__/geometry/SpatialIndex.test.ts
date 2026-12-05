@@ -91,4 +91,51 @@ describe('SpatialIndex', () => {
     expect(index.has('a')).toBe(true);
     expect(index.search(b(0, 0, 10, 10))).toEqual(['a']);
   });
+
+  it('insertMany adds and replaces a batch, keeping every other entry', () => {
+    const index = new SpatialIndex();
+    index.insert('kept', b(0, 0, 10, 10));
+    index.insert('moved', b(500, 500, 10, 10));
+    const batch: [string, Bounds][] = [['moved', b(20, 20, 10, 10)]];
+    for (let i = 0; i < 200; i += 1)
+      batch.push([`n${i}`, b(i * 30, 1000, 10, 10)]);
+    index.insertMany(batch);
+
+    expect(index.size).toBe(202);
+    expect(index.search(b(0, 0, 10, 10))).toEqual(['kept']);
+    expect(index.search(b(500, 500, 10, 10))).toEqual([]);
+    expect(index.search(b(20, 20, 1, 1))).toEqual(['moved']);
+    expect(index.search(b(30 * 150, 1000, 1, 1))).toEqual(['n150']);
+    index.remove('n150');
+    expect(index.search(b(30 * 150, 1000, 1, 1))).toEqual([]);
+  });
+
+  it.each([
+    [
+      'insertMany',
+      (index: SpatialIndex, e: [string, Bounds][]) => index.insertMany(e),
+    ],
+    [
+      'bulkLoad',
+      (index: SpatialIndex, e: [string, Bounds][]) => index.bulkLoad(e),
+    ],
+    [
+      'bulkLoadKeeping',
+      (index: SpatialIndex, e: [string, Bounds][]) => index.bulkLoadKeeping(e),
+    ],
+  ] as const)(
+    '%s keeps the last box of an id repeated in one call',
+    (_, load) => {
+      const index = new SpatialIndex();
+      load(index, [
+        ['a', b(0, 0, 10, 10)],
+        ['a', b(100, 100, 10, 10)],
+      ]);
+      expect(index.size).toBe(1);
+      expect(index.search(b(0, 0, 200, 200))).toEqual(['a']);
+      expect(index.search(b(0, 0, 10, 10))).toEqual([]);
+      index.remove('a');
+      expect(index.search(b(0, 0, 200, 200))).toEqual([]);
+    },
+  );
 });

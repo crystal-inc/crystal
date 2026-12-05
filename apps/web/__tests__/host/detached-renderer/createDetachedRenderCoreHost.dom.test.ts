@@ -320,7 +320,7 @@ async function exportSelectedRoots(
 }
 
 describe('detached render-core host through Full readiness', () => {
-  it('creates one fresh disconnected 1×1 canvas and core per session', async () => {
+  it('creates disconnected fresh sessions with the frozen public renderer contract', async () => {
     const before = document.querySelectorAll('canvas').length;
     const fakes = setup();
     const first = await fakes.factory.createSession(
@@ -339,13 +339,10 @@ describe('detached render-core host through Full readiness', () => {
     ]);
     expect(document.querySelectorAll('canvas')).toHaveLength(before);
     expect(fakes.dependencies.loadCore).toHaveBeenCalledTimes(2);
-    await first.dispose();
-    await second.dispose();
-  });
-
-  it('exposes only the exact frozen public fields and runtime-derived identity', async () => {
-    const { factory } = setup();
-    const session = await factory.createSession(new AbortController().signal);
+    expect(Object.isFrozen(fakes.factory)).toBe(true);
+    expect(fakes.factory).not.toHaveProperty('session');
+    expect(fakes.factory).not.toHaveProperty('renderer');
+    const session = first;
 
     expect(Object.keys(session)).toEqual([
       'renderer',
@@ -379,20 +376,16 @@ describe('detached render-core host through Full readiness', () => {
     expect(session).not.toHaveProperty('buildId');
     expect(session).not.toHaveProperty('core');
     expect(session).not.toHaveProperty('canvas');
-  });
-
-  it('registerResources retains decoder facts without mutating the core', async () => {
-    const fakes = setup();
-    const session = await fakes.factory.createSession(
-      new AbortController().signal,
+    await expect(session.readiness.registerResources(REGISTER_INPUT)).resolves.toBe(
+      EMPTY_DECODED.acknowledgements,
     );
-    const result = await session.readiness.registerResources(REGISTER_INPUT);
-
-    expect(result).toBe(EMPTY_DECODED.acknowledgements);
-    expect(fakes.decoder.decode).toHaveBeenCalledWith(REGISTER_INPUT);
+    expect(fakes.decoder.decode).toHaveBeenCalledExactlyOnceWith(REGISTER_INPUT);
     expect(fakes.core.registerFont).not.toHaveBeenCalled();
     expect(fakes.core.registerAssetRgba).not.toHaveBeenCalled();
     expect(fakes.core.applyDeltas).not.toHaveBeenCalled();
+
+    await first.dispose();
+    await second.dispose();
   });
 
   it('registers the scene program definitions with the session core before the bulk', async () => {
@@ -559,8 +552,18 @@ describe('detached render-core host through Full readiness', () => {
       ]),
     });
     const fakes = setup(decoded);
-    const ready = await readySession(fakes);
-    const { session } = ready;
+    const session = await fakes.factory.createSession(
+      new AbortController().signal,
+    );
+    const resources = { ...REGISTER_INPUT, graph: graph() };
+    await expect(session.readiness.registerResources(resources)).resolves.toBe(
+      decoded.acknowledgements,
+    );
+    expect(fakes.decoder.decode).toHaveBeenCalledExactlyOnceWith(resources);
+    expect(fakes.core.registerFont).toHaveBeenCalledOnce();
+    expect(fakes.core.registerAssetRgba).toHaveBeenCalledOnce();
+    expect(fakes.core.applyDeltas).not.toHaveBeenCalled();
+
     await session.readiness.prepareGeometry({
       signal: new AbortController().signal,
       remainingMs: 1_000,

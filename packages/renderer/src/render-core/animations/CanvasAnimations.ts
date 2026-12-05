@@ -3,6 +3,7 @@ import { ANIMATION_MAX_CLIPS } from '../generated/deltaLayoutV2';
 import type { AssetPushChannel } from '../channels/assetPushChannel';
 import type { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
 import type { RenderCoreHost } from '../RenderCoreHost';
+import { validateAnimationInstanceTracks } from './encodeAnimationInstances';
 import { encodeAnimationClip } from './encodeAnimationClip';
 import type {
   CanvasAnimationCatalog,
@@ -54,6 +55,9 @@ export class CanvasAnimations implements CanvasAnimationPort {
   private readonly deps: Deps;
   constructor(deps: Deps) {
     this.deps = deps;
+  }
+  get supportsInstanceTransitions(): boolean {
+    return this.deps.getCore()?.supportsAnimationInstanceTransitions === true;
   }
   private now(): number {
     return this.deps.now?.() ?? performance.now();
@@ -296,6 +300,24 @@ export class CanvasAnimations implements CanvasAnimationPort {
     this.deps.markDirty();
   }
   private validate(value: CanvasAnimationInstance, entry: CatalogEntry): void {
+    if (value.growthNodeId !== undefined) {
+      if (this.deps.getCore()?.supportsFrameGrowth !== true)
+        throw new Error('Renderer does not support frame growth');
+      if (!value.growthNodeId || value.placement.kind !== 'world' || value.placementTransition)
+        throw new Error('Frame growth requires a canonical world quad');
+    }
+    if (
+      value.followNodeId !== undefined &&
+      (!value.followNodeId || value.placement.kind !== 'world')
+    )
+      throw new Error('Animation follow requires a node and a world quad');
+    if (value.placementTransition || value.tintFade) {
+      if (!this.supportsInstanceTransitions)
+        throw new Error(
+          'Renderer does not support animation instance transitions',
+        );
+      validateAnimationInstanceTracks(value);
+    }
     const placement = value.placement;
     const coordinates =
       placement.kind === 'world'

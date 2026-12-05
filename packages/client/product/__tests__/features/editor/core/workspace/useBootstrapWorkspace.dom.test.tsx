@@ -36,6 +36,9 @@ class FakeDoc {
   constructor(id: string) {
     this.id = id;
   }
+  getUserPages() {
+    return this.getPages();
+  }
   getPages() {
     return [
       {
@@ -127,18 +130,26 @@ vi.mock('@/features/editor/core/workspace/selectionPruning', () => ({
 // the bundled Inter faces with harfbuzzjs). None
 // of that matters for the StrictMode-race tests that live here — stub
 // it to a resolved no-op so the bootstrap completes synchronously.
-// `loadDocumentFonts` also has to resolve (the bootstrap fires it
-// fire-and-forget), and the observer attach + dispose are no-ops here.
+// `startDocumentFontLoad` also has to resolve (the bootstrap awaits its
+// local faces), and the observer attach + dispose are no-ops here.
 vi.mock('@/features/editor/core/fonts/bootstrapBundledFonts', () => ({
   bootstrapBundledFonts: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock('@/features/editor/core/fonts/bootstrapWebFonts', () => ({
-  loadDocumentFonts: vi.fn(() => Promise.resolve({ scanned: [], failed: [] })),
+  startDocumentFontLoad: vi.fn(() => ({
+    local: Promise.resolve(),
+    done: Promise.resolve({ scanned: [], failed: [] }),
+  })),
   createDocObserverHandle: vi.fn(() => ({
     rewireForScene: vi.fn(),
     dispose: vi.fn(),
   })),
+}));
+
+// Analytics observe the real document's transactions, which the fake lacks.
+vi.mock('@/features/product-analytics/core/observeMeaningfulWork', () => ({
+  observeMeaningfulWork: () => ({ dispose: () => {} }),
 }));
 
 // `useBootstrapWorkspace` also indirectly references `attachPagesPruning` and
@@ -149,7 +160,7 @@ vi.mock('@/features/editor/core/fonts/bootstrapWebFonts', () => ({
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import {
   createDocObserverHandle,
-  loadDocumentFonts,
+  startDocumentFontLoad,
 } from '@/features/editor/core/fonts/bootstrapWebFonts';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -257,7 +268,35 @@ describe('useBootstrapWorkspace', () => {
     expect(getAllNodes).toHaveBeenCalledTimes(1);
     const handed = vi.mocked(createDocObserverHandle).mock.calls[0]?.[3];
     expect(handed).toBeDefined();
-    expect(vi.mocked(loadDocumentFonts).mock.calls[0]?.[4]).toBe(handed);
+    expect(vi.mocked(startDocumentFontLoad).mock.calls[0]?.[4]).toBe(handed);
+  });
+
+  it("is ready only once the document's own faces are registered, not its network ones", async () => {
+    // A face arriving after the canvas's first projection sends every text
+    // using it through measurement and layout again.
+    const local = deferred<void>();
+    const network = deferred<{ scanned: []; failed: [] }>();
+    vi.mocked(startDocumentFontLoad).mockReturnValueOnce({
+      local: local.promise,
+      done: network.promise,
+    });
+    const document = new FakeDoc('local-faces');
+    const { result } = renderHook(() =>
+      useBootstrapWorkspace('local-faces', document as unknown as WorkspaceDoc),
+    );
+    await act(async () => {
+      await flushMicrotasks();
+      await flushMicrotasks();
+    });
+    expect(result.current.state).not.toBe('ready');
+
+    await act(async () => {
+      local.resolve();
+      await flushMicrotasks();
+      await flushMicrotasks();
+    });
+    expect(result.current.state).toBe('ready');
+    network.resolve({ scanned: [], failed: [] });
   });
 
   it('publishes the doc to currentDoc once bootstrap resolves', async () => {

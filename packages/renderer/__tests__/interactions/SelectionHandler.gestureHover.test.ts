@@ -210,21 +210,21 @@ describe('scene hover while a selection gesture owns the pointer', () => {
 
 describe('scene hover beneath idle selection controls', () => {
   it.each(
-    (['resize', 'rotate', 'corner-radius', 'endpoint'] as const).flatMap(
-      (kind) =>
+    (['rect', 'line'] as const).flatMap(
+      (type) =>
         [1, 2].flatMap((scale) =>
           [
             { rotation: 0, skew: 0 },
             { rotation: 37, skew: 0 },
             { rotation: 37, skew: 18 },
-          ].map((pose) => ({ kind, scale, ...pose })),
+          ].map((pose) => ({ type, scale, ...pose })),
         ),
     ),
   )(
-    'keeps the $kind cursor without body hover at scale $scale, rotation $rotation, skew $skew',
-    async ({ kind, scale, rotation, skew }) => {
+    'keeps $type control cursors without body hover at scale $scale, rotation $rotation, skew $skew',
+    async ({ type, scale, rotation, skew }) => {
       const graph = createStandaloneSceneGraph();
-      const selected = createNode(kind === 'endpoint' ? 'line' : 'rect', {
+      const selected = createNode(type, {
         transform: { x: 100, y: 100, width: 100, height: 100, rotation, skew },
       });
       const other = createNode('rect', {
@@ -261,33 +261,33 @@ describe('scene hover beneath idle selection controls', () => {
       });
       const radius = buildCornerRadiusHitHandles(inputs)[0];
       const edge = geometry.handles.find((handle) => handle.position === 'e');
-      const point =
-        kind === 'rotate'
-          ? rotationControlScreenPoint(geometry.corners[0]!)
-          : kind === 'corner-radius'
-            ? { x: radius!.screenX + 3, y: radius!.screenY }
-            : kind === 'endpoint'
-              ? {
-                  x: geometry.segment!.points[0].x - 3,
-                  y: geometry.segment!.points[0].y,
-                }
-              : { x: edge!.screenX + 3, y: edge!.screenY };
+      const controls =
+        type === 'line'
+          ? [{ kind: 'endpoint', x: geometry.segment!.points[0].x - 3, y: geometry.segment!.points[0].y }]
+          : [
+              { kind: 'resize', x: edge!.screenX + 3, y: edge!.screenY },
+              { kind: 'rotate', ...rotationControlScreenPoint(geometry.corners[0]!) },
+              { kind: 'corner-radius', x: radius!.screenX + 3, y: radius!.screenY },
+            ];
       try {
-        handler.onPointerMove(move(250 * scale, 150 * scale), canvas);
-        expect(h.selection.hoveredId).toBe(other.id);
-        handler.onPointerMove(move(point.x, point.y), canvas);
-        expect.soft(h.selection.hoveredId).toBeNull();
-        expect(cursor.setHoverCursor.mock.lastCall?.[0]).toBeTruthy();
-        h.keydown(new KeyboardEvent('keydown', { key: 'Meta', metaKey: true }));
-        expect.soft(h.selection.hoveredId).toBeNull();
-        h.keyup(new KeyboardEvent('keyup', { key: 'Meta' }));
-        expect.soft(h.selection.hoveredId).toBeNull();
-        handler.onPointerDown(down(point.x, point.y), canvas);
-        await handler.onPointerUp(up(point.x, point.y), canvas);
-        expect(h.selection.selectedIds).toEqual(new Set([selected.id]));
-        expect.soft(h.selection.hoveredId).toBeNull();
-        handler.onPointerMove(move(250 * scale, 150 * scale), canvas);
-        expect(h.selection.hoveredId).toBe(other.id);
+        for (const { kind, x, y } of controls) {
+          handler.onPointerMove(move(250 * scale, 150 * scale), canvas);
+          expect(h.selection.hoveredId, kind).toBe(other.id);
+          cursor.setHoverCursor.mockClear();
+          handler.onPointerMove(move(x, y), canvas);
+          expect.soft(h.selection.hoveredId, kind).toBeNull();
+          expect(cursor.setHoverCursor.mock.lastCall?.[0], kind).toBeTruthy();
+          h.keydown(new KeyboardEvent('keydown', { key: 'Meta', metaKey: true }));
+          expect.soft(h.selection.hoveredId, kind).toBeNull();
+          h.keyup(new KeyboardEvent('keyup', { key: 'Meta' }));
+          expect.soft(h.selection.hoveredId, kind).toBeNull();
+          handler.onPointerDown(down(x, y), canvas);
+          await handler.onPointerUp(up(x, y), canvas);
+          expect(h.selection.selectedIds, kind).toEqual(new Set([selected.id]));
+          expect.soft(h.selection.hoveredId, kind).toBeNull();
+          handler.onPointerMove(move(250 * scale, 150 * scale), canvas);
+          expect(h.selection.hoveredId, kind).toBe(other.id);
+        }
       } finally {
         handler.destroy();
         graph.destroy();

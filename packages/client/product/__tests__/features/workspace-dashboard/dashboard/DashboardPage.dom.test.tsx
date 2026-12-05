@@ -130,6 +130,10 @@ describe('Dashboard page', () => {
       name: 'Account menu',
     });
     expect(within(account).getByText('test@crystal.local')).toBeTruthy();
+    // One control: Settings is in the account's menu, not a button beside it.
+    expect(
+      within(sidebar).queryByRole('button', { name: 'Settings' }),
+    ).toBeNull();
     // No route title in the bar: the prompt's question titles the page, and
     // Recents is a section under it.
     expect(

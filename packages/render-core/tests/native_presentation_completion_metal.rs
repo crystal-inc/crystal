@@ -121,8 +121,7 @@ fn text_preparation_must_finish_before_a_generation_can_be_presented() {
     host.set_background(0xffffff, 0, 0).unwrap();
     let generation = host.read_presentation_state().unwrap().scene_generation;
     let mut laid_out = 0;
-    let mut partials = 0;
-    for _ in 0..40 {
+    for (partials, _) in (0..40).enumerate() {
         let submitted = step(&host, &frames);
         laid_out += submitted.text_layouts;
         let before = host.read_presentation_state().unwrap();
@@ -134,7 +133,7 @@ fn text_preparation_must_finish_before_a_generation_can_be_presented() {
                 "fixture must actually cross a preparation boundary"
             );
             assert_eq!(laid_out, export_fixture::TEXT_COUNT);
-            completion();
+            completion(1.0);
             assert_eq!(
                 host.read_presentation_state()
                     .unwrap()
@@ -144,7 +143,6 @@ fn text_preparation_must_finish_before_a_generation_can_be_presented() {
             host.shutdown();
             return;
         }
-        partials += 1;
     }
     panic!("budgeted text preparation must converge to a presented generation");
 }
@@ -196,8 +194,7 @@ fn budgeted_image_uploads_must_replace_placeholders_before_presentation_proof() 
     host.set_background(0xffffff, 0, 0).unwrap();
     let generation = host.read_presentation_state().unwrap().scene_generation;
     let mut uploads = 0;
-    let mut partials = 0;
-    for _ in 0..40 {
+    for (partials, _) in (0..40).enumerate() {
         let submitted = step(&host, &frames);
         uploads += submitted.image_uploads;
         assert_eq!(
@@ -220,7 +217,7 @@ fn budgeted_image_uploads_must_replace_placeholders_before_presentation_proof() 
                     "Full must contain each image, not its placeholder"
                 );
             }
-            completion();
+            completion(1.0);
             assert_eq!(
                 host.read_presentation_state()
                     .unwrap()
@@ -230,7 +227,6 @@ fn budgeted_image_uploads_must_replace_placeholders_before_presentation_proof() 
             host.shutdown();
             return;
         }
-        partials += 1;
     }
     panic!("image upload continuation must converge to a presented generation");
 }
@@ -245,18 +241,19 @@ fn automatic_fidelity_restore_keeps_the_previous_receipt_until_full_completion()
     assert_eq!(host.apply_deltas(scene).unwrap(), 0);
     host.set_background(0xffffff, 0, 0).unwrap();
     let initial = step(&host, &frames);
-    initial.completion.expect("resting tiny scene is complete")();
+    initial.completion.expect("resting tiny scene is complete")(1.0);
     let previous = host.read_presentation_state().unwrap();
     assert_eq!(
         previous.presented_scene_generation,
         Some(previous.scene_generation)
     );
 
-    host.set_modifier(node, 5.0, 5.0).unwrap();
+    // Resizing changes the raster. Translating the only root can reuse its
+    // full-quality texture immediately and requires no fidelity restore.
+    host.set_modifier_box(node, 5.0, 5.0, 50.0, 45.0, 8.0, 0.0, false).unwrap();
     let changed = host.read_presentation_state().unwrap();
     assert!(changed.scene_generation > previous.scene_generation);
-    let mut partials = 0;
-    for _ in 0..20 {
+    for (partials, _) in (0..20).enumerate() {
         let submitted = step(&host, &frames);
         let before = host.read_presentation_state().unwrap();
         assert_eq!(before.scene_generation, changed.scene_generation);
@@ -269,7 +266,7 @@ fn automatic_fidelity_restore_keeps_the_previous_receipt_until_full_completion()
                 partials > 0,
                 "a presence change must engage automatic fast mode"
             );
-            completion();
+            completion(1.0);
             assert_eq!(
                 host.read_presentation_state()
                     .unwrap()
@@ -281,7 +278,7 @@ fn automatic_fidelity_restore_keeps_the_previous_receipt_until_full_completion()
                 .unwrap();
             step(&host, &frames)
                 .completion
-                .expect("unchanged idle frame stays Full")();
+                .expect("unchanged idle frame stays Full")(2.0);
             assert_eq!(
                 host.sample_pixels(0, 0, SIZE, SIZE).unwrap(),
                 first_full,
@@ -290,7 +287,55 @@ fn automatic_fidelity_restore_keeps_the_previous_receipt_until_full_completion()
             host.shutdown();
             return;
         }
-        partials += 1;
     }
     panic!("automatic fidelity restoration must converge to a presented generation");
+}
+
+/// A noisy PNG large enough that its decode and resample take real pool time.
+fn noisy_png(side: i32) -> Vec<u8> {
+    let mut seed = 0x9e37_79b9_u32;
+    let mut pixels = vec![0u8; (side * side * 4) as usize];
+    for px in pixels.chunks_exact_mut(4) {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        px[..3].copy_from_slice(&seed.to_le_bytes()[..3]);
+        px[3] = 255;
+    }
+    let info = skia_safe::ImageInfo::new_n32_premul((side, side), None);
+    let image = skia_safe::images::raster_from_data(
+        &info,
+        skia_safe::Data::new_copy(&pixels),
+        side as usize * 4,
+    )
+    .expect("raster");
+    image
+        .encode(None, skia_safe::EncodedImageFormat::PNG, None)
+        .expect("png")
+        .as_bytes()
+        .to_vec()
+}
+
+#[test]
+fn an_explicit_settle_waits_for_image_preparation_instead_of_spinning_frames() {
+    let Some((host, frames)) = host() else {
+        eprintln!("no Metal device; skipping native image preparation settle test");
+        return;
+    };
+    const IMAGES: u32 = 20;
+    let png = noisy_png(1536);
+    for id in 1..=IMAGES {
+        host.register_asset(id, png.clone()).unwrap();
+    }
+    assert_eq!(host.apply_deltas(image_scene(IMAGES)).unwrap(), 0);
+    host.set_background(0xffffff, 0, 0).unwrap();
+    let settled = host.wait_until_full(40, 30_000.0).unwrap();
+    assert_eq!(
+        settled.status,
+        RenderSettleStatus::Full,
+        "every image decodes and resamples within the frame cap: {settled:?}"
+    );
+    let uploads: u32 = frames.try_iter().map(|frame| frame.image_uploads).sum();
+    assert_eq!(uploads, IMAGES);
+    host.shutdown();
 }

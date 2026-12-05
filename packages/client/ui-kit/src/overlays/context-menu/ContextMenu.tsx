@@ -41,6 +41,7 @@ import { OverflowFadeText } from '../../layout/OverflowFadeText';
 import { menuItemClassName } from '../menuItemClassName';
 import {
   MENU_SURFACE_PADDING_CLASS_NAME,
+  MENU_ROW_RADIUS_CLASS_NAME,
   MENU_SURFACE_RADIUS,
 } from '../menuSurfaceMetrics';
 import { cn } from '../../utils/cn';
@@ -525,9 +526,12 @@ function Content({
   children,
   initialFocus,
   className,
+  matchTriggerWidth = false,
 }: {
   children: ReactNode;
   className?: string;
+  /** As wide as the button that opened it (a menu standing over its own row). */
+  matchTriggerWidth?: boolean;
   /**
    * Native right-click preserves trigger focus by default. A
    * keyboard-triggered surface can focus its first available compound action
@@ -546,6 +550,17 @@ function Content({
   const { itemRef, setFloating } = useAvailableItemFocus(level, focusEnd ?? 'first');
 
   if (!level.open) return null;
+
+  // The button the menu is anchored to (a right-click anchors to a point instead).
+  const reference = level.floatingRefs.reference.current;
+  const anchorWidth = matchTriggerWidth
+    ? (reference?.getBoundingClientRect().width ?? 0)
+    : 0;
+  const triggerWidth = anchorWidth > 0 ? anchorWidth : undefined;
+  const floatingStyles =
+    triggerWidth === undefined
+      ? level.floatingStyles
+      : { ...level.floatingStyles, width: triggerWidth, minWidth: triggerWidth };
 
   const floatingProps = level.getFloatingProps({
     onContextMenu: (e: React.MouseEvent) => {
@@ -574,7 +589,7 @@ function Content({
             data-context-menu-content
             data-context-menu-portal=""
             className={cn('z-50 flex min-w-40 flex-col gap-0.5 outline-none', surfacePaddingClass(appearance), className)}
-            style={level.floatingStyles}
+            style={floatingStyles}
             {...floatingProps}
           >
             {items}
@@ -585,7 +600,7 @@ function Content({
             data-context-menu-content
             data-context-menu-portal=""
             className={cn('z-50 min-w-[160px] py-1 rounded-lg outline-none', className)}
-            style={{ ...level.floatingStyles, ...MENU_SURFACE_STYLE }}
+            style={{ ...floatingStyles, ...MENU_SURFACE_STYLE }}
             {...floatingProps}
           >
             {items}
@@ -603,8 +618,10 @@ function Content({
 // list registration and the disabled state are stated once here.
 // ---------------------------------------------------------------------------
 
-const MENU_ROW_BASE =
-  'flex w-full items-center px-3 py-1.5 text-label text-left outline-none';
+const MENU_ROW_BASE = cn(
+  'flex w-full items-center px-3 py-1.5 text-label text-left outline-none',
+  MENU_ROW_RADIUS_CLASS_NAME,
+);
 const MENU_ROW_DISABLED = 'text-foreground-muted cursor-default';
 const MENU_ROW_ENABLED =
   'text-foreground hover:bg-foreground/8 focus:bg-foreground/8 cursor-default';
@@ -620,8 +637,10 @@ function surfacePaddingClass(appearance: MenuAppearance): string {
 }
 
 /** Rows on the inverted card: the same row a floating `Select` option wears. */
-const INVERTED_ROW_BASE =
-  'flex w-full min-h-8 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-section-label font-medium text-app-inverted-foreground outline-none transition-colors cursor-default';
+const INVERTED_ROW_BASE = cn(
+  'flex w-full min-h-8 items-center gap-2 px-2.5 py-1.5 text-left text-section-label font-medium text-app-inverted-foreground outline-none transition-colors cursor-default',
+  MENU_ROW_RADIUS_CLASS_NAME,
+);
 const INVERTED_ROW_ENABLED =
   'hover:bg-app-inverted-foreground/10 focus-visible:bg-app-inverted-foreground/10';
 const INVERTED_ROW_DISABLED = 'opacity-40';

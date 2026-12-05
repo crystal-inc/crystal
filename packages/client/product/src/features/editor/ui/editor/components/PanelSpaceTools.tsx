@@ -28,10 +28,7 @@ import {
   useRetainWorkspaceDocument,
   type RetainWorkspaceDocument,
 } from '@/features/editor/core/workspace/workspaceDocumentHandoff';
-import {
-  getWorkspaceEditAuthority,
-  isWorkspaceEditable,
-} from '@/features/editor/core/workspace/workspaceEditAuthority';
+import { useWorkspaceEditable } from '@/features/editor/core/hooks/useWorkspaceEditable';
 
 import { PanelSpaceRecent } from './PanelSpaceRecent';
 
@@ -39,7 +36,6 @@ const LIST_CLASS =
   'flex min-h-9 w-full items-center gap-2 rounded-[7px] px-2 text-left text-label hover:bg-app-control-hover';
 const FOCUS_CLASS =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--selection)]';
-const noSubscription = () => () => {};
 
 export function PanelSpaceTools({
   paneId,
@@ -54,11 +50,7 @@ export function PanelSpaceTools({
 }) {
   const doc = useWorkspaceDoc();
   const actions = useEditorTabActions();
-  const authority = getWorkspaceEditAuthority(doc);
-  const editable = useSyncExternalStore(
-    authority?.subscribe ?? noSubscription,
-    () => isWorkspaceEditable(doc),
-  );
+  const editable = useWorkspaceEditable(doc);
   const [mode, setMode] = useState<
     | { kind: 'tools' }
     | { kind: 'pages' }
@@ -233,7 +225,7 @@ function PageChoices({
   const retainWorkspace = useRetainWorkspaceDocument(doc);
   const pages = useSyncExternalStore(
     (listener) => doc.subscribePages(listener),
-    () => doc.getPages(),
+    () => doc.getUserPages(),
   );
   if (!pages.length)
     return (

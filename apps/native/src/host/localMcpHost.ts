@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ClientHost } from '@repo/product/platform';
 import { localMcpHostAuthorizationSchema } from '@repo/api-contracts/mcp-host/authority';
+import { MCP_LOCAL_ORIGIN } from '@repo/api-contracts/mcp-host/relay';
 
 /** Only the native control pipe can mint local admission. No installation key crosses IPC. */
 export function createNativeLocalMcpHost(
@@ -45,6 +46,13 @@ export async function startNativeMcpHost(input: {
   webOrigin?: string;
 }): Promise<ClientHost['mcp']> {
   const { invoke, ...parameters } = input;
+  // Every host registration resolves the relay first, so a start that failed
+  // here (the Node runtime still installing at launch) is retried by the host
+  // session's own backoff instead of leaving MCP off for the whole lifetime.
+  const resolveRelayOrigin = async () =>
+    nativeMcpConnectionSchema.parse(await invoke('local_mcp_start', parameters))
+      .origin;
+  let relayOrigin = MCP_LOCAL_ORIGIN;
   try {
     const result = nativeMcpConnectionSchema.parse(
       await invoke('local_mcp_start', parameters),
@@ -55,14 +63,9 @@ export async function startNativeMcpHost(input: {
           `[crystal-native] MCP configuration ${client.status}: ${client.client}`,
         );
     }
-    return createNativeLocalMcpHost(invoke, result.origin, async () => {
-      const current = nativeMcpConnectionSchema.parse(
-        await invoke('local_mcp_start', parameters),
-      );
-      return current.origin;
-    });
+    relayOrigin = result.origin;
   } catch (error: unknown) {
-    console.warn('[crystal-native] Local MCP unavailable', error);
-    return undefined;
+    console.warn('[crystal-native] Local MCP not started yet', error);
   }
+  return createNativeLocalMcpHost(invoke, relayOrigin, resolveRelayOrigin);
 }

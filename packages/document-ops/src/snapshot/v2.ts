@@ -662,9 +662,20 @@ function decodeChunk(
 ): void {
   const reader = new ByteReader(bytes, range[0], range[1]);
   const limit = range[1] - range[0];
+  readChunkRows(reader, limit, dir, readStringBlock(reader, limit), state);
+}
+
+/** A row-index read follows the same CDS2 layout, skipping materialized values, cells and text. */
+function readChunkRows(
+  reader: ByteReader,
+  limit: number,
+  dir: Directory,
+  strings: readonly string[],
+  target: CompactDocumentState | Set<string>,
+): void {
+  const state = target instanceof Set ? undefined : target;
   const { clocked, headSeq, keys } = dir;
   const keyCount = keys.length;
-  const strings = readStringBlock(reader, limit);
   const stringCount = strings.length;
 
   const shapeCount = reader.varint();
@@ -687,49 +698,58 @@ function decodeChunk(
 
   const valueCount = reader.varint();
   if (valueCount > limit) reader.fail('value count');
-  const values: JsonValue[] = new Array(valueCount);
+  const values: JsonValue[] = state ? new Array(valueCount) : [];
   for (let v = 0; v < valueCount; v++) {
     const tag = reader.u8();
+    let value: JsonValue;
     switch (tag) {
       case TAG_NULL:
-        values[v] = null;
+        value = null;
         break;
       case TAG_FALSE:
-        values[v] = false;
+        value = false;
         break;
       case TAG_TRUE:
-        values[v] = true;
+        value = true;
         break;
       case TAG_UINT:
-        values[v] = reader.varint();
+        value = reader.varint();
         break;
       case TAG_NEGINT: {
         const magnitude = reader.varint();
         if (magnitude === 0) reader.fail('negative zero integer');
-        values[v] = -magnitude;
+        value = -magnitude;
         break;
       }
       case TAG_F64:
-        values[v] = reader.f64();
+        value = reader.f64();
         break;
       case TAG_STRING: {
         const ref = reader.varint();
         if (ref >= stringCount) reader.fail('string ref');
-        values[v] = strings[ref]!;
+        value = strings[ref]!;
         break;
       }
       case TAG_ARRAY: {
         const n = reader.varint();
         if (n > limit) reader.fail('array length');
+        if (!state) {
+          for (let i = 0; i < n; i++) childRef(reader, v);
+          continue;
+        }
         const array = new Array<JsonValue>(n);
         for (let i = 0; i < n; i++) array[i] = values[childRef(reader, v)]!;
-        values[v] = array;
+        value = array;
         break;
       }
       case TAG_OBJECT: {
         const s = reader.varint();
         if (s >= shapeCount) reader.fail('shape ref');
         const shape = shapes[s]!;
+        if (!state) {
+          for (let i = 0; i < shape.length; i++) childRef(reader, v);
+          continue;
+        }
         const object: Record<string, JsonValue> = {};
         if (shapeHasProto[s]) {
           for (const key of shape) {
@@ -743,17 +763,18 @@ function decodeChunk(
         } else {
           for (let i = 0; i < shape.length; i++) object[shape[i]!] = values[childRef(reader, v)]!;
         }
-        values[v] = object;
+        value = object;
         break;
       }
       default:
         reader.fail(`value tag ${tag}`);
     }
+    if (state) values[v] = value;
   }
 
   // A settled snapshot's cells are all at (headSeq, -1), so one cell per
   // distinct value serves every property that holds it.
-  const settledCells: (Cell | undefined)[] = clocked ? [] : new Array(valueCount);
+  const settledCells: (Cell | undefined)[] = clocked || !state ? [] : new Array(valueCount);
   const settledCell = (ref: number): Cell => (settledCells[ref] ??= { value: values[ref]!, seq: headSeq, op: -1 });
 
   // Templates: per position, a fixed key (with or without a default value) or an inline slot.
@@ -786,6 +807,9 @@ function decodeChunk(
     templateDefaults[t] = tdefaults;
   }
 
+  // Template defaults occupy no row value. An inline key and each clock occupy varints.
+  const rowWidths = state ? undefined : templateKeys.map((keys, t) =>
+    keys.reduce((width, key, i) => width + Number(key === null) + Number(templateDefaults[t]![i] === -1), clocked ? keys.length * 2 : 0));
   const snapshotClock: Clock = { seq: headSeq, op: -1 };
   const runCount = reader.varint();
   if (runCount > limit) reader.fail('run count');
@@ -793,23 +817,32 @@ function decodeChunk(
     const kindIndex = reader.u8();
     if (kindIndex >= ENTITY_KINDS.length) reader.fail('kind');
     const kind = ENTITY_KINDS[kindIndex]!;
-    const byId = state.entities[kind];
+    const byId = state?.entities[kind];
     const rowCount = reader.varint();
     if (rowCount > limit) reader.fail('row count');
     for (let row = 0; row < rowCount; row++) {
       const idRef = reader.varint();
       if (idRef >= stringCount) reader.fail('string ref');
       const id = strings[idRef]!;
-      if (byId.has(id)) reader.fail('duplicate entity');
+      if (byId?.has(id)) reader.fail('duplicate entity');
       let created: Clock | null = snapshotClock;
       if (clocked) {
         const flag = reader.u8();
         if (flag === 0) created = null;
-        else if (flag === 1) created = { seq: headSeq - reader.zigzag(), op: reader.zigzag() };
+        else if (flag === 1) {
+          const seq = headSeq - reader.zigzag();
+          const op = reader.zigzag();
+          if (state) created = { seq, op };
+        }
         else reader.fail('created flag');
       }
       const template = reader.varint();
       if (template >= templateCount) reader.fail('template ref');
+      if (rowWidths && target instanceof Set) {
+        if (kind === 'node') target.add(id);
+        for (let i = 0; i < rowWidths[template]!; i++) reader.varint();
+        continue;
+      }
       const tkeys = templateKeys[template]!;
       const tdefaults = templateDefaults[template]!;
       const props = new Map<string, Cell>();
@@ -837,10 +870,11 @@ function decodeChunk(
         }
       }
       if (props.size !== tkeys.length) reader.fail('duplicate cell');
-      byId.set(id, { kind, id, created, props });
+      byId!.set(id, { kind, id, created, props });
     }
   }
 
+  if (!state) return;
   const textRows = reader.varint();
   if (textRows > limit) reader.fail('text row count');
   const rows: [string, number[], Clock[] | null][] = [];
@@ -863,7 +897,7 @@ function decodeChunk(
   if (textBytes !== reader.end - reader.at) reader.fail('text body length');
   // ONE copy of the chunk's text bodies, viewed per update: the snapshot
   // buffer itself is not pinned, and a page is not one allocation per body.
-  const region = bytes.slice(reader.at, reader.end);
+  const region = reader.bytes.slice(reader.at, reader.end);
   let at = 0;
   for (const [id, lengths, clocks] of rows) {
     if (state.text.has(id)) reader.fail('duplicate text row');
@@ -905,6 +939,8 @@ export interface SnapshotReader {
   /** Pages that have nodes or text bodies in the snapshot, in page order. */
   readonly pageIds: readonly string[];
   isLoaded(pageId: string): boolean;
+  /** Probe node row ownership in one cold chunk without loading its properties or text. */
+  createPageNodeLookup(pageId: string): (nodeId: string) => boolean;
   /** Decode one page's chunk into `state`. Idempotent; an unknown page is a no-op. */
   loadPage(pageId: string): void;
   /** Decode every remaining page. */
@@ -929,16 +965,32 @@ export function openSnapshotV2(bytes: Uint8Array): SnapshotReader {
     state,
     pageIds: dir.pageIds,
     isLoaded: (pageId) => loaded.has(pageId) || !chunkOf.has(pageId),
+    createPageNodeLookup(pageId) {
+      const chunk = chunkOf.get(pageId);
+      if (chunk === undefined) return () => false;
+      const [start, end] = dir.ranges[chunk]!;
+      const reader = new ByteReader(bytes, start, end);
+      let strings: string[] | undefined = readStringBlock(reader, end - start);
+      let candidates = new Set(strings);
+      return (id) => {
+        if (!candidates.has(id)) return false;
+        if (strings) {
+          // References and row IDs share the string table. Only a possible hit
+          // pays to read the row headers; retain only the exact IDs afterwards.
+          const owned = new Set<string>();
+          readChunkRows(reader, end - start, dir, strings, owned);
+          strings = undefined;
+          candidates = owned;
+        }
+        return candidates.has(id);
+      };
+    },
     loadPage,
     loadAll() {
       for (const pageId of dir.pageIds) loadPage(pageId);
       return state;
     },
   };
-}
-
-export function decodeSnapshotV2(bytes: Uint8Array): CompactDocumentState {
-  return openSnapshotV2(bytes).loadAll();
 }
 
 export { CompactSnapshotError };

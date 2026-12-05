@@ -36,6 +36,8 @@ sha2 = "=0.10.9"
 [features]
 default = []
 test-seams = []
+# Accept input identities in optimized desktop test runs without enabling the trace recorder.
+input-presentation-probe = []
 # Compiler-only verification: published rust-skia guard prevents source-build fallback.
 compile-only = ["skia-safe/no-compile"]
 # The published rust-skia prebuilt binaries for aarch64-apple-darwin always
@@ -79,14 +81,14 @@ block2 = { version = "0.6", optional = true }
 # timing in `platform::metal` cannot be written at all. `block2` is what lets a
 # presented-drawable handler be registered, which is the only on-screen proof
 # a frame was actually shown.
-objc2-metal = { version = "0.3.2", default-features = false, optional = true, features = ["block2", "objc2-core-foundation", "MTLAllocation", "MTLCommandBuffer", "MTLCommandEncoder", "MTLCommandQueue", "MTLComputeCommandEncoder", "MTLComputePipeline", "MTLDrawable", "MTLPixelFormat", "MTLDevice", "MTLLibrary", "MTLResource", "MTLTexture", "MTLTypes"] }
+objc2-metal = { version = "0.3.2", default-features = false, optional = true, features = ["block2", "objc2-core-foundation", "MTLAllocation", "MTLBlitCommandEncoder", "MTLCommandBuffer", "MTLCommandEncoder", "MTLCommandQueue", "MTLComputeCommandEncoder", "MTLComputePipeline", "MTLDrawable", "MTLPixelFormat", "MTLDevice", "MTLLibrary", "MTLResource", "MTLTexture", "MTLTypes"] }
 # `CALayer` is REQUIRED alongside `CAMetalLayer`: objc2-quartz-core gates the
 # `CAMetalLayer` *struct* re-export behind `all(feature = "CALayer", feature =
 # "CAMetalLayer")` (the layer extends CALayer). Without it the type never
 # reaches the crate root and `use …::CAMetalLayer` fails to resolve — a
 # standalone-build break that the apps/native graph masked via feature
 # unification (its NSView path pulls `CALayer` transitively).
-objc2-quartz-core = { version = "0.3.2", default-features = false, optional = true, features = ["objc2-core-foundation", "objc2-metal", "CALayer", "CAMetalLayer"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, optional = true, features = ["objc2-core-foundation", "objc2-metal", "CABase", "CALayer", "CAMetalLayer"] }
 
 # objc2-app-kit + winit + raw-window-handle are needed ONLY by the metal_window
 # example (window surface: CAMetalLayer/NSView/winit). The device/queue/skia

@@ -2,6 +2,7 @@ import { useOptionalWorkspaceCatalog } from '../context/WorkspaceCatalogContext'
 import { useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { type UserId } from '@repo/workspace';
+import { invalidateQueriesIncludingInFlight } from '@/shared/api/invalidateQueries';
 import { workspaceCatalogQueryKeys } from './queryKeys';
 
 /** A public cache seam: callers keep resource suffixes, while raw catalog keys stay here. */
@@ -14,22 +15,21 @@ export function useWorkspaceCatalogResourceCache() {
   return useMemo(
     () => ({
       invalidate: (key: readonly unknown[] = []) =>
-        client.invalidateQueries({
-          queryKey: key.length
+        invalidateQueriesIncludingInFlight(
+          client,
+          key.length
             ? workspaceCatalogQueryKeys.resource(key, nativeScope)
             : workspaceCatalogQueryKeys.all,
-        }),
+        ),
       getState: <T>(key: readonly unknown[]) =>
         client.getQueryState<T>(
           workspaceCatalogQueryKeys.resource(key, nativeScope),
         ),
       invalidateCurrentTeam: (userId: UserId, scope?: string) =>
-        client.invalidateQueries({
-          queryKey: workspaceCatalogQueryKeys.currentTeam(
-            userId,
-            scope ?? currentScope,
-          ),
-        }),
+        invalidateQueriesIncludingInFlight(
+          client,
+          workspaceCatalogQueryKeys.currentTeam(userId, scope ?? currentScope),
+        ),
     }),
     [client, nativeScope, currentScope],
   );

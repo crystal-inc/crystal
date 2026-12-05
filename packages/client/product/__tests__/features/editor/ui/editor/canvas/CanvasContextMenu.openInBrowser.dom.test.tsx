@@ -1,3 +1,4 @@
+import { SPACES_ENABLED } from '@/features/editor/core/editor-tabs/spacesEnabled';
 import type { ReactNode } from 'react';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
@@ -44,51 +45,54 @@ afterEach(() => {
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
 });
 
-it('opens a selected frame from its context menu without saving an export', async () => {
-  const browser = installEmbeddedBrowserFixture();
-  save.mockClear();
-  const { doc, user } = await renderWithDoc(
-    <EditorSpaceProvider>
-      <EmbeddedBrowserPaneProbe />
-      <EditorCanvas />
-    </EditorSpaceProvider>,
-    {
-      setup: (workspace) => {
-        const graph = workspace.getPages()[0]!.sceneGraph;
-        attachSceneGraph(graph);
-        graph.addNode({
-          ...createNode('frame'),
-          id: 'frame',
-          name: 'Frame from menu',
-        });
-        useSelectionStore.getState().select(nodeSceneTarget('frame'));
+it.skipIf(!SPACES_ENABLED)(
+  'opens a selected frame from its context menu without saving an export',
+  async () => {
+    const browser = installEmbeddedBrowserFixture();
+    save.mockClear();
+    const { doc, user } = await renderWithDoc(
+      <EditorSpaceProvider>
+        <EmbeddedBrowserPaneProbe />
+        <EditorCanvas />
+      </EditorSpaceProvider>,
+      {
+        setup: (workspace) => {
+          const graph = workspace.getPages()[0]!.sceneGraph;
+          attachSceneGraph(graph);
+          graph.addNode({
+            ...createNode('frame'),
+            id: 'frame',
+            name: 'Frame from menu',
+          });
+          useSelectionStore.getState().select(nodeSceneTarget('frame'));
+        },
       },
-    },
-  );
-  const graph = doc.getPages()[0]!.sceneGraph;
-  const version = graph.getVersion();
-  fireEvent.contextMenu(screen.getByText('canvas surface'));
-  expect(screen.queryByRole('menuitem', { name: 'Export HTML…' })).toBeNull();
-  await user.click(screen.getByRole('menuitem', { name: 'Open in browser' }));
-  await waitFor(() =>
-    expect(browser.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        initialHtml: expect.objectContaining({
-          html: expect.stringContaining('<title>Frame from menu</title>'),
+    );
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const version = graph.getVersion();
+    fireEvent.contextMenu(screen.getByText('canvas surface'));
+    expect(screen.queryByRole('menuitem', { name: 'Export HTML…' })).toBeNull();
+    await user.click(screen.getByRole('menuitem', { name: 'Open in browser' }));
+    await waitFor(() =>
+      expect(browser.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          initialHtml: expect.objectContaining({
+            html: expect.stringContaining('<title>Frame from menu</title>'),
+          }),
         }),
-      }),
-    ),
-  );
-  expect(screen.getByLabelText('Browser pane').textContent).toBe(
-    'Frame from menu',
-  );
-  expect(browser.openExternal).not.toHaveBeenCalled();
-  expect(save).not.toHaveBeenCalled();
-  expect(graph.getVersion()).toBe(version);
-  await user.click(screen.getByRole('button', { name: 'Close preview' }));
-  expect(browser.close).toHaveBeenCalledOnce();
-  browser.restore();
-});
+      ),
+    );
+    expect(screen.getByLabelText('Browser pane').textContent).toBe(
+      'Frame from menu',
+    );
+    expect(browser.openExternal).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    expect(graph.getVersion()).toBe(version);
+    await user.click(screen.getByRole('button', { name: 'Close preview' }));
+    expect(browser.close).toHaveBeenCalledOnce();
+    browser.restore();
+  },
+);
 
 it('does not offer Focus or browser preview without an embedded browser', async () => {
   await renderWithDoc(

@@ -1410,14 +1410,12 @@
         let mut steps = 0usize;
         let mut widest_probe_step = 0usize;
         loop {
-            if let Some((_, job)) = state.export_queue.active() {
-                job.assets.reset_export_entry_mut_touches_for_test();
-            }
+            state.assets.reset_export_snapshot_touches_for_test();
             let frame = state.export_step(0.0, &clock);
             steps += 1;
             assert!(steps < 100_000, "export never completed");
-            if let Some((_, job)) = state.export_queue.active() {
-                let probes = job.assets.export_entry_mut_touches_for_test();
+            if state.export_queue.active().is_some() {
+                let probes = state.assets.export_snapshot_touches_for_test();
                 assert!(
                     probes <= EXPORT_WALK_POPS_PER_CHUNK,
                     "one spent-deadline step probed {probes} export-local assets; \
@@ -1494,15 +1492,19 @@
             dpr: 1.0,
             background_rgb: 0x00fa_fafa,
         });
-        // Enough for resource-id metadata plus either 8×8 asset, not both. The
-        // valid second asset can proceed only if the failed first decode refunds
-        // its reservation before the cursor advances.
+        // Enough for resource-id metadata plus one 8×8 asset's preparation peak,
+        // not two. The valid second asset can proceed only if the failed first
+        // decode charged nothing before the cursor advanced.
+        let peak = |encoded: usize| {
+            encoded + 3 * 256 + 256 / 3 + 256 + std::mem::size_of::<crate::render::engine::assets::AssetEntry>()
+        };
+        let valid_len = tiny_png(0x00FF00FF).len();
         state
             .export_queue
             .active_mut()
             .expect("accepted export")
             .1
-            .resource_snapshot_remaining_bytes = 1_300;
+            .resource_snapshot_remaining_bytes = 2 * 128 + peak(valid_len) + 16;
 
         // A budget with nothing to spend, so every deadline check inside every
         // phase is already past — the instrument the sibling unit tests use, and
@@ -1813,14 +1815,15 @@
     /// twice: the wasm channel chained its requests in TypeScript and the native
     /// host superseded, so one interface had two behaviours.
     #[test]
-    fn a_second_export_waits_for_the_first_rather_than_displacing_it() {
+    fn export_queue_preserves_valid_rejected_and_resource_pinned_turns() {
         let Some(mut state) = two_rect_state() else {
             eprintln!(
-                "a_second_export_waits_for_the_first_rather_than_displacing_it: no \
+                "export_queue_preserves_valid_rejected_and_resource_pinned_turns: no \
                  system-default Metal device available; skipping"
             );
             return;
         };
+        let clock = InstantClock::default();
         let alone_1 = export_node_bytes(&mut state, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
         let alone_2 = export_node_bytes(&mut state, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
         assert!(
@@ -1846,27 +1849,8 @@
             second, alone_2,
             "the second request must run after the first, and inherit nothing from it",
         );
-    }
 
-    /// A REJECTED REQUEST STILL OWNS A TURN. Its explicit outcome is observable
-    /// after the export ahead of it completes, never instead of that outcome.
-    ///
-    /// Both halves matter. Answering it out of turn would hand this caller the
-    /// other export's bytes, and it would write them to a file; never answering
-    /// it at all would park a caller on a turn that can no longer come.
-    #[test]
-    fn a_rejected_request_takes_its_turn_without_displacing_the_running_export() {
-        let Some(mut state) = two_rect_state() else {
-            eprintln!(
-                "a_rejected_request_takes_its_turn_without_displacing_the_running_export: \
-                 no system-default Metal device available; skipping"
-            );
-            return;
-        };
-        let clock = InstantClock::default();
-        let alone_1 = export_node_bytes(&mut state, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
-        assert!(!alone_1.is_empty(), "the oracle export produced no bytes");
-
+        // A rejected tail still gets its own turn after an active valid export.
         let first_id = state.begin_node_export(NodeExportRequest { node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true, time_s: 0.0 });
         // Leave it IN FLIGHT: a zero budget still advances once — every step makes
         // progress before it checks the clock — and then yields.
@@ -1883,22 +1867,8 @@
             drive_request(&mut state, rejected_id, f64::INFINITY) == ExportOutcome::Rejected,
             "a rejected request must have an explicit outcome",
         );
-    }
 
-    /// A resource mutation cannot change or cancel either accepted request.
-    #[test]
-    fn a_resource_mutation_does_not_cancel_an_active_or_queued_export() {
-        let Some(mut state) = two_rect_state() else {
-            eprintln!(
-                "a_resource_mutation_does_not_cancel_an_active_or_queued_export: \
-                 no system-default Metal device available; skipping"
-            );
-            return;
-        };
-        let clock = InstantClock::default();
-        let alone_2 = export_node_bytes(&mut state, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
-        assert!(!alone_2.is_empty(), "the oracle export produced no bytes");
-
+        // Resource mutation during a subsequent request must preserve both turns.
         let first_id = state.begin_node_export(NodeExportRequest { node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true, time_s: 0.0 });
         let second_id = state.begin_node_export(NodeExportRequest { node_id: 2, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true, time_s: 0.0 });
         assert_eq!(

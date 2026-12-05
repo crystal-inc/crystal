@@ -34,6 +34,7 @@ vi.mock('@/navigation/RouterProvider', async (load) => ({
   ...(await load<typeof import('@/navigation/RouterProvider')>()),
   RouterProvider: ({ children }: { children: React.ReactNode }) => children,
   useNavigation: () => navigation,
+  useOptionalNavigation: () => navigation,
 }));
 
 const nameAvailability = vi.hoisted(() => ({
@@ -56,6 +57,15 @@ const workspaceCollection = vi.hoisted(() => ({
   isError: false,
 }));
 
+const recentWorkspaces = vi.hoisted(() => ({
+  data: [
+    { id: 'w-current', name: 'Landing redesign', trashedAt: null },
+    { id: 'w-other', name: 'Mobile app', trashedAt: null },
+  ],
+  isPending: false,
+  isError: false,
+}));
+
 const teamProjects = vi.hoisted(() => ({
   data: [
     {
@@ -69,11 +79,42 @@ const teamProjects = vi.hoisted(() => ({
   isError: false,
 }));
 
+const catalog = vi.hoisted(() => ({
+  createFile: vi.fn(),
+  createdLocation: undefined as unknown,
+  teams: [{ id: 'team-1', authority: 'hosted' }],
+}));
+
 vi.mock('@/features/workspace-catalog', async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  useOptionalWorkspaceCatalog: () => ({ identity: { userId: 'user-1' } }),
   useProjects: () => teamProjects,
   useWorkspaceCollection: () => workspaceCollection,
+  useRecentWorkspaces: () => recentWorkspaces,
+  useCurrentTeam: () => ({ data: catalog.teams[0] }),
+  useCreateWorkspaceMutation: (location: unknown) => {
+    catalog.createdLocation = location;
+    return { isPending: false, mutate: catalog.createFile };
+  },
+  useCatalogNavigation: () => ({
+    navigate: navigation.navigate,
+    captureNavigation: () => navigation.navigate,
+  }),
 }));
+
+vi.mock('@/features/teams/queries/useTeams', () => ({
+  useTeams: () => ({ data: catalog.teams }),
+}));
+
+vi.mock(
+  '@/features/workspace-dashboard/projects/queries/useProjectSummary',
+  () => ({
+    useProjectSummary: (projectId: string) => ({
+      canCreate: true,
+      location: { kind: 'project', teamId: 'team-1', projectId },
+    }),
+  }),
+);
 
 // A spy over the REAL export, so the crumbs' call is observable while the
 // document still goes all the way to the host's save dialog.
@@ -101,6 +142,28 @@ vi.mock('@/features/editor/core/hooks', async (importOriginal) => ({
 afterEach(() => {
   nameAvailability.value = 'ready';
   workspaceName.pending = false;
+  workspaceName.project = {
+    id: 'project-1',
+    name: "Default's project",
+    teamId: 'team-1',
+  };
+  workspaceCollection.data = [
+    { id: 'w-current', name: 'Landing redesign', trashedAt: null },
+    { id: 'w-other', name: 'Mobile app', trashedAt: null },
+  ];
+  recentWorkspaces.data = [
+    { id: 'w-current', name: 'Landing redesign', trashedAt: null },
+    { id: 'w-other', name: 'Mobile app', trashedAt: null },
+  ];
+  teamProjects.data = [
+    {
+      id: 'project-1',
+      name: "Default's project",
+      teamId: 'team-1',
+      trashedAt: null,
+    },
+  ];
+  catalog.teams = [{ id: 'team-1', authority: 'hosted' }];
   cleanup();
   clearAllToasts();
   primaryNav.view = 'file';
@@ -224,13 +287,15 @@ describe('primary editor top-bar chrome', () => {
     expect(display.textContent).toContain("Default's");
     expect(display.textContent).not.toContain("Default's project");
 
-    // It opens the workspace SELECT, not a rename: workspaces grouped by
-    // project, so changing project and changing workspace are one menu.
+    // It opens the file SELECT, not a rename: recent files first, then the
+    // places that hold files, so changing project and file are one menu.
     await user.click(display);
     const menu = screen.getByRole('menu', { name: 'Switch file' });
     expect(menu.getAttribute('data-tone')).toBe('inverted');
-    // Group headings have room, so they keep the FULL project name.
-    expect(within(menu).getByText("Default's project")).toBeTruthy();
+    // Rows have room, so a project keeps its FULL name.
+    expect(
+      within(menu).getByRole('menuitem', { name: "Default's project" }),
+    ).toBeTruthy();
     await user.click(screen.getByRole('menuitemradio', { name: 'Mobile app' }));
     expect(navigation.navigate).toHaveBeenCalledWith({
       screen: 'editor',
@@ -251,6 +316,121 @@ describe('primary editor top-bar chrome', () => {
     await user.type(input, 'Q3 site{Enter}');
 
     expect(workspaceName.rename).toHaveBeenCalledWith('Q3 site');
+  });
+
+  it('renames on a double click in a field as wide as the crumb was, at any name length', async () => {
+    const { user } = await renderWithDoc(
+      <TopBarWorkspace panelCloseVisible={false} />,
+    );
+    const crumb = screen.getByRole('button', {
+      name: "Default's project / Landing redesign",
+    });
+    crumb.getBoundingClientRect = () => new DOMRect(0, 0, 143, 30);
+    await user.dblClick(crumb);
+
+    expect(screen.queryByRole('menu')).toBeNull();
+    const input = screen.getByRole('textbox', {
+      name: 'File name',
+    }) as HTMLInputElement;
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe('Landing redesign'.length);
+    expect(input.style.width).toBe('143px');
+    // Typing does not resize it.
+    await user.keyboard('A much longer name than the crumb ever showed');
+    expect(input.style.width).toBe('143px');
+    await user.keyboard('{Enter}');
+    expect(workspaceName.rename).toHaveBeenCalledWith(
+      'A much longer name than the crumb ever showed',
+    );
+  });
+
+  it('lists a few recent files, then Drafts and every project, and opens a project in place', async () => {
+    recentWorkspaces.data = Array.from({ length: 7 }, (_, index) => ({
+      id: `w-recent-${index}`,
+      name: `Recent ${index}`,
+      trashedAt: null,
+    }));
+    teamProjects.data = [
+      ...teamProjects.data,
+      { id: 'project-2', name: 'Brand', teamId: 'team-1', trashedAt: null },
+    ];
+    workspaceCollection.data = [
+      { id: 'w-brand', name: 'Logo', trashedAt: null },
+    ];
+    const { user } = await renderWithDoc(
+      <TopBarWorkspace panelCloseVisible={false} />,
+    );
+    await user.click(
+      screen.getByRole('button', {
+        name: "Default's project / Landing redesign",
+      }),
+    );
+    const menu = screen.getByRole('menu', { name: 'Switch file' });
+
+    // Only the latest few files; the rest are a project away.
+    expect(
+      within(menu)
+        .getAllByRole('menuitemradio')
+        .map((row) => row.textContent),
+    ).toEqual(['Recent 0', 'Recent 1', 'Recent 2', 'Recent 3']);
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((row) => row.textContent)
+        .slice(0, 4),
+    ).toEqual(['New file', 'Drafts', "Default's project", 'Brand']);
+
+    // A project lists its own files in place of the overview, and New file
+    // follows it there.
+    await user.click(within(menu).getByRole('menuitem', { name: 'Brand' }));
+    expect(
+      within(menu)
+        .getAllByRole('menuitemradio')
+        .map((row) => row.textContent),
+    ).toEqual(['Logo']);
+    await user.click(within(menu).getByRole('menuitem', { name: 'New file' }));
+    expect(catalog.createdLocation).toEqual({
+      kind: 'project',
+      teamId: 'team-1',
+      projectId: 'project-2',
+    });
+    expect(catalog.createFile).toHaveBeenCalledTimes(1);
+
+    // Back returns to the overview, where New file lands beside the open file.
+    await user.click(within(menu).getByRole('menuitem', { name: 'Brand' }));
+    expect(within(menu).getByText('Recent')).toBeTruthy();
+    await user.click(within(menu).getByRole('menuitem', { name: 'New file' }));
+    expect(catalog.createdLocation).toEqual({
+      kind: 'project',
+      teamId: 'team-1',
+      projectId: 'project-1',
+    });
+  });
+
+  it('creates a draft beside a draft and lists the drafts when Drafts opens', async () => {
+    workspaceName.project = null as unknown as typeof workspaceName.project;
+    recentWorkspaces.data = [];
+    const { user } = await renderWithDoc(
+      <TopBarWorkspace panelCloseVisible={false} />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Landing redesign' }));
+    const menu = screen.getByRole('menu', { name: 'Switch file' });
+
+    // Nothing opened yet: Recent holds only New file, the places still listed.
+    expect(within(menu).getByText('Recent')).toBeTruthy();
+    expect(within(menu).queryByRole('menuitemradio')).toBeNull();
+    await user.click(within(menu).getByRole('menuitem', { name: 'Drafts' }));
+    expect(
+      within(menu)
+        .getAllByRole('menuitemradio')
+        .map((row) => row.textContent),
+    ).toEqual(['Landing redesign', 'Mobile app']);
+    await user.click(within(menu).getByRole('menuitem', { name: 'New file' }));
+    expect(catalog.createdLocation).toEqual({
+      kind: 'draft',
+      userId: 'user-1',
+    });
   });
 
   it('exports the open document from the crumbs menu and stays quiet when the save is cancelled', async () => {
