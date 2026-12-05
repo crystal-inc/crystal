@@ -74,7 +74,7 @@ describe('StrokeInputs — per-side rectangle stroke', () => {
     clearLiveTestScene();
   });
 
-  it('toggling per-side on a uniform rect stroke expands to {4,4,4,4}', async () => {
+  it('expands a uniform stroke, edits one edge and collapses back to its top width', async () => {
     const { doc, user, nodeId } = await setupStroke('rect', uniformValue(4));
     expect(weightOf(doc, nodeId)).toEqual(uniformValue(4));
 
@@ -85,13 +85,6 @@ describe('StrokeInputs — per-side rectangle stroke', () => {
       expect(weightOf(doc, nodeId)).toEqual(
         perSideValue({ top: 4, right: 4, bottom: 4, left: 4 }),
       ),
-    );
-  });
-
-  it('editing the top side to 12 leaves the other sides at 4', async () => {
-    const { doc, user, nodeId } = await setupStroke(
-      'rect',
-      perSideValue({ top: 4, right: 4, bottom: 4, left: 4 }),
     );
 
     const top = screen.getByLabelText('Stroke 1 width top') as HTMLInputElement;
@@ -105,20 +98,11 @@ describe('StrokeInputs — per-side rectangle stroke', () => {
         perSideValue({ top: 12, right: 4, bottom: 4, left: 4 }),
       ),
     );
-  });
 
-  it('toggling per-side → uniform collapses to a uniform of the top edge', async () => {
-    const { doc, user, nodeId } = await setupStroke(
-      'rect',
-      perSideValue({ top: 12, right: 4, bottom: 4, left: 4 }),
-    );
+    const collapse = screen.getByRole('button', { name: TOGGLE_NAME });
+    await user.click(collapse);
 
-    const toggle = screen.getByRole('button', { name: TOGGLE_NAME });
-    await user.click(toggle);
-
-    await waitFor(() =>
-      expect(weightOf(doc, nodeId)).toEqual(uniformValue(12)),
-    );
+    await waitFor(() => expect(weightOf(doc, nodeId)).toEqual(uniformValue(12)));
   });
 
   it('a side edit is a single undo entry that restores the prior weight', async () => {

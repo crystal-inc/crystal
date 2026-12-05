@@ -55,25 +55,34 @@ function Harness({
     />
   );
 }
-it('renders C as one icon and number with the tray color, and submits on Enter', async () => {
+it('renders only authored references and submits Enter after IME composition', async () => {
   const onSubmit = vi.fn();
-  render(<Harness initial={`Use ${reference} please`} onSubmit={onSubmit} />);
+  const props = {
+    id: 'composer',
+    surface: 'work-surface' as const,
+    onValueChange: vi.fn(),
+    onSubmit,
+    attachments: [image],
+    onAttachFiles: () => [image],
+  };
+  const view = render(<AiChatInput {...props} value='Please use the file' />);
   const textbox = screen.getByRole('textbox', { name: 'Ask AI' });
+  expect(within(textbox).queryByRole('button')).toBeNull();
+  expect(
+    screen.getByRole('button', { name: 'Preview photo.png' }),
+  ).toBeTruthy();
+
+  const draft = `Use ${reference} please`;
+  view.rerender(<AiChatInput {...props} value={draft} />);
   const ref = await within(textbox).findByRole('button', {
     name: 'Preview photo.png',
   });
   expect(ref.textContent).toBe('#1');
   expect(ref.classList.contains('text-app-label-faint')).toBe(true);
+  fireEvent.keyDown(textbox, { key: 'Enter', isComposing: true });
+  expect(onSubmit).not.toHaveBeenCalled();
   fireEvent.keyDown(textbox, { key: 'Enter' });
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(`Use ${reference} please`);
-});
-it('renders inline references from the controlled draft rather than inventing positions', () => {
-  render(<Harness initial='Please use the file' />);
-  expect(within(screen.getByRole('textbox')).queryByRole('button')).toBeNull();
-  // The tray still lists it: its tile is named for the file.
-  expect(
-    screen.getByRole('button', { name: 'Preview photo.png' }),
-  ).toBeTruthy();
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(draft);
 });
 
 it('adds a video copied from Finder through the same attachment path as a picked file', async () => {
@@ -214,7 +223,7 @@ it('stops typing at a million Unicode characters and still accepts file attachme
   expect(within(input).getByRole('button', { name: 'Preview photo.png' })).toBeTruthy();
 });
 
-it('enforces the same invisible limit in the plain prompt field', () => {
+it('applies the plain draft limit and accepts shrinking an oversized restored draft', () => {
   const full = '💪'.repeat(1_000_000);
   const onValueChange = vi.fn();
   const inputProps = { id: 'composer', onValueChange };
@@ -226,6 +235,15 @@ it('enforces the same invisible limit in the plain prompt field', () => {
   fireEvent.change(input, { target: { value: `${full}x` } });
   expect(onValueChange).toHaveBeenCalledTimes(1);
   expect(input).toHaveProperty('value', full);
+
+  const oversized = `${full}xy`;
+  onValueChange.mockClear();
+  rerender(<AiChatInput {...inputProps} value={oversized} />);
+  fireEvent.change(input, { target: { value: oversized + 'x' } });
+  expect(onValueChange).not.toHaveBeenCalled();
+  const shorter = oversized.slice(2);
+  fireEvent.change(input, { target: { value: shorter } });
+  expect(onValueChange).toHaveBeenCalledExactlyOnceWith(shorter);
 });
 
 it('lets a restored rich-text draft shrink while still over the limit', async () => {
@@ -245,17 +263,6 @@ it('lets a restored rich-text draft shrink while still over the limit', async ()
   expect(input.textContent === shorter).toBe(true);
   await editText(shorter.slice(2) + 'ab');
   expect(input.textContent === shorter).toBe(true);
-});
-
-it('allows shortening a restored oversized plain draft one character at a time', () => {
-  const text = 'x'.repeat(1_000_002);
-  const onValueChange = vi.fn();
-  render(<AiChatInput id='composer' value={text} onValueChange={onValueChange} />);
-  const input = screen.getByRole('textbox', { name: 'Ask AI' });
-  fireEvent.change(input, { target: { value: text + 'x' } });
-  expect(onValueChange).not.toHaveBeenCalled();
-  fireEvent.change(input, { target: { value: text.slice(1) } });
-  expect(onValueChange).toHaveBeenCalledExactlyOnceWith(text.slice(1));
 });
 
 it('keeps ordinary text pastes in order when the native clipboard reads finish out of order', async () => {
@@ -326,85 +333,39 @@ it('replaces the original selection and preserves text inserted at its edge duri
     restore();
   }
 });
-it('appends files when the input is unfocused and clears references with the draft', async () => {
+it('appends while unfocused and restores the placeholder when attachments and draft clear', async () => {
   const editorRef = createRef<AiPromptEditorHandle>();
   const onChange = vi.fn();
-  const view = render(
-    <AiChatInput
-      id='composer'
-      surface='work-surface'
-      value='Hello '
-      onValueChange={onChange}
-      attachments={[image]}
-      onAttachFiles={() => [image]}
-      editorRef={editorRef}
-    />,
+  const props = {
+    id: 'composer',
+    surface: 'work-surface' as const,
+    onValueChange: onChange,
+    onAttachFiles: () => [image],
+    editorRef,
+    placeholder: 'Write a prompt',
+  };
+  const view = render(<AiChatInput {...props} value='' attachments={[]} />);
+  const input = screen.getByRole('textbox', { name: 'Ask AI' });
+  expect(input.getAttribute('data-placeholder')).toBe('Write a prompt');
+  view.rerender(<AiChatInput {...props} value='' attachments={[image]} />);
+  expect(input.getAttribute('data-placeholder')).toBe('');
+
+  view.rerender(
+    <AiChatInput {...props} value='Hello ' attachments={[image]} />,
   );
+  expect(document.activeElement).not.toBe(input);
   act(() => editorRef.current?.insertAttachments([image]));
   expect(onChange).toHaveBeenCalledWith(`Hello ${reference}`);
   expect(
-    await within(screen.getByRole('textbox')).findByRole('button', {
-      name: 'Preview photo.png',
-    }),
+    await within(input).findByRole('button', { name: 'Preview photo.png' }),
   ).toBeTruthy();
-  view.rerender(
-    <AiChatInput
-      id='composer'
-      surface='work-surface'
-      value=''
-      onValueChange={onChange}
-      attachments={[]}
-      onAttachFiles={() => []}
-      editorRef={editorRef}
-    />,
-  );
-  expect(screen.getByRole('textbox').textContent).toBe('');
+
+  view.rerender(<AiChatInput {...props} value='' attachments={[]} />);
+  expect(input.textContent).toBe('');
+  expect(input.getAttribute('data-placeholder')).toBe('Write a prompt');
 });
-it('inserts files at the caret the user left, even after the input lost focus', async () => {
-  const editorRef = createRef<AiPromptEditorHandle>();
-  const onChange = vi.fn();
-  render(
-    <AiChatInput
-      id='composer'
-      value='abcd'
-      onValueChange={onChange}
-      attachments={[image]}
-      onAttachFiles={() => [image]}
-      editorRef={editorRef}
-    />,
-  );
-  const input = screen.getByRole('textbox', { name: 'Ask AI' });
-  input.focus();
-  const text = input.querySelector('p')!.firstChild!;
-  document.getSelection()!.setBaseAndExtent(text, 2, text, 2);
-  await act(async () => document.dispatchEvent(new Event('selectionchange')));
-  input.blur();
-  act(() => editorRef.current?.insertAttachments([image]));
-  expect(onChange).toHaveBeenLastCalledWith(`ab${reference}cd`);
-});
-it('inserts files after selected text instead of replacing it', async () => {
-  const editorRef = createRef<AiPromptEditorHandle>();
-  const onChange = vi.fn();
-  render(
-    <AiChatInput
-      id='composer'
-      value='abcd'
-      onValueChange={onChange}
-      attachments={[image]}
-      onAttachFiles={() => [image]}
-      editorRef={editorRef}
-    />,
-  );
-  const input = screen.getByRole('textbox', { name: 'Ask AI' });
-  input.focus();
-  const text = input.querySelector('p')!.firstChild!;
-  document.getSelection()!.setBaseAndExtent(text, 1, text, 3);
-  await act(async () => document.dispatchEvent(new Event('selectionchange')));
-  input.blur();
-  act(() => editorRef.current?.insertAttachments([image]));
-  expect(onChange).toHaveBeenLastCalledWith(`abc${reference}d`);
-});
-it('appends files to a draft that replaced the one holding the caret', async () => {
+
+it('preserves a blurred caret and selection only while their draft is current', async () => {
   const editorRef = createRef<AiPromptEditorHandle>();
   const onChange = vi.fn();
   const props = {
@@ -416,42 +377,28 @@ it('appends files to a draft that replaced the one holding the caret', async () 
   };
   const view = render(<AiChatInput {...props} value='abcd' />);
   const input = screen.getByRole('textbox', { name: 'Ask AI' });
-  input.focus();
-  const text = input.querySelector('p')!.firstChild!;
-  document.getSelection()!.setBaseAndExtent(text, 2, text, 2);
-  await act(async () => document.dispatchEvent(new Event('selectionchange')));
-  input.blur();
-  // Another session's draft replaces this one.
+
+  async function rememberSelection(from: number, to: number) {
+    input.focus();
+    const text = input.querySelector('p')!.firstChild!;
+    document.getSelection()!.setBaseAndExtent(text, from, text, to);
+    await act(async () => document.dispatchEvent(new Event('selectionchange')));
+    input.blur();
+    expect(document.activeElement).not.toBe(input);
+  }
+
+  await rememberSelection(2, 2);
+  act(() => editorRef.current?.insertAttachments([image]));
+  expect(onChange).toHaveBeenLastCalledWith(`ab${reference}cd`);
+
+  view.rerender(<AiChatInput {...props} value='efgh' />);
+  await rememberSelection(1, 3);
+  act(() => editorRef.current?.insertAttachments([image]));
+  expect(onChange).toHaveBeenLastCalledWith(`efg${reference}h`);
+
+  view.rerender(<AiChatInput {...props} value='abcd' />);
+  await rememberSelection(2, 2);
   view.rerender(<AiChatInput {...props} value='abcd and more' />);
   act(() => editorRef.current?.insertAttachments([image]));
   expect(onChange).toHaveBeenLastCalledWith(`abcd and more${reference}`);
-});
-it('does not send an Enter used to confirm IME composition', () => {
-  const onSubmit = vi.fn();
-  render(<Harness initial='tekst' onSubmit={onSubmit} />);
-  fireEvent.keyDown(screen.getByRole('textbox'), {
-    key: 'Enter',
-    isComposing: true,
-  });
-  expect(onSubmit).not.toHaveBeenCalled();
-});
-
-it('hides the empty prompt placeholder while a file is attached and restores it after removal', () => {
-  const props = {
-    id: 'placeholder',
-    value: '',
-    onValueChange: vi.fn(),
-    onAttachFiles: () => [],
-    placeholder: 'Write a prompt',
-  };
-  const view = render(<AiChatInput {...props} attachments={[]} />);
-  expect(screen.getByRole('textbox').getAttribute('data-placeholder')).toBe(
-    'Write a prompt',
-  );
-  view.rerender(<AiChatInput {...props} attachments={[image]} />);
-  expect(screen.getByRole('textbox').getAttribute('data-placeholder')).toBe('');
-  view.rerender(<AiChatInput {...props} attachments={[]} />);
-  expect(screen.getByRole('textbox').getAttribute('data-placeholder')).toBe(
-    'Write a prompt',
-  );
 });

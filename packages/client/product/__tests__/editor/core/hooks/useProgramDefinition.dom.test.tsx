@@ -36,15 +36,6 @@ function Probe({
   return <p>{definition?.name ?? 'none'}</p>;
 }
 
-it('returns the definition', async () => {
-  const { doc } = await renderWithDoc(
-    <Probe id="grain" onRender={() => {}} />,
-    { setup: (d) => d.programs.upsert(grain) },
-  );
-  expect(doc.programs.get('grain')).toBeDefined();
-  await screen.findByText('Grain');
-});
-
 it('re-renders only when its id changes', async () => {
   const seen: (ProgramDefinition | null)[] = [];
   const { doc } = await renderWithDoc(
@@ -62,7 +53,7 @@ it('re-renders only when its id changes', async () => {
   expect(seen[seen.length - 1]).toBe(first);
 });
 
-it('returns null for an unknown id and updates when it is upserted', async () => {
+it('shows a program as it arrives and clears it when the same program is removed', async () => {
   const { doc } = await renderWithDoc(
     <Probe id="grain" onRender={() => {}} />,
   );
@@ -71,18 +62,11 @@ it('returns null for an unknown id and updates when it is upserted', async () =>
     doc.programs.upsert(grain);
   });
   await screen.findByText('Grain');
-});
-
-it('returns null after remove', async () => {
-  const { doc } = await renderWithDoc(
-    <Probe id="grain" onRender={() => {}} />,
-    { setup: (d) => d.programs.upsert(grain) },
-  );
-  await screen.findByText('Grain');
   await act(async () => {
     doc.programs.remove('grain');
   });
   await screen.findByText('none');
+  expect(screen.queryByText('Grain')).toBeNull();
 });
 
 it('returns the definition once a doc awaiting authority hydrates', async () => {

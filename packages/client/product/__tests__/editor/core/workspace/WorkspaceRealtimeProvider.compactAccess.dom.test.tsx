@@ -3,6 +3,8 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
+import { CanvasToaster } from '@repo/ui-kit/feedback/Toaster';
+import { clearAllToasts } from '@repo/ui-kit/feedback/notify';
 import {
   WorkspaceRealtimeProvider,
   WorkspaceRealtimeScope,
@@ -41,6 +43,7 @@ function AccessProbe({ name = 'access' }: { name?: string }) {
 
 afterEach(async () => {
   cleanup();
+  clearAllToasts();
   __forgetDocumentFormats();
   await waitFor(() => expect(acquired.ydoc.isDestroyed).toBe(true));
 });
@@ -111,6 +114,7 @@ it.each([
     const fixture = await editorFixture();
     render(
       <WorkspaceRealtimeProvider {...fixture.props}>
+        <CanvasToaster />
         <AccessProbe />
       </WorkspaceRealtimeProvider>,
     );
@@ -123,9 +127,11 @@ it.each([
     act(() => oldSocket.close(closeCode, 'Connection interrupted'));
     await waitFor(() => expect(fixture.readAccess).toHaveBeenCalledTimes(3));
     await screen.findByText(canEdit ? 'access:edit' : 'access:view');
-    expect(
-      screen.queryByText('Access could not be checked. Editing is paused.'),
-    ).toBeNull();
+    await waitFor(() =>
+      expect(
+        screen.queryByText('Access could not be checked. Editing is paused.'),
+      ).toBeNull(),
+    );
     const edit = () =>
       acquired
         .getPages()[0]!

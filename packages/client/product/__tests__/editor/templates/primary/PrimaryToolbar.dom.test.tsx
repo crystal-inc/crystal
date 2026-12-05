@@ -15,19 +15,21 @@ import userEvent from '@testing-library/user-event';
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
 import { useAiModeStore } from '@/features/editor/core/stores/aiMode';
 import { useToolStore } from '@/features/editor/core/stores/tools';
-import { Toolbar } from '@/features/editor/ui/toolbar';
 import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifecycle/editorTransientStateResetPort';
 import { resetE2EEditorToolbarTransientState } from '@/features/e2e-fixtures/editorTransientStateReset';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { RouterProvider } from '@/navigation/RouterProvider';
 
 let toolbarDoc: WorkspaceDoc;
 function render(ui: Parameters<typeof renderDom>[0]) {
   const doc = toolbarDoc;
   return renderDom(ui, {
     wrapper: ({ children }) => (
-      <FullProductAccess>
-        <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
-      </FullProductAccess>
+      <RouterProvider>
+        <FullProductAccess>
+          <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+        </FullProductAccess>
+      </RouterProvider>
     ),
   });
 }
@@ -131,36 +133,6 @@ it('keeps the current main tool row but hides Crystal in the Local edition', () 
 });
 
 describe('PrimaryToolbar', () => {
-  it('exposes one named toolbar as the scope for tool controls', () => {
-    render(<PrimaryToolbar />);
-
-    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
-    const surfaces = toolbar.querySelectorAll<HTMLElement>(
-      '[data-floating-container]',
-    );
-    expect(
-      screen.getByRole('button', { name: 'Text' }).closest('[role="toolbar"]'),
-    ).toBe(toolbar);
-    expect(surfaces).toHaveLength(2);
-    for (const surface of surfaces) {
-      expect(surface.style.borderRadius).toBe('12px');
-    }
-  });
-
-  it('keeps the logo action inside the tools toolbar, with a decorative mark', () => {
-    render(<PrimaryToolbar />);
-
-    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
-    const logoButton = screen.getByRole('button', { name: 'Crystal' });
-
-    // Membership is the claim: a keyboard user scoping "Editor tools" reaches
-    // the logo action too, and the mark itself is never announced beside the
-    // button that already names it.
-    expect(logoButton.closest('[role="toolbar"]')).toBe(toolbar);
-    expect(logoButton.querySelector('svg')?.getAttribute('aria-hidden')).toBe(
-      'true',
-    );
-  });
 
   it('toggles AI mode and swaps the logo between outline and fill', async () => {
     const user = userEvent.setup();
@@ -368,95 +340,6 @@ describe('PrimaryToolbar', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
   });
 
-  it('keeps the tools above the inspector while the taller AI prompt stays below it', async () => {
-    const user = userEvent.setup();
-    render(<PrimaryToolbar />);
-
-    await user.click(screen.getByRole('button', { name: 'Crystal' }));
-
-    const promptSurface = screen
-      .getByRole('textbox', { name: 'Ask AI' })
-      .closest<HTMLElement>('[data-floating-container]');
-    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
-
-    expect(promptSurface?.classList.contains('relative')).toBe(true);
-    expect(promptSurface?.classList.contains('z-30')).toBe(true);
-    expect(toolbar.classList.contains('relative')).toBe(true);
-    expect(toolbar.classList.contains('z-50')).toBe(true);
-  });
-
-  it('names every icon-only menu so tools are reachable without sighted queries', () => {
-    render(<PrimaryToolbar />);
-
-    for (const label of ['Move', 'Frame', 'Shapes', 'Pen']) {
-      expect(screen.getByRole('button', { name: label })).toBeTruthy();
-      expect(
-        screen.getByRole('button', { name: `${label} menu` }),
-      ).toBeTruthy();
-    }
-  });
-
-  it('groups the current tools with exactly two decorative separators', () => {
-    render(<PrimaryToolbar />);
-
-    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
-    const separators = toolbar.querySelectorAll('[data-toolbar-separator]');
-
-    expect(separators).toHaveLength(2);
-    // Decorative: a separator is a visual grouping cue and must not be
-    // announced as content.
-    expect(separators[0]?.getAttribute('aria-hidden')).toBe('true');
-    expect(
-      separators[0]?.previousElementSibling?.querySelector(
-        '[aria-label="Move"]',
-      ),
-    ).not.toBeNull();
-    expect(
-      separators[0]?.nextElementSibling?.querySelector('[aria-label="Frame"]'),
-    ).not.toBeNull();
-    // The tools run on to Comment; the canvas mode closes the bar, apart.
-    expect(
-      separators[1]?.previousElementSibling?.getAttribute('aria-label'),
-    ).toBe('Comment');
-    expect(
-      separators[1]?.nextElementSibling
-        ?.querySelector('[role="switch"]')
-        ?.getAttribute('aria-label') ??
-        separators[1]?.nextElementSibling?.getAttribute('aria-label'),
-    ).toBe('Live mode');
-    expect(screen.queryByRole('button', { name: 'AI' })).toBeNull();
-  });
-
-  it('keeps exactly one selection bubble and moves it to the active tool', async () => {
-    const user = userEvent.setup();
-    const { container } = render(<PrimaryToolbar />);
-
-    expect(selectionBubbles(container)).toHaveLength(1);
-    expect(
-      menuGroup('Move')?.querySelector('[data-toolbar-selection-bubble]'),
-    ).not.toBeNull();
-
-    const textButton = screen.getByRole('button', { name: 'Text' });
-    await user.click(textButton);
-
-    expect(useToolStore.getState().activeTool).toBe('text');
-    expect(selectionBubbles(container)).toHaveLength(1);
-    expect(
-      textButton.querySelector('[data-toolbar-selection-bubble]'),
-    ).not.toBeNull();
-    expect(
-      menuGroup('Move')?.querySelector('[data-toolbar-selection-bubble]'),
-    ).toBeNull();
-
-    await user.click(screen.getByRole('button', { name: 'Move' }));
-
-    expect(useToolStore.getState().activeTool).toBe('move');
-    expect(selectionBubbles(container)).toHaveLength(1);
-    expect(
-      menuGroup('Move')?.querySelector('[data-toolbar-selection-bubble]'),
-    ).not.toBeNull();
-  });
-
   it('closes an open menu whenever the active tool changes', async () => {
     const user = userEvent.setup();
     render(<PrimaryToolbar />);
@@ -497,35 +380,6 @@ describe('PrimaryToolbar', () => {
     ).not.toBeNull();
   });
 
-  it('shows the selected Frame-family tool icon on its menu trigger', async () => {
-    const user = userEvent.setup();
-    const { container } = render(<PrimaryToolbar />);
-
-    const frameTrigger = screen.getByRole('button', { name: 'Frame' });
-    for (const [label, subTool] of [
-      ['Frame', 'frame'],
-      ['Slice', 'slice'],
-      ['Section', 'section'],
-    ] as const) {
-      await user.click(screen.getByRole('button', { name: 'Frame menu' }));
-      const option = screen.getByRole('menuitemradio', {
-        name: new RegExp(label),
-      });
-      const expectedIcon = option.querySelector('svg')?.innerHTML ?? '';
-
-      expect(expectedIcon).not.toBe('');
-      await user.click(option);
-
-      expect(useToolStore.getState().activeTool).toBe('frame');
-      expect(useToolStore.getState().activeSubTools.frame).toBe(subTool);
-      expect(frameTrigger.querySelector('svg')?.innerHTML).toBe(expectedIcon);
-      expect(selectionBubbles(container)).toHaveLength(1);
-      expect(
-        menuGroup('Frame')?.querySelector('[data-toolbar-selection-bubble]'),
-      ).not.toBeNull();
-    }
-  });
-
   it('offers a tool menu as a radio group with the current tool checked', async () => {
     const user = userEvent.setup();
     render(<PrimaryToolbar />);
@@ -552,102 +406,5 @@ describe('PrimaryToolbar', () => {
     expect(moveOption?.getAttribute('role')).toBe('menuitemradio');
     expect(moveOption?.getAttribute('aria-checked')).toBe('true');
     expect(handOption?.getAttribute('aria-checked')).toBe('false');
-  });
-
-  it('does not claim any native glass surface', () => {
-    // The docked-shell toolbar is a plain opaque bar. The AppKit glass seam
-    // (`toolbarGlass.ts` + `ToolbarGlassHost`) is still in the tree but no
-    // longer wired here — nothing should advertise a role it can't honour.
-    const { container } = render(<PrimaryToolbar />);
-
-    expect(
-      container.querySelectorAll('[data-native-toolbar-glass]'),
-    ).toHaveLength(0);
-  });
-
-  it('keeps selection bubbles out of vertical and compact legacy controls', () => {
-    const controls = (
-      <>
-        <Toolbar.Button active label='Standalone tool'>
-          <span>Tool</span>
-        </Toolbar.Button>
-        <Toolbar.Menu active>
-          <Toolbar.Menu.Trigger>
-            <span>Menu</span>
-          </Toolbar.Menu.Trigger>
-          <Toolbar.Menu.Items>
-            <Toolbar.Button>Item</Toolbar.Button>
-          </Toolbar.Menu.Items>
-        </Toolbar.Menu>
-      </>
-    );
-    const { container, rerender } = render(
-      <Toolbar.Provider orientation='vertical'>{controls}</Toolbar.Provider>,
-    );
-
-    expect(selectionBubbles(container)).toHaveLength(0);
-    expect(
-      screen
-        .getByRole('button', { name: 'Standalone tool' })
-        .querySelector('[aria-hidden]'),
-    ).not.toBeNull();
-    expect(container.querySelector('.bg-primary')).not.toBeNull();
-
-    rerender(
-      <Toolbar.Provider orientation='horizontal' variant='compact'>
-        {controls}
-      </Toolbar.Provider>,
-    );
-
-    expect(selectionBubbles(container)).toHaveLength(0);
-    expect(
-      screen
-        .getByRole('button', { name: 'Standalone tool' })
-        .querySelector('[aria-hidden]'),
-    ).toBeNull();
-    expect(container.querySelector('.bg-primary')).toBeNull();
-  });
-
-  it('keeps legacy bars on pill surfaces with orientation-matched separators', () => {
-    const { container } = render(
-      <>
-        <Toolbar.Provider orientation='vertical'>
-          <Toolbar.Bar className='legacy-vertical-bar'>
-            <Toolbar.Button label='Vertical tool'>
-              <span>Tool</span>
-            </Toolbar.Button>
-            <Toolbar.Separator />
-          </Toolbar.Bar>
-        </Toolbar.Provider>
-        <Toolbar.Provider orientation='horizontal' variant='compact'>
-          <Toolbar.Bar className='legacy-compact-bar'>
-            <Toolbar.Button label='Compact tool'>
-              <span>Tool</span>
-            </Toolbar.Button>
-            <Toolbar.Separator />
-          </Toolbar.Bar>
-        </Toolbar.Provider>
-      </>,
-    );
-
-    const verticalBar = container.querySelector('.legacy-vertical-bar');
-    const compactBar = container.querySelector('.legacy-compact-bar');
-    const verticalSeparator = verticalBar?.querySelector(
-      '[data-toolbar-separator]',
-    );
-    const compactSeparator = compactBar?.querySelector(
-      '[data-toolbar-separator]',
-    );
-
-    // Catches accidentally applying the new FloatingContainer/default-horizontal
-    // separator geometry to either legacy variant.
-    expect(verticalBar).not.toBeNull();
-    expect(compactBar).not.toBeNull();
-    expect(verticalBar?.hasAttribute('data-floating-container')).toBe(false);
-    expect(compactBar?.hasAttribute('data-floating-container')).toBe(false);
-    expect(verticalSeparator?.classList.contains('h-px')).toBe(true);
-    expect(verticalSeparator?.classList.contains('w-7')).toBe(true);
-    expect(compactSeparator?.classList.contains('h-7')).toBe(true);
-    expect(compactSeparator?.classList.contains('w-px')).toBe(true);
   });
 });

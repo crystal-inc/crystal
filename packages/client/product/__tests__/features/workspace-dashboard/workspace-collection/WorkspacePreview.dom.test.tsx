@@ -144,46 +144,42 @@ afterEach(() => {
 });
 
 describe('WorkspacePreview', () => {
-  it.each([
-    ['light', 'rgb(255, 255, 255)'],
-    ['dark', 'rgb(42, 42, 42)'],
-  ] as const)(
-    'uses the %s preview background while loading',
-    (theme, background) => {
-      useAppThemeStore.getState().setTheme(theme);
-      vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
-      const repository = {
-        getManifest: vi.fn(async () => null),
-        readAsset: vi.fn(),
-      } as unknown as WorkspacePreviewRepository;
-      const { view } = renderPreview(repository);
+  it('matches loading surfaces to the theme and requests a new visible preview on each change', async () => {
+    useAppThemeStore.getState().setTheme('dark');
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+    const repository = {
+      getManifest: vi.fn(async () => null),
+      readAsset: vi.fn(),
+    } as unknown as WorkspacePreviewRepository;
+    const { generator, view } = renderPreview(repository);
+    let loading = render(<CollectionLoading name='Recents' />);
+
+    function expectLoadingBackground(background: string) {
       expect(view.container.querySelector('div')?.style.backgroundColor).toBe(
         background,
       );
-      const loading = render(<CollectionLoading name='Recents' />);
       const placeholders =
         loading.container.querySelectorAll<HTMLElement>('[style]');
       expect(placeholders).toHaveLength(4);
       for (const placeholder of placeholders) {
         expect(placeholder.style.backgroundColor).toBe(background);
       }
-    },
-  );
+    }
 
-  it('requests a new bake on each theme change while the card is visible', async () => {
-    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
-    const repository = {
-      getManifest: vi.fn(async () => null),
-      readAsset: vi.fn(),
-    } as unknown as WorkspacePreviewRepository;
-    const { generator } = renderPreview(repository);
-
+    expectLoadingBackground('rgb(42, 42, 42)');
     intersect();
     await waitFor(() => expect(generator.repair).toHaveBeenCalledTimes(1));
+
     act(() => useAppThemeStore.getState().setTheme('light'));
+    expectLoadingBackground('rgb(255, 255, 255)');
+    loading.unmount();
+    loading = render(<CollectionLoading name='Recents' />);
+    expectLoadingBackground('rgb(255, 255, 255)');
     intersect(1);
     await waitFor(() => expect(generator.repair).toHaveBeenCalledTimes(2));
+
     act(() => useAppThemeStore.getState().setTheme('dark'));
+    expectLoadingBackground('rgb(42, 42, 42)');
     intersect(2);
     await waitFor(() => expect(generator.repair).toHaveBeenCalledTimes(3));
   });

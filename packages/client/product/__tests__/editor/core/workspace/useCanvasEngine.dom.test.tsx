@@ -577,29 +577,32 @@ describe('useCanvasEngine — one render-core backend', () => {
   });
 
   it('surfaces a typed FATAL status when the native host cannot prepare', async () => {
+    const host = {
+      setCanvasActive: vi.fn(),
+      teardown: vi.fn(),
+      whenReady: () => Promise.reject(new Error('no measurement core')),
+    };
     clientHost.get.mockReturnValue({
-      renderer: {
-        kind: 'native',
-        createHost: vi.fn(() => ({
-          setCanvasActive: vi.fn(),
-          teardown: vi.fn(),
-          whenReady: () => Promise.reject(new Error('no measurement core')),
-        })),
-      },
+      renderer: { kind: 'native', createHost: () => host },
     });
 
-    mountWithContainer();
-
-    // A native host that cannot measure text cannot size a single text node, so
-    // this is fatal rather than a degraded canvas — the same treatment the web
-    // path gives a failed `loadRenderCore`.
-    await waitFor(() => {
-      expect(useRendererStatusStore.getState().status).toMatchObject({
-        kind: 'fatal',
-        reason: 'native render host failed to prepare',
+    const mounted = mountWithContainer();
+    try {
+      // The visible development status includes the backend's diagnostic.
+      await waitFor(() => {
+        expect(useRendererStatusStore.getState().status).toEqual({
+          kind: 'fatal',
+          reason: 'native render host failed to prepare: no measurement core',
+        });
       });
-    });
-    expect(createRenderCoreEngine).not.toHaveBeenCalled();
+      expect(createRenderCoreEngine).not.toHaveBeenCalled();
+      expect(loadRenderCore).not.toHaveBeenCalled();
+      expect(host.teardown).toHaveBeenCalledOnce();
+      expect(mounted.div.querySelector('canvas')).toBeNull();
+    } finally {
+      mounted.result.unmount();
+    }
+    expect(host.teardown).toHaveBeenCalledOnce();
   });
 
   it('surfaces a typed FATAL status when loadRenderCore rejects — no fallback backend', async () => {
@@ -607,19 +610,20 @@ describe('useCanvasEngine — one render-core backend', () => {
       Promise.reject(new Error('wasm fetch failed')),
     );
     const mounted = mountWithContainer();
-
-    expect(loadRenderCore).toHaveBeenCalledTimes(1);
-    // No fallback engine is ever constructed — render-core is the only renderer.
-    await waitFor(() => {
-      const status = useRendererStatusStore.getState().status;
-      expect(status.kind).toBe('fatal');
-    });
-    expect(createRenderCoreEngine).not.toHaveBeenCalled();
-    expect(useRendererStatusStore.getState().status).toMatchObject({
-      kind: 'fatal',
-      reason: 'render-core failed to load',
-    });
-    mounted.result.unmount();
+    try {
+      expect(loadRenderCore).toHaveBeenCalledOnce();
+      await waitFor(() => {
+        expect(useRendererStatusStore.getState().status).toEqual({
+          kind: 'fatal',
+          reason: 'render-core failed to load: wasm fetch failed',
+        });
+      });
+      expect(createRenderCoreEngine).not.toHaveBeenCalled();
+      expect(loadedCore.teardown).not.toHaveBeenCalled();
+      expect(mounted.div.querySelector('canvas')).toBeNull();
+    } finally {
+      mounted.result.unmount();
+    }
 
     const styles = [...document.head.querySelectorAll('style')].filter(
       (style) => style.textContent?.includes('--selection:'),
@@ -633,10 +637,12 @@ describe('useCanvasEngine — one render-core backend', () => {
     try {
       expect(useRendererStatusStore.getState().status).toEqual({
         kind: 'fatal',
-        reason: 'Required canvas styles are unavailable',
+        reason:
+          'Required canvas styles are unavailable: Missing required --selection canvas color token',
       });
       expect(loadRenderCore).not.toHaveBeenCalled();
       expect(createRenderCoreEngine).not.toHaveBeenCalled();
+      expect(missing.div.querySelector('canvas')).toBeNull();
     } finally {
       missing.result.unmount();
       styles.forEach((style) => document.head.append(style));
@@ -648,20 +654,23 @@ describe('useCanvasEngine — one render-core backend', () => {
     forkInit.mockImplementationOnce(() => {
       throw new Error('init_gl wrap failed');
     });
-    mountWithContainer();
-
-    await waitFor(() =>
-      expect(createRenderCoreEngine).toHaveBeenCalledTimes(1),
-    );
-    await waitFor(() =>
-      expect(useRendererStatusStore.getState().status.kind).toBe('fatal'),
-    );
-    // The throwing fork + its loaded WASM handle are torn down — no lingering engine.
-    expect(forkEngine.destroy).toHaveBeenCalled();
-    expect(loadedCore.teardown).toHaveBeenCalled();
-    expect(useRendererStatusStore.getState().status).toMatchObject({
-      kind: 'fatal',
-      reason: 'render-core engine init threw',
-    });
+    const mounted = mountWithContainer();
+    try {
+      await waitFor(() => {
+        expect(useRendererStatusStore.getState().status).toEqual({
+          kind: 'fatal',
+          reason: 'render-core engine init threw: init_gl wrap failed',
+        });
+      });
+      expect(createRenderCoreEngine).toHaveBeenCalledOnce();
+      expect(forkInit).toHaveBeenCalledOnce();
+      expect(forkEngine.destroy).toHaveBeenCalledOnce();
+      expect(loadedCore.teardown).toHaveBeenCalledOnce();
+      expect(mounted.div.querySelector('canvas')).toBeNull();
+    } finally {
+      mounted.result.unmount();
+    }
+    expect(forkEngine.destroy).toHaveBeenCalledOnce();
+    expect(loadedCore.teardown).toHaveBeenCalledOnce();
   });
 });

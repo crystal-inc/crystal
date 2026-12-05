@@ -1,6 +1,6 @@
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it, afterEach } from 'vitest';
-import { screen, cleanup } from '@testing-library/react';
+import { act, screen, cleanup } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { LayoutSection } from '@/features/editor/ui/properties/sections/LayoutSection';
@@ -59,13 +59,24 @@ async function renderChild(
 afterEach(() => cleanup());
 
 describe('Layout section — current Fill allocation of a layout child', () => {
-  it('does not expose obsolete weighted Grow for a fill child', async () => {
-    await renderChild('fill');
+  it('never exposes obsolete weighted Grow for a Fill or Fixed child', async () => {
+    const { doc } = await renderChild('fill');
+    const graph = doc.getPages()[0]!.sceneGraph;
+    expect(graph.getNode('child')?.components.layoutChild?.sizing.horizontal).toBe('fill');
+    expect(screen.getByRole('textbox', { name: 'Width' })).toHaveProperty(
+      'value',
+      'Fill',
+    );
     expect(screen.queryByLabelText('Grow')).toBeNull();
-  });
 
-  it('hides the Grow input for a fixed child', async () => {
-    await renderChild('fixed');
+    await act(async () => {
+      graph.updateComponent('child', 'layoutChild', {
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+      });
+    });
+    expect(graph.getNode('child')?.components.layoutChild?.sizing.horizontal).toBe('fixed');
+    const width = screen.getByRole<HTMLInputElement>('textbox', { name: 'Width' });
+    expect(width.value).toMatch(/^\d+(?:\.\d+)?$/);
     expect(screen.queryByLabelText('Grow')).toBeNull();
   });
 

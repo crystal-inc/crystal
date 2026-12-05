@@ -43,38 +43,127 @@ function seedThreeStatuses(doc: WorkspaceDoc): void {
   doc.tokenStore.setTokenSetStatus('off', 'disabled');
 }
 
+function seedTwoGroups(workspace: WorkspaceDoc): void {
+  workspace.tokenStore.addTokenTheme({
+    id: 'light',
+    name: 'Light',
+    groupId: 'appearance',
+    sets: [],
+  });
+  workspace.tokenStore.addTokenTheme({
+    id: 'dark',
+    name: 'Dark',
+    groupId: 'appearance',
+    sets: [],
+  });
+  workspace.tokenStore.addTokenThemeGroup({
+    id: 'appearance',
+    name: 'Appearance',
+    themeIds: ['light', 'dark'],
+  });
+
+  workspace.tokenStore.addTokenTheme({
+    id: 'cozy',
+    name: 'Cozy',
+    groupId: 'density',
+    sets: [],
+  });
+  workspace.tokenStore.addTokenTheme({
+    id: 'compact',
+    name: 'Compact',
+    groupId: 'density',
+    sets: [],
+  });
+  workspace.tokenStore.addTokenThemeGroup({
+    id: 'density',
+    name: 'Density',
+    themeIds: ['cozy', 'compact'],
+  });
+}
+
+function renderModule({
+  seed = seedThreeStatuses,
+  openPanel = () => {},
+  dismiss = () => {},
+}: {
+  seed?: (doc: WorkspaceDoc) => void;
+  openPanel?: () => void;
+  dismiss?: () => void;
+} = {}) {
+  return renderWithDoc(
+    <CanvasTokensModule
+      maxHeight={280}
+      minHeight={160}
+      onOpenPanel={openPanel}
+      onDismiss={dismiss}
+    />,
+    { setup: seed },
+  );
+}
+
+const settingsButton = () =>
+  screen.getByRole('button', { name: 'Themes and Token Sets' });
+const themeControl = () =>
+  screen.getByRole('combobox', { name: 'Active themes' });
+const activeThemeControl = () =>
+  screen.findByRole('combobox', { name: 'Active themes' });
+
 describe('Canvas Tokens module', () => {
   afterEach(() => {
     cleanup();
-    // The chosen Set is the editor's, not a component's, so it outlives a
-    // render. Each case here means to start on the arrived-on Set.
     useActiveTokenSetStore.setState({ pickedSetId: null });
     useTokensPanelViewStore.setState(useTokensPanelViewStore.getInitialState());
   });
 
-  it('Edit themes opens set and theme management', async () => {
-    const onOpenPanel = vi.fn();
-    const { user } = await renderWithDoc(
-      <CanvasTokensModule
-        maxHeight={280}
-        minHeight={160}
-        onOpenPanel={onOpenPanel}
-        onDismiss={() => {}}
-      />,
-      { setup: seedThreeStatuses },
-    );
+  it('offers only applicable existing tokens and separates the three header actions', async () => {
+    const openPanel = vi.fn();
+    const dismiss = vi.fn();
+    const { user } = await renderModule({ openPanel, dismiss });
+    expect(screen.getByRole('button', { name: /primary/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /scale/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /gap/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Color/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Opacity/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Typography/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Add / })).toBeNull();
+
+    const header = screen.getByRole('heading', { level: 2, name: 'Tokens' })
+      .parentElement as HTMLElement;
+    expect(
+      [...header.querySelectorAll('button')].map((button) =>
+        button.getAttribute('aria-label'),
+      ),
+    ).toEqual([
+      'Open the Tokens panel',
+      'Themes and Token Sets',
+      'Hide Tokens from the canvas',
+    ]);
     await user.click(
-      screen.getByRole('button', { name: 'Themes and Token Sets' }),
+      screen.getByRole('button', { name: 'Open the Tokens panel' }),
     );
+    expect(openPanel).toHaveBeenCalledOnce();
+    expect(dismiss).not.toHaveBeenCalled();
     await user.click(
-      await screen.findByRole('button', { name: /^(Edit themes|Add theme)$/ }),
+      screen.getByRole('button', { name: 'Hide Tokens from the canvas' }),
     );
-    expect(onOpenPanel).toHaveBeenCalledOnce();
+    expect(dismiss).toHaveBeenCalledOnce();
+    expect(openPanel).toHaveBeenCalledOnce();
+  });
+
+  it('offers the real theme creation entry when the document is empty', async () => {
+    const openPanel = vi.fn();
+    const { user } = await renderModule({ seed: () => {}, openPanel });
+    expect(screen.getByText('No Token Sets yet')).toBeTruthy();
+    await user.click(settingsButton());
+    expect((await activeThemeControl()).textContent).toBe('No active Themes');
+    expect(screen.queryByRole('button', { name: 'Edit themes' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Add theme' }));
+    expect(openPanel).toHaveBeenCalledOnce();
     expect(useTokensPanelViewStore.getState()).toMatchObject({
       managementOpen: true,
       themesRequested: true,
     });
-    // The card steps aside for the panel.
     await waitFor(() =>
       expect(
         screen.queryByRole('region', { name: 'Themes and Token Sets' }),
@@ -82,190 +171,83 @@ describe('Canvas Tokens module', () => {
     );
   });
 
-  it('shows what can be applied, and only that', async () => {
-    await renderWithDoc(
-      <CanvasTokensModule
-        maxHeight={280}
-        minHeight={160}
-        onOpenPanel={() => {}}
-        onDismiss={() => {}}
-      />,
-      { setup: seedThreeStatuses },
-    );
+  it('edits independent active themes in the real canvas card and hands off to management', async () => {
+    const openPanel = vi.fn();
+    const { doc, user } = await renderModule({
+      seed: (doc) => {
+        seedThreeStatuses(doc);
+        seedTwoGroups(doc);
+      },
+      openPanel,
+    });
+    const themeState = () => doc.tokenStore.getActiveTokenThemes();
+    const pick = async (label: string) => {
+      await user.click(await screen.findByRole('option', { name: label }));
+    };
 
-    expect(screen.getByRole('button', { name: /primary/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /scale/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /gap/ })).toBeNull();
-  });
-
-  it('names only the types it actually holds', async () => {
-    await renderWithDoc(
-      <CanvasTokensModule
-        maxHeight={280}
-        minHeight={160}
-        onOpenPanel={() => {}}
-        onDismiss={() => {}}
-      />,
-      { setup: seedThreeStatuses },
-    );
-
-    // The panel shows every registry type so a designer can discover what is
-    // makeable; nothing is makeable here, so an empty type answers nothing.
-    expect(screen.getByRole('button', { name: /^Color/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Opacity/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Typography/ })).toBeNull();
-  });
-
-  it('offers no way to author from beside the canvas', async () => {
-    await renderWithDoc(
-      <CanvasTokensModule
-        maxHeight={280}
-        minHeight={160}
-        onOpenPanel={() => {}}
-        onDismiss={() => {}}
-      />,
-      { setup: seedThreeStatuses },
-    );
-
-    expect(screen.queryByRole('button', { name: /^Add / })).toBeNull();
-  });
-
-  it('says so plainly when the document has no Token Sets at all', async () => {
-    await renderWithDoc(
-      <CanvasTokensModule
-        maxHeight={280}
-        minHeight={160}
-        onOpenPanel={() => {}}
-        onDismiss={() => {}}
-      />,
-    );
-
-    // The Tokens panel's own words for this state — one document must not be
-    // described two ways by two surfaces.
-    expect(screen.getByText('No Token Sets yet')).toBeTruthy();
-  });
-
-  it('offers its own way out, since nothing else here closes it', async () => {
-    let dismissed = false;
-    const { user } = await renderWithDoc(
-      <CanvasTokensModule
-        maxHeight={280}
-        minHeight={160}
-        onOpenPanel={() => {}}
-        onDismiss={() => {
-          dismissed = true;
-        }}
-      />,
-      { setup: seedThreeStatuses },
-    );
-
-    await user.click(
-      screen.getByRole('button', { name: 'Hide Tokens from the canvas' }),
-    );
-
-    expect(dismissed).toBe(true);
-  });
-
-  it('offers a way through to the full surface it stands in for', async () => {
-    let opened = 0;
-    const { user } = await renderWithDoc(
-      <CanvasTokensModule
-        maxHeight={280}
-        minHeight={160}
-        onOpenPanel={() => {
-          opened += 1;
-        }}
-        onDismiss={() => {}}
-      />,
-      { setup: seedThreeStatuses },
-    );
-
-    // Named for what it does, not for the glyph — the arrow says WHERE, the
-    // name says WHAT, and only one of the two reaches a screen reader.
-    await user.click(
-      screen.getByRole('button', { name: 'Open the Tokens panel' }),
-    );
-
-    expect(opened).toBe(1);
-  });
-
-  it('keeps the way through apart from the two controls that act in place', async () => {
-    await renderWithDoc(
-      <CanvasTokensModule
-        maxHeight={280}
-        minHeight={160}
-        onOpenPanel={() => {}}
-        onDismiss={() => {}}
-      />,
-      { setup: seedThreeStatuses },
-    );
-
-    const row = screen.getByRole('heading', { level: 2, name: 'Tokens' })
-      .parentElement as HTMLElement;
-    const names = [...row.querySelectorAll('button')].map((button) =>
-      button.getAttribute('aria-label'),
-    );
-
-    // Leaving stands by the name; configuring and dismissing stay together at
-    // the far edge. A hand-off between the two would read as a third way of
-    // adjusting the card.
-    expect(names).toEqual([
-      'Open the Tokens panel',
-      'Themes and Token Sets',
-      'Hide Tokens from the canvas',
-    ]);
-  });
-
-  it('opens the same Themes and Sets controls the panel uses', async () => {
-    const { user } = await renderWithDoc(
-      <CanvasTokensModule
-        maxHeight={280}
-        minHeight={160}
-        onOpenPanel={() => {}}
-        onDismiss={() => {}}
-      />,
-      { setup: seedThreeStatuses },
-    );
-
-    // Closed until asked for: what is active decides what this list contains,
-    // but it is not what a designer came here to read.
     expect(
       screen.queryByRole('combobox', { name: 'Active themes' }),
     ).toBeNull();
-
-    await user.click(
-      screen.getByRole('button', { name: 'Themes and Token Sets' }),
-    );
-
-    // The panel's own controls, not read-only copies — a Set's status is what
-    // decides whether its Tokens are in the list behind this.
-    expect(
-      await screen.findByRole('combobox', { name: 'Active themes' }),
-    ).toBeTruthy();
+    await user.click(settingsButton());
+    expect((await activeThemeControl()).textContent).toBe('No active Themes');
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Token sets' })).toBeTruthy();
-  });
+    expect(screen.getByRole('button', { name: 'Edit themes' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add theme' })).toBeNull();
+    await user.click(themeControl());
 
-  it('closes those controls with a click anywhere else', async () => {
-    const { user } = await renderWithDoc(
-      <CanvasTokensModule
-        maxHeight={280}
-        minHeight={160}
-        onOpenPanel={() => {}}
-        onDismiss={() => {}}
-      />,
-      { setup: seedThreeStatuses },
-    );
+    expect(screen.getByText('Appearance')).toBeTruthy();
+    expect(screen.getByText('Density')).toBeTruthy();
+    for (const name of ['Light', 'Dark', 'Cozy', 'Compact']) {
+      expect(screen.getByRole('option', { name })).toBeTruthy();
+    }
+    await pick('Dark');
+    await waitFor(() => {
+      expect(themeState().get('appearance')).toBe('dark');
+      expect(themeControl().textContent).toBe('Dark');
+    });
+    await pick('Compact');
+    await waitFor(() => {
+      expect(themeState().get('density')).toBe('compact');
+      expect(themeControl().textContent).toBe('2 active Themes');
+    });
+    expect(themeState().get('appearance')).toBe('dark');
+    await pick('Light');
+    await waitFor(() => expect(themeState().get('appearance')).toBe('light'));
+    expect(themeState().get('density')).toBe('compact');
 
-    await user.click(
-      screen.getByRole('button', { name: 'Themes and Token Sets' }),
-    );
-    await screen.findByRole('combobox', { name: 'Active themes' });
-
+    await pick('Compact');
+    await waitFor(() => {
+      expect(themeState().has('density')).toBe(false);
+      expect(themeControl().textContent).toBe('Light');
+    });
+    await pick('Light');
+    await waitFor(() => {
+      expect(themeState().has('appearance')).toBe(false);
+      expect(themeControl().textContent).toBe('No active Themes');
+    });
+    await user.click(themeControl());
+    expect(screen.queryByRole('option', { name: 'Light' })).toBeNull();
+    expect(themeControl()).toBeTruthy();
     await user.click(document.body);
-
     await waitFor(() =>
       expect(
         screen.queryByRole('combobox', { name: 'Active themes' }),
+      ).toBeNull(),
+    );
+
+    await user.click(settingsButton());
+    await user.click(
+      await screen.findByRole('button', { name: 'Edit themes' }),
+    );
+    expect(openPanel).toHaveBeenCalledOnce();
+    expect(useTokensPanelViewStore.getState()).toMatchObject({
+      managementOpen: true,
+      themesRequested: true,
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('region', { name: 'Themes and Token Sets' }),
       ).toBeNull(),
     );
   });

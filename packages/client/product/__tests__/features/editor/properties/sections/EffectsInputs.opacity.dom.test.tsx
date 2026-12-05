@@ -103,50 +103,56 @@ function TargetEffects({ target }: { target: SceneTarget }) {
 }
 
 describe('shadow opacity in Properties', () => {
-  it.each([
-    ['{size}', 'enabled'],
-    ['0.5px', 'enabled'],
-    ['{restricted}', 'reference-only'],
-    ['{restricted}', 'disabled'],
-  ] as const)(
-    'rejects opacity source %s with its Set %s without changing the color binding',
-    async (text, status) => {
-      const { doc, user } = await renderWithDoc(
-        <PropertyPanelSelectionHarness ids={['a']} component={EffectsInputs} />,
-        {
-          setup: (doc) => {
-            seed(doc);
-            addTestSet(doc.tokenStore, {
-              id: 'restricted',
-              name: 'Restricted',
-              tokens: {
-                size: {
-                  name: 'size',
-                  type: 'sizing',
-                  value: { type: 'sizing', source: '0.5' },
-                },
-                restricted: {
-                  name: 'restricted',
-                  type: 'opacity',
-                  value: { type: 'opacity', source: '0.5' },
-                },
-              },
-            });
-            doc.tokenStore.setTokenSetStatus('restricted', status);
+  it('rejects invalid and restricted opacity sources without changing the color binding', async () => {
+    const { doc, user, rerender } = await renderWithDoc(<div />, {
+      setup: (doc) => {
+        seed(doc);
+        addTestSet(doc.tokenStore, {
+          id: 'restricted',
+          name: 'Restricted',
+          tokens: {
+            size: {
+              name: 'size',
+              type: 'sizing',
+              value: { type: 'sizing', source: '0.5' },
+            },
+            restricted: {
+              name: 'restricted',
+              type: 'opacity',
+              value: { type: 'opacity', source: '0.5' },
+            },
           },
-        },
+        });
+      },
+    });
+    for (const [text, status] of [
+      ['{size}', 'enabled'],
+      ['0.5px', 'enabled'],
+      ['{restricted}', 'reference-only'],
+      ['{restricted}', 'disabled'],
+    ] as const) {
+      rerender(<div />);
+      act(() => doc.tokenStore.setTokenSetStatus('restricted', status));
+      expect(doc.tokenStore.getTokenSetStatus('restricted')).toBe(status);
+      rerender(
+        <PropertyPanelSelectionHarness
+          key={`${status}:${text}`}
+          ids={['a']}
+          component={EffectsInputs}
+        />,
       );
-      await user.click(
-        screen.getByRole('button', { name: 'Effect 1 details' }),
-      );
+      await user.click(screen.getByRole('button', { name: 'Effect 1 details' }));
       const input = screen.getByRole('textbox', { name: 'Effect 1 opacity' });
+      expect(input.getAttribute('aria-invalid')).not.toBe('true');
       await user.clear(input);
       await user.type(input, `${text.replaceAll('{', '{{')}{Enter}`);
-      expect(input.getAttribute('aria-invalid')).toBe('true');
+      expect(input.getAttribute('aria-invalid'), `${status}: ${text}`).toBe(
+        'true',
+      );
       expect(effect(doc, 'a').color?.a).toBe(64 / 255);
       expect(source(doc, 'a')).toEqual({ source: '{red}' });
-    },
-  );
+    }
+  });
 
   it('refuses the whole selection when a later layer withholds the opacity token', async () => {
     const { doc, user } = await renderWithDoc(

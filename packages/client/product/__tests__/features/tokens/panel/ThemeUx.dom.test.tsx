@@ -42,30 +42,32 @@ describe('Theme UX', () => {
     );
   });
 
-  it.each(['Reference only', 'Off'])(
-    'creates a theme with only %s sets',
-    async (status) => {
-      const { user, doc } = await renderTokensPanel({ setup: seed });
-      await user.click(screen.getByRole('button', { name: 'Add theme' }));
-      await user.type(
-        screen.getByRole('textbox', { name: 'New theme name' }),
-        'Draft',
-      );
-      await user.click(
-        within(
-          screen.getByRole('group', { name: 'Core membership' }),
-        ).getByRole('button', { name: status }),
-      );
+  it('creates a theme with each non-enabled Set status and restores an empty theme list between edits', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seed });
+    for (const [label, status] of [
+      ['Reference only', 'reference-only'],
+      ['Off', 'disabled'],
+    ] as const) {
+      expect(doc.tokenStore.getTokenThemes().size).toBe(0);
+      expect(doc.tokenStore.getSets().get('core')?.name).toBe('Core');
+      const settings = screen.queryByRole('region', { name: 'Token themes' });
+      const addTheme = (settings ? within(settings) : screen).getByRole('button', { name: 'Add theme' });
+      await user.click(addTheme);
+      await user.type(screen.getByRole('textbox', { name: 'New theme name' }), 'Draft');
+      await user.click(within(screen.getByRole('group', { name: 'Core membership' })).getByRole('button', { name: label }));
+      doc.undo.stopCapturing();
+      const baseline = doc.undo.undoStackLength;
       await user.click(screen.getByRole('button', { name: 'Create theme' }));
       await waitFor(() => expect(doc.tokenStore.getTokenThemes().size).toBe(1));
+      expect(doc.undo.undoStackLength).toBe(baseline + 1);
       expect([...doc.tokenStore.getTokenThemes().values()][0]?.sets).toEqual([
-        {
-          setId: 'core',
-          status: status === 'Off' ? 'disabled' : 'reference-only',
-        },
+        { setId: 'core', status },
       ]);
-    },
-  );
+      await user.click(screen.getByRole('button', { name: 'Back to Manage' }));
+      await act(async () => doc.undo.undoAsync());
+      expect(doc.tokenStore.getTokenThemes().size).toBe(0);
+    }
+  });
 
   it('waits for a pending rename and keeps a failed draft when navigating back', async () => {
     const { user } = await renderTokensPanel({ setup: seed });
@@ -107,51 +109,29 @@ describe('Theme UX', () => {
     expect(screen.getByRole('textbox', { name: 'Theme name' })).toBe(field);
   });
 
-  it.each(['List', 'Table'])(
-    'keeps search visible above %s tokens and shares the filter across views',
-    async (view) => {
-      const { user } = await renderTokensPanel({ setup: seed });
-      if (view === 'Table')
-        await user.click(screen.getByRole('button', { name: 'Table' }));
+  it('keeps one live search field across both List and Table transitions', async () => {
+    const { user } = await renderTokensPanel({ setup: seed });
+    for (const destination of ['Table', 'List']) {
       expect(
         within(screen.getByRole('group', { name: 'Token tools' })).queryByRole(
           'button',
           { name: 'Search tokens' },
         ),
       ).toBeNull();
-      expect(
-        screen.queryByRole('button', { name: 'Close token search' }),
-      ).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Close token search' })).toBeNull();
       const field = screen.getByRole('searchbox', { name: 'Search tokens' });
       await user.click(field);
       expect(document.activeElement).toBe(field);
       await user.type(field, 'nonexistent');
       expect(screen.getByText('No tokens match “nonexistent”')).toBeTruthy();
-      await user.click(
-        screen.getByRole('button', {
-          name: view === 'List' ? 'Table' : 'List',
-        }),
-      );
-      expect(screen.getByRole('searchbox', { name: 'Search tokens' })).toBe(
-        field,
-      );
+      await user.click(screen.getByRole('button', { name: destination }));
+      expect(screen.getByRole('searchbox', { name: 'Search tokens' })).toBe(field);
       expect(field.getAttribute('value')).toBe('nonexistent');
       expect(screen.getByText('No tokens match “nonexistent”')).toBeTruthy();
       await user.clear(field);
       expect(screen.queryByText('No tokens match “nonexistent”')).toBeNull();
-      expect(screen.getByRole('searchbox', { name: 'Search tokens' })).toBe(
-        field,
-      );
-    },
-  );
-
-  it('keeps Manage with import and export in the top tools row', async () => {
-    const { user } = await renderTokensPanel({ setup: seed });
-    const tools = within(screen.getByRole('group', { name: 'Token tools' }));
-    expect(tools.getByRole('button', { name: 'Import tokens' })).toBeTruthy();
-    expect(tools.getByRole('button', { name: 'Export tokens' })).toBeTruthy();
-    await user.click(tools.getByRole('button', { name: 'Manage' }));
-    expect(screen.getByRole('heading', { name: 'Manage' })).toBeTruthy();
+      expect(screen.getByRole('searchbox', { name: 'Search tokens' })).toBe(field);
+    }
   });
 
   it('creates a first theme without creating or naming a group first, in one Undo step', async () => {
@@ -208,7 +188,11 @@ describe('Theme UX', () => {
 
   it('lets management create a theme directly and cancellation writes nothing', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seed });
-    await user.click(screen.getByRole('button', { name: 'Manage' }));
+    const tools = within(screen.getByRole('group', { name: 'Token tools' }));
+    expect(tools.getByRole('button', { name: 'Import tokens' })).toBeTruthy();
+    expect(tools.getByRole('button', { name: 'Export tokens' })).toBeTruthy();
+    await user.click(tools.getByRole('button', { name: 'Manage' }));
+    expect(screen.getByRole('heading', { name: 'Manage' })).toBeTruthy();
     await user.click(
       within(screen.getByRole('region', { name: 'Token themes' })).getByRole(
         'button',

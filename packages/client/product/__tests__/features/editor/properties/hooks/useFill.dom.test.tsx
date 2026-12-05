@@ -253,21 +253,6 @@ describe('useFill', () => {
     expect(equalFill(result.current.fills[0]!, BLUE)).toBe(true);
   });
 
-  it('returns the first node fills list for 1-id selection', async () => {
-    const { doc, wrapper } = await setup();
-    const page = doc.getPages()[0];
-    page.sceneGraph.addNode({
-      ...createTestNode('rect', { fills: { fills: [createDefaultFill()] } }),
-      id: 'a',
-    });
-
-    const { result } = renderHook(
-      () => useFill(useResolvedNodeTargets(['a'])),
-      { wrapper },
-    );
-    expect(result.current.fills).toHaveLength(1);
-  });
-
   it('addFill fans out across multi-selection ids', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
@@ -338,10 +323,12 @@ describe('useFill', () => {
     // the fan-out is now a synchronous, undo-tracked `graph.batchUpdate`.
     doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(
-      () => useFill(useResolvedNodeTargets(['a', 'b'])),
-      { wrapper },
+    const { result, rerender } = renderHook(
+      ({ ids }) => useFill(useResolvedNodeTargets(ids)),
+      { wrapper, initialProps: { ids: ['a'] } },
     );
+    expect(result.current.fills).toHaveLength(1);
+    rerender({ ids: ['a', 'b'] });
     await act(async () => {
       result.current.updateFill(0, { opacity: 0.25 });
       await Promise.resolve();
@@ -482,24 +469,8 @@ describe('useFill — mixed (whole-section)', () => {
     expect(page.sceneGraph.getNode('b')?.components.fills?.fills).toHaveLength(
       1,
     );
-  });
 
-  it('clearAll removes every fill from every selected node', async () => {
-    const { doc, wrapper } = await setup();
-    const page = doc.getPages()[0];
-    page.sceneGraph.addNode({
-      ...createTestNode('rect', { fills: { fills: [RED, BLUE] } }),
-      id: 'a',
-    });
-    page.sceneGraph.addNode({
-      ...createTestNode('rect', { fills: { fills: [GREEN] } }),
-      id: 'b',
-    });
-
-    const { result } = renderHook(
-      () => useFill(useResolvedNodeTargets(['a', 'b'])),
-      { wrapper },
-    );
+    // Starting from the restored uneven lists, remove both collections.
     await act(async () => {
       result.current.clearAll();
     });
@@ -510,6 +481,8 @@ describe('useFill — mixed (whole-section)', () => {
       page.sceneGraph.getNode('b')?.components.fills?.fills ?? [],
     ).toHaveLength(0);
   });
+
+
 });
 
 // ---------------------------------------------------------------------------
@@ -559,14 +532,43 @@ const useFillHarness = (ids: readonly string[]) => ({
 });
 
 describe('useFill — scrub (gesture preview batches on release)', () => {
-  it('previews on LocalScene, keeps the committed graph pristine, and lands ONE undo entry', async () => {
+  it('adds a fill discretely, cancels a preview, and commits a later scrub in one undo step', async () => {
     const { doc, localScene, wrapper } = await setupGesture();
     const graph = doc.getPages()[0].sceneGraph;
+    const { result, rerender } = renderHook(
+      ({ ids }) => useFillHarness(ids),
+      { wrapper, initialProps: { ids: ['a', 'b'] } },
+    );
+    const beforeAdd = doc.undo.undoStackLength;
+    await act(async () => {
+      result.current.fill.addFill();
+    });
+    for (const id of ['a', 'b']) {
+      expect(graph.getNode(id)?.components.fills?.fills).toHaveLength(2);
+    }
+    expect(doc.undo.undoStackLength).toBe(beforeAdd + 1);
+    act(() => doc.undo.undo());
+    for (const id of ['a', 'b']) {
+      expect(graph.getNode(id)?.components.fills?.fills).toHaveLength(1);
+    }
+
+    rerender({ ids: ['a'] });
+    const beforeCancel = doc.undo.undoStackLength;
+    act(() => {
+      result.current.gesture.begin();
+      result.current.fill.updateFill(0, { opacity: 0.3 });
+    });
+    expect(localScene.isOverridden('a')).toBe(true);
+    expect(localScene.isOverridden('b')).toBe(false);
+    act(() => result.current.gesture.cancel());
+    expect(opacityOf(doc, 'a')).toBe(1);
+    expect(opacityOf(doc, 'b')).toBe(1);
+    expect(doc.undo.undoStackLength).toBe(beforeCancel);
+    expect(localScene.isOverridden('a')).toBe(false);
+
+    rerender({ ids: ['a', 'b'] });
     const baseline = doc.undo.undoStackLength;
     const version = graph.getVersion();
-    const { result } = renderHook(() => useFillHarness(['a', 'b']), {
-      wrapper,
-    });
 
     act(() => {
       result.current.gesture.begin();
@@ -602,43 +604,5 @@ describe('useFill — scrub (gesture preview batches on release)', () => {
     expect(opacityOf(doc, 'b')).toBe(1);
   });
 
-  it('a discrete addFill (no active gesture) is its OWN one undo entry', async () => {
-    const { doc, wrapper } = await setupGesture();
-    const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useFillHarness(['a', 'b']), {
-      wrapper,
-    });
 
-    await act(async () => {
-      result.current.fill.addFill();
-    });
-
-    expect(
-      doc.getPages()[0].sceneGraph.getNode('a')?.components.fills?.fills,
-    ).toHaveLength(2);
-    expect(
-      doc.getPages()[0].sceneGraph.getNode('b')?.components.fills?.fills,
-    ).toHaveLength(2);
-    expect(doc.undo.undoStackLength).toBe(baseline + 1);
-  });
-
-  it('cancel reverts the preview and commits nothing', async () => {
-    const { doc, localScene, wrapper } = await setupGesture();
-    const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useFillHarness(['a']), { wrapper });
-
-    act(() => {
-      result.current.gesture.begin();
-      result.current.fill.updateFill(0, { opacity: 0.3 });
-    });
-    expect(localScene.isOverridden('a')).toBe(true);
-
-    act(() => {
-      result.current.gesture.cancel();
-    });
-
-    expect(opacityOf(doc, 'a')).toBe(1);
-    expect(doc.undo.undoStackLength).toBe(baseline);
-    expect(localScene.isOverridden('a')).toBe(false);
-  });
 });

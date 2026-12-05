@@ -27,10 +27,12 @@ const actionCards: ReadonlyArray<{
 ];
 
 it.each(actionCards)(
-  'renders $title from the component catalog and executes only when clicked',
+  'renders $title from the catalog and recovers after a failed click',
   async ({ title, action, label }) => {
     const user = userEvent.setup();
-    const execute = vi.fn(async () => undefined);
+    const execute = vi
+      .fn(async (_action: AgentChatAction) => undefined)
+      .mockRejectedValueOnce(new Error('This action could not finish.'));
     const artifact: ChatComponentArtifact = {
       kind: 'ui',
       component: 'action-card',
@@ -48,11 +50,49 @@ it.each(actionCards)(
     expect(execute).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: label }));
     expect(execute).toHaveBeenCalledExactlyOnceWith(action);
+    const error = await screen.findByRole('alert');
+    expect(error.textContent).toBe('This action could not finish.');
+    expect(error.classList.contains('text-app-label-muted')).toBe(true);
+    expect(error.closest('.ai-chat-component')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: label }));
+    expect(execute.mock.calls).toEqual([[action], [action]]);
+    expect(screen.queryByRole('alert')).toBeNull();
   },
 );
 
-it('keeps catalog cards readable without an action dispatcher', () => {
-  render(
+it('shows a safe fallback for each unrecognized runtime component', () => {
+  const execute = vi.fn(async () => undefined);
+  const artifact: ChatComponentArtifact = {
+    kind: 'ui',
+    component: 'action-card',
+    id: 'ui:unknown',
+    title: 'Future content',
+    action: { type: 'open-browser', url: 'https://example.com' },
+    references: [],
+  };
+  // Simulate historic content from a client with a newer catalog.
+  const view = (component: string) => (
+    <AgentChatComponent
+      artifact={Object.assign({}, artifact, { component })}
+      onAction={execute}
+    />
+  );
+
+  const { rerender } = render(view('future-component'));
+  expect(screen.getByText('This component is unavailable.')).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
+  for (const component of ['__proto__', 'toString']) {
+    rerender(view(component));
+    expect(screen.getByText('This component is unavailable.')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  }
+  expect(execute).not.toHaveBeenCalled();
+});
+
+it('renders a read-only card and keeps linked action errors scoped to the current artifact', async () => {
+  const user = userEvent.setup();
+  const view = render(
     <AgentChatComponent
       artifact={{
         kind: 'ui',
@@ -67,65 +107,24 @@ it('keeps catalog cards readable without an action dispatcher', () => {
 
   expect(screen.getByText('Preview site')).toBeTruthy();
   expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Show preview' })
+      .disabled,
+  ).toBe(true);
+  expect(
+    screen.getByText(
+      'Open this conversation in its document to use this action.',
+    ),
+  ).toBeTruthy();
+  expect(
     screen
       .getAllByRole('button')
       .every((button) => button.hasAttribute('disabled')),
   ).toBe(true);
-});
 
-it('keeps links in shared component errors clickable in the external browser', async () => {
-  const user = userEvent.setup();
-  render(
-    <AgentChatComponent
-      artifact={{
-        kind: 'ui',
-        component: 'action-card',
-        id: 'ui:error-link',
-        title: 'Open preview',
-        action: { type: 'open-browser', url: 'https://example.com/hero' },
-        references: [],
-      }}
-      onAction={async () => {
-        throw new Error('See https://example.com/help to continue.');
-      }}
-    />,
-  );
-
-  await user.click(screen.getByRole('button', { name: 'Show preview' }));
-  const link = await screen.findByRole('link', {
-    name: 'https://example.com/help',
-  });
-  expect(link.getAttribute('href')).toBe('https://example.com/help');
-  expect(link.getAttribute('data-link-target')).toBe('external');
-});
-
-it.each(['future-component', '__proto__', 'toString'])(
-  'shows a safe fallback for an unrecognized runtime component %s',
-  (component) => {
-    const execute = vi.fn(async () => undefined);
-    const artifact: ChatComponentArtifact = {
-      kind: 'ui',
-      component: 'action-card',
-      id: 'ui:unknown',
-      title: 'Future content',
-      action: { type: 'open-browser', url: 'https://example.com' },
-      references: [],
-    };
-    // Simulate historic content from a client with a newer component catalog.
-    Object.assign(artifact, { component });
-
-    render(<AgentChatComponent artifact={artifact} onAction={execute} />);
-
-    expect(screen.getByText('This component is unavailable.')).toBeTruthy();
-    expect(screen.queryByRole('button')).toBeNull();
-    expect(execute).not.toHaveBeenCalled();
-  },
-);
-
-it('retires an action error when a different artifact replaces the component', async () => {
-  const user = userEvent.setup();
+  const message =
+    'Frame no longer exists. See https://example.com/help to continue.';
   const execute = vi.fn(async () => {
-    throw new Error('Frame no longer exists');
+    throw new Error(message);
   });
   const artifact: ChatComponentArtifact = {
     kind: 'ui',
@@ -135,13 +134,18 @@ it('retires an action error when a different artifact replaces the component', a
     action: { type: 'open-browser', url: 'https://example.com/old' },
     references: [],
   };
-  const view = render(
-    <AgentChatComponent artifact={artifact} onAction={execute} />,
-  );
+  view.rerender(<AgentChatComponent artifact={artifact} onAction={execute} />);
+  expect(execute).not.toHaveBeenCalled();
+  expect(
+    screen.queryByText(
+      'Open this conversation in its document to use this action.',
+    ),
+  ).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Show preview' }));
-  expect((await screen.findByRole('alert')).textContent).toBe(
-    'Frame no longer exists',
-  );
+  expect((await screen.findByRole('alert')).textContent).toBe(message);
+  const link = screen.getByRole('link', { name: 'https://example.com/help' });
+  expect(link.getAttribute('href')).toBe('https://example.com/help');
+  expect(link.getAttribute('data-link-target')).toBe('external');
 
   view.rerender(
     <AgentChatComponent
@@ -162,60 +166,33 @@ it('retires an action error when a different artifact replaces the component', a
   ).toBe(false);
 });
 
-it.each(actionCards)(
-  'uses the shared muted error presentation for $title and clears it on retry',
-  async ({ title, action, label }) => {
-    const user = userEvent.setup();
-    const execute = vi.fn(async () => undefined);
-    execute.mockRejectedValueOnce(new Error('This action could not finish.'));
-    render(
-      <AgentChatComponent
-        artifact={{
-          kind: 'ui',
-          component: 'action-card',
-          id: `ui:error:${action.type}`,
-          title,
-          action,
-          references: [],
-        }}
-        onAction={execute}
-      />,
-    );
+it('shows a useful fallback after action errors without a message', async () => {
+  const user = userEvent.setup();
+  const view = (id: string, error: unknown) => (
+    <AgentChatComponent
+      artifact={{
+        kind: 'ui',
+        component: 'action-card',
+        id,
+        title: 'Test animations',
+        action: { type: 'open-browser', url: 'https://example.com/hero' },
+        references: [],
+      }}
+      onAction={async () => {
+        throw error;
+      }}
+    />
+  );
+  const { rerender } = render(view('ui:empty-error', new Error('')));
+  await user.click(screen.getByRole('button', { name: 'Show preview' }));
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'This action is unavailable.',
+  );
 
-    await user.click(screen.getByRole('button', { name: label }));
-    const error = await screen.findByRole('alert');
-    expect(error.textContent).toBe('This action could not finish.');
-    expect(error.classList.contains('text-app-label-muted')).toBe(true);
-    expect(error.closest('.ai-chat-component')).toBeTruthy();
-
-    await user.click(screen.getByRole('button', { name: label }));
-    expect(execute).toHaveBeenCalledTimes(2);
-    expect(screen.queryByRole('alert')).toBeNull();
-  },
-);
-
-it.each([new Error(''), undefined])(
-  'shows a useful fallback when an action rejects without an error message',
-  async (error) => {
-    const user = userEvent.setup();
-    render(
-      <AgentChatComponent
-        artifact={{
-          kind: 'ui',
-          component: 'action-card',
-          id: 'ui:empty-error',
-          title: 'Test animations',
-          action: { type: 'open-browser', url: 'https://example.com/hero' },
-          references: [],
-        }}
-        onAction={async () => {
-          throw error;
-        }}
-      />,
-    );
-    await user.click(screen.getByRole('button', { name: 'Show preview' }));
-    expect((await screen.findByRole('alert')).textContent).toBe(
-      'This action is unavailable.',
-    );
-  },
-);
+  rerender(view('ui:undefined-error', undefined));
+  expect(screen.queryByRole('alert')).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Show preview' }));
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'This action is unavailable.',
+  );
+});

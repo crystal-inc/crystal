@@ -64,19 +64,15 @@ afterEach(() => {
 });
 
 describe('BehaviorSection', () => {
-  it('shows an empty section with an add action on an element', async () => {
-    await renderSection(['r']);
-    expect(screen.getByRole('button', { name: 'Add behavior' })).toBeTruthy();
-    expect(screen.getByText('—')).toBeTruthy();
-  });
-
-  it('adds, expands and edits an entry; each change is one undo entry', async () => {
+  it('adds and edits a behavior, then changes its target, toggles it, and removes it', async () => {
     const { user, doc, readEntries } = await renderSection(['r']);
+    expect(screen.getByText('—')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Add behavior' }));
     await waitFor(() => expect(readEntries()).toHaveLength(1));
     const afterAdd = doc.undo.undoStackLength;
 
     await openEntry(user, 1, { code: true });
+    expect(screen.queryByRole('combobox', { name: 'Behavior 1 target frame' })).toBeNull();
     await user.type(screen.getByLabelText('Behavior 1 title'), 'Lift{Enter}');
     await waitFor(() => expect(readEntries()[0]!.title).toBe('Lift'));
     await user.click(screen.getByRole('combobox', { name: 'Behavior 1 kind' }));
@@ -93,15 +89,6 @@ describe('BehaviorSection', () => {
     );
     expect(doc.undo.undoStackLength).toBe(afterAdd + 3);
     expect(doc.undo.peekUndoLabel()).toBe('Edit behavior');
-  });
-
-  it('shows a frame picker only for navigate', async () => {
-    const { user, readEntries } = await renderSection(['r']);
-    await user.click(screen.getByRole('button', { name: 'Add behavior' }));
-    await openEntry(user, 1, { code: true });
-    expect(
-      screen.queryByRole('combobox', { name: 'Behavior 1 target frame' }),
-    ).toBeNull();
 
     await user.click(screen.getByRole('combobox', { name: 'Behavior 1 kind' }));
     await user.click(screen.getByRole('option', { name: 'Navigate' }));
@@ -120,11 +107,7 @@ describe('BehaviorSection', () => {
         { kind: 'navigate', navigate: { frameId: 'landing' } },
       ]),
     );
-  });
 
-  it('toggles enabled from the eye and deletes from the row', async () => {
-    const { user, readEntries } = await renderSection(['r']);
-    await user.click(screen.getByRole('button', { name: 'Add behavior' }));
     await user.click(
       await screen.findByRole('button', { name: 'Disable behavior 1' }),
     );
@@ -139,7 +122,7 @@ describe('BehaviorSection', () => {
   });
 
   it('on a frame lists own entries, then descendants with owner name, ×n and a jump control', async () => {
-    const { user } = await renderSection(['page']);
+    const { user, readEntries } = await renderSection(['page']);
     await user.click(screen.getByRole('button', { name: 'Add behavior' }));
     await screen.findByRole('group', { name: 'Behavior 1' });
 
@@ -154,23 +137,20 @@ describe('BehaviorSection', () => {
       .map((group) => group.getAttribute('aria-label'));
     expect(groups.indexOf('Behavior 1')).toBeLessThan(groups.indexOf('Lift ×3'));
 
+    expect(screen.getByText('Navigate target missing')).toBeTruthy();
+    await user.click(
+      screen.getByRole('button', { name: 'Remove broken behavior on cta' }),
+    );
+    await waitFor(() => expect(readEntries('cta')).toEqual([]));
+
     await user.click(screen.getByRole('button', { name: 'Select Lift owners' }));
     expect([
       ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
     ]).toEqual(['c1', 'c2', 'c3']);
   });
 
-  it('a warning row removes the dangling entry', async () => {
-    const { user, readEntries } = await renderSection(['page']);
-    expect(screen.getByText('Navigate target missing')).toBeTruthy();
-    await user.click(
-      screen.getByRole('button', { name: 'Remove broken behavior on cta' }),
-    );
-    await waitFor(() => expect(readEntries('cta')).toEqual([]));
-  });
-
-  it('aggregates a multi-selection like a container', async () => {
-    await renderSection(['c1', 'cta']);
+  it('changes aggregate, instance and slice presentation as the selection changes', async () => {
+    const { rerender } = await renderSection(['c1', 'cta']);
     expect(screen.queryByRole('button', { name: 'Add behavior' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Behavior 1' })).toBeNull();
     expect(screen.getByRole('group', { name: 'Lift' }).textContent).toContain(
@@ -179,20 +159,16 @@ describe('BehaviorSection', () => {
     expect(
       screen.getByRole('button', { name: 'Remove broken behavior on cta' }),
     ).toBeTruthy();
-  });
 
-  it('shows an instance read-only with the component hint', async () => {
-    await renderSection(['i']);
+    rerender(<PropertyPanelSelectionHarness ids={['i']} component={BehaviorSection} />);
     expect(screen.getByText('Behavior is edited on the component.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Add behavior' })).toBeNull();
     expect(screen.getByRole('group', { name: 'Bounce' })).toBeTruthy();
     expect(
       screen.queryByRole('button', { name: /Remove broken behavior/ }),
     ).toBeNull();
-  });
 
-  it('is absent for a slice', async () => {
-    await renderSection(['slice']);
+    rerender(<PropertyPanelSelectionHarness ids={['slice']} component={BehaviorSection} />);
     expect(screen.queryByText('Behavior')).toBeNull();
   });
 
@@ -233,8 +209,8 @@ describe('BehaviorSection', () => {
     ).toBe(true);
   });
 
-  it('shows a refused write inline instead of failing silently', async () => {
-    const { user, readEntries } = await renderSection(['page'], (graph) =>
+  it('shows a refused write inline and clears it when the selection changes', async () => {
+    const { user, readEntries, rerender } = await renderSection(['page'], (graph) =>
       graph.updateComponent('cta', 'appearance', { locked: true }),
     );
     await user.click(
@@ -245,16 +221,6 @@ describe('BehaviorSection', () => {
       expect.stringContaining("can't be edited (locked)"),
     );
     expect(readEntries('cta')).toHaveLength(1);
-  });
-
-  it('drops a shown failure when the selection changes', async () => {
-    const { user, rerender } = await renderSection(['page'], (graph) =>
-      graph.updateComponent('cta', 'appearance', { locked: true }),
-    );
-    await user.click(
-      screen.getByRole('button', { name: 'Remove broken behavior on cta' }),
-    );
-    expect(await screen.findByRole('alert')).toBeTruthy();
 
     rerender(
       <PropertyPanelSelectionHarness ids={['r']} component={BehaviorSection} />,

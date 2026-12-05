@@ -1204,102 +1204,96 @@ it('recovers initial device startup from the draft Retry without creating a chat
   }
 });
 
-describe.each(['file', 'directory'] as const)(
-  'pending %s picker scope',
-  (kind) => {
-    it.each([
-      'chat',
-      'document',
-      'return-to-chat',
-      'unmount',
-      'account-service',
-    ] as const)(
-      'discards a picked attachment after %s changes',
-      async (change) => {
-        const h = setup({ sessionId: 'original-chat' });
-        const anotherAccount = createFakeAgentSessionService();
-        let finish!: (result: Awaited<ReturnType<typeof pickFiles>>) => void;
-        pickFiles.mockImplementationOnce(
-          () =>
-            new Promise((resolve) => {
-              finish = resolve;
-            }),
-        );
-        const onAdded = vi.fn();
-        let work!: Promise<void>;
-        act(() => {
-          work = h.result.current.actions.addAttachments(onAdded);
-        });
-        await waitFor(() => expect(finish).toBeTypeOf('function'));
-        if (change === 'unmount') h.unmount();
-        else if (change === 'account-service') {
-          h.changeService(anotherAccount.service);
-          h.rerender({ value: h.input });
-        } else {
-          const next =
-            change === 'document'
-              ? { documentId: 'another-document' }
-              : { sessionId: 'another-chat' };
-          h.rerender({ value: { ...h.input, ...next } });
-          if (change === 'return-to-chat') h.rerender({ value: h.input });
-        }
-        await act(async () => {
-          finish({
-            status: 'selected',
-            files: [
-              {
-                kind,
-                name: 'selected',
-                localReference: { path: '/selected', name: 'selected' },
-                toFile: async () => new File([], 'selected'),
-              },
-            ],
-          });
-          await work;
-        });
-        expect(onAdded).not.toHaveBeenCalled();
-        expect(
-          h.fake.service.drafts.get('doc-1', 'original-chat').store.getState()
-            .attachments,
-        ).toEqual([]);
-        if (change !== 'unmount')
-          expect(h.result.current.state.attachments).toEqual([]);
-        h.unmount();
-        h.fake.service.dispose();
-        anotherAccount.service.dispose();
-        h.client.clear();
+describe('pending mixed file and directory picker scope', () => {
+  const selected = {
+    status: 'selected',
+    files: [
+      {
+        kind: 'file',
+        name: 'selected',
+        localReference: { path: '/selected', name: 'selected' },
+        toFile: async () => new File([], 'selected'),
       },
-    );
-    it('keeps the selected attachment when the originating chat remains mounted', async () => {
+      {
+        kind: 'directory',
+        name: 'folder',
+        localReference: { path: '/folder', name: 'folder' },
+        toFile: async () => new File([], 'folder'),
+      },
+    ],
+  } as const;
+
+  it.each([
+    'chat',
+    'document',
+    'return-to-chat',
+    'unmount',
+    'account-service',
+  ] as const)(
+    'discards a picked attachment after %s changes',
+    async (change) => {
       const h = setup({ sessionId: 'original-chat' });
-      pickFiles.mockResolvedValueOnce({
-        status: 'selected',
-        files: [
-          {
-            kind,
-            name: 'selected',
-            localReference: { path: '/selected', name: 'selected' },
-            toFile: async () => new File([], 'selected'),
-          },
-        ],
-      });
+      const anotherAccount = createFakeAgentSessionService();
+      let finish!: (result: Awaited<ReturnType<typeof pickFiles>>) => void;
+      pickFiles.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
       const onAdded = vi.fn();
-      await act(() => h.result.current.actions.addAttachments(onAdded));
-      expect(pickFiles).toHaveBeenLastCalledWith({
-        selection: 'multiple',
-        kind: 'file-or-directory',
+      let work!: Promise<void>;
+      act(() => {
+        work = h.result.current.actions.addAttachments(onAdded);
       });
-      expect(h.result.current.state.attachments).toMatchObject([
-        {
-          name: 'selected',
-          kind: kind === 'directory' ? 'folder' : 'file',
-          path: '/selected',
-        },
-      ]);
-      expect(onAdded).toHaveBeenCalledOnce();
+      await waitFor(() => expect(finish).toBeTypeOf('function'));
+      if (change === 'unmount') h.unmount();
+      else if (change === 'account-service') {
+        h.changeService(anotherAccount.service);
+        h.rerender({ value: h.input });
+      } else {
+        const next =
+          change === 'document'
+            ? { documentId: 'another-document' }
+            : { sessionId: 'another-chat' };
+        h.rerender({ value: { ...h.input, ...next } });
+        if (change === 'return-to-chat') h.rerender({ value: h.input });
+      }
+      await act(async () => {
+        finish(selected);
+        await work;
+      });
+      expect(onAdded).not.toHaveBeenCalled();
+      expect(
+        h.fake.service.drafts.get('doc-1', 'original-chat').store.getState()
+          .attachments,
+      ).toEqual([]);
+      if (change !== 'unmount')
+        expect(h.result.current.state.attachments).toEqual([]);
       h.unmount();
       h.fake.service.dispose();
+      anotherAccount.service.dispose();
       h.client.clear();
+    },
+  );
+  it('keeps both selected attachment kinds when the originating chat remains mounted', async () => {
+    const h = setup({ sessionId: 'original-chat' });
+    pickFiles.mockResolvedValueOnce(selected);
+    const onAdded = vi.fn();
+    await act(() => h.result.current.actions.addAttachments(onAdded));
+    expect(pickFiles).toHaveBeenLastCalledWith({
+      selection: 'multiple',
+      kind: 'file-or-directory',
     });
-  },
-);
+    expect(h.result.current.state.attachments).toMatchObject([
+      { name: 'selected', kind: 'file', path: '/selected' },
+      { name: 'folder', kind: 'folder', path: '/folder' },
+    ]);
+    expect(onAdded).toHaveBeenCalledExactlyOnceWith(
+      h.result.current.state.attachments,
+    );
+    h.unmount();
+    h.fake.service.dispose();
+    h.client.clear();
+  });
+});

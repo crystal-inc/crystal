@@ -78,7 +78,8 @@ it.each(['free', 'pro'] as const)('%s local composer stores picked PNG, pasted t
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}><AgentSessionProvider service={agent}><WorkspaceDocumentBindingProvider value={{ ref: { workspaceId: documentId, origin: { kind: 'local', accountId: 'test-user', libraryId: 'library' } } }}>{children}</WorkspaceDocumentBindingProvider></AgentSessionProvider></QueryClientProvider>;
   render(<Panel documentId={documentId} />, { wrapper });
   const user = userEvent.setup();
-  await user.click((await screen.findAllByRole('button', { name: /Add images or files|Add attachments/ }))[0]!);
+  await user.click(await screen.findByRole('button', { name: 'Add' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Add files' }));
   await waitFor(() => expect(screen.getAllByRole('button', { name: 'Preview picked.png' }).length).toBeGreaterThan(0));
   const editor = screen.getByRole('textbox');
   await user.click(editor);

@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { createElement } from 'react';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import type { AgentModelCatalog } from '@/features/agent/application/agentSessionService';
@@ -33,7 +33,11 @@ const summary: AgentSessionSummary = {
 function setup(client = new QueryClient()) {
   const source = {
     models: vi.fn(
-      async (_signal: AbortSignal): Promise<AgentModelCatalog> => ({
+      async (
+        _signal: AbortSignal,
+        _documentId?: string,
+        _libraryId?: string,
+      ): Promise<AgentModelCatalog> => ({
         models: [],
         diagnostics: [],
       }),
@@ -42,6 +46,7 @@ function setup(client = new QueryClient()) {
       async (
         _doc: string,
         _signal: AbortSignal,
+        _libraryId?: string,
       ): Promise<readonly AgentSessionSummary[]> => [summary],
     ),
   };
@@ -52,17 +57,79 @@ function setup(client = new QueryClient()) {
   });
   return { client, source, queries };
 }
-it('shares cached and pending reads between imperative callers and React Query observers', async () => {
+it('shares reads with observers and refreshes the active catalogues without dropping session data', async () => {
   const { client, source, queries } = setup();
-  const observer = new QueryObserver(client, queries.modelsOptions());
-  const stop = observer.subscribe(() => {});
-  await queries.models();
-  await queries.models();
-  expect(source.models).toHaveBeenCalledOnce();
-  stop();
-  await queries.sessions('doc');
-  await queries.sessions('doc');
-  expect(source.sessions).toHaveBeenCalledOnce();
+  const catalogue = (message: string): AgentModelCatalog => ({
+    models: [],
+    diagnostics: [{ code: 'agent.device-disconnected', message }],
+  });
+  const hostedInitial = catalogue('Hosted catalogue');
+  const localInitial = catalogue('Local catalogue');
+  source.models.mockImplementation(async (_signal, _doc, libraryId) =>
+    libraryId === 'library' ? localInitial : hostedInitial,
+  );
+  const hosted = new QueryObserver(client, queries.modelsOptions());
+  const local = new QueryObserver(
+    client,
+    queries.modelsOptions('doc', 'library'),
+  );
+  const stopHosted = hosted.subscribe(() => {});
+  const stopLocal = local.subscribe(() => {});
+  try {
+    expect(await Promise.all([queries.models(), queries.models()])).toEqual([
+      hostedInitial,
+      hostedInitial,
+    ]);
+    expect(await queries.models('doc', 'library')).toEqual(localInitial);
+    expect(source.models).toHaveBeenCalledTimes(2);
+    expect(source.models).toHaveBeenCalledWith(
+      expect.any(AbortSignal),
+      undefined,
+      undefined,
+    );
+    expect(source.models).toHaveBeenCalledWith(
+      expect.any(AbortSignal),
+      'doc',
+      'library',
+    );
+    expect(hosted.getCurrentResult().data).toEqual(hostedInitial);
+    expect(local.getCurrentResult().data).toEqual(localInitial);
+
+    const sessionKey = queries.sessionsOptions('doc').queryKey;
+    expect(await queries.sessions('doc')).toEqual([summary]);
+    expect(await queries.sessions('doc')).toEqual([summary]);
+    expect(source.sessions).toHaveBeenCalledOnce();
+    await queries.invalidateSessions('doc');
+    expect(queries.sessionsRevision('doc')).not.toBe('0:0');
+    expect(client.getQueryData(sessionKey)).toEqual([summary]);
+    source.sessions.mockResolvedValue([]);
+    expect(await queries.sessions('doc')).toEqual([]);
+    expect(source.sessions).toHaveBeenCalledTimes(2);
+
+    const hostedUpdated = catalogue('Updated hosted catalogue');
+    const localUpdated = catalogue('Updated local catalogue');
+    source.models.mockClear();
+    source.models.mockImplementation(async (_signal, _doc, libraryId) =>
+      libraryId === 'library' ? localUpdated : hostedUpdated,
+    );
+    await queries.invalidateModels();
+    expect(source.models).toHaveBeenCalledTimes(2);
+    expect(source.models).toHaveBeenCalledWith(
+      expect.any(AbortSignal),
+      undefined,
+      undefined,
+    );
+    expect(source.models).toHaveBeenCalledWith(
+      expect.any(AbortSignal),
+      'doc',
+      'library',
+    );
+    expect(hosted.getCurrentResult().data).toEqual(hostedUpdated);
+    expect(local.getCurrentResult().data).toEqual(localUpdated);
+  } finally {
+    stopHosted();
+    stopLocal();
+  }
 });
 it('uses one polling observer for canvas and chat consumers and keeps active statuses fresh', async () => {
   vi.useFakeTimers();
@@ -85,15 +152,6 @@ it('uses one polling observer for canvas and chat consumers and keeps active sta
   await vi.advanceTimersByTimeAsync(30000);
   expect(source.sessions).toHaveBeenCalledTimes(3);
 });
-it('invalidates metadata after writes without dropping the current list', async () => {
-  const { source, queries } = setup();
-  await queries.sessions('doc');
-  queries.invalidateSessions('doc');
-  expect(queries.sessionsRevision('doc')).not.toBe('0:0');
-  source.sessions.mockResolvedValue([]);
-  expect(await queries.sessions('doc')).toEqual([]);
-  expect(source.sessions).toHaveBeenCalledTimes(2);
-});
 it('isolates service lifetimes and prevents retired async reads from filling the cache', async () => {
   const { client, source, queries } = setup();
   let finish!: (value: readonly AgentSessionSummary[]) => void;
@@ -114,7 +172,7 @@ it('isolates service lifetimes and prevents retired async reads from filling the
   expect(next.source.sessions).toHaveBeenCalledOnce();
 });
 
-it('rekeys mounted model readers immediately when their origin generation retires', async () => {
+it('rekeys mounted model readers and reports an explicit reset only when the owner retires', async () => {
   const { client, source, queries } = setup();
   source.models.mockResolvedValueOnce({
     models: [],
@@ -139,29 +197,37 @@ it('rekeys mounted model readers immediately when their origin generation retire
   }
   render(createElement(QueryClientProvider, { client }, createElement(Models)));
   await screen.findByText('First origin');
-  act(() => queries.clear());
-  await screen.findByText('Second origin');
-  expect(source.models).toHaveBeenCalledTimes(2);
-});
 
-it('does not report ordinary pending or cancelled discovery as an owner reset', async () => {
-  const { queries, source } = setup();
-  let finish!: (value: readonly AgentSessionSummary[]) => void;
+  let finish: ((value: readonly AgentSessionSummary[]) => void) | undefined;
   source.sessions.mockImplementationOnce(
     async () =>
       new Promise((resolve) => {
         finish = resolve;
       }),
   );
-  const notify = vi.fn();
-  const release = queries.observeSessions('doc', notify, () => true);
-  expect(notify).not.toHaveBeenCalled();
-  await queries.invalidateSessions('doc');
-  expect(notify.mock.calls.some(([value]) => value === undefined)).toBe(false);
-  queries.clear();
-  expect(notify.mock.calls.some(([value]) => value === undefined)).toBe(true);
-  finish([summary]);
-  release();
+  const notifications: (readonly AgentSessionSummary[] | undefined)[] = [];
+  const release = queries.observeSessions(
+    'doc',
+    (sessions) => {
+      notifications.push(sessions);
+    },
+    () => true,
+  );
+  try {
+    await waitFor(() => expect(finish).toBeTypeOf('function'));
+    expect(notifications).toEqual([]);
+    await act(() => queries.invalidateSessions('doc'));
+    expect(notifications).not.toContain(undefined);
+
+    act(() => queries.clear());
+    expect(notifications).toContain(undefined);
+    await screen.findByText('Second origin');
+    expect(screen.queryByText('First origin')).toBeNull();
+    expect(source.models).toHaveBeenCalledTimes(2);
+  } finally {
+    finish?.([summary]);
+    release();
+  }
 });
 
 it('shares one poller per local library while isolating identical document IDs', async () => {
@@ -205,22 +271,4 @@ it('shares one poller per local library while isolating identical document IDs',
   stopSecond();
   await vi.advanceTimersByTimeAsync(30_000);
   expect(source.sessions).toHaveBeenCalledTimes(3);
-});
-
-it('invalidates active hosted and local model catalogues after provider discovery', async () => {
-  const { queries, source, client } = setup();
-  const hosted = new QueryObserver(client, queries.modelsOptions());
-  const local = new QueryObserver(
-    client,
-    queries.modelsOptions('doc', 'library'),
-  );
-  const stopHosted = hosted.subscribe(() => {});
-  const stopLocal = local.subscribe(() => {});
-  await queries.models();
-  await queries.models('doc', 'library');
-  expect(source.models).toHaveBeenCalledTimes(2);
-  await queries.invalidateModels();
-  expect(source.models).toHaveBeenCalledTimes(4);
-  stopHosted();
-  stopLocal();
 });

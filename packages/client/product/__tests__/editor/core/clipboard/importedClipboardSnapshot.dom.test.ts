@@ -74,7 +74,10 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function editorFor(workspaceId: string) {
+async function editorFor(
+  workspaceId: string,
+  isCurrent = () => true,
+) {
   const doc = await WorkspaceDoc.createEphemeral({ workspaceId });
   documents.push(doc);
   const page = doc.getPages()[0]!;
@@ -82,7 +85,7 @@ async function editorFor(workspaceId: string) {
     document: doc,
     state: mainCanvasViewState,
     signal: new AbortController().signal,
-    isCurrent: () => true,
+    isCurrent,
     getPage: () => page,
     getGraph: () => page.sceneGraph,
   });
@@ -110,49 +113,55 @@ async function pasteFromKeyboard(tasks: InteractionTaskScope) {
   await tasks.awaitCurrentTasks();
 }
 
-it('pastes a copied browser capture with every image it references', async () => {
+it('publishes a browser capture without writing the clipboard and pastes its exact assets into two workspaces', async () => {
   const ir = await convertWebLayersToSourceIR(capturedCard);
   expect(ir.assets.size).toBe(2);
   const failures = vi.spyOn(console, 'error');
-  const target = await editorFor('browser-copy-target');
-
-  copyCapturedLayers(ir);
-  await pasteFromKeyboard(target.interactionTasks);
-
-  expect(failures).not.toHaveBeenCalled();
-  for (const hash of ir.assets.keys())
-    expect(target.doc.getImage(hash)).toEqual(ir.assets.get(hash));
-  const [rootId] = target.graph.getRootIds();
-  expect(target.graph.getRootIds()).toHaveLength(1);
-  const root = target.graph.getNode(rootId!)!;
-  expect(root.name).toBe('Card');
-  const fill = root.components.fills?.fills[0]?.paint;
-  expect(
-    fill?.type === 'image' && target.doc.getImage(fill.imageHash),
-  ).toBeTruthy();
-  const [photo] = target.graph.getChildren(rootId!);
-  expect(photo?.name).toBe('Photo');
-  expect(target.doc.getImage(photo!.components.image!.src)).toBeTruthy();
-});
-
-it('pastes the same capture into two workspaces as independent copies', async () => {
-  const ir = await convertWebLayersToSourceIR(capturedCard);
-  const first = await editorFor('browser-copy-first');
-  const second = await editorFor('browser-copy-second');
+  let active: 'first' | 'second' = 'first';
+  const first = await editorFor('browser-copy-first', () => active === 'first');
+  const second = await editorFor(
+    'browser-copy-second',
+    () => active === 'second',
+  );
+  const sourceIds = new Set(ir.pages[0]!.nodes.map((node) => node.id));
 
   copyCapturedLayers(ir);
   await pasteFromKeyboard(first.interactionTasks);
-  handlers.shift()!.destroy();
-  await pasteFromKeyboard(second.interactionTasks);
+  await second.interactionTasks.awaitCurrentTasks();
+  expect(second.graph.getAllNodes().size).toBe(0);
+  for (const hash of ir.assets.keys())
+    expect(second.doc.getImage(hash)).toBeNull();
+  expect(writeText).not.toHaveBeenCalled();
 
-  const [firstRoot] = first.graph.getRootIds();
-  const [secondRoot] = second.graph.getRootIds();
-  expect(firstRoot).toBeDefined();
-  expect(secondRoot).toBeDefined();
-  expect(firstRoot).not.toBe(secondRoot);
-  const sourceIds = new Set(ir.pages[0]!.nodes.map((node) => node.id));
-  expect(sourceIds.has(firstRoot!)).toBe(false);
-  expect(sourceIds.has(secondRoot!)).toBe(false);
+  function checkAssets({ doc, graph }: Awaited<ReturnType<typeof editorFor>>) {
+    expect(graph.getRootIds()).toHaveLength(1);
+    const [rootId] = graph.getRootIds();
+    expect(sourceIds.has(rootId!)).toBe(false);
+    const root = graph.getNode(rootId!)!;
+    expect(root.name).toBe('Card');
+    const fill = root.components.fills?.fills[0]?.paint;
+    expect(fill?.type).toBe('image');
+    const [photo] = graph.getChildren(rootId!);
+    expect(photo?.name).toBe('Photo');
+    const backgroundHash = fill?.type === 'image' ? fill.imageHash : undefined;
+    const photoHash = photo!.components.image!.src;
+    expect(new Set([backgroundHash, photoHash])).toEqual(
+      new Set(ir.assets.keys()),
+    );
+    for (const [hash, bytes] of ir.assets)
+      expect(doc.getImage(hash)).toEqual(bytes);
+    return root.id;
+  }
+
+  const firstRoot = checkAssets(first);
+  handlers.shift()!.destroy();
+
+  active = 'second';
+  await pasteFromKeyboard(second.interactionTasks);
+  expect(checkAssets(second)).not.toBe(firstRoot);
+  expect(checkAssets(first)).toBe(firstRoot);
+  expect(failures).not.toHaveBeenCalled();
+  expect(writeText).not.toHaveBeenCalled();
 });
 
 it.each([false, true])(
@@ -305,42 +314,28 @@ it.each([false, true])(
   },
 );
 
-it('publishes the capture without touching the system clipboard', async () => {
-  const ir = await convertWebLayersToSourceIR(capturedCard);
-  const target = await editorFor('browser-copy-publish-only');
-
-  copyCapturedLayers(ir);
-  await pasteFromKeyboard(target.interactionTasks);
-
-  expect(writeText).not.toHaveBeenCalled();
-  expect(target.graph.getRootIds()).toHaveLength(1);
-});
-
-it('clears the system clipboard synchronously when a copy begins', async () => {
+it('clears the system clipboard within the gesture and reports synchronous refusal or missing clipboard', async () => {
   const cleared = beginClipboardCopy();
 
   // No await yet: the write must be requested inside the user's gesture.
-  expect(writeText).toHaveBeenCalledTimes(1);
-  expect(writeText).toHaveBeenCalledWith('');
+  expect(writeText).toHaveBeenCalledExactlyOnceWith('');
   await expect(cleared).resolves.toBeUndefined();
-});
 
-it('rejects a copy begun where the system clipboard is unavailable', async () => {
-  Reflect.deleteProperty(navigator, 'clipboard');
-
-  await expect(beginClipboardCopy()).rejects.toThrow(
-    'The system clipboard is unavailable',
-  );
-});
-
-it('turns a synchronously throwing clipboard write into a rejection', async () => {
+  writeText.mockClear();
   writeText.mockImplementationOnce(() => {
     throw new Error('NotAllowedError');
   });
-
-  let cleared: Promise<void> | undefined;
+  let refused: Promise<void> | undefined;
   expect(() => {
-    cleared = beginClipboardCopy();
+    refused = beginClipboardCopy();
   }).not.toThrow();
-  await expect(cleared).rejects.toThrow('NotAllowedError');
+  expect(writeText).toHaveBeenCalledExactlyOnceWith('');
+  await expect(refused).rejects.toThrow('NotAllowedError');
+
+  writeText.mockClear();
+  Reflect.deleteProperty(navigator, 'clipboard');
+  await expect(beginClipboardCopy()).rejects.toThrow(
+    'The system clipboard is unavailable',
+  );
+  expect(writeText).not.toHaveBeenCalled();
 });

@@ -28,6 +28,7 @@ import { createTestNode } from '@repo/engine/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { CONTROL_HEIGHT } from '@/shared/app-shell/metrics';
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
+import { RouterProvider } from '@/navigation/RouterProvider';
 import {
   attachSceneGraph,
   useSceneStore,
@@ -63,9 +64,11 @@ const MODULE_MIN_HEIGHT = 68;
 
 function SidebarHarness() {
   return (
-    <WorkSpaceHarness>
-      <SidebarHomeView />
-    </WorkSpaceHarness>
+    <RouterProvider>
+      <WorkSpaceHarness>
+        <SidebarHomeView />
+      </WorkSpaceHarness>
+    </RouterProvider>
   );
 }
 
@@ -86,8 +89,13 @@ function seedTokens(doc: WorkspaceDoc): void {
 }
 
 /** The view over a page holding a layer, so the Layers module is on screen. */
-function renderView(options?: { tokens?: boolean; layers?: number }) {
+function renderView(options?: {
+  tokens?: boolean;
+  layers?: number;
+  workspaceId?: string;
+}) {
   return renderWithProductData(<SidebarHarness />, {
+    workspaceId: options?.workspaceId,
     setup: (doc) => {
       const page = doc.getPages()[0];
       attachSceneGraph(page!.sceneGraph);
@@ -135,9 +143,19 @@ function regionFor(ruleName: string): HTMLElement {
   return stripOf(ruleName).parentElement as HTMLElement;
 }
 
-/** The hairline the reader sees, inside the strip they can grab. */
-function line(ruleName: string): HTMLElement {
-  return rule(ruleName).firstElementChild as HTMLElement;
+function heightRuleNames(): Array<string | null> {
+  return screen
+    .getAllByRole('separator')
+    .filter((handle) => handle.ariaOrientation === 'horizontal')
+    .map((handle) => handle.ariaLabel);
+}
+
+function expectModuleWidth(module: 'Layers' | 'Tokens', width: number): void {
+  const handle = rule(`Resize ${module} width`);
+  expect(handle.ariaOrientation).toBe('vertical');
+  expect(handle.getAttribute('aria-valuenow')).toBe(String(width));
+  expect(handle.parentElement?.style.width).toBe(`${width}px`);
+  expect(handle.parentElement?.contains(card(module))).toBe(true);
 }
 
 /** The gap the column keeps between two cards, and the rule's own thickness. */
@@ -256,16 +274,61 @@ afterEach(() => {
 });
 
 describe('SidebarHomeView — module widths', () => {
-  it('shrinks collapsed Layers and restores its chosen size and handles on reopen', async () => {
-    const { user } = await renderView();
-    await dragModuleWidth(user, 'Layers', DRAG_DELTA);
-    await dragRule(user, 'Resize Layers', DRAG_DELTA);
-    const chosenHeight = card('Layers').style.height;
+  it('restores independently dragged widths and the first pinned height after immediate close, then collapses Layers', async () => {
+    useCanvasTokensStore.setState({ requested: true });
+    const first = await renderView({ tokens: true });
+    expect(
+      screen
+        .getAllByRole('separator')
+        .filter((handle) => handle.ariaOrientation === 'vertical')
+        .map((handle) => handle.ariaLabel),
+    ).toEqual(['Resize Layers width', 'Resize Tokens width']);
+    expectModuleWidth('Layers', 240);
+    expectModuleWidth('Tokens', 264);
+
+    await dragModuleWidth(first.user, 'Tokens', DRAG_DELTA);
+    expectModuleWidth('Tokens', 304);
+    const outline = rule('Resize Tokens width').querySelector<HTMLElement>(
+      '[data-panel-resize-outline]',
+    );
+    expect(outline?.style.width).toBe('304px');
+    expect(outline?.style.borderRadius).toBe('12px');
+    expectModuleWidth('Layers', 240);
+    await dragModuleWidth(first.user, 'Layers', -20);
+    expectModuleWidth('Layers', 220);
+    expectModuleWidth('Tokens', 304);
+
+    // Layers is the last card for its first height drag. Unmount immediately
+    // after release so the initial pin must survive closing the workspace.
+    act(() => useCanvasTokensStore.setState({ requested: false }));
+    expect(card('Layers').style.height).toBe('');
+    expect(storedHeights()).toEqual({});
+    await dragRule(first.user, 'Resize Layers', DRAG_DELTA);
+    expect(card('Layers').classList.contains('shrink-0')).toBe(true);
+    first.unmount();
+    await first.doc.destroy();
+
+    useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
+    useCanvasTokensStore.setState({ requested: true });
+    const reopened = await renderView({
+      workspaceId: first.doc.id,
+      tokens: true,
+    });
+    expect(reopened.doc).not.toBe(first.doc);
+    expect(reopened.doc.id).toBe(first.doc.id);
+    expectModuleWidth('Tokens', 304);
+    expectModuleWidth('Layers', 220);
+    const pinned = LAYERS_SEED_HEIGHT + DRAG_DELTA;
+    expect(card('Layers').style.height).toBe(`${pinned}px`);
+    expect(card('Layers').classList.contains('shrink-0')).toBe(false);
+    await waitFor(() =>
+      expect(storedHeights()).toEqual({ [first.doc.id]: { layers: pinned } }),
+    );
+
+    await dragModuleWidth(reopened.user, 'Layers', 60);
+    expectModuleWidth('Layers', 280);
     const toggle = screen.getByRole('button', { name: 'Layers' });
-    expect(toggle.classList.contains('w-full')).toBe(true);
-
-    await user.click(toggle);
-
+    await reopened.user.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(toggle.style.height).toBe(`${CONTROL_HEIGHT}px`);
     expect(regionOf('Layers').style.width).toBe('fit-content');
@@ -274,80 +337,23 @@ describe('SidebarHomeView — module widths', () => {
       screen.queryByRole('separator', { name: /^Resize Layers/ }),
     ).toBeNull();
 
-    await user.click(toggle);
-
+    await reopened.user.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(toggle.style.height).toBe('');
-    expect(regionOf('Layers').style.width).toBe('280px');
-    expect(card('Layers').style.height).toBe(chosenHeight);
-    expect(rule('Resize Layers width')).toBeTruthy();
-    expect(rule('Resize Layers')).toBeTruthy();
-  });
+    expectModuleWidth('Layers', 280);
+    expect(card('Layers').style.height).toBe(`${pinned}px`);
+    expect(rule('Resize Layers').ariaOrientation).toBe('horizontal');
 
-  it('gives each card its own rounded right-edge handle', async () => {
-    useCanvasTokensStore.setState({ requested: true });
-    await renderView({ tokens: true });
-
-    expect(
-      screen
-        .getAllByRole('separator')
-        .filter((handle) => handle.ariaOrientation === 'vertical')
-        .map((handle) => handle.ariaLabel),
-    ).toEqual(['Resize Layers width', 'Resize Tokens width']);
-
-    // Layers starts a little narrower than the other cards.
-    const defaultWidths = { Layers: '240px', Tokens: '264px' };
-    for (const module of ['Layers', 'Tokens'] as const) {
-      const handle = rule(`Resize ${module} width`);
-      const surfaceRegion = handle.parentElement as HTMLElement;
-      const outline = handle.querySelector('[data-panel-resize-outline]');
-
-      expect(surfaceRegion.style.width).toBe(defaultWidths[module]);
-      expect(surfaceRegion.contains(card(module))).toBe(true);
-      expect(handle.className).toContain('w-6');
-      expect(handle.className).toContain('translate-x-1/2');
-      expect(outline).toBeInstanceOf(HTMLElement);
-      expect((outline as HTMLElement).style.borderRadius).toBe('12px');
-    }
-  });
-
-  it('resizes only the card whose right edge is dragged', async () => {
-    useCanvasTokensStore.setState({ requested: true });
-    const { user } = await renderView({ tokens: true });
-
-    const tokensRegion = rule('Resize Tokens width')
-      .parentElement as HTMLElement;
-    const layersRegion = rule('Resize Layers width')
-      .parentElement as HTMLElement;
-
-    await dragModuleWidth(user, 'Tokens', DRAG_DELTA);
-
-    expect(tokensRegion.style.width).toBe('304px');
-    expect(layersRegion.style.width).toBe('240px');
-    expect(rule('Resize Tokens width').getAttribute('aria-valuenow')).toBe(
-      '304',
-    );
-    expect(rule('Resize Layers width').getAttribute('aria-valuenow')).toBe(
-      '240',
-    );
-  });
-
-  it('restores each chosen card width independently', async () => {
-    useCanvasTokensStore.setState({ requested: true });
-    const first = await renderView({ tokens: true });
-    await dragModuleWidth(first.user, 'Tokens', DRAG_DELTA);
-    await dragModuleWidth(first.user, 'Layers', -20);
-
-    cleanup();
+    reopened.unmount();
+    await reopened.doc.destroy();
     useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
-
-    await renderView({ tokens: true });
-    expect(rule('Resize Tokens width').parentElement?.style.width).toBe(
-      '304px',
-    );
-    expect(rule('Resize Layers width').parentElement?.style.width).toBe(
-      '220px',
-    );
+    useCanvasTokensStore.setState({ requested: false });
+    const other = await renderView();
+    expect(other.doc.id).not.toBe(first.doc.id);
+    expect(card('Layers').style.height).toBe('');
+    expect(storedHeights()).toEqual({ [first.doc.id]: { layers: pinned } });
+    other.unmount();
+    await other.doc.destroy();
   });
 });
 
@@ -391,62 +397,13 @@ describe('SidebarHomeView — module heights', () => {
     expect(card('Layers').style.height).toBe('338px');
   });
 
-  it('sizes every module itself until a rule is dragged', async () => {
-    useCanvasTokensStore.setState({ requested: true });
-    await renderView({ tokens: true });
-
-    // No height anywhere: the card carries its ceiling and nothing else, and
-    // the box the column measures carries nothing at all. That is what leaves
-    // the automatic rules — content, ceiling, give-way order — in charge.
-    expect(card('Layers').style.height).toBe('');
-    expect(regionOf('Layers').style.height).toBe('');
-
-    // And nothing has been remembered, because nothing has been said.
-    expect(storedHeights()).toEqual({});
-  });
-
-  it('moves the bottom rule to Tokens when its palette is shown', async () => {
-    await renderView({ tokens: true });
-    expect(rule('Resize Layers')).toBeTruthy();
-    expect(
-      screen.queryByRole('separator', { name: 'Resize Tokens' }),
-    ).toBeNull();
-    act(() => useCanvasTokensStore.setState({ requested: true }));
-    expect(rule('Resize Layers')).toBeTruthy();
-    expect(rule('Resize Tokens')).toBeTruthy();
-  });
-
-  it('names each horizontal rule after the module edge it moves', async () => {
-    useCanvasTokensStore.setState({ requested: true });
-    await renderView({ tokens: true });
-
-    // Two rules in one column, and no two of them the same control.
-    expect(
-      screen
-        .getAllByRole('separator')
-        .filter((handle) => handle.ariaOrientation === 'horizontal')
-        .map((handle) => handle.ariaLabel),
-    ).toEqual(['Resize Layers', 'Resize Tokens']);
-  });
-
-  it('reveals rounded bottom-border affordances on Layers and Tokens', async () => {
-    useCanvasTokensStore.setState({ requested: true });
-    await renderView({ tokens: true });
-
-    for (const name of ['Resize Layers', 'Resize Tokens']) {
-      const outline = rule(name).querySelector('[data-panel-resize-outline]');
-      expect(outline).toBeInstanceOf(HTMLElement);
-      expect((outline as HTMLElement).className).toContain('opacity-0');
-      expect((outline as HTMLElement).className).toContain(
-        'group-hover:opacity-100',
-      );
-      expect((outline as HTMLElement).style.borderRadius).toBe('12px');
-    }
-  });
-
-  it('moves the Layers/Tokens divider without moving Tokens bottom edge', async () => {
+  it('moves an untouched shared divider by equal and opposite amounts and persists both heights', async () => {
     useCanvasTokensStore.setState({ requested: true });
     const { user, doc } = await renderView({ tokens: true });
+    expect(card('Layers').style.height).toBe('');
+    expect(regionFor('Resize Tokens').style.minHeight).toBe('');
+    expect(tokensBox().style.minHeight).toBe('160px');
+    expect(storedHeights()).toEqual({});
 
     await dragRule(user, 'Resize Layers', -DRAG_DELTA);
 
@@ -489,68 +446,86 @@ describe('SidebarHomeView — module heights', () => {
     expect(card('Layers').style.height).toBe(`${measured + DRAG_DELTA}px`);
   });
 
-  it('pins one module without pinning its neighbours', async () => {
-    useCanvasTokensStore.setState({ requested: true });
-    const { user, doc } = await renderView({ tokens: true });
+  it('offers the Tokens rail only for a palette and restores its own pinned bounds after it empties', async () => {
+    const { user, doc } = await renderView();
+    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
+    expect(heightRuleNames()).toEqual(['Resize Layers']);
 
-    await dragRule(user, 'Resize Tokens', DRAG_DELTA);
+    act(() => useCanvasTokensStore.setState({ requested: true }));
+    expect(heightRuleNames()).toEqual(['Resize Layers']);
+    expect(stripOf('Resize Layers').style.height).toBe(`${RULE_THICKNESS}px`);
+    expect(stripOf('Resize Layers').style.bottom).toBe('0px');
+    expect(tokensBox().style.maxHeight).toBe(`${TOKENS_SEED_HEIGHT}px`);
+    expect(tokensBox().style.minHeight).toBe('');
 
-    // Tokens seeds at its own, taller ceiling, so the same pull lands elsewhere.
-    await waitFor(() =>
-      expect(storedHeights()[doc.id]).toEqual({
-        tokens: TOKENS_SEED_HEIGHT + DRAG_DELTA,
-      }),
-    );
-    // The module nobody dragged is untouched, in the column and in
-    // storage alike.
+    act(() => seedTokens(doc));
+    expect(heightRuleNames()).toEqual(['Resize Layers', 'Resize Tokens']);
     expect(card('Layers').style.height).toBe('');
-  });
+    expect(regionOf('Layers').style.height).toBe('');
+    expect(tokensBox().style.maxHeight).toBe(`${TOKENS_SEED_HEIGHT}px`);
+    expect(tokensBox().style.minHeight).toBe('160px');
+    expect(storedHeights()).toEqual({});
 
-  it('claims no more of the column pinned than it did automatically', async () => {
-    useCanvasTokensStore.setState({ requested: true });
-    const { user } = await renderView({ tokens: true });
-
-    const tokens = regionFor('Resize Tokens');
-    // Automatic: no stated minimum at all, so flexbox's own relays whatever the
-    // module asks for.
-    expect(tokens.style.minHeight).toBe('');
-    expect(tokens.style.flexShrink).toBe('100');
+    // Tokens gives way before Layers. Only Layers may shrink past its content.
+    expect(regionFor('Resize Layers').style.flexShrink).toBe('1');
+    expect(regionFor('Resize Layers').style.minHeight).toBe('0px');
+    expect(regionFor('Resize Tokens').style.flexShrink).toBe('100');
+    expect(regionFor('Resize Tokens').style.minHeight).toBe('');
+    expect(stripOf('Resize Tokens').style.bottom).toBe('0px');
 
     await dragRule(user, 'Resize Tokens', DRAG_DELTA);
 
-    // Pinned: the claim is the module's automatic floor — NOT the height the
-    // reader dragged to, which is what would have been taken out of Layers.
+    const pinned = TOKENS_SEED_HEIGHT + DRAG_DELTA;
+    await waitFor(() =>
+      expect(storedHeights()[doc.id]).toEqual({ tokens: pinned }),
+    );
+    expect(card('Layers').style.height).toBe('');
+    expect(regionFor('Resize Layers').style.flexShrink).toBe('1');
+    expect(regionFor('Resize Layers').style.minHeight).toBe('0px');
+    // A tall pinned card still claims only its normal floor in the column.
     expect(regionFor('Resize Tokens').style.minHeight).toBe('160px');
     expect(regionFor('Resize Tokens').style.flexShrink).toBe('100');
     expect(rule('Resize Tokens').getAttribute('aria-valuenow')).toBe(
-      String(TOKENS_SEED_HEIGHT + DRAG_DELTA),
+      String(pinned),
     );
-  });
+    expect(tokensBox().style.minHeight).toBe(`${pinned}px`);
+    expect(tokensBox().style.maxHeight).toBe(`${pinned}px`);
+    expect(stripOf('Resize Tokens').style.top).toBe(
+      `${pinned - RULE_THICKNESS}px`,
+    );
+    expect(stripOf('Resize Tokens').style.bottom).toBe('');
 
-  it('leaves the give-way order alone while nothing is pinned', async () => {
-    useCanvasTokensStore.setState({ requested: true });
-    await renderView({ tokens: true });
+    // The Set is switched off, so the module has a sentence where its palette
+    // was — the same state a reader reaches by deleting the last Token.
+    act(() => {
+      doc.tokenStore.setTokenSetStatus('brand', 'disabled');
+    });
 
-    // Tokens first (100), then Layers (1) — the factors
-    // the modules themselves carried before any of this. Only Layers may be
-    // squeezed past its own content, because only Layers scrolls.
-    expect(regionFor('Resize Layers').style.flexShrink).toBe('1');
-    expect(regionFor('Resize Tokens').style.flexShrink).toBe('100');
+    expect(
+      screen.queryByRole('separator', { name: 'Resize Tokens' }),
+    ).toBeNull();
+    expect(heightRuleNames()).toEqual(['Resize Layers']);
+    expect(stripOf('Resize Layers').style.bottom).toBe('0px');
+    // The empty palette returns to its automatic bounds without taking a floor.
+    expect(tokensBox().style.maxHeight).toBe(`${TOKENS_SEED_HEIGHT}px`);
+    expect(tokensBox().style.minHeight).toBe('');
+    expect(card('Tokens').classList.contains('flex-1')).toBe(false);
+    // Ignored while empty — not deleted. Content can come back.
+    expect(storedHeights()[doc.id]).toEqual({ tokens: pinned });
 
-    expect(regionFor('Resize Layers').style.minHeight).toBe('0px');
-    expect(regionFor('Resize Tokens').style.minHeight).toBe('');
-  });
-
-  it('holds the give-way order while a neighbour is pinned', async () => {
-    useCanvasTokensStore.setState({ requested: true });
-    const { user } = await renderView({ tokens: true });
-
-    await dragRule(user, 'Resize Tokens', DRAG_DELTA);
-
-    // Nothing about the modules ABOVE the pinned one changed: same factors,
-    // same minimum, so the column has the same answer to give.
-    expect(regionFor('Resize Layers').style.flexShrink).toBe('1');
-    expect(regionFor('Resize Layers').style.minHeight).toBe('0px');
+    // And it does, with the reader's arrangement still on it.
+    act(() => {
+      doc.tokenStore.setTokenSetStatus('brand', 'enabled');
+    });
+    expect(heightRuleNames()).toEqual(['Resize Layers', 'Resize Tokens']);
+    expect(rule('Resize Tokens').getAttribute('aria-valuenow')).toBe(
+      String(pinned),
+    );
+    expect(tokensBox().style.minHeight).toBe(`${pinned}px`);
+    expect(tokensBox().style.maxHeight).toBe(`${pinned}px`);
+    expect(stripOf('Resize Tokens').style.top).toBe(
+      `${pinned - RULE_THICKNESS}px`,
+    );
   });
 
   it('stops a drag at the column’s own bottom, not at the window’s', async () => {
@@ -573,59 +548,6 @@ describe('SidebarHomeView — module heights', () => {
     expect(card('Layers').style.height).toBe(
       `${room - COLUMN_BOTTOM_INSET - RULE_THICKNESS}px`,
     );
-  });
-
-  it('lets a pinned card paint past the column when nothing is under it', async () => {
-    const { user } = await renderView();
-
-    // Layers ENDS the column here. Refusing to shrink is what lets it overflow
-    // the box the column gave it and paint past the column's bottom, over the
-    // canvas — which is what dragging its bottom edge down has to mean.
-    place(regionFor('Resize Layers'), {
-      top: window.innerHeight - 400,
-      height: LAYERS_SEED_HEIGHT,
-    });
-    await dragRule(user, 'Resize Layers', DRAG_DELTA);
-
-    expect(card('Layers').className).toContain('shrink-0');
-  });
-
-  it('keeps a pinned card inside its box when a card sits under it', async () => {
-    useCanvasTokensStore.setState({ requested: true });
-    const { user } = await renderView({ tokens: true });
-
-    place(regionFor('Resize Layers'), {
-      top: window.innerHeight - 600,
-      height: LAYERS_SEED_HEIGHT,
-    });
-    await dragRule(user, 'Resize Layers', DRAG_DELTA);
-
-    // The same refusal that is right at the bottom paints straight over the
-    // card below it anywhere else — Layers ran on underneath the Tokens
-    // module, its rows showing past both of that card's edges. Pinned or not,
-    // a module with something below stays inside its box; the drag range is
-    // what keeps its height honest there.
-    expect(card('Layers').className).not.toContain('shrink-0');
-  });
-
-  it('stops the shared divider at Tokens hard minimum', async () => {
-    useCanvasTokensStore.setState({ requested: true });
-    const { user } = await renderView({ tokens: true });
-
-    const room = 760;
-    place(regionFor('Resize Layers'), {
-      top: window.innerHeight - room,
-      height: LAYERS_SEED_HEIGHT,
-    });
-
-    await dragRule(user, 'Resize Layers', 400);
-
-    // Their outer footprint stays fixed. Layers may therefore take everything
-    // Tokens can give, but no more than leaves Tokens at its hard 68px minimum.
-    expect(card('Layers').style.height).toBe(
-      `${LAYERS_SEED_HEIGHT + TOKENS_SEED_HEIGHT - MODULE_MIN_HEIGHT}px`,
-    );
-    expect(tokensBox().style.minHeight).toBe(`${MODULE_MIN_HEIGHT}px`);
   });
 
   it('does not take space from a lower card already at its minimum', async () => {
@@ -661,8 +583,10 @@ describe('SidebarHomeView — module heights', () => {
   });
 
   it('reports the shared range when a module appears below it', async () => {
-    // Tokens seeded in the document, but not yet asked onto the canvas.
+    // A real palette exists in the document but does not open by itself.
     const { user } = await renderView({ tokens: true });
+    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
+    expect(heightRuleNames()).toEqual(['Resize Layers']);
 
     const room = 760;
     place(regionFor('Resize Layers'), {
@@ -689,6 +613,7 @@ describe('SidebarHomeView — module heights', () => {
     // And the drag lands where the rule says it does.
     await dragRule(user, 'Resize Layers', 400);
     expect(card('Layers').style.height).toBe(`${sharedMax}px`);
+    expect(tokensBox().style.minHeight).toBe(`${MODULE_MIN_HEIGHT}px`);
   });
 
   it('leaves its own height alone while its OWN rule is held', async () => {
@@ -736,134 +661,6 @@ describe('SidebarHomeView — module heights', () => {
     });
     expect(card('Layers').style.height).toBe(
       `${room - COLUMN_BOTTOM_INSET - RULE_THICKNESS}px`,
-    );
-  });
-
-  it('offers no rule while it has nothing to scale', async () => {
-    useCanvasTokensStore.setState({ requested: true });
-    await renderView();
-
-    // The card is still there — it has to say WHY it is empty.
-    expect(card('Tokens')).toBeTruthy();
-    expect(
-      screen.queryByRole('separator', { name: 'Resize Tokens' }),
-    ).toBeNull();
-  });
-
-  it('leaves the bottom-most rule with the module above an empty one', async () => {
-    useCanvasTokensStore.setState({ requested: true });
-    await renderView();
-
-    // Tokens is on screen and last, but carries no rule — so the column's
-    // bottom-most rule is Layers', and the reader can still divide the stack.
-    expect(
-      screen
-        .getAllByRole('separator')
-        .filter((handle) => handle.ariaOrientation === 'horizontal')
-        .map((handle) => handle.ariaLabel),
-    ).toEqual(['Resize Layers']);
-
-    // It belongs to Layers, not to a synthetic surface joining Layers and the
-    // empty Tokens card, so its visible affordance stays on Layers' own border.
-    expect(stripOf('Resize Layers').style.bottom).toBe('0px');
-  });
-
-  it('ignores an empty module’s stored height without forgetting it', async () => {
-    useCanvasTokensStore.setState({ requested: true });
-    const { user, doc } = await renderView({ tokens: true });
-
-    await dragRule(user, 'Resize Tokens', DRAG_DELTA);
-    const pinned = TOKENS_SEED_HEIGHT + DRAG_DELTA;
-    expect(tokensBox().style.maxHeight).toBe(`${pinned}px`);
-    await waitFor(() =>
-      expect(storedHeights()[doc.id]).toEqual({ tokens: pinned }),
-    );
-
-    // The Set is switched off, so the module has a sentence where its palette
-    // was — the same state a reader reaches by deleting the last Token.
-    act(() => {
-      doc.tokenStore.setTokenSetStatus('brand', 'disabled');
-    });
-
-    expect(
-      screen.queryByRole('separator', { name: 'Resize Tokens' }),
-    ).toBeNull();
-    // Sizing itself again: its ceiling back, no floor held for a palette that
-    // is not there, and no stretch to fill a height nobody is asking for now.
-    expect(tokensBox().style.maxHeight).toBe(`${TOKENS_SEED_HEIGHT}px`);
-    expect(tokensBox().style.minHeight).toBe('');
-    expect(card('Tokens').className).not.toContain('flex-1');
-    // Ignored while empty — not deleted. Content can come back.
-    expect(storedHeights()[doc.id]).toEqual({ tokens: pinned });
-
-    // And it does, with the reader's arrangement still on it.
-    act(() => {
-      doc.tokenStore.setTokenSetStatus('brand', 'enabled');
-    });
-    expect(rule('Resize Tokens')).toBeTruthy();
-    expect(tokensBox().style.maxHeight).toBe(`${pinned}px`);
-  });
-
-  it('keeps a shared divider on the upper card’s own bottom border', async () => {
-    useCanvasTokensStore.setState({ requested: true });
-    await renderView({ tokens: true });
-
-    const strip = stripOf('Resize Layers');
-    expect(strip.style.height).toBe(`${RULE_THICKNESS}px`);
-    expect(strip.style.bottom).toBe('0px');
-    expect(line('Resize Layers').style.top).toBe('');
-    expect(line('Resize Layers').className).toContain('top-1/2');
-  });
-
-  it('draws the last module’s rule on its own bottom edge', async () => {
-    useCanvasTokensStore.setState({ requested: true });
-    const { user } = await renderView({ tokens: true });
-
-    // No gap under the last module to centre in — the canvas is not a card —
-    // so the rule IS the edge, drawn where the handle sits rather than across
-    // its middle.
-    expect(stripOf('Resize Tokens').style.bottom).toBe('0px');
-    expect(line('Resize Tokens').className).toContain('top-1/2');
-
-    await dragRule(user, 'Resize Tokens', DRAG_DELTA);
-
-    // Pinned, the card paints past a region the column has squeezed, so the
-    // rule is measured from the top instead — still the card's bottom edge.
-    const pinned = TOKENS_SEED_HEIGHT + DRAG_DELTA;
-    expect(stripOf('Resize Tokens').style.top).toBe(
-      `${pinned - RULE_THICKNESS}px`,
-    );
-    expect(stripOf('Resize Tokens').style.bottom).toBe('');
-  });
-
-  it('keeps one workspace’s heights out of another’s column', async () => {
-    const first = await renderView();
-    await dragRule(first.user, 'Resize Layers', DRAG_DELTA);
-    const pinned = LAYERS_SEED_HEIGHT + DRAG_DELTA;
-    await waitFor(() =>
-      expect(storedHeights()[first.doc.id]).toEqual({ layers: pinned }),
-    );
-    cleanup();
-    const second = await renderView();
-    expect(second.doc.id).not.toBe(first.doc.id);
-    expect(card('Layers').style.height).toBe('');
-    expect(storedHeights()[first.doc.id]).toEqual({ layers: pinned });
-  });
-
-  it('re-opens a workspace on the height it was left at after an immediate close', async () => {
-    const { user, doc } = await renderView();
-    await dragRule(user, 'Resize Layers', DRAG_DELTA);
-    cleanup();
-    await renderWithProductData(<SidebarHarness />, {
-      workspaceId: doc.id,
-      setup: (reopenedDoc) => {
-        const page = reopenedDoc.getPages()[0]!;
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createTestNode('rect'), name: 'Rect A' });
-      },
-    });
-    expect(card('Layers').style.height).toBe(
-      `${LAYERS_SEED_HEIGHT + DRAG_DELTA}px`,
     );
   });
 });

@@ -19,7 +19,7 @@ import {
   vi,
   type MockInstance,
 } from 'vitest';
-import { act, cleanup } from '@testing-library/react';
+import { act, cleanup, screen } from '@testing-library/react';
 import { createTestNode } from '@repo/engine/testing';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
@@ -85,8 +85,9 @@ function rowRendersDuring(write: () => void): number {
 }
 
 describe('layers selection fan-out', () => {
-  it('does no row work for a selection write that changes nothing', async () => {
-    await renderWideTree();
+  it('does row work only where selection changes throughout clicks and a marquee', async () => {
+    const { ids } = await renderWideTree();
+    expect(screen.getAllByRole('treeitem')).toHaveLength(ROW_COUNT);
 
     // Exactly what a marquee over empty space does on every pointermove.
     const renders = rowRendersDuring(() =>
@@ -94,38 +95,33 @@ describe('layers selection fan-out', () => {
     );
 
     expect(renders).toBe(0);
-  });
-
-  it('re-renders only the rows whose selected state changed', async () => {
-    const { ids } = await renderWideTree();
 
     // Nothing selected → one row selected: that row alone changed.
     const first = rowRendersDuring(() =>
-      useSelectionStore
-        .getState()
-        .setSelection([nodeSceneTarget(ids[0]!)]),
+      useSelectionStore.getState().setSelection([nodeSceneTarget(ids[0]!)]),
     );
     expect(first).toBeLessThanOrEqual(2);
+    expect(screen.getByRole('treeitem', { name: 'Rect 0' }).ariaSelected).toBe(
+      'true',
+    );
 
     // One row selected → a different row selected: two rows changed.
     const moved = rowRendersDuring(() =>
-      useSelectionStore
-        .getState()
-        .setSelection([nodeSceneTarget(ids[1]!)]),
+      useSelectionStore.getState().setSelection([nodeSceneTarget(ids[1]!)]),
     );
     expect(moved).toBeLessThanOrEqual(4);
+    expect(screen.getByRole('treeitem', { name: 'Rect 0' }).ariaSelected).toBe(
+      'false',
+    );
+    expect(screen.getByRole('treeitem', { name: 'Rect 1' }).ariaSelected).toBe(
+      'true',
+    );
 
     // Re-asserting the SAME selection changes nothing and must cost nothing.
     const repeat = rowRendersDuring(() =>
-      useSelectionStore
-        .getState()
-        .setSelection([nodeSceneTarget(ids[1]!)]),
+      useSelectionStore.getState().setSelection([nodeSceneTarget(ids[1]!)]),
     );
     expect(repeat).toBe(0);
-  });
-
-  it('grows a marquee by one row at a time without re-rendering the rest', async () => {
-    const { ids } = await renderWideTree();
 
     // Seed a 10-row marquee, then extend it by one — the shape of a drag that
     // is sweeping across the page picking up elements as it goes.
@@ -135,12 +131,18 @@ describe('layers selection fan-out', () => {
         .setSelection(ids.slice(0, 10).map(nodeSceneTarget)),
     );
 
-    const renders = rowRendersDuring(() =>
+    const added = rowRendersDuring(() =>
       useSelectionStore
         .getState()
         .setSelection(ids.slice(0, 11).map(nodeSceneTarget)),
     );
 
-    expect(renders).toBeLessThanOrEqual(2);
+    expect(added).toBeLessThanOrEqual(2);
+    expect(screen.getByRole('treeitem', { name: 'Rect 10' }).ariaSelected).toBe(
+      'true',
+    );
+    expect(screen.getByRole('treeitem', { name: 'Rect 11' }).ariaSelected).toBe(
+      'false',
+    );
   });
 });

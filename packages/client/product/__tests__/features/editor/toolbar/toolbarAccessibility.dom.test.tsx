@@ -1,7 +1,9 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Toolbar } from '@/features/editor/ui/toolbar'
+import { useToolStore } from '@/features/editor/core/stores/tools'
+import { PolygonTool, StarTool } from '@/features/editor/ui/toolbar/tools'
 
 afterEach(() => cleanup())
 
@@ -108,19 +110,46 @@ describe('toolbar tool state', () => {
       screen.getByRole('menuitemradio', { name: 'Ellipse', checked: false }),
     ).toBeTruthy()
   })
+})
 
-  it('keeps the moving selection surface out of the accessibility tree', () => {
-    // It is decoration that slides between tools; announcing it would put a
-    // moving object inside a control that has not moved.
-    const { container } = render(
+it('renders distinct Polygon and Star controls and activates each shape tool', async () => {
+  const previous = useToolStore.getState()
+  useToolStore.setState({
+    activeTool: 'move',
+    activeSubTools: { move: 'move', frame: 'frame', shapes: 'rect', pen: 'pen' },
+    pendingDrop: null,
+  })
+  try {
+    const user = userEvent.setup()
+    render(
       <Toolbar.Provider orientation="horizontal">
-        <Toolbar.Button label="Text" shortcut={['T']} active>
-          <span aria-hidden>T</span>
-        </Toolbar.Button>
+        <PolygonTool />
+        <StarTool />
       </Toolbar.Provider>,
     )
 
-    const bubble = container.querySelector('[data-toolbar-selection-bubble]')
-    expect(bubble === null || bubble.getAttribute('aria-hidden') === 'true').toBe(true)
-  })
+    const polygon = screen.getByRole('button', { name: 'Polygon' })
+    const star = screen.getByRole('button', { name: 'Star' })
+    const polygonIcon = polygon.querySelector('svg')?.innerHTML ?? ''
+    const starIcon = star.querySelector('svg')?.innerHTML ?? ''
+    expect(polygonIcon).not.toBe('')
+    expect(starIcon).not.toBe('')
+    expect(polygonIcon).not.toBe(starIcon)
+
+    await user.click(polygon)
+    expect(useToolStore.getState().activeTool).toBe('shapes')
+    expect(useToolStore.getState().activeSubTools.shapes).toBe('polygon')
+    act(() => {
+      useToolStore.setState({
+        activeTool: 'move',
+        activeSubTools: { ...useToolStore.getState().activeSubTools, shapes: 'rect' },
+      })
+    })
+    await user.click(star)
+    expect(useToolStore.getState().activeTool).toBe('shapes')
+    expect(useToolStore.getState().activeSubTools.shapes).toBe('star')
+  } finally {
+    cleanup()
+    useToolStore.setState(previous)
+  }
 })

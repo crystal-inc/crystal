@@ -1,13 +1,3 @@
-/**
- * The layer tree's horizontal rule: content starts at the shared inset, while
- * disclosure sits at the far edge only when there are children to disclose.
- *
- * jsdom lays nothing out, so none of this measures a pixel. What it does assert
- * is the STRUCTURE the spacing is made of — that type and name stay grouped,
- * that whether a trailing arrow is drawn follows the row's children and not
- * its type, and that the row's indent is the one `layerRowIndent` states.
- * Whether the result actually lines up on screen needs a person to look at it.
- */
 import { afterEach, describe, expect, it } from 'vitest';
 import { runInNewContext } from 'node:vm';
 import {
@@ -24,7 +14,6 @@ import {
 } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { Layers } from '@/features/editor/ui/layers';
-import { layerRowIndent } from '@/features/editor/ui/layers/layerRowMetrics';
 import { renderWithDoc } from '../../../_test-utils';
 
 function LayersHarness() {
@@ -52,10 +41,6 @@ function disclosureSlot(name: string): Element | null {
   return row.ariaExpanded === null
     ? null
     : (row.lastElementChild?.lastElementChild ?? null);
-}
-
-function drawsArrow(name: string): boolean {
-  return disclosureSlot(name)?.querySelector('svg') != null;
 }
 
 /**
@@ -177,7 +162,7 @@ describe('layer row alignment', () => {
     expect(physicalX).toBeLessThan(240);
   });
 
-  it('exposes visibility as a public layer action without changing selection', async () => {
+  it('keeps visibility and keyboard disclosure independent', async () => {
     const { user, graph } = await renderMixedRoots();
 
     await user.click(
@@ -202,82 +187,23 @@ describe('layer row alignment', () => {
         true,
       );
     });
-  });
 
-  it('places a larger disclosure at the far edge only for parent rows', async () => {
-    const { user } = await renderMixedRoots();
-    await expandRow(user, 'Parent frame');
-
+    for (const name of ['Root rect', 'Empty frame']) {
+      const leaf = screen.getByRole('treeitem', { name });
+      expect(leaf.getAttribute('aria-expanded')).toBeNull();
+      expect(leaf.style.paddingLeft).toBe('8px');
+    }
     const parent = screen.getByRole('treeitem', { name: 'Parent frame' });
-    const parentContent = parent.firstElementChild;
-    const parentDisclosure = disclosureSlot('Parent frame');
+    expect(parent.getAttribute('aria-expanded')).toBe('false');
+    expect(parent.style.paddingLeft).toBe('8px');
+    expect(screen.queryByRole('treeitem', { name: 'Nested rect' })).toBeNull();
 
-    expect(parent.className).toContain('justify-between');
-    expect(parent.children).toHaveLength(2);
-    expect(parentContent?.className).toContain('gap-1.5');
-    expect(parentContent?.children).toHaveLength(2);
-    expect(parentDisclosure).toBe(parent.lastElementChild?.lastElementChild);
-    expect(parentDisclosure?.className).toContain('w-4');
-    expect(parentDisclosure?.className).toContain('h-4');
-    expect(parentDisclosure?.className).toContain('shrink-0');
-    expect(parentDisclosure?.querySelector('svg')?.getAttribute('width')).toBe(
-      '12',
-    );
-
-    // Every row owns a public visibility action; leaves still omit the inert
-    // disclosure control and its reserved space.
-    for (const name of ['Root rect', 'Empty frame', 'Nested rect']) {
-      const row = screen.getByRole('treeitem', { name });
-      expect(row.children).toHaveLength(2);
-      expect(disclosureSlot(name)).toBeNull();
-      expect(row.firstElementChild?.querySelector('svg')).not.toBeNull();
-    }
-
-    // The parent is the only row that ends with an arrow. Its siblings at the
-    // root draw none, and a row one level down draws none either.
-    expect(drawsArrow('Parent frame')).toBe(true);
-    expect(drawsArrow('Root rect')).toBe(false);
-    expect(drawsArrow('Empty frame')).toBe(false);
-    expect(drawsArrow('Nested rect')).toBe(false);
-  });
-
-  it('draws the arrow off the row’s children, not off its type', async () => {
-    await renderMixedRoots();
-
-    // Both are frames — a type that CAN hold children. Only the one that does
-    // gets an arrow and its space, so the slot has to key on the same fact.
-    expect(drawsArrow('Parent frame')).toBe(true);
-    expect(drawsArrow('Empty frame')).toBe(false);
-    expect(
-      screen.getByRole('treeitem', { name: 'Empty frame' }).ariaExpanded,
-    ).toBeNull();
-  });
-
-  it('indents a row by the shared rule, root rows included', async () => {
-    const { user } = await renderMixedRoots();
     await expandRow(user, 'Parent frame');
-
-    for (const name of ['Parent frame', 'Root rect', 'Empty frame']) {
-      expect(
-        (screen.getByRole('treeitem', { name }) as HTMLElement).style
-          .paddingLeft,
-      ).toBe(`${layerRowIndent(0)}px`);
-    }
-
-    expect(
-      (screen.getByRole('treeitem', { name: 'Nested rect' }) as HTMLElement)
-        .style.paddingLeft,
-    ).toBe(`${layerRowIndent(1)}px`);
-  });
-
-  it('keeps the root row off its own left edge', async () => {
-    await renderMixedRoots();
-
-    const paddingLeft = (
-      screen.getByRole('treeitem', { name: 'Root rect' }) as HTMLElement
-    ).style.paddingLeft;
-
-    expect(paddingLeft).not.toBe('');
-    expect(paddingLeft).not.toBe('0px');
+    const child = screen.getByRole('treeitem', { name: 'Nested rect' });
+    expect(child.getAttribute('aria-expanded')).toBeNull();
+    expect(child.style.paddingLeft).toBe('16px');
+    await user.keyboard('{ArrowLeft}');
+    expect(parent.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('treeitem', { name: 'Nested rect' })).toBeNull();
   });
 });

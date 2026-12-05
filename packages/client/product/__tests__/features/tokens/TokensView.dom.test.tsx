@@ -62,8 +62,8 @@ afterEach(() => {
 });
 
 describe('Tokens panel — List', () => {
-  it('has the header rows and opens separate management', async () => {
-    await renderTokensPanel({ setup: seed });
+  it('opens direct theme creation when there are tokens but no themes', async () => {
+    const { user } = await renderTokensPanel({ setup: seed });
     // List | Table is its own first row; the List is what is showing.
     const viewSwitch = within(screen.getByRole('group', { name: 'View' }));
     expect(
@@ -83,18 +83,11 @@ describe('Tokens panel — List', () => {
     expect(screen.getByRole('button', { name: 'Manage' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Tools' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add token set' })).toBeNull();
-  });
 
-  it('lists applicable tokens across Sets and hides reference-only ones by default', async () => {
-    await renderTokensPanel({ setup: seed });
     const list = screen.getByRole('region', { name: 'Tokens' });
     expect(within(list).getByRole('button', { name: /^primary/ })).toBeTruthy();
     expect(within(list).getByRole('button', { name: /^md/ })).toBeTruthy();
     expect(within(list).queryByRole('button', { name: /^blue/ })).toBeNull();
-  });
-
-  it('opens direct theme creation when there are tokens but no themes', async () => {
-    const { user } = await renderTokensPanel({ setup: seed });
     await user.click(screen.getByRole('button', { name: 'Add theme' }));
     expect(screen.getByRole('region', { name: 'Manage' })).toBeTruthy();
     const field = await screen.findByLabelText('New theme name');

@@ -111,13 +111,29 @@ describe('useTokenPanelActions', () => {
     clearAllToasts();
   });
 
-  it('deleting a token asks for confirmation, then removes it on confirm', async () => {
+  it('ignores a same-Set move, cancels deletion, and only deletes on confirmation', async () => {
     const { user, doc } = await renderWithDoc(
       <Harness />,
       {
         setup: seedSet,
       },
     );
+
+    const before = Y.encodeStateAsUpdate(doc.ydoc);
+    const undoDepth = doc.undo.undoStackLength;
+
+    await user.click(
+      screen.getByRole('button', { name: 'Move brand to its own set' }),
+    );
+
+    expect([...Y.encodeStateAsUpdate(doc.ydoc)]).toEqual([...before]);
+    expect(doc.undo.undoStackLength).toBe(undoDepth);
+    expect(getTestToken(doc.tokenStore, SET_ID, 'color.brand')).toBeDefined();
+    expect(getToastsSnapshot()).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Delete brand' }));    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(getTestToken(doc.tokenStore, SET_ID, 'color.brand')).toBeDefined();
 
     await user.click(screen.getByRole('button', { name: 'Delete brand' }));
 
@@ -133,60 +149,7 @@ describe('useTokenPanelActions', () => {
     expect(getTestToken(doc.tokenStore, SET_ID, 'color.cta')).toBeDefined();
   });
 
-  it('cancelling the delete confirmation leaves the token in place', async () => {
-    const { user, doc } = await renderWithDoc(
-      <Harness />,
-      {
-        setup: seedSet,
-      },
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Delete brand' }));
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
-
-    expect(getTestToken(doc.tokenStore, SET_ID, 'color.brand')).toBeDefined();
-  });
-
-  /**
-   * Moving a Token to the Set it is already in is nothing at all, so it must
-   * not reach the document: no write, no undo entry, and the Token stays put.
-   */
-  it('moving a Token to its own Set does not touch the document', async () => {
-    const { user, doc } = await renderWithDoc(
-      <Harness />,
-      {
-        setup: seedSet,
-      },
-    );
-    const before = Y.encodeStateAsUpdate(doc.ydoc);
-    const undoDepth = doc.undo.undoStackLength;
-
-    await user.click(
-      screen.getByRole('button', { name: 'Move brand to its own set' }),
-    );
-
-    expect([...Y.encodeStateAsUpdate(doc.ydoc)]).toEqual([...before]);
-    expect(doc.undo.undoStackLength).toBe(undoDepth);
-    expect(getTestToken(doc.tokenStore, SET_ID, 'color.brand')).toBeDefined();
-    expect(getToastsSnapshot()).toHaveLength(0);
-  });
-
-  it('renaming a group calls through to the store', async () => {
-    const { user, doc } = await renderWithDoc(
-      <Harness />,
-      {
-        setup: seedSet,
-      },
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Rename group' }));
-
-    expect(getTestToken(doc.tokenStore, SET_ID, 'palette.brand')).toBeDefined();
-    expect(getTestToken(doc.tokenStore, SET_ID, 'palette.cta')).toBeDefined();
-    expect(getTestToken(doc.tokenStore, SET_ID, 'color.brand')).toBeUndefined();
-  });
-
-  it('duplicating a group calls through to the store', async () => {
+  it('duplicates and renames a group without touching the independent copy', async () => {
     const { user, doc } = await renderWithDoc(
       <Harness />,
       {
@@ -204,6 +167,13 @@ describe('useTokenPanelActions', () => {
     expect(
       getTestToken(doc.tokenStore, SET_ID, 'color-copy.cta'),
     ).toBeDefined();
+
+    await user.click(screen.getByRole('button', { name: 'Rename group' }));
+
+    expect(getTestToken(doc.tokenStore, SET_ID, 'palette.brand')).toBeDefined();
+    expect(getTestToken(doc.tokenStore, SET_ID, 'palette.cta')).toBeDefined();
+    expect(getTestToken(doc.tokenStore, SET_ID, 'color.brand')).toBeUndefined();
+    expect(getTestToken(doc.tokenStore, SET_ID, 'color-copy.brand')).toBeDefined();
   });
 
   it('bulk group rename supports swaps through one complete batch plan', async () => {

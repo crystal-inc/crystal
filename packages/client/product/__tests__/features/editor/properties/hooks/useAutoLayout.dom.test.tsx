@@ -310,25 +310,7 @@ describe('useAutoLayout', () => {
     },
   );
 
-  it('reports hasAutoLayout for a single layouted frame', async () => {
-    const { doc, wrapper } = await setup();
-    const page = doc.getPages()[0];
-    page.sceneGraph.addNode({
-      ...createTestNode('frame', {
-        children: { clipContent: true, flexLayout: baseLayout },
-      }),
-      id: 'a',
-    });
-
-    const { result } = renderHook(
-      () => useAutoLayout(useResolvedNodeTargets(['a'])),
-      { wrapper },
-    );
-    expect(result.current.hasAutoLayout).toBe(true);
-    expect(result.current.layout?.direction).toBe('horizontal');
-  });
-
-  it('treats absent and explicit wrap defaults as the same multi-selection state', async () => {
+  it('reads a single layout, equivalent defaults, and mixed fields across real selections', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
@@ -351,18 +333,6 @@ describe('useAutoLayout', () => {
       id: 'b',
     });
 
-    const { result } = renderHook(
-      () => useAutoLayout(useResolvedNodeTargets(['a', 'b'])),
-      { wrapper },
-    );
-
-    expect(result.current.hasAutoLayout).toBe(true);
-    expect(result.current.layout).not.toBeNull();
-  });
-
-  it('reports mixed Auto Layout fields independently without hiding shared values', async () => {
-    const { doc, wrapper } = await setup();
-    const page = doc.getPages()[0];
     page.sceneGraph.addNode({
       ...createTestNode('frame', {
         children: {
@@ -378,7 +348,7 @@ describe('useAutoLayout', () => {
           },
         },
       }),
-      id: 'a',
+      id: 'mixed-a',
     });
     page.sceneGraph.addNode({
       ...createTestNode('frame', {
@@ -394,14 +364,24 @@ describe('useAutoLayout', () => {
           },
         },
       }),
-      id: 'b',
+      id: 'mixed-b',
     });
 
-    const { result } = renderHook(
-      () => useAutoLayout(useResolvedNodeTargets(['a', 'b'])),
-      { wrapper },
+    const { result, rerender } = renderHook(
+      (ids: readonly string[]) => useAutoLayout(useResolvedNodeTargets(ids)),
+      { wrapper, initialProps: ['a'] },
     );
+    expect(result.current.hasAutoLayout).toBe(true);
+    expect(result.current.layout?.direction).toBe('horizontal');
 
+    rerender(['a', 'b']);
+    expect(result.current.hasAutoLayout).toBe(true);
+    expect(result.current.layout).toMatchObject({
+      direction: 'horizontal',
+      wrap: false,
+    });
+
+    rerender(['mixed-a', 'mixed-b']);
     expect(result.current.hasAutoLayout).toBe(true);
     expect(result.current.layout).toMatchObject({
       direction: MIXED,

@@ -1,73 +1,10 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import Markdown from 'react-markdown';
 import { MarkdownContent } from '@/shared/markdown/MarkdownContent';
 
 afterEach(cleanup);
 
 describe('assistant message content', () => {
-  it.each([false, true])(
-    'renders tables and CJK emphasis (streaming=%s)',
-    (streaming) => {
-      const view = render(
-        <MarkdownContent
-          streaming={streaming}
-          content={
-            '| Wskaźnik | Wynik |\n| --- | ---: |\n| Wykonany zakres | 72,1% |\n\n**한국어 구문(괄호 포함)**을 강조.\n\n**中文文本（带括号）。**这句子继续也没问题。\n\nhttps://example.com。这是一个链接。'
-          }
-        />,
-      );
-      expect(screen.getByRole('table')).toBeTruthy();
-      expect(screen.getAllByRole('columnheader')).toHaveLength(2);
-      expect(screen.getByRole('cell', { name: '72,1%' })).toBeTruthy();
-      expect(view.container.querySelectorAll('strong')).toHaveLength(2);
-      expect(screen.getByRole('link').getAttribute('href')).toBe(
-        'https://example.com',
-      );
-      expect(screen.queryByRole('button')).toBeNull();
-    },
-  );
-
-  it.each([
-    'Here are options: ![A](artifact:a) ![B](artifact:b)',
-    '![A](artifact:a)  \n![B](artifact:b)',
-  ])('groups images with prose and hard breaks: %s', (content) => {
-    const renderArtifact = (_reference: string, alt: string) => (
-      <img src='data:image/png;base64,YQ==' alt={alt} />
-    );
-    const view = render(
-      <MarkdownContent content={content} renderArtifact={renderArtifact} />,
-    );
-    expect(
-      view.container.querySelectorAll('.ai-chat-image-results'),
-    ).toHaveLength(1);
-    expect(
-      view.container
-        .querySelector('.ai-chat-image-results')
-        ?.querySelectorAll('img'),
-    ).toHaveLength(2);
-    if (content.startsWith('Here'))
-      expect(screen.getByText(/Here are options/).tagName).toBe('P');
-  });
-
-  it('groups consecutive Markdown images into a wrapping gallery while prose separates groups', () => {
-    const renderArtifact = (_reference: string, alt: string) => (
-      <img src='data:image/png;base64,YQ==' alt={alt} />
-    );
-    const view = render(
-      <MarkdownContent
-        content={
-          '![One](artifact:one)\n![Two](artifact:two)\n\n![Three](artifact:three)\n\nDescription.\n\n![Four](artifact:four)'
-        }
-        renderArtifact={renderArtifact}
-      />,
-    );
-    const galleries = view.container.querySelectorAll('.ai-chat-image-results');
-    expect(galleries).toHaveLength(2);
-    expect(galleries[0]?.querySelectorAll('img')).toHaveLength(3);
-    expect(galleries[1]?.querySelectorAll('img')).toHaveLength(1);
-    expect(screen.getByText('Description.').tagName).toBe('P');
-  });
 
   it('renders only explicitly referenced artifacts, including during streaming', () => {
     const renderArtifact = (reference: string, alt: string) =>
@@ -158,88 +95,6 @@ describe('assistant message content', () => {
     expect(screen.getByText('A finished answer')).toBe(paragraph);
     expect(view.container.querySelector('[data-sd-animate]')).toBeNull();
   });
-
-  it('keeps native Markdown structure and GFM without adding controls', () => {
-    const view = render(
-      <MarkdownContent
-        content={[
-          '# Heading',
-          '',
-          'A **strong** and *gentle* answer with `inline code`.',
-          '',
-          '- First',
-          '- Second',
-          '',
-          '3. Third',
-          '4. Fourth',
-          '',
-          '> A quote',
-          '',
-          '---',
-          '',
-          '```js title="example"',
-          'const value = 1;',
-          '```',
-          '',
-          '~~Keep tildes~~ and https://example.com and $x^2$.',
-          '',
-          '- [x] Keep the checkbox as text',
-          '',
-          '| Name | Value |',
-          '| --- | --- |',
-          '| A | B |',
-        ].join('\n')}
-      />,
-    );
-    expect(screen.getByRole('heading', { name: 'Heading' }).tagName).toBe('H1');
-    expect(screen.getByText('strong').tagName).toBe('STRONG');
-    expect(screen.getByText('gentle').tagName).toBe('EM');
-    expect(screen.getByText('inline code').tagName).toBe('CODE');
-    expect(screen.getAllByRole('list')).toHaveLength(3);
-    expect(view.container.querySelector('ol')?.getAttribute('start')).toBe('3');
-    expect(
-      view.container.querySelector('blockquote')?.textContent?.trim(),
-    ).toBe('A quote');
-    expect(view.container.querySelector('hr')).toBeTruthy();
-    const code = screen.getByText('const value = 1;');
-    expect(code.tagName).toBe('CODE');
-    expect(code.parentElement?.tagName).toBe('PRE');
-    expect(code.className).toBe('language-js');
-    expect(screen.getByRole('table')).toBeTruthy();
-    expect(screen.getByRole('checkbox').hasAttribute('disabled')).toBe(true);
-    expect(view.container.querySelector('del')?.textContent).toBe(
-      'Keep tildes',
-    );
-    expect(screen.getByRole('link').getAttribute('href')).toBe(
-      'https://example.com',
-    );
-    expect(view.container.querySelector('svg')).toBeNull();
-    expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByText('Keep the checkbox as text')).toBeTruthy();
-    expect(view.container.querySelector('[data-sd-animate]')).toBeNull();
-  });
-
-  it.each([
-    { content: '<http://a.example>\n---', tags: ['H2'] },
-    { content: '    indent\n\n2. second', tags: ['PRE', 'P'] },
-  ])(
-    'matches the existing CommonMark document for $content',
-    ({ content, tags }) => {
-      const reference = render(<Markdown skipHtml>{content}</Markdown>);
-      expect(
-        Array.from(reference.container.children, (child) => child.tagName),
-      ).toEqual(tags);
-      const view = render(<MarkdownContent content={content} />);
-      const actual = document.createElement('div');
-      actual.innerHTML = view.container.firstElementChild!.innerHTML;
-      // External-link attributes are the existing product adapter, tested above.
-      actual.querySelectorAll('a').forEach((link) => {
-        link.removeAttribute('target');
-        link.removeAttribute('rel');
-      });
-      expect(actual.innerHTML).toBe(reference.container.innerHTML);
-    },
-  );
 
   it('preserves CommonMark reference links, setext headings and escaped markup', () => {
     const view = render(

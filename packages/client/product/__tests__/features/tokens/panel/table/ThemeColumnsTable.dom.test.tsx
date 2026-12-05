@@ -109,8 +109,8 @@ describe('ThemeColumnsTable', () => {
     expect(description).toHaveProperty('value', 'pending');
   });
 
-  it('shows one column per Theme with the value under each', async () => {
-    await renderWithDoc(<Harness />, { setup: seed });
+  it('shows each Theme value and writes an edit only to the Set supplying that Theme', async () => {
+    const { user, doc } = await renderWithDoc(<Harness />, { setup: seed });
     expect(
       table()
         .getAllByRole('columnheader')
@@ -128,18 +128,14 @@ describe('ThemeColumnsTable', () => {
         description: /^#000000\s+Set: dark-colors$/,
       }),
     ).toBeTruthy();
-  });
+    const row = table()
+      .getByRole('button', { name: 'Light value of bg' })
+      .closest('tr')!;
+    expect(within(row).getByText('light-colors / dark-colors')).toBeTruthy();
+    for (const theme of ['Light', 'Dark']) {
+      expect(table().getByRole('button', { name: `${theme} value of space.md` }).textContent).toBe('16');
+    }
 
-  it('shows the actual shared value in both theme columns', async () => {
-    await renderWithDoc(<Harness />, { setup: seed });
-    expect(
-      table().getByRole('button', { name: 'Dark value of space.md' })
-        .textContent,
-    ).toBe('16');
-  });
-
-  it('writes an edit to the Set supplying that Theme', async () => {
-    const { user, doc } = await renderWithDoc(<Harness />, { setup: seed });
     await user.click(table().getByRole('button', { name: 'Dark value of bg' }));
     const field = screen.getByRole('textbox', { name: 'Dark value of bg' });
     await user.clear(field);
@@ -201,13 +197,5 @@ describe('ThemeColumnsTable', () => {
     await waitFor(() => expect(rowNames()).toEqual(['bg']));
     rerender(<Harness query='  #FF0000  ' />);
     await waitFor(() => expect(rowNames()).toEqual(['only.light']));
-  });
-
-  it('names the supplying Sets per row', async () => {
-    await renderWithDoc(<Harness />, { setup: seed });
-    const row = table()
-      .getByRole('button', { name: 'Light value of bg' })
-      .closest('tr')!;
-    expect(within(row).getByText('light-colors / dark-colors')).toBeTruthy();
   });
 });

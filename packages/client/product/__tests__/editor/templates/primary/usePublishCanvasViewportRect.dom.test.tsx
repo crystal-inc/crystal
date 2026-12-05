@@ -121,7 +121,8 @@ describe('usePublishCanvasViewportRect', () => {
     },
   );
 
-  it('returns a stable surface ref and publishes its rect immediately', () => {
+  it('publishes the surface immediately and through resize until teardown', () => {
+    const removeEventListener = vi.spyOn(window, 'removeEventListener');
     const fixtureRef = createRef<FixtureHandle>();
     const view = render(<Fixture ref={fixtureRef} />);
     const initialSurfaceRef = fixtureRef.current?.surfaceRef;
@@ -137,14 +138,10 @@ describe('usePublishCanvasViewportRect', () => {
 
     view.rerender(<Fixture ref={fixtureRef} />);
     expect(fixtureRef.current?.surfaceRef).toBe(initialSurfaceRef);
-  });
-
-  it('publishes ResizeObserver size changes and window-driven position changes', () => {
-    render(<Fixture />);
-    const observer = FakeResizeObserver.instances[0];
+    const observer = FakeResizeObserver.instances[0]!;
 
     measuredRect = new DOMRect(12, 18, 800, 600);
-    act(() => observer?.publish());
+    act(() => observer.publish());
     expect(useCanvasViewportSizeStore.getState().visible).toEqual(
       nested(12, 18, 800, 600),
     );
@@ -154,6 +151,20 @@ describe('usePublishCanvasViewportRect', () => {
     expect(useCanvasViewportSizeStore.getState().visible).toEqual(
       nested(80, 42, 800, 600),
     );
+
+    view.unmount();
+
+    expect(observer.disconnect).toHaveBeenCalledOnce();
+    expect(removeEventListener).toHaveBeenCalledWith(
+      'resize',
+      expect.any(Function),
+    );
+    expect(useCanvasViewportSizeStore.getState().visible).toEqual({
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+    });
   });
 
   it('gives a docked space back to the reserved rect, so it stays where the shell put the canvas', () => {
@@ -208,26 +219,6 @@ describe('usePublishCanvasViewportRect', () => {
     }
     expect(FakeResizeObserver.instances).toHaveLength(1);
     expect(fixtureRef.current?.surfaceRef).toBe(surfaceRef);
-  });
-
-  it('disconnects, removes the resize listener, and clears the rect on teardown', () => {
-    const removeEventListener = vi.spyOn(window, 'removeEventListener');
-    const view = render(<Fixture />);
-    const observer = FakeResizeObserver.instances[0];
-
-    view.unmount();
-
-    expect(observer?.disconnect).toHaveBeenCalledOnce();
-    expect(removeEventListener).toHaveBeenCalledWith(
-      'resize',
-      expect.any(Function),
-    );
-    expect(useCanvasViewportSizeStore.getState().visible).toEqual({
-      x: 0,
-      y: 0,
-      width: 0,
-      height: 0,
-    });
   });
 
   it('does not retain StrictMode setup observers or resize listeners after unmount', () => {

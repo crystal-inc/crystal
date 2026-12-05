@@ -5,7 +5,7 @@
  * in-place rename UX). The pill's own menu is covered at the end.
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import { screen, cleanup, waitFor, within } from '@testing-library/react';
+import { act, screen, cleanup, waitFor, within } from '@testing-library/react';
 import { TokensView } from '@/features/tokens/panel';
 import { renderWithDoc } from '../../_test-utils';
 import { addTestSet, getTestToken } from '../../_tokenTestUtils';
@@ -46,99 +46,62 @@ function groupHeading(prefix: string) {
 describe('Tokens panel — folder row context menu', () => {
   afterEach(() => cleanup());
 
-  it('Rename: right-click brand folder, click Rename, type "tone", press Enter — tokens move under "tone"', async () => {
+  it('cancels rename, renames, duplicates and deletes the original folder through its real menu', async () => {
     const { user, doc } = await openPanelWithBrandFolder();
+    const original = () => doc.tokenStore.getSet(SET_ID)?.tokens;
+    const readFolder = () =>
+      [...(original()?.values() ?? [])].sort((a, b) => a.path.localeCompare(b.path));
+    const baseline = structuredClone(readFolder());
+    const read = (path: string) => getTestToken(doc.tokenStore, SET_ID, path);
+    const open = async (label: string) => {
+      await user.pointer({
+        keys: '[MouseRight]',
+        target: await groupHeading('brand'),
+      });
+      await user.click(await screen.findByRole('menuitem', { name: label }));
+    };
+    const rename = async (name: string, key: 'Enter' | 'Escape') => {
+      await open('Rename');
+      const input = await screen.findByLabelText('New name');
+      await user.clear(input);
+      await user.keyboard(name);
+      await user.keyboard(`{${key}}`);
+      await waitFor(() => expect(screen.queryByLabelText('New name')).toBeNull());
+    };
+    const restoreFolder = async () => {
+      await act(async () => doc.undo.undoAsync());
+      expect(readFolder()).toEqual(baseline);
+      await groupHeading('brand');
+    };
 
-    const folderRow = await groupHeading('brand');
-    await user.pointer({ keys: '[MouseRight]', target: folderRow });
-
-    const renameItem = await screen.findByRole('menuitem', { name: 'Rename' });
-    await user.click(renameItem);
-
-    const input = await screen.findByLabelText('New name');
-    await user.clear(input);
-    await user.keyboard('tone');
-    await user.keyboard('{Enter}');
-
-    expect(getTestToken(doc.tokenStore, SET_ID, 'tone.primary')).toBeDefined();
-    expect(
-      getTestToken(doc.tokenStore, SET_ID, 'tone.secondary'),
-    ).toBeDefined();
-    expect(
-      getTestToken(doc.tokenStore, SET_ID, 'brand.primary'),
-    ).toBeUndefined();
-    expect(
-      getTestToken(doc.tokenStore, SET_ID, 'brand.secondary'),
-    ).toBeUndefined();
-  }, 15_000);
-
-  it('Delete: right-click brand folder, click Delete — every token under brand is removed', async () => {
-    const { user, doc } = await openPanelWithBrandFolder();
-
-    const folderRow = await groupHeading('brand');
-    await user.pointer({ keys: '[MouseRight]', target: folderRow });
-
-    const deleteItem = await screen.findByRole('menuitem', { name: 'Delete' });
-    await user.click(deleteItem);
-
-    // Confirm dialog wires through useConfirmDialog — click "Delete group".
-    const confirmBtn = await screen.findByRole('button', {
-      name: /Delete group/i,
-    });
-    await user.click(confirmBtn);
-
-    await waitFor(() =>
-      expect(doc.tokenStore.getSet(SET_ID)?.tokens.size).toBe(0),
-    );
-  });
-
-  it('Rename: Escape cancels without committing — input disappears, store untouched', async () => {
-    const { user, doc } = await openPanelWithBrandFolder();
-
-    const folderRow = await groupHeading('brand');
-    await user.pointer({ keys: '[MouseRight]', target: folderRow });
-
-    const renameItem = await screen.findByRole('menuitem', { name: 'Rename' });
-    await user.click(renameItem);
-
-    const input = await screen.findByLabelText('New name');
-    await user.clear(input);
-    await user.keyboard('something-else');
-    await user.keyboard('{Escape}');
-
-    // Input is gone, folder row is back.
-    expect(screen.queryByLabelText('New name')).toBeNull();
+    const depth = doc.undo.undoStackLength;
+    await rename('something-else', 'Escape');
     await groupHeading('brand');
+    expect(readFolder()).toEqual(baseline);
+    expect(doc.undo.undoStackLength).toBe(depth);
 
-    // Store is untouched.
-    expect(getTestToken(doc.tokenStore, SET_ID, 'brand.primary')).toBeDefined();
-    expect(
-      getTestToken(doc.tokenStore, SET_ID, 'brand.secondary'),
-    ).toBeDefined();
-  });
+    doc.undo.stopCapturing();
+    await rename('tone', 'Enter');
+    expect(read('tone.primary')).toBeDefined();
+    expect(read('tone.secondary')).toBeDefined();
+    expect(read('brand.primary')).toBeUndefined();
+    expect(read('brand.secondary')).toBeUndefined();
+    await restoreFolder();
 
-  it('Duplicate: right-click brand folder, click Duplicate — adds copies under "brand-copy"', async () => {
-    const { user, doc } = await openPanelWithBrandFolder();
+    doc.undo.stopCapturing();
+    await open('Duplicate');
+    expect(read('brand-copy.primary')).toBeDefined();
+    expect(read('brand-copy.secondary')).toBeDefined();
+    expect(read('brand.primary')).toBeDefined();
+    expect(read('brand.secondary')).toBeDefined();
+    await restoreFolder();
 
-    const folderRow = await groupHeading('brand');
-    await user.pointer({ keys: '[MouseRight]', target: folderRow });
-
-    const duplicateItem = await screen.findByRole('menuitem', {
-      name: 'Duplicate',
-    });
-    await user.click(duplicateItem);
-
-    expect(
-      getTestToken(doc.tokenStore, SET_ID, 'brand-copy.primary'),
-    ).toBeDefined();
-    expect(
-      getTestToken(doc.tokenStore, SET_ID, 'brand-copy.secondary'),
-    ).toBeDefined();
-    expect(getTestToken(doc.tokenStore, SET_ID, 'brand.primary')).toBeDefined();
-    expect(
-      getTestToken(doc.tokenStore, SET_ID, 'brand.secondary'),
-    ).toBeDefined();
-  });
+    await open('Delete');
+    await user.click(
+      await screen.findByRole('button', { name: /Delete group/i }),
+    );
+    await waitFor(() => expect(original()?.size).toBe(0));
+  }, 15_000);
 
   it('Rename: collision with another folder is rejected — originals untouched, error visible', async () => {
     const { user, doc } = await renderWithDoc(<TokensView />, {
@@ -185,7 +148,7 @@ describe('Tokens panel — folder row context menu', () => {
 describe('Tokens panel — Token pill context menu', () => {
   afterEach(() => cleanup());
 
-  it('offers the Token commands — and no group items', async () => {
+  it('offers only Token commands and opens the same Token by menu and by left click', async () => {
     const { user } = await openPanelWithBrandFolder();
 
     const pill = await screen.findByRole('button', { name: /^primary/ });
@@ -202,28 +165,23 @@ describe('Tokens panel — Token pill context menu', () => {
     // No group items on a Token's own menu.
     expect(screen.queryByRole('menuitem', { name: /^Rename/ })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: /group/ })).toBeNull();
-  });
-
-  it('Edit opens the Token editor on that Token', async () => {
-    const { user } = await openPanelWithBrandFolder();
-
-    const pill = await screen.findByRole('button', { name: /^primary/ });
-    await user.pointer({ keys: '[MouseRight]', target: pill });
     await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
-
     const dialog = await screen.findByRole('dialog', { name: 'Edit Token' });
     const nameInput = within(dialog).getByLabelText('Name') as HTMLInputElement;
     expect(nameInput.value).toBe('brand.primary');
-  });
-
-  it('left-click with nothing selected opens the editor', async () => {
-    const { user } = await openPanelWithBrandFolder();
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Close token editor' }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Edit Token' })).toBeNull(),
+    );
 
     await user.click(await screen.findByRole('button', { name: /^primary/ }));
-
-    const dialog = await screen.findByRole('dialog', { name: 'Edit Token' });
-    expect(
-      (within(dialog).getByLabelText('Name') as HTMLInputElement).value,
-    ).toBe('brand.primary');
+    const reopened = await screen.findByRole('dialog', { name: 'Edit Token' });
+    expect(reopened).not.toBe(dialog);
+    expect(within(reopened).getByLabelText('Name')).toHaveProperty(
+      'value',
+      'brand.primary',
+    );
   });
 });

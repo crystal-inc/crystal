@@ -100,28 +100,26 @@ async function renderHeader(type: 'frame' | 'slice') {
   );
 }
 
-it('shows the selected layer type in a compact tooltip beside its name', async () => {
+it('shows layer and component tooltips while browser controls are unavailable', async () => {
   const { user } = await renderHeader('frame');
+  expect(screen.queryByRole('button', { name: 'Focus' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Open in browser' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Preview options' })).toBeNull();
+
   const typeIcon = screen.getByRole('img', { name: 'Frame' });
   await user.hover(typeIcon);
   const tooltip = await screen.findByRole('tooltip', { hidden: true });
   expect(tooltip.textContent).toBe('Frame');
   expect(tooltip.classList.contains('text-caption')).toBe(true);
-});
+  await user.unhover(typeIcon);
+  await waitFor(() =>
+    expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull(),
+  );
 
-it('shows a standard tooltip for Create component', async () => {
-  const { user } = await renderHeader('frame');
   await user.hover(screen.getByRole('button', { name: 'Create component' }));
-  const tooltip = await screen.findByRole('tooltip', { hidden: true });
-  expect(tooltip.textContent).toBe('Create component');
-  expect(tooltip.classList.contains('text-label')).toBe(true);
-});
-
-it('offers no preview control when the host has no embedded browser', async () => {
-  await renderHeader('frame');
-  expect(screen.queryByRole('button', { name: 'Focus' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Open in browser' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Preview options' })).toBeNull();
+  const component = await screen.findByRole('tooltip', { hidden: true });
+  expect(component.textContent).toBe('Create component');
+  expect(component.classList.contains('text-label')).toBe(true);
 });
 
 it('hides the control for a slice', async () => {

@@ -40,16 +40,48 @@ function drag(element: HTMLElement, button: number) {
 describe('useCanvasPanZoom', () => {
   afterEach(cleanup);
 
-  it('does not pan on a plain left drag, as on the canvas', () => {
-    render(<Surface />);
+  it('draws and clears a marquee without panning and reports its client rectangle when requested', () => {
+    const { rerender } = render(<Surface />);
     const surface = screen.getByRole('application', { name: 'Surface' });
     surface.setPointerCapture = () => {};
     Object.defineProperty(surface, 'clientWidth', { value: 400 });
     Object.defineProperty(surface, 'clientHeight', { value: 400 });
+    const offset = () => screen.getByRole('status', { name: 'Offset' }).textContent;
+    const marquee = () => screen.getByRole('status', { name: 'Marquee' }).textContent;
+
     drag(surface, 0);
-    expect(screen.getByRole('status', { name: 'Offset' }).textContent).toBe(
-      '0,0',
-    );
+    expect(offset()).toBe('0,0');
+    expect(marquee()).toBe('none');
+
+    fireEvent.pointerDown(surface, {
+      pointerId: 1,
+      button: 0,
+      clientX: 40,
+      clientY: 30,
+    });
+    fireEvent.pointerMove(surface, { pointerId: 1, clientX: 10, clientY: 50 });
+    expect(marquee()).toBe('10,30,30,20');
+    expect(offset()).toBe('0,0');
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 10, clientY: 50 });
+    expect(marquee()).toBe('none');
+
+    const onMarquee = vi.fn();
+    rerender(<Surface onMarquee={onMarquee} />);
+    expect(screen.getByRole('application', { name: 'Surface' })).toBe(surface);
+    expect(onMarquee).not.toHaveBeenCalled();
+    fireEvent.pointerDown(surface, {
+      pointerId: 2,
+      button: 0,
+      clientX: 5,
+      clientY: 5,
+    });
+    fireEvent.pointerMove(surface, { pointerId: 2, clientX: 25, clientY: 15 });
+    expect(onMarquee).toHaveBeenCalledTimes(1);
+    const [rect, target] = onMarquee.mock.lastCall!;
+    expect([rect.x, rect.y, rect.width, rect.height]).toEqual([5, 5, 20, 10]);
+    expect(target).toBe(surface);
+    fireEvent.pointerUp(surface, { pointerId: 2, clientX: 25, clientY: 15 });
+    expect(marquee()).toBe('none');
   });
 
   it('pans on a left drag with Space held, and on a middle drag', () => {
@@ -77,26 +109,6 @@ describe('useCanvasPanZoom', () => {
     );
   });
 
-  it('draws a marquee on a plain left drag and clears it on release', () => {
-    render(<Surface />);
-    const surface = screen.getByRole('application', { name: 'Surface' });
-    surface.setPointerCapture = () => {};
-    fireEvent.pointerDown(surface, {
-      pointerId: 1,
-      button: 0,
-      clientX: 40,
-      clientY: 30,
-    });
-    fireEvent.pointerMove(surface, { pointerId: 1, clientX: 10, clientY: 50 });
-    expect(screen.getByRole('status', { name: 'Marquee' }).textContent).toBe(
-      '10,30,30,20',
-    );
-    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 10, clientY: 50 });
-    expect(screen.getByRole('status', { name: 'Marquee' }).textContent).toBe(
-      'none',
-    );
-  });
-
   it('zooms with Cmd + and Cmd −, and Cmd 0 returns to 100%', () => {
     render(<Surface />);
     const scale = () =>
@@ -107,22 +119,5 @@ describe('useCanvasPanZoom', () => {
     expect(scale()).toBe(1);
     fireEvent.keyDown(window, { key: '-', metaKey: true });
     expect(scale()).toBeLessThan(1);
-  });
-
-  it('hands the marquee to the caller in client px, to select what it covers', () => {
-    const onMarquee = vi.fn();
-    render(<Surface onMarquee={onMarquee} />);
-    const surface = screen.getByRole('application', { name: 'Surface' });
-    surface.setPointerCapture = () => {};
-    fireEvent.pointerDown(surface, {
-      pointerId: 1,
-      button: 0,
-      clientX: 5,
-      clientY: 5,
-    });
-    fireEvent.pointerMove(surface, { pointerId: 1, clientX: 25, clientY: 15 });
-    const [rect, target] = onMarquee.mock.lastCall!;
-    expect([rect.x, rect.y, rect.width, rect.height]).toEqual([5, 5, 20, 10]);
-    expect(target).toBe(surface);
   });
 });

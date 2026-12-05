@@ -42,8 +42,8 @@ async function addColumnsGrid(user: ReturnType<typeof userEvent.setup>) {
 afterEach(() => cleanup());
 
 describe('LayoutGridSection', () => {
-  it('stays closed while empty and opens after a grid is chosen', async () => {
-    const { user } = await renderFrame();
+  it('keeps the empty section closed, then adds, hides and removes a column grid', async () => {
+    const { user, readGrids } = await renderFrame();
     const toggle = screen.getByRole('button', { name: 'Layout grid' });
 
     expect(screen.queryByText('No grids')).toBeNull();
@@ -58,35 +58,21 @@ describe('LayoutGridSection', () => {
       expect(toggle.querySelector('svg')).toBeTruthy();
       expect(screen.getByLabelText('Grid pattern')).toBeTruthy();
     });
-  });
 
-  it('adds a 12-column grid to a frame', async () => {
-    const { user, readGrids } = await renderFrame();
-    await addColumnsGrid(user);
     await waitFor(() => {
       const grids = readGrids();
       expect(grids).toHaveLength(1);
       expect(grids[0]?.pattern).toBe('columns');
       expect(grids[0]?.count).toBe(12);
     });
-  });
 
-  it('toggles a grid visible off', async () => {
-    const { user, readGrids } = await renderFrame();
-    await addColumnsGrid(user);
-    await waitFor(() => expect(readGrids()).toHaveLength(1));
-
-    const toggle = screen.getByRole('button', { name: 'Hide grid' });
-    expect(toggle.hasAttribute('title')).toBe(false);
-    await user.click(toggle);
+    const hide = screen.getByRole('button', { name: 'Hide grid' });
+    expect(hide.hasAttribute('title')).toBe(false);
+    await user.click(hide);
     await waitFor(() => expect(readGrids()[0]?.visible).toBe(false));
-  });
 
-  it('removes a grid', async () => {
-    const { user, readGrids } = await renderFrame();
-    await addColumnsGrid(user);
-    await waitFor(() => expect(readGrids()).toHaveLength(1));
-
+    await user.click(screen.getByRole('button', { name: 'Show grid' }));
+    await waitFor(() => expect(readGrids()[0]?.visible).toBe(true));
     await user.click(screen.getByRole('button', { name: 'Remove grid' }));
     await waitFor(() => expect(readGrids()).toHaveLength(0));
   });

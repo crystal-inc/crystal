@@ -612,61 +612,68 @@ describe('TransformInputs — parent-local affine scrub contract', () => {
     }, false);
   });
 
-  it.each([
-    // A bindable field's label slot is its Token binding button, so its input
-    // is named by the field (`Width`), not by the label glyph (`W`).
-    { label: 'X', name: 'X', movementX: 17 },
-    { label: 'Y', name: 'Y', movementX: -13 },
-    { label: 'W', name: 'Width', movementX: 29 },
-    { label: 'H', name: 'Height', movementX: 23 },
-    { label: 'Rotation', name: 'Rotation', movementX: 19 },
-  ])(
-    '$label scrub previews and commits one identical local box under an affine parent',
-    async ({ label, name, movementX }) => {
-      await withPointerLockStubbed(async () => {
-        const rendered = await renderWithDoc(<div />);
-        const graph = rendered.doc.getPages()[0]!.sceneGraph;
-        const parentTransform = {
-          x: 240,
-          y: -75,
-          width: 400,
-          height: 300,
-          rotation: 31,
-          skew: -18,
-          flipHorizontal: true,
-        };
-        const childTransform = {
-          x: 43,
-          y: -22,
-          width: 137,
-          height: 68,
-          rotation: 47,
-          skew: 13,
-          flipHorizontal: true,
-        };
-        graph.addNode({
-          ...createNode('frame', { transform: parentTransform }),
-          id: 'affine-parent',
-        });
+  it('previews and commits five independent affine-parent field scrubs in one panel', async () => {
+    const cases = [
+      // A bindable field's label slot is its Token binding button, so its input
+      // is named by the field (`Width`), not by the label glyph (`W`).
+      { label: 'X', name: 'X', movementX: 17 },
+      { label: 'Y', name: 'Y', movementX: -13 },
+      { label: 'W', name: 'Width', movementX: 29 },
+      { label: 'H', name: 'Height', movementX: 23 },
+      { label: 'Rotation', name: 'Rotation', movementX: 19 },
+    ] as const;
+    await withPointerLockStubbed(async () => {
+      const rendered = await renderWithDoc(<div />);
+      const graph = rendered.doc.getPages()[0]!.sceneGraph;
+      const parentTransform = {
+        x: 240,
+        y: -75,
+        width: 400,
+        height: 300,
+        rotation: 31,
+        skew: -18,
+        flipHorizontal: true,
+      };
+      const childTransform = {
+        x: 43,
+        y: -22,
+        width: 137,
+        height: 68,
+        rotation: 47,
+        skew: 13,
+        flipHorizontal: true,
+      };
+      graph.addNode({
+        ...createNode('frame', { transform: parentTransform }),
+        id: 'affine-parent',
+      });
+      for (const { label } of cases) {
         graph.addNode(
           {
             ...createNode('rect', { transform: childTransform }),
-            id: 'affine-child',
+            id: `affine-child-${label}`,
           },
           'affine-parent',
         );
-        attachSceneGraph(graph);
-        const localScene = new LocalScene(graph);
-        setCurrentLocalScene(localScene);
+      }
+      attachSceneGraph(graph);
+      const localScene = new LocalScene(graph);
+      setCurrentLocalScene(localScene);
+      for (const { label, name, movementX } of cases) {
+        const id = `affine-child-${label}`;
         rendered.doc.undo.stopCapturing();
         const undoBefore = rendered.doc.undo.undoStackLength;
         rendered.rerender(
           <PropertyPanelSelectionHarness
-            ids={['affine-child']}
+            ids={[id]}
             component={TransformAndSize}
           />,
         );
 
+        expect(graph.getNode(id)?.parentId).toBe('affine-parent');
+        expect(localScene.getEffectiveNode(id)?.components.transform).toEqual(
+          childTransform,
+        );
         const input = screen.getByLabelText(name) as HTMLInputElement;
         fireEvent.pointerDown(scrubLabelFor(input));
         act(() => {
@@ -674,7 +681,7 @@ describe('TransformInputs — parent-local affine scrub contract', () => {
         });
 
         const effectiveLocal =
-          localScene.getEffectiveNode('affine-child')?.components.transform;
+          localScene.getEffectiveNode(id)?.components.transform;
         expect(effectiveLocal).toBeDefined();
         const field =
           label === 'W'
@@ -687,26 +694,26 @@ describe('TransformInputs — parent-local affine scrub contract', () => {
           [field]: childTransform[field] + movementX,
         };
         expect(effectiveLocal).toEqual(expectedLocal);
-        expect(graph.getNode('affine-child')?.components.transform).toEqual(
+        expect(graph.getNode(id)?.components.transform).toEqual(
           childTransform,
         );
 
         act(() => window.dispatchEvent(new MouseEvent('mouseup')));
         await awaitWorkspaceActionsIdle(rendered.doc);
 
-        const committed = graph.getNode('affine-child')!.components.transform;
+        const committed = graph.getNode(id)!.components.transform;
         expect(committed).toEqual(effectiveLocal);
         expectCornersClose(
-          getNodeWorldCorners(graph, 'affine-child') ?? [],
+          getNodeWorldCorners(graph, id) ?? [],
           cornersFromAffine(expectedLocal, parentTransform),
         );
         expect(rendered.doc.undo.undoStackLength).toBe(undoBefore + 1);
         await waitFor(() =>
           expect(presenceProvider.getLocalPresence()).toBeNull(),
         );
-      });
-    },
-  );
+      }
+    });
+  });
 
   it('bound width previews and cancels both patches, then commits them in one undo item', async () => {
     await withPointerLockStubbed(async () => {

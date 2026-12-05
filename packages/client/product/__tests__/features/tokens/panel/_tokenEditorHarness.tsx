@@ -50,21 +50,33 @@ export async function renderTokenEditor(
     userEventOptions?: RenderWithDocOptions['userEventOptions'];
   } = {},
 ) {
-  const result = await renderWithDoc(
+  const popover = (current: TokenEditorTarget) => (
     <TokenEditorPopover
-      key={target.key}
-      target={target}
+      key={current.key}
+      target={current}
       onClose={options.onClose ?? (() => {})}
-    />,
-    {
-      ...(options.setup ? { setup: options.setup } : {}),
-      ...(options.userEventOptions
-        ? { userEventOptions: options.userEventOptions }
-        : {}),
+    />
+  );
+  const result = await renderWithDoc(popover(target), {
+    ...(options.setup ? { setup: options.setup } : {}),
+    ...(options.userEventOptions
+      ? { userEventOptions: options.userEventOptions }
+      : {}),
+  });
+  const waitForNameFocus = () =>
+    waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByLabelText('Name')),
+    );
+  await waitForNameFocus();
+  return {
+    ...result,
+    async reopen(next: TokenEditorTarget) {
+      result.rerender(<></>);
+      expect(
+        screen.queryByRole('dialog', { name: /^(Edit|New) Token$/ }),
+      ).toBeNull();
+      result.rerender(popover(next));
+      await waitForNameFocus();
     },
-  );
-  await waitFor(() =>
-    expect(document.activeElement).toBe(screen.getByLabelText('Name')),
-  );
-  return result;
+  };
 }
