@@ -335,7 +335,7 @@ fn raster_export_paint_rejects_a_cycle_instead_of_encoding_partial_pixels() {
 }
 
 #[test]
-fn region_roots_share_one_clear_and_the_world_to_screen_matrix() {
+fn region_roots_share_one_clear_and_empty_regions_encode_their_own_background() {
     let mut pool = ShapesPool::new();
     // Ordered roots must both remain visible; a clear per root would erase red.
     pool.upsert(solid_rect(1, 0.0, 0.0, 10.0, 10.0, 0xFF0000FF));
@@ -359,13 +359,9 @@ fn region_roots_share_one_clear_and_the_world_to_screen_matrix() {
     assert_eq!(&read_px(&mut surface, 10, 8)[0..3], &[255, 0, 0]);
     assert_eq!(&read_px(&mut surface, 30, 8)[0..3], &[0, 0, 255]);
     assert_eq!(&read_px(&mut surface, 0, 0)[0..3], &[12, 34, 56]);
-}
 
-#[test]
-fn empty_region_paints_and_encodes_its_requested_background() {
-    let pool = ShapesPool::new();
-    let modifiers = Modifiers::new();
-    let mut surface = surfaces::raster_n32_premul((8, 6)).expect("raster surface");
+    pool.clear();
+    assert!(pool.roots().is_empty());
     paint_export_roots(
         surface.canvas(),
         &pool,
@@ -382,7 +378,9 @@ fn empty_region_paints_and_encodes_its_requested_background() {
     let png =
         encode_export(&surface.image_snapshot(), None, EXPORT_FORMAT_PNG, 100).expect("png bytes");
     assert_eq!(&png[1..4], b"PNG");
-    assert_eq!(&read_px(&mut surface, 4, 3)[0..3], &[7, 8, 9]);
+    for (x, y) in [(4, 3), (10, 8), (30, 8)] {
+        assert_eq!(&read_px(&mut surface, x, y)[0..3], &[7, 8, 9]);
+    }
 }
 
 #[test]

@@ -558,11 +558,19 @@ fn cover_fit_footprint_follows_the_dst_rect_not_the_raw_box() {
     push_image_upsert(&mut buf, 10, 20.0, 20.0, 200.0, 25.0, image_section_fit(1, IMAGE_FIT_COVER));
     state.apply_deltas(&buf);
 
-    // Frame 1 defers the decode (placeholder, AABB-only footprint since native
-    // isn't known yet); frame 2 decodes (native size now known) and re-derives
-    // the fit-aware footprint from the cover `dst` rect.
-    render_once(&mut state);
-    render_once(&mut state);
+    // Keep decode/admission deterministic in this geometry probe. The real
+    // worker completes preparation between the placeholder and upload frames.
+    let clock = StepClock {
+        t: std::cell::Cell::new(0.0),
+        calls: std::cell::Cell::new(0),
+        switch_after: 0,
+        pre_step: 0.01,
+        post_step: 0.01,
+    };
+    for _ in 0..2 {
+        state.render(16.0, &clock);
+        render_core::testing::await_image_preparation(&mut state);
+    }
 
     let (uw, uh) = state.asset_upload_px(1);
     // The fixed footprint (≈200×200, stepped/capped at native 250×250) is FAR

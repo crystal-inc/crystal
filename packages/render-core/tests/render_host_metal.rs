@@ -127,13 +127,51 @@ fn spawn_offscreen_host() -> Option<RenderHost> {
 }
 
 #[test]
-fn host_spawns_renders_and_shuts_down() {
+fn host_recovers_from_delta_errors_renders_and_rejects_calls_after_shutdown() {
     let Some(host) = spawn_offscreen_host() else {
         eprintln!("host_spawns_renders_and_shuts_down: no Metal device; skipping");
         return;
     };
     assert!(host.is_alive());
-    assert_eq!(host.apply_deltas(tiny_scene_delta()).unwrap(), 0);
+
+    // ADAPTATION vs brief: the brief asserts `vec![0xDE, 0xAD]` → -1 "bad magic",
+    // but `apply_delta_v2` checks `buf.len() < HEADER_SIZE` (12) BEFORE the magic,
+    // so a 2-byte buffer is TRUNCATED (-5), not MAGIC (-1). We pin both:
+    //   * a too-short buffer → -5 (Truncated), documenting the length-first order.
+    assert_eq!(
+        host.apply_deltas(vec![0xDE, 0xAD]).unwrap(),
+        -5,
+        "too short → Truncated"
+    );
+
+    //   * a full-length buffer with a corrupted magic byte → -1 (Magic).
+    let mut bad_magic = tiny_scene_delta();
+    bad_magic[0] ^= 0xFF; // break the 4-byte magic while keeping the length valid
+    assert_eq!(host.apply_deltas(bad_magic).unwrap(), -1, "bad magic");
+
+    // Version error: corrupt the version field (u16 LE at header offset 4) → -2.
+    let mut bad_version = tiny_scene_delta();
+    bad_version[4] = 0xFF; // version becomes 255 ≠ DELTA_V2_VERSION (2)
+    assert_eq!(
+        host.apply_deltas(bad_version).unwrap(),
+        -2,
+        "foreign version"
+    );
+
+    // A null/empty buffer is a benign no-op (0), same as the wasm boundary.
+    assert_eq!(
+        host.apply_deltas(Vec::new()).unwrap(),
+        0,
+        "empty buffer no-ops"
+    );
+
+    // After the errors, a BULK buffer must RECOVER the pool cleanly.
+    assert_eq!(
+        host.apply_deltas(tiny_scene_delta()).unwrap(),
+        0,
+        "BULK recovery"
+    );
+
     assert!(
         host.sample_pixels(128, 128, 1, 1).unwrap().is_empty(),
         "read-back stays unavailable until the host supplies a background",
@@ -142,6 +180,15 @@ fn host_spawns_renders_and_shuts_down() {
     let px = host.sample_pixels(128, 128, 1, 1).unwrap();
     assert_eq!(px.len(), 4);
     host.shutdown(); // must join without hanging
+    assert!(!host.is_alive());
+
+    // Both a fire-and-forget and a request-reply export return HostDead now.
+    assert_eq!(host.set_fast_mode(true), Err(HostDead));
+    assert_eq!(host.apply_deltas(Vec::new()), Err(HostDead));
+    assert_eq!(host.sample_pixels(0, 0, 1, 1), Err(HostDead));
+
+    // A second shutdown is a harmless no-op.
+    host.shutdown();
     assert!(!host.is_alive());
 }
 
@@ -336,77 +383,6 @@ fn host_export_parity_smoke() {
     );
 
     host.shutdown();
-}
-
-#[test]
-fn apply_deltas_error_codes_match_wasm_contract() {
-    let Some(host) = spawn_offscreen_host() else {
-        eprintln!("apply_deltas_error_codes_match_wasm_contract: no Metal device; skipping");
-        return;
-    };
-
-    // ADAPTATION vs brief: the brief asserts `vec![0xDE, 0xAD]` → -1 "bad magic",
-    // but `apply_delta_v2` checks `buf.len() < HEADER_SIZE` (12) BEFORE the magic,
-    // so a 2-byte buffer is TRUNCATED (-5), not MAGIC (-1). We pin both:
-    //   * a too-short buffer → -5 (Truncated), documenting the length-first order.
-    assert_eq!(
-        host.apply_deltas(vec![0xDE, 0xAD]).unwrap(),
-        -5,
-        "too short → Truncated"
-    );
-
-    //   * a full-length buffer with a corrupted magic byte → -1 (Magic).
-    let mut bad_magic = tiny_scene_delta();
-    bad_magic[0] ^= 0xFF; // break the 4-byte magic while keeping the length valid
-    assert_eq!(host.apply_deltas(bad_magic).unwrap(), -1, "bad magic");
-
-    // Version error: corrupt the version field (u16 LE at header offset 4) → -2.
-    let mut bad_version = tiny_scene_delta();
-    bad_version[4] = 0xFF; // version becomes 255 ≠ DELTA_V2_VERSION (2)
-    assert_eq!(
-        host.apply_deltas(bad_version).unwrap(),
-        -2,
-        "foreign version"
-    );
-
-    // A null/empty buffer is a benign no-op (0), same as the wasm boundary.
-    assert_eq!(
-        host.apply_deltas(Vec::new()).unwrap(),
-        0,
-        "empty buffer no-ops"
-    );
-
-    // After the errors, a BULK buffer must RECOVER the pool cleanly.
-    assert_eq!(
-        host.apply_deltas(tiny_scene_delta()).unwrap(),
-        0,
-        "BULK recovery"
-    );
-
-    host.shutdown();
-}
-
-#[test]
-fn dead_host_returns_host_dead() {
-    let Some(host) = spawn_offscreen_host() else {
-        eprintln!("dead_host_returns_host_dead: no Metal device; skipping");
-        return;
-    };
-    assert!(host.is_alive());
-
-    // `shutdown(&mut self)` is idempotent (Task 7 API resolution) and does NOT
-    // consume the handle, so post-shutdown calls can be asserted `HostDead`.
-    host.shutdown();
-    assert!(!host.is_alive());
-
-    // Both a fire-and-forget and a request-reply export return HostDead now.
-    assert_eq!(host.set_fast_mode(true), Err(HostDead));
-    assert_eq!(host.apply_deltas(Vec::new()), Err(HostDead));
-    assert_eq!(host.sample_pixels(0, 0, 1, 1), Err(HostDead));
-
-    // A second shutdown is a harmless no-op.
-    host.shutdown();
-    assert!(!host.is_alive());
 }
 
 struct DeferredPresentedTarget {

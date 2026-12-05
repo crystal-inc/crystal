@@ -562,16 +562,6 @@ mod tests {
         assert_eq!(factor, 1.0);
     }
 
-    #[test]
-    fn empty_provider_misses_every_lookup() {
-        let p = EmptyInstanceProvider;
-        assert!(p.resolved_instance_snapshot(0, 0).is_none());
-        assert!(p.resolved_instance_snapshot(42, 0).is_none());
-        // The zero-override key is the default; any props_hash still misses.
-        assert!(p.resolved_instance_snapshot(42, 777).is_none());
-        assert_eq!(p.props_hash(42), 0);
-    }
-
     // ── cache-key collection + invalidation (ctx-agnostic, wasm_api twins) ────
 
     fn frame(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32) -> Shape {
@@ -1075,6 +1065,12 @@ mod tests {
         // An instance whose variant has no snapshot in the provider → the tile
         // shows only the white clear where the instance is (no panic, no
         // placeholder).
+        let provider = EmptyInstanceProvider;
+        assert!(provider.resolved_instance_snapshot(0, 0).is_none());
+        assert!(provider.resolved_instance_snapshot(42, 0).is_none());
+        assert!(provider.resolved_instance_snapshot(42, 777).is_none());
+        assert_eq!(provider.props_hash(42), 0);
+
         let mut pool = ShapesPool::new();
         let mut inst = instance(20, 0, Some(99)); // variant 99 never snapshotted
         inst.x = 100.0;
@@ -1100,7 +1096,7 @@ mod tests {
             &Modifiers::new(),
             &vp,
             &EmptyImageProvider,
-            &EmptyInstanceProvider,
+            &provider,
             &crate::render::text::EmptyTextLayoutProvider,
             &crate::render::programs::NoPrograms,
             // Full detail at scale 1.0 (no hysteresis on the test seed).
@@ -1108,7 +1104,12 @@ mod tests {
             false, // fast_mode off — full fidelity
             None,
         );
-        assert_close(read_px(&mut surface, 130, 130), [0, 0, 0, 0], 0, "missing snapshot → nothing painted");
+        assert_close(
+            read_px(&mut surface, 130, 130),
+            [0, 0, 0, 0],
+            0,
+            "missing snapshot → nothing painted",
+        );
     }
 
     // ── zoom-stepped sharpness (8d.3) ────────────────────────────────────────

@@ -484,15 +484,6 @@ fn output_is_clipped_to_the_box_plus_bleed() {
 }
 
 #[test]
-fn effect_wraps_children() {
-    let (mut state, _) = scene(&[
-        frame(1, (100.0, 100.0, 200.0, 200.0)).with_effect(IDENTITY),
-        rect(2, (50.0, 50.0, 100.0, 100.0), RED).child_of(1),
-    ]);
-    assert_rgb_near(pixel(&mut state, 200, 200), [255, 0, 0], 2, "the child");
-}
-
-#[test]
 fn live_effect_inside_a_component_instance_animates() {
     // Three instances of a variant whose root carries a clock effect.
     let mut nodes = vec![rect(10, (5000.0, 5000.0, 100.0, 100.0), BLUE).with_effect(CLOCK)];
@@ -530,11 +521,12 @@ fn replacing_a_program_effect_releases_only_its_content_before_the_next_frame() 
 }
 
 #[test]
-fn a_static_effect_rebakes_only_when_its_content_changes() {
+fn an_identity_effect_wraps_its_child_and_rebakes_only_after_the_edit() {
     let (mut state, clock) = scene(&[
         frame(1, (100.0, 100.0, 200.0, 200.0)).with_effect(IDENTITY),
-        rect(2, (0.0, 0.0, 100.0, 100.0), RED).child_of(1),
+        rect(2, (50.0, 50.0, 100.0, 100.0), RED).child_of(1),
     ]);
+    assert_rgb_near(pixel(&mut state, 200, 200), [255, 0, 0], 2, "the child");
     clock.advance_ms(100.0);
     assert_eq!(frame_at(&mut state, &clock), 0, "nothing changed: no bake");
 
@@ -542,13 +534,13 @@ fn a_static_effect_rebakes_only_when_its_content_changes() {
     assert_eq!(
         state.apply_deltas(&delta(
             false,
-            &[rect(2, (0.0, 0.0, 100.0, 100.0), BLUE).child_of(1)]
+            &[rect(2, (50.0, 50.0, 100.0, 100.0), BLUE).child_of(1)]
         )),
         0
     );
     settle(&mut state, &clock);
     assert_rgb_near(
-        pixel(&mut state, 150, 150),
+        pixel(&mut state, 200, 200),
         [0, 0, 255],
         2,
         "the edit shows",
@@ -1149,7 +1141,8 @@ fn export_scene() -> Vec<Node> {
 }
 
 #[test]
-fn raster_export_of_a_time_driven_program_is_identical_across_two_exports() {
+fn raster_and_pdf_export_preserve_program_pixels_and_bleed() {
+    use render_core::export::pdf::DegradationCode;
     let (mut state, clock) = scene(&export_scene());
     // The canvas has run its clock; the export draws time 0 regardless.
     clock.advance_ms(1234.0);
@@ -1180,12 +1173,7 @@ fn raster_export_of_a_time_driven_program_is_identical_across_two_exports() {
     // the red part (local x 110) shows from local x 90.
     assert_rgb_near(at(&image, 40 + 95, 290), [255, 0, 0], 2, "shifted content");
     assert_rgb_near(at(&image, 40 + 60, 290), [0, 0, 255], 2, "blue body");
-}
 
-#[test]
-fn pdf_export_rasterizes_program_nodes_with_their_bleed() {
-    use render_core::export::pdf::DegradationCode;
-    let (mut state, _) = scene(&export_scene());
     let (bytes, report) = state.export_node_pdf(1, true).expect("pdf export");
     for node in [2, 3, 4] {
         assert!(
@@ -1308,17 +1296,13 @@ fn unbakeable_scene() -> Vec<Node> {
 }
 
 #[test]
-fn a_raster_export_reports_an_effect_it_could_not_draw() {
+fn raster_and_pdf_report_unbakeable_program_effects() {
+    use render_core::export::pdf::DegradationCode;
     let (mut state, _) = scene(&unbakeable_scene());
     let id = begin_png(&mut state, 1, 1.0);
     let (_, omitted) = finish_png(&mut state, id);
     assert_eq!(omitted, vec![6, 8], "in paint order");
-}
 
-#[test]
-fn a_pdf_island_whose_effect_could_not_draw_is_reported_failed() {
-    use render_core::export::pdf::DegradationCode;
-    let (mut state, _) = scene(&unbakeable_scene());
     let (_, report) = state.export_node_pdf(1, true).expect("pdf export");
     let has = |node: u32, code: DegradationCode| {
         report
@@ -1358,7 +1342,8 @@ fn unusable_scene() -> Vec<Node> {
 }
 
 #[test]
-fn a_raster_export_reports_unusable_program_effects() {
+fn raster_and_pdf_report_unusable_program_effects() {
+    use render_core::export::pdf::DegradationCode;
     let (mut state, _) = scene(&unusable_scene());
     let id = begin_png(&mut state, 1, 1.0);
     let (bytes, omitted) = finish_png(&mut state, id);
@@ -1366,12 +1351,7 @@ fn a_raster_export_reports_unusable_program_effects() {
     // The usable effect of the stack still draws.
     let image = decode_rgba(&bytes);
     assert_rgb_near(at(&image, 290, 90), [0, 255, 0], 2, "the usable flood");
-}
 
-#[test]
-fn a_pdf_island_with_an_unusable_program_effect_is_reported_failed() {
-    use render_core::export::pdf::DegradationCode;
-    let (mut state, _) = scene(&unusable_scene());
     let (_, report) = state.export_node_pdf(1, true).expect("pdf export");
     for node in [9, 10] {
         let has = |code: DegradationCode| {
