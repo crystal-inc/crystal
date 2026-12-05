@@ -49,8 +49,8 @@ async function installedNodePath(targetArch: 'arm64' | 'x64'): Promise<string> {
 /**
  * Builds that shipped Node registered external MCP clients (Claude Code, Codex, Cursor) with
  * `local-ai/bin/node` inside the app bundle as their command. That path now launches the
- * installed runtime, so those registrations keep working as soon as the runtime is installed;
- * the first MCP start then rewrites them to the runtime itself.
+ * installed runtime, so those registrations keep working as soon as the runtime is installed,
+ * and current builds still write it for the stdio bridge.
  */
 function legacyNodeLauncher(node: string): string {
   return `#!/bin/sh

@@ -3,7 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createImageResourceRuntime } from './imageResources.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import type { ToolCatalog } from './localConfiguration.js';
+import {
+  catalogWithoutEditor,
+  type ToolCatalog,
+} from './localConfiguration.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { isJsonObject, McpToolError } from '@repo/api-contracts/mcp-host/relay';
 import { createHostBridge } from './hostBridge.js';
@@ -18,6 +21,8 @@ export async function startLocalServer(options: {
   hostOrigins: readonly string[];
   credential?: string;
   allowUnauthenticated?: boolean;
+  /** Agents may connect by address alone (`createMcpRequestHandler`). */
+  allowAnonymous?: boolean;
   onDescription?: (catalog: ToolCatalog) => Promise<void>;
 }) {
   let origin = '';
@@ -26,6 +31,8 @@ export async function startLocalServer(options: {
     allowedOrigins: () => options.hostOrigins,
     verify: createHostAuthority(() => options.apiOrigin),
     localCredential: options.credential,
+    // An agent that listed tools before an editor connected learns they changed.
+    onHostRegistered: () => handle.toolsChanged(),
   });
   const clientToken = options.credential
     ? relayClientToken(options.credential, bridge.relayId)
@@ -84,6 +91,10 @@ export async function startLocalServer(options: {
     origin: () => origin,
     credential: () => clientToken,
     allowUnauthenticated: options.allowUnauthenticated === true,
+    allowAnonymous: options.allowAnonymous === true,
+    catalogWithoutEditor: () => catalogWithoutEditor(options.dataDirectory),
+    onAnonymousConnection: (connectionId) =>
+      bridge.followCurrentHost(connectionId),
     onConnectionClosed(connectionId) {
       images.releaseConnection(connectionId);
       void bridge.releaseConnection(connectionId);

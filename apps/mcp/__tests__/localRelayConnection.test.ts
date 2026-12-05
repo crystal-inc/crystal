@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { portOf, closeServer } from './_http';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import { acquireLocalRelay } from '../src/localRelayConnection.js';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -99,29 +99,99 @@ test('selection and publication stay exclusive when a foreign port frees mid-pro
   }
 });
 
-test('restarts at the saved selected address when its owner has stopped', async () => {
+async function freePort(): Promise<number> {
+  const server = createServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const port = portOf(server);
+  await closeServer(server);
+  return port;
+}
+
+test('a moved relay stays at its saved address while it serves there, else goes home', async () => {
   const directory = await mkdtemp('/private/tmp/crystal-relay-restart-');
   const path = join(directory, 'connection.json');
-  const configuration = {
-    origin: 'http://127.0.0.1:0',
+  const base = {
     apiOrigin: 'https://api.crystal.design',
     hostOrigins: ['tauri://localhost'],
   };
+  const home = { ...base, origin: `http://127.0.0.1:${await freePort()}` };
+  const moved = { ...base, origin: `http://127.0.0.1:${await freePort()}` };
+  let original;
+  let reused;
   let restarted;
-  const original = await acquireLocalRelay(path, async () => {}, {
-    configuration,
-    useSavedOrigin: false,
-  });
   try {
-    await original.close();
-    restarted = await acquireLocalRelay(path, async () => {}, {
-      configuration,
+    // The installation had to move once (its own port was taken).
+    original = await acquireLocalRelay(path, async () => {}, {
+      configuration: moved,
+      useSavedOrigin: false,
+    });
+    // While that relay serves, a start keeps using it rather than starting a second one.
+    reused = await acquireLocalRelay(path, async () => {}, {
+      configuration: home,
       useSavedOrigin: true,
     });
-    assert.equal(restarted.origin, original.origin);
+    assert.equal(reused.origin, original.origin);
+    assert.equal(reused.owned, false);
+    await original.close();
+    original = undefined;
+    // Once it is gone, the installation goes back to its own address.
+    restarted = await acquireLocalRelay(path, async () => {}, {
+      configuration: home,
+      useSavedOrigin: true,
+    });
+    assert.equal(restarted.origin, home.origin);
     assert.equal(restarted.owned, true);
+    assert.equal(
+      JSON.parse(await readFile(path, 'utf8')).origin,
+      home.origin,
+    );
   } finally {
+    await original?.close();
     await restarted?.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('a stdio client that has to move the relay moves the agent apps with it', async () => {
+  const directory = await mkdtemp('/private/tmp/crystal-relay-follow-');
+  const path = join(directory, 'connection.json');
+  const codex = join(directory, 'codex');
+  vi.stubEnv('CODEX_HOME', codex);
+  const saved = `http://127.0.0.1:${await freePort()}`;
+  // Something else took the installation's port while Crystal was closed.
+  const foreign = createServer((_request, response) =>
+    response.end('other app'),
+  );
+  foreign.listen(Number(new URL(saved).port), '127.0.0.1');
+  await once(foreign, 'listening');
+  let relay;
+  try {
+    await writeFile(
+      path,
+      JSON.stringify({
+        apiOrigin: 'https://api.crystal.design',
+        hostOrigins: ['tauri://localhost'],
+        origin: saved,
+        clientName: 'crystal',
+      }),
+    );
+    await mkdir(codex);
+    await writeFile(
+      join(codex, 'config.toml'),
+      `[mcp_servers.crystal]\nurl = "${saved}/mcp"\n`,
+    );
+    relay = await acquireLocalRelay(path, async () => {});
+    assert.notEqual(relay.origin, saved);
+    assert.equal(relay.owned, true);
+    assert.equal(
+      await readFile(join(codex, 'config.toml'), 'utf8'),
+      `[mcp_servers.crystal]\nurl = "${relay.origin}/mcp"\n`,
+    );
+  } finally {
+    vi.unstubAllEnvs();
+    await relay?.close();
+    await closeServer(foreign);
     await rm(directory, { recursive: true, force: true });
   }
 });

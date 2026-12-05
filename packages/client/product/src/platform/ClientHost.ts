@@ -3,6 +3,12 @@ import type {
   LocalMcpHostScope,
   LocalMcpHostAuthorization,
 } from '@repo/api-contracts/mcp-host/authority';
+import type {
+  McpClientConfiguration,
+  McpClientInspection,
+  McpSetupChoice,
+  McpSetupState,
+} from '@repo/api-contracts/mcp-host/client-setup';
 import type { LocalLibraryIdentityStore } from './localLibraryIdentity';
 import type { LocalLibraryHost } from './localLibrary';
 export type { LocalLibraryHost, LocalLibraryHandle } from './localLibrary';
@@ -649,6 +655,19 @@ export interface AppUpdatesHost {
   restart(): Promise<void>;
 }
 
+/**
+ * How Crystal joins the agent apps on this device (Claude Code, Codex, Cursor…). The choice is
+ * the device's, shared by every account on it; the shell keeps it and acts on it on every start.
+ */
+export interface McpClientSetupHost {
+  /** Cheap: the recorded choice, without waking the relay. */
+  state(): Promise<McpSetupState>;
+  /** The agent apps on this device and what each holds for Crystal. */
+  inspect(): Promise<McpClientInspection>;
+  /** Record the choice; an automatic one adds Crystal to the chosen apps first. */
+  apply(choice: McpSetupChoice): Promise<readonly McpClientConfiguration[]>;
+}
+
 export interface ClientHost {
   /** Raw native envelopes remain in the shell; the shared product sees metadata only. */
   nativeDiagnostics?: {
@@ -722,6 +741,8 @@ export interface ClientHost {
       scope: LocalMcpHostScope,
       expiresAt: number,
     ): Promise<LocalMcpHostAuthorization>;
+    /** Present when the shell can add Crystal to the agent apps on this device. */
+    readonly clientSetup?: McpClientSetupHost;
   };
   /** Present only when the shell can place native glass below the webview. */
   toolbarGlass?: ToolbarGlassHost;

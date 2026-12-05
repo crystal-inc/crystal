@@ -12,10 +12,32 @@ export interface LocalConfiguration {
   origin: string;
   hostOrigins: string[];
   applicationPath?: string;
+  /** The name agent apps know this installation by; absent for a run that configures none. */
+  clientName?: string;
 }
 export interface ToolCatalog {
   tools: Tool[];
   instructions: string;
+}
+
+/** What discovery answers before an editor has ever described its tools. */
+export const EDITOR_CLOSED_CATALOG: ToolCatalog = {
+  tools: [],
+  instructions:
+    'Crystal is not open. Open Crystal and a workspace, then reload this MCP server to see its tools.',
+};
+
+/**
+ * Discovery while no editor can answer it: the tools the last editor described, kept in the
+ * installation's directory, else none. Discovery never needs an editor; a tool call does.
+ */
+export async function catalogWithoutEditor(
+  directory: string | undefined,
+): Promise<ToolCatalog> {
+  return (
+    (directory ? await readCatalog(directory) : undefined) ??
+    EDITOR_CLOSED_CATALOG
+  );
 }
 
 export async function writeCatalog(
@@ -57,7 +79,10 @@ export async function readLocalConfiguration(
     !Array.isArray(value.hostOrigins) ||
     !value.hostOrigins.every((origin) => typeof origin === 'string') ||
     (value.applicationPath !== undefined &&
-      typeof value.applicationPath !== 'string')
+      typeof value.applicationPath !== 'string') ||
+    (value.clientName !== undefined &&
+      (typeof value.clientName !== 'string' ||
+        !/^crystal(?:-[a-z0-9-]+)?$/.test(value.clientName)))
   )
     throw new Error('MCP_CONNECTION_INVALID');
   const relay = new URL(value.origin);
@@ -82,6 +107,9 @@ export async function readLocalConfiguration(
     hostOrigins: value.hostOrigins,
     ...(typeof value.applicationPath === 'string'
       ? { applicationPath: value.applicationPath }
+      : {}),
+    ...(typeof value.clientName === 'string'
+      ? { clientName: value.clientName }
       : {}),
   };
 }

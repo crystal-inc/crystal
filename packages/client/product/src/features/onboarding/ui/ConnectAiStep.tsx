@@ -62,7 +62,7 @@ function ProviderRow({
   readonly connect: NonNullable<LocalAiHost['connectProvider']>;
   readonly onChanged: () => void;
 }) {
-  const { provider, name, company, defaultMethod } = definition;
+  const { provider, name, defaultMethod } = definition;
   const preparation = useProviderPreparation(
     prepare,
     provider,
@@ -84,15 +84,8 @@ function ProviderRow({
         <span className='flex size-9 shrink-0 items-center justify-center rounded-[8px] bg-[var(--onboarding-chip)] text-[var(--onboarding-text)]'>
           <AiProviderLogo provider={provider} className='size-5' />
         </span>
-        <span className='flex min-w-0 flex-1 flex-col'>
-          <span className='truncate text-[13px] leading-[18px] font-medium text-[var(--onboarding-text)]'>
-            {name}
-          </span>
-          <span className='truncate text-[12px] leading-4 text-[var(--onboarding-text-tertiary)]'>
-            {connection.pending && connection.connectionStatus
-              ? connection.connectionStatus
-              : company}
-          </span>
+        <span className='min-w-0 flex-1 truncate text-[13px] leading-[18px] font-medium text-[var(--onboarding-text)]'>
+          {name}
         </span>
         <button
           type='button'
