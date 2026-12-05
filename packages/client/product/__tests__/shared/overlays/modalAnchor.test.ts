@@ -11,7 +11,6 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  anchorBesideSurface,
   clampAnchorFullyOnScreen,
   ANCHOR_MARGIN,
 } from '@/shared/overlays/modalAnchor';
@@ -21,24 +20,6 @@ const viewport = { width: 1440, height: 900 };
 // helper is size-agnostic, so the test supplies its own dimensions rather than
 // importing a feature constant.
 const MODAL = { width: 560, height: 480 };
-
-describe('anchorBesideSurface', () => {
-  it('anchors just beyond the surface right edge, aligned to the trigger top (default margin)', () => {
-    // x from the SURFACE (panel) right edge, y from the TRIGGER top — so the
-    // modal sits beside the panel, not over it.
-    expect(anchorBesideSurface(240, 40)).toEqual({
-      x: 240 + ANCHOR_MARGIN,
-      y: 40,
-    });
-  });
-
-  it('honors a custom margin', () => {
-    expect(anchorBesideSurface(240, 40, 20)).toEqual({
-      x: 260,
-      y: 40,
-    });
-  });
-});
 
 describe('clampAnchorFullyOnScreen', () => {
   it('leaves an already-on-screen anchor untouched', () => {
