@@ -30,14 +30,15 @@ describe('container labels', () => {
     });
   });
 
-  it('uses the default label configuration for leaves and hides the label for boxless groups', () => {
+  it('uses default leaf labels and hides labels for boxless groups and their child containers', () => {
     expect(getDisplayConfig(createTestNode('rect'))).toMatchObject({
       containerLabelFontSizePx: 11,
       hidesChildContainerLabels: false,
     });
-    expect(getDisplayConfig(createTestNode('group')).showsContainerLabel).toBe(
-      false,
-    );
+    expect(getDisplayConfig(createTestNode('group'))).toMatchObject({
+      showsContainerLabel: false,
+      hidesChildContainerLabels: true,
+    });
   });
 });
 
