@@ -96,32 +96,6 @@ describe('createImportedWorkspace', () => {
     expect(acquireDocument).not.toHaveBeenCalled();
     expect(await databaseExists(workspaceDbName(id))).toBe(false);
   });
-  it('uses the supplied canonical workspace id', async () => {
-    const { workspaceId, dispose } = await createImportedWorkspace(
-      options('canonical-import-id'),
-      async () => undefined,
-    );
-
-    expect(workspaceId).toBe('canonical-import-id');
-    dispose();
-  });
-
-  it('registers only after successful document population', async () => {
-    const order: string[] = [];
-
-    const result = await createImportedWorkspace(
-      options('registered-after-populate', async () => {
-        order.push('register');
-      }),
-      async () => {
-        order.push('populate');
-      },
-    );
-
-    expect(order).toEqual(['populate', 'register']);
-    result.dispose();
-  });
-
   it('does not register when population fails', async () => {
     const register = vi.fn(async () => undefined);
 
@@ -248,28 +222,41 @@ describe('createImportedWorkspace', () => {
     firstResult.dispose();
   });
 
-  it('holds the doc warm until the editor claims the handoff', async () => {
-    const { workspaceId } = await createImportedWorkspace(
-      options('warm-handoff'),
+  it('populates before registration and holds the canonical workspace warm for the editor', async () => {
+    const order: string[] = [];
+    let populatedDocument: WorkspaceDoc | undefined;
+    const { workspaceId, dispose } = await createImportedWorkspace(
+      options('canonical-warm-handoff', async () => {
+        order.push('register');
+      }),
       async (doc) => {
+        populatedDocument = doc;
         const page = doc.getPages()[0]!;
         await new WorkspaceActionRunner(doc).run('Import', (mutation) => {
           insertNodeForest(mutation.scene(page.id), [makeRect('r1')]);
         });
+        order.push('populate');
       },
     );
 
-    const reopened = await WorkspaceDoc.open({
-      workspaceId,
-      workspaceName: 'example.com',
-    });
-    claimImportHandoff(workspaceId);
     try {
-      const page = reopened.getPages()[0]!;
-      expect(page.sceneGraph.getNode('r1')).toBeDefined();
-      expect(page.sceneGraph.getAllNodes().size).toBe(1);
+      expect(workspaceId).toBe('canonical-warm-handoff');
+      expect(order).toEqual(['populate', 'register']);
+      const reopened = await WorkspaceDoc.open({
+        workspaceId,
+        workspaceName: 'example.com',
+      });
+      try {
+        expect(reopened).toBe(populatedDocument);
+        claimImportHandoff(workspaceId);
+        const page = reopened.getPages()[0]!;
+        expect(page.sceneGraph.getNode('r1')).toBeDefined();
+        expect(page.sceneGraph.getAllNodes().size).toBe(1);
+      } finally {
+        await reopened.destroy();
+      }
     } finally {
-      await reopened.destroy();
+      dispose();
     }
   });
 });

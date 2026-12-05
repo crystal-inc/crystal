@@ -51,57 +51,63 @@ const backends: readonly [string, Opener][] = [
 ];
 
 describe.each(backends)('WorkspaceDoc programs (%s)', (backend, open) => {
-  it('upserts, lists and removes definitions', async () => {
+  it('rejects invalid data and round-trips the sorted definitions before removing one', async () => {
     const doc = await open(`programs-crud-${backend}`);
-    await doc.atomic('Add programs', () => {
-      doc.programs.upsert(grain);
-      doc.programs.upsert(glow);
-    });
-    expect(doc.programs.get('grain')).toEqual(grain);
-    expect(doc.programs.list().map((d) => d.id)).toEqual(['glow', 'grain']);
-    await doc.atomic('Remove', () => doc.programs.remove('glow'));
-    expect(doc.programs.get('glow')).toBeUndefined();
-    await doc.destroy();
+    try {
+      expect(() => doc.programs.upsert({ ...grain, source: '' })).toThrow(
+        ProgramDefinitionError,
+      );
+      expect(doc.programs.list()).toEqual([]);
+      await doc.atomic('Add programs', () => {
+        doc.programs.upsert(grain);
+        doc.programs.upsert(glow);
+      });
+      expect(doc.programs.get('grain')).toEqual(grain);
+      expect(doc.programs.list().map((d) => d.id)).toEqual(['glow', 'grain']);
+      await flush();
+      const clone = await WorkspaceDoc.createEphemeralFromSnapshot(
+        doc.captureSnapshot(),
+      );
+      try {
+        expect(clone.backend).toBe(backend);
+        expect(clone.programs.list()).toEqual([glow, grain]);
+      } finally {
+        await clone.destroy();
+      }
+      await doc.atomic('Remove', () => doc.programs.remove('glow'));
+      expect(doc.programs.get('glow')).toBeUndefined();
+    } finally {
+      await doc.destroy();
+    }
   });
 
-  it('upsert rejects an invalid definition and writes nothing', async () => {
-    const doc = await open(`programs-invalid-${backend}`);
-    expect(() => doc.programs.upsert({ ...grain, source: '' })).toThrow(
-      ProgramDefinitionError,
-    );
-    expect(doc.programs.list()).toEqual([]);
-    await doc.destroy();
-  });
-
-  it('subscribe reports changed ids', async () => {
-    const doc = await open(`programs-subscribe-${backend}`);
-    const seen: string[][] = [];
-    const stop = doc.programs.subscribe((ids) => seen.push([...ids]));
-    await doc.atomic('Add', () => doc.programs.upsert(grain));
-    await doc.atomic('Rename', () =>
-      doc.programs.upsert({ ...grain, name: 'Noise' }),
-    );
-    stop();
-    expect(seen).toEqual([['grain'], ['grain']]);
-    await doc.destroy();
-  });
-
-  it('undo restores a removed definition and redo removes it again', async () => {
+  it('reports add and edit ids, then undoes and redoes program edits and removal', async () => {
     const doc = await open(`programs-undo-${backend}`);
-    await doc.atomic('Add', () => doc.programs.upsert(grain));
-    await doc.atomic('Edit', () =>
-      doc.programs.upsert({ ...grain, name: 'Noise' }),
-    );
-    await doc.atomic('Remove', () => doc.programs.remove('grain'));
-    expect(doc.programs.get('grain')).toBeUndefined();
-    await doc.undo.undoAsync();
-    expect(doc.programs.get('grain')?.name).toBe('Noise');
-    await doc.undo.undoAsync();
-    expect(doc.programs.get('grain')).toEqual(grain);
-    await doc.undo.redoAsync();
-    await doc.undo.redoAsync();
-    expect(doc.programs.get('grain')).toBeUndefined();
-    await doc.destroy();
+    try {
+      const seen: string[][] = [];
+      const stop = doc.programs.subscribe((ids) => seen.push([...ids]));
+      try {
+        await doc.atomic('Add', () => doc.programs.upsert(grain));
+        await doc.atomic('Edit', () =>
+          doc.programs.upsert({ ...grain, name: 'Noise' }),
+        );
+      } finally {
+        stop();
+      }
+      expect(seen).toEqual([['grain'], ['grain']]);
+
+      await doc.atomic('Remove', () => doc.programs.remove('grain'));
+      expect(doc.programs.get('grain')).toBeUndefined();
+      await doc.undo.undoAsync();
+      expect(doc.programs.get('grain')?.name).toBe('Noise');
+      await doc.undo.undoAsync();
+      expect(doc.programs.get('grain')).toEqual(grain);
+      await doc.undo.redoAsync();
+      await doc.undo.redoAsync();
+      expect(doc.programs.get('grain')).toBeUndefined();
+    } finally {
+      await doc.destroy();
+    }
   });
 
   it('a node referencing a missing program id loads and reports no definition', async () => {
@@ -125,21 +131,6 @@ describe.each(backends)('WorkspaceDoc programs (%s)', (backend, open) => {
     const fill = graph.getNode('r')?.components.fills?.fills[0];
     expect(fill?.paint).toMatchObject({ type: 'program', programId: 'ghost' });
     expect(doc.programs.get('ghost')).toBeUndefined();
-    await doc.destroy();
-  });
-
-  it('a snapshot with programs rebuilds them', async () => {
-    const doc = await open(`programs-snapshot-${backend}`);
-    await doc.atomic('Add', () => {
-      doc.programs.upsert(grain);
-      doc.programs.upsert(glow);
-    });
-    await flush();
-    const snapshot = doc.captureSnapshot();
-    const clone = await WorkspaceDoc.createEphemeralFromSnapshot(snapshot);
-    expect(clone.backend).toBe(backend);
-    expect(clone.programs.list()).toEqual([glow, grain]);
-    await clone.destroy();
     await doc.destroy();
   });
 
@@ -369,38 +360,39 @@ describe.each(backends)(
   (backend, open) => {
     const access = raw[backend as 'yjs' | 'compact'];
 
-    it('reads as absent and is left untouched by writes to other ids', async () => {
+    it('preserves unreadable raw data through other program edits and a snapshot round trip', async () => {
       const doc = await open(`programs-future-${backend}`);
-      access.write(doc);
-      const before = access.read(doc);
-      expect(before).toMatchObject({ props: futureRecord });
-      expect(doc.programs.get(FUTURE_ID)).toBeUndefined();
-      expect(doc.programs.list()).toEqual([]);
+      try {
+        access.write(doc);
+        const before = access.read(doc);
+        expect(before).toMatchObject({ props: futureRecord });
+        expect(doc.programs.get(FUTURE_ID)).toBeUndefined();
+        expect(doc.programs.list()).toEqual([]);
 
-      await doc.atomic('Add', () => doc.programs.upsert(grain));
-      await doc.atomic('Edit', () =>
-        doc.programs.upsert({ ...grain, name: 'Noise' }),
-      );
-      await doc.atomic('Remove', () => doc.programs.remove('grain'));
-      doc.programs.remove('missing');
-      await flush();
-      expect(access.read(doc)).toEqual(before);
-      expect(doc.programs.list()).toEqual([]);
-      await doc.destroy();
-    });
+        await doc.atomic('Add', () => doc.programs.upsert(grain));
+        await doc.atomic('Edit', () =>
+          doc.programs.upsert({ ...grain, name: 'Noise' }),
+        );
+        await doc.atomic('Remove', () => doc.programs.remove('grain'));
+        doc.programs.remove('missing');
+        await flush();
+        expect(access.read(doc)).toEqual(before);
+        expect(doc.programs.list()).toEqual([]);
 
-    it('survives a snapshot round trip', async () => {
-      const doc = await open(`programs-future-snapshot-${backend}`);
-      access.write(doc);
-      await doc.atomic('Add', () => doc.programs.upsert(glow));
-      await flush();
-      const clone = await WorkspaceDoc.createEphemeralFromSnapshot(
-        doc.captureSnapshot(),
-      );
-      expect(access.read(clone)).toMatchObject({ props: futureRecord });
-      expect(clone.programs.list()).toEqual([glow]);
-      await clone.destroy();
-      await doc.destroy();
+        await doc.atomic('Add', () => doc.programs.upsert(glow));
+        await flush();
+        const clone = await WorkspaceDoc.createEphemeralFromSnapshot(
+          doc.captureSnapshot(),
+        );
+        try {
+          expect(access.read(clone)).toMatchObject({ props: futureRecord });
+          expect(clone.programs.list()).toEqual([glow]);
+        } finally {
+          await clone.destroy();
+        }
+      } finally {
+        await doc.destroy();
+      }
     });
   },
 );

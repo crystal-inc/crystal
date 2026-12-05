@@ -16,16 +16,26 @@ function stripNames(doc: WorkspaceDoc): string[] {
 }
 
 describe('page group CRUD', () => {
-  it('creates a group holding the given pages in their existing strip order', async () => {
-    const { doc, seededId } = await openDoc();
+  it('places a group in the current strip, preserves member order and publishes its rename', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w-known' });
     try {
+      expect(doc.id).toBe('w-known');
+      expect(doc.getPageGroups()).toEqual([]);
+      expect(doc.getPages().every((page) => page.groupId === null)).toBe(true);
+      const seededId = doc.getPages()[0]!.id;
       const a = doc.addPage('A');
+      const z = doc.addPage('Z');
       const b = doc.addPage('B');
 
       const groupId = doc.addPageGroup('Design', 'blue', [b, a]);
 
       expect(doc.getPageGroups()).toEqual([
-        { id: groupId, name: 'Design', color: 'blue', index: expect.any(String) },
+        {
+          id: groupId,
+          name: 'Design',
+          color: 'blue',
+          index: expect.any(String),
+        },
       ]);
       expect(
         doc
@@ -34,73 +44,29 @@ describe('page group CRUD', () => {
           .map((page) => page.id),
       ).toEqual([a, b]);
       expect(doc.getPage(seededId)?.groupId).toBeNull();
-    } finally {
-      await doc.destroy();
-    }
-  });
+      expect(
+        doc
+          .getPageStripEntries()
+          .map((entry) =>
+            entry.kind === 'page' ? entry.page.id : entry.group.id,
+          ),
+      ).toEqual([seededId, groupId, z]);
 
-  it('places the new group where its first visible member was', async () => {
-    const { doc, seededId } = await openDoc();
-    try {
-      const a = doc.addPage('A');
-      const z = doc.addPage('Z');
-
-      const groupId = doc.addPageGroup('Design', 'blue', [a]);
-
-      expect(doc.getPageStripEntries().map((entry) =>
-        entry.kind === 'page' ? entry.page.id : entry.group.id,
-      )).toEqual([seededId, groupId, z]);
-    } finally {
-      await doc.destroy();
-    }
-  });
-
-  it('renames a group and changes its color', async () => {
-    const { doc } = await openDoc();
-    try {
-      const groupId = doc.addPageGroup('Design', 'blue', [doc.addPage('A')]);
-
-      doc.renamePageGroup(groupId, 'Marketing');
-      doc.setPageGroupColor(groupId, 'green');
-
-      expect(doc.getPageGroups()[0]).toMatchObject({ name: 'Marketing', color: 'green' });
-    } finally {
-      await doc.destroy();
-    }
-  });
-
-  it('notifies page subscribers when a group changes', async () => {
-    const { doc } = await openDoc();
-    try {
-      const groupId = doc.addPageGroup('Design', 'blue', [doc.addPage('A')]);
       let calls = 0;
       const stop = doc.subscribePages(() => {
         calls += 1;
       });
-
-      doc.renamePageGroup(groupId, 'Marketing');
-
-      expect(calls).toBe(1);
-      stop();
-    } finally {
-      await doc.destroy();
-    }
-  });
-
-  it('reads a document that has no groups at all', async () => {
-    const { doc } = await openDoc();
-    try {
-      expect(doc.getPageGroups()).toEqual([]);
-      expect(doc.getPages().every((page) => page.groupId === null)).toBe(true);
-    } finally {
-      await doc.destroy();
-    }
-  });
-
-  it('exposes the workspace id used by local collapse state', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'w-known' });
-    try {
-      expect(doc.id).toBe('w-known');
+      try {
+        doc.renamePageGroup(groupId, 'Marketing');
+        expect(calls).toBe(1);
+      } finally {
+        stop();
+      }
+      doc.setPageGroupColor(groupId, 'green');
+      expect(doc.getPageGroups()[0]).toMatchObject({
+        name: 'Marketing',
+        color: 'green',
+      });
     } finally {
       await doc.destroy();
     }
@@ -186,13 +152,14 @@ describe('page group membership', () => {
     }
   });
 
-  it('ungroups members in place and removes the record', async () => {
+  it('appends a root page after the group and ungroups its members in place', async () => {
     const { doc } = await openDoc();
     try {
       const a = doc.addPage('A');
       const b = doc.addPage('B');
-      doc.addPage('Z');
       const groupId = doc.addPageGroup('Design', 'blue', [a, b]);
+      doc.addPage('Z');
+      expect(stripNames(doc)).toEqual(['Page 1', '[Design]', 'Z']);
 
       doc.ungroupPageGroup(groupId);
 
@@ -203,27 +170,15 @@ describe('page group membership', () => {
     }
   });
 
-  it('moves a whole group across the root', async () => {
+  it('moves a group across the root in both the strip and the page reader', async () => {
     const { doc, seededId } = await openDoc();
     try {
-      const groupId = doc.addPageGroup('Design', 'blue', [doc.addPage('B')]);
+      const groupId = doc.addPageGroup('Design', 'blue', [doc.addPage('A')]);
 
       doc.movePageGroup(groupId, { before: seededId });
 
       expect(stripNames(doc)).toEqual(['[Design]', 'Page 1']);
-    } finally {
-      await doc.destroy();
-    }
-  });
-
-  it('appends a new page at the root end after the last group', async () => {
-    const { doc } = await openDoc();
-    try {
-      doc.addPageGroup('Design', 'blue', [doc.addPage('A')]);
-
-      doc.addPage('Z');
-
-      expect(stripNames(doc)).toEqual(['Page 1', '[Design]', 'Z']);
+      expect(doc.getPages().map((page) => page.name)).toEqual(['A', 'Page 1']);
     } finally {
       await doc.destroy();
     }
@@ -242,19 +197,6 @@ describe('page group membership', () => {
       const groupEntry = doc.getPageStripEntries().find((entry) => entry.kind === 'group');
       if (groupEntry?.kind !== 'group') throw new Error('expected a group entry');
       expect(groupEntry.pages.map((page) => page.id)).toEqual([a, copyId, b]);
-    } finally {
-      await doc.destroy();
-    }
-  });
-
-  it('reports pages in strip order for consumers that read the first page', async () => {
-    const { doc, seededId } = await openDoc();
-    try {
-      const inGroup = doc.addPage('A');
-      const groupId = doc.addPageGroup('Design', 'blue', [inGroup]);
-      doc.movePageGroup(groupId, { before: seededId });
-
-      expect(doc.getPages().map((page) => page.name)).toEqual(['A', 'Page 1']);
     } finally {
       await doc.destroy();
     }

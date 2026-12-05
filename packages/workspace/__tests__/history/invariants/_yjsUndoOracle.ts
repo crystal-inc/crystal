@@ -26,7 +26,7 @@ import {
   type UndoStackItem,
 } from '../../../src/undo/Undo';
 import type { WorkspaceUndoFactory } from '../../../src/design-document/WorkspaceDoc';
-import { installTextBodyUndo, popTextOnlyItem } from './_yjsOracleTextBodies';
+import { installTextBodyUndo } from './_yjsOracleTextBodies';
 
 type NativeItem = Y.UndoManager['redoStack'][number];
 
@@ -262,7 +262,6 @@ export class YjsOracleUndo extends Undo {
       this.popLocal(kind);
       return;
     }
-    if (popTextOnlyItem(this.manager, kind)) return;
     const hidden = localIndex >= 0 ? stack.splice(0, localIndex + 1) : [];
     let popped: unknown;
     try {

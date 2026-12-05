@@ -36,11 +36,8 @@ describe('workspace database ownership', () => {
     });
     expect(parseAcquisitionDbName(workspaceDbName('w1'))).toBeNull();
     expect(parseAcquisitionDbName('designer-acquisition-not json')).toBeNull();
-  });
 
-  // A compact copy of an ended session's document is collected like a Yjs one;
-  // unparsed, it was kept forever (two 100k-node copies in one profile).
-  it('reads back the workspace and cache key of an acquired compact store', () => {
+    // A compact copy of an ended session's document must also be collected.
     const base = workspaceDbName('w1', 'abc');
     for (const name of [compactWorkspaceDbName(base), compactResourcesDbName(base)])
       expect(parseAcquisitionDbName(name)).toEqual({ workspaceId: 'w1', cacheKey: 'abc' });

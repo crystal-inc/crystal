@@ -13,34 +13,43 @@ const backends: Array<[string, (id: string) => Promise<WorkspaceDoc>]> = [
 ];
 
 describe.each(backends)('page role (%s)', (backend, open) => {
-  it('is absent on an ordinary page, which is a user page', async () => {
-    const doc = await open(`role-plain-${backend}`);
-    const page = doc.getPages()[0]!;
-    expect(page.role).toBe(null);
-    expect(doc.getUserPages().map((p) => p.id)).toEqual([page.id]);
-    await doc.destroy();
-  });
-
-  it('keeps a library page out of the user pages but in the document', async () => {
+  it('starts with an ordinary user page and hides a library page only from user pages', async () => {
     const doc = await open(`role-library-${backend}`);
-    const id = await doc.atomic('Add library', () =>
-      doc.addPage('Lib', { role: 'library' }),
-    );
-    expect(doc.getPage(id)!.role).toBe('library');
-    expect(doc.getPages().some((p) => p.id === id)).toBe(true);
-    expect(doc.getUserPages().some((p) => p.id === id)).toBe(false);
-    await doc.destroy();
+    try {
+      const page = doc.getPages()[0]!;
+      expect(page.role).toBe(null);
+      expect(doc.getUserPages().map((p) => p.id)).toEqual([page.id]);
+      const id = await doc.atomic('Add library', () =>
+        doc.addPage('Lib', { role: 'library' }),
+      );
+      expect(doc.getPage(id)!.role).toBe('library');
+      expect(doc.getPages().some((p) => p.id === id)).toBe(true);
+      expect(doc.getUserPages().map((p) => p.id)).toEqual([page.id]);
+    } finally {
+      await doc.destroy();
+    }
   });
 
-  it('ensures exactly one library page', async () => {
-    const doc = await open(`role-ensure-${backend}`);
-    const first = await doc.atomic('Library', () => doc.ensureLibraryPage());
-    const second = await doc.atomic('Library', () => doc.ensureLibraryPage());
-    expect(second).toBe(first);
-    const libraries = doc.getPages().filter((p) => p.role === 'library');
-    expect(libraries.map((p) => p.name)).toEqual([LIBRARY_PAGE_NAME]);
-    expect(doc.getLibraryPage()?.id).toBe(first);
-    await doc.destroy();
+  it('ensures exactly one library page and preserves its slot while reordering user pages', async () => {
+    const doc = await open(`role-order-${backend}`);
+    try {
+      const id = await doc.atomic('Library', () => doc.ensureLibraryPage());
+      expect(await doc.atomic('Library', () => doc.ensureLibraryPage())).toBe(
+        id,
+      );
+      const libraries = doc.getPages().filter((p) => p.role === 'library');
+      expect(libraries.map((p) => p.name)).toEqual([LIBRARY_PAGE_NAME]);
+      expect(doc.getLibraryPage()?.id).toBe(id);
+
+      const first = doc.getUserPages()[0]!.id;
+      const second = await doc.atomic('Add', () => doc.addPage('Two'));
+      const before = doc.getPage(id)!.index;
+      await doc.atomic('Reorder', () => doc.reorderPages([id, second, first]));
+      expect(doc.getUserPages().map((p) => p.id)).toEqual([second, first]);
+      expect(doc.getPage(id)!.index).toBe(before);
+    } finally {
+      await doc.destroy();
+    }
   });
 
   it('refuses every page operation on a library page beside user pages', async () => {
@@ -65,25 +74,19 @@ describe.each(backends)('page role (%s)', (backend, open) => {
     await doc.destroy();
   });
 
-  it('leaves a library page where it is when pages are reordered', async () => {
-    const doc = await open(`role-order-${backend}`);
-    const id = await doc.atomic('Library', () => doc.ensureLibraryPage());
-    const first = doc.getUserPages()[0]!.id;
-    const second = await doc.atomic('Add', () => doc.addPage('Two'));
-    const before = doc.getPage(id)!.index;
-    await doc.atomic('Reorder', () => doc.reorderPages([id, second, first]));
-    expect(doc.getUserPages().map((p) => p.id)).toEqual([second, first]);
-    expect(doc.getPage(id)!.index).toBe(before);
-    await doc.destroy();
-  });
-
-  it('treats a library page left alone as an ordinary page', async () => {
+  it('shows and allows editing the library after the last user page is deleted', async () => {
     const doc = await open(`role-alone-${backend}`);
-    const id = await doc.atomic('Library', () => doc.ensureLibraryPage());
-    await doc.atomic('Delete', () => doc.removePage(doc.getUserPages()[0]!.id));
-    await doc.atomic('Rename', () => doc.renamePage(id, 'Mine'));
-    expect(doc.getPage(id)!.name).toBe('Mine');
-    await doc.destroy();
+    try {
+      const id = await doc.atomic('Library', () => doc.ensureLibraryPage());
+      await doc.atomic('Delete', () =>
+        doc.removePage(doc.getUserPages()[0]!.id),
+      );
+      expect(doc.getUserPages().map((p) => p.id)).toEqual([id]);
+      await doc.atomic('Rename', () => doc.renamePage(id, 'Mine'));
+      expect(doc.getPage(id)!.name).toBe('Mine');
+    } finally {
+      await doc.destroy();
+    }
   });
 
   it('keeps a library page out of the user page strip, grouped or not', async () => {
@@ -102,15 +105,6 @@ describe.each(backends)('page role (%s)', (backend, open) => {
     await doc.atomic('Group', () => groups.addGroup('G', 'blue', [userId, id], doc.getPages()));
     expect(stripIds()).toEqual([userId]);
     expect(doc.getUserPages().map((p) => p.id)).toEqual([userId]);
-    await doc.destroy();
-  });
-
-  it('shows a library page as a user page once no other page is left', async () => {
-    const doc = await open(`role-only-${backend}`);
-    const id = await doc.atomic('Library', () => doc.ensureLibraryPage());
-    const userId = doc.getUserPages()[0]!.id;
-    await doc.atomic('Delete page', () => doc.removePage(userId));
-    expect(doc.getUserPages().map((p) => p.id)).toEqual([id]);
     await doc.destroy();
   });
 

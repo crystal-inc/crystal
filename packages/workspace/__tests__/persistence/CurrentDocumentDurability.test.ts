@@ -64,43 +64,37 @@ describe('native durability with the current document model', () => {
     expect(rig.prefixHasMissingStructs).not.toContain(true);
   });
 
-  it('persists per-node text bodies and current history undo/redo through a cold open', async () => {
+  it('persists text Undo and Redo and leaves a rejected body edit out of the cold copy', async () => {
     const rig = storageRig();
     const doc = await rig.open();
-    const id = await addText(doc, 'Before');
+    const successfulId = await addText(doc, 'Before');
+    const rejectedId = await addText(doc, 'Kept');
+    const graph = doc.getPages()[0]!.sceneGraph;
     await doc.atomic('Edit text', () =>
-      doc
-        .getPages()[0]!
-        .sceneGraph.editTextBody(id, (body) => body.setPlainText('After')),
+      graph.editTextBody(successfulId, (body) => body.setPlainText('After')),
     );
     await doc.undo.undoAsync();
-    expect(plain(doc, id)).toBe('Before');
+    expect(plain(doc, successfulId)).toBe('Before');
+    expect(plain(doc, rejectedId)).toBe('Kept');
     await doc.undo.redoAsync();
-    expect(plain(doc, id)).toBe('After');
-    await doc.flushPersistence();
-    expect(plain(await rig.reopen(), id)).toBe('After');
-    expect(rig.prefixHasMissingStructs).not.toContain(true);
-  });
+    expect(plain(doc, successfulId)).toBe('After');
 
-  it('rolls back a failed asynchronous body action before its state reaches the durable copy', async () => {
-    const rig = storageRig();
-    const doc = await rig.open();
-    const id = await addText(doc, 'Kept');
-    let edited = false;
+    let partial: string | undefined;
     await expect(
       doc.atomic('Fail late', async () => {
-        doc
-          .getPages()[0]!
-          .sceneGraph.editTextBody(id, (body) => body.setPlainText('Partial'));
-        edited = true;
+        graph.editTextBody(rejectedId, (body) => body.setPlainText('Partial'));
+        partial = plain(doc, rejectedId);
         await Promise.resolve();
         throw new Error('abort the action');
       }),
     ).rejects.toThrow('Fail late');
-    expect(edited).toBe(true);
-    expect(plain(doc, id)).toBe('Kept');
+    expect(partial).toBe('Partial');
+    expect(plain(doc, rejectedId)).toBe('Kept');
+    expect(plain(doc, successfulId)).toBe('After');
     await doc.flushPersistence();
-    expect(plain(await rig.reopen(), id)).toBe('Kept');
+    const reopened = await rig.reopen();
+    expect(plain(reopened, rejectedId)).toBe('Kept');
+    expect(plain(reopened, successfulId)).toBe('After');
     expect(rig.prefixHasMissingStructs).not.toContain(true);
   });
 

@@ -255,7 +255,7 @@ describe('opening a stored IndexedDB workspace', () => {
     await expectSourceRetained(dbName, update);
   });
 
-  it('refuses an upgrade while another local view owns the source', async () => {
+  it('protects a stored legacy source from both a local view and a second tab', async () => {
     const { workspaceId, dbName, update } = await seedOldWorkspace();
     const owner = registerBrowserPersistenceOwner(dbName);
     await owner.ready;
@@ -268,10 +268,7 @@ describe('opening a stored IndexedDB workspace', () => {
     } finally {
       await owner.release();
     }
-  });
 
-  it('refuses an upgrade while another tab holds the source Web Lock', async () => {
-    const { workspaceId, dbName, update } = await seedOldWorkspace();
     let release!: () => void;
     let admitted!: () => void;
     const ready = new Promise<void>((resolve) => {
@@ -280,7 +277,7 @@ describe('opening a stored IndexedDB workspace', () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const owner = navigator.locks.request(
+    const otherTab = navigator.locks.request(
       `crystal-browser-persistence:${dbName}`,
       { mode: 'shared' },
       async () => {
@@ -289,15 +286,22 @@ describe('opening a stored IndexedDB workspace', () => {
       },
     );
     await ready;
+    const request = vi.spyOn(navigator.locks, 'request');
     try {
       await expect(WorkspaceDoc.open({ workspaceId })).rejects.toMatchObject({
         cause: { message: expect.stringContaining('Close open') },
       });
+      expect(request).toHaveBeenCalledWith(
+        `crystal-browser-persistence:${dbName}`,
+        { mode: 'exclusive', ifAvailable: true },
+        expect.any(Function),
+      );
       expect(migration.calls).toEqual([]);
       await expectSourceRetained(dbName, update);
     } finally {
+      request.mockRestore();
       release();
-      await owner;
+      await otherTab;
     }
   });
 

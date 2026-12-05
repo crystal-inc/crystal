@@ -42,57 +42,41 @@ function validIR(
 }
 
 describe('finalizeSourceImport', () => {
-  it('stages the asset by hash + inserts the referencing node', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-valid' });
+  it('stages one shared image asset and undoes both referencing nodes together', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-shared-asset' });
     const page = doc.getPages()[0]!;
+    const stage = vi.spyOn(doc, 'stageBinaryResourcesForAtomic');
+    try {
+      const result = await finalizeSourceImport(doc, validIR(['img-1', 'img-2']), {
+        label: 'Import',
+      });
 
-    const result = await finalizeSourceImport(doc, validIR(), {
-      label: 'Import',
-    });
+      expect(stage).toHaveBeenCalledExactlyOnceWith({
+        fonts: [],
+        images: [{ id: HASH, bytes: BYTES }],
+      });
+      expect(doc.getImage(HASH)).toEqual(BYTES);
+      expect(page.sceneGraph.getNode('img-1')?.components.image).toEqual({
+        src: HASH,
+        fit: 'fill',
+      });
+      expect(page.sceneGraph.getNode('img-2')?.components.image).toEqual({
+        src: HASH,
+        fit: 'fill',
+      });
+      expect(result.rootIdsByPage.get(page.id)).toEqual(['img-1', 'img-2']);
+      expect(result.warnings).toEqual([]);
 
-    expect(doc.getImage(HASH)).toEqual(BYTES);
-    expect(page.sceneGraph.getNode('img-1')).toBeDefined();
-    // The node names its staged asset; its bytes are not carried twice.
-    expect(page.sceneGraph.getNode('img-1')!.components.image!.src).toBe(HASH);
-    expect(result.rootIdsByPage.get(page.id)).toEqual(['img-1']);
-    expect(result.warnings).toEqual([]);
-  });
+      doc.undo.undo();
 
-  it('stores an image node as a reference to its staged asset, never its inline bytes', async () => {
-    const doc = await WorkspaceTesting.open({
-      workspaceId: 'finalize-image-ref',
-    });
-    const page = doc.getPages()[0]!;
-
-    await finalizeSourceImport(doc, validIR(), { label: 'Import' });
-
-    // The registry is the image's only store: the node addresses it by hash,
-    // so the base64 payload never enters the CRDT a second time.
-    expect(page.sceneGraph.getNode('img-1')!.components.image).toEqual({
-      src: HASH,
-      fit: 'fill',
-    });
-  });
-
-  it('inserts the whole forest as ONE undo step (single undo reverts every node)', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-undo' });
-    const page = doc.getPages()[0]!;
-
-    await finalizeSourceImport(doc, validIR(['img-1', 'img-2'], HASH), {
-      label: 'Import',
-    });
-    expect(page.sceneGraph.getNode('img-1')).toBeDefined();
-    expect(page.sceneGraph.getNode('img-2')).toBeDefined();
-
-    // A SINGLE undo reverts the entire node insert (not one step per node).
-    doc.undo.undo();
-
-    expect(page.sceneGraph.getNode('img-1')).toBeUndefined();
-    expect(page.sceneGraph.getNode('img-2')).toBeUndefined();
-    // The staged image is content-addressed and NOT undo-scoped (the doc's
-    // `yImages` registry is outside the UndoManager scope by design), so its
-    // bytes survive the undo — a harmless dedup-forever orphan.
-    expect(doc.getImage(HASH)).toEqual(BYTES);
+      expect(page.sceneGraph.getNode('img-1')).toBeUndefined();
+      expect(page.sceneGraph.getNode('img-2')).toBeUndefined();
+      // The content-addressed asset is outside document undo.
+      expect(doc.getImage(HASH)).toEqual(BYTES);
+    } finally {
+      stage.mockRestore();
+      await doc.destroy();
+    }
   });
 
   it('writes only into the pages it is given, adding pages for the rest', async () => {
@@ -120,24 +104,6 @@ describe('finalizeSourceImport', () => {
     const added = doc.getPages().find((page) => page.name === 'Two')!;
     expect(added.sceneGraph.getNode('img-2')).toBeDefined();
     expect([...result.rootIdsByPage.keys()]).toEqual([untouched.id, added.id]);
-  });
-
-  it('stages a shared asset hash exactly once for two referencing nodes (dedup)', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-dedup' });
-    const page = doc.getPages()[0]!;
-
-    const spy = vi.spyOn(doc, 'stageBinaryResourcesForAtomic');
-    await finalizeSourceImport(doc, validIR(['img-1', 'img-2'], HASH), {
-      label: 'Import',
-    });
-
-    expect(spy).toHaveBeenCalledWith({
-      fonts: [],
-      images: [{ id: HASH, bytes: BYTES }],
-    });
-    expect(doc.getImage(HASH)).toEqual(BYTES);
-    expect(page.sceneGraph.getNode('img-1')).toBeDefined();
-    expect(page.sceneGraph.getNode('img-2')).toBeDefined();
   });
 
   it('skips staging an asset hash already present in the registry (dedup)', async () => {

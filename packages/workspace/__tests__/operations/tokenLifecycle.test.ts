@@ -6,35 +6,29 @@ import {
 import { WorkspaceTesting } from '@repo/workspace/testing';
 
 describe('Token lifecycle', () => {
-  it('opens a new document without creating a Token Set', async () => {
-    const doc = await WorkspaceTesting.open({
-      workspaceId: 'token-lifecycle-empty',
-    });
-
-    expect(doc.tokenStore.getSets().size).toBe(0);
-    expect(doc.undo.undoStackLength).toBe(0);
-  });
-
-  it('creates the first Token and lazy Global Set in one undoable action', async () => {
+  it('creates the first Token and lazy Global Set in one undoable action and retries without duplicating them', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'token-lifecycle-first-token',
     });
+    expect(doc.tokenStore.getSets().size).toBe(0);
+    expect(doc.undo.undoStackLength).toBe(0);
     const runner = new WorkspaceActionRunner(doc, {
       ownerId: 'token-lifecycle-test',
     });
 
-    const command = await runner.run('Create Token', (mutation) =>
-      createToken(mutation, {
-        selectedSetId: null,
-        tokenId: 'token-card-size',
-        path: 'card.size',
-        token: {
-          name: 'card.size',
-          type: 'sizing',
-          value: { type: 'sizing', source: '4rem' },
-        },
-      }),
-    );
+    const input = {
+      selectedSetId: null,
+      tokenId: 'token-card-size',
+      path: 'card.size',
+      token: {
+        name: 'card.size',
+        type: 'sizing',
+        value: { type: 'sizing', source: '4rem' },
+      },
+    } as const;
+    const create = () =>
+      runner.run('Create Token', (mutation) => createToken(mutation, input));
+    const command = await create();
 
     expect(command).toMatchObject({
       ok: true,
@@ -53,6 +47,15 @@ describe('Token lifecycle', () => {
       path: 'card.size',
       tokenId: 'token-card-size',
     });
+    expect(doc.undo.undoStackLength).toBe(1);
+
+    const retried = await create();
+    expect(retried).toMatchObject({
+      ok: true,
+      value: { ok: true, createdSet: false, setId, tokenId: 'token-card-size' },
+    });
+    expect(doc.tokenStore.getSetOrder()).toEqual([setId]);
+    expect(doc.tokenStore.getSet(setId)?.tokens.size).toBe(1);
     expect(doc.undo.undoStackLength).toBe(1);
 
     await doc.undo.undoAsync();
@@ -111,45 +114,6 @@ describe('Token lifecycle', () => {
     expect(
       doc.tokenStore.getTokenAtPath('manual-global', 'color.brand').kind,
     ).toBe('Missing');
-  });
-
-  it('is state-idempotent when the same first Token command is retried', async () => {
-    const doc = await WorkspaceTesting.open({
-      workspaceId: 'token-lifecycle-idempotent-retry',
-    });
-    const runner = new WorkspaceActionRunner(doc, {
-      ownerId: 'token-lifecycle-test',
-    });
-    const input = {
-      selectedSetId: null,
-      tokenId: 'token-retry',
-      path: 'retry.path',
-      token: {
-        name: 'retry.path',
-        type: 'fontFamily' as const,
-        value: { type: 'fontFamily' as const, source: 'stable' },
-      },
-    };
-
-    const first = await runner.run('Create Token', (mutation) =>
-      createToken(mutation, input),
-    );
-    const retried = await runner.run('Create Token', (mutation) =>
-      createToken(mutation, input),
-    );
-
-    expect(first.ok && first.value).toMatchObject({
-      ok: true,
-      createdSet: true,
-    });
-    expect(retried.ok && retried.value).toMatchObject({
-      ok: true,
-      createdSet: false,
-    });
-    const [set] = [...doc.tokenStore.getSets().values()];
-    expect(doc.tokenStore.getSets().size).toBe(1);
-    expect(set?.name).toBe('Global');
-    expect(set?.tokens.size).toBe(1);
   });
 
   it('fails closed when the selected Set is stale', async () => {
