@@ -11,6 +11,7 @@ const fixtures: string[] = [];
 const measurementWrapper = `
 export default async function createRenderCore() {
   return {
+    _export_take_geometry() { return 0; },
     _measure_register_font() { return 0; },
     _measure_text_layout_metrics() { return 0; },
     _measure_text_layout_metrics_len() { return 0; },
@@ -88,13 +89,13 @@ describe('render-core WASM artifact fingerprint', () => {
     await writeFile(join(root, 'src/lib.rs'), 'pub fn stale() {}\n');
     await writeFile(join(root, 'scripts/fake-build.sh'), 'exit 23\n');
 
-    await expect(ensureWasm(root)).rejects.toThrow();
+    await expect(ensureWasm(root)).rejects.toMatchObject({ code: 23 });
     expect(
       await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8'),
     ).toBe(successfulStamp);
   });
 
-  it('verifies cached artifacts without rebuilding or advancing their stamp', async () => {
+  it('rebuilds corrupt cached artifacts and restores the same fingerprint', async () => {
     const root = await createFixture();
     await ensureWasm(root);
     const successfulStamp = await readFile(
@@ -106,12 +107,11 @@ describe('render-core WASM artifact fingerprint', () => {
       wrapperWithoutSnapshotLength,
     );
 
-    await expect(ensureWasm(root)).rejects.toMatchObject({
-      stdout: expect.stringContaining(
-        '_measure_text_layout_snapshot_len must be exported to JavaScript',
-      ),
-    });
-    expect(await buildCount(root)).toBe(1);
+    await ensureWasm(root);
+    expect(await buildCount(root)).toBe(2);
+    expect(await readFile(join(root, 'dist/render_core.js'), 'utf8')).toBe(
+      measurementWrapper,
+    );
     expect(
       await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8'),
     ).toBe(successfulStamp);

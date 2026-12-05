@@ -114,15 +114,6 @@ describe('createNativeHost', () => {
     window.history.replaceState(null, '', '/');
   });
 
-  it('provides native capabilities without exposing target identity', () => {
-    const host = createNativeHost();
-
-    expect(host.measureAgentGeometry).toBeUndefined();
-    expect(host).not.toHaveProperty('runtime');
-    expect(host).not.toHaveProperty('os');
-    expect(host.renderer.kind).toBe('native');
-  });
-
   it('keeps a hidden canvas cursor invisible during native refresh and restores the arrow afterwards', () => {
     document.documentElement.classList.add('native-macos');
     vi.mocked(invoke).mockResolvedValue(undefined);
@@ -149,29 +140,35 @@ describe('createNativeHost', () => {
     }
   });
 
-  it('exposes system color sampling only when the native platform supports it', async () => {
+  it('gates screen sampling and releases the sampler after cancellation or failure', async () => {
     expect(createNativeHost().colorSampler).toBeUndefined();
-    vi.mocked(invoke).mockResolvedValue({ r: 0.2, g: 0.4, b: 0.6, a: 1 });
-
     const host = createNativeHost({ enableColorSampling: true });
-
     expect(host.colorSampler).toBeDefined();
+
+    const abort = new AbortController();
+    abort.abort();
+    await expect(host.colorSampler?.sample(abort.signal)).resolves.toBeNull();
+    expect(invoke).not.toHaveBeenCalled();
+
+    vi.mocked(invoke).mockRejectedValueOnce(new Error('AppKit unavailable'));
+    await expect(host.colorSampler?.sample()).rejects.toThrow(
+      'AppKit unavailable',
+    );
+    vi.mocked(invoke).mockResolvedValueOnce(null);
+    await expect(host.colorSampler?.sample()).resolves.toBeNull();
+
+    vi.mocked(invoke).mockResolvedValueOnce({ r: 0.2, g: 0.4, b: 0.6, a: 1 });
     await expect(host.colorSampler?.sample()).resolves.toEqual({
       r: 0.2,
       g: 0.4,
       b: 0.6,
       a: 1,
     });
-    expect(invoke).toHaveBeenCalledWith('sample_screen_color');
-  });
-
-  it('returns cancellation without starting a system sampler for an aborted request', async () => {
-    const abort = new AbortController();
-    abort.abort();
-    const host = createNativeHost({ enableColorSampling: true });
-
-    await expect(host.colorSampler?.sample(abort.signal)).resolves.toBeNull();
-    expect(invoke).not.toHaveBeenCalled();
+    expect(vi.mocked(invoke).mock.calls).toEqual([
+      ['sample_screen_color'],
+      ['sample_screen_color'],
+      ['sample_screen_color'],
+    ]);
   });
 
   it('discards an aborted sample and keeps later requests out of the old system session', async () => {
@@ -203,17 +200,6 @@ describe('createNativeHost', () => {
     expect(invoke).toHaveBeenCalledTimes(2);
   });
 
-  it('propagates sampler errors and permits a new session after failure', async () => {
-    vi.mocked(invoke).mockRejectedValueOnce(new Error('AppKit unavailable'));
-    vi.mocked(invoke).mockResolvedValueOnce(null);
-    const host = createNativeHost({ enableColorSampling: true });
-
-    await expect(host.colorSampler?.sample()).rejects.toThrow(
-      'AppKit unavailable',
-    );
-    await expect(host.colorSampler?.sample()).resolves.toBeNull();
-  });
-
   it('installs the production detached native renderer by default', async () => {
     vi.mocked(invoke).mockImplementation(async (command) => {
       if (command === 'detached_renderer_create_session') {
@@ -233,6 +219,10 @@ describe('createNativeHost', () => {
     });
     const host = createNativeHost();
 
+    expect(host.measureAgentGeometry).toBeUndefined();
+    expect(host).not.toHaveProperty('runtime');
+    expect(host).not.toHaveProperty('os');
+    expect(host.renderer.kind).toBe('native');
     expect(Object.isFrozen(host.detachedRenderer)).toBe(true);
     expect(host.detachedRenderer).not.toHaveProperty('session');
     expect(host.detachedRenderer).not.toHaveProperty('renderer');
@@ -321,38 +311,23 @@ describe('createNativeHost', () => {
     expect(host.detachedRenderer).toBe(detachedRenderer);
     expect(Object.isFrozen(detachedRenderer)).toBe(false);
     expect(host.renderer.kind).toBe('native');
-  });
 
-  it('does not accept caller-supplied renderer identity', () => {
     const compileOnly = (): void => {
       // @ts-expect-error build identity belongs to the detached session renderer
       createNativeHost({ buildId: 'caller-owned' });
     };
-    expect(compileOnly).toBeTypeOf('function');
+    void compileOnly;
     expect(createNativeHost.toString()).not.toMatch(
       /buildId|isTauri|navigator\.userAgent|__TAURI__/,
     );
   });
 
-  it('uses Tauri dialog and filesystem persistence', async () => {
-    vi.mocked(save).mockResolvedValue('/tmp/export.txt');
-    const host = createNativeHost();
-
-    await expect(
-      host.files.save('hello', 'export.txt', 'text/plain'),
-    ).resolves.toBe('saved');
-    expect(save).toHaveBeenCalledWith({ defaultPath: 'export.txt' });
-    expect(writeFile).toHaveBeenCalledWith(
-      '/tmp/export.txt',
-      new TextEncoder().encode('hello'),
-    );
-  });
-
-  it('maps portable picker options and reads a selected file lazily once', async () => {
+  it('binds native file dialogs and reads a selected file lazily once', async () => {
+    const { files } = createNativeHost();
     vi.mocked(open).mockResolvedValue('/Users/example/library.fig');
     vi.mocked(readFile).mockResolvedValue(new Uint8Array([1, 2, 3]));
 
-    const result = await createNativeHost().files.pickFiles({
+    const result = await files.pickFiles({
       selection: 'single',
       filters: [{ label: 'Figma', extensions: ['fig'] }],
     });
@@ -380,23 +355,30 @@ describe('createNativeHost', () => {
     });
     expect(readFile).toHaveBeenCalledOnce();
     expect(readFile).toHaveBeenCalledWith('/Users/example/library.fig');
-  });
 
-  it('distinguishes native picker cancellation from a system failure', async () => {
     vi.mocked(open).mockResolvedValueOnce(null);
-    await expect(
-      createNativeHost().files.pickFiles({ selection: 'multiple' }),
-    ).resolves.toEqual({ status: 'cancelled' });
+    await expect(files.pickFiles({ selection: 'multiple' })).resolves.toEqual({
+      status: 'cancelled',
+    });
 
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.mocked(open).mockRejectedValueOnce(new Error('panel unavailable'));
-    await expect(
-      createNativeHost().files.pickFiles({ selection: 'multiple' }),
-    ).resolves.toEqual({
+    await expect(files.pickFiles({ selection: 'multiple' })).resolves.toEqual({
       status: 'failed',
       code: 'system',
       retryable: true,
     });
+
+    vi.mocked(save).mockResolvedValue('/tmp/export.txt');
+
+    await expect(files.save('hello', 'export.txt', 'text/plain')).resolves.toBe(
+      'saved',
+    );
+    expect(save).toHaveBeenCalledWith({ defaultPath: 'export.txt' });
+    expect(writeFile).toHaveBeenCalledWith(
+      '/tmp/export.txt',
+      new TextEncoder().encode('hello'),
+    );
   });
 
   it('maps copied macOS videos to the same lazy file reference as the picker', async () => {
@@ -467,29 +449,32 @@ describe('createNativeHost', () => {
         position: { x: 840, y: 140 },
         pickFiles: expect.any(Function),
       });
-      expect(invoke).not.toHaveBeenCalledWith('describe_dropped_file_entries', expect.anything());
+      expect(invoke).not.toHaveBeenCalledWith(
+        'describe_dropped_file_entries',
+        expect.anything(),
+      );
       const drop = listener.mock.calls[1]![0];
       await expect(drop.pickFiles()).resolves.toEqual([
-          {
+        {
+          name: 'mockup.png',
+          localReference: {
+            path: '/Users/example/mockup.png',
             name: 'mockup.png',
-            localReference: {
-              path: '/Users/example/mockup.png',
-              name: 'mockup.png',
-              previewUrl: 'asset:///Users/example/mockup.png',
-            },
-            toFile: expect.any(Function),
+            previewUrl: 'asset:///Users/example/mockup.png',
           },
-          {
-            kind: 'directory',
+          toFile: expect.any(Function),
+        },
+        {
+          kind: 'directory',
+          name: 'Project',
+          mediaType: 'inode/directory',
+          localReference: {
+            path: '/Users/example/Project',
             name: 'Project',
-            mediaType: 'inode/directory',
-            localReference: {
-              path: '/Users/example/Project',
-              name: 'Project',
-            },
-            toFile: expect.any(Function),
           },
-        ]);
+          toFile: expect.any(Function),
+        },
+      ]);
       expect(invoke).toHaveBeenCalledWith('describe_dropped_file_entries', {
         paths: [
           '/Users/example/mockup.png',
@@ -513,8 +498,9 @@ describe('createNativeHost', () => {
     }
   });
 
-  it('uses webview history for product paths', () => {
-    const host = createNativeHost();
+  it('uses the dev cookie carrier and preserves auth queries in webview history', () => {
+    const host = createNativeHost({ documentLocation: { protocol: 'http:' } });
+    expect(host.sessionCarrier).toEqual({ kind: 'cookie' });
     const listener = vi.fn();
     const unsubscribe = host.navigation.subscribe(listener);
 
@@ -576,12 +562,6 @@ describe('createNativeHost', () => {
     });
   });
 
-  it('keeps the dev-served document on the cookie carrier', () => {
-    const host = createNativeHost({ documentLocation: { protocol: 'http:' } });
-
-    expect(host.sessionCarrier).toEqual({ kind: 'cookie' });
-  });
-
   it('carries the packaged document as a bearer session kept in the Keychain plugin', async () => {
     const host = createNativeHost({ documentLocation: { protocol: 'tauri:' } });
     const carrier = host.sessionCarrier;
@@ -635,22 +615,6 @@ describe('createNativeHost', () => {
     deliver?.(['crystal-auth://callback?code=actual-callback']);
     await expect(pending).resolves.toEqual({ code: 'actual-callback' });
     expect(stop).toHaveBeenCalledTimes(1);
-  });
-
-  it('runs a provider sign-in in the system browser and takes the code from the deep link', async () => {
-    const host = createNativeHost({ documentLocation: { protocol: 'tauri:' } });
-    const carrier = host.sessionCarrier;
-    if (carrier.kind !== 'bearer') throw new Error('expected a bearer carrier');
-    const startUrl = 'https://api.test/auth/oidc/google/start?client=native';
-
-    const pending = carrier.openProviderSignIn(
-      startUrl,
-      new AbortController().signal,
-    );
-    await vi.waitFor(() => expect(openUrl).toHaveBeenCalledWith(startUrl));
-    deepLinks.deliver('crystal-auth://callback?code=one-time');
-
-    await expect(pending).resolves.toEqual({ code: 'one-time' });
   });
 });
 
@@ -715,19 +679,13 @@ it.each(['https:', 'tauri:'] as const)(
   },
 );
 
-it('uses configured public application origin, never native webview or API origin', () => {
-  vi.stubEnv('VITE_PUBLIC_APP_URL', 'https://design.example.test');
+it('uses only the configured public application origin', () => {
   try {
+    vi.stubEnv('VITE_PUBLIC_APP_URL', 'https://design.example.test');
     expect(createNativeHost().publicApplicationOrigin?.()).toBe(
       'https://design.example.test',
     );
-  } finally {
-    vi.unstubAllEnvs();
-  }
-});
-it('missing public application configuration is explicitly unavailable', () => {
-  vi.stubEnv('VITE_PUBLIC_APP_URL', '');
-  try {
+    vi.stubEnv('VITE_PUBLIC_APP_URL', '');
     expect(createNativeHost().publicApplicationOrigin?.()).toBeNull();
   } finally {
     vi.unstubAllEnvs();
@@ -860,12 +818,15 @@ it('invitation and provider listeners remain independent while a native sign-in 
     deliver: (target) => replaceNativeNavigation(host.navigation, target),
   });
   await receiver.ready;
+  vi.mocked(openUrl).mockClear();
+  const startUrl = 'https://api.test/auth/oidc/google/start?client=native';
+  const attempt = new AbortController();
   const pending = host.sessionCarrier.openProviderSignIn(
-    'https://api.test/auth/oidc/google/start?client=native',
-    new AbortController().signal,
+    startUrl,
+    attempt.signal,
   );
   try {
-    await vi.waitFor(() => expect(openUrl).toHaveBeenCalled());
+    await vi.waitFor(() => expect(openUrl).toHaveBeenCalledWith(startUrl));
     deepLinks.deliver('crystal-auth://invitations#token=recipient');
     expect(window.location.hash).toBe('#token=recipient');
     deepLinks.deliver('crystal-auth://callback?code=provider-code');
@@ -873,6 +834,7 @@ it('invitation and provider listeners remain independent while a native sign-in 
     expect(window.location.pathname).toBe('/invitations');
     expect(window.location.hash).toBe('#token=recipient');
   } finally {
+    attempt.abort();
     receiver.dispose();
     window.history.replaceState(null, '', '/');
   }

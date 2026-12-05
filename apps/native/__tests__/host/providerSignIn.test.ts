@@ -34,23 +34,12 @@ function system() {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('provider sign-in through the system browser', () => {
-  it('opens the start URL in the browser and returns the code the callback carries', async () => {
+  it('waits for the first valid callback to the active browser sign-in', async () => {
     const os = system();
     const signIn = createProviderSignIn(os.ports);
 
-    const pending = signIn(START_URL, new AbortController().signal);
-    await settle();
-    os.deliver('crystal-auth://callback?code=one-time');
-
-    await expect(pending).resolves.toEqual({ code: 'one-time' });
-    expect(os.opened).toEqual([START_URL]);
     expect(os.listening()).toBe(0);
-  });
-
-  it('ignores a callback without a code, and any other link, and keeps waiting', async () => {
-    const os = system();
-    const signIn = createProviderSignIn(os.ports);
-
+    os.deliver('crystal-auth://callback?code=stale');
     const pending = signIn(START_URL, new AbortController().signal);
     await settle();
     os.deliver(
@@ -69,18 +58,8 @@ describe('provider sign-in through the system browser', () => {
 
     os.deliver('crystal-auth://callback?code=real');
     await expect(pending).resolves.toEqual({ code: 'real' });
-  });
-
-  it('does not act on a link nobody is waiting for', async () => {
-    const os = system();
-    const signIn = createProviderSignIn(os.ports);
-
-    os.deliver('crystal-auth://callback?code=stale');
-    const pending = signIn(START_URL, new AbortController().signal);
-    await settle();
-    os.deliver('crystal-auth://callback?code=fresh');
-
-    await expect(pending).resolves.toEqual({ code: 'fresh' });
+    expect(os.opened).toEqual([START_URL]);
+    expect(os.listening()).toBe(0);
   });
 
   it('stops waiting when the product gives up', async () => {
@@ -112,7 +91,9 @@ describe('provider sign-in through the system browser', () => {
 
   it('reads exactly the callback shape', () => {
     expect(callbackCode('crystal-auth://callback?code=abc')).toBe('abc');
-    expect(callbackCode('crystal-auth://callback?code=' + 'x'.repeat(513))).toBeNull();
+    expect(
+      callbackCode('crystal-auth://callback?code=' + 'x'.repeat(513)),
+    ).toBeNull();
     expect(callbackCode('crystal-auth://callback?token=abc')).toBeNull();
   });
 
@@ -120,8 +101,11 @@ describe('provider sign-in through the system browser', () => {
     vi.stubEnv('VITE_NATIVE_AUTH_SCHEME', 'crystal-auth-dev-898c3b4ab794');
     vi.resetModules();
     try {
-      const { callbackCode: devCallbackCode } = await import('../../src/host/providerSignIn');
-      expect(devCallbackCode('crystal-auth-dev-898c3b4ab794://callback?code=abc')).toBe('abc');
+      const { callbackCode: devCallbackCode } =
+        await import('../../src/host/providerSignIn');
+      expect(
+        devCallbackCode('crystal-auth-dev-898c3b4ab794://callback?code=abc'),
+      ).toBe('abc');
       expect(devCallbackCode('crystal-auth://callback?code=abc')).toBeNull();
     } finally {
       vi.unstubAllEnvs();

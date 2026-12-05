@@ -666,6 +666,7 @@ describe('native page capture', () => {
     expect(capture).toHaveBeenCalledWith(expect.any(Object), {
       viewport: { width: 1440, height: 900, pixelRatio: 2, fullHeight: true },
       limits: DEFAULT_CAPTURE_LIMITS,
+      probeControls: false,
       root: { path: 'main > button', tag: 'button' },
     });
     expect(native.closed()).toEqual(['s1']);
@@ -907,6 +908,7 @@ describe('native prepared page', () => {
     expect(prepare).toHaveBeenCalledWith(expect.any(Object), {
       viewport: { width: 812, height: 641, pixelRatio: 2, fullHeight: true },
       limits: DEFAULT_CAPTURE_LIMITS,
+      probeControls: false,
     });
     captureRoot.mockResolvedValueOnce({
       layerTree: { a: 1 },
