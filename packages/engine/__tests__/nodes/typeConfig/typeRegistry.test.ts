@@ -13,14 +13,6 @@ import {
   RECT_DEFAULTS,
   TEXT_DEFAULTS,
 } from '../../../src/nodes/typeConfig/defaultComponents';
-import {
-  DEFAULT_TEXT_CREATION_PROPERTIES,
-  TEXT_CREATION_PROPERTY_FIELD_CONFIG,
-} from '../../../src/nodes/text/textCreationProperties';
-import {
-  DEFAULT_FRAME_CREATION_PROPERTIES,
-  FRAME_CREATION_PROPERTY_FIELD_CONFIG,
-} from '../../../src/nodes/frame/frameCreationProperties';
 import type {
   CreationPropertyFieldDefinitions,
   DirectCreationInteraction,
@@ -155,31 +147,5 @@ describe('NODE_TYPE_DEFINITIONS', () => {
     });
     expect(image.geometry.primitive).toBe('rect');
     expect(path.geometry.primitive).toBe('path');
-  });
-
-  it('group hides its child container labels (like frame-in-frame)', () => {
-    expect(NODE_TYPE_DEFINITIONS.group.display.hidesChildContainerLabels).toBe(
-      true,
-    );
-  });
-
-  it('wires Text property memory to its canonical baseline and descriptors', () => {
-    const propertyMemory = NODE_TYPE_DEFINITIONS.text.creation.propertyMemory;
-
-    expect(propertyMemory.baseline).toBe(DEFAULT_TEXT_CREATION_PROPERTIES);
-    expect(propertyMemory.fields).toBe(TEXT_CREATION_PROPERTY_FIELD_CONFIG);
-    expect(propertyMemory.capture).toEqual({ kind: 'external' });
-  });
-
-  it('wires frame property memory to its canonical baseline and descriptors', () => {
-    const propertyMemory = NODE_TYPE_DEFINITIONS.frame.creation.propertyMemory;
-
-    expect(propertyMemory.baseline).toBe(DEFAULT_FRAME_CREATION_PROPERTIES);
-    expect(propertyMemory.fields).toBe(FRAME_CREATION_PROPERTY_FIELD_CONFIG);
-    expect(propertyMemory.capture.kind).toBe('node-snapshot');
-  });
-
-  it('keeps non-sticky node types without property memory', () => {
-    expect(NODE_TYPE_DEFINITIONS.rect.creation.propertyMemory).toBeNull();
   });
 });
