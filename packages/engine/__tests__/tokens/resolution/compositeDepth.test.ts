@@ -96,7 +96,9 @@ describe('authored composite parts', () => {
       fontSize: '{size}',
       fontWeight: '700',
       lineHeight: '{size}',
-      letterSpacing: '-0.5',
+      letterSpacing: '-0.5px',
+      paragraphSpacing: '1em',
+      paragraphIndent: '2px',
       textCase: 'upper',
       textDecoration: 'underline',
     };
@@ -106,6 +108,8 @@ describe('authored composite parts', () => {
       fontWeight: 700,
       lineHeight: 16,
       letterSpacing: -0.5,
+      paragraphSpacing: 16,
+      paragraphIndent: 2,
       textCase: 'upper',
       textDecoration: 'underline',
     };
@@ -117,6 +121,14 @@ describe('authored composite parts', () => {
         new Set(),
       ),
     ).toEqual({ kind: 'Resolved', value: expected });
+    expect(
+      resolveCompositeTokenValue(
+        { type: 'typography', parts: { ...parts, fontSize: '1.5rem', lineHeight: '150%' } },
+        'typography',
+        context,
+        new Set(),
+      ),
+    ).toEqual({ kind: 'Resolved', value: { ...expected, fontSize: 24, lineHeight: 1.5 } });
     expect(
       resolveCompositeTokenValue(
         { type: 'typography', parts: { ...parts, lineHeight: '{size} * 1.5' } },
@@ -140,18 +152,18 @@ describe('authored composite parts', () => {
     ]);
     const parts: EffectPart = {
       type: 'dropShadow',
-      x: '0',
-      y: '4',
-      radius: '8',
-      spread: '0',
+      x: '1rem',
+      y: '$size',
+      radius: '1.5em',
+      spread: '50%',
       color: '#00000033',
     };
     const expected = {
       type: 'dropShadow',
-      x: 0,
+      x: 16,
       y: 4,
-      radius: 8,
-      spread: 0,
+      radius: 24,
+      spread: 0.5,
       color: { r: 0, g: 0, b: 0, a: 0.2 },
     };
     expect(
@@ -195,7 +207,7 @@ describe('authored composite parts', () => {
     });
   });
 
-  it('preserves the color modifier through a stroke alias and resolves the remaining fields', () => {
+  it('preserves a referenced modifier and resolves stroke width through a composite alias', () => {
     const context = new Map<string, Token>([
       [
         'ink',
@@ -217,33 +229,42 @@ describe('authored composite parts', () => {
           value: { type: 'color', source: '{ink}' },
         },
       ],
+      ['size', { name: 'size', type: 'dimension', value: { type: 'dimension', source: '1.5rem' } }],
+      [
+        'outline',
+        {
+          name: 'outline',
+          type: 'stroke',
+          value: { type: 'stroke', parts: { color: '{alias}', width: '$size * 2', style: 'dashed' } },
+        },
+      ],
     ]);
     expect(
       resolveTokenValue(
         {
           type: 'stroke',
-          parts: { color: '{alias}', width: '1', style: 'solid' },
+          source: '$outline',
         },
         'stroke',
         context,
       ),
     ).toEqual({
       kind: 'Resolved',
-      value: { color: { r: 1, g: 0, b: 0, a: 0.25 }, width: 1, style: 'solid' },
+      value: { color: { r: 1, g: 0, b: 0, a: 0.25 }, width: 48, style: 'dashed' },
     });
     expect(
       resolveCompositeTokenValue(
         {
           type: 'stroke',
-          parts: { color: '#000000ff', width: '1', style: 'solid' },
+          parts: { color: '#000000ff', width: '$size', style: 'solid' },
         },
         'stroke',
-        new Map(),
+        context,
         new Set(),
       ),
     ).toEqual({
       kind: 'Resolved',
-      value: { color: { r: 0, g: 0, b: 0, a: 1 }, width: 1, style: 'solid' },
+      value: { color: { r: 0, g: 0, b: 0, a: 1 }, width: 24, style: 'solid' },
     });
   });
 });
