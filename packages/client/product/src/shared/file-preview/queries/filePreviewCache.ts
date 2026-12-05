@@ -1,9 +1,10 @@
 import {
   queryOptions,
+  useQuery,
   type QueryClient,
   type Query,
 } from '@tanstack/react-query';
-import { MAX_FILE_PREVIEW_BYTES } from './filePreviewKind';
+import { MAX_FILE_PREVIEW_BYTES } from '../filePreviewKind';
 
 export const PREVIEW_CACHE_RETENTION_MS = 30_000;
 export const PREVIEW_CACHE_BYTES = 32 * 1024 * 1024;
@@ -86,6 +87,14 @@ export function previewDocumentQueryOptions<T>(
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });
+}
+
+export function usePreviewDocument<T>(
+  src: string,
+  bytes: PreviewBytes | undefined,
+  parse: (bytes: ArrayBuffer, signal: AbortSignal) => Promise<T>,
+) {
+  return useQuery(previewDocumentQueryOptions(src, bytes, parse));
 }
 
 function hasDispose(value: unknown): value is { dispose(): void } {

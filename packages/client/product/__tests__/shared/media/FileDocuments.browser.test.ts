@@ -6,7 +6,7 @@ import { commands, page } from '@vitest/browser/context';
 import { expect, it, vi } from 'vitest';
 import { AiAttachmentTrigger } from '@/features/editor/ui/ai/AiAttachmentTrigger';
 import { FileViewer } from '@/shared/file-preview/FileViewer';
-import { attachFilePreviewCachePolicy } from '@/shared/file-preview/filePreviewCache';
+import { attachFilePreviewCachePolicy } from '@/shared/file-preview/queries/filePreviewCache';
 import embeddedFontUrl from '@/assets/fonts/InterVariable.ttf?url';
 import { docxWithEmbeddedFont } from './_docxCacheFixtures';
 import {

@@ -1,5 +1,7 @@
-import type { QueryClient } from '@tanstack/react-query';
-import { createQueryClient } from '@/shared/api/queryClient';
+import {
+  createQueryClient,
+  type ProductQueryClient,
+} from '@/shared/api/queryClient';
 import { createAgentMetadataQueries } from '../queries/agentMetadataQueries';
 import {
   getWorkspaceDocumentRef,
@@ -191,7 +193,7 @@ export interface AgentRequestCapture {
 /** The device agent ignores the device grant; the contract still requires one. */
 const ON_DEVICE_GRANT = { deviceId: 'on-device', connectionId: 'on-device' };
 export interface AgentSessionServiceDependencies {
-  queryClient?: QueryClient;
+  queryClient?: ProductQueryClient;
   waitForDocument?(documentId: string): Promise<void>;
   readonly draftAccountId?: string;
   captureRequest?(documentId?: string, libraryId?: string): AgentRequestCapture;

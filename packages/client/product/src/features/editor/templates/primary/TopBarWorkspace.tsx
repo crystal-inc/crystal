@@ -8,8 +8,8 @@ import {
   useProjects,
   useRecentWorkspaces,
   useWorkspaceCollection,
+  type ResourceOrigin,
 } from '@/features/workspace-catalog';
-import type { ResourceOrigin } from '@/features/workspace-catalog/resourceLinkContext';
 import { useTeams } from '@/features/teams/queries/useTeams';
 import { useProjectSummary } from '@/features/workspace-dashboard/projects/queries/useProjectSummary';
 import { useState, type ReactNode } from 'react';
