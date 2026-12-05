@@ -17,9 +17,12 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../../../../');
+const REPO_ROOT = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../../../../../../',
+);
 
 const PRODUCT_SRC = join(REPO_ROOT, 'packages/client/product/src');
 const RENDERER_SRC = join(REPO_ROOT, 'packages/renderer/src');
@@ -44,7 +47,8 @@ function sourceFiles(root: string): string[] {
       if (skip.has(name)) continue;
       const full = join(dir, name);
       if (statSync(full).isDirectory()) walk(full);
-      else if (/\.(ts|tsx)$/.test(name) && !/\.test\.(ts|tsx)$/.test(name)) out.push(full);
+      else if (/\.(ts|tsx)$/.test(name) && !/\.test\.(ts|tsx)$/.test(name))
+        out.push(full);
     }
   })(root);
   return out;
@@ -148,161 +152,171 @@ const DELETED_SOURCE_DIRS = [
   'packages/renderer/src/shapes/text/render',
 ] as const;
 
+function readSourceTree(root: string): ReadonlyMap<string, string> {
+  return new Map(
+    sourceFiles(root).map((file) => [
+      file,
+      stripComments(readFileSync(file, 'utf8')),
+    ]),
+  );
+}
+
+function requiredSource(
+  sources: ReadonlyMap<string, string>,
+  relativePath: string,
+): string {
+  const code = sources.get(join(REPO_ROOT, relativePath));
+  if (code === undefined) throw new Error(`Missing source: ${relativePath}`);
+  return code;
+}
+
+const retiredSymbols = FORBIDDEN_PIXI_SYMBOLS.map((symbol) => ({
+  symbol,
+  pattern: new RegExp(`\\b${symbol}\\b`),
+}));
+
 describe('one production render-core backend (Pixi retired)', () => {
-  it('scans a non-trivial source surface (guards against a broken walk)', () => {
-    expect(sourceFiles(PRODUCT_SRC).length).toBeGreaterThan(300);
-    expect(existsSync(join(REPO_ROOT, 'pnpm-workspace.yaml'))).toBe(true);
+  let productSources: ReadonlyMap<string, string>;
+  let rendererSources: ReadonlyMap<string, string>;
+
+  beforeAll(() => {
+    productSources = readSourceTree(PRODUCT_SRC);
+    rendererSources = readSourceTree(RENDERER_SRC);
   });
 
-  describe('explicit client-host renderer selection', () => {
-    const engineCode = stripComments(
-      read('packages/client/product/src/features/editor/core/workspace/useCanvasEngine.ts'),
+  it('uses the installed WASM or native host and surfaces render-core failure', () => {
+    const host = requiredSource(
+      productSources,
+      'packages/client/product/src/platform/ClientHost.ts',
     );
-    const contractCode = stripComments(
-      read('packages/client/product/src/platform/ClientHost.ts'),
+    const engine = requiredSource(
+      productSources,
+      'packages/client/product/src/features/editor/core/workspace/useCanvasEngine.ts',
+    );
+    const setup = requiredSource(
+      productSources,
+      'packages/client/product/src/features/editor/core/engine/setupEngine.ts',
     );
 
-    it('models only explicit wasm and native renderer capabilities', () => {
-      expect(contractCode).toContain("kind: 'wasm'");
-      expect(contractCode).toContain("kind: 'native'");
-      expect(contractCode).toContain('createHost');
-    });
+    for (const required of ["kind: 'wasm'", "kind: 'native'", 'createHost']) {
+      expect.soft(host, 'ClientHost renderer capability').toContain(required);
+    }
+    for (const required of [
+      'getClientHost().renderer',
+      "renderer.kind === 'native'",
+      'renderer.createHost',
+    ]) {
+      expect
+        .soft(engine, 'Installed client-host selection')
+        .toContain(required);
+    }
+    for (const forbidden of [
+      /RENDERER_OVERRIDE/,
+      /localStorage/,
+      /URLSearchParams/,
+      /VITE_RENDER_CORE/,
+      /readUrlOverride/,
+      /readStorageOverride/,
+      /normalizeOverride/,
+      /\bmountPixi\b/,
+      /\bcreateEngine\b/,
+      /\bnew CanvasEngine\(/,
+      /fallbackFrom/,
+    ]) {
+      expect
+        .soft(
+          forbidden.test(engine),
+          `Renderer selection contains ${forbidden}`,
+        )
+        .toBe(false);
+    }
+    expect.soft(engine, 'Renderer failure status').toMatch(/setRendererStatus/);
+    expect.soft(engine, 'Visible fatal startup').toMatch(/['"]fatal['"]/);
+    expect
+      .soft(setup, 'Retired builder export')
+      .not.toMatch(/export function createEngine\b/);
+    expect
+      .soft(setup, 'Retired engine construction')
+      .not.toMatch(/\bnew CanvasEngine\(/);
+    expect
+      .soft(setup, 'Canonical engine builder')
+      .toMatch(/createRenderCoreEngine/);
+  });
 
-    it('selects the renderer from the installed host without override machinery', () => {
-      expect(engineCode).toContain('getClientHost().renderer');
-      expect(engineCode).toContain("renderer.kind === 'native'");
-      expect(engineCode).toContain('renderer.createHost');
-      for (const forbidden of [
-        /RENDERER_OVERRIDE/,
-        /localStorage/,
-        /URLSearchParams/,
-        /VITE_RENDER_CORE/,
-        /readUrlOverride/,
-        /readStorageOverride/,
-        /normalizeOverride/,
-      ]) {
-        expect(forbidden.test(engineCode), `renderer selection must not contain ${forbidden}`).toBe(false);
+  it('exports none of the retired Pixi symbols through the renderer barrel', () => {
+    const barrel = requiredSource(
+      rendererSources,
+      'packages/renderer/src/index.ts',
+    );
+    const leaked = retiredSymbols
+      .filter(({ pattern }) => pattern.test(barrel))
+      .map(({ symbol }) => symbol);
+    expect(leaked).toEqual([]);
+  });
+
+  it('rejects Pixi construction, retired imports and the Pixi dependency in production and spike sources', () => {
+    expect
+      .soft(productSources.size, 'Product source walk')
+      .toBeGreaterThan(300);
+    expect
+      .soft(
+        existsSync(join(REPO_ROOT, 'pnpm-workspace.yaml')),
+        'Repository root',
+      )
+      .toBe(true);
+    const constructions: string[] = [];
+    const retiredImports: string[] = [];
+    const pixiImports: string[] = [];
+    const importRe =
+      /import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*['"]@repo\/renderer['"]/g;
+
+    for (const [file, code] of [...productSources, ...rendererSources]) {
+      const path = file.slice(REPO_ROOT.length + 1);
+      if (
+        /\bnew CanvasEngine\(/.test(code) ||
+        /\bcreateEngine\(/.test(code) ||
+        /\bmountPixi\b/.test(code)
+      ) {
+        constructions.push(path);
       }
-    });
-  });
-
-  describe('useCanvasEngine.ts — no Pixi rung, typed fatal on failure', () => {
-    const code = stripComments(
-      read('packages/client/product/src/features/editor/core/workspace/useCanvasEngine.ts'),
-    );
-
-    it('has no PixiJS mount path', () => {
-      expect(/\bmountPixi\b/.test(code)).toBe(false);
-    });
-
-    it('does not import or call the Pixi engine builder', () => {
-      expect(/\bcreateEngine\b/.test(code)).toBe(false);
-      expect(/\bnew CanvasEngine\(/.test(code)).toBe(false);
-    });
-
-    it('has no descending fallback ladder to pixi', () => {
-      // The former renderer descent chain is gone.
-      expect(/fallbackFrom/.test(code)).toBe(false);
-    });
-
-    it('surfaces a VISIBLE typed fatal startup state on render-core failure', () => {
-      expect(/setRendererStatus/.test(code)).toBe(true);
-      expect(/['"]fatal['"]/.test(code)).toBe(true);
-    });
-  });
-
-  describe('setupEngine.ts — only the render-core engine builder remains', () => {
-    const code = stripComments(read('packages/client/product/src/features/editor/core/engine/setupEngine.ts'));
-
-    it('exports no Pixi engine builder and never constructs CanvasEngine', () => {
-      expect(/export function createEngine\b/.test(code)).toBe(false);
-      expect(/\bnew CanvasEngine\(/.test(code)).toBe(false);
-    });
-
-    it('still builds the render-core engine', () => {
-      expect(/createRenderCoreEngine/.test(code)).toBe(true);
-    });
-  });
-
-  describe('@repo/renderer barrel — no Pixi painter / engine exports', () => {
-    const barrel = stripComments(read('packages/renderer/src/index.ts'));
-
-    it('exports none of the retired Pixi engine / shape / rendering symbols', () => {
-      const leaked = FORBIDDEN_PIXI_SYMBOLS.filter((sym) =>
-        new RegExp(`\\b${sym}\\b`).test(barrel),
-      );
-      expect(leaked).toEqual([]);
-    });
-  });
-
-  describe('no production or spike Pixi instantiation', () => {
-    const files = sourceFiles(PRODUCT_SRC).concat(sourceFiles(RENDERER_SRC));
-
-    it('never constructs the Pixi engine, calls the Pixi builder, or mounts pixi', () => {
-      const offenders: string[] = [];
-      for (const abs of files) {
-        const code = stripComments(readFileSync(abs, 'utf8'));
-        if (/\bnew CanvasEngine\(/.test(code) || /\bcreateEngine\(/.test(code) || /\bmountPixi\b/.test(code)) {
-          offenders.push(abs.slice(REPO_ROOT.length + 1));
+      for (const [, specifiers] of code.matchAll(importRe)) {
+        for (const { symbol, pattern } of retiredSymbols) {
+          if (pattern.test(specifiers))
+            retiredImports.push(`${path} → ${symbol}`);
         }
       }
-      expect(offenders).toEqual([]);
-    });
-
-    it('no product/spike source imports a retired Pixi symbol from @repo/renderer', () => {
-      const offenders: string[] = [];
-      const importRe = /import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*['"]@repo\/renderer['"]/g;
-      for (const abs of files) {
-        const code = stripComments(readFileSync(abs, 'utf8'));
-        let m: RegExpExecArray | null;
-        while ((m = importRe.exec(code)) !== null) {
-          const specifiers = m[1];
-          for (const sym of FORBIDDEN_PIXI_SYMBOLS) {
-            if (new RegExp(`\\b${sym}\\b`).test(specifiers)) {
-              offenders.push(`${abs.slice(REPO_ROOT.length + 1)} → ${sym}`);
-            }
-          }
-        }
+      if (rendererSources.has(file) && /from\s*['"]pixi\.js/.test(code)) {
+        pixiImports.push(path);
       }
-      expect(offenders).toEqual([]);
-    });
+    }
+
+    expect.soft(constructions, 'Retired Pixi engine calls').toEqual([]);
+    expect
+      .soft(retiredImports, 'Retired imports from @repo/renderer')
+      .toEqual([]);
+    expect.soft(pixiImports, 'Renderer imports from pixi.js').toEqual([]);
   });
 
-  describe('build-wasm.sh — a missing/failed wasm build fails, never stub-succeeds', () => {
+  it('fails a missing or failed WASM build without a successful stub exit', () => {
     const script = read('packages/render-core/scripts/build-wasm.sh');
-
-    it('has no success-exit stub and no PixiJS fallback language', () => {
-      expect(/exit 0/.test(script)).toBe(false);
-      expect(/pixi/i.test(script)).toBe(false);
-    });
-
-    it('fails hard when emcc is unavailable', () => {
-      expect(/exit 1/.test(script)).toBe(true);
-    });
+    expect.soft(script, 'Successful stub exit').not.toMatch(/exit 0/);
+    expect.soft(script, 'Legacy Pixi fallback').not.toMatch(/pixi/i);
+    expect.soft(script, 'Missing compiler failure').toMatch(/exit 1/);
   });
 
-  describe('retired Pixi source files are gone', () => {
-    it.each(DELETED_SOURCE_FILES)('%s does not exist', (rel) => {
-      expect(existsSync(join(REPO_ROOT, rel))).toBe(false);
-    });
-
-    it.each(DELETED_SOURCE_DIRS)('%s directory does not exist', (rel) => {
-      expect(existsSync(join(REPO_ROOT, rel))).toBe(false);
-    });
+  it('does not recreate retired Pixi source files or text-atlas directories', () => {
+    const exists = (path: string) => existsSync(join(REPO_ROOT, path));
+    expect
+      .soft(DELETED_SOURCE_FILES.filter(exists), 'Retired source files')
+      .toEqual([]);
+    expect
+      .soft(DELETED_SOURCE_DIRS.filter(exists), 'Retired source directories')
+      .toEqual([]);
   });
 
-  describe('the pixi.js dependency is gone — renderer paints only via render-core', () => {
-    it('no packages/renderer/src file imports pixi.js', () => {
-      const offenders = sourceFiles(RENDERER_SRC)
-        .filter((abs) => /from\s*['"]pixi\.js/.test(stripComments(readFileSync(abs, 'utf8'))))
-        .map((abs) => abs.slice(REPO_ROOT.length + 1));
-      expect(offenders).toEqual([]);
-    });
-
-    it('renderer package.json declares neither pixi.js nor the dead msdfgen-wasm baker', () => {
-      const pkg = read('packages/renderer/package.json');
-      expect(/"pixi\.js"/.test(pkg)).toBe(false);
-      expect(/"msdfgen-wasm"/.test(pkg)).toBe(false);
-    });
+  it('declares neither pixi.js nor the dead msdfgen-wasm baker', () => {
+    const pkg = read('packages/renderer/package.json');
+    expect.soft(pkg, 'Retired Pixi dependency').not.toMatch(/"pixi\.js"/);
+    expect.soft(pkg, 'Retired MSDF dependency').not.toMatch(/"msdfgen-wasm"/);
   });
 });

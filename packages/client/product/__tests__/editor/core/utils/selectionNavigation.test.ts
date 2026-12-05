@@ -18,62 +18,35 @@ function setup() {
 }
 
 describe('selectionNavigation', () => {
-  describe('currentScopeChildren', () => {
-    it('returns root ids when nothing is selected', () => {
-      const graph = setup();
-      const result = currentScopeChildren(graph, new Set());
-      expect([...result]).toEqual(['f1', 'root-r']);
-    });
+  it('chooses the exact ordered root or child scope and filters hidden and locked members', () => {
+    const graph = setup();
+    for (const [selection, expected] of [
+      [[], ['f1', 'root-r']],
+      [['a'], ['a', 'b', 'c']],
+      [['a', 'b'], ['a', 'b', 'c']],
+      [['a', 'root-r'], ['f1', 'root-r']],
+    ] as const) {
+      expect([...currentScopeChildren(graph, new Set<string>(selection))]).toEqual(expected);
+    }
 
-    it('returns siblings of a single selected node', () => {
-      const graph = setup();
-      const result = currentScopeChildren(graph, new Set(['a']));
-      expect([...result]).toEqual(['a', 'b', 'c']);
-    });
-
-    it('returns siblings when the whole shared-parent group is selected', () => {
-      const graph = setup();
-      const result = currentScopeChildren(graph, new Set(['a', 'b']));
-      expect([...result]).toEqual(['a', 'b', 'c']);
-    });
-
-    it('falls back to root when selection crosses parents', () => {
-      const graph = setup();
-      const result = currentScopeChildren(graph, new Set(['a', 'root-r']));
-      expect([...result]).toEqual(['f1', 'root-r']);
-    });
-
-    it('skips hidden and locked nodes', () => {
-      const graph = setup();
-      graph.updateComponent('b', 'appearance', { visible: false });
-      graph.updateComponent('c', 'appearance', { locked: true });
-      const result = currentScopeChildren(graph, new Set(['a']));
-      expect([...result]).toEqual(['a']);
-    });
+    graph.updateComponent('b', 'appearance', { visible: false });
+    graph.updateComponent('c', 'appearance', { locked: true });
+    expect([...currentScopeChildren(graph, new Set(['a']))]).toEqual(['a']);
   });
 
-  describe('nextSibling / prevSibling', () => {
-    it('cycles forward and back through siblings', () => {
-      const graph = setup();
-      expect(nextSibling(graph, 'a')).toEqual(['b']);
-      expect(nextSibling(graph, 'b')).toEqual(['c']);
-      expect(nextSibling(graph, 'c')).toEqual(['a']); // wraps
-      expect(prevSibling(graph, 'a')).toEqual(['c']); // wraps
-      expect(prevSibling(graph, 'b')).toEqual(['a']);
-    });
+  it('wraps sibling traversal in both directions and refuses missing or lone siblings', () => {
+    const graph = setup();
+    expect(nextSibling(graph, 'a')).toEqual(['b']);
+    expect(nextSibling(graph, 'b')).toEqual(['c']);
+    expect(nextSibling(graph, 'c')).toEqual(['a']);
+    expect(prevSibling(graph, 'a')).toEqual(['c']);
+    expect(prevSibling(graph, 'b')).toEqual(['a']);
+    expect(nextSibling(graph, 'missing')).toEqual([]);
+    expect(prevSibling(graph, 'missing')).toEqual([]);
 
-    it('returns empty when the node is alone in its parent', () => {
-      const graph = createStandaloneSceneGraph();
-      graph.addNode({ ...createTestNode('frame'), id: 'f' });
-      graph.addNode({ ...createTestNode('rect'), id: 'only' }, 'f');
-      expect(nextSibling(graph, 'only')).toEqual([]);
-      expect(prevSibling(graph, 'only')).toEqual([]);
-    });
-
-    it('returns empty for unknown ids', () => {
-      const graph = setup();
-      expect(nextSibling(graph, 'missing')).toEqual([]);
-      expect(prevSibling(graph, 'missing')).toEqual([]);
-    });
+    graph.addNode({ ...createTestNode('frame'), id: 'single-parent' });
+    graph.addNode({ ...createTestNode('rect'), id: 'only' }, 'single-parent');
+    expect(nextSibling(graph, 'only')).toEqual([]);
+    expect(prevSibling(graph, 'only')).toEqual([]);
   });
 });

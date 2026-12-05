@@ -123,7 +123,7 @@ afterEach(() => {
 });
 
 describe('runExport', () => {
-  it('SVG → serializes and downloads an .svg (never rasterized)', async () => {
+  it('serializes SVG with the image MIME and ignores a legacy scale in the filename', async () => {
     await setup();
     const result = await runExport({
       nodeId: 'rect',
@@ -138,67 +138,75 @@ describe('runExport', () => {
     expect(String(data)).toContain('<svg');
     expect(filename).toBe('Hero.svg');
     expect(mime).toBe('image/svg+xml');
+
+    const scaled = await runExport({
+      nodeId: 'rect',
+      setting: { format: 'svg', scale: 2, suffix: '-dark', contentsOnly: true },
+    });
+    expect(scaled.ok).toBe(true);
+    expect(saveFile).toHaveBeenNthCalledWith(2, scaled.data?.svg, 'Hero-dark.svg', 'image/svg+xml');
   });
 
-  it.each(['instance', 'parent', 'slice'] as const)(
-    'embeds the overridden image and fill when exporting the %s as SVG',
-    async (target) => {
-      const { doc, graph } = await setup();
-      const library = doc.getPage(doc.addPage('Components'))!.sceneGraph;
-      const variant = createNode('frame');
-      const set = wrapVariantInComponentSet(variant);
-      const photoLayer = componentLayerId('photo');
-      const fillLayer = componentLayerId('background');
-      const photo = createNode('image', {
-        image: { src: '', fit: 'fill' },
-        componentLayer: { id: photoLayer },
-      });
-      const logo = createNode('image', {
-        image: { src: 'library-logo', fit: 'fill' },
-        componentLayer: { id: componentLayerId('logo') },
-      });
-      const rect = createNode('rect', { componentLayer: { id: fillLayer } });
-      const instance = createInstanceNode({
-        componentSetId: set.id,
-        variantId: variant.id,
-        transform: { ...variant.components.transform, x: 15, y: 20 },
-      });
-      instance.components.instanceOverrides = {
-        properties: [
-          {
-            layerPath: [photoLayer],
-            property: { kind: 'component-field', component: 'image', path: ['src'] },
-            value: { kind: 'value', value: 'photo-override' },
-          },
-          {
-            layerPath: [fillLayer],
-            property: { kind: 'component-field', component: 'fills', path: ['fills'] },
-            value: { kind: 'value', value: [{
-              paint: { type: 'image', imageHash: 'fill-override', scaleMode: 'fill' },
-              visible: true, opacity: 1,
-            }] },
-          },
-        ],
-      };
-      const parent = createNode('frame');
-      const slice = createNode('slice');
-      const unrelated = createNode('image', { image: { src: 'unrelated', fit: 'fill' } });
-      await doc.atomic('Place photo instance', () => {
-        library.addNode(set);
-        library.addNode(variant, set.id);
-        library.addNode(photo, variant.id);
-        library.addNode(rect, variant.id);
-        library.addNode(logo, variant.id);
-        graph.addNode(parent);
-        graph.addNode(instance, parent.id);
-        graph.addNode(slice);
-        graph.addNode(unrelated);
-        doc.addImage('photo-override', new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
-        doc.addImage('library-logo', new Uint8Array([0x47, 0x49, 0x46]));
-        doc.addImage('fill-override', new Uint8Array([0xff, 0xd8, 0xff]));
-      });
+  it('embeds the same overridden image and fill from instance, parent, and Slice roots', async () => {
+    const { doc, graph } = await setup();
+    const library = doc.getPage(doc.addPage('Components'))!.sceneGraph;
+    const variant = createNode('frame');
+    const set = wrapVariantInComponentSet(variant);
+    const photoLayer = componentLayerId('photo');
+    const fillLayer = componentLayerId('background');
+    const photo = createNode('image', {
+      image: { src: '', fit: 'fill' },
+      componentLayer: { id: photoLayer },
+    });
+    const logo = createNode('image', {
+      image: { src: 'library-logo', fit: 'fill' },
+      componentLayer: { id: componentLayerId('logo') },
+    });
+    const rect = createNode('rect', { componentLayer: { id: fillLayer } });
+    const instance = createInstanceNode({
+      componentSetId: set.id,
+      variantId: variant.id,
+      transform: { ...variant.components.transform, x: 15, y: 20 },
+    });
+    instance.components.instanceOverrides = {
+      properties: [
+        {
+          layerPath: [photoLayer],
+          property: { kind: 'component-field', component: 'image', path: ['src'] },
+          value: { kind: 'value', value: 'photo-override' },
+        },
+        {
+          layerPath: [fillLayer],
+          property: { kind: 'component-field', component: 'fills', path: ['fills'] },
+          value: { kind: 'value', value: [{
+            paint: { type: 'image', imageHash: 'fill-override', scaleMode: 'fill' },
+            visible: true, opacity: 1,
+          }] },
+        },
+      ],
+    };
+    const parent = createNode('frame');
+    const slice = createNode('slice');
+    const unrelated = createNode('image', { image: { src: 'unrelated', fit: 'fill' } });
+    await doc.atomic('Place photo instance', () => {
+      library.addNode(set);
+      library.addNode(variant, set.id);
+      library.addNode(photo, variant.id);
+      library.addNode(rect, variant.id);
+      library.addNode(logo, variant.id);
+      graph.addNode(parent);
+      graph.addNode(instance, parent.id);
+      graph.addNode(slice);
+      graph.addNode(unrelated);
+      doc.addImage('photo-override', new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+      doc.addImage('library-logo', new Uint8Array([0x47, 0x49, 0x46]));
+      doc.addImage('fill-override', new Uint8Array([0xff, 0xd8, 0xff]));
+    });
 
-      const loads = vi.spyOn(doc, 'loadImage');
+    const loads = vi.spyOn(doc, 'loadImage');
+    for (const target of ['instance', 'parent', 'slice'] as const) {
+      loads.mockClear();
+      vi.mocked(saveFile).mockClear();
       const result = await runExport({
         nodeId: { parent, instance, slice }[target].id,
         setting: { format: 'svg', scale: 1, suffix: '', contentsOnly: false },
@@ -212,9 +220,9 @@ describe('runExport', () => {
       expect(result.data?.svg).toContain('href="data:image/gif;base64,R0lG"');
       if (target === 'instance') expect(result.data?.svg).toContain('viewBox="0 0 100 100"');
       if (target === 'parent') expect(result.data?.svg).toContain('viewBox="0 0 115 120"');
-      expect(saveFile).toHaveBeenCalledWith(result.data?.svg, result.data?.filename, 'image/svg+xml');
-    },
-  );
+      expect(saveFile).toHaveBeenCalledExactlyOnceWith(result.data?.svg, result.data?.filename, 'image/svg+xml');
+    }
+  });
 
   it('SVG → surfaces a typed traversal failure and never downloads an empty document', async () => {
     const { graph } = await setup();
@@ -243,15 +251,6 @@ describe('runExport', () => {
     );
   });
 
-  it('SVG filename ignores legacy scale because current Figma SVG settings have no scale constraint', async () => {
-    await setup();
-    await runExport({
-      nodeId: 'rect',
-      setting: { format: 'svg', scale: 2, suffix: '-dark', contentsOnly: true },
-    });
-    const [, filename] = (saveFile as ReturnType<typeof vi.fn>).mock.calls[0]!;
-    expect(filename).toBe('Hero-dark.svg');
-  });
 
   it('sanitizes the complete user-controlled filename while retaining the extension', async () => {
     await setup();
@@ -354,52 +353,50 @@ describe('runExport', () => {
     expect(saveFile).not.toHaveBeenCalled();
   });
 
-  it('PNG → uses the active export channel bytes and downloads an .png', async () => {
+  it('writes typed PNG, JPG, and PDF bytes under the exact format filename and limits', async () => {
     await setup();
-    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
-    const exportNode = vi.fn(() => okResult(bytes));
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 4, 5, 6]);
+    const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]);
+    const encoded = { png, jpg, pdf };
+    const exportNode = vi.fn((_id: string, opts: ExportNodeOptions) => {
+      if (opts.format === 'rgba') throw new Error('Expected encoded output');
+      return okResult(encoded[opts.format]);
+    });
     publishChannel({ exportNode });
 
-    const result = await runExport({
-      nodeId: 'rect',
-      setting: { format: 'png', scale: 2, suffix: '', contentsOnly: true },
-    });
-
-    expect(exportNode).toHaveBeenCalledWith(
-      'rect',
-      expect.objectContaining({ scale: 2, format: 'png', contentsOnly: true }),
-    );
-    expect(result.ok).toBe(true);
-    expect(result.data?.bytes).toBe(bytes);
-    const [data, filename, mime] = (saveFile as ReturnType<typeof vi.fn>).mock
-      .calls[0]!;
-    expect(data).toBe(bytes);
-    expect(filename).toBe('Hero@2x.png');
-    expect(mime).toBe('image/png');
-  });
-
-  it('JPG → uses the active export channel bytes and downloads a .jpg', async () => {
-    await setup();
-    const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 4, 5, 6]);
-    const exportNode = vi.fn(() => okResult(bytes));
-    publishChannel({ exportNode });
-
-    const result = await runExport({
-      nodeId: 'rect',
-      setting: { format: 'jpg', scale: 1, suffix: '', contentsOnly: true },
-    });
-
-    expect(exportNode).toHaveBeenCalledWith(
-      'rect',
-      expect.objectContaining({ scale: 1, format: 'jpg', contentsOnly: true }),
-    );
-    expect(result.ok).toBe(true);
-    expect(result.data?.bytes).toBe(bytes);
-    const [data, filename, mime] = (saveFile as ReturnType<typeof vi.fn>).mock
-      .calls[0]!;
-    expect(data).toBe(bytes);
-    expect(filename).toBe('Hero.jpg');
-    expect(mime).toBe('image/jpeg');
+    for (const [format, scale, filename, mime, bytes] of [
+      ['png', 2, 'Hero@2x.png', 'image/png', png],
+      ['jpg', 1, 'Hero.jpg', 'image/jpeg', jpg],
+      ['pdf', 1, 'Hero.pdf', 'application/pdf', pdf],
+      ['pdf', 2, 'Hero.pdf', 'application/pdf', pdf],
+    ] as const) {
+      exportNode.mockClear();
+      vi.mocked(saveFile).mockClear();
+      const result = await runExport({
+        nodeId: 'rect',
+        setting: { format, scale, suffix: '', contentsOnly: true },
+      });
+      expect(exportNode).toHaveBeenCalledExactlyOnceWith(
+        'rect',
+        expect.objectContaining({ scale, format, contentsOnly: true }),
+      );
+      expect(result.ok, format).toBe(true);
+      expect(result.data?.bytes).toBe(bytes);
+      expect(saveFile).toHaveBeenCalledExactlyOnceWith(bytes, filename, mime);
+      const options = exportNode.mock.calls[0]![1];
+      if (format === 'png') {
+        expect('bounds' in options ? options.bounds : undefined).toEqual({
+          width: 100,
+          height: 40,
+        });
+        expect(options.limits).toEqual(DEFAULT_EXPORT_LIMITS);
+      }
+      if (format === 'pdf') {
+        expect(options.limits).toEqual({ maxBytes: DEFAULT_EXPORT_LIMITS.maxBytes });
+        expect('bounds' in options ? options.bounds : undefined).toBeUndefined();
+      }
+    }
   });
 
   it('PNG Slice → exports the transformed document region instead of a node subtree', async () => {
@@ -440,17 +437,19 @@ describe('runExport', () => {
     );
   });
 
-  it('PNG with NO channel → never-silent notify, no download, ok:false', async () => {
+  it('refuses PNG and PDF without a renderer channel and reports each refusal', async () => {
     await setup();
-    const result = await runExport({
-      nodeId: 'rect',
-      setting: { format: 'png', scale: 1, suffix: '', contentsOnly: true },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.error?.code).toBe('renderer-unavailable');
-    expect(saveFile).not.toHaveBeenCalled();
-    expect(notify).toHaveBeenCalledTimes(1);
+    for (const format of ['png', 'pdf'] as const) {
+      vi.mocked(notify).mockClear();
+      const result = await runExport({
+        nodeId: 'rect',
+        setting: { format, scale: 1, suffix: '', contentsOnly: true },
+      });
+      expect(result.ok).toBe(false);
+      expect(result.error?.code).toBe('renderer-unavailable');
+      expect(saveFile).not.toHaveBeenCalled();
+      expect(notify).toHaveBeenCalledTimes(1);
+    }
   });
 
   it('returns ok:false when the host save fails instead of claiming the file was saved', async () => {
@@ -469,56 +468,8 @@ describe('runExport', () => {
     expect(result.error?.code).toBe('save-failed');
   });
 
-  it('PDF → uses the active export channel bytes and downloads a .pdf', async () => {
-    await setup();
-    const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]); // %PDF-
-    const exportNode = vi.fn(() => okResult(bytes));
-    publishChannel({ exportNode });
 
-    const result = await runExport({
-      nodeId: 'rect',
-      setting: { format: 'pdf', scale: 1, suffix: '', contentsOnly: true },
-    });
 
-    // PDF routes through the SAME channel seam as png/jpg (a single typed path).
-    expect(exportNode).toHaveBeenCalledWith(
-      'rect',
-      expect.objectContaining({ scale: 1, format: 'pdf', contentsOnly: true }),
-    );
-    expect(result.ok).toBe(true);
-    expect(result.data?.bytes).toBe(bytes);
-    const [data, filename, mime] = (saveFile as ReturnType<typeof vi.fn>).mock
-      .calls[0]!;
-    expect(data).toBe(bytes);
-    expect(filename).toBe('Hero.pdf');
-    expect(mime).toBe('application/pdf');
-  });
-
-  it('PDF is resolution-independent: filename never carries a scale tag', async () => {
-    await setup();
-    publishChannel({
-      exportNode: vi.fn(() =>
-        okResult(new Uint8Array([0x25, 0x50, 0x44, 0x46])),
-      ),
-    });
-    const result = await runExport({
-      nodeId: 'rect',
-      setting: { format: 'pdf', scale: 2, suffix: '', contentsOnly: true },
-    });
-    expect(result.data?.filename).toBe('Hero.pdf');
-  });
-
-  it('PDF with NO channel → never-silent notify, no download, ok:false', async () => {
-    await setup();
-    const result = await runExport({
-      nodeId: 'rect',
-      setting: { format: 'pdf', scale: 1, suffix: '', contentsOnly: true },
-    });
-    expect(result.ok).toBe(false);
-    expect(result.error?.code).toBe('renderer-unavailable');
-    expect(saveFile).not.toHaveBeenCalled();
-    expect(notify).toHaveBeenCalledTimes(1);
-  });
 
   it('PDF → maps a typed export failure to ok:false + a never-silent notify (no download)', async () => {
     await setup();
@@ -547,14 +498,25 @@ describe('runExport', () => {
   // DEFAULT policy + the node bounds, so an over-budget export surfaces the typed
   // `resource-limit` outcome and a normal export still succeeds within budget.
 
-  it('applies the default pixel budget end-to-end: an over-budget raster export returns export-resource-limit (never-silent, no download)', async () => {
+  it('applies the default pixel budget end-to-end before and after the canonical box grows', async () => {
     const { graph, doc } = await setup();
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 9]);
+    publishChannel(budgetEnforcingChannel(bytes));
+    const initial = await runExport({
+      nodeId: 'rect',
+      setting: { format: 'png', scale: 1, suffix: '', contentsOnly: true },
+    });
+    expect(initial.ok).toBe(true);
+    expect(initial.data?.bytes).toBe(bytes);
+    expect(saveFile).toHaveBeenCalledTimes(1);
+    vi.mocked(saveFile).mockClear();
+    vi.mocked(notify).mockClear();
+
     // Grow the node past the default device-pixel ceiling: 5000×5000 @1× = 25M
     // device px > DEFAULT_EXPORT_LIMITS.maxPixels (the render-core 4096² cap = 16.78M).
     await doc.atomic('resize', () =>
       graph.updateComponent('rect', 'transform', { width: 5000, height: 5000 }),
     );
-    publishChannel(budgetEnforcingChannel(new Uint8Array([1, 2, 3])));
 
     const result = await runExport({
       nodeId: 'rect',
@@ -570,62 +532,8 @@ describe('runExport', () => {
     );
   });
 
-  it('a normal within-budget raster export still succeeds under the default limits', async () => {
-    // The seeded rect is 100×40 → 4000 device px @1×, well under the default ceiling.
-    await setup();
-    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 9]);
-    publishChannel(budgetEnforcingChannel(bytes));
 
-    const result = await runExport({
-      nodeId: 'rect',
-      setting: { format: 'png', scale: 1, suffix: '', contentsOnly: true },
-    });
 
-    expect(result.ok).toBe(true);
-    expect(result.data?.bytes).toBe(bytes);
-    expect(saveFile).toHaveBeenCalledTimes(1);
-  });
-
-  it('passes DEFAULT_EXPORT_LIMITS + the node visual bounds to the raster channel', async () => {
-    await setup();
-    const exportNode = vi.fn(() => okResult(new Uint8Array([1])));
-    publishChannel({ exportNode });
-
-    await runExport({
-      nodeId: 'rect',
-      setting: { format: 'png', scale: 2, suffix: '', contentsOnly: true },
-    });
-
-    expect(exportNode).toHaveBeenCalledWith(
-      'rect',
-      expect.objectContaining({
-        scale: 2,
-        format: 'png',
-        contentsOnly: true,
-        bounds: { width: 100, height: 40 },
-        limits: DEFAULT_EXPORT_LIMITS,
-      }),
-    );
-  });
-
-  it('PDF carries only the byte ceiling supported by its synchronous contract', async () => {
-    await setup();
-    const exportNode = vi.fn(
-      (_nodeId: string, _opts: ExportNodeOptions): ExportResult =>
-        okResult(new Uint8Array([0x25, 0x50, 0x44, 0x46])),
-    );
-    publishChannel({ exportNode });
-
-    await runExport({
-      nodeId: 'rect',
-      setting: { format: 'pdf', scale: 1, suffix: '', contentsOnly: true },
-    });
-
-    const opts: { limits?: unknown; bounds?: unknown } =
-      exportNode.mock.calls[0]![1];
-    expect(opts.limits).toEqual({ maxBytes: DEFAULT_EXPORT_LIMITS.maxBytes });
-    expect(opts.bounds).toBeUndefined();
-  });
 
   it('a per-setting limits override wins over the default policy', async () => {
     await setup();

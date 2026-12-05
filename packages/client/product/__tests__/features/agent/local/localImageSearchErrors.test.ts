@@ -7,14 +7,18 @@ import { createNativeLocalAgentHost } from '../../../../../../../apps/native/src
 import { createEditorRequests, scopeEditorRequests } from '../../../../../../../apps/server/src/local-agent/editor/editor-requests';
 import { createLocalImageSearch } from '../../../../../../../apps/server/src/local-agent/images/local-image-search';
 
-it.each([
+const apiFailures = [
   ['IMAGE_SEARCH_UNAVAILABLE', 503, 'image-search-unavailable'],
   ['IMAGE_SEARCH_RATE_LIMITED', 429, 'image-search-rate-limited'],
   ['IMAGE_SEARCH_FAILED', 502, 'image-search-failed'],
   ['UNAUTHORIZED', 401, 'image-search-unavailable'],
   ['FORBIDDEN', 403, 'image-search-unavailable'],
   ['INTERNAL_SERVER_ERROR', 500, 'image-search-failed'],
-] as const)('preserves %s from the authenticated API through native IPC to the agent', async (code, status, expected) => {
+] as const;
+
+it('preserves authenticated errors through one live native subscription', async () => {
+  let failure: { code: (typeof apiFailures)[number][0]; status: number };
+
   let subscription!: { onmessage(value: unknown): void };
   let sequence = 0;
   const host = createNativeLocalAgentHost(async (command, args) => {
@@ -26,7 +30,12 @@ it.each([
   }, onmessage => ({ onmessage }));
   host.subscribeAgentUpdates(() => {});
   const bridge = createLocalImageSearchBridge({
-    api: { imageSearch: { search: async () => { throw new ORPCError(code, { status, message: 'private upstream body must not reach the agent' }); } } },
+    api: { imageSearch: { search: async () => {
+      throw new ORPCError(failure.code, {
+        status: failure.status,
+        message: 'private upstream body must not reach the agent',
+      });
+    } } },
     assertActive() {}, hasLocalDocument: () => true, signal: new AbortController().signal,
   });
   host.handleEditorRequests((request, signal) => {
@@ -42,9 +51,14 @@ it.each([
     stock: { put: async () => {}, read: async () => null }, download: async () => { throw new Error('Unexpected download'); },
   });
   try {
-    const error = await images.search({ query: 'gym', count: 1 }).catch((reason: unknown) => reason);
-    expect(error).toMatchObject({ code: expected, message: expected });
-    expect(String(error)).not.toContain('private upstream body');
+    for (const [code, status, expected] of apiFailures) {
+      failure = { code, status };
+      const error = await images.search({ query: 'gym', count: 1 }).catch(
+        (reason: unknown) => reason,
+      );
+      expect(error, code).toMatchObject({ code: expected, message: expected });
+      expect(String(error), code).not.toContain('private upstream body');
+    }
   } finally { broker.clear('test ended'); }
 });
 
