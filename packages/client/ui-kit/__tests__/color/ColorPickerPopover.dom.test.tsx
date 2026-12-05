@@ -152,9 +152,12 @@ describe('<ColorPickerPopover> floating surface', () => {
     render(
       <ColorPickerPopover
         anchorElement={createAnchor()}
+        sidecarBoundaryElement={document.createElement('aside')}
         paint={{ type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } }}
         opacity={1}
         capabilities={FULL_CAPABILITIES}
+        documentColors={[{ r: 1, g: 0, b: 0, a: 1 }]}
+        advanced={<div>Advanced</div>}
         surface={SURFACE}
         onChange={onChange}
         onClose={noop}
@@ -177,6 +180,15 @@ describe('<ColorPickerPopover> floating surface', () => {
     ).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Paint type' })).toBeNull();
 
+    expect(
+      screen.getByRole('application', {
+        name: 'Color saturation and brightness',
+      }),
+    ).toBeTruthy();
+    expect(screen.getByRole('slider', { name: 'Opacity' })).toBeTruthy();
+    expect(screen.getByText('Document colors')).toBeTruthy();
+    expect(screen.getByText('Advanced')).toBeTruthy();
+
     await user.click(screen.getByRole('button', { name: 'Gradient' }));
 
     expect(
@@ -188,49 +200,6 @@ describe('<ColorPickerPopover> floating surface', () => {
     );
     const [paint] = onChange.mock.calls[0]! as [GradientPaint, number];
     expect(paint.stops).toHaveLength(2);
-  });
-
-  it('uses the shared compact surface and renders enabled solid capabilities', () => {
-    render(
-      <ColorPickerPopover
-        anchorElement={createAnchor()}
-        sidecarBoundaryElement={document.createElement('aside')}
-        paint={{
-          type: 'solid',
-          color: { r: 217 / 255, g: 217 / 255, b: 217 / 255, a: 1 },
-        }}
-        opacity={1}
-        capabilities={FULL_CAPABILITIES}
-        documentColors={[{ r: 1, g: 0, b: 0, a: 1 }]}
-        surface={SURFACE}
-        onChange={noop}
-        onClose={noop}
-        advanced={<div>Advanced</div>}
-      />,
-    );
-
-    const surface = screen.getByRole('dialog', { name: 'Color picker' });
-    expect(surface.hasAttribute('data-floating-container')).toBe(true);
-    expect(surface.style.width).toBe('264px');
-    expect(surface.style.borderRadius).toBe('10px');
-    expect(surface.style.backdropFilter).toBe('');
-    expect(surface.classList.contains('p-3')).toBe(true);
-
-    const colorArea = screen.getByRole('application', {
-      name: 'Color saturation and brightness',
-    });
-    expect(colorArea.classList.contains('h-[140px]')).toBe(true);
-    expect(colorArea.classList.contains('w-[240px]')).toBe(true);
-
-    expect(screen.getByRole('button', { name: 'Solid' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Gradient' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Image' })).toBeTruthy();
-    expect(
-      screen.queryByRole('combobox', { name: 'Gradient type' }),
-    ).toBeNull();
-    expect(screen.getByRole('slider', { name: 'Opacity' })).toBeTruthy();
-    expect(screen.getByText('Document colors')).toBeTruthy();
-    expect(screen.getByText('Advanced')).toBeTruthy();
   });
 
   it('omits unsupported controls and slots for a solid-only opaque picker', () => {
