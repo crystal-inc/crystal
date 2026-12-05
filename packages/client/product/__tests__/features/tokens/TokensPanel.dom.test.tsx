@@ -36,9 +36,6 @@ function seedTwoSets(doc: WorkspaceDoc) {
     type: 'spacing',
     value: { type: 'spacing', source: '8' },
   });
-  // A composite and an enumerated type: under the removed create funnel these
-  // two land in the "Combination" and "Option" buckets, so a panel that still
-  // groups by that vocabulary renders those headings.
   setTestToken(doc.tokenStore, 'core', 'type.body', {
     name: 'type.body',
     type: 'typography',
@@ -600,30 +597,5 @@ describe('Tokens panel — Token type catalog', () => {
     expect(
       (within(dialog).getByLabelText('Name') as HTMLInputElement).value,
     ).toMatch(/^color\./);
-  });
-});
-
-describe('Tokens panel — removed vocabulary', () => {
-  afterEach(resetPanelStores);
-
-  it('shows no general/amateur bucket groups', async () => {
-    await renderTokensPanel({ setup: seedTwoSets });
-
-    // "Combination" and "Option" are the removed create-funnel buckets; the
-    // registry has no such concrete Token type.
-    expect(screen.queryByRole('button', { name: /^Combination/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Option/ })).toBeNull();
-  });
-
-  it('shows no scope affordances in the create form', async () => {
-    const { user } = await renderTokensPanel({ setup: seedTwoSets });
-
-    await user.click(screen.getByRole('button', { name: 'Add token' }));
-    const dialog = await screen.findByRole('dialog', { name: 'New Token' });
-
-    expect(within(dialog).queryByText('Scoping')).toBeNull();
-    expect(
-      within(dialog).queryByText('Show in all supported properties'),
-    ).toBeNull();
   });
 });

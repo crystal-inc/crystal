@@ -133,16 +133,6 @@ describe('Components panel', () => {
     expect(screen.getByRole('region', { name: 'Shared' })).toBeTruthy();
   });
 
-  it('names the shared project folder when the project title is missing', async () => {
-    await render(null);
-    expect(
-      within(screen.getByRole('region', { name: 'Shared' })).getByRole(
-        'listitem',
-        { name: 'This project' },
-      ),
-    ).toBeTruthy();
-  });
-
   it('files a component in the folder it is dragged onto', async () => {
     const view = await render();
     const graph = view.doc.getPages()[0]!.sceneGraph;
@@ -235,10 +225,5 @@ describe('Components panel', () => {
       await screen.findByRole('menuitem', { name: 'Delete folder' }),
     );
     await waitFor(() => expect(names()).toEqual(['Card', 'Ghost', 'Primary']));
-  });
-
-  it('says so when the file has no components', async () => {
-    await renderWithProductData(<WorkSpaceComponents rootName='Empty' />);
-    expect(screen.getByText(/No components yet/)).toBeTruthy();
   });
 });

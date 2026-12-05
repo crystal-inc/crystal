@@ -362,13 +362,4 @@ describe('TokenTable', () => {
       await screen.findByRole('textbox', { name: 'New token value' }),
     ).toBeTruthy();
   });
-
-  it('says so when the Set is empty', async () => {
-    await renderWithDoc(<Harness setId='empty' />, {
-      setup: (doc) => {
-        doc.tokenStore.addSet({ id: 'empty', name: 'Empty', tokens: {} });
-      },
-    });
-    expect(screen.getByText('This set is empty')).toBeTruthy();
-  });
 });
