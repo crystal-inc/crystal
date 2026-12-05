@@ -194,14 +194,18 @@ it('keeps cover, contain and default background sizing semantics', async () => {
   await page.close();
 });
 
-it.each(['400px 200px', '50% auto'])(
-  'rasterizes an unrepresentable multilayer background (%s) and keeps its foreground editable',
-  async (size) => {
-    const page = await newPage();
+it('rasterizes unrepresentable multilayer backgrounds and keeps each foreground editable', async () => {
+  const page = await newPage();
+  try {
     const data = await image(page);
-    await page.setContent(
-      `<body><div style="width:100px;height:50px;background-image:url('${data}'),linear-gradient(red,blue);background-size:${size},auto;background-position:20px 10px,0% 0%"><span>editable foreground</span></div></body>`,
-    );
+    const examples = [
+      { id: 'pixels', size: '400px 200px', text: 'Pixel text' },
+      { id: 'percent', size: '50% auto', text: 'Percent text' },
+    ];
+    await page.setContent(`<body>${examples.map(({ id, size, text }) => `
+      <div id="${id}" style="width:100px;height:50px;background-image:url('${data}'),linear-gradient(red,blue);background-size:${size},auto;background-position:20px 10px,0% 0%">
+        <span>${text}</span>
+      </div>`).join('')}</body>`);
     const regions: VisualRegionRequest[] = [];
     const out = await extractPageLayers(
       playwrightTestHost(page, undefined, {
@@ -212,20 +216,29 @@ it.each(['400px 200px', '50% auto'])(
       }),
       { limits: DEFAULT_CAPTURE_LIMITS },
     );
-    expect(regions).toEqual([
-      expect.objectContaining({ backgroundOnly: true }),
-    ]);
-    expect(out.warnings).toEqual([
-      expect.objectContaining({
-        code: 'STYLE_UNSUPPORTED',
-        message:
-          'Background paint imported as pixels; foreground layers stay editable',
-      }),
-    ]);
+    expect(regions).toHaveLength(examples.length);
+    expect(out.warnings).toHaveLength(examples.length);
     const text = walk(out.layerTree.root)
       .flatMap((node) => (node.kind === 'text' ? [node.text.characters] : []))
       .join(' ');
-    expect(text).toContain('editable foreground');
+    for (const example of examples) {
+      expect(regions).toContainEqual(
+        expect.objectContaining({
+          backgroundOnly: true,
+          layer: expect.objectContaining({ name: example.id }),
+        }),
+      );
+      expect(out.warnings).toContainEqual(
+        expect.objectContaining({
+          code: 'STYLE_UNSUPPORTED',
+          message:
+            'Background paint imported as pixels; foreground layers stay editable',
+          path: [example.id],
+        }),
+      );
+      expect(text).toContain(example.text);
+    }
+  } finally {
     await page.close();
-  },
-);
+  }
+});
