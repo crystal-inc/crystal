@@ -100,6 +100,11 @@ async function openLocalFile() {
   expect(
     await screen.findByRole('button', { name: 'Edit local file' }),
   ).toBeTruthy();
+  expect(screen.queryByText('Finishing local changes…')).toBeNull();
+  expect(invoke).not.toHaveBeenCalledWith(
+    'local_close_complete',
+    expect.anything(),
+  );
   return {
     library,
     invoke,
@@ -110,15 +115,6 @@ async function openLocalFile() {
     },
   };
 }
-
-it('opens an editable local file through the real close barrier in StrictMode without entering shutdown', async () => {
-  const { invoke } = await openLocalFile();
-  expect(screen.queryByText('Finishing local changes…')).toBeNull();
-  expect(invoke).not.toHaveBeenCalledWith(
-    'local_close_complete',
-    expect.anything(),
-  );
-});
 
 it('waits for local storage to finish before completing a real close request', async () => {
   const { library, complete, requestClose } = await openLocalFile();

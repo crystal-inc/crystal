@@ -167,6 +167,8 @@ describe('CommentLayer', () => {
 
   it('shows open threads with any tool, but places comments only with the comment tool', async () => {
     const { doc, page, view } = await open();
+    expect(view.container.querySelector('[data-comment-layer]')).toBeNull();
+
     act(() => {
       point(doc, page.id, 100, 100);
       const resolved = point(doc, page.id, 300, 300);
@@ -176,11 +178,6 @@ describe('CommentLayer', () => {
     expect(catcher(view.container)).toBeNull();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Comment by You' }));
     expect(screen.getByRole('dialog', { name: 'Comment thread' })).toBeTruthy();
-  });
-
-  it('draws nothing on a page without comments while the tool is off', async () => {
-    const { view } = await open();
-    expect(view.container.querySelector('[data-comment-layer]')).toBeNull();
   });
 
   it('a wheel over the thread stays in the thread instead of moving the canvas', async () => {

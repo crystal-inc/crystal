@@ -3,16 +3,12 @@ import { crystalRGBAToHex, hexToCrystalRGBA } from '../../../src/convert/crystal
 import { InvalidPaintError } from '../../../src/paint';
 
 describe('hexToCrystalRGBA', () => {
-  it('parses a 6-digit hex into r/g/b with a = 1', () => {
-    expect(hexToCrystalRGBA('#ff0000')).toEqual({ r: 1, g: 0, b: 0, a: 1 });
-  });
-
-  it('expands #rgb shorthand to the same result as its 6-digit form', () => {
-    expect(hexToCrystalRGBA('#f00')).toEqual(hexToCrystalRGBA('#ff0000'));
-  });
-
-  it('is case-insensitive', () => {
+  it('normalizes opaque hex, shorthand, and uppercase input', () => {
+    const red = { r: 1, g: 0, b: 0, a: 1 };
+    expect(hexToCrystalRGBA('#ff0000')).toEqual(red);
+    expect(hexToCrystalRGBA('#f00')).toEqual(red);
     expect(hexToCrystalRGBA('#00FF00')).toEqual({ r: 0, g: 1, b: 0, a: 1 });
+    expect(hexToCrystalRGBA('#0000ffff')).toEqual({ r: 0, g: 0, b: 1, a: 1 });
   });
 
   it('maps a mid grey to ~0.5019 per channel', () => {
@@ -31,12 +27,10 @@ describe('hexToCrystalRGBA', () => {
     expect(c.a).toBeCloseTo(0.5019, 3);
   });
 
-  it('treats a fully-opaque 8-digit hex as a = 1', () => {
-    expect(hexToCrystalRGBA('#0000ffff')).toEqual({ r: 0, g: 0, b: 1, a: 1 });
-  });
-
-  it.each(['red', '#12', '#1234567', ''])('throws InvalidPaintError on %j', (bad) => {
-    expect(() => hexToCrystalRGBA(bad)).toThrow(InvalidPaintError);
+  it('rejects invalid hex colors', () => {
+    for (const bad of ['red', '#12', '#1234567', '']) {
+      expect(() => hexToCrystalRGBA(bad), JSON.stringify(bad)).toThrow(InvalidPaintError);
+    }
   });
 });
 
@@ -45,9 +39,6 @@ describe('crystalRGBAToHex', () => {
     expect(crystalRGBAToHex({ r: 1, g: 0, b: 0, a: 1 })).toBe('#ff0000');
     expect(crystalRGBAToHex({ r: 0, g: 1, b: 0, a: 1 })).toBe('#00ff00');
     expect(crystalRGBAToHex({ r: 0, g: 0, b: 1, a: 1 })).toBe('#0000ff');
-  });
-
-  it('emits no alpha pair when a = 1', () => {
     expect(crystalRGBAToHex({ r: 0, g: 0, b: 0, a: 1 })).toBe('#000000');
   });
 

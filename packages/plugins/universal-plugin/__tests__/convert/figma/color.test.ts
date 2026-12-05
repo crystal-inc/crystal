@@ -3,16 +3,12 @@ import { figmaRGBToHex, hexToFigmaRGB } from '../../../src/convert/figma/color';
 import { InvalidPaintError } from '../../../src/paint';
 
 describe('hexToFigmaRGB', () => {
-  it('parses a 6-digit hex into r/g/b with opacity 1', () => {
-    expect(hexToFigmaRGB('#ff0000')).toEqual({ color: { r: 1, g: 0, b: 0 }, opacity: 1 });
-  });
-
-  it('expands #rgb shorthand to the same result as its 6-digit form', () => {
-    expect(hexToFigmaRGB('#f00')).toEqual(hexToFigmaRGB('#ff0000'));
-  });
-
-  it('is case-insensitive', () => {
+  it('normalizes opaque hex, shorthand, and uppercase input', () => {
+    const red = { color: { r: 1, g: 0, b: 0 }, opacity: 1 };
+    expect(hexToFigmaRGB('#ff0000')).toEqual(red);
+    expect(hexToFigmaRGB('#f00')).toEqual(red);
     expect(hexToFigmaRGB('#00FF00')).toEqual({ color: { r: 0, g: 1, b: 0 }, opacity: 1 });
+    expect(hexToFigmaRGB('#0000ffff')).toEqual({ color: { r: 0, g: 0, b: 1 }, opacity: 1 });
   });
 
   it('maps a mid grey to ~0.5019 per channel', () => {
@@ -29,12 +25,10 @@ describe('hexToFigmaRGB', () => {
     expect(opacity).toBeCloseTo(0.5019, 3);
   });
 
-  it('treats a fully-opaque 8-digit hex as opacity 1', () => {
-    expect(hexToFigmaRGB('#0000ffff')).toEqual({ color: { r: 0, g: 0, b: 1 }, opacity: 1 });
-  });
-
-  it.each(['red', '#12', '#1234567', ''])('throws InvalidPaintError on %j', (bad) => {
-    expect(() => hexToFigmaRGB(bad)).toThrow(InvalidPaintError);
+  it('rejects invalid hex colors', () => {
+    for (const bad of ['red', '#12', '#1234567', '']) {
+      expect(() => hexToFigmaRGB(bad), JSON.stringify(bad)).toThrow(InvalidPaintError);
+    }
   });
 });
 
@@ -43,9 +37,6 @@ describe('figmaRGBToHex', () => {
     expect(figmaRGBToHex({ r: 1, g: 0, b: 0 })).toBe('#ff0000');
     expect(figmaRGBToHex({ r: 0, g: 1, b: 0 })).toBe('#00ff00');
     expect(figmaRGBToHex({ r: 0, g: 0, b: 1 })).toBe('#0000ff');
-  });
-
-  it('defaults opacity to 1 → no alpha pair', () => {
     expect(figmaRGBToHex({ r: 0, g: 0, b: 0 })).toBe('#000000');
   });
 
