@@ -2,11 +2,12 @@
  * DragSnapHelper computes the snap-corrected drag delta and feeds its guides to
  * the snap-guide store. Modifier normalization is tested by @repo/shared.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, onTestFinished, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
+import { SnapGuideStore } from '../../src/render-core/chrome/SnapGuideStore';
 import { DragSnapHelper } from '../../src/interactions/gestures/NodeDragInteraction/DragSnapHelper';
 
 function setup() {
@@ -26,8 +27,7 @@ function setup() {
     id: 'moving',
   });
 
-  const setGuides = vi.fn();
-  const clearGuides = vi.fn();
+  const guides = new SnapGuideStore();
 
   const state = {
     getGraph: () => graph,
@@ -36,16 +36,21 @@ function setup() {
 
   const ctx = {
     state,
-    getPlugin: (name: string) =>
-      name === 'snap' ? { setGuides, clearGuides } : undefined,
+    requestRender: vi.fn(),
+    getPlugin: (name: string) => (name === 'snap' ? guides : undefined),
   } as unknown as SharedEngineContext;
+  guides.init(ctx);
+  onTestFinished(() => {
+    guides.destroy();
+    graph.destroy();
+  });
 
-  return { graph, ctx, setGuides, clearGuides };
+  return { graph, ctx, guides };
 }
 
 describe('DragSnapHelper.computeSnap', () => {
-  it('snaps the moving node and feeds the guide to the snap-guide store', () => {
-    const { graph, ctx, setGuides } = setup();
+  it('publishes the visible guide while snapping and removes it when cleared', () => {
+    const { graph, ctx, guides } = setup();
     const helper = new DragSnapHelper(ctx);
 
     const movingBounds = { x: 153, y: 300, width: 100, height: 100 };
@@ -55,9 +60,12 @@ describe('DragSnapHelper.computeSnap', () => {
     // Left edge 153 snaps to sibling right edge 150 → dx -3.
     expect(delta.dx).toBe(-3);
     expect(delta.dy).toBe(0);
-    expect(setGuides.mock.calls[0]?.[0]).toMatchObject([
+    expect(guides.getGuides()).toMatchObject([
       { axis: 'x', value: 150, sourceId: 's1' },
     ]);
+    helper.clearGuides();
+    expect(guides.getGuides()).toEqual([]);
+    session.dispose();
   });
 
   it('reuses the prepared target index while the graph is unchanged', () => {
@@ -74,12 +82,12 @@ describe('DragSnapHelper.computeSnap', () => {
   });
 
   it('releases the prepared index and ignores a saved session after disposal', () => {
-    const { graph, ctx, setGuides } = setup();
+    const { graph, ctx, guides } = setup();
     const session = new DragSnapHelper(ctx).prepare(['moving'], graph);
     const bounds = { x: 153, y: 300, width: 100, height: 100 };
     expect(session.computeSnap(bounds, graph).dx).toBe(-3);
     const reads = vi.spyOn(graph, 'getRootIds');
-    setGuides.mockClear();
+    const setGuides = vi.spyOn(guides, 'setGuides');
     session.dispose();
     session.dispose();
     expect(session.computeSnap(bounds, graph)).toEqual({ dx: 0, dy: 0 });
@@ -87,12 +95,6 @@ describe('DragSnapHelper.computeSnap', () => {
     expect(setGuides).not.toHaveBeenCalled();
   });
 
-  it('clearGuides forwards to the snap-guide store', () => {
-    const { ctx, clearGuides } = setup();
-    const helper = new DragSnapHelper(ctx);
-    helper.clearGuides();
-    expect(clearGuides).toHaveBeenCalledOnce();
-  });
 });
 
 describe('object snap reach after zoom changes', () => {

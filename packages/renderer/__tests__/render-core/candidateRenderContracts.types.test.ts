@@ -11,6 +11,9 @@ import type {
   CandidateRenderSettleBudgetV1,
   CandidateRenderSettleEvidenceV1,
   CanonicalMaterializationForRenderV1,
+  FrozenSceneFontResourceV1,
+  FrozenSceneImageResourceV1,
+  SceneRasterizerApplySnapshotInputV1,
 } from '../../src/index';
 import type {
   NativeSceneResourceBundleV2,
@@ -509,5 +512,25 @@ describe('candidate render public contracts', () => {
       kind: 'resource-unavailable',
     };
     void failureWithIllegalKind;
+
+    expectTypeOf<Omit<FrozenSceneFontResourceV1, 'bytes'>>().toMatchTypeOf<
+      Extract<CandidateRenderRequiredResourceV1, { kind: 'font' }>
+    >();
+    expectTypeOf<Omit<FrozenSceneImageResourceV1, 'bytes'>>().toMatchTypeOf<
+      Extract<CandidateRenderRequiredResourceV1, { kind: 'image' }>
+    >();
+
+    expectTypeOf<SceneRasterizerApplySnapshotInputV1>().not.toHaveProperty(
+      'session',
+    );
+    expectTypeOf<SceneRasterizerApplySnapshotInputV1>().not.toHaveProperty(
+      'capture',
+    );
+    expectTypeOf<SceneRasterizerApplySnapshotInputV1>().not.toHaveProperty(
+      'exportChannel',
+    );
+    expectTypeOf<SceneRasterizerApplySnapshotInputV1>().not.toHaveProperty(
+      'composePng',
+    );
   });
 });

@@ -93,9 +93,18 @@ function maxCornerDrift(
 }
 
 describe('collectCornerHandlesChrome', () => {
-  it('shows handles only on an eligible single selection at the current scale', () => {
+  it('emits exact world handles for eligible selections and withholds them at every gate', () => {
     const graph = makeGraph({
-      standard: makeNode('standard', {}, uniformValue(8)),
+      standard: makeNode(
+        'standard',
+        { x: 10, y: 20, width: 100, height: 50 },
+        uniformValue(8),
+      ),
+      rotated: makeNode(
+        'rotated',
+        { width: 100, height: 100, rotation: 90 },
+        uniformValue(8),
+      ),
       alternate: makeNode('alternate', { x: 150 }, uniformValue(12)),
       narrow: makeNode('narrow', { width: 30 }, uniformValue(8)),
       short: makeNode('short', { height: 30 }, uniformValue(8)),
@@ -111,7 +120,15 @@ describe('collectCornerHandlesChrome', () => {
         selectedIds: new Set(ids),
       });
 
-    expect(read(['standard'])).not.toBeNull();
+    expect(read(['standard'])).toMatchObject({
+      x: 10,
+      y: 20,
+      w: 100,
+      h: 50,
+      rotation: 0,
+      radii: [8, 8, 8, 8],
+    });
+    expect(read(['rotated'])!.rotation).toBeCloseTo(Math.PI / 2, 6);
     expect(read(['alternate'])).not.toBeNull();
     expect(read([]), 'empty selection').toBeNull();
     expect(
@@ -123,49 +140,6 @@ describe('collectCornerHandlesChrome', () => {
     expect(read(['standard'], 0.3), 'zoomed-out selection').toBeNull();
     expect(read(['narrow']), 'screen width below the gate').toBeNull();
     expect(read(['short']), 'screen height below the gate').toBeNull();
-  });
-
-  it('emits the world box + uniform radius broadened to four corners', () => {
-    const graph = makeGraph({
-      a: makeNode(
-        'a',
-        { x: 10, y: 20, width: 100, height: 50 },
-        uniformValue(8),
-      ),
-    });
-    const result = collectCornerHandlesChrome({
-      ...baseInputs(),
-      selectedIds: new Set(['a']),
-      graph,
-    });
-    expect(result).not.toBeNull();
-    expect(result!.x).toBe(10);
-    expect(result!.y).toBe(20);
-    expect(result!.w).toBe(100);
-    expect(result!.h).toBe(50);
-    expect(result!.rotation).toBe(0);
-    expect(result!.radii).toEqual([8, 8, 8, 8]);
-  });
-
-  it('passes a per-corner radius straight through (raw radii, no inset math)', () => {
-    const graph = makeGraph({
-      a: makeNode(
-        'a',
-        { width: 120, height: 80 },
-        perCornerValue({
-          topLeft: 4,
-          topRight: 8,
-          bottomRight: 12,
-          bottomLeft: 16,
-        }),
-      ),
-    });
-    const result = collectCornerHandlesChrome({
-      ...baseInputs(),
-      selectedIds: new Set(['a']),
-      graph,
-    });
-    expect(result!.radii).toEqual([4, 8, 12, 16]);
   });
 
   it('permutes asymmetric radii through an effective ancestor mirror', () => {
@@ -198,7 +172,7 @@ describe('collectCornerHandlesChrome', () => {
     expect(result!.radii).toEqual([8, 4, 16, 12]);
   });
 
-  it('permutes asymmetric radii through a live effective flip', () => {
+  it('passes through raw asymmetric radii and permutes them only during a live flip', () => {
     const node = makeNode(
       'a',
       { width: 120, height: 80, flipHorizontal: false },
@@ -210,6 +184,15 @@ describe('collectCornerHandlesChrome', () => {
       }),
     );
     const graph = makeGraph({ a: node });
+    const read = (presence: PresenceProvider) =>
+      collectCornerHandlesChrome({
+        ...baseInputs(),
+        selectedIds: new Set([node.id]),
+        graph,
+        presence,
+      });
+    expect(read(noPresence)!.radii).toEqual([4, 8, 12, 16]);
+
     const livePresence: PresenceProvider = {
       ...noPresence,
       getLocalPresence: () => ({
@@ -230,30 +213,7 @@ describe('collectCornerHandlesChrome', () => {
       }),
     } as PresenceProvider;
 
-    const result = collectCornerHandlesChrome({
-      ...baseInputs(),
-      selectedIds: new Set([node.id]),
-      graph,
-      presence: livePresence,
-    });
-
-    expect(result!.radii).toEqual([8, 4, 16, 12]);
-  });
-
-  it('converts world rotation from degrees to radians on the wire', () => {
-    const graph = makeGraph({
-      a: makeNode(
-        'a',
-        { width: 100, height: 100, rotation: 90 },
-        uniformValue(8),
-      ),
-    });
-    const result = collectCornerHandlesChrome({
-      ...baseInputs(),
-      selectedIds: new Set(['a']),
-      graph,
-    });
-    expect(result!.rotation).toBeCloseTo(Math.PI / 2, 6);
+    expect(read(livePresence)!.radii).toEqual([8, 4, 16, 12]);
   });
 
   it('keeps nested skewed and mirrored corner handles on all four world corners', () => {

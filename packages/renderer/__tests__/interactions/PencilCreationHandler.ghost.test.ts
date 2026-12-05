@@ -69,9 +69,8 @@ describe('PencilCreationHandler — LocalScene ghost preview', () => {
     canvas = canvasWithRect();
   });
 
-  it.each([90, 135])(
-    'preserves world samples inside a %s-degree parent after the pointer leaves it',
-    async (rotation) => {
+  it('preserves each world sample after leaving the parent at both authored rotations', async () => {
+    for (const rotation of [90, 135]) {
       const frame = createNode('frame', {
         transform: { x: 100, y: 100, width: 200, height: 100, rotation },
       });
@@ -112,12 +111,14 @@ describe('PencilCreationHandler — LocalScene ghost preview', () => {
         expect(world.x).toBeCloseTo(samples[index]!.x, 8);
         expect(world.y).toBeCloseTo(samples[index]!.y, 8);
       }
-    },
-  );
+      expect(handler.isInteractionActive()).toBe(false);
+      expect(harness.localScene.isEmpty()).toBe(true);
+      harness.graph.removeNode(frame.id);
+    }
+  });
 
-  it.each(['locked', 'clipped'] as const)(
-    'does not create inside a %s target',
-    async (restriction) => {
+  it('never places the path in either a locked or clipped container', async () => {
+    for (const restriction of ['locked', 'clipped'] as const) {
       const frame = createNode('frame', {
         transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
         ...(restriction === 'locked'
@@ -162,8 +163,12 @@ describe('PencilCreationHandler — LocalScene ghost preview', () => {
         (node) => node.type === 'path',
       )!;
       expect(path.parentId).toBeNull();
-    },
-  );
+      expect(handler.isInteractionActive()).toBe(false);
+      expect(harness.localScene.isEmpty()).toBe(true);
+      harness.graph.removeNode(path.id);
+      harness.graph.removeNode(frame.id);
+    }
+  });
 
   it('previews the sampled path without graph writes and commits it once on release', async () => {
     handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }), canvas);
@@ -204,14 +209,6 @@ describe('PencilCreationHandler — LocalScene ghost preview', () => {
     expect(harness.state.setActiveTool).toHaveBeenCalledWith('move');
   });
 
-  it('clears the ghost without creating a node when the stroke is a single point', () => {
-    handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }), canvas);
-    handler.onPointerUp(new PointerEvent('pointerup', { clientX: 10, clientY: 10 }), canvas);
-
-    expect([...harness.localScene.ghostIds()]).toHaveLength(0);
-    expect(harness.graph.getAllNodes().size).toBe(0);
-  });
-
   it('Escape commits a sampled Pencil stroke once and leaves Pencil active', async () => {
     handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }), canvas);
     handler.onPointerMove(new PointerEvent('pointermove', { clientX: 20, clientY: 30 }), canvas);
@@ -226,30 +223,37 @@ describe('PencilCreationHandler — LocalScene ghost preview', () => {
     expect(harness.localScene.isEmpty()).toBe(true);
   });
 
-  it('Escape drops a one-sample Pencil draft without a document write', async () => {
-    handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }), canvas);
-
-    const resolution = handler.onEscape(escapeContext(canvas, 10, 10));
-    await resolution.task;
-
-    expect(harness.graph.getAllNodes().size).toBe(0);
-    expect(harness.state.commit).not.toHaveBeenCalled();
-    expect(harness.state.setActiveTool).not.toHaveBeenCalled();
-    expect(harness.localScene.isEmpty()).toBe(true);
+  it('drops a one-point Pencil draft on both release and Escape without writing', async () => {
+    for (const terminal of ['release', 'escape'] as const) {
+      const point = { clientX: 10, clientY: 10 };
+      handler.onPointerDown(new PointerEvent('pointerdown', point), canvas);
+      expect(handler.isInteractionActive()).toBe(true);
+      if (terminal === 'release') {
+        await handler.onPointerUp(new PointerEvent('pointerup', point), canvas);
+      } else {
+        await handler.onEscape(escapeContext(canvas, 10, 10)).task;
+      }
+      expect(handler.isInteractionActive()).toBe(false);
+      expect(harness.graph.getAllNodes().size).toBe(0);
+      expect(harness.state.commit).not.toHaveBeenCalled();
+      expect(harness.state.setActiveTool).not.toHaveBeenCalled();
+      expect(harness.localScene.isEmpty()).toBe(true);
+    }
   });
 
-  it.each(['pointer-cancel', 'destroy'] as const)(
-    '%s drops the stroke without a document mutation',
-    (reason) => {
+  it('cancels the live draft and later destroys a second live draft without committing', () => {
+    for (const reason of ['pointer-cancel', 'destroy'] as const) {
       handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }), canvas);
       handler.onPointerMove(new PointerEvent('pointermove', { clientX: 20, clientY: 30 }), canvas);
 
+      expect(handler.isInteractionActive()).toBe(true);
       if (reason === 'destroy') handler.destroy();
       else handler.onCancel(reason);
 
       expect(harness.graph.getAllNodes().size).toBe(0);
       expect(harness.state.commit).not.toHaveBeenCalled();
       expect(harness.localScene.isEmpty()).toBe(true);
-    },
-  );
+      expect(handler.isInteractionActive()).toBe(false);
+    }
+  });
 });

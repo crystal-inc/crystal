@@ -621,67 +621,71 @@ describe('RemoteSceneProjection', () => {
     expect(f.scene.isEmpty()).toBe(true);
   });
 
-  it.each([
-    'resize',
-    'rotate',
-    'scale',
-    'creation',
-    'local-transform',
-  ] as const)(
-    'decodes %s identically to commit under a rotated parent',
-    (kind) => {
-      const f = fixture();
-      const parent = createTestNode('frame', {
-        transform: { x: 100, y: 200, width: 250, height: 180, rotation: 35 },
-      });
-      f.graph.addNode(parent);
-      f.graph.moveNode('node', parent.id);
-      const original = f.graph.getNode('node')!.components.transform;
-      const target = {
-        ...original,
-        x: 40,
-        y: 50,
-        width: 80,
-        height: 55,
-        rotation: 20,
-      };
-      const offset = getParentWorldOffset(f.graph, parent.id);
-      const world = getWorldTransform(f.graph, 'node');
-      const transport =
-        kind === 'creation' || kind === 'local-transform'
-          ? target
-          : {
-              ...target,
-              x: target.x + offset.x,
-              y: target.y + offset.y,
-              rotation: world.rotation - original.rotation + target.rotation,
-            };
-      f.update([
-        {
-          ...f.peer(10),
-          gesture: {
-            gestureId: 'box',
-            kind,
-            nodeIds: ['node'],
-            overrides: new Map([['node', { transform: transport }]]),
+  it('matches committed corners for each remote transform kind under a rotated parent', () => {
+    const f = fixture();
+    const parent = createTestNode('frame', {
+      transform: { x: 100, y: 200, width: 250, height: 180, rotation: 35 },
+    });
+    f.graph.addNode(parent);
+    f.graph.moveNode('node', parent.id);
+    const original = f.graph.getNode('node')!.components.transform;
+    const offset = getParentWorldOffset(f.graph, parent.id);
+    const world = getWorldTransform(f.graph, 'node');
+    const cases = [
+      ['resize', { x: 40, y: 50, width: 80, height: 55, rotation: 20 }],
+      ['rotate', { x: 52, y: 43, width: 74, height: 60, rotation: -32 }],
+      ['scale', { x: -18, y: 39, width: 91, height: 72, rotation: 61 }],
+      ['creation', { x: 73, y: -7, width: 48, height: 39, rotation: 17 }],
+      ['local-transform', { x: 11, y: 62, width: 63, height: 46, rotation: -48 }],
+    ] as const;
+
+    try {
+      for (const [kind, pose] of cases) {
+        const target = { ...original, ...pose };
+        const transform =
+          kind === 'creation' || kind === 'local-transform'
+            ? target
+            : {
+                ...target,
+                x: target.x + offset.x,
+                y: target.y + offset.y,
+                rotation: world.rotation - original.rotation + target.rotation,
+              };
+        expect(f.scene.isEmpty(), kind).toBe(true);
+        expect(f.graph.getNode('node')!.components.transform, kind).toEqual(
+          original,
+        );
+        f.update([
+          {
+            ...f.peer(10),
+            gesture: {
+              gestureId: kind,
+              kind,
+              nodeIds: ['node'],
+              overrides: new Map([['node', { transform }]]),
+            },
           },
-        },
-      ]);
-      const preview = getNodeWorldCorners(
-        effectiveSceneGraph(f.graph, f.scene),
-        'node',
-      );
-      expect(f.graph.getNode('node')!.components.transform).toEqual(original);
-      f.update([]);
-      f.graph.updateComponent('node', 'transform', target);
-      const committed = getNodeWorldCorners(f.graph, 'node')!;
-      preview!.forEach((point, index) => {
-        expect(point.x).toBeCloseTo(committed[index]!.x, 8);
-        expect(point.y).toBeCloseTo(committed[index]!.y, 8);
-      });
+        ]);
+        const preview = getNodeWorldCorners(
+          effectiveSceneGraph(f.graph, f.scene),
+          'node',
+        )!;
+        expect(f.graph.getNode('node')!.components.transform, kind).toEqual(
+          original,
+        );
+        f.update([]);
+        f.graph.updateComponent('node', 'transform', target);
+        const committed = getNodeWorldCorners(f.graph, 'node')!;
+        preview.forEach((point, index) => {
+          expect(point.x, kind).toBeCloseTo(committed[index]!.x, 8);
+          expect(point.y, kind).toBeCloseTo(committed[index]!.y, 8);
+        });
+        f.graph.updateComponent('node', 'transform', original);
+      }
+    } finally {
       f.projection.dispose();
-    },
-  );
+    }
+  });
 
   it('keeps reparent-only remote bodies and pointing candidates on the same hierarchy', () => {
     const f = fixture();

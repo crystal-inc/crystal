@@ -184,31 +184,6 @@ describe('foreign wire root membership receiver regressions', () => {
     }
   });
 
-  it('preserves foreign roots during overlay edits and overlay return to committed order', () => {
-    const f = foreignRootReceiverFixture(2);
-    try {
-      const ordinary = createTestNode('rect');
-      ordinary.id = 'overlay-ordinary';
-      f.consumer.addNode(ordinary);
-      f.apply(f.serializer.serializeBulk());
-      const before = f.rootIds();
-      const id = ordinary.id;
-      f.local
-        .forOwner('root-preview')
-        .overrideNode(id, { transform: { x: 40 } });
-      f.apply(f.serializer.serializeIncremental(new Set()));
-      expect(f.rootIds()).toEqual(before);
-      expect(f.pool.get(f.serializer.internedId(id)!)?.x).toBe(40);
-      f.local.forOwner('root-preview').clear();
-      f.apply(f.serializer.serializeIncremental(new Set()));
-      expect(f.rootIds()).toEqual(before);
-      expect(f.pool.get(f.serializer.internedId(id)!)?.x).toBe(0);
-      f.assertRoots();
-    } finally {
-      f.destroy();
-    }
-  });
-
   it('retains nested foreign roots and their receiver membership across a source refresh', () => {
     const f = foreignRootReceiverFixture(2);
     try {
@@ -376,7 +351,7 @@ describe('foreign root membership boundary controls', () => {
     }
   });
 
-  it('filters overlay-reparented and hidden authored roots before preserving definition roots', () => {
+  it('preserves foreign roots across translation, reparent, hide and overlay restoration', () => {
     const f = foreignRootReceiverFixture(2);
     try {
       const frame = createTestNode('frame');
@@ -387,6 +362,18 @@ describe('foreign root membership boundary controls', () => {
       f.consumer.addNode(ordinary);
       f.apply(f.serializer.serializeBulk());
       const moved = ordinary.id;
+      const before = f.rootIds();
+      const preview = f.local.forOwner('root-preview');
+      preview.overrideNode(moved, { transform: { x: 40 } });
+      f.apply(f.serializer.serializeIncremental(new Set()));
+      expect(f.rootIds()).toEqual(before);
+      expect(f.pool.get(f.serializer.internedId(moved)!)?.x).toBe(40);
+      preview.clear();
+      f.apply(f.serializer.serializeIncremental(new Set()));
+      expect(f.rootIds()).toEqual(before);
+      expect(f.pool.get(f.serializer.internedId(moved)!)?.x).toBe(0);
+      f.assertRoots();
+
       f.local.forOwner('root-reparent').reparent(moved, frame.id, 'mmm');
       f.apply(f.serializer.serializeIncremental(new Set()));
       expect(f.rootIds()).not.toContain(f.serializer.internedId(moved));

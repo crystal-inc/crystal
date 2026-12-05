@@ -1,7 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const workspaceRoot = resolve(process.cwd(), '../..');
@@ -15,11 +17,30 @@ const interruptedFixture = resolve(fixtures, 'interrupted-session.ndjson');
 // repeatable startup contention as a product failure.
 const QUALIFIER_TEST_TIMEOUT_MS = 15_000;
 
-function runQualifier(...args: readonly string[]) {
-  return spawnSync('pnpm', ['--silent', 'profiler:qualify', '--', ...args], {
-    cwd: workspaceRoot,
-    encoding: 'utf8',
-  });
+const tsxLoader = process.allowedNodeEnvironmentFlags.has('--import')
+  ? pathToFileURL(
+      createRequire(join(workspaceRoot, 'package.json')).resolve('tsx'),
+    ).href
+  : null;
+
+function runQualifier(
+  args: readonly string[],
+  entry: 'package-script' | 'direct' = 'direct',
+) {
+  const options = { cwd: workspaceRoot, encoding: 'utf8' } as const;
+  if (entry === 'package-script' || tsxLoader === null) {
+    return spawnSync(
+      'pnpm',
+      ['--silent', 'profiler:qualify', '--', ...args],
+      options,
+    );
+  }
+
+  return spawnSync(
+    process.execPath,
+    ['--import', tsxLoader, 'scripts/qualify-profile.ts', '--', ...args],
+    options,
+  );
 }
 
 function expectExitStatus(
@@ -50,7 +71,7 @@ function runQualifierInput(input: string) {
   try {
     const path = join(directory, 'capture.ndjson');
     writeFileSync(path, input);
-    return runQualifier(path);
+    return runQualifier([path]);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -235,8 +256,8 @@ const interruptedReport = {
 
 describe('profiler:qualify', { timeout: QUALIFIER_TEST_TIMEOUT_MS }, () => {
   it('prints the exact qualified report and repeats it byte for byte', () => {
-    const first = runQualifier(qualifiedFixture);
-    const second = runQualifier(qualifiedFixture);
+    const first = runQualifier([qualifiedFixture], 'package-script');
+    const second = runQualifier([qualifiedFixture], 'package-script');
 
     expectExitStatus(first, 0);
     expect(first.stderr).toBe('');
@@ -246,41 +267,40 @@ describe('profiler:qualify', { timeout: QUALIFIER_TEST_TIMEOUT_MS }, () => {
     expect(second.stdout).toBe(first.stdout);
   });
 
-  it('reports structurally valid debug evidence without rejecting it', () => {
-    const result = runQualifier(debugFixture);
+  it('reports the same debug evidence and rejects it only with --require-absolute', () => {
+    const accepted = runQualifier([debugFixture]);
+    const rejected = runQualifier([debugFixture, '--require-absolute']);
 
-    expectExitStatus(result, 0);
-    expect(result.stderr).toBe('');
-    expect(result.stdout).toBe(jsonOutput(debugReport));
+    expectExitStatus(accepted, 0);
+    expect(accepted.stderr).toBe('');
+    expect(accepted.stdout).toBe(jsonOutput(debugReport));
+    expectExitStatus(rejected, 2);
+    expect(rejected.stderr).toBe('');
+    expect(rejected.stdout).toBe(accepted.stdout);
   });
 
-  it('rejects debug evidence only when absolute qualification is required', () => {
-    const result = runQualifier(debugFixture, '--require-absolute');
-
-    expectExitStatus(result, 2);
-    expect(result.stderr).toBe('');
-    expect(result.stdout).toBe(jsonOutput(debugReport));
-  });
-
-  it('rejects interrupted structural evidence with exact integrity counts', () => {
+  it('rejects both disqualified interrupted and incomplete loss-only evidence', () => {
     expect(readFileSync(interruptedFixture).at(-1)).not.toBe(0x0a);
 
-    const result = runQualifier(interruptedFixture);
+    const interrupted = runQualifier([interruptedFixture]);
+    expectExitStatus(interrupted, 2);
+    expect(interrupted.stderr).toBe('');
+    expect(interrupted.stdout).toBe(jsonOutput(interruptedReport));
 
-    expectExitStatus(result, 2);
-    expect(result.stderr).toBe('');
-    expect(result.stdout).toBe(jsonOutput(interruptedReport));
-  });
-
-  it('rejects a complete capture with unreported loss', () => {
     const input = editQualified((records) => {
       (records[2]!.losses as Array<Record<string, unknown>>)[0]!.count = 1;
     });
-    const result = runQualifierInput(input);
-    const report = JSON.parse(result.stdout) as { integrity: unknown };
-
-    expectExitStatus(result, 2);
-    expect(result.stderr).toBe('');
+    const lossOnly = runQualifierInput(input);
+    expectExitStatus(lossOnly, 2);
+    expect(lossOnly.stderr).toBe('');
+    const report = JSON.parse(lossOnly.stdout) as {
+      qualification: unknown;
+      integrity: unknown;
+    };
+    expect(report.qualification).toMatchObject({
+      status: 'incomplete',
+      absoluteLatencyEligible: false,
+    });
     expect(report.integrity).toEqual({
       ...qualifiedReport.integrity,
       passed: false,
@@ -293,7 +313,7 @@ describe('profiler:qualify', { timeout: QUALIFIER_TEST_TIMEOUT_MS }, () => {
   });
 
   it('uses exit 64 and deterministic JSON for usage errors', () => {
-    const result = runQualifier();
+    const result = runQualifier([]);
 
     expectExitStatus(result, 64);
     expect(result.stdout).toBe('');
@@ -309,7 +329,7 @@ describe('profiler:qualify', { timeout: QUALIFIER_TEST_TIMEOUT_MS }, () => {
   });
 
   it('uses exit 66 without leaking platform I/O details', () => {
-    const result = runQualifier('/definitely/missing/profile.ndjson');
+    const result = runQualifier(['/definitely/missing/profile.ndjson']);
 
     expectExitStatus(result, 66);
     expect(result.stdout).toBe('');

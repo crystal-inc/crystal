@@ -24,10 +24,25 @@ import {
 } from './_selectionHarness';
 
 const cleanups: (() => void)[] = [];
-afterEach(() => {
+function releaseHarnesses(): void {
   for (const cleanup of cleanups.splice(0).reverse()) cleanup();
   vi.restoreAllMocks();
-});
+}
+afterEach(releaseHarnesses);
+
+function flexLayout(direction: 'horizontal' | 'vertical', hug: boolean) {
+  return {
+    ...DEFAULT_FLEX_LAYOUT,
+    direction,
+    sizing: {
+      horizontal: hug ? ('hug' as const) : ('fixed' as const),
+      vertical: hug ? ('hug' as const) : ('fixed' as const),
+    },
+    alignment: { horizontal: 'start' as const, vertical: 'start' as const },
+    distribution: { mode: 'packed' as const, gap: 20 },
+    padding: { top: 30, right: 30, bottom: 30, left: 30 },
+  };
+}
 
 function fixture(
   options: {
@@ -60,24 +75,7 @@ function fixture(
     },
     children: {
       clipContent: false,
-      ...(autoLayout
-        ? {
-            flexLayout: {
-              ...DEFAULT_FLEX_LAYOUT,
-              direction,
-              sizing: {
-                horizontal: hug ? ('hug' as const) : ('fixed' as const),
-                vertical: hug ? ('hug' as const) : ('fixed' as const),
-              },
-              alignment: {
-                horizontal: 'start' as const,
-                vertical: 'start' as const,
-              },
-              distribution: { mode: 'packed' as const, gap: 20 },
-              padding: { top: 30, right: 30, bottom: 30, left: 30 },
-            },
-          }
-        : {}),
+      ...(autoLayout ? { flexLayout: flexLayout(direction, hug) } : {}),
     },
   });
   graph.addNode(parent);
@@ -123,6 +121,10 @@ function fixture(
       );
     }
   });
+  return { graph, parent, first, second, leaf, ...mountMarquee(graph) };
+}
+
+function mountMarquee(graph: ReturnType<typeof createStandaloneSceneGraph>) {
   const h = makeHarness(graph);
   const geometry = new SceneGeometrySystem();
   geometry.init(h.ctx);
@@ -165,19 +167,7 @@ function fixture(
     );
     return selected;
   }
-  return {
-    graph,
-    parent,
-    first,
-    second,
-    leaf,
-    h,
-    handler,
-    visibleScene,
-    syncIndex,
-    drag,
-    canvas,
-  };
+  return { h, handler, visibleScene, syncIndex, drag, canvas };
 }
 const partial: Bounds = { x: 80, y: 80, width: 70, height: 70 };
 
@@ -340,26 +330,62 @@ describe('MarqueeInteraction — effective Auto Layout geometry', () => {
     expect(release).toHaveBeenCalledOnce();
   });
 
-  it('keeps subsequent marquee moves independent of the 10,000 reflowed children', async () => {
-    const f = fixture({ extraChildren: 9_998 });
-    expect(f.graph.getChildIds(f.parent.id)).toHaveLength(10_000);
-    f.handler.onPointerDown(down(80, 80), f.canvas);
-    f.handler.onPointerMove(move(150, 150), f.canvas);
-    expect(f.h.selection.selectedIds).toEqual(new Set([f.first.id]));
-    const enumerate = vi.spyOn(f.graph, 'getAllNodes');
-    const sourceNodes = vi.spyOn(f.graph, 'getNode');
-    const overlay = vi.spyOn(f.h.ctx.localScene, 'getEffectiveNode');
-    for (let step = 1; step <= 40; step++) {
-      f.handler.onPointerMove(
-        move(150 + step / 100, 150 + step / 100),
-        f.canvas,
-      );
+  it('keeps marquee work independent of 10,000 ordinary and reflowed children', async () => {
+    const ordinary = fixture({
+      autoLayout: false,
+      aligned: true,
+      extraChildren: 9_998,
+    });
+    const { graph, parent, first, second } = ordinary;
+    try {
+      expect(graph.getChildIds(parent.id)).toHaveLength(10_000);
+      ordinary.h.ctx.localScene
+        .forOwner(Symbol('single-preview'))
+        .overrideNode(first.id, { transform: { x: 20 } });
+      const enumerateOrdinary = vi.spyOn(graph, 'getAllNodes');
+      expect(await ordinary.drag(partial)).toEqual(new Set([first.id]));
+      expect(enumerateOrdinary).not.toHaveBeenCalled();
+      releaseHarnesses();
+
+      // The next gesture has new state, LocalScene, geometry and indexes.
+      // Only the canonical nodes far from the marquee are shared.
+      graph.batchUpdate(() => {
+        graph.updateComponent(parent.id, 'children', {
+          flexLayout: flexLayout('horizontal', false),
+        });
+        graph.updateComponent(first.id, 'transform', { x: 200, y: 200 });
+        graph.updateComponent(second.id, 'transform', { x: 30 });
+      });
+      const f = mountMarquee(graph);
+      expect(graph.getChildIds(parent.id)).toHaveLength(10_000);
+      expect(graph.getNode(first.id)?.components.transform).toMatchObject({
+        x: 200,
+        y: 200,
+      });
+      expect(
+        f.h.ctx.localScene.getEffectiveNode(first.id)?.components.transform,
+      ).toMatchObject({ x: 30, y: 30 });
+      f.handler.onPointerDown(down(80, 80), f.canvas);
+      f.handler.onPointerMove(move(150, 150), f.canvas);
+      expect(f.h.selection.selectedIds).toEqual(new Set([first.id]));
+      const enumerate = vi.spyOn(graph, 'getAllNodes');
+      const sourceNodes = vi.spyOn(graph, 'getNode');
+      const overlay = vi.spyOn(f.h.ctx.localScene, 'getEffectiveNode');
+      for (let step = 1; step <= 40; step++) {
+        f.handler.onPointerMove(
+          move(150 + step / 100, 150 + step / 100),
+          f.canvas,
+        );
+      }
+      expect(f.h.selection.selectedIds).toEqual(new Set([first.id]));
+      expect(enumerate).not.toHaveBeenCalled();
+      expect(sourceNodes).not.toHaveBeenCalled();
+      expect(overlay).not.toHaveBeenCalled();
+      await f.handler.onPointerUp(up(151, 151), f.canvas);
+    } finally {
+      releaseHarnesses();
+      graph.destroy();
     }
-    expect(f.h.selection.selectedIds).toEqual(new Set([f.first.id]));
-    expect(enumerate).not.toHaveBeenCalled();
-    expect(sourceNodes).not.toHaveBeenCalled();
-    expect(overlay).not.toHaveBeenCalled();
-    await f.handler.onPointerUp(up(151, 151), f.canvas);
   }, 30_000);
 
   it('reuses unchanged ordinary element bounds across marquee moves and refreshes after an edit', async () => {
@@ -384,22 +410,6 @@ describe('MarqueeInteraction — effective Auto Layout geometry', () => {
     expect(await f.drag(partial)).toEqual(new Set([f.first.id]));
     expect(firstReads()).toBeGreaterThan(initialReads);
   });
-
-  it('does not enumerate 10,000 ordinary children to index a single changed element', async () => {
-    const f = fixture({
-      autoLayout: false,
-      aligned: true,
-      extraChildren: 9_998,
-    });
-    f.h.ctx.localScene
-      .forOwner(Symbol('single-preview'))
-      .overrideNode(f.first.id, {
-        transform: { x: 20 },
-      });
-    const enumerate = vi.spyOn(f.graph, 'getAllNodes');
-    expect(await f.drag(partial)).toEqual(new Set([f.first.id]));
-    expect(enumerate).not.toHaveBeenCalled();
-  }, 30_000);
 
   it('keeps unchanged ordinary siblings reachable while rejecting a changed sibling at its old position', async () => {
     const f = fixture({ autoLayout: false, aligned: true });

@@ -55,31 +55,39 @@ function patchedCentre(
 describe.each(['horizontal', 'vertical'] as const)(
   'publishedSelectionFlipPatches %s',
   (axis: FlipAxis) => {
-    it('moves a lopsided same-parent selection around one published wrapper pivot', () => {
+    it('reflects both same-parent and cross-parent selections around the published world pivot', () => {
       const graph = createStandaloneSceneGraph();
-      addRect(graph, 'a', { x: 10, y: 20, width: 20, height: 30 });
-      addRect(graph, 'b', { x: 90, y: 110, width: 40, height: 50 });
+      addRect(graph, 'root-a', { x: 10, y: 20, width: 20, height: 30 });
+      expect(
+        publishedSelectionFlipPatches({
+          selectedIds: new Set(['root-a', 'missing']),
+          graph,
+          presence: null,
+          axis,
+        }),
+      ).toBeNull();
+      addRect(graph, 'root-b', { x: 90, y: 110, width: 40, height: 50 });
       const before = new Map([
-        ['a', centre(graph, 'a')],
-        ['b', centre(graph, 'b')],
+        ['root-a', centre(graph, 'root-a')],
+        ['root-b', centre(graph, 'root-b')],
       ]);
 
       const patches = publishedSelectionFlipPatches({
-        selectedIds: new Set(['a', 'b']),
+        selectedIds: new Set(['root-a', 'root-b']),
         graph,
         presence: null,
         axis,
       });
 
       expect(patches).not.toBeNull();
-      expect([...patches!.keys()].sort()).toEqual(['a', 'b']);
-      const afterA = patchedCentre(graph, 'a', patches!);
+      expect([...patches!.keys()].sort()).toEqual(['root-a', 'root-b']);
+      const afterA = patchedCentre(graph, 'root-a', patches!);
       const movedAxis = axis === 'horizontal' ? 'x' : 'y';
-      expect(afterA[movedAxis]).not.toBeCloseTo(before.get('a')![movedAxis], 8);
-    });
+      expect(afterA[movedAxis]).not.toBeCloseTo(
+        before.get('root-a')![movedAxis],
+        8,
+      );
 
-    it('reflects cross-parent members around the shared world frame', () => {
-      const graph = createStandaloneSceneGraph();
       graph.addNode({
         ...createNode('frame', {
           transform: { x: 100, y: 200, width: 300, height: 200, rotation: 0 },
@@ -97,42 +105,38 @@ describe.each(['horizontal', 'vertical'] as const)(
       addRect(graph, 'b', { x: 0, y: 30, width: 30, height: 20 }, 'p2');
       addRect(graph, 'b2', { x: 150, y: 160, width: 50, height: 40 }, 'p2');
 
-      const patches = publishedSelectionFlipPatches({
+      const crossParentPatches = publishedSelectionFlipPatches({
         selectedIds: new Set(['a', 'a2', 'b', 'b2']),
         graph,
         presence: null,
         axis,
       });
 
-      expect(patches).not.toBeNull();
-      expect([...patches!.keys()].sort()).toEqual(['a', 'a2', 'b', 'b2']);
+      expect(crossParentPatches).not.toBeNull();
+      expect([...crossParentPatches!.keys()].sort()).toEqual([
+        'a',
+        'a2',
+        'b',
+        'b2',
+      ]);
       graph.batchUpdate(() => {
-        for (const [id, patch] of patches!) {
+        for (const [id, patch] of crossParentPatches!) {
           graph.updateComponent(id, 'transform', patch);
         }
       });
       // World hull: (110,-70)..(800,360), centre (455,145). Reflect
       // each box in that hull, then subtract its own parent's world origin.
-      const expected = axis === 'horizontal'
-        ? { a: 680, a2: 580, b: -320, b2: -490 }
-        : { a: -160, a2: -270, b: 440, b2: 290 };
+      const expected =
+        axis === 'horizontal'
+          ? { a: 680, a2: 580, b: -320, b2: -490 }
+          : { a: -160, a2: -270, b: 440, b2: 290 };
       const coordinate = axis === 'horizontal' ? 'x' : 'y';
       for (const id of ['a', 'a2', 'b', 'b2'] as const) {
-        expect(graph.getNode(id)!.components.transform[coordinate])
-          .toBeCloseTo(expected[id], 8);
+        expect(graph.getNode(id)!.components.transform[coordinate]).toBeCloseTo(
+          expected[id],
+          8,
+        );
       }
     });
   },
 );
-
-it('returns null when canonical box derivation drops any selected id', () => {
-  const graph = createStandaloneSceneGraph();
-  addRect(graph, 'valid', { x: 10, y: 20, width: 20, height: 30 });
-
-  expect(publishedSelectionFlipPatches({
-    selectedIds: new Set(['valid', 'missing']),
-    graph,
-    presence: null,
-    axis: 'horizontal',
-  })).toBeNull();
-});

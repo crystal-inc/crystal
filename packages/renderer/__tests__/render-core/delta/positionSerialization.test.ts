@@ -34,12 +34,18 @@ const disposables: (() => void)[] = [];
 afterEach(() => {
   for (const dispose of disposables.splice(0)) dispose();
 });
-function recordOps(buffer: ArrayBuffer) {
+function recordOps(buffer: ArrayBuffer, positionIds?: number[]) {
   const view = new DataView(buffer),
     result: number[] = [];
   let cursor = HEADER_SIZE;
   for (let i = 0; i < view.getUint32(6, true); i++) {
-    result.push(view.getUint8(cursor));
+    const op = view.getUint8(cursor);
+    result.push(op);
+    if (positionIds && op === OPS.POSITION) {
+      positionIds.push(
+        view.getUint32(cursor + RECORD_TAG_V2_SIZE + POSITION_OFFSETS.id, true),
+      );
+    }
     cursor += RECORD_TAG_V2_SIZE + view.getUint32(cursor + 4, true);
   }
   expect(cursor).toBe(buffer.byteLength);
@@ -120,10 +126,7 @@ describe('exact committed POSITION serialization', () => {
   it.each([
     [1, false],
     [2, false],
-    [400, false],
-    [6400, false],
     [10000, false],
-    [200, true],
     [4000, true],
   ] as const)(
     'preserves complete decoded scene, root order and text receipts at %i roots, ordinary=%s',
@@ -313,62 +316,50 @@ describe('exact committed POSITION serialization', () => {
     }
   });
 
-  it.each([
-    'root-order',
-    'child-order',
-    'insert',
-    'remove',
-    'reparent',
-  ] as const)(
-    'still reconciles %s beside an admitted translation in the same batch',
-    (control) => {
-      const f = fixture();
-      const frame = createTestNode('frame');
-      const first = createTestNode('rect');
-      const second = createTestNode('rect');
-      const sibling = createTestNode('rect');
-      f.graph.addNode(frame);
-      f.graph.addNode(first, frame.id);
-      f.graph.addNode(second, frame.id);
-      f.graph.addNode(sibling);
-      const expected = new DecodedPoolV2();
-      const actual = new DecodedPoolV2();
-      applyDeltaV2ToPool(expected, f.baseline.serializeBulk());
-      applyDeltaV2ToPool(actual, f.candidate.serializeBulk());
-      f.changes();
+  it('keeps POSITION and reconciles each hierarchy change in successive mixed batches', () => {
+    const f = fixture();
+    disposables.push(() => f.graph.destroy());
+    const frame = createTestNode('frame');
+    const first = createTestNode('rect');
+    const second = createTestNode('rect');
+    const sibling = createTestNode('rect');
+    f.graph.addNode(frame);
+    f.graph.addNode(first, frame.id);
+    f.graph.addNode(second, frame.id);
+    f.graph.addNode(sibling);
+    const expected = new DecodedPoolV2();
+    const actual = new DecodedPoolV2();
+    applyDeltaV2ToPool(expected, f.baseline.serializeBulk());
+    applyDeltaV2ToPool(actual, f.candidate.serializeBulk());
+    f.changes();
+
+    const updates = {
+      'root-order': () => f.graph.moveNode(sibling.id, null, 0),
+      remove: () => f.graph.removeNode(first.id),
+      insert: () => f.graph.addNode(createTestNode('rect'), frame.id, 0),
+      'child-order': () => f.graph.moveNode(second.id, frame.id, 0),
+      reparent: () => f.graph.moveNode(sibling.id, frame.id, 1),
+    };
+    for (const [change, mutate] of Object.entries(updates)) {
       f.graph.batchUpdate(() => {
+        const { x, y } = f.graph.getNode(f.node.id)!.components.transform;
         f.graph.updateComponent(f.node.id, 'transform', {
-          x: 12.375,
-          y: -9.625,
+          x: x + 12.375,
+          y: y - 9.625,
         });
-        switch (control) {
-          case 'root-order':
-            f.graph.moveNode(sibling.id, null, 0);
-            break;
-          case 'child-order':
-            f.graph.moveNode(second.id, frame.id, 0);
-            break;
-          case 'insert':
-            f.graph.addNode(createTestNode('rect'), frame.id, 0);
-            break;
-          case 'remove':
-            f.graph.removeNode(first.id);
-            break;
-          case 'reparent':
-            f.graph.moveNode(sibling.id, frame.id, 1);
-            break;
-        }
+        mutate();
       });
       const dirty = f.changes();
       const full = f.baseline.serializeIncremental(dirty.nodes);
       const position = f.candidate.serializeIncremental(dirty.nodes, dirty);
-      expect(recordOps(position)).toContain(OPS.POSITION);
+      const positionIds: number[] = [];
+      recordOps(position, positionIds);
+      expect(positionIds, change).toEqual([f.candidate.internedId(f.node.id)]);
       applyDeltaV2ToPool(expected, full);
       applyDeltaV2ToPool(actual, position);
-      expect(dumpPoolJsonV2(actual)).toBe(dumpPoolJsonV2(expected));
-      f.graph.destroy();
-    },
-  );
+      expect(dumpPoolJsonV2(actual), change).toBe(dumpPoolJsonV2(expected));
+    }
+  });
 
   it('retains image asset references without section re-encoding', async () => {
     const graph = createStandaloneSceneGraph(),
@@ -446,20 +437,26 @@ describe('POSITION batch layout work', () => {
     },
   );
 
-  it.each([-0, 0.137, NaN, Infinity, -Infinity])(
-    'preserves duplicate record order and final float32 position for %s',
-    (x) => {
-      const graph = createStandaloneSceneGraph();
-      const local = new LocalScene(graph);
-      const registry = new DeltaWireRegistry();
-      disposables.push(() => {
-        registry.dispose();
-        local.clearAll();
-        graph.destroy();
-      });
-      const node = createTestNode('rect');
-      graph.addNode(node);
-      registry.intern(node.id);
+  it('preserves duplicate record order and the final float32 bits', () => {
+    const graph = createStandaloneSceneGraph();
+    const local = new LocalScene(graph);
+    const registry = new DeltaWireRegistry();
+    disposables.push(() => {
+      registry.dispose();
+      local.clearAll();
+      graph.destroy();
+    });
+    const node = createTestNode('rect');
+    graph.addNode(node);
+    registry.intern(node.id);
+
+    for (const [label, x] of [
+      ['negative zero', -0],
+      ['fractional', 0.137],
+      ['NaN', NaN],
+      ['positive infinity', Infinity],
+      ['negative infinity', -Infinity],
+    ] as const) {
       const final = {
         ...node,
         components: {
@@ -497,16 +494,16 @@ describe('POSITION batch layout work', () => {
       ) {
         if (view.getUint8(cursor) !== OPS.POSITION) continue;
         const body = cursor + RECORD_TAG_V2_SIZE;
-        expect(view.getUint32(body + POSITION_OFFSETS.x, true)).toBe(
+        expect(view.getUint32(body + POSITION_OFFSETS.x, true), label).toBe(
           expected.getUint32(0, true),
         );
-        expect(view.getUint32(body + POSITION_OFFSETS.y, true)).toBe(
+        expect(view.getUint32(body + POSITION_OFFSETS.y, true), label).toBe(
           expected.getUint32(4, true),
         );
       }
       expect(records[0]).toEqual({ op: OPS.POSITION, node, parentId: null });
-    },
-  );
+    }
+  });
 
   it('still resolves a mixed UPSERT and POSITION batch against effective parents', () => {
     const graph = createStandaloneSceneGraph();

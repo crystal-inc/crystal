@@ -660,157 +660,124 @@ describe('SelectionHandler — thin object grab', () => {
     },
   );
 
-  it.each([
-    {
-      corner: 'nw',
-      from: { x: -1, y: -1 },
-      by: { dx: -10, dy: -10 },
-      expected: { x: -100, y: -100, width: 160, height: 1100 },
-    },
-    {
-      corner: 'ne',
-      from: { x: 7, y: -1 },
-      by: { dx: 10, dy: -10 },
-      expected: { x: 0, y: -100, width: 160, height: 1100 },
-    },
-    {
-      corner: 'sw',
-      from: { x: -1, y: 101 },
-      by: { dx: -10, dy: 10 },
-      expected: { x: -100, y: 0, width: 160, height: 1100 },
-    },
-    {
-      corner: 'se',
-      from: { x: 7, y: 101 },
-      by: { dx: 10, dy: 10 },
-      expected: { x: 0, y: 0, width: 160, height: 1100 },
-    },
-  ])(
-    'resizes both axes using the $corner corner when its square is hidden',
-    async ({ from, by, expected }) => {
-      const s = setup(['a']);
-      try {
-        for (const id of ['b', 'c', 'd']) s.graph.removeNode(id);
-        s.graph.updateComponent('a', 'transform', { width: 60, height: 1000 });
-        vi.spyOn(s.state, 'getViewport').mockReturnValue({
-          x: 0,
-          y: 0,
-          scale: 0.1,
-        });
-        reconcileSpatialIndex(
-          s.graph,
-          s.ctx.spatialIndex,
-          new Set(['__all__']),
-        );
+  it('resizes through hidden corners and beyond their effective side hit zones', async () => {
+    const probes = [
+      {
+        label: 'corner nw',
+        from: { x: -1, y: -1 },
+        by: { dx: -10, dy: -10 },
+        expected: { x: -100, y: -100, width: 160, height: 1100 },
+      },
+      {
+        label: 'corner ne',
+        from: { x: 7, y: -1 },
+        by: { dx: 10, dy: -10 },
+        expected: { x: 0, y: -100, width: 160, height: 1100 },
+      },
+      {
+        label: 'corner sw',
+        from: { x: -1, y: 101 },
+        by: { dx: -10, dy: 10 },
+        expected: { x: -100, y: 0, width: 160, height: 1100 },
+      },
+      {
+        label: 'corner se',
+        from: { x: 7, y: 101 },
+        by: { dx: 10, dy: 10 },
+        expected: { x: 0, y: 0, width: 160, height: 1100 },
+      },
+      {
+        label: 'side w',
+        from: { x: -1, y: 15 },
+        by: { dx: -10, dy: 20 },
+        expected: { x: -100, y: 0, width: 160, height: 1000 },
+      },
+      {
+        label: 'side e',
+        from: { x: 7, y: 15 },
+        by: { dx: 10, dy: 20 },
+        expected: { x: 0, y: 0, width: 160, height: 1000 },
+      },
+    ] as const;
+    const s = setup(['a']);
+    try {
+      for (const id of ['b', 'c', 'd']) s.graph.removeNode(id);
+      vi.spyOn(s.state, 'getViewport').mockReturnValue({ x: 0, y: 0, scale: 0.1 });
+      const start = {
+        ...s.graph.getNode('a')!.components.transform,
+        x: 0,
+        y: 0,
+        width: 60,
+        height: 1000,
+      };
+      for (const { label, from, by, expected } of probes) {
+        s.graph.updateComponent('a', 'transform', start);
+        expect(s.graph.getNode('a')!.components.transform).toEqual(start);
+        reconcileSpatialIndex(s.graph, s.ctx.spatialIndex, new Set(['__all__']));
         await drag(s, from, by);
-        expect(s.graph.getNode('a')!.components.transform).toMatchObject(
-          expected,
-        );
-      } finally {
-        s.handler.destroy();
+        expect(s.graph.getNode('a')!.components.transform, label).toMatchObject(expected);
+        expect(s.ctx.presence.getLocalPresence(), label).toBeNull();
       }
-    },
-  );
+    } finally {
+      s.handler.destroy();
+      s.graph.destroy();
+    }
+  });
 
-  it.each([
-    {
-      edge: 'w',
-      from: { x: -1, y: 15 },
-      by: { dx: -10, dy: 20 },
-      expected: { x: -100, y: 0, width: 160, height: 1000 },
-    },
-    {
-      edge: 'e',
-      from: { x: 7, y: 15 },
-      by: { dx: 10, dy: 20 },
-      expected: { x: 0, y: 0, width: 160, height: 1000 },
-    },
-  ])(
-    'resizes the $edge side beyond the corner hit zone',
-    async ({ from, by, expected }) => {
-      const s = setup(['a']);
-      try {
-        for (const id of ['b', 'c', 'd']) s.graph.removeNode(id);
-        s.graph.updateComponent('a', 'transform', { width: 60, height: 1000 });
-        vi.spyOn(s.state, 'getViewport').mockReturnValue({
-          x: 0,
-          y: 0,
-          scale: 0.1,
-        });
-        reconcileSpatialIndex(
-          s.graph,
-          s.ctx.spatialIndex,
-          new Set(['__all__']),
-        );
+  it('lengthens either axis of a thin rectangle without resizing the other', async () => {
+    const probes = [
+      {
+        edge: 'n',
+        width: 120,
+        height: 1000,
+        from: { x: 6, y: -1 },
+        by: { dx: 20, dy: -10 },
+        expected: { x: 0, y: -100, width: 120, height: 1100 },
+      },
+      {
+        edge: 's',
+        width: 120,
+        height: 1000,
+        from: { x: 6, y: 101 },
+        by: { dx: 20, dy: 10 },
+        expected: { x: 0, y: 0, width: 120, height: 1100 },
+      },
+      {
+        edge: 'e',
+        width: 1000,
+        height: 120,
+        from: { x: 101, y: 6 },
+        by: { dx: 20, dy: 10 },
+        expected: { x: 0, y: 0, width: 1200, height: 120 },
+      },
+      {
+        edge: 'w',
+        width: 1000,
+        height: 120,
+        from: { x: -1, y: 6 },
+        by: { dx: -20, dy: 10 },
+        expected: { x: -200, y: 0, width: 1200, height: 120 },
+      },
+    ] as const;
+    const s = setup(['a']);
+    try {
+      for (const id of ['b', 'c', 'd']) s.graph.removeNode(id);
+      vi.spyOn(s.state, 'getViewport').mockReturnValue({ x: 0, y: 0, scale: 0.1 });
+      const authored = { ...s.graph.getNode('a')!.components.transform };
+      for (const { edge, width, height, from, by, expected } of probes) {
+        const start = { ...authored, x: 0, y: 0, width, height };
+        s.graph.updateComponent('a', 'transform', start);
+        expect(s.graph.getNode('a')!.components.transform).toEqual(start);
+        reconcileSpatialIndex(s.graph, s.ctx.spatialIndex, new Set(['__all__']));
         await drag(s, from, by);
-        expect(s.graph.getNode('a')!.components.transform).toMatchObject(
-          expected,
-        );
-      } finally {
-        s.handler.destroy();
+        expect(s.graph.getNode('a')!.components.transform, edge).toMatchObject(expected);
+        expect(s.ctx.presence.getLocalPresence(), edge).toBeNull();
       }
-    },
-  );
-
-  it.each([
-    {
-      edge: 'n',
-      width: 120,
-      height: 1000,
-      from: { x: 6, y: -1 },
-      by: { dx: 20, dy: -10 },
-      expected: { x: 0, y: -100, width: 120, height: 1100 },
-    },
-    {
-      edge: 's',
-      width: 120,
-      height: 1000,
-      from: { x: 6, y: 101 },
-      by: { dx: 20, dy: 10 },
-      expected: { x: 0, y: 0, width: 120, height: 1100 },
-    },
-    {
-      edge: 'e',
-      width: 1000,
-      height: 120,
-      from: { x: 101, y: 6 },
-      by: { dx: 20, dy: 10 },
-      expected: { x: 0, y: 0, width: 1200, height: 120 },
-    },
-    {
-      edge: 'w',
-      width: 1000,
-      height: 120,
-      from: { x: -1, y: 6 },
-      by: { dx: -20, dy: 10 },
-      expected: { x: -200, y: 0, width: 1200, height: 120 },
-    },
-  ])(
-    'lengthens a thin rectangle using its $edge midpoint without resizing the other axis',
-    async ({ width, height, from, by, expected }) => {
-      const s = setup(['a']);
-      try {
-        for (const id of ['b', 'c', 'd']) s.graph.removeNode(id);
-        s.graph.updateComponent('a', 'transform', { width, height });
-        vi.spyOn(s.state, 'getViewport').mockReturnValue({
-          x: 0,
-          y: 0,
-          scale: 0.1,
-        });
-        reconcileSpatialIndex(
-          s.graph,
-          s.ctx.spatialIndex,
-          new Set(['__all__']),
-        );
-        await drag(s, from, by);
-        expect(s.graph.getNode('a')!.components.transform).toMatchObject(
-          expected,
-        );
-      } finally {
-        s.handler.destroy();
-      }
-    },
-  );
+    } finally {
+      s.handler.destroy();
+      s.graph.destroy();
+    }
+  });
 
   it.each([true, false])(
     'moves a thin object without resizing it (selected: %s)',
@@ -938,43 +905,31 @@ async function rotateSelection(
 
 describe('SelectionHandler — the selection box is a drag surface, not a selection surface', () => {
   describe('a pointerup WITHOUT movement selects what is under the cursor', () => {
-    it('click a SELECTED element → the selection collapses to that element', async () => {
+    it('settles selected, unselected and empty-box presses without moving the scene', async () => {
       const s = setup(['a', 'b']);
+      const before = ['a', 'b', 'c'].map((id) => worldXY(s.graph, id));
+      for (const [point, expected] of [
+        [ON_A, ['a']],
+        [ON_C, ['c']],
+        [EMPTY_INSIDE_BOX, []],
+      ] as const) {
+        s.state.select([nodeSceneTarget('a'), nodeSceneTarget('b')]);
+        const select = vi.mocked(s.state.select);
+        const clear = vi.mocked(s.state.clearSelection);
+        select.mockClear();
+        clear.mockClear();
 
-      await click(s, ON_A);
+        const at = { clientX: point.x, clientY: point.y };
+        s.handler.onPointerDown(pointerEvent('pointerdown', at), s.canvas);
+        expect(s.selectedIds).toEqual(new Set(['a', 'b']));
+        expect(clear).not.toHaveBeenCalled();
+        expect(select).not.toHaveBeenCalled();
 
-      expect(s.selectedIds).toEqual(new Set(['a']));
-    });
-
-    it('clears selection on an empty-box release without moving the document', async () => {
-      const s = setup(['a', 'b']);
-      const before = [worldXY(s.graph, 'a'), worldXY(s.graph, 'b')];
-      const { x, y } = EMPTY_INSIDE_BOX;
-
-      s.handler.onPointerDown(
-        pointerEvent('pointerdown', { clientX: x, clientY: y }),
-        s.canvas,
-      );
-
-      expect(s.selectedIds).toEqual(new Set(['a', 'b']));
-      expect(s.state.clearSelection).not.toHaveBeenCalled();
-      expect(s.state.select).not.toHaveBeenCalled();
-
-      await s.handler.onPointerUp(
-        pointerEvent('pointerup', { clientX: x, clientY: y }),
-        s.canvas,
-      );
-      expect(s.selectedIds).toEqual(new Set());
-      expect(s.rec.commits).toEqual([]);
-      expect([worldXY(s.graph, 'a'), worldXY(s.graph, 'b')]).toEqual(before);
-    });
-
-    it('click an UNSELECTED element inside the box → that element becomes the selection', async () => {
-      const s = setup(['a', 'b']);
-
-      await click(s, ON_C);
-
-      expect(s.selectedIds).toEqual(new Set(['c']));
+        await s.handler.onPointerUp(pointerEvent('pointerup', at), s.canvas);
+        expect(s.selectedIds).toEqual(new Set(expected));
+        expect(s.rec.commits).toEqual([]);
+        expect(['a', 'b', 'c'].map((id) => worldXY(s.graph, id))).toEqual(before);
+      }
     });
 
     it('selects a container by its label on release without moving the selection', async () => {
@@ -1148,51 +1103,22 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
       }
     });
 
-    it('from empty space inside the box', async () => {
+    it('moves both selected items from every box hit surface with exactly one Move commit', async () => {
       const s = setup(['a', 'b']);
+      for (const point of [EMPTY_INSIDE_BOX, ON_A, ON_C]) {
+        await drag(s, point, { dx: 50, dy: 50 });
 
-      await drag(s, EMPTY_INSIDE_BOX, { dx: 50, dy: 50 });
+        expect(worldXY(s.graph, 'a')).toEqual({ x: A.x + 50, y: A.y + 50 });
+        expect(worldXY(s.graph, 'b')).toEqual({ x: B.x + 50, y: B.y + 50 });
+        expect(worldXY(s.graph, 'c')).toEqual({ x: C.x, y: C.y });
+        expect(s.selectedIds).toEqual(new Set(['a', 'b']));
+        expect(s.rec.commits).toEqual([{ label: 'Move' }]);
 
-      expect(worldXY(s.graph, 'a')).toEqual({ x: A.x + 50, y: A.y + 50 });
-      expect(worldXY(s.graph, 'b')).toEqual({ x: B.x + 50, y: B.y + 50 });
-      expect(worldXY(s.graph, 'c')).toEqual({ x: C.x, y: C.y });
-      expect(s.selectedIds).toEqual(new Set(['a', 'b']));
-    });
-
-    it('from one of the selected elements', async () => {
-      const s = setup(['a', 'b']);
-
-      await drag(s, ON_A, { dx: 50, dy: 50 });
-
-      expect(worldXY(s.graph, 'a')).toEqual({ x: A.x + 50, y: A.y + 50 });
-      expect(worldXY(s.graph, 'b')).toEqual({ x: B.x + 50, y: B.y + 50 });
-      expect(s.selectedIds).toEqual(new Set(['a', 'b']));
-    });
-
-    /**
-     * THE DECISION. A drag that starts on an UNSELECTED element lying inside the
-     * box moves the SELECTION, not that element: the box's response is the same
-     * everywhere inside it, so what a press does is predictable from what the
-     * user can see. Selecting the element first (one click — the row above)
-     * remains the way to drag it.
-     */
-    it('from an UNSELECTED element inside the box — the selection moves, that element does not', async () => {
-      const s = setup(['a', 'b']);
-
-      await drag(s, ON_C, { dx: 50, dy: 50 });
-
-      expect(worldXY(s.graph, 'a')).toEqual({ x: A.x + 50, y: A.y + 50 });
-      expect(worldXY(s.graph, 'b')).toEqual({ x: B.x + 50, y: B.y + 50 });
-      expect(worldXY(s.graph, 'c')).toEqual({ x: C.x, y: C.y });
-      expect(s.selectedIds).toEqual(new Set(['a', 'b']));
-    });
-
-    it('a drag lands as exactly one labeled commit', async () => {
-      const s = setup(['a', 'b']);
-
-      await drag(s, EMPTY_INSIDE_BOX, { dx: 50, dy: 50 });
-
-      expect(s.rec.commits).toEqual([{ label: 'Move' }]);
+        s.graph.updateComponent('a', 'transform', { x: A.x, y: A.y });
+        s.graph.updateComponent('b', 'transform', { x: B.x, y: B.y });
+        reconcileSpatialIndex(s.graph, s.ctx.spatialIndex, new Set(['__all__']));
+        s.rec.commits.length = 0;
+      }
     });
   });
 

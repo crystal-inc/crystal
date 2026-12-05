@@ -18,46 +18,28 @@ import { presenceSceneGraph } from '../../../src/rendering/helpers/presenceScene
 import { dragPresence } from '../../_gesturePresence';
 import { frameWithChild } from './_drawnSceneFixture';
 
-/** A drag that carries the frame — and its child — to 300, 40. */
-function draggedFrame() {
-  const graph = frameWithChild();
-  const presence = dragPresence(graph, 'f', 300, 40);
-  const live = presenceSceneGraph(graph, new WorldTransformCache(), presence);
-  return { live, presence };
-}
-
 describe('liveGestureCandidates', () => {
-  it('is absent with nothing in flight, so an idle canvas takes no branch', () => {
-    expect(liveGestureCandidates(frameWithChild(), null)).toBeUndefined();
-  });
-
-  it('names the overridden node AND the subtree it carries, where they are drawn', () => {
-    const { live, presence } = draggedFrame();
-    const search = liveGestureCandidates(live, presence)!;
-
-    // The child is drawn over 350..450 × 90..190; the frame over 300..500 × 40..240.
-    expect(new Set(search({ x: 400, y: 140, width: 1, height: 1 }))).toEqual(
-      new Set(['f', 'c']),
-    );
-    // Inside the frame but clear of the child.
-    expect(search({ x: 320, y: 60, width: 1, height: 1 })).toEqual(['f']);
-  });
-
-  it('says nothing about the place they were committed', () => {
-    const { live, presence } = draggedFrame();
-    const search = liveGestureCandidates(live, presence)!;
-
-    expect(search({ x: 100, y: 100, width: 1, height: 1 })).toEqual([]);
-  });
-
-  it('inverse-queries the committed index for a carried frame and child', () => {
+  it('finds only drawn drag bounds through the general and inverse-index paths', () => {
     const graph = frameWithChild();
+    expect(liveGestureCandidates(graph, null)).toBeUndefined();
+
+    const drag = dragPresence(graph, 'f', 300, 40);
+    const live = presenceSceneGraph(graph, new WorldTransformCache(), drag);
+    const carriedChild = { x: 400, y: 140, width: 1, height: 1 };
+    const frameOnly = { x: 320, y: 60, width: 1, height: 1 };
+    const committed = { x: 100, y: 100, width: 1, height: 1 };
+    const scan = liveGestureCandidates(live, drag)!;
+    expect(new Set(scan(carriedChild))).toEqual(new Set(['f', 'c']));
+    expect(scan(frameOnly)).toEqual(['f']);
+    expect(scan(committed)).toEqual([]);
+
     const index = new SpatialIndex();
     for (const id of graph.getAllNodes().keys()) {
       index.insert(id, getNodeRotatedVisualBounds(graph, id));
     }
+    const indexedSearch = vi.spyOn(index, 'search');
     const presence = {
-      ...dragPresence(graph, 'f', 300, 40),
+      ...drag,
       rigidTranslation: {
         sourceGraph: graph,
         sourceVersion: graph.getVersion(),
@@ -68,15 +50,13 @@ describe('liveGestureCandidates', () => {
         nodeIds: new Set(['f', 'c']),
       },
     };
-    const live = presenceSceneGraph(graph, new WorldTransformCache(), presence);
-    const search = liveGestureCandidates(live, presence, undefined, {
+    const inverse = liveGestureCandidates(live, presence, undefined, {
       graph,
       index,
     })!;
-    expect(new Set(search({ x: 400, y: 140, width: 1, height: 1 }))).toEqual(
-      new Set(['f', 'c']),
-    );
-    expect(search({ x: 100, y: 100, width: 1, height: 1 })).toEqual([]);
+    expect(new Set(inverse(carriedChild))).toEqual(new Set(['f', 'c']));
+    expect(inverse(committed)).toEqual([]);
+    expect(indexedSearch).toHaveBeenCalledTimes(2);
   });
 
   it('matches the general scan for a rotated frame carrying many children', () => {

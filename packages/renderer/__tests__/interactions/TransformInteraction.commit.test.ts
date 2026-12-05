@@ -720,7 +720,20 @@ describe('TransformInteraction — Shift endpoint angles', () => {
       parentId,
     );
     const h = makeCtx(graph, new Set(['linear']));
-    const interaction = new TransformInteraction(h.ctx);
+    return {
+      ...h,
+      graph,
+      interaction: beginEndpoint(h.ctx, moving),
+      moving,
+      fixed,
+    };
+  }
+
+  function beginEndpoint(
+    ctx: SharedEngineContext,
+    moving: { x: number; y: number },
+  ) {
+    const interaction = new TransformInteraction(ctx);
     expect(
       interaction.onPointerDown(
         ptr('pointerdown', moving.x, moving.y),
@@ -728,7 +741,7 @@ describe('TransformInteraction — Shift endpoint angles', () => {
         RECT,
       ),
     ).toBe(true);
-    return { ...h, graph, interaction, moving, fixed };
+    return interaction;
   }
 
   function ends(graph: ReturnType<typeof createStandaloneSceneGraph>) {
@@ -739,57 +752,83 @@ describe('TransformInteraction — Shift endpoint angles', () => {
     );
   }
 
-  it.each(
-    (['line', 'arrow'] as const).flatMap((type) =>
-      ([0, 1] as const).flatMap((index) =>
-        [
-          [12, 0],
-          [33, 45],
-          [78, 90],
-          [122, 135],
-          [168, 180],
-          [-145, -135],
-          [-81, -90],
-          [-33, -45],
-        ].map(([rawAngle, angle]) => ({
-          type,
-          index,
-          rawAngle: rawAngle!,
-          angle: angle!,
-        })),
-      ),
-    ),
-  )(
-    'snaps $type endpoint $index to $angle degrees around the fixed endpoint',
-    async ({ type, index, rawAngle, angle }) => {
+  it.each([
+    { type: 'line', index: 0 },
+    { type: 'line', index: 1 },
+    { type: 'arrow', index: 0 },
+    { type: 'arrow', index: 1 },
+  ] as const)(
+    'snaps $type endpoint $index to each angle around the fixed endpoint',
+    async ({ type, index }) => {
       const h = setup(type, index);
-      const target = {
-        x: 100 + 100 * Math.cos((rawAngle * Math.PI) / 180),
-        y: 100 + 100 * Math.sin((rawAngle * Math.PI) / 180),
+      const initial = h.graph.getNode('linear')!.components;
+      const transform = { ...initial.transform };
+      const points = {
+        points: initial.points!.points.map(([x, y]): [number, number] => [x, y]),
       };
-      h.interaction.onPointerMove(
-        ptr('pointermove', target.x, target.y, false, true),
-        target,
-        RECT,
-      );
-      await h.interaction.onPointerUp(
-        ptr('pointerup', target.x, target.y, false, true),
-      );
-      const points = ends(h.graph);
-      const moved = points[index]!;
-      const fixed = points[1 - index]!;
-      expect(moved.x).toBeCloseTo(
-        100 + 100 * Math.cos((angle * Math.PI) / 180),
-        8,
-      );
-      expect(moved.y).toBeCloseTo(
-        100 + 100 * Math.sin((angle * Math.PI) / 180),
-        8,
-      );
-      expect(fixed.x).toBeCloseTo(100, 8);
-      expect(fixed.y).toBeCloseTo(100, 8);
-      // Returning to the original segment is a no-op, with no undo entry.
-      expect(h.commits).toEqual(angle === 0 ? [] : ['Move endpoint']);
+      const angles = [
+        [12, 0],
+        [33, 45],
+        [78, 90],
+        [122, 135],
+        [168, 180],
+        [-145, -135],
+        [-81, -90],
+        [-33, -45],
+      ] as const;
+
+      let interaction = h.interaction;
+      try {
+        for (const [probe, [rawAngle, angle]] of angles.entries()) {
+          if (probe > 0) {
+            interaction.destroy();
+            h.graph.batchUpdate(() => {
+              h.graph.updateComponent('linear', 'transform', transform);
+              h.graph.updateComponent('linear', 'points', points);
+            });
+            expect(h.graph.getNode('linear')!.components.transform).toEqual(
+              transform,
+            );
+            expect(h.graph.getNode('linear')!.components.points).toEqual(points);
+            interaction = beginEndpoint(h.ctx, h.moving);
+          }
+          const target = {
+            x: 100 + 100 * Math.cos((rawAngle * Math.PI) / 180),
+            y: 100 + 100 * Math.sin((rawAngle * Math.PI) / 180),
+          };
+          interaction.onPointerMove(
+            ptr('pointermove', target.x, target.y, false, true),
+            target,
+            RECT,
+          );
+          await interaction.onPointerUp(
+            ptr('pointerup', target.x, target.y, false, true),
+          );
+          const committed = ends(h.graph);
+          const moved = committed[index]!;
+          const fixed = committed[1 - index]!;
+          const label = `snapped angle ${angle}`;
+          expect(moved.x, label).toBeCloseTo(
+            100 + 100 * Math.cos((angle * Math.PI) / 180),
+            8,
+          );
+          expect(moved.y, label).toBeCloseTo(
+            100 + 100 * Math.sin((angle * Math.PI) / 180),
+            8,
+          );
+          expect(fixed.x, label).toBeCloseTo(100, 8);
+          expect(fixed.y, label).toBeCloseTo(100, 8);
+          // Returning to the original segment is a no-op, with no undo entry.
+          expect(h.commits, label).toEqual(angle === 0 ? [] : ['Move endpoint']);
+          expect(h.getPresence(), label).toBeNull();
+          expect(h.keydowns.size, label).toBe(0);
+          expect(h.keyups.size, label).toBe(0);
+          h.commits.length = 0;
+        }
+      } finally {
+        interaction.destroy();
+        h.graph.destroy();
+      }
     },
   );
 

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import type { ProgramDefinition } from '@repo/paint';
 import { YjsProgramRegistry } from '@repo/engine/programs';
@@ -71,6 +71,19 @@ function registry(defs: readonly ProgramDefinition[]): YjsProgramRegistry {
   return programs;
 }
 
+function trackUnsubscribe(programs: YjsProgramRegistry) {
+  const subscribe = programs.subscribe.bind(programs);
+  const stopped = vi.fn();
+  vi.spyOn(programs, 'subscribe').mockImplementation((listener) => {
+    const stop = subscribe(listener);
+    return () => {
+      stop();
+      stopped();
+    };
+  });
+  return stopped;
+}
+
 function setup(initial: YjsProgramRegistry | null) {
   const { core, calls } = programCore();
   const ids = new WireProgramIds();
@@ -96,47 +109,37 @@ function setup(initial: YjsProgramRegistry | null) {
 }
 
 describe('programPushChannel', () => {
-  it('channel pushes each definition once and re-pushes all after restore', () => {
+  it('keeps exact ordered definitions across rebind, edits, removal and context restore', () => {
     const programs = registry([WAVE, GLOW]);
     const t = setup(programs);
-    const dispose = t.channel.install();
-    disposers.push(dispose);
-
-    // Registry order is by id: glow, then wave.
-    expect(t.calls).toEqual([
+    const detach = t.channel.install();
+    const wireId = t.ids.programIdFor('wave');
+    const glowId = t.ids.programIdFor('glow');
+    const glow = {
+      kind: 'register',
+      wireId: glowId,
+      bytes: [...encodeProgramDefinition(GLOW, glowId)],
+    };
+    const initial = [
+      glow,
       {
         kind: 'register',
-        wireId: t.ids.programIdFor('glow'),
-        bytes: [...encodeProgramDefinition(GLOW, t.ids.programIdFor('glow'))],
+        wireId,
+        bytes: [...encodeProgramDefinition(WAVE, wireId)],
       },
-      {
-        kind: 'register',
-        wireId: t.ids.programIdFor('wave'),
-        bytes: [...encodeProgramDefinition(WAVE, t.ids.programIdFor('wave'))],
-      },
-    ]);
+    ];
+    expect(t.calls).toEqual(initial);
 
-    // A rebind on the same document (page switch) finds both resident.
-    dispose();
+    detach();
     disposers.push(t.channel.install());
-    expect(t.calls).toHaveLength(2);
+    expect(t.calls).toEqual(initial);
 
-    // The context was lost and restored: the core holds nothing any more.
     t.calls.length = 0;
     t.channel.pushAll();
-    expect(t.calls.map((c) => [c.kind, c.wireId])).toEqual([
-      ['register', t.ids.programIdFor('glow')],
-      ['register', t.ids.programIdFor('wave')],
-    ]);
-  });
+    expect(t.calls).toEqual(initial);
 
-  it('re-pushes a changed definition under the same wire id, once', () => {
-    const programs = registry([WAVE]);
-    const t = setup(programs);
-    disposers.push(t.channel.install());
     t.calls.length = 0;
     const pushesBefore = t.pushes();
-
     const edited = {
       ...WAVE,
       source: 'half4 main(float2 p) { return half4(0.5); }',
@@ -145,55 +148,43 @@ describe('programPushChannel', () => {
     expect(t.calls).toEqual([
       {
         kind: 'register',
-        wireId: t.ids.programIdFor('wave'),
-        bytes: [...encodeProgramDefinition(edited, t.ids.programIdFor('wave'))],
+        wireId,
+        bytes: [...encodeProgramDefinition(edited, wireId)],
       },
     ]);
-    expect(t.pushes()).toBeGreaterThan(pushesBefore);
+    expect(t.pushes()).toBe(pushesBefore + 1);
 
-    // A rename changes no byte render-core sees: nothing is pushed.
     t.calls.length = 0;
     programs.upsert({ ...edited, name: 'Renamed' });
     expect(t.calls).toEqual([]);
-  });
-
-  it('channel unregisters removed definitions', () => {
-    const programs = registry([WAVE, GLOW]);
-    const t = setup(programs);
-    disposers.push(t.channel.install());
-    t.calls.length = 0;
 
     programs.remove('wave');
-    expect(t.calls).toEqual([
-      { kind: 'unregister', wireId: t.ids.programIdFor('wave') },
-    ]);
+    expect(t.calls).toEqual([{ kind: 'unregister', wireId }]);
 
-    // Restoring after a removal never names the removed id again.
     t.calls.length = 0;
     t.channel.pushAll();
-    expect(t.calls.map((c) => [c.kind, c.wireId])).toEqual([
-      ['register', t.ids.programIdFor('glow')],
-    ]);
+    expect(t.calls).toEqual([glow]);
   });
 
-  it('a document switch re-pushes the new document and unregisters what it lacks', () => {
+  it('replaces document-specific bytes and unregisters the remaining wire IDs when disconnected', () => {
     const first = registry([WAVE, GLOW]);
+    const firstStopped = trackUnsubscribe(first);
     const t = setup(first);
-    const disposeFirst = t.channel.install();
+    const detachFirst = t.channel.install();
     const waveId = t.ids.programIdFor('wave');
     const glowId = t.ids.programIdFor('glow');
-
-    // Another document: its "wave" is a different program, and it has no "glow".
     const otherWave: ProgramDefinition = {
       ...WAVE,
       source: 'half4 main(float2 p) { return half4(0, 0, 1, 1); }',
     };
     const second = registry([otherWave]);
-    disposeFirst();
+    const secondStopped = trackUnsubscribe(second);
+
+    detachFirst();
+    expect(firstStopped).toHaveBeenCalledOnce();
     t.calls.length = 0;
     t.setSource(second);
-    disposers.push(t.channel.install());
-
+    const detachSecond = t.channel.install();
     expect(t.calls).toEqual([
       {
         kind: 'register',
@@ -203,59 +194,58 @@ describe('programPushChannel', () => {
       { kind: 'unregister', wireId: glowId },
     ]);
 
-    // The previous document's registry no longer reaches the core.
     t.calls.length = 0;
     first.upsert({ ...GLOW, bleed: 4 });
     expect(t.calls).toEqual([]);
-  });
 
-  it('a document without programs unregisters everything the core holds', () => {
-    const t = setup(registry([WAVE]));
-    const dispose = t.channel.install();
-    dispose();
-    t.calls.length = 0;
+    detachSecond();
+    expect(secondStopped).toHaveBeenCalledOnce();
     t.setSource(null);
     disposers.push(t.channel.install());
-    expect(t.calls).toEqual([
-      { kind: 'unregister', wireId: t.ids.programIdFor('wave') },
-    ]);
+    expect(t.calls).toEqual([{ kind: 'unregister', wireId: waveId }]);
+    t.calls.length = 0;
+    second.upsert({ ...otherWave, source: 's' });
+    expect(t.calls).toEqual([]);
   });
 
-  it('a replaced core starts with nothing resident', () => {
+  it('starts fresh on a replacement host, detaches on dispose and tolerates a cold unsupported host', () => {
     const programs = registry([WAVE]);
-    const t = setup(programs);
-    disposers.push(t.channel.install());
-    const next = programCore();
-    t.setCore(next.core);
-    programs.upsert({ ...WAVE, name: 'Other name' });
-    // Unchanged bytes for the OLD core — but the new core has never seen it.
-    expect(next.calls.map((c) => c.kind)).toEqual(['register']);
-  });
-
-  it('a host without program registration draws no programs and does not throw', () => {
-    const programs = registry([WAVE]);
-    const ids = new WireProgramIds();
-    const channel = createProgramPushChannel({
-      getCore: () => ({}) as RenderCoreHost,
-      getSource: () => programs,
-      ids,
-    });
-    disposers.push(() => channel.dispose());
-    expect(() => {
-      disposers.push(channel.install());
-      programs.upsert({ ...WAVE, source: 's' });
-      programs.remove('wave');
-      channel.pushAll();
-    }).not.toThrow();
-  });
-
-  it('dispose detaches the document listener', () => {
-    const programs = registry([WAVE]);
+    const stopped = trackUnsubscribe(programs);
     const t = setup(programs);
     t.channel.install();
+    const wireId = t.ids.programIdFor('wave');
+    const next = programCore();
+    t.setCore(next.core);
+    // The edit leaves the bytes unchanged, so registration can only come from
+    // observing the new host identity.
+    programs.upsert({ ...WAVE, name: 'Other name' });
+    expect(next.calls).toEqual([
+      {
+        kind: 'register',
+        wireId,
+        bytes: [...encodeProgramDefinition(WAVE, wireId)],
+      },
+    ]);
+
     t.channel.dispose();
-    t.calls.length = 0;
+    expect(stopped).toHaveBeenCalledOnce();
+    next.calls.length = 0;
     programs.upsert({ ...WAVE, source: 'x' });
-    expect(t.calls).toEqual([]);
+    expect(next.calls).toEqual([]);
+
+    const unsupportedPrograms = registry([WAVE]);
+    const unsupportedCore = {} as RenderCoreHost;
+    const unsupported = createProgramPushChannel({
+      getCore: () => unsupportedCore,
+      getSource: () => unsupportedPrograms,
+      ids: new WireProgramIds(),
+    });
+    disposers.push(() => unsupported.dispose());
+    expect(() => {
+      disposers.push(unsupported.install());
+      unsupportedPrograms.upsert({ ...WAVE, source: 's' });
+      unsupportedPrograms.remove('wave');
+      unsupported.pushAll();
+    }).not.toThrow();
   });
 });

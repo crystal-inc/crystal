@@ -1,9 +1,20 @@
 import { describe, it, expect } from 'vitest';
 import { layoutTextDoc } from '../../../src/shapes/text/layout';
-import { NO_WRAP_OPTS, makeFragmentFromPlainText, makeFragmentWithTextCaseMark } from './_fixtures';
+import { graphemeBoundaries } from '../../../src/shapes/text/graphemeBoundaries';
+import {
+  getMeasureContext,
+  measureRunWidth,
+} from '../../../src/shapes/text/measure';
+import { buildCanvasFontString } from '../../../src/shapes/text/fontString';
+import {
+  NO_WRAP_OPTS,
+  makeFragmentFromPlainText,
+  makeFragmentFromSpec,
+  makeFragmentWithTextCaseMark,
+} from './_fixtures';
 
 describe('wrap.ts textCase source/transformed split', () => {
-  it('sourceText equals text when textCase is none', () => {
+  it('preserves source offsets for unmodified text and one-to-one uppercase', () => {
     const layout = layoutTextDoc(
       makeFragmentWithTextCaseMark('hello', 'none'),
       NO_WRAP_OPTS,
@@ -11,22 +22,27 @@ describe('wrap.ts textCase source/transformed split', () => {
     const run = layout.lines[0]!.runs[0]!;
     expect(run.sourceText).toBe(run.text);
     expect(run.sourceText).toBe('hello');
+    expect(run.graphemeToCodeUnit).toEqual([0, 1, 2, 3, 4]);
     expect(run.graphemeToSourceCodeUnit).toEqual(run.graphemeToCodeUnit);
-  });
+    expect(run.glyphAdvances).toHaveLength(5);
+    for (let i = 1; i < run.glyphAdvances.length; i++) {
+      expect(run.glyphAdvances[i]!).toBeGreaterThan(run.glyphAdvances[i - 1]!);
+    }
+    expect(run.glyphAdvances.at(-1)).toBeCloseTo(run.inlineSize, 0);
 
-  it('mixed case textCase=upper has parallel maps for 1:1 transforms', () => {
-    const layout = layoutTextDoc(
+    const uppercaseLayout = layoutTextDoc(
       makeFragmentWithTextCaseMark('Hi', 'upper'),
       NO_WRAP_OPTS,
     );
-    const run = layout.lines[0]!.runs[0]!;
-    expect(run.sourceText).toBe('Hi');
-    expect(run.text).toBe('HI');
-    expect(run.graphemeToCodeUnit).toEqual([0, 1]);
-    expect(run.graphemeToSourceCodeUnit).toEqual([0, 1]);
+    const upper = uppercaseLayout.lines[0]!.runs[0]!;
+    expect(upper.sourceText).toBe('Hi');
+    expect(upper.text).toBe('HI');
+    expect(upper.graphemeToCodeUnit).toEqual([0, 1]);
+    expect(upper.graphemeToSourceCodeUnit).toEqual([0, 1]);
+    expect(upper.glyphAdvances.at(-1)).toBeCloseTo(upper.inlineSize, 0);
   });
 
-  it('"ß" upper-cased: source 1 grapheme → transformed 2 graphemes mapping to source 0', () => {
+  it('keeps two uppercase graphemes from ß in one source and ProseMirror position', () => {
     const layout = layoutTextDoc(
       makeFragmentWithTextCaseMark('ß', 'upper'),
       NO_WRAP_OPTS,
@@ -38,21 +54,6 @@ describe('wrap.ts textCase source/transformed split', () => {
     expect(run.graphemeToSourceCodeUnit).toEqual([0, 0]);
     // graphemeToCodeUnit stays based on transformed text (length 2).
     expect(run.graphemeToCodeUnit).toEqual([0, 1]);
-  });
-
-  it('textCase upper on "ß": run.pmEnd === source.pmStart + 1, NOT + 2 (one source char)', () => {
-    // 'ß' is one source char (pmStart..pmStart+1). textCase=upper transforms
-    // to "SS" (two transformed chars). Without the source-map-derived pmEnd
-    // fix, pmEnd would be source.pmStart + 2 — overshooting the actual
-    // ProseMirror range and confusing hit-testing.
-    const layout = layoutTextDoc(
-      makeFragmentWithTextCaseMark('ß', 'upper'),
-      NO_WRAP_OPTS,
-    );
-    const run = layout.lines[0]!.runs[0]!;
-    expect(run.text).toBe('SS');
-    expect(run.sourceText).toBe('ß');
-    // The bug: pmEnd === pmStart + 2 (overshoot). The fix: pmEnd === pmStart + 1.
     expect(run.pmEnd - run.pmStart).toBe(1);
   });
 
@@ -62,23 +63,6 @@ describe('wrap.ts textCase source/transformed split', () => {
   // transformed output. These tests pin the correctness invariant: the wrap
   // pass's per-token width math must agree with the per-grapheme advance
   // accumulation used to populate `inlineSize` / `glyphAdvances`.
-
-  it('widthOf perf fix: textCase=upper measurement consistent with final inlineSize', () => {
-    // For "abc" with textCase='upper', the layout pass measures "ABC" via
-    // widthOf. The final run.inlineSize must match the cumulative
-    // glyphAdvances — if widthOf had been double-transforming the text the
-    // measured width would diverge from the per-grapheme accumulation.
-    const layout = layoutTextDoc(
-      makeFragmentWithTextCaseMark('abc', 'upper'),
-      NO_WRAP_OPTS,
-    );
-    const run = layout.lines[0]!.runs[0]!;
-    expect(run.text).toBe('ABC');
-    expect(run.glyphAdvances[run.glyphAdvances.length - 1]).toBeCloseTo(
-      run.inlineSize,
-      0,
-    );
-  });
 
   it('widthOf with long textCase=upper text: glyph advances stay self-consistent', () => {
     // 50-char transformed run — exercises the hot loop in the wrap pass with
@@ -101,5 +85,53 @@ describe('wrap.ts textCase source/transformed split', () => {
     // Sanity: lower-case baseline is also self-consistent — both code paths
     // converge on the same width math now that widthOf trusts its input.
     expect(lowerRun.glyphAdvances[49]).toBeCloseTo(lowerRun.inlineSize, 0);
+  });
+});
+
+describe('wrap.ts graphemes and width', () => {
+  it('finds exact UTF-16 boundaries across combined graphemes and plain text', () => {
+    const text = 'a 😀👨‍👩‍👧e\u0301🇵🇱1\uFE0F\u20E3👋🏽b';
+    expect(graphemeBoundaries(text)).toEqual([0, 1, 2, 4, 12, 14, 18, 21, 25]);
+    expect(graphemeBoundaries('')).toEqual([]);
+    expect(graphemeBoundaries('   ')).toEqual([0, 1, 2]);
+    expect(graphemeBoundaries('a'.repeat(200))).toHaveLength(200);
+  });
+
+  it('measureRunWidth letterSpacing math agrees with buildRunsFromGlyphs final advance — surrogate-pair safe', () => {
+    // Bug: `measureRunWidth` (used by wrap-fit + truncation) accumulated
+    // letterSpacing as `(text.length - 1) * letterSpacing` — text.length is
+    // CODE UNITS. `buildRunsFromGlyphs` accumulates letterSpacing as
+    // `(graphemeCount - 1) * letterSpacing` per the loop in
+    // `buildRunsFromGlyphs`. For "a😀b" (3 graphemes, 4 code units) the two
+    // disagree by exactly one letterSpacing gap whenever letterSpacing != 0:
+    //   bug:   base + (4 - 1) * 10 = base + 30
+    //   right: base + (3 - 1) * 10 = base + 20
+    // After the fix both use grapheme count; measureRunWidth output must
+    // match the run's final glyphAdvance from the layout pipeline.
+    const LS = 10;
+    const fragment = makeFragmentFromSpec([
+      {
+        type: 'paragraph',
+        runs: [
+          {
+            text: 'a😀b',
+            marks: { letterSpacing: { unit: 'px', value: LS } },
+          },
+        ],
+      },
+    ]);
+    const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
+    const run = layout.lines[0]!.runs[0]!;
+    expect(run.graphemeToCodeUnit).toEqual([0, 1, 3]);
+    const lastAdvance = run.glyphAdvances[run.glyphAdvances.length - 1]!;
+
+    // measureRunWidth applied to the same text+letterSpacing must produce
+    // the same total as the layout pipeline's final cumulative advance.
+    const ctx = getMeasureContext();
+    // The caller owns ctx.font (per measureRunWidth's contract) — set it from
+    // the run rather than relying on leftover font state from a prior measure.
+    ctx.font = buildCanvasFontString(run);
+    const measured = measureRunWidth(ctx, 'a😀b', LS);
+    expect(measured).toBeCloseTo(lastAdvance, 3);
   });
 });

@@ -563,13 +563,15 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
     ]);
   });
 
-  it('bounds the aggregate encoded bytes for an incremental pass and reports the untouched tail', () => {
+  it('bounds incremental text and completes the same authored boxes in cold off-thread and commit passes', () => {
     const graph = createStandaloneSceneGraph();
-    const provider = constantProvider({
-      logicalSize: CANONICAL.logicalSize,
-      firstLine: CANONICAL.firstLine,
-    });
-    install(provider);
+    const measure = () =>
+      constantProvider({
+        logicalSize: CANONICAL.logicalSize,
+        firstLine: CANONICAL.firstLine,
+      });
+    const interactive = measure();
+    install(interactive);
     const system = new SceneGeometrySystem();
     system.init({
       state: makeContext(graph).state,
@@ -608,9 +610,9 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
     });
 
     // Each request is 582 bytes (82 bytes of records + 500 bytes of text), so
-    // exactly seven fit (4,060 bytes); the eighth exhausts the 4,096-byte pass
+    // exactly seven fit (4,074 bytes); the eighth exhausts the 4,096-byte pass
     // and the loop stops before flattening or mutating nodes nine and ten.
-    expect(provider.requests).toHaveLength(7);
+    expect(interactive.requests).toHaveLength(7);
     const widths = nodeIds.map(
       (id) =>
         geometryTestScene(graph).getEffectiveNode(id)!.components.transform
@@ -634,33 +636,50 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
           .sort(),
       }),
     ]);
-  });
 
-  it('completes a commit whose text exceeds one interactive pass instead of refusing it', () => {
-    // A commit cannot leave a tail for a later frame, so it may not inherit the
-    // interactive frame's 4,096-byte ceiling: a token Theme switch that recolours
-    // strokes across a page failed whole ("did not converge") at exactly this.
-    const graph = createStandaloneSceneGraph();
-    const provider = constantProvider({
-      logicalSize: CANONICAL.logicalSize,
-      firstLine: CANONICAL.firstLine,
-    });
-    install(provider);
-    const nodeIds: string[] = [];
-    for (let index = 0; index < 10; index += 1) {
-      const node = createNode('text', {
-        transform: { x: 0, y: index * 100, width: 300, height: 80, rotation: 0 },
+    system.destroy();
+
+    // Only the interactive view changed. The other entry points must still
+    // see all ten original boxes and measure them with independent cold caches.
+    const authoredBoxes = () =>
+      nodeIds.map((id) => {
+        const { width, height } = graph.getNode(id)!.components.transform;
+        return { width, height };
       });
-      graph.addNode(node);
-      graph.updateComponent(node.id, 'text', { autoResize: 'auto-both' });
-      writeContent(graph, node.id, paragraphJSON('a'.repeat(500)));
-      nodeIds.push(node.id);
-    }
+    const startingBoxes = nodeIds.map(() => ({ width: 300, height: 80 }));
+    expect(authoredBoxes()).toEqual(startingBoxes);
 
-    const result = materializeSceneGeometry(graph, nodeIds);
+    const offThread = measure();
+    install(offThread);
+    // 10 × 582 bytes: over the interactive 4,096-byte ceiling, inside 8 KiB.
+    const offThreadResult = new SceneGeometryProjection({
+      maxTextMeasurementBytesPerPass: 8 * 1024,
+    }).project(graphGeometryRead(graph));
+    expect(offThreadResult.diagnostics).toEqual([]);
+    expect(offThread.requests).toHaveLength(10);
+    expect(
+      nodeIds.map((id) => offThreadResult.patches.get(id)?.transform?.width),
+    ).toEqual(nodeIds.map(() => 130));
+    expect(authoredBoxes()).toEqual(startingBoxes);
 
-    expect(result.diagnostics).toEqual([]);
-    expect(provider.requests).toHaveLength(10);
+    expect(
+      () =>
+        new SceneGeometryProjection({ maxTextMeasurementBytesPerPass: 1024 }),
+    ).toThrow(RangeError);
+    expect(
+      () =>
+        new SceneGeometryProjection({
+          maxTextMeasurementBytesPerPass: 64 * 1024 * 1024,
+        }),
+    ).toThrow(RangeError);
+
+    // A commit cannot leave a tail for a later frame. A token Theme switch
+    // across a page failed whole when commit inherited the 4,096-byte limit.
+    const commit = measure();
+    install(commit);
+    const committed = materializeSceneGeometry(graph, nodeIds);
+    expect(committed.diagnostics).toEqual([]);
+    expect(commit.requests).toHaveLength(10);
     for (const id of nodeIds)
       expect(graph.getNode(id)!.components.transform.width).toBe(130);
   });
@@ -678,51 +697,6 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
     expect(() => materializeSceneGeometry(graph, [node.id])).toThrow(
       'Scene geometry projection did not converge',
     );
-  });
-
-  it('lets an off-thread caller raise the per-pass text budget, within a hard ceiling', () => {
-    const graph = createStandaloneSceneGraph();
-    const nodeIds: string[] = [];
-    for (let index = 0; index < 10; index += 1) {
-      const node = createNode('text', {
-        transform: {
-          x: 0,
-          y: index * 100,
-          width: 300,
-          height: 80,
-          rotation: 0,
-        },
-      });
-      graph.addNode(node);
-      graph.updateComponent(node.id, 'text', { autoResize: 'auto-both' });
-      writeContent(graph, node.id, paragraphJSON('a'.repeat(500)));
-      nodeIds.push(node.id);
-    }
-    const provider = constantProvider({
-      logicalSize: CANONICAL.logicalSize,
-      firstLine: CANONICAL.firstLine,
-    });
-    install(provider);
-
-    // 10 × 582 bytes: over the interactive 4,096-byte ceiling, inside 8 KiB.
-    const result = new SceneGeometryProjection({
-      maxTextMeasurementBytesPerPass: 8 * 1024,
-    }).project(graphGeometryRead(graph));
-    expect(result.diagnostics).toEqual([]);
-    expect(
-      nodeIds.map((id) => result.patches.get(id)?.transform?.width),
-    ).toEqual(nodeIds.map(() => 130));
-
-    expect(
-      () =>
-        new SceneGeometryProjection({ maxTextMeasurementBytesPerPass: 1024 }),
-    ).toThrow(RangeError);
-    expect(
-      () =>
-        new SceneGeometryProjection({
-          maxTextMeasurementBytesPerPass: 64 * 1024 * 1024,
-        }),
-    ).toThrow(RangeError);
   });
 
   it('reuses an intrinsic measurement when the same pass asks for its baseline', () => {
@@ -1204,6 +1178,11 @@ describe('text intrinsic sizing — a large remote update settles across frames'
     for (let before = 0; frame(); before = provider.requests.length) {
       largestFrame = Math.max(largestFrame, provider.requests.length - before);
       frames += 1;
+      if (frames === 1) {
+        expect(system.hasDeferredWork()).toBe(true);
+        expect(system.hasDeferredWorkFor(new Set(['unrelated']))).toBe(false);
+        expect(system.hasDeferredWorkFor(new Set(ids))).toBe(true);
+      }
       if (frames > 200) throw new Error('never went back to sleep');
     }
 
@@ -1382,7 +1361,7 @@ describe('text intrinsic sizing — a large remote update settles across frames'
     // one frame; deferred as a tail, each slice re-projected the whole scene
     // (a large import: ~25 frames of ~1.4 s). Measured ahead, the projection runs once.
     const ids = addTextNodes(graph, 1200);
-    const { frame, system } = frameLoop(graph);
+    const { frame, system, state } = frameLoop(graph);
     const unsized = () =>
       ids.filter((id) => {
         const { width, height } =
@@ -1392,6 +1371,13 @@ describe('text intrinsic sizing — a large remote update settles across frames'
 
     expect(provider.requests.length).toBeLessThan(1200);
     expect(system.hasDeferredWork()).toBe(true);
+    const owed = new Set(ids);
+    expect(system.hasDeferredWorkFor(new Set(['unrelated']))).toBe(false);
+    expect(system.hasDeferredWorkFor(owed)).toBe(true);
+    Object.assign(state, { canProjectDerivedGeometry: () => false });
+    expect(system.hasDeferredWorkFor(owed)).toBe(false);
+    Reflect.deleteProperty(state, 'canProjectDerivedGeometry');
+    expect(system.hasDeferredWorkFor(owed)).toBe(true);
     expect(unsized()).toHaveLength(1200);
     system.takeFrameStats();
     let projections = 0;
@@ -1434,33 +1420,6 @@ describe('text intrinsic sizing — a large remote update settles across frames'
       if (system.takeFrameStats().passes > 0) projections += 1;
     }
     expect(projections).toBe(1);
-  });
-
-  it('owes deferred text only to the nodes it was deferred for, and none while view-only', () => {
-    const graph = createStandaloneSceneGraph();
-    install(
-      constantProvider({
-        logicalSize: CANONICAL.logicalSize,
-        firstLine: CANONICAL.firstLine,
-      }),
-    );
-    const ids = addTextNodes(graph, 1200);
-    const { system, state } = frameLoop(graph);
-
-    expect(system.hasDeferredWork()).toBe(true);
-    expect(system.hasDeferredWorkFor(new Set(['unrelated']))).toBe(false);
-    expect(system.hasDeferredWorkFor(new Set(ids))).toBe(true);
-    Object.assign(state, { canProjectDerivedGeometry: () => false });
-    expect(system.hasDeferredWorkFor(new Set(ids))).toBe(false);
-
-    // The same for a tail deferred by an incremental projection.
-    const tailGraph = createStandaloneSceneGraph();
-    const tail = frameLoop(tailGraph);
-    const tailIds = addTextNodes(tailGraph, 200);
-    tail.frame();
-    expect(tail.system.hasDeferredWork()).toBe(true);
-    expect(tail.system.hasDeferredWorkFor(new Set(['unrelated']))).toBe(false);
-    expect(tail.system.hasDeferredWorkFor(new Set(tailIds))).toBe(true);
   });
 
   it('keeps settling a long tail whose budget goes to owed siblings outside the slice', () => {

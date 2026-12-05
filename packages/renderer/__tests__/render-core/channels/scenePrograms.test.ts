@@ -112,7 +112,7 @@ describe('scenePrograms', () => {
     programs.dispose();
   });
 
-  it('states a refused program with a trimmed, bounded reason and a fallback', () => {
+  it('bounds refusal reasons and reports the same fallback in the public diagnostic', () => {
     expect(programNotDrawn('wave', ' error: oops ')).toEqual({
       programId: 'wave',
       reason: 'error: oops',
@@ -124,9 +124,7 @@ describe('scenePrograms', () => {
     expect(programNotDrawn('wave', 'e'.repeat(2_000)).reason).toHaveLength(
       MAX_PROGRAM_NOT_DRAWN_REASON,
     );
-  });
 
-  it('names a refused program and why in one bounded candidate diagnostic', () => {
     const diagnostic = programNotDrawnDiagnostic(
       'wave',
       ' error: unknown identifier ',
@@ -149,7 +147,7 @@ describe('scenePrograms', () => {
     expect(long!.reason).toHaveLength(MAX_PROGRAM_NOT_DRAWN_REASON);
   });
 
-  it('round-trips ids and reasons holding colons and quotes', () => {
+  it('round-trips encoded ids and reasons and rejects malformed or unrelated features', () => {
     for (const [programId, reason] of [
       ['a:b', "error: unknown identifier 'x': at 1:4"],
       ['say "hi"', 'reason with "quotes" and \\ backslash'],
@@ -162,9 +160,7 @@ describe('scenePrograms', () => {
         ),
       ).toEqual({ programId, reason });
     }
-  });
 
-  it('answers null for a feature that is not program-not-drawn', () => {
     for (const feature of [
       'missing-resource:image:x',
       'program-not-drawn',

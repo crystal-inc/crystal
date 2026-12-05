@@ -47,7 +47,7 @@ function instanceLayerTarget(): EditTargetContext {
 }
 
 describe('resolveSelectionAffordances', () => {
-  it('default-denies creation controls except outline, resize, and size badge', () => {
+  it('gates creation and visibility without changing domain editability', () => {
     expect(CREATION_SELECTION_VISIBILITY).toEqual({
       outline: true,
       resize: true,
@@ -55,6 +55,19 @@ describe('resolveSelectionAffordances', () => {
       cornerRadius: false,
       sizeBadge: true,
     });
+
+    const result = resolveSelectionAffordances({
+      targets: [nodeTarget()],
+      visibility: { resize: false, sizeBadge: false },
+    });
+
+    expect(result.resize).toMatchObject({ enabled: true, visible: false });
+    expect(result.sizeBadge).toEqual({ enabled: true, visible: false });
+    expect(result.rotation).toEqual({ enabled: true, visible: true });
+
+    expect(
+      selectionVisibilityFromCapabilities({ resize: false, rotate: false }),
+    ).toEqual({ resize: false, rotation: false });
   });
   it('keeps ordinary node controls enabled and visible', () => {
     const result = resolveSelectionAffordances({ targets: [nodeTarget()] });
@@ -68,7 +81,7 @@ describe('resolveSelectionAffordances', () => {
     });
   });
 
-  it('keeps an instance layer outlined and corner-editable but removes transform controls', () => {
+  it('keeps an instance layer outlined and corner-editable across drawing, hit testing and accessibility', () => {
     const result = resolveSelectionAffordances({
       targets: [instanceLayerTarget()],
     });
@@ -80,9 +93,7 @@ describe('resolveSelectionAffordances', () => {
       cornerRadius: { enabled: true, visible: true },
       sizeBadge: { enabled: true, visible: false },
     });
-  });
 
-  it('projects an allowed instance-layer corner control across drawing, hit testing and accessibility', () => {
     const target = instanceLayerTarget().target;
     const resolved: ResolvedSceneTarget = {
       target,
@@ -162,24 +173,7 @@ describe('resolveSelectionAffordances', () => {
     expect(accessibility).toEqual([]);
   });
 
-  it('can hide an enabled control without changing domain editability', () => {
-    const result = resolveSelectionAffordances({
-      targets: [nodeTarget()],
-      visibility: { resize: false, sizeBadge: false },
-    });
-
-    expect(result.resize).toMatchObject({ enabled: true, visible: false });
-    expect(result.sizeBadge).toEqual({ enabled: true, visible: false });
-    expect(result.rotation).toEqual({ enabled: true, visible: true });
-  });
-
-  it('projects domain capability visibility onto renderer control names', () => {
-    expect(
-      selectionVisibilityFromCapabilities({ resize: false, rotate: false }),
-    ).toEqual({ resize: false, rotation: false });
-  });
-
-  it('removes every editable control surface when the shared policy disables it', () => {
+  it('hides locked and text-edit controls consistently across drawing, hit testing and accessibility', () => {
     const graph = createStandaloneSceneGraph();
     const locked = { ...rect, id: 'locked' };
     graph.addNode(locked);
@@ -247,61 +241,53 @@ describe('resolveSelectionAffordances', () => {
     expect(drawnCorners).toBeNull();
     expect(hitCorners).toEqual([]);
     expect(accessibleCorners).toEqual([]);
-  });
 
-  it('keeps text-edit visibility identical across drawing, hit testing and accessibility', () => {
-    const graph = createStandaloneSceneGraph();
-    const text = {
-      ...createNode('text', {
-        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      }),
-      id: 'text',
-    };
-    graph.addNode(text);
-    const selectedIds = new Set([text.id]);
-    const presence = {
-      getLocalPresence: () => null,
-      getRemotePresences: () => new Map(),
-      setLocalPresence: () => undefined,
-      subscribe: () => () => undefined,
-    } as never;
-    const worldTransformCache = new WorldTransformCache();
-    const viewport = { x: 0, y: 0, scale: 1 };
+    {
+      const viewport = { x: 0, y: 0, scale: 1 };
+      const text = {
+        ...createNode('text', {
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        }),
+        id: 'text',
+      };
+      graph.addNode(text);
+      const selectedIds = new Set([text.id]);
 
-    const drawing = collectSelectionChrome({
-      viewportScale: 1,
-      selectedIds,
-      dropTargetFrameId: null,
-      graph,
-      presence,
-      worldTransformCache,
-      editingNodeId: text.id,
-    });
-    const hit = buildSelectionHitGeometry({
-      selectedIds,
-      graph,
-      presence,
-      worldTransformCache,
-      viewport,
-      editingNodeId: text.id,
-      hoveredId: null,
-    });
-    const accessibility = projectSelectionHandleControls(
-      graph,
-      text.id,
-      viewport,
-      8,
-      { isSelected: true, isHovered: false, isEditing: true },
-    );
+      const drawing = collectSelectionChrome({
+        viewportScale: 1,
+        selectedIds,
+        dropTargetFrameId: null,
+        graph,
+        presence,
+        worldTransformCache,
+        editingNodeId: text.id,
+      });
+      const hit = buildSelectionHitGeometry({
+        selectedIds,
+        graph,
+        presence,
+        worldTransformCache,
+        viewport,
+        editingNodeId: text.id,
+        hoveredId: null,
+      });
+      const accessibility = projectSelectionHandleControls(
+        graph,
+        text.id,
+        viewport,
+        8,
+        { isSelected: true, isHovered: false, isEditing: true },
+      );
 
-    expect(drawing.selection[0]!.showHandles).toBe(false);
-    expect(hit.handles).toEqual([]);
-    expect(hit.corners).toHaveLength(4);
-    expect(
-      accessibility.filter(({ kind }) => kind === 'resize-handle'),
-    ).toEqual([]);
-    expect(
-      accessibility.filter(({ kind }) => kind === 'rotation-handle'),
-    ).toHaveLength(4);
+      expect(drawing.selection[0]!.showHandles).toBe(false);
+      expect(hit.handles).toEqual([]);
+      expect(hit.corners).toHaveLength(4);
+      expect(
+        accessibility.filter(({ kind }) => kind === 'resize-handle'),
+      ).toEqual([]);
+      expect(
+        accessibility.filter(({ kind }) => kind === 'rotation-handle'),
+      ).toHaveLength(4);
+    }
   });
 });

@@ -504,53 +504,17 @@ describe('applyDeltas — async host tolerance (Task F2-2)', () => {
     ]);
   });
 
-  it('routes a late async delta error into bulk recovery on the next frame', async () => {
-    // init bulk OK (0), the next incremental push resolves LATE to -5 (Truncated),
-    // then the recovery bulk succeeds (0).
-    const { core, applies } = asyncRecordingCore([0, Promise.resolve(-5), 0]);
-    const graph = seedGraph();
-    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-    engine.systems.register(new SpatialIndexSystem());
-    engine.init(
-      document.createElement('div'),
-      makeStateProvider(graph).provider,
-      makePresence(),
-    );
-    flushFrames(1); // init BULK — consumes the scripted 0.
-
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    // Incremental edit → applyDeltas returns Promise.resolve(-5). The frame still
-    // renders (optimistic success); the negative code arrives on a microtask.
-    graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 999 });
-    engine.markDirty();
-    flushFrames(1);
-
-    // The push that just happened was incremental (not a bulk).
-    expect(applies[applies.length - 1]!.bulk).toBe(false);
-
-    // Let the late rejection fire → it logs + arms a re-BULK for the next frame.
-    await flushMicrotasks();
-    expect(errorSpy).toHaveBeenCalled();
-
-    // Drive the next frame → the recovery ladder pushed a BULK.
-    flushFrames(1);
-    expect(applies[applies.length - 1]!.bulk).toBe(true);
-
-    errorSpy.mockRestore();
-    engine.destroy();
-  });
-
-  it('a late applyDeltas resolution after destroy() is inert (no recovery, no throw)', async () => {
-    // init bulk OK (0), then a controllable pending Promise for the incremental
-    // push. The engine is destroyed BEFORE the late status arrives; when the
-    // Promise then resolves to a transport error, the chained recovery reaches a
-    // DESTROYED engine one microtask later and must be a harmless no-op.
-    let resolveLate: (code: number) => void = () => {};
-    const late = new Promise<number>((res) => {
-      resolveLate = res;
+  it('recovers a live async delta rejection and ignores a late rejection after destroy', async () => {
+    let resolveLate!: (code: number) => void;
+    const late = new Promise<number>((resolve) => {
+      resolveLate = resolve;
     });
-    const { core } = asyncRecordingCore([0, late]);
+    const { core, applies } = asyncRecordingCore([
+      0,
+      Promise.resolve(-5),
+      0,
+      late,
+    ]);
     const graph = seedGraph();
     const engine = new RenderCoreCanvasEngine(core, makeCanvas());
     engine.systems.register(new SpatialIndexSystem());
@@ -559,34 +523,57 @@ describe('applyDeltas — async host tolerance (Task F2-2)', () => {
       makeStateProvider(graph).provider,
       makePresence(),
     );
-    flushFrames(1); // init BULK — consumes the scripted 0.
-
-    graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 999 });
-    engine.markDirty();
-    flushFrames(1); // incremental push returns the pending `late` Promise.
-
-    // Tear down BEFORE the late status arrives.
-    engine.destroy();
-
-    const markDirtySpy = vi.spyOn(engine, 'markDirty');
+    flushFrames(1);
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const root = graph.getRootIds()[0]!;
 
-    // Late transport error resolves onto the DESTROYED engine.
-    resolveLate(-100);
-    await flushMicrotasks(); // if recovery ran (or threw), it would surface here.
+    try {
+      graph.updateComponent(root, 'transform', { x: 999 });
+      engine.markDirty();
+      flushFrames(1);
+      expect(applies).toEqual([{ bulk: true }, { bulk: false }]);
+      await flushMicrotasks();
+      expect(errorSpy).toHaveBeenCalled();
+      flushFrames(1);
+      expect(applies.at(-1)).toEqual({ bulk: true });
 
-    // No recovery side-effects: the guarded recovery early-returns, so it neither
-    // logs, re-arms a BULK, nor wakes the loop via markDirty.
-    expect(markDirtySpy).not.toHaveBeenCalled();
-    expect(errorSpy).not.toHaveBeenCalled();
-
-    errorSpy.mockRestore();
+      graph.updateComponent(root, 'transform', { x: 1000 });
+      engine.markDirty();
+      flushFrames(1);
+      expect(applies).toEqual([
+        { bulk: true },
+        { bulk: false },
+        { bulk: true },
+        { bulk: false },
+      ]);
+      engine.destroy();
+      const markDirtySpy = vi.spyOn(engine, 'markDirty');
+      errorSpy.mockClear();
+      resolveLate(-100);
+      await flushMicrotasks();
+      expect(markDirtySpy).not.toHaveBeenCalled();
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(applies).toHaveLength(4);
+    } finally {
+      errorSpy.mockRestore();
+      engine.destroy();
+    }
   });
 
-  it('treats a pending async applyDeltas as success for the current frame', () => {
-    // init bulk OK (0), then a never-resolving Promise for the incremental push.
-    const pending = new Promise<number>(() => {});
-    const { core, applies, renders } = asyncRecordingCore([0, pending]);
+  it('renders while an async delta is pending and only reports a subsequent settle after its ACK', async () => {
+    let acknowledgeFrame!: (code: number) => void;
+    const framePending = new Promise<number>((resolve) => {
+      acknowledgeFrame = resolve;
+    });
+    let acknowledgeSettle!: (code: number) => void;
+    const settlePending = new Promise<number>((resolve) => {
+      acknowledgeSettle = resolve;
+    });
+    const { core, applies, renders } = asyncRecordingCore([
+      0,
+      framePending,
+      settlePending,
+    ]);
     const graph = seedGraph();
     const engine = new RenderCoreCanvasEngine(core, makeCanvas());
     engine.systems.register(new SpatialIndexSystem());
@@ -595,51 +582,35 @@ describe('applyDeltas — async host tolerance (Task F2-2)', () => {
       makeStateProvider(graph).provider,
       makePresence(),
     );
-    flushFrames(1); // init BULK.
+    flushFrames(1);
+    const root = graph.getRootIds()[0]!;
     const rendersAfterInit = renders.n;
 
-    graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 42 });
-    engine.markDirty();
-    // The pending Promise must NOT throw or stall the frame.
-    expect(() => flushFrames(1)).not.toThrow();
-    // The incremental push happened AND the frame still rendered.
-    expect(applies[applies.length - 1]!.bulk).toBe(false);
-    expect(renders.n).toBeGreaterThan(rendersAfterInit);
+    try {
+      graph.updateComponent(root, 'transform', { x: 42 });
+      engine.markDirty();
+      flushFrames(1);
+      expect(applies).toEqual([{ bulk: true }, { bulk: false }]);
+      expect(renders.n).toBeGreaterThan(rendersAfterInit);
+      acknowledgeFrame(0);
+      await flushMicrotasks();
 
-    engine.destroy();
-  });
-
-  it('does not report an applied settle before the native delta acknowledgement resolves', async () => {
-    let acknowledge!: (code: number) => void;
-    const pending = new Promise<number>((resolve) => {
-      acknowledge = resolve;
-    });
-    const { core } = asyncRecordingCore([0, pending]);
-    const graph = seedGraph();
-    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-    engine.systems.register(new SpatialIndexSystem());
-    engine.init(
-      document.createElement('div'),
-      makeStateProvider(graph).provider,
-      makePresence(),
-    );
-    flushFrames(1);
-
-    graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 77 });
-    engine.markDirty();
-
-    let settled = false;
-    const result = engine.settleToFullApplied().then((value) => {
-      settled = true;
-      return value;
-    });
-    await flushMicrotasks();
-    expect(settled).toBe(false);
-
-    acknowledge(0);
-    await expect(result).resolves.toBe(true);
-
-    engine.destroy();
+      graph.updateComponent(root, 'transform', { x: 77 });
+      engine.markDirty();
+      let settled = false;
+      const result = engine.settleToFullApplied().then((value) => {
+        settled = true;
+        return value;
+      });
+      await flushMicrotasks();
+      expect(applies).toHaveLength(3);
+      expect(applies.at(-1)).toEqual({ bulk: false });
+      expect(settled).toBe(false);
+      acknowledgeSettle(0);
+      await expect(result).resolves.toBe(true);
+    } finally {
+      engine.destroy();
+    }
   });
 });
 

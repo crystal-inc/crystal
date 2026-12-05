@@ -2491,6 +2491,13 @@ describe('SelectionHandler Auto Layout spacing', () => {
     test.undo!.clear();
     return test;
   }
+  function disposeSpacing(test: Setup): void {
+    test.handler.destroy();
+    test.ctx.interactionSurface?.remove();
+    test.undo?.destroy();
+    test.graph.destroy();
+    test.ydoc?.destroy();
+  }
   const padding = (test: Setup) =>
     test.ctx.localScene.getEffectiveNode('f')!.components.children!.flexLayout!
       .padding;
@@ -2542,30 +2549,32 @@ describe('SelectionHandler Auto Layout spacing', () => {
       t.handler.destroy();
     },
   );
-  it.each([
-    ['padding:left', 410, 425],
-    ['gap:main:0:1', 500, 425],
-  ] as const)(
-    'rejects a direct spacing press on %s away from its knob',
-    (id, x, y) => {
-      const t = spacing();
-      const interaction = new AutoLayoutSpacingInteraction(t.ctx, () => {});
-      const point = { x, y };
-      const picked = resolveAutoLayoutCanvasState(t.ctx, point)!.hit!;
-      expect(picked.handle.id).toBe(id);
-      expect(
-        interaction.onPointerDown(
-          pointerEvent('pointerdown', { clientX: x, clientY: y }),
-          point,
-          t.canvas.getBoundingClientRect(),
-          picked,
-        ),
-      ).toBe(false);
-      expect(interaction.activeHit).toBeNull();
-      expect(t.undo!.undoStack).toHaveLength(0);
-      t.handler.destroy();
-    },
-  );
+  it('rejects direct spacing presses on either band away from its knob', () => {
+    const t = spacing();
+    try {
+      for (const [id, x, y] of [
+        ['padding:left', 410, 425],
+        ['gap:main:0:1', 500, 425],
+      ] as const) {
+        const interaction = new AutoLayoutSpacingInteraction(t.ctx, () => {});
+        const point = { x, y };
+        const picked = resolveAutoLayoutCanvasState(t.ctx, point)!.hit!;
+        expect(picked.handle.id).toBe(id);
+        expect(
+          interaction.onPointerDown(
+            pointerEvent('pointerdown', { clientX: x, clientY: y }),
+            point,
+            t.canvas.getBoundingClientRect(),
+            picked,
+          ),
+        ).toBe(false);
+        expect(interaction.activeHit).toBeNull();
+        expect(t.undo!.undoStack).toHaveLength(0);
+      }
+    } finally {
+      disposeSpacing(t);
+    }
+  });
   it.each([
     ['padding:left', 410, 425],
     ['gap:main:0:1', 500, 425],
@@ -2601,19 +2610,16 @@ describe('SelectionHandler Auto Layout spacing', () => {
   const paddingAxes = (['horizontal', 'vertical'] as const).flatMap(
     (direction) =>
       (['fixed', 'hug'] as const).flatMap((horizontal) =>
-        (['fixed', 'hug'] as const).flatMap((vertical) =>
-          (['left', 'right', 'top', 'bottom'] as const).map((side) => ({
-            direction,
-            horizontal,
-            vertical,
-            side,
-          })),
-        ),
+        (['fixed', 'hug'] as const).map((vertical) => ({
+          direction,
+          horizontal,
+          vertical,
+        })),
       ),
   );
   it.each(paddingAxes)(
-    '$direction $horizontal/$vertical: $side padding follows its own sizing axis',
-    async ({ direction, horizontal, vertical, side }) => {
+    '$direction $horizontal/$vertical: each padding side follows its own sizing axis',
+    async ({ direction, horizontal, vertical }) => {
       const t = spacing(20, direction);
       const layout = t.graph.getNode('f')!.components.children!.flexLayout!;
       t.graph.updateComponent('f', 'children', {
@@ -2622,45 +2628,57 @@ describe('SelectionHandler Auto Layout spacing', () => {
       materializeSceneGeometry(t.graph, ['f']);
       reconcileSpatialIndex(t.graph, t.ctx.spatialIndex, new Set(['__all__']));
       t.undo!.clear();
-      const knob = () =>
-        resolveSelectedAutoLayoutCanvasState(
-          t.ctx,
-        )!.geometry.paddingHandles.find((handle) => handle.side === side)!
-          .position;
-      const before = knob();
-      const extent = side === 'left' || side === 'right' ? 'width' : 'height';
-      const sizing = extent === 'width' ? horizontal : vertical;
-      const growthDrag = paddingGrowthDrag[side][sizing];
-      const dx = Math.sign(growthDrag.x);
-      const dy = Math.sign(growthDrag.y);
-      const originalSize =
-        t.ctx.localScene.getEffectiveNode('f')!.components.transform[extent];
-      await send(t, 'pointerdown', before.x, before.y);
-      expect(t.handler.autoLayoutPointer?.activeHit?.handle.id).toBe(
-        `padding:${side}`,
-      );
-      await send(t, 'pointermove', before.x + dx * 14, before.y + dy * 14);
-      expect(padding(t)[side]).toBe(34);
-      expect(
-        t.ctx.localScene.getEffectiveNode('f')!.components.transform[extent],
-      ).toBe(originalSize + (sizing === 'hug' ? 14 : 0));
-      const after = knob();
-      expect(Math.sign(after.x - before.x)).toBe(dx);
-      expect(Math.sign(after.y - before.y)).toBe(dy);
-      expect(
-        t.graph.getNode('f')!.components.children!.flexLayout!.padding[side],
-      ).toBe(20);
-      await send(t, 'pointermove', before.x - dx * 8, before.y - dy * 8);
-      expect(padding(t)[side]).toBe(12);
-      await send(t, 'pointermove', before.x + dx * 14, before.y + dy * 14);
-      await send(t, 'pointerup', before.x + dx * 14, before.y + dy * 14);
-      expect(
-        t.graph.getNode('f')!.components.children!.flexLayout!.padding[side],
-      ).toBe(34);
-      expect(t.undo!.undoStack).toHaveLength(1);
-      t.undo!.undo();
-      expect(padding(t)[side]).toBe(20);
-      t.handler.destroy();
+      const startingTransform = {
+        ...t.graph.getNode('f')!.components.transform,
+      };
+      try {
+        for (const side of ['left', 'right', 'top', 'bottom'] as const) {
+          const knob = () =>
+            resolveSelectedAutoLayoutCanvasState(
+              t.ctx,
+            )!.geometry.paddingHandles.find((handle) => handle.side === side)!
+              .position;
+          const before = knob();
+          const extent = side === 'left' || side === 'right' ? 'width' : 'height';
+          const sizing = extent === 'width' ? horizontal : vertical;
+          const growthDrag = paddingGrowthDrag[side][sizing];
+          const dx = Math.sign(growthDrag.x);
+          const dy = Math.sign(growthDrag.y);
+          const originalSize =
+            t.ctx.localScene.getEffectiveNode('f')!.components.transform[extent];
+          await send(t, 'pointerdown', before.x, before.y);
+          expect(t.handler.autoLayoutPointer?.activeHit?.handle.id).toBe(
+            `padding:${side}`,
+          );
+          await send(t, 'pointermove', before.x + dx * 14, before.y + dy * 14);
+          expect(padding(t)[side]).toBe(34);
+          expect(
+            t.ctx.localScene.getEffectiveNode('f')!.components.transform[extent],
+          ).toBe(originalSize + (sizing === 'hug' ? 14 : 0));
+          const after = knob();
+          expect(Math.sign(after.x - before.x)).toBe(dx);
+          expect(Math.sign(after.y - before.y)).toBe(dy);
+          expect(
+            t.graph.getNode('f')!.components.children!.flexLayout!.padding[side],
+          ).toBe(20);
+          await send(t, 'pointermove', before.x - dx * 8, before.y - dy * 8);
+          expect(padding(t)[side]).toBe(12);
+          await send(t, 'pointermove', before.x + dx * 14, before.y + dy * 14);
+          await send(t, 'pointerup', before.x + dx * 14, before.y + dy * 14);
+          expect(
+            t.graph.getNode('f')!.components.children!.flexLayout!.padding[side],
+          ).toBe(34);
+          expect(t.undo!.undoStack).toHaveLength(1);
+          t.undo!.undo();
+          expect(padding(t)).toEqual({ top: 20, right: 20, bottom: 20, left: 20 });
+          expect(t.undo!.undoStack).toHaveLength(0);
+          expect(t.graph.getNode('f')!.components.transform).toEqual(startingTransform);
+          expect(t.handler.autoLayoutPointer?.activeHit ?? null).toBeNull();
+          t.undo!.clear();
+        }
+      } finally {
+        disposeSpacing(t);
+      }
     },
   );
   it.each(['horizontal', 'vertical'] as const)(
@@ -2984,24 +3002,39 @@ describe('SelectionHandler Auto Layout spacing', () => {
     return cursor;
   }
   it.each([
-    ['horizontal', 'padding:left', 410, 500, 0],
-    ['horizontal', 'padding:top', 550, 410, Math.PI / 2],
-    ['horizontal', 'gap:main:0:1', 500, 450, 0],
-    ['vertical', 'padding:right', 690, 500, 0],
-    ['vertical', 'padding:bottom', 550, 590, Math.PI / 2],
+    {
+      direction: 'horizontal',
+      probes: [
+        ['padding:left', 410, 500, 0],
+        ['padding:top', 550, 410, Math.PI / 2],
+        ['gap:main:0:1', 500, 450, 0],
+      ],
+    },
+    {
+      direction: 'vertical',
+      probes: [
+        ['padding:right', 690, 500, 0],
+        ['padding:bottom', 550, 590, Math.PI / 2],
+      ],
+    },
   ] as const)(
-    '%s layout shows the drag-axis cursor over the %s knob',
-    async (direction, id, x, y, angle) => {
+    '$direction layout shows the drag-axis cursor over each spacing knob',
+    async ({ direction, probes }) => {
       const t = spacing(20, direction);
       const cursor = trackCursor(t);
-      expect(
-        resolveAutoLayoutCanvasState(t.ctx, { x, y })?.editHit?.handle.id,
-      ).toBe(id);
-      await send(t, 'pointermove', x, y);
-      expect(cursor.current).toBe(resizeCursorValue(angle));
-      await send(t, 'pointermove', 550, 300);
-      expect(cursor.current).toBeNull();
-      t.handler.destroy();
+      try {
+        for (const [id, x, y, angle] of probes) {
+          expect(
+            resolveAutoLayoutCanvasState(t.ctx, { x, y })?.editHit?.handle.id,
+          ).toBe(id);
+          await send(t, 'pointermove', x, y);
+          expect(cursor.current, id).toBe(resizeCursorValue(angle));
+          await send(t, 'pointermove', 550, 300);
+          expect(cursor.current, id).toBeNull();
+        }
+      } finally {
+        disposeSpacing(t);
+      }
     },
   );
   it('turns the knob cursor with a rotated frame', async () => {

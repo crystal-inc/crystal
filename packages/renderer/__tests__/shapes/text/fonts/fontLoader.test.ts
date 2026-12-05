@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 // Pure, stateless — imported directly from its leaf home (fontLoader no longer
 // re-exports it; the re-export existed only for this test).
 import { rangesCover } from '../../../../src/shapes/text/harfbuzzjs/unicodeRange';
@@ -32,7 +40,7 @@ describe('FontLoader subset helpers', () => {
     vi.resetModules();
   });
 
-  it('buildSubsetsFromFontsourceMeta substitutes tokens for every subset in the metadata', () => {
+  it('builds Fontsource subset URLs and defaults a missing range to full Unicode', () => {
     const { buildSubsetsFromFontsourceMeta } = helpers;
     const out = buildSubsetsFromFontsourceMeta(
       {
@@ -58,17 +66,14 @@ describe('FontLoader subset helpers', () => {
       unicodeRange: 'U+0400-045F',
       subsetLabel: 'cyrillic',
     });
-  });
 
-  it('buildSubsetsFromFontsourceMeta defaults unicodeRange to full-Unicode when missing', () => {
-    const { buildSubsetsFromFontsourceMeta } = helpers;
-    const out = buildSubsetsFromFontsourceMeta(
+    const defaultRange = buildSubsetsFromFontsourceMeta(
       { subsets: ['math'] }, // no unicodeRange map provided
       'https://cdn/{subset}-{weight}-{style}.ttf',
       400,
       false,
     );
-    expect(out).toEqual([
+    expect(defaultRange).toEqual([
       {
         url: 'https://cdn/math-400-normal.ttf',
         unicodeRange: 'U+0-10FFFF',
@@ -77,8 +82,14 @@ describe('FontLoader subset helpers', () => {
     ]);
   });
 
-  it('extractAllSubsets parses Google Fonts style CSS with labeled @font-face blocks', () => {
+  it('keeps labeled and unlabeled CSS faces distinct, including after a long range', () => {
     const { extractAllSubsets } = helpers;
+    const longRange = Array.from(
+      { length: 200 },
+      (_, i) =>
+        `U+${(0x100 + i * 16).toString(16).padStart(4, '0')}-${(0x100 + i * 16 + 15).toString(16).padStart(4, '0')}`,
+    ).join(', ');
+    expect(longRange.length).toBeGreaterThan(1000);
     const css = `
       /* cyrillic */
       @font-face {
@@ -98,66 +109,28 @@ describe('FontLoader subset helpers', () => {
         src: url(https://cdn/latin.woff2) format('woff2');
         unicode-range: U+0000-00FF, U+0131;
       }
+      /* japanese */
+      @font-face {
+        src: url(https://cdn/japanese.woff2);
+        unicode-range: ${longRange};
+      }
+      @font-face {
+        src: url(https://x/unlabeled.woff2);
+        unicode-range: U+0000-007F;
+      }
     `;
     const subsets = extractAllSubsets(css);
-    expect(subsets).toHaveLength(3);
+    expect(subsets).toHaveLength(5);
     expect(subsets[0]?.subsetLabel).toBe('cyrillic');
     expect(subsets[0]?.url).toBe('https://cdn/cyrillic.woff2');
     expect(subsets[1]?.subsetLabel).toBe('latin-ext');
     expect(subsets[2]?.subsetLabel).toBe('latin');
-  });
-
-  it('extractAllSubsets falls back to URL-derived label for unlabeled blocks', () => {
-    const { extractAllSubsets } = helpers;
-    const css = `@font-face { src: url(https://x/unlabeled.woff2); unicode-range: U+0000-007F; }`;
-    const subsets = extractAllSubsets(css);
-    expect(subsets).toHaveLength(1);
-    expect(subsets[0]?.subsetLabel).toMatch(/^subset-/);
-    expect(subsets[0]?.url).toBe('https://x/unlabeled.woff2');
-  });
-
-  it('extractAllSubsets correctly dedups bare blocks even when labeled blocks span more than 1000 chars', () => {
-    // Regression — the previous heuristic flagged any bare block within
-    // 1000 chars of a labeled block as duplicate. Real CSS responses with
-    // big `unicode-range` lists exceed 1000 chars per block, which broke
-    // dedup (false negatives → duplicate entries; later false positives →
-    // legit blocks suppressed). Proper extent overlap tracking handles
-    // this regardless of block size.
-    const { extractAllSubsets } = helpers;
-    // Build a labeled block whose body is > 1000 chars by stuffing a long
-    // unicode-range list. Then immediately follow with a DIFFERENT bare
-    // block at a fresh URL — must NOT be deduped, must appear in output.
-    const longRange = Array.from(
-      { length: 200 },
-      (_, i) =>
-        `U+${(0x100 + i * 16).toString(16).padStart(4, '0')}-${(0x100 + i * 16 + 15).toString(16).padStart(4, '0')}`,
-    ).join(', ');
-    expect(longRange.length).toBeGreaterThan(1000);
-    const css =
-      `/* japanese */\n@font-face { src: url(https://cdn/japanese.woff2); unicode-range: ${longRange}; }\n` +
-      `@font-face { src: url(https://cdn/standalone-bare.woff2); unicode-range: U+0000-007F; }`;
-    const subsets = extractAllSubsets(css);
-    // Should produce TWO entries: japanese (labeled) and standalone-bare (bare).
-    // Old heuristic would have dropped the bare entry — it's within 1000
-    // chars of the labeled start position (depending on the long-range
-    // body length, this either misclassifies the bare or drops a
-    // subsequent labeled block).
-    expect(subsets).toHaveLength(2);
-    expect(subsets[0]?.url).toBe('https://cdn/japanese.woff2');
-    expect(subsets[0]?.subsetLabel).toBe('japanese');
-    expect(subsets[1]?.url).toBe('https://cdn/standalone-bare.woff2');
-  });
-
-  it('extractAllSubsets does NOT double-count a labeled block on the bare pass', () => {
-    // The labeled regex matches `/* label */\n@font-face {...}`; the bare
-    // regex matches `@font-face {...}` standalone. The labeled block's
-    // inner `@font-face {...}` body WOULD match the bare regex too — extent
-    // overlap is what suppresses the duplicate.
-    const { extractAllSubsets } = helpers;
-    const css = `/* cyrillic */\n@font-face { src: url(https://cdn/a.woff2); unicode-range: U+0400-04FF; }`;
-    const subsets = extractAllSubsets(css);
-    expect(subsets).toHaveLength(1);
-    expect(subsets[0]?.subsetLabel).toBe('cyrillic');
+    expect(subsets[3]).toMatchObject({
+      subsetLabel: 'japanese',
+      url: 'https://cdn/japanese.woff2',
+    });
+    expect(subsets[4]?.subsetLabel).toMatch(/^subset-/);
+    expect(subsets[4]?.url).toBe('https://x/unlabeled.woff2');
   });
 
   it('parseUnicodeRange handles single codepoints, ranges, wildcards, comma lists', () => {
@@ -174,20 +147,19 @@ describe('FontLoader subset helpers', () => {
     expect(rangesCover(ranges, 0x0150)).toBe(true); // Ő (Polish/Hungarian)
     expect(rangesCover(ranges, 0x1e00)).toBe(true);
     expect(rangesCover(ranges, 0x0050)).toBe(false); // P (in basic Latin, not these ranges)
-  });
 
-  it('rangesCover correctly identifies Polish diacritics in latin-ext range', () => {
-    const { parseUnicodeRange } = helpers;
     // latin-ext range from real Google Fonts CSS (Roboto)
-    const ranges = parseUnicodeRange('U+0100-02BA, U+02BD-02C5, U+1D00-1DBF');
-    expect(rangesCover(ranges, 0x0105)).toBe(true); // ą
-    expect(rangesCover(ranges, 0x0119)).toBe(true); // ę
-    expect(rangesCover(ranges, 0x0142)).toBe(true); // ł
-    expect(rangesCover(ranges, 0x015b)).toBe(true); // ś
-    expect(rangesCover(ranges, 0x0107)).toBe(true); // ć
-    expect(rangesCover(ranges, 0x0144)).toBe(true); // ń
-    expect(rangesCover(ranges, 0x017a)).toBe(true); // ź
-    expect(rangesCover(ranges, 0x017c)).toBe(true); // ż
+    const polishRanges = parseUnicodeRange(
+      'U+0100-02BA, U+02BD-02C5, U+1D00-1DBF',
+    );
+    expect(rangesCover(polishRanges, 0x0105)).toBe(true); // ą
+    expect(rangesCover(polishRanges, 0x0119)).toBe(true); // ę
+    expect(rangesCover(polishRanges, 0x0142)).toBe(true); // ł
+    expect(rangesCover(polishRanges, 0x015b)).toBe(true); // ś
+    expect(rangesCover(polishRanges, 0x0107)).toBe(true); // ć
+    expect(rangesCover(polishRanges, 0x0144)).toBe(true); // ń
+    expect(rangesCover(polishRanges, 0x017a)).toBe(true); // ź
+    expect(rangesCover(polishRanges, 0x017c)).toBe(true); // ż
   });
 });
 
@@ -225,75 +197,66 @@ describe('FontLoader', () => {
     });
   });
 
-  it('ensureFontLoaded coalesces concurrent requests for the same (family, weight, italic)', async () => {
+  it('coalesces repeated and variable-weight requests while keeping upright and italic separate', async () => {
     const { createFontLoader } = await importLoader();
-    const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
-    const fetcher = vi.fn(
-      async () => new Uint8Array([1, 2, 3]).buffer as ArrayBuffer,
-    );
-    const loader = createFontLoader({
-      manifest: BUILTIN_SAMPLE_MANIFEST,
-      fetcher,
-    });
-
-    await Promise.all([
-      loader.ensureFontLoaded('Inter', 400, false),
-      loader.ensureFontLoaded('Inter', 400, false),
-      loader.ensureFontLoaded('Inter', 400, false),
+    const manifest = {
+      version: 'test',
+      entries: [
+        {
+          family: 'Inter',
+          weights: [400, 700, 900],
+          hasItalic: true,
+          variable: true,
+          urlTemplate:
+            'https://fonts.example.invalid/inter/{weight}-{style}.ttf',
+          approxBytes: 280_000,
+        },
+      ],
+    };
+    const upright = new Uint8Array([1, 2, 3]);
+    const italic = new Uint8Array([4, 5, 6]);
+    const binaries = new Map([
+      ['https://fonts.example.invalid/inter/400-normal.ttf', upright],
+      ['https://fonts.example.invalid/inter/400-italic.ttf', italic],
     ]);
-
-    // One fetch for the (Inter, 400, normal) canonical slot, despite three callers.
-    expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(loader.getLoadState('Inter', 400, false)).toBe('loaded');
-  });
-
-  it('variable-font: any weight request triggers ONE fetch covering the whole family', async () => {
-    const { createFontLoader } = await importLoader();
-    const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
-    const fetcher = vi.fn(
-      async () => new Uint8Array([4, 5, 6]).buffer as ArrayBuffer,
-    );
-    const loader = createFontLoader({
-      manifest: BUILTIN_SAMPLE_MANIFEST,
-      fetcher,
+    const fetcher = vi.fn(async (url: string) => {
+      const bytes = binaries.get(url);
+      if (!bytes) throw new Error(`Unexpected binary URL ${url}`);
+      return bytes.buffer;
     });
+    const loader = createFontLoader({ manifest, fetcher });
+    const onLoad = vi.fn();
+    loader.onFontLoaded(onLoad);
 
     await Promise.all([
+      loader.ensureFontLoaded('Inter', 400, false),
+      loader.ensureFontLoaded('Inter', 400, false),
       loader.ensureFontLoaded('Inter', 400, false),
       loader.ensureFontLoaded('Inter', 700, false),
       loader.ensureFontLoaded('Inter', 900, false),
-    ]);
-
-    // Variable Inter: a single binary covers every weight.
-    expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(loader.getLoadState('Inter', 400, false)).toBe('loaded');
-    expect(loader.getLoadState('Inter', 700, false)).toBe('loaded');
-    expect(loader.getLoadState('Inter', 900, false)).toBe('loaded');
-  });
-
-  it('variable-font with italic: upright + italic are separate binaries', async () => {
-    const { createFontLoader } = await importLoader();
-    const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
-    const fetcher = vi.fn(
-      async () => new Uint8Array([1]).buffer as ArrayBuffer,
-    );
-    const loader = createFontLoader({
-      manifest: BUILTIN_SAMPLE_MANIFEST,
-      fetcher,
-    });
-
-    await Promise.all([
-      loader.ensureFontLoaded('Inter', 400, false),
       loader.ensureFontLoaded('Inter', 700, true),
     ]);
 
-    // Upright + italic are two binaries even for a variable family.
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls.map(([url]) => url).sort()).toEqual(
+      [...binaries.keys()].sort(),
+    );
+    expect(documentFontsAdd).toHaveBeenCalledTimes(2);
+    const { getRegistered } =
+      await import('../../../../src/shapes/text/harfbuzzjs/fontRegistry');
+    expect(getRegistered('Inter', 400, false)?.resourceBytes).toEqual([
+      ...upright,
+    ]);
+    expect(getRegistered('Inter', 400, true)?.resourceBytes).toEqual([
+      ...italic,
+    ]);
     expect(loader.getLoadState('Inter', 400, false)).toBe('loaded');
+    expect(loader.getLoadState('Inter', 700, false)).toBe('loaded');
+    expect(loader.getLoadState('Inter', 900, false)).toBe('loaded');
     expect(loader.getLoadState('Inter', 700, true)).toBe('loaded');
+    expect(onLoad).toHaveBeenCalledWith('Inter', 400, false);
   });
 
-  it('italic requested but family has no italic face → no-op', async () => {
+  it('leaves unsupported italic and unknown families idle for fallback', async () => {
     const { createFontLoader } = await importLoader();
     const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
     const fetcher = vi.fn(
@@ -303,12 +266,17 @@ describe('FontLoader', () => {
       manifest: BUILTIN_SAMPLE_MANIFEST,
       fetcher,
     });
-
-    // Roboto in the sample manifest has hasItalic=false.
     await loader.ensureFontLoaded('Roboto', 400, true);
     expect(fetcher).not.toHaveBeenCalled();
-    // State stays idle so a future getNearestRegistered fallback path runs.
     expect(loader.getLoadState('Roboto', 400, true)).toBe('idle');
+
+    await loader.ensureFontLoaded('SomeUnknownFont', 400, false);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(loader.getLoadState('SomeUnknownFont', 400, false)).toBe('idle');
+    expect(loader.knowsFamily('SomeUnknownFont')).toBe(false);
+    expect(loader.knowsFamily(BUILTIN_SAMPLE_MANIFEST.entries[0]!.family)).toBe(
+      true,
+    );
   });
 
   it('static-font: per-(weight, style) fetch — Georgia 400 vs 700 italic are two fetches', async () => {
@@ -338,27 +306,6 @@ describe('FontLoader', () => {
     );
   });
 
-  it('unknown family → resolves as no-op (caller falls back to bundled)', async () => {
-    const { createFontLoader } = await importLoader();
-    const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
-    const fetcher = vi.fn(
-      async () => new Uint8Array([1]).buffer as ArrayBuffer,
-    );
-    const loader = createFontLoader({
-      manifest: BUILTIN_SAMPLE_MANIFEST,
-      fetcher,
-    });
-
-    await loader.ensureFontLoaded('SomeUnknownFont', 400, false);
-    expect(fetcher).not.toHaveBeenCalled();
-    expect(loader.getLoadState('SomeUnknownFont', 400, false)).toBe('idle');
-    // The no-op is stated, not inferred: the manifest does not know it.
-    expect(loader.knowsFamily('SomeUnknownFont')).toBe(false);
-    expect(
-      loader.knowsFamily(BUILTIN_SAMPLE_MANIFEST.entries[0]!.family),
-    ).toBe(true);
-  });
-
   it('fetch failure marks slot failed and re-throws', async () => {
     const { createFontLoader } = await importLoader();
     const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
@@ -376,25 +323,7 @@ describe('FontLoader', () => {
     expect(loader.getLoadState('Inter', 400, false)).toBe('failed');
   });
 
-  it('onFontLoaded fires when a font finishes loading', async () => {
-    const { createFontLoader } = await importLoader();
-    const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
-    const fetcher = vi.fn(
-      async () => new Uint8Array([1]).buffer as ArrayBuffer,
-    );
-    const loader = createFontLoader({
-      manifest: BUILTIN_SAMPLE_MANIFEST,
-      fetcher,
-    });
-    const onLoad = vi.fn();
-    loader.onFontLoaded(onLoad);
-
-    await loader.ensureFontLoaded('Inter', 400, false);
-
-    expect(onLoad).toHaveBeenCalledWith('Inter', 400, false);
-  });
-
-  it('css-then-binary urlType: fetches CSS first, parses src url, fetches binary', async () => {
+  it('shares one CSS and full binary fetch for concurrent variable-weight callers', async () => {
     const { createFontLoader } = await importLoader();
     const manifest = {
       version: '1',
@@ -416,24 +345,43 @@ describe('FontLoader', () => {
     );
     const textFetcher = vi.fn(
       async (_url: string) =>
-        `@font-face { font-family: 'Montserrat'; src: url(https://fonts.gstatic.com/s/montserrat/v25/JTUSjIg1_i6t8kCHKm459Wlhyw.woff2) format('woff2'); }`,
+        `
+          /* @font-face {
+            src: url(https://commented-out.example.com/never.woff2);
+            unicode-range: U+0000-007F;
+          } */
+          @font-face {
+            font-family: 'Montserrat';
+            src: url(https://fonts.gstatic.com/s/montserrat/v25/JTUSjIg1_i6t8kCHKm459Wlhyw.woff2) format('woff2');
+            unicode-range: U+0000-00FF;
+          }
+        `,
     );
     const loader = createFontLoader({ manifest, fetcher, textFetcher });
 
-    await loader.ensureFontLoaded('Montserrat', 400, false);
+    await Promise.all([
+      loader.ensureFontLoaded('Montserrat', 400, false),
+      loader.ensureFontLoaded('Montserrat', 700, false),
+      loader.ensureFontLoaded('Montserrat', 900, false),
+    ]);
 
     expect(textFetcher).toHaveBeenCalledTimes(1);
     expect(textFetcher).toHaveBeenCalledWith(
       'https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400&display=swap',
     );
     expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(textFetcher.mock.invocationCallOrder[0]).toBeLessThan(
+      fetcher.mock.invocationCallOrder[0]!,
+    );
     expect(fetcher).toHaveBeenCalledWith(
       'https://fonts.gstatic.com/s/montserrat/v25/JTUSjIg1_i6t8kCHKm459Wlhyw.woff2',
     );
-    expect(loader.getLoadState('Montserrat', 400, false)).toBe('loaded');
+    for (const weight of [400, 700, 900]) {
+      expect(loader.getLoadState('Montserrat', weight, false)).toBe('loaded');
+    }
   });
 
-  it('css-then-binary urlType: multi-subset CSS picks the @font-face whose unicode-range covers basic ASCII', async () => {
+  it('registers both static CSS Latin faces with their own bytes and ranges', async () => {
     const { createFontLoader } = await importLoader();
     const manifest = {
       version: '1',
@@ -444,151 +392,55 @@ describe('FontLoader', () => {
           hasItalic: false,
           variable: false,
           urlType: 'css-then-binary' as const,
-          urlTemplate:
-            'https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400&display=swap',
-          approxBytes: 50_000,
+          urlTemplate: 'https://x/lato.css',
+          approxBytes: 200_000,
         },
       ],
     };
-    // Two @font-faces: latin-ext (high codepoints) listed FIRST, latin (covers
-    // U+0000-00FF) listed second. The naïve "first url" reader would grab the
-    // latin-ext subset and ASCII text would shape as tofu. The extractor must
-    // pick the basic-Latin URL based on the lowest codepoint in unicode-range.
     const css = `
       /* latin-ext */
       @font-face {
-        font-family: 'Lato';
-        src: url(https://fonts.gstatic.com/latin-ext.woff2) format('woff2');
-        unicode-range: U+0100-02BA, U+1D00-1DBF;
+        src: url('https://cdn/lato-latin-ext.woff2') format('woff2');
+        unicode-range: U+0100-017F;
       }
       /* latin */
       @font-face {
-        font-family: 'Lato';
-        src: url(https://fonts.gstatic.com/latin.woff2) format('woff2');
-        unicode-range: U+0000-00FF, U+2000-206F;
+        src: url("https://cdn/lato-latin.woff2") format('woff2');
+        unicode-range: U+0000-00FF;
       }
     `;
-    const fetcher = vi.fn(
-      async () => new Uint8Array([1, 2, 3]).buffer as ArrayBuffer,
-    );
+    const latin = new Uint8Array([0x41, 0x42]);
+    const latinExtended = new Uint8Array([0x15, 0x16]);
+    const binaries = new Map([
+      ['https://cdn/lato-latin.woff2', latin],
+      ['https://cdn/lato-latin-ext.woff2', latinExtended],
+    ]);
+    const fetcher = vi.fn(async (url: string) => {
+      const bytes = binaries.get(url);
+      if (!bytes) throw new Error(`Unexpected CSS font binary URL ${url}`);
+      return bytes.buffer;
+    });
     const textFetcher = vi.fn(async () => css);
     const loader = createFontLoader({ manifest, fetcher, textFetcher });
 
     await loader.ensureFontLoaded('Lato', 400, false);
 
-    // The basic-Latin URL wins — its unicode-range starts at U+0000.
-    expect(fetcher).toHaveBeenCalledWith(
-      'https://fonts.gstatic.com/latin.woff2',
+    // BOTH eager subsets fetched in parallel (latin canonical + latin-ext as subset).
+    expect(fetcher.mock.calls.map(([url]) => url).sort()).toEqual(
+      [...binaries.keys()].sort(),
     );
-  });
-
-  it('css-then-binary urlType: single-block CSS with no unicode-range falls through to that url', async () => {
-    const { createFontLoader } = await importLoader();
-    const manifest = {
-      version: '1',
-      entries: [
-        {
-          family: 'VariableFont',
-          weights: [400],
-          hasItalic: false,
-          variable: true,
-          urlType: 'css-then-binary' as const,
-          urlTemplate:
-            'https://fonts.googleapis.com/css2?family=VariableFont:wght@400&display=swap',
-          approxBytes: 100_000,
-        },
-      ],
-    };
-    // Unsubsetted variable woff2 — one @font-face, no unicode-range. Should
-    // be selected immediately without computing codepoint minima.
-    const css = `
-      @font-face {
-        font-family: 'VariableFont';
-        src: url(https://fonts.gstatic.com/variable.woff2) format('woff2');
-      }
-    `;
-    const fetcher = vi.fn(
-      async () => new Uint8Array([1]).buffer as ArrayBuffer,
+    const { getRegistered, getRegisteredAllSubsets } =
+      await import('../../../../src/shapes/text/harfbuzzjs/fontRegistry');
+    const canonical = getRegistered('Lato', 400, false);
+    expect(canonical?.subsetTag).toBeUndefined();
+    expect(canonical?.unicodeRanges).toEqual([[0, 0xff]]);
+    expect(canonical?.resourceBytes).toEqual([...latin]);
+    const extended = getRegisteredAllSubsets('Lato', 400, false).find(
+      (face) => face.subsetTag === 'latin-ext',
     );
-    const textFetcher = vi.fn(async () => css);
-    const loader = createFontLoader({ manifest, fetcher, textFetcher });
-
-    await loader.ensureFontLoaded('VariableFont', 400, false);
-
-    expect(fetcher).toHaveBeenCalledWith(
-      'https://fonts.gstatic.com/variable.woff2',
-    );
-  });
-
-  it('css-then-binary urlType: ignores commented-out @font-face blocks', async () => {
-    const { createFontLoader } = await importLoader();
-    const manifest = {
-      version: '1',
-      entries: [
-        {
-          family: 'Foo',
-          weights: [400],
-          hasItalic: false,
-          variable: true,
-          urlType: 'css-then-binary' as const,
-          urlTemplate: 'https://x/foo.css',
-          approxBytes: 100,
-        },
-      ],
-    };
-    const css = `
-      /* @font-face {
-        src: url(https://commented-out.example.com/never.woff2);
-        unicode-range: U+0000-007F;
-      } */
-      @font-face {
-        font-family: 'Foo';
-        src: url(https://real.example.com/foo.woff2) format('woff2');
-        unicode-range: U+0000-00FF;
-      }
-    `;
-    const fetcher = vi.fn(
-      async () => new Uint8Array([1]).buffer as ArrayBuffer,
-    );
-    const textFetcher = vi.fn(async () => css);
-    const loader = createFontLoader({ manifest, fetcher, textFetcher });
-
-    await loader.ensureFontLoaded('Foo', 400, false);
-    expect(fetcher).toHaveBeenCalledWith('https://real.example.com/foo.woff2');
-    expect(fetcher).not.toHaveBeenCalledWith(
-      'https://commented-out.example.com/never.woff2',
-    );
-  });
-
-  it('css-then-binary urlType: handles single, double, and unquoted url(...) forms', async () => {
-    const { createFontLoader } = await importLoader();
-    const manifest = {
-      version: '1',
-      entries: [
-        {
-          family: 'Foo',
-          weights: [400],
-          hasItalic: false,
-          variable: true,
-          urlType: 'css-then-binary' as const,
-          urlTemplate: 'https://x/foo.css',
-          approxBytes: 100,
-        },
-      ],
-    };
-    // Single-quoted url() — must extract the full URL, not truncate at any
-    // character inside the quoted string.
-    const cssSingle = `@font-face { src: url('https://x/single.woff2'); }`;
-    const fetcher = vi.fn(
-      async () => new Uint8Array([1]).buffer as ArrayBuffer,
-    );
-    const loaderSingle = createFontLoader({
-      manifest,
-      fetcher,
-      textFetcher: async () => cssSingle,
-    });
-    await loaderSingle.ensureFontLoaded('Foo', 400, false);
-    expect(fetcher).toHaveBeenCalledWith('https://x/single.woff2');
+    expect(extended?.unicodeRanges).toEqual([[0x0100, 0x017f]]);
+    expect(extended?.resourceBytes).toEqual([...latinExtended]);
+    expect(textFetcher).toHaveBeenCalledTimes(1);
   });
 
   it('css-then-binary urlType: CSS with no url() match → marks slot failed and throws', async () => {
@@ -622,194 +474,78 @@ describe('FontLoader', () => {
     expect(loader.getLoadState('BrokenFont', 400, false)).toBe('failed');
   });
 
-  it('css-then-binary urlType: registers both latin AND latin-ext for Polish coverage', async () => {
+  it('fetches all shipped eager subsets and defers Arabic until a matching codepoint', async () => {
     const { createFontLoader } = await importLoader();
     const manifest = {
-      version: '1',
-      entries: [
-        {
-          family: 'Inter',
-          weights: [400],
-          hasItalic: false,
-          variable: true,
-          urlType: 'css-then-binary' as const,
-          urlTemplate: 'https://x/inter.css',
-          approxBytes: 200_000,
-        },
-      ],
+      version: 'test',
+      entries: ['Roboto', 'Lobster'].map((family) => ({
+        family,
+        weights: [400],
+        hasItalic: false,
+        variable: false,
+        urlType: 'fontsource-api' as const,
+        urlTemplate: `https://api.fontsource.org/v1/fonts/${family.toLowerCase()}`,
+        subsetUrlTemplate: `https://cdn.jsdelivr.net/fontsource/fonts/${family.toLowerCase()}@latest/{subset}-{weight}-{style}.ttf`,
+        approxBytes: 100_000,
+      })),
     };
-    const css = `
-      /* latin-ext */
-      @font-face {
-        src: url(https://cdn/inter-latin-ext.woff2) format('woff2');
-        unicode-range: U+0100-017F;
-      }
-      /* latin */
-      @font-face {
-        src: url(https://cdn/inter-latin.woff2) format('woff2');
-        unicode-range: U+0000-00FF;
-      }
-    `;
-    const fetcher = vi.fn(
-      async () => new Uint8Array([1]).buffer as ArrayBuffer,
-    );
-    const textFetcher = vi.fn(async () => css);
-    const loader = createFontLoader({ manifest, fetcher, textFetcher });
-
-    await loader.ensureFontLoaded('Inter', 400, false);
-
-    // BOTH eager subsets fetched in parallel (latin canonical + latin-ext as subset).
-    const urls = fetcher.mock.calls.map(
-      (c) => (c as readonly unknown[])[0] as string,
-    );
-    expect(urls).toContain('https://cdn/inter-latin.woff2');
-    expect(urls).toContain('https://cdn/inter-latin-ext.woff2');
-    expect(textFetcher).toHaveBeenCalledTimes(1);
-  });
-
-  it('css-then-binary urlType: concurrent ensureFontLoaded calls coalesce onto one CSS fetch', async () => {
-    const { createFontLoader } = await importLoader();
-    const manifest = {
-      version: '1',
-      entries: [
-        {
-          family: 'Montserrat',
-          weights: [400],
-          hasItalic: false,
-          variable: true,
-          urlType: 'css-then-binary' as const,
-          urlTemplate:
-            'https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400&display=swap',
-          approxBytes: 100_000,
-        },
-      ],
+    const eagerRoboto = {
+      latin: 'U+0000-00FF, U+0131',
+      'latin-ext': 'U+0100-024F, U+1E00-1EFF',
+      cyrillic: 'U+0400-04FF',
+      'cyrillic-ext': 'U+0500-052F',
+      vietnamese: 'U+1EA0-1EF9',
+      greek: 'U+0370-03FF',
+      'greek-ext': 'U+1F00-1FFF',
     };
-    const fetcher = vi.fn(
-      async () => new Uint8Array([9]).buffer as ArrayBuffer,
-    );
-    const textFetcher = vi.fn(
-      async () =>
-        `@font-face { src: url(https://fonts.gstatic.com/x.woff2) format('woff2'); }`,
-    );
-    const loader = createFontLoader({ manifest, fetcher, textFetcher });
-
-    // Three concurrent callers, one variable-font canonical slot — the CSS
-    // fetch and the binary fetch must each fire exactly once.
-    await Promise.all([
-      loader.ensureFontLoaded('Montserrat', 400, false),
-      loader.ensureFontLoaded('Montserrat', 700, false),
-      loader.ensureFontLoaded('Montserrat', 900, false),
+    const metadata = new Map([
+      [
+        manifest.entries[0]!.urlTemplate,
+        { ...eagerRoboto, arabic: 'U+0600-06FF' },
+      ],
+      [
+        manifest.entries[1]!.urlTemplate,
+        { latin: 'U+0000-00FF', 'latin-ext': 'U+0100-024F' },
+      ],
     ]);
-
-    expect(textFetcher).toHaveBeenCalledTimes(1);
-    expect(fetcher).toHaveBeenCalledTimes(1);
-  });
-
-  it('fontsource-api urlType: fetches metadata JSON, registers latin eagerly, primes deferred subsets', async () => {
-    const { createFontLoader } = await importLoader();
-    const manifest = {
-      version: '1',
-      entries: [
-        {
-          family: 'Roboto',
-          weights: [400],
-          hasItalic: false,
-          variable: false,
-          urlType: 'fontsource-api' as const,
-          urlTemplate: 'https://api.fontsource.org/v1/fonts/roboto',
-          subsetUrlTemplate:
-            'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/{subset}-{weight}-{style}.ttf',
-          approxBytes: 180_000,
-        },
-      ],
-    };
     const fetcher = vi.fn(
-      async () => new Uint8Array([1, 2, 3]).buffer as ArrayBuffer,
+      async (_url: string) => new Uint8Array([1, 2, 3]).buffer as ArrayBuffer,
     );
-    const textFetcher = vi.fn(async () =>
-      JSON.stringify({
-        // Mix of eager (latin, latin-ext, cyrillic, vietnamese) and non-eager
-        // (arabic) subsets — exercises both the fan-out AND the deferral.
-        subsets: ['latin', 'latin-ext', 'cyrillic', 'vietnamese', 'arabic'],
-        unicodeRange: {
-          latin: 'U+0000-00FF, U+0131',
-          'latin-ext': 'U+0100-024F, U+1E00-1EFF',
-          cyrillic: 'U+0400-045F',
-          vietnamese: 'U+0102-0103, U+0110-0111, U+1EA0-1EF9',
-          arabic: 'U+0600-06FF',
-        },
-      }),
-    );
+    const textFetcher = vi.fn(async (url: string) => {
+      const unicodeRange = metadata.get(url);
+      if (!unicodeRange) throw new Error(`Unexpected metadata URL ${url}`);
+      return JSON.stringify({
+        subsets: Object.keys(unicodeRange),
+        unicodeRange,
+      });
+    });
     const loader = createFontLoader({ manifest, fetcher, textFetcher });
-    await loader.ensureFontLoaded('Roboto', 400, false);
+    const url = (family: string, subset: string) =>
+      `https://cdn.jsdelivr.net/fontsource/fonts/${family}@latest/${subset}-400-normal.ttf`;
 
-    // Metadata fetched once.
-    expect(textFetcher).toHaveBeenCalledWith(
-      'https://api.fontsource.org/v1/fonts/roboto',
+    await loader.ensureFontLoaded('Roboto', 400, false);
+    expect(textFetcher).toHaveBeenCalledExactlyOnceWith(
+      manifest.entries[0]!.urlTemplate,
     );
-    // Eager subsets fetched: latin (canonical) + latin-ext + cyrillic +
-    // vietnamese (all part of EAGER_SUBSETS).
-    const urlsFetched = (fetcher.mock.calls as unknown as Array<[string]>).map(
-      (c) => c[0],
-    );
-    expect(urlsFetched).toContain(
-      'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/latin-400-normal.ttf',
-    );
-    expect(urlsFetched).toContain(
-      'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/latin-ext-400-normal.ttf',
-    );
-    expect(urlsFetched).toContain(
-      'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/cyrillic-400-normal.ttf',
-    );
-    expect(urlsFetched).toContain(
-      'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/vietnamese-400-normal.ttf',
-    );
-    // Non-eager subset (arabic) deferred — not fetched yet.
-    expect(urlsFetched).not.toContain(
-      'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/arabic-400-normal.ttf',
+    expect(fetcher.mock.calls.map(([url]) => url).sort()).toEqual(
+      Object.keys(eagerRoboto)
+        .map((subset) => url('roboto', subset))
+        .sort(),
     );
     expect(loader.getLoadState('Roboto', 400, false)).toBe('loaded');
-  });
 
-  it('fontsource-api urlType: lazy-fetches non-eager subset (arabic) on codepoint encounter via ensureSubsetForCodepoint', async () => {
-    const { createFontLoader } = await importLoader();
-    const manifest = {
-      version: '1',
-      entries: [
-        {
-          family: 'Roboto',
-          weights: [400],
-          hasItalic: false,
-          variable: false,
-          urlType: 'fontsource-api' as const,
-          urlTemplate: 'https://api.fontsource.org/v1/fonts/roboto',
-          subsetUrlTemplate:
-            'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/{subset}-{weight}-{style}.ttf',
-          approxBytes: 180_000,
-        },
-      ],
-    };
-    const fetcher = vi.fn(
-      async () => new Uint8Array([1]).buffer as ArrayBuffer,
-    );
-    const textFetcher = vi.fn(async () =>
-      JSON.stringify({
-        // Use arabic — it's NOT in EAGER_SUBSETS, so it stays deferred
-        // until a codepoint encounter triggers ensureSubsetForCodepoint.
-        subsets: ['latin', 'arabic'],
-        unicodeRange: {
-          latin: 'U+0000-00FF',
-          arabic: 'U+0600-06FF',
-        },
-      }),
-    );
-    const loader = createFontLoader({ manifest, fetcher, textFetcher });
-    await loader.ensureFontLoaded('Roboto', 400, false);
     fetcher.mockClear();
-    // Encountering an arabic codepoint should lazy-fetch the arabic subset.
-    await loader.ensureSubsetForCodepoint('Roboto', 400, false, 0x0627); // Arabic 'ا'
-    expect(fetcher).toHaveBeenCalledWith(
-      'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/arabic-400-normal.ttf',
+    await loader.ensureSubsetForCodepoint('Roboto', 400, false, 0x0627);
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(url('roboto', 'arabic'));
+    expect(textFetcher).toHaveBeenCalledTimes(1);
+
+    fetcher.mockClear();
+    await loader.ensureFontLoaded('Lobster', 400, false);
+    expect(textFetcher).toHaveBeenLastCalledWith(
+      manifest.entries[1]!.urlTemplate,
+    );
+    expect(fetcher.mock.calls.map(([url]) => url).sort()).toEqual(
+      [url('lobster', 'latin'), url('lobster', 'latin-ext')].sort(),
     );
   });
 

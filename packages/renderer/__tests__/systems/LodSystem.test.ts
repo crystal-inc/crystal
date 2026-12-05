@@ -25,12 +25,13 @@ function makeContext(initialScale: number) {
   const markAll = vi.fn();
   const viewport = { x: 0, y: 0, scale: initialScale };
   const lodFlags: LodFlags = { ...FULL_DETAIL };
+  const getViewport = vi.fn(() => viewport);
   const context = {
-    state: { getViewport: () => viewport },
+    state: { getViewport },
     dirtyTracker: { markAll, flush: () => makeDirty(), markNode: () => {} },
     lodFlags,
   } as unknown as SharedEngineContext;
-  return { context, markAll, viewport, lodFlags };
+  return { context, getViewport, markAll, viewport, lodFlags };
 }
 
 describe('LodSystem', () => {
@@ -42,55 +43,49 @@ describe('LodSystem', () => {
     expect(lodFlags.showShadows).toBe(false);
     expect(lodFlags.showContainerLabels).toBe(false);
     expect(lodFlags.solidFills).toBe(true);
+
+    const dim = makeContext(0.15);
+    const cold = new LodSystem();
+    cold.init(dim.context);
+    expect(dim.lodFlags.showShadows).toBe(false);
+    dim.viewport.scale = 1;
+    cold.update(makeDirty({ viewport: true }));
+    expect(dim.lodFlags).toEqual(FULL_DETAIL);
+    expect(dim.markAll).not.toHaveBeenCalled();
   });
 
-  it('does nothing when the frame is not a viewport change (O(1) on pan)', () => {
-    const { context, markAll } = makeContext(1);
-    const sys = new LodSystem();
-    sys.init(context);
-    sys.update(makeDirty({ viewport: false, nodes: new Set(['a']) }));
-    expect(markAll).not.toHaveBeenCalled();
-  });
+  it('only reads viewport dirtiness and publishes changes without invalidating the scene', () => {
+    const { context, getViewport, markAll, viewport, lodFlags } = makeContext(1);
+    const system = new LodSystem();
+    system.init(context);
+    expect(lodFlags).toEqual(FULL_DETAIL);
+    getViewport.mockClear();
 
-  it('does nothing on a viewport change that stays in the same band', () => {
-    const { context, markAll, viewport } = makeContext(1);
-    const sys = new LodSystem();
-    sys.init(context);
-    // 1 → 1.5 is still the [1, 2) band → same step → no markAll.
-    viewport.scale = 1.5;
-    sys.update(makeDirty({ viewport: true }));
-    expect(markAll).not.toHaveBeenCalled();
-  });
-
-  it('updates flags without invalidating the scene when zoom crosses a boundary', () => {
-    const { context, markAll, viewport, lodFlags } = makeContext(1);
-    const sys = new LodSystem();
-    sys.init(context);
-    expect(lodFlags.showShadows).toBe(true);
-
-    // Zoom well out, clearly below the shadow + label thresholds (and their
-    // hysteresis dead-bands) but still above the text threshold.
     viewport.scale = 0.15;
-    sys.update(makeDirty({ viewport: true }));
-
+    system.update(makeDirty({ viewport: false, nodes: new Set(['a']) }));
+    expect(getViewport).not.toHaveBeenCalled();
+    expect(lodFlags).toEqual(FULL_DETAIL);
     expect(markAll).not.toHaveBeenCalled();
-    expect(lodFlags.showShadows).toBe(false);
-    expect(lodFlags.showContainerLabels).toBe(false);
-    expect(lodFlags.solidFills).toBe(true);
-    expect(lodFlags.showText).toBe(true); // text only hides VERY far out
-  });
 
-  it('restores flags without invalidating the scene when zooming back in', () => {
-    const { context, markAll, viewport, lodFlags } = makeContext(0.15);
-    const sys = new LodSystem();
-    sys.init(context);
-    expect(lodFlags.showShadows).toBe(false);
+    viewport.scale = 1.5;
+    system.update(makeDirty({ viewport: true }));
+    expect(lodFlags).toEqual(FULL_DETAIL);
+    expect(markAll).not.toHaveBeenCalled();
+
+    viewport.scale = 0.15;
+    system.update(makeDirty({ viewport: true }));
+    expect(lodFlags).toEqual({
+      showShadows: false,
+      showContainerLabels: false,
+      solidFills: true,
+      showText: true,
+    });
+    expect(markAll).not.toHaveBeenCalled();
 
     viewport.scale = 1;
-    sys.update(makeDirty({ viewport: true }));
-
-    expect(markAll).not.toHaveBeenCalled();
+    system.update(makeDirty({ viewport: true }));
     expect(lodFlags).toEqual(FULL_DETAIL);
+    expect(markAll).not.toHaveBeenCalled();
   });
 
   it('does not flip flags when jittering within the hysteresis band at a threshold', () => {

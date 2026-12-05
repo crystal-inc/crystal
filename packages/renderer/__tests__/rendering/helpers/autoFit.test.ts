@@ -113,27 +113,17 @@ describe('projectAutoFitContainer', () => {
     expect(projection?.childOffset).toEqual({ x: 25, y: -25 });
   });
 
-  it('hugs a lone variant with no padding, so the set box IS the variant box', () => {
-    // Load-bearing beyond presentation: it makes "a set whose box coincides
-    // exactly with its child" a reachable document state, which every rule that
-    // compares a parent's box with a child's will meet — see the parent-entry
-    // guard, which answers it by asking whether the parent can be clicked at all.
-    const { set, variants } = componentSet(1);
-
-    const projection = projectAutoFitContainer(set, variants);
-
-    expect(projection?.transform).toMatchObject({ width: 200, height: 100 });
-    expect(projection?.childOffset).toEqual({ x: 20, y: 20 });
-  });
-
-  it('insets a set of two variants by its configured padding', () => {
+  it('hugs one variant exactly and insets a set of two variants', () => {
+    // Both source projections are pure. The 20-unit inset belongs only to
+    // the wrapper around multiple variants, not to the single-variant box.
     const { set, variants } = componentSet(2);
+    const single = projectAutoFitContainer(set, [variants[0]!]);
+    expect(single?.transform).toMatchObject({ width: 200, height: 100 });
+    expect(single?.childOffset).toEqual({ x: 20, y: 20 });
 
-    const projection = projectAutoFitContainer(set, variants);
-
-    // Union is 200x260; 20 units on every side make it 240x300.
-    expect(projection?.transform).toMatchObject({ width: 240, height: 300 });
-    expect(projection?.childOffset).toEqual({ x: 0, y: 0 });
+    const pair = projectAutoFitContainer(set, variants);
+    expect(pair?.transform).toMatchObject({ width: 240, height: 300 });
+    expect(pair?.childOffset).toEqual({ x: 0, y: 0 });
   });
 
   it('preserves child placement while refitting a rotated and mirrored container', () => {

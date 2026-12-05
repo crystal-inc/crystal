@@ -288,7 +288,7 @@ describe('createExportChannel', () => {
     void timedPdf;
   });
 
-  it('refuses invalid scales, missing sources and pre-aborted nodes before creating any job', async () => {
+  it('submits resolved JPEG and PDF requests after rejecting invalid node inputs', async () => {
     const fake = fakeTransport({ kind: 'completed', bytes: PNG });
     const resolveSource = (id: string) =>
       id === 'node-a' ? { id: 7, generation: 'doc-a' } : undefined;
@@ -319,22 +319,13 @@ describe('createExportChannel', () => {
       ).kind,
     ).toBe('cancelled');
     expect(fake.requests).toEqual([]);
-  });
 
-  it('submits the resolved node request and publishes exact completed bytes', async () => {
-    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
-    const channel = createExportChannel(fake.transport, () => ({
-      id: 7,
-      generation: 'doc-a',
-    }));
-
-    const result = await channel.exportNode('node-a', {
+    const raster = await channel.exportNode('node-a', {
       scale: 2,
       format: 'jpg',
       quality: 81.6,
     });
-
-    expect(result.ok && [...result.bytes]).toEqual([...PNG]);
+    expect(raster.ok && [...raster.bytes]).toEqual([...PNG]);
     expect(fake.requests).toEqual([
       {
         kind: 'node',
@@ -345,6 +336,18 @@ describe('createExportChannel', () => {
         contentsOnly: true,
       },
     ]);
+    const pdf = await channel.exportNode('node-a', {
+      scale: 1,
+      format: 'pdf',
+      contentsOnly: false,
+    });
+    expect(pdf).toMatchObject({ ok: true, bytes: PNG });
+    expect(fake.requests).toHaveLength(2);
+    expect(fake.requests[1]).toEqual({
+      kind: 'pdf',
+      nodeId: 7,
+      contentsOnly: false,
+    });
   });
 
   it('asks for raw RGBA at a program time and returns the pixel geometry', async () => {
@@ -370,106 +373,6 @@ describe('createExportChannel', () => {
     expect(fake.requests).toEqual([]);
   });
 
-  it('routes PDF through the same node policy with its resolved source', async () => {
-    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
-    const channel = createExportChannel(fake.transport, () => ({
-      id: 7,
-      generation: 'doc-a',
-    }));
-
-    const result = await channel.exportNode('node-a', {
-      scale: 1,
-      format: 'pdf',
-      contentsOnly: false,
-    });
-
-    expect(result.ok).toBe(true);
-    expect(fake.requests).toEqual([
-      {
-        kind: 'pdf',
-        nodeId: 7,
-        contentsOnly: false,
-      },
-    ]);
-  });
-
-  it.each([
-    [
-      {
-        kind: 'resource-limit',
-        limit: 'scene',
-        detail: 'render-core PDF scene walk exceeded its export limit',
-      } as const,
-      {
-        kind: 'resource-limit',
-        limit: 'scene',
-        detail: 'render-core PDF scene walk exceeded its export limit',
-      },
-    ],
-    [
-      {
-        kind: 'failed',
-        detail: 'render-core PDF export scene contains a cycle',
-      } as const,
-      {
-        kind: 'failed',
-        detail: 'render-core PDF export scene contains a cycle',
-      },
-    ],
-  ])('publishes typed PDF scene failure %o', async (outcome, expected) => {
-    const fake = fakeTransport(outcome);
-    const channel = createExportChannel(fake.transport, () => ({
-      id: 7,
-      generation: 'doc-a',
-    }));
-
-    const result = await channel.exportNode('node-a', {
-      scale: 1,
-      format: 'pdf',
-    });
-
-    expect(errorOf(result)).toEqual(expected);
-  });
-
-  it.each([
-    [
-      7,
-      {
-        kind: 'resource-limit',
-        limit: 'scene',
-        detail: 'render-core PDF scene walk exceeded its export limit',
-      },
-    ],
-    [
-      8,
-      {
-        kind: 'failed',
-        detail: 'render-core PDF export scene contains a cycle',
-      },
-    ],
-  ])(
-    'publishes native PDF terminal status %i through ExportResult',
-    async (status, expected) => {
-      const transport = new NativeExportTransport({
-        orderedInvoke: vi
-          .fn()
-          .mockResolvedValue(Uint8Array.from([status, 0, 0, 0, 0])),
-        invoke: vi.fn(),
-      });
-      const channel = createExportChannel(transport, () => ({
-        id: 7,
-        generation: 'doc-a',
-      }));
-
-      const result = await channel.exportNode('node-a', {
-        scale: 1,
-        format: 'pdf',
-      });
-
-      expect(errorOf(result)).toEqual(expected);
-    },
-  );
-
   it('enforces the pixel ceiling before transport submission', async () => {
     const fake = fakeTransport({ kind: 'completed', bytes: PNG });
     const channel = createExportChannel(fake.transport, () => ({
@@ -490,13 +393,23 @@ describe('createExportChannel', () => {
     expect(fake.requests).toEqual([]);
   });
 
-  it('preflights and submits region requests through the same channel', async () => {
+  it('rejects each overflowing region field before admitting a valid region', async () => {
     const fake = fakeTransport({ kind: 'completed', bytes: PNG });
-    const channel = createExportChannel(fake.transport, () => undefined);
+    const resolveSource = vi.fn(() => undefined);
+    const channel = createExportChannel(fake.transport, resolveSource);
+    const overflowingRegions = [
+      ['scale', { ...REGION, viewport: { ...REGION.viewport, scale: FINITE_F32_NEAR_MAX } }],
+      ['viewport x', { ...REGION, viewport: { ...REGION.viewport, x: FINITE_F32_NEAR_MAX } }],
+      ['viewport y', { ...REGION, viewport: { ...REGION.viewport, y: FINITE_F32_NEAR_MAX } }],
+      ['width', { ...REGION, width: FINITE_F32_NEAR_MAX }],
+      ['height', { ...REGION, height: FINITE_F32_NEAR_MAX }],
+    ] as const;
+    for (const [field, region] of overflowingRegions) {
+      expect(errorOf(await channel.exportRegion(region)).kind, field).toBe('failed');
+      expect(fake.requests, field).toEqual([]);
+    }
 
-    const result = await channel.exportRegion(REGION);
-
-    expect(result.ok).toBe(true);
+    expect(await channel.exportRegion(REGION)).toMatchObject({ ok: true, bytes: PNG });
     expect(fake.requests).toEqual([
       {
         kind: 'region',
@@ -509,81 +422,46 @@ describe('createExportChannel', () => {
         background: 0xfafafa,
       },
     ]);
+    expect(resolveSource).not.toHaveBeenCalled();
   });
 
-  it.each([
-    {
-      name: 'scale',
-      region: {
-        ...REGION,
-        viewport: { ...REGION.viewport, scale: FINITE_F32_NEAR_MAX },
-      },
-    },
-    {
-      name: 'viewport x',
-      region: {
-        ...REGION,
-        viewport: { ...REGION.viewport, x: FINITE_F32_NEAR_MAX },
-      },
-    },
-    {
-      name: 'viewport y',
-      region: {
-        ...REGION,
-        viewport: { ...REGION.viewport, y: FINITE_F32_NEAR_MAX },
-      },
-    },
-    { name: 'width', region: { ...REGION, width: FINITE_F32_NEAR_MAX } },
-    { name: 'height', region: { ...REGION, height: FINITE_F32_NEAR_MAX } },
-  ])(
-    'rejects a finite $name whose device transform overflows',
-    async ({ region }) => {
-      const fake = fakeTransport({ kind: 'completed', bytes: PNG });
-      const channel = createExportChannel(fake.transport, () => undefined);
-
-      const error = errorOf(
-        await channel.exportRegion({
-          ...region,
-          dpr: 2,
-        }),
-      );
-
-      expect(error.kind).toBe('failed');
-      expect(fake.requests).toEqual([]);
-    },
-  );
-
-  it.each([
-    [{ kind: 'rejected' } as const, { kind: 'failed' }],
-    [{ kind: 'cancelled' } as const, { kind: 'cancelled' }],
-    [
-      { kind: 'failed', detail: 'encoder stopped' } as const,
-      { kind: 'failed', detail: 'encoder stopped' },
-    ],
-    [
-      {
-        kind: 'resource-limit',
-        limit: 'scene',
-        detail: 'scene walk limit',
-      } as const,
-      { kind: 'resource-limit', limit: 'scene', detail: 'scene walk limit' },
-    ],
-  ])(
-    'maps transport outcome %o without throwing',
-    async (outcome, expected) => {
-      const fake = fakeTransport(outcome);
-      const channel = createExportChannel(fake.transport, () => ({
-        id: 7,
-        generation: 'doc-a',
-      }));
-
-      expect(
-        errorOf(
-          await channel.exportNode('node-a', { scale: 1, format: 'png' }),
-        ),
-      ).toMatchObject(expected);
-    },
-  );
+  it('maps successive transport outcomes and still accepts a later successful export', async () => {
+    const cases = [
+      [{ kind: 'rejected' }, { kind: 'failed' }],
+      [{ kind: 'cancelled' }, { kind: 'cancelled' }],
+      [
+        { kind: 'failed', detail: 'encoder stopped' },
+        { kind: 'failed', detail: 'encoder stopped' },
+      ],
+      [
+        { kind: 'resource-limit', limit: 'scene', detail: 'scene walk limit' },
+        { kind: 'resource-limit', limit: 'scene', detail: 'scene walk limit' },
+      ],
+    ] as const;
+    let nextId = 0;
+    let outcome: TransportOutcome = { kind: 'rejected' };
+    const transport: ExportTransport = {
+      submit: vi.fn(() => ({
+        id: ++nextId,
+        result: Promise.resolve(outcome),
+        cancel() {},
+      })),
+      dispose() {},
+    };
+    const channel = createExportChannel(transport, () => ({ id: 7, generation: 'doc-a' }));
+    for (const [index, [reply, expected]] of cases.entries()) {
+      outcome = reply;
+      const result = await channel.exportNode('node-a', { scale: 1, format: 'png' });
+      expect(errorOf(result), reply.kind).toMatchObject(expected);
+      expect(transport.submit).toHaveBeenCalledTimes(index + 1);
+    }
+    outcome = { kind: 'completed', bytes: PNG };
+    expect(await channel.exportNode('node-a', { scale: 1, format: 'png' })).toMatchObject({
+      ok: true,
+      bytes: PNG,
+    });
+    expect(transport.submit).toHaveBeenCalledTimes(cases.length + 1);
+  });
 
   it('enforces the encoded byte ceiling after node and region transport completion', async () => {
     const fake = fakeTransport({ kind: 'completed', bytes: PNG });

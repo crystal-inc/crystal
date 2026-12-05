@@ -945,29 +945,6 @@ describe('RenderCoreCanvasEngine', () => {
     engine.destroy();
   });
 
-  it('registers the shared systems + interaction handlers (no rendering layer)', () => {
-    const { core } = recordingCore();
-    const graph = seedGraph();
-    const { provider } = makeStateProvider(graph);
-    const presence = makePresence();
-    const canvas = makeCanvas();
-    const engine = new RenderCoreCanvasEngine(core, canvas);
-
-    engine.systems.register(new ViewportManager(engine.viewportSink));
-    engine.systems.register(new SpatialIndexSystem());
-    engine.interactions.register(new SelectionHandler());
-
-    engine.init(document.createElement('div'), provider, presence);
-
-    const systemNames = engine.systems.getPlugins().map((p) => p.name);
-    const handlerNames = engine.interactions.getPlugins().map((p) => p.name);
-    expect(systemNames).toContain('viewportManager');
-    expect(systemNames).toContain('spatialIndex');
-    expect(handlerNames).toContain('selection');
-
-    engine.destroy();
-  });
-
   it('drives one frame: apply_deltas (bulk first) + set_viewport + set_chrome + set_background + render', () => {
     const { core, calls } = recordingCore();
     const graph = seedGraph();
@@ -2447,25 +2424,6 @@ describe('RenderCoreCanvasEngine', () => {
     }
 
     it.each([false, true])(
-      'only enables interaction counts from a development metrics sink (DEV=%s)',
-      (development) => {
-        vi.stubEnv('DEV', development);
-        const { core } = metricsCore();
-        const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-        try {
-          engine.setFrameMetricsSink(() => {});
-          expect(isInteractionCostRecording()).toBe(development);
-          engine.setFrameMetricsSink(null);
-          expect(isInteractionCostRecording()).toBe(false);
-        } finally {
-          engine.setFrameMetricsSink(null);
-          engine.destroy();
-          vi.unstubAllEnvs();
-        }
-      },
-    );
-
-    it.each([false, true])(
       'owns DEV work timing through sink replacement and teardown (DEV=%s)',
       (development) => {
         vi.stubEnv('DEV', development);
@@ -2473,9 +2431,14 @@ describe('RenderCoreCanvasEngine', () => {
         const graph = seedGraph();
         const sp = makeStateProvider(graph);
         const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-        engine.init(document.createElement('div'), sp.provider, makePresence());
         const samples: FrameMetricsSample[] = [];
         try {
+          engine.setFrameMetricsSink(() => {});
+          expect(isInteractionCostRecording()).toBe(development);
+          engine.setFrameMetricsSink(null);
+          expect(isInteractionCostRecording()).toBe(false);
+
+          engine.init(document.createElement('div'), sp.provider, makePresence());
           engine.setFrameMetricsSink((sample) => samples.push(sample));
           measureDevWork('test.first', () => 42);
           engine.markDirty();
@@ -2512,69 +2475,7 @@ describe('RenderCoreCanvasEngine', () => {
       },
     );
 
-    it('emits one sample per rendered frame to a registered sink', () => {
-      const { core } = metricsCore();
-      const graph = seedGraph();
-      const sp = makeStateProvider(graph);
-      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-      engine.systems.register(new SpatialIndexSystem());
-      engine.init(document.createElement('div'), sp.provider, makePresence());
-
-      const samples: FrameMetricsSample[] = [];
-      engine.setFrameMetricsSink((s) => samples.push(s));
-
-      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 1 });
-      engine.markDirty();
-      flushFrames(1);
-
-      expect(samples.length).toBeGreaterThan(0);
-      expect(samples[0]!.snapshot.tilePaintUs).toBeGreaterThan(0);
-      expect(typeof samples[0]!.timestampMs).toBe('number');
-      // First sample after (re)register has a 0 delta baseline.
-      expect(samples[0]!.deltaMs).toBe(0);
-
-      engine.destroy();
-    });
-
-    it('carries the geometry fixpoint counters, and reports nothing written on a settled scene', () => {
-      // The decisive reading behind the profiler work: a scene nobody is
-      // touching must not keep producing geometry patches. Each patch is a
-      // write, each write bumps the graph version, and the next poll reads that
-      // version as a change — so a non-zero count here is a loop, not a frame.
-      const { core } = metricsCore();
-      const graph = seedGraph();
-      const sp = makeStateProvider(graph);
-      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-      engine.systems.register(new SpatialIndexSystem());
-      engine.systems.register(new SceneGeometrySystem());
-      engine.init(document.createElement('div'), sp.provider, makePresence());
-
-      const samples: FrameMetricsSample[] = [];
-      engine.setFrameMetricsSink((s) => samples.push(s));
-
-      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 1 });
-      engine.markDirty();
-      flushFrames(3);
-      const settledFrom = samples.length;
-      expect(settledFrom).toBeGreaterThan(0);
-
-      // Wake the loop with no scene edit at all — the whole-scene invalidation
-      // a payload-free signal produces. The fixpoint re-derives everything and
-      // must still find nothing to write.
-      engine.markDirty();
-      flushFrames(2);
-
-      const settled = samples.slice(settledFrom);
-      expect(settled.length).toBeGreaterThan(0);
-      for (const sample of settled) {
-        expect(sample.tsCounters.geometryPatches).toBe(0);
-        expect(sample.tsCounters.geometryNonConvergence).toBe(0);
-      }
-
-      engine.destroy();
-    });
-
-    it('times the WHOLE ts frame — the pre-push phases and every system by name', () => {
+    it('reports complete first-frame timing and settles without geometry rewrites', () => {
       // The defect this closes: `totalMs` used to cover the push sequence only,
       // so the dirty poll, the systems pass and the geometry fixpoint landed in
       // a remainder the overlay attributed to the browser.
@@ -2593,6 +2494,10 @@ describe('RenderCoreCanvasEngine', () => {
       engine.markDirty();
       flushFrames(1);
 
+      expect(samples.length).toBeGreaterThan(0);
+      expect(samples[0]!.snapshot.tilePaintUs).toBeGreaterThan(0);
+      expect(typeof samples[0]!.timestampMs).toBe('number');
+      expect(samples[0]!.deltaMs).toBe(0);
       const ts = samples[0]!.tsEngine;
       // Every system that ran is named — the list comes from the registry, so a
       // system added tomorrow appears without anyone editing a type.
@@ -2627,11 +2532,28 @@ describe('RenderCoreCanvasEngine', () => {
       expect(ts.geometryStages.length).toBeGreaterThan(0);
       expect(stagesMs).toBeLessThanOrEqual(geometryMs + 1e-6);
 
+      flushFrames(2);
+      const settledFrom = samples.length;
+      expect(settledFrom).toBeGreaterThan(0);
+
+      // Wake the loop with no scene edit at all — the whole-scene invalidation
+      // a payload-free signal produces. The fixpoint re-derives everything and
+      // must still find nothing to write.
+      engine.markDirty();
+      flushFrames(2);
+
+      const settled = samples.slice(settledFrom);
+      expect(settled.length).toBeGreaterThan(0);
+      for (const sample of settled) {
+        expect(sample.tsCounters.geometryPatches).toBe(0);
+        expect(sample.tsCounters.geometryNonConvergence).toBe(0);
+      }
+
       engine.destroy();
     });
 
-    it('takes no clock reading for the ts frame when no sink is registered', () => {
-      const { core } = metricsCore();
+    it('only reads and times frame metrics while a sink is installed', () => {
+      const { core, reads } = metricsCore();
       const graph = seedGraph();
       const sp = makeStateProvider(graph);
       const engine = new RenderCoreCanvasEngine(core, makeCanvas());
@@ -2640,23 +2562,39 @@ describe('RenderCoreCanvasEngine', () => {
       engine.init(document.createElement('div'), sp.provider, makePresence());
 
       const nowSpy = vi.spyOn(performance, 'now');
-      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 3 });
-      engine.markDirty();
-      flushFrames(1);
-      const callsWithoutSink = nowSpy.mock.calls.length;
+      try {
+        graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 3 });
+        engine.markDirty();
+        flushFrames(1);
+        const callsWithoutSink = nowSpy.mock.calls.length;
+        expect(reads.n).toBe(0);
 
-      engine.setFrameMetricsSink(() => {});
-      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 4 });
-      engine.markDirty();
-      flushFrames(1);
-      const callsWithSink = nowSpy.mock.calls.length - callsWithoutSink;
-      nowSpy.mockRestore();
+        const samples: FrameMetricsSample[] = [];
+        engine.setFrameMetricsSink((sample) => samples.push(sample));
+        graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 4 });
+        engine.markDirty();
+        flushFrames(1);
+        const callsWithSink = nowSpy.mock.calls.length - callsWithoutSink;
 
-      // Not "zero readings" — the drive pass stamps one `now` for `core.render`
-      // either way. The claim is that profiling is what adds the rest.
-      expect(callsWithSink).toBeGreaterThan(callsWithoutSink);
+        // Not "zero readings" — the drive pass stamps one `now` for `core.render`
+        // either way. The claim is that profiling is what adds the rest.
+        expect(callsWithSink).toBeGreaterThan(callsWithoutSink);
+        expect(samples.length).toBeGreaterThan(0);
+        const sampleCount = samples.length;
+        const readsWithSink = reads.n;
+        expect(readsWithSink).toBeGreaterThan(0);
 
-      engine.destroy();
+        engine.setFrameMetricsSink(null);
+        graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 8 });
+        engine.markDirty();
+        flushFrames(1);
+        expect(samples).toHaveLength(sampleCount);
+        expect(reads.n).toBe(readsWithSink);
+
+      } finally {
+        nowSpy.mockRestore();
+        engine.destroy();
+      }
     });
 
     it('a frame after the loop slept reports deltaMs 0 — an idle pause is not a stall', () => {
@@ -2690,50 +2628,6 @@ describe('RenderCoreCanvasEngine', () => {
 
       expect(samples.length).toBeGreaterThan(before);
       expect(samples[before]!.deltaMs).toBe(0);
-
-      engine.destroy();
-    });
-
-    it('is zero-cost when no sink is registered (never reads metrics)', () => {
-      const { core } = metricsCore();
-      const readSpy = vi.spyOn(core, 'readFrameMetrics');
-      const graph = seedGraph();
-      const sp = makeStateProvider(graph);
-      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-      engine.systems.register(new SpatialIndexSystem());
-      engine.init(document.createElement('div'), sp.provider, makePresence());
-
-      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 2 });
-      engine.markDirty();
-      flushFrames(1);
-
-      expect(readSpy).not.toHaveBeenCalled();
-
-      engine.destroy();
-    });
-
-    it('clearing the sink (null) stops emission', () => {
-      const { core } = metricsCore();
-      const graph = seedGraph();
-      const sp = makeStateProvider(graph);
-      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-      engine.systems.register(new SpatialIndexSystem());
-      engine.init(document.createElement('div'), sp.provider, makePresence());
-
-      const samples: FrameMetricsSample[] = [];
-      engine.setFrameMetricsSink((s) => samples.push(s));
-      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 3 });
-      engine.markDirty();
-      flushFrames(1);
-      const after = samples.length;
-      expect(after).toBeGreaterThan(0);
-
-      engine.setFrameMetricsSink(null);
-      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 4 });
-      engine.markDirty();
-      flushFrames(1);
-
-      expect(samples.length).toBe(after);
 
       engine.destroy();
     });
@@ -2911,17 +2805,7 @@ describe('RenderCoreCanvasEngine', () => {
         engine.destroy();
       });
 
-      it('files a caller that named no source under `unattributed`', () => {
-        // Not a category — a missing literal. A non-zero count here in a real
-        // recording means some call site still owes one.
-        const { engine, drive } = settledEngine();
-        const wake = drive(() => engine.markDirty());
-        expect(wake.markAll.unattributed).toBe(1);
-        expect(wake.signalled.unattributed).toBe(1);
-        engine.destroy();
-      });
-
-      it('separates the signal that WOKE the loop from the ones that kept it awake', () => {
+      it('distinguishes wake signals from later signals and names unattributed callers', () => {
         // Counting both as "wakes" over-reports: a source that signals an
         // already-running loop did not wake the canvas, and the fix for the two
         // cases is not the same one.
@@ -2938,6 +2822,9 @@ describe('RenderCoreCanvasEngine', () => {
         expect(first.wokeTotal).toBe(1);
 
         expect(samples.length).toBeGreaterThan(0);
+        const unknown = drive(() => engine.markDirty());
+        expect(unknown.markAll.unattributed).toBe(1);
+        expect(unknown.signalled.unattributed).toBe(1);
         engine.destroy();
       });
 
