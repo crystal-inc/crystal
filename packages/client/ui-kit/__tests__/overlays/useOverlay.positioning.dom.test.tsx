@@ -128,7 +128,7 @@ it('treats a virtual anchor context element as its interaction trigger', async (
     getBoundingClientRect: () => new DOMRect(80, 90, 0, 0),
   };
   const onDismiss = vi.fn();
-  render(<Overlay anchor={anchor} onDismiss={onDismiss} />);
+  render(<Overlay anchor={anchor} onDismiss={onDismiss} viewportPadding={12} />);
   await waitFor(() =>
     expect(screen.getByRole('dialog').style.transform).toBe(
       'translate(80px, 94px)',
@@ -142,8 +142,9 @@ it('treats a virtual anchor context element as its interaction trigger', async (
 
 it('releases the old geometry when its anchor becomes null and can attach again', async () => {
   const getBoundingClientRect = vi.fn(() => new DOMRect(80, 90, 0, 0));
-  const { rerender } = render(<Overlay anchor={{ getBoundingClientRect }} />);
+  const { rerender } = render(<Overlay anchor={null} />);
   const overlay = screen.getByRole('dialog');
+  rerender(<Overlay anchor={{ getBoundingClientRect }} />);
   await waitFor(() =>
     expect(overlay.style.transform).toBe('translate(80px, 94px)'),
   );

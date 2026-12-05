@@ -17,14 +17,20 @@ describe('<ColorSwatch> element semantics', () => {
     expect(onClick).toHaveBeenCalledOnce();
   });
 
-  it('renders a NON-button (no <button>) when presentational, so it can live inside another <button>', () => {
+  it('shows a compact mixed marker on a presentational swatch without nesting buttons', () => {
     // Without an onClick the swatch is decorative — it must NOT be a <button>, or
     // placing it inside a color-row <button> nests buttons (invalid HTML → React
     // hydration error). It still renders the swatch box.
-    const { container } = render(<ColorSwatch paint={RED} />);
+    const { container, rerender } = render(<ColorSwatch paint={RED} mixed />);
     expect(screen.queryByRole('button')).toBeNull();
     expect(container.querySelector('button')).toBeNull();
-    expect(container.querySelector('span')).not.toBeNull();
+    expect(container.firstElementChild?.tagName).toBe('SPAN');
+    expect(screen.getByText('M')).not.toBeNull();
+
+    rerender(<ColorSwatch paint={RED} />);
+    expect(container.firstElementChild?.tagName).toBe('SPAN');
+    expect(container.querySelector('button')).toBeNull();
+    expect(screen.queryByText('M')).toBeNull();
   });
 
   it('renders the flat appearance without a border and with a compact shadow', () => {

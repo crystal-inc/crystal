@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 describe('<Toaster> + notify()', () => {
-  it('uses the library live region once and offers a primary recovery action', async () => {
+  it('announces errors once and dismisses error and info notifications after their actions', async () => {
     const user = userEvent.setup();
     render(<Toaster />);
     act(() => {
@@ -35,6 +35,14 @@ describe('<Toaster> + notify()', () => {
     await waitFor(() =>
       expect(screen.queryByText('Could not save your changes.')).toBeNull(),
     );
+
+    const action = vi.fn();
+    act(() => {
+      notify('Undo?', { durationMs: 0, button: { text: 'Undo', action } });
+    });
+    await user.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(action).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByText('Undo?')).toBeNull());
   });
 
   it('renders and dismisses a corner notification as an accessible status region', async () => {
@@ -116,18 +124,7 @@ describe('<Toaster> + notify()', () => {
     await waitFor(() => expect(screen.queryByText('Bound color')).toBeNull());
   });
 
-  it('auto-dismisses after durationMs', async () => {
-    render(<Toaster />);
-    act(() => {
-      notify('Transient', { durationMs: 30 });
-    });
-    expect(await screen.findByText('Transient')).toBeTruthy();
-    await waitFor(() => expect(screen.queryByText('Transient')).toBeNull(), {
-      timeout: 2000,
-    });
-  });
-
-  it('keeps a startup notification while a default notification expires', async () => {
+  it('expires short and default notifications without closing the startup notice', async () => {
     vi.useFakeTimers();
     notify('Persistent startup notice', { durationMs: 0 });
     render(<Toaster />);
@@ -137,28 +134,26 @@ describe('<Toaster> + notify()', () => {
     expect(screen.getByText('Persistent startup notice')).toBeTruthy();
     act(() => {
       notify('Default duration');
+      notify('Transient', { durationMs: 30 });
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1);
     });
     expect(screen.getByText('Default duration')).toBeTruthy();
+    expect(screen.getByText('Transient')).toBeTruthy();
+
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000);
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(screen.queryByText('Transient')).toBeNull();
+    expect(screen.getByText('Default duration')).toBeTruthy();
+    expect(screen.getByText('Persistent startup notice')).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
     });
     expect(screen.queryByText('Default duration')).toBeNull();
     expect(screen.getByText('Persistent startup notice')).toBeTruthy();
-  });
-
-  it('a button toast fires its action and dismisses on click', async () => {
-    const user = userEvent.setup();
-    const action = vi.fn();
-    render(<Toaster />);
-    act(() => {
-      notify('Undo?', { durationMs: 0, button: { text: 'Undo', action } });
-    });
-    await user.click(await screen.findByRole('button', { name: 'Undo' }));
-    expect(action).toHaveBeenCalledOnce();
-    await waitFor(() => expect(screen.queryByText('Undo?')).toBeNull());
   });
 
   it('shows a canvas notification at the top of a mounted canvas, else in the app corner', async () => {

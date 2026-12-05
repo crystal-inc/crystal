@@ -13,15 +13,7 @@ function Harness({ initial, label }: { initial: boolean; label: string }) {
 describe('<Toggle>', () => {
   afterEach(() => cleanup());
 
-  it('exposes a native checkbox with the forwarded accessible name + checked state', () => {
-    render(<Harness initial label='Show icon' />);
-    const box = screen.getByRole('checkbox', {
-      name: 'Show icon',
-    }) as HTMLInputElement;
-    expect(box.checked).toBe(true);
-  });
-
-  it('toggles on click and reports the new checked value', async () => {
+  it('exposes a named checkbox that turns on and off', async () => {
     const user = userEvent.setup();
     render(<Harness initial={false} label='Show icon' />);
     const box = screen.getByRole('checkbox', {
@@ -31,6 +23,9 @@ describe('<Toggle>', () => {
 
     await user.click(box);
     expect(box.checked).toBe(true);
+
+    await user.click(box);
+    expect(box.checked).toBe(false);
   });
 
   it('does not fire onChange when disabled', async () => {

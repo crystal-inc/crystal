@@ -36,29 +36,20 @@ function Harness({ restoreFocus }: { restoreFocus: boolean }) {
 describe('useDeferredAutoFocus', () => {
   afterEach(() => cleanup());
 
-  it('takes focus after an overlay restores it elsewhere', async () => {
+  it('takes focus after overlay restoration and selects the name for replacement', async () => {
     const user = userEvent.setup();
     render(<Harness restoreFocus />);
 
     await user.click(screen.getByRole('button', { name: 'Rename' }));
 
-    const input = screen.getByRole('textbox', { name: 'Name' });
-    await waitFor(() => expect(document.activeElement).toBe(input));
-  });
-
-  it('selects the existing text so typing replaces it', async () => {
-    const user = userEvent.setup();
-    render(<Harness restoreFocus={false} />);
-
-    await user.click(screen.getByRole('button', { name: 'Rename' }));
-
-    const input = screen.getByRole('textbox', {
+    const input = screen.getByRole<HTMLInputElement>('textbox', {
       name: 'Name',
-    }) as HTMLInputElement;
+    });
     await waitFor(() => expect(document.activeElement).toBe(input));
-
     expect(input.selectionStart).toBe(0);
     expect(input.selectionEnd).toBe('Untitled'.length);
+    await user.keyboard('Cover');
+    expect(input.value).toBe('Cover');
   });
 
   it('leaves a caret the user already placed alone', async () => {
