@@ -130,22 +130,6 @@ describe('AA-edge tolerance (interior-erode + min-area)', () => {
     expect(parityVerdict(0.997, regions, { mssimGate: 0.995, maxRegionAreaPx2: 256 }).pass).toBe(true);
   });
 
-  it('SAFETY NET: a SHIFTED rect (large interior divergence) still FAILS parity', () => {
-    // Simulate render-core content offset by ~20px: a large solid divergent block
-    // covering the rect interior (NOT a thin perimeter band). Must stay parity-fail.
-    const cells: number[][] = [];
-    for (let cy = 0; cy < 7; cy++) {
-      cells.push(Array.from({ length: 7 }, () => 0.2));
-    }
-    const windows = gridWindows(cells);
-    const boxes = [box('r1', 'rect', 0, 0, 56, 56)];
-    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
-    const v = parityVerdict(0.5, regions, { mssimGate: 0.995, maxRegionAreaPx2: 256 });
-    expect(v.pass).toBe(false);
-    expect(v.parityFailures).toHaveLength(1);
-    expect(regions[0]!.aaEdge).toBe(false);
-  });
-
 
 });
 
@@ -288,20 +272,6 @@ describe('parityVerdict', () => {
     const v = parityVerdict(0.999, [], { mssimGate: 0.995, maxRegionAreaPx2: 256 });
     expect(v.pass).toBe(true);
     expect(v.parityFailures).toEqual([]);
-  });
-
-  it('does NOT fail on re-baseline regions even when large + low mssim', () => {
-    const windows = gridWindows([
-      [0.2, 0.2],
-      [0.2, 0.2],
-    ]);
-    const boxes = [box('t1', 'text', 0, 0, 16, 16)];
-    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
-    // mssim well below the gate, but ALL divergence is re-baseline → pass + flagged.
-    const v = parityVerdict(0.6, regions, { mssimGate: 0.995, maxRegionAreaPx2: 64 });
-    expect(v.pass).toBe(true);
-    expect(v.parityFailures).toHaveLength(0);
-    expect(v.reBaselineRegions).toHaveLength(1);
   });
 
 

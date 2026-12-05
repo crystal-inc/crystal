@@ -29,12 +29,13 @@ function paintRect(frame: RgbaFrame, rx: number, ry: number, rw: number, rh: num
 
 describe('computeSsim', () => {
   it('reports MSSIM ≈ 1 for two identical frames', () => {
-    const a = solidFrame(32, 32, 120, 60, 200);
-    const b = solidFrame(32, 32, 120, 60, 200);
+    const a = solidFrame(24, 16, 120, 60, 200);
+    const b = solidFrame(24, 16, 120, 60, 200);
     const result = computeSsim(a, b, { windowSize: 8 });
     expect(result.mssim).toBeCloseTo(1, 5);
-    // 32/8 = 4 windows per axis → 16 windows.
-    expect(result.windows.length).toBe(16);
+    // The non-square frame covers three columns and two rows.
+    expect(result.windowSize).toBe(8);
+    expect(result.windows).toHaveLength(6);
     for (const w of result.windows) expect(w.ssim).toBeGreaterThan(0.999);
   });
 
@@ -60,15 +61,6 @@ describe('computeSsim', () => {
     expect(elsewhere.ssim).toBeGreaterThan(0.999);
     // The global MSSIM dips below the parity gate (1 of 16 windows fully diverged).
     expect(result.mssim).toBeLessThan(0.995);
-  });
-
-  it('produces a window grid at the requested size + stride', () => {
-    const a = solidFrame(24, 16, 50, 50, 50);
-    const b = solidFrame(24, 16, 50, 50, 50);
-    const result = computeSsim(a, b, { windowSize: 8 });
-    // 24/8 = 3 across, 16/8 = 2 down → 6 windows.
-    expect(result.windows.length).toBe(6);
-    expect(result.windowSize).toBe(8);
   });
 
   it('throws on a frame-size mismatch', () => {

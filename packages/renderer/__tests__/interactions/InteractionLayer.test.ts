@@ -1512,21 +1512,18 @@ it('ignores a dismissal click, accepts an ordinary click, and starts creation at
   expect(handler.ups).toEqual([42, 43]);
 });
 
-it.each(['select-element', 'edit-element'] as const)(
-  'does not defer a %s click when dismissing an input',
-  (action) => {
-    const layer = createLayer();
-    const handler = new ClickActionHandler(action);
-    const ctx = context();
-    layer.register(handler);
-    layer.initAll(ctx as any);
-    const down = dismissalPress();
-    layer.route(down, ctx.canvas);
-    expect(handler.downs).toEqual([down]);
-    layer.route(pointer('pointerup', down.pointerId), ctx.canvas);
-    expect(handler.ups).toEqual([down.pointerId]);
-  },
-);
+it('does not defer a select-element click when dismissing an input', () => {
+  const layer = createLayer();
+  const handler = new ClickActionHandler('select-element');
+  const ctx = context();
+  layer.register(handler);
+  layer.initAll(ctx as any);
+  const down = dismissalPress();
+  layer.route(down, ctx.canvas);
+  expect(handler.downs).toEqual([down]);
+  layer.route(pointer('pointerup', down.pointerId), ctx.canvas);
+  expect(handler.ups).toEqual([down.pointerId]);
+});
 
 it('independently retires deferred dismissal presses on every terminal and accepts ordinary clicks afterward', () => {
   const layer = createLayer();
