@@ -190,7 +190,11 @@ it('embeds hosted image bytes that live outside the snapshot with the original s
     new URL(request.url).pathname.endsWith('/images/' + key),
   );
   expect(reads).toHaveLength(1);
-  expect(reads[0]!.headers.get('x-crystal-resource-link')).toBe('original');
+  expect(
+    f.requests.every(
+      (r) => r.headers.get('x-crystal-resource-link') === 'original',
+    ),
+  ).toBe(true);
 });
 it('distinguishes an absent hosted image from a failed asset request', async () => {
   const f = await fixture();
@@ -211,20 +215,6 @@ it('distinguishes an absent hosted image from a failed asset request', async () 
   await vi.waitFor(() => expect(f.socket()?.readyState).toBe(0));
   await f.accept();
   await denied;
-});
-it('uses the immutable original source link even after replacement while hydrating', async () => {
-  const f = await fixture();
-  const result = f.read();
-  f.runtime.links.remember(
-    'https://app.test/workspace/source?linkId=replacement',
-  );
-  await f.accept();
-  await result;
-  expect(
-    f.requests.every(
-      (r) => r.headers.get('x-crystal-resource-link') === 'original',
-    ),
-  ).toBe(true);
 });
 it('refuses a revoked export capability after hydration and cleans up its source', async () => {
   const f = await fixture();

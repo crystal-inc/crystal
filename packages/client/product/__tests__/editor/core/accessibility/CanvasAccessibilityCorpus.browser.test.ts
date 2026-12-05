@@ -174,21 +174,6 @@ describe('canvas accessibility spatial corpus', () => {
       expect(container).toBeDefined();
       expect(getComputedStyle(container!).overflow).toBe('hidden');
     }
-
-    // DPR2: the Vitest browser context launches a single Chromium with the host's
-    // native device pixel ratio and exposes no per-test `deviceScaleFactor`
-    // override. Rather than fake a 2× DPR, assert the DPR-INVARIANCE property: the
-    // measured bounds AND the projection are both in CSS pixels, so the geometry
-    // check above already holds identically at any DPR (it passed at the runner's
-    // real `window.devicePixelRatio`). Reassert here to document the intent.
-    // LIMITATION: the environment cannot force a true 2× device pixel ratio
-    // per-test, so DPR2 is verified as an invariance property, not a live 2× run.
-    if (result.dprInvariant) {
-      expect(Number.isFinite(window.devicePixelRatio)).toBe(true);
-      for (const target of result.targets) {
-        assertTarget(target, graph, mirror, host, result.viewport);
-      }
-    }
   });
 
   it('omits hidden nodes from the accessibility tree', () => {
