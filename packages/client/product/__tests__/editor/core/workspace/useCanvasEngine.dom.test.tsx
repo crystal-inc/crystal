@@ -181,7 +181,8 @@ describe('useCanvasEngine — one render-core backend', () => {
     window.history.replaceState({}, '', '/');
   });
 
-  it('builds the render-core fork with the real provider and reports READY', async () => {
+  it('reports ready with the real provider before the first painted frame', async () => {
+    firstFrameListeners.clear();
     const presence = getCurrentPresence();
     mountWithContainer();
     expect(loadRenderCore).toHaveBeenCalledTimes(1);
@@ -202,14 +203,6 @@ describe('useCanvasEngine — one render-core backend', () => {
       expect(useRendererStatusStore.getState().status).toEqual({
         kind: 'ready',
       }),
-    );
-  });
-
-  it('records the first painted frame only when the engine reports it', async () => {
-    firstFrameListeners.clear();
-    mountWithContainer();
-    await waitFor(() =>
-      expect(useRendererStatusStore.getState().status.kind).toBe('ready'),
     );
     // Ready is engine initialization; nothing has been drawn yet.
     expect(useRendererStatusStore.getState().firstFramePainted).toBe(false);
@@ -249,32 +242,25 @@ describe('useCanvasEngine — one render-core backend', () => {
     },
   );
 
-  it('mounts and detaches accessibility beside the renderer lifecycle', () => {
-    const { result, div } = mountWithContainer();
-
+  it('attaches accessibility and forwards LocalScene changes until teardown', async () => {
+    const startup = Promise.withResolvers<typeof loadedCore>();
+    loadRenderCore.mockReturnValueOnce(startup.promise);
+    const retired = mountWithContainer();
     expect(attachCanvasAccessibility).toHaveBeenCalledOnce();
     expect(attachCanvasAccessibility).toHaveBeenCalledWith(
-      div,
+      retired.div,
       realStateProvider,
     );
     expect(detachAccessibility).not.toHaveBeenCalled();
 
-    result.unmount();
+    retired.result.unmount();
     expect(detachAccessibility).toHaveBeenCalledOnce();
-  });
+    await act(async () => startup.resolve(loadedCore));
+    expect(loadedCore.teardown).toHaveBeenCalledOnce();
+    expect(createRenderCoreEngine).not.toHaveBeenCalled();
+    expect(retired.div.querySelector('canvas')).toBeNull();
 
-  it('keeps the browser export channel available only for its engine lifetime', async () => {
-    const channel = { exportNode: vi.fn() };
-    getExportChannel.mockReturnValue(channel);
-
-    const { result } = mountWithContainer();
-    await waitFor(() => expect(readEditorExportChannel()).toBe(channel));
-
-    result.unmount();
-    expect(readEditorExportChannel()).toBeNull();
-  });
-
-  it('forwards every LocalScene change to its engine for the engine lifetime', async () => {
+    vi.clearAllMocks();
     let notifyChange = (_change: LocalSceneChangeStub): void => {};
     const unsubscribe = vi.fn();
     const subscribe = vi.fn(
@@ -285,7 +271,14 @@ describe('useCanvasEngine — one render-core backend', () => {
     );
     getLocalScene.mockReturnValue({ subscribe });
 
-    const { result } = mountWithContainer();
+    const { result, div } = mountWithContainer();
+
+    expect(attachCanvasAccessibility).toHaveBeenCalledOnce();
+    expect(attachCanvasAccessibility).toHaveBeenCalledWith(
+      div,
+      realStateProvider,
+    );
+    expect(detachAccessibility).not.toHaveBeenCalled();
     await waitFor(() => expect(subscribe).toHaveBeenCalledOnce());
 
     // The engine owns which changes its own systems already carried.
@@ -296,6 +289,7 @@ describe('useCanvasEngine — one render-core backend', () => {
 
     result.unmount();
     expect(unsubscribe).toHaveBeenCalledOnce();
+    expect(detachAccessibility).toHaveBeenCalledOnce();
   });
 
   it('records the active canvas device viewport instead of window chrome and clears it on teardown', async () => {

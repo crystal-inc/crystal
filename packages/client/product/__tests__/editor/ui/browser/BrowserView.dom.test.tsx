@@ -403,8 +403,18 @@ it('toggles select mode from the toolbar', async () => {
   expect(session.setPicking).toHaveBeenCalledWith(true);
 });
 
-it('has no picked-element row; the actions live in the page', async () => {
-  await renderBrowser({ url: 'https://ex.com', selection: PICKED });
+it('uses the page pill for selection inserts and releases its listener on unmount', async () => {
+  capture.mockResolvedValue({
+    ok: true,
+    ir: IR,
+    name: 'Get started',
+    warnings: [],
+  });
+  const { actionListeners, main, press, unmount } = await renderBrowser({
+    url: 'https://ex.com',
+    selection: PICKED,
+  });
+  expect(actionListeners.size).toBe(1);
   expect(
     screen.queryByRole('toolbar', { name: 'Selected element' }),
   ).toBeNull();
@@ -413,19 +423,6 @@ it('has no picked-element row; the actions live in the page', async () => {
   expect(screen.queryByRole('button', { name: 'Clear selection' })).toBeNull();
   screen.getByRole('button', { name: 'Insert page' });
   screen.getByRole('button', { name: 'Select element' });
-});
-
-it('inserts the selection at the pane size when the page pill asks', async () => {
-  capture.mockResolvedValue({
-    ok: true,
-    ir: IR,
-    name: 'Get started',
-    warnings: [],
-  });
-  const { press, main } = await renderBrowser({
-    url: 'https://ex.com',
-    selection: PICKED,
-  });
   await press('insert');
   await waitFor(() =>
     expect(toast).toHaveBeenCalledWith('Inserted “Get started”', {}),
@@ -433,6 +430,9 @@ it('inserts the selection at the pane size when the page pill asks', async () =>
   expect(capture).toHaveBeenCalledWith(...pageCaptureArgs('selection'));
   expect(capture.mock.calls[0]![1].selection).toEqual(PICKED);
   expect(insert).toHaveBeenCalledWith(main, IR);
+
+  unmount();
+  expect(actionListeners.size).toBe(0);
 });
 
 it('says nothing was inserted when the held frame was deleted meanwhile', async () => {
@@ -535,16 +535,6 @@ it('copies through the native pill and brackets both copy and toolbar insert wit
       [false],
     ]),
   );
-});
-
-it('stops listening to the pill once the browser is gone', async () => {
-  const { actionListeners, unmount } = await renderBrowser({
-    url: 'https://ex.com',
-    selection: PICKED,
-  });
-  expect(actionListeners.size).toBe(1);
-  unmount();
-  expect(actionListeners.size).toBe(0);
 });
 
 it('inserts the whole page from the toolbar', async () => {

@@ -15,10 +15,10 @@ afterEach(() => {
 });
 
 describe('useTokenSetFilter', () => {
-  it('reports the narrowed Set and the last-used Set while they exist', async () => {
-    await renderWithDoc(<Probe />, {
-      setup: (doc) => {
-        doc.tokenStore.addSet({ id: 'core', name: 'Core', tokens: {} });
+  it('reports an active Set and falls back when it is deleted', async () => {
+    const { doc } = await renderWithDoc(<Probe />, {
+      setup: (workspace) => {
+        workspace.tokenStore.addSet({ id: 'core', name: 'Core', tokens: {} });
       },
     });
     act(() => {
@@ -29,18 +29,7 @@ describe('useTokenSetFilter', () => {
       filterSetId: 'core',
       lastUsedSetId: 'core',
     });
-  });
 
-  it('falls back to every Set when the filtered Set is deleted', async () => {
-    const { doc } = await renderWithDoc(<Probe />, {
-      setup: (workspace) => {
-        workspace.tokenStore.addSet({ id: 'core', name: 'Core', tokens: {} });
-      },
-    });
-    act(() => {
-      useActiveTokenSetStore.getState().filter('core');
-      useActiveTokenSetStore.getState().pick('core');
-    });
     await act(async () => {
       doc.tokenStore.removeSet('core');
     });
