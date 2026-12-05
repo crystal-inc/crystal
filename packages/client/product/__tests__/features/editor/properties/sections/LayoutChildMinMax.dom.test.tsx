@@ -85,20 +85,6 @@ afterEach(() => {
 });
 
 describe('Layout section — min/max size limits on a layout child', () => {
-  it('reveals the min/max inputs when the size-limit toggle is pressed', async () => {
-    const { user } = await renderChild();
-    // Collapsed by default (no clamp set).
-    expect(screen.queryByLabelText('Max width')).toBeNull();
-
-    await user.click(
-      screen.getByRole('button', { name: 'Toggle size limits' }),
-    );
-    expect(screen.getByLabelText('Max width')).toBeTruthy();
-    expect(screen.getByLabelText('Min width')).toBeTruthy();
-    expect(screen.getByLabelText('Max height')).toBeTruthy();
-    expect(screen.getByLabelText('Min height')).toBeTruthy();
-  });
-
   it('shows the limits once, disabled with the rest of the child when it is locked', async () => {
     const { user } = await renderChild({ max: 200 }, { locked: true });
     const toggles = screen.getAllByRole('button', {
@@ -113,12 +99,14 @@ describe('Layout section — min/max size limits on a layout child', () => {
     expect(screen.getByLabelText('Max width')).toBeTruthy();
   });
 
-  it('writes a typed maxWidth to the child layoutChild', async () => {
+  it('reveals the four size limits, then writes a typed max width to the child', async () => {
     const { user, readChild } = await renderChild();
-    await user.click(
-      screen.getByRole('button', { name: 'Toggle size limits' }),
-    );
+    expect(screen.queryByLabelText('Max width')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Toggle size limits' }));
 
+    expect(screen.getByLabelText('Min width')).toBeTruthy();
+    expect(screen.getByLabelText('Max height')).toBeTruthy();
+    expect(screen.getByLabelText('Min height')).toBeTruthy();
     const input = screen.getByLabelText('Max width') as HTMLInputElement;
     await user.click(input);
     await user.type(input, '120');

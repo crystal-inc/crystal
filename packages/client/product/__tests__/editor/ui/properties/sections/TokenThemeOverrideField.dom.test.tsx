@@ -18,9 +18,9 @@
  * `themeOverrides`, and nothing short of a real store can carry them.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createNode, type NodeType } from '@repo/engine/nodes';
+import { createNode } from '@repo/engine/nodes';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { renderWithDoc } from '../../../../_test-utils';
@@ -84,8 +84,6 @@ function seedTokenThemes(doc: WorkspaceDoc): void {
 function seedNothing(): void {}
 
 interface PanelOptions {
-  /** The selected node's type. Only a container is offered the control. */
-  readonly type?: Extract<NodeType, 'frame' | 'rect' | 'section'>;
   /** Token Theme Groups / Themes to put in the document. */
   readonly seed?: (doc: WorkspaceDoc) => void;
   /** The node's own overrides, as a document that already carries them would. */
@@ -106,7 +104,6 @@ interface PanelOptions {
  */
 async function renderPanel(options: PanelOptions = {}) {
   const {
-    type = 'frame',
     seed = seedTokenThemes,
     overrides,
     activeThemes,
@@ -123,7 +120,7 @@ async function renderPanel(options: PanelOptions = {}) {
       const page = doc.getPages()[0]!;
       const ids: string[] = [];
       for (let index = 0; index <= extraContainers; index += 1) {
-        const node = createNode(index === 0 ? type : 'frame', {
+        const node = createNode('frame', {
           transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
         });
         node.id = index === 0 ? NODE_ID : `sibling-${index}`;
@@ -179,268 +176,127 @@ afterEach(() => {
   useSelectionStore.getState().clearSelection();
 });
 
-describe('Token Theme override — reachable in the properties panel', () => {
-  it('offers the control for a single node that can hold children', async () => {
-    const { user } = await renderPanel({ type: 'frame' });
+describe('Token Theme override in the properties panel', () => {
+  it('offers the field to a single container as the selection changes', async () => {
+    const { user, doc } = await renderPanel({ extraContainers: 1 });
+    const themeRole = { name: 'Theme overrides' };
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const section = createNode('section', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    act(() => {
+      graph.addNode(rect);
+      graph.addNode(section);
+    });
 
     await openAppearance(user);
+    expect(screen.queryByRole('combobox', themeRole)).toBeNull();
 
-    // THE regression guard: this is the assertion that goes red when the
-    // render site inside `AppearanceInputs` stops rendering the field.
-    expect(themeControl()).toBeTruthy();
-  });
-
-  it('offers it for a section too, not just a frame', async () => {
-    const { user } = await renderPanel({ type: 'section' });
-
+    act(() =>
+      useSelectionStore.getState().setSelection([nodeSceneTarget(rect.id)]),
+    );
     await openAppearance(user);
-
-    expect(themeControl()).toBeTruthy();
-  });
-
-  it('does not offer it for a node that cannot hold children', async () => {
-    const { user } = await renderPanel({ type: 'rect' });
-
-    await openAppearance(user);
-
-    // Appearance itself is open — the opacity field proves it — so the absence
-    // below is the gate refusing, not a section that failed to render.
     expect(screen.getByRole('textbox', { name: 'Opacity' })).toBeTruthy();
-    expect(
-      screen.queryByRole('combobox', { name: 'Theme overrides' }),
-    ).toBeNull();
-  });
+    expect(screen.queryByRole('combobox', themeRole)).toBeNull();
 
-  it('does not offer it for several containers at once', async () => {
-    const { user } = await renderPanel({ type: 'frame', extraContainers: 1 });
-
+    act(() =>
+      useSelectionStore.getState().setSelection([nodeSceneTarget(section.id)]),
+    );
     await openAppearance(user);
+    expect(themeControl()).toBeTruthy();
 
-    // A Token Theme is resolved per container, and the panel asks the question
-    // of ONE node — a multi-selection has no single node to answer for.
-    expect(
-      screen.queryByRole('combobox', { name: 'Theme overrides' }),
-    ).toBeNull();
+    act(() =>
+      useSelectionStore.getState().setSelection([nodeSceneTarget(NODE_ID)]),
+    );
+    await openAppearance(user);
+    expect(themeControl()).toBeTruthy();
   });
-});
 
-describe('Token Theme override — what a pick writes', () => {
-  it('writes the picked Token Theme as that Group’s override', async () => {
+  it('writes, replaces, and clears independent Groups through one override control', async () => {
     const { user, doc } = await renderPanel();
 
     await openAppearance(user);
-    await pickTheme(user, 'Light');
-
-    await waitFor(() =>
-      expect(overridesOf(doc)).toEqual({ 'group-scheme': 'theme-light' }),
-    );
-  });
-
-  it('overrides Groups independently — a second Group leaves the first standing', async () => {
-    const { user, doc } = await renderPanel();
-
-    await openAppearance(user);
-    await pickTheme(user, 'Light');
-    await waitFor(() =>
-      expect(overridesOf(doc)).toEqual({ 'group-scheme': 'theme-light' }),
-    );
-
-    await pickTheme(user, 'Compact');
-
-    await waitFor(() =>
-      expect(overridesOf(doc)).toEqual({
-        'group-scheme': 'theme-light',
-        'group-density': 'theme-compact',
-      }),
-    );
-    // And the control says so: two ticks, not one replaced by the other.
-    expect(
-      screen
-        .getByRole('option', { name: 'Light' })
-        .getAttribute('aria-selected'),
-    ).toBe('true');
-    expect(
-      screen
-        .getByRole('option', { name: 'Compact' })
-        .getAttribute('aria-selected'),
-    ).toBe('true');
-  });
-
-  it('replaces within a Group rather than adding to it', async () => {
-    const { user, doc } = await renderPanel({
-      overrides: {
-        'group-scheme': 'theme-light',
-        'group-density': 'theme-compact',
-      },
-    });
-
-    await openAppearance(user);
-    await pickTheme(user, 'Dark');
-
-    await waitFor(() =>
-      expect(overridesOf(doc)).toEqual({
-        // One Theme per Group: Dark took Light's place…
-        'group-scheme': 'theme-dark',
-        // …and the neighbouring Group was not touched.
-        'group-density': 'theme-compact',
-      }),
-    );
-    expect(
-      screen
-        .getByRole('option', { name: 'Light' })
-        .getAttribute('aria-selected'),
-    ).toBe('false');
-  });
-
-  it('clears the override back to inherited when the Theme already set is picked', async () => {
-    const { user, doc } = await renderPanel({
-      overrides: { 'group-scheme': 'theme-light' },
-    });
-
-    await openAppearance(user);
-    await pickTheme(user, 'Light');
-
-    // The last override going leaves no component at all, rather than an empty
-    // record — "inherited" is the absence of an override, not a stored blank.
-    await waitFor(() => expect(overridesOf(doc)).toBeUndefined());
-    expect(
-      screen
-        .getByRole('option', { name: 'Light' })
-        .getAttribute('aria-selected'),
-    ).toBe('false');
-  });
-
-  it('leaves the other Group’s override behind when one of two is cleared', async () => {
-    const { user, doc } = await renderPanel({
-      overrides: {
-        'group-scheme': 'theme-light',
-        'group-density': 'theme-compact',
-      },
-    });
-
-    await openAppearance(user);
-    await pickTheme(user, 'Compact');
-
-    await waitFor(() =>
-      expect(overridesOf(doc)).toEqual({ 'group-scheme': 'theme-light' }),
-    );
-  });
-});
-
-describe('Token Theme override — what the summary says', () => {
-  it('names a lone override', async () => {
-    const { user } = await renderPanel({
-      overrides: { 'group-scheme': 'theme-light' },
-    });
-
-    await openAppearance(user);
-
-    // One override reads as ITSELF — a count would say less than the name.
-    expect(summary()).toContain('Light');
-  });
-
-  it('counts several overrides', async () => {
-    const { user } = await renderPanel({
-      overrides: {
-        'group-scheme': 'theme-light',
-        'group-density': 'theme-compact',
-      },
-    });
-
-    await openAppearance(user);
-
-    expect(summary()).toContain('2 overrides');
-  });
-
-  it('names the inherited Token Theme when the node overrides nothing', async () => {
-    const { user } = await renderPanel({
-      activeThemes: { 'group-scheme': 'theme-dark' },
-    });
-
-    await openAppearance(user);
-
-    // The point of the row: it is read to find out what the node is DOING, and
-    // the document's own choice is the node's answer until something overrides
-    // it. "No override" would answer a question nobody asked.
-    expect(summary()).toContain('Dark');
-  });
-
-  it('counts several inherited Token Themes', async () => {
-    const { user } = await renderPanel({
-      activeThemes: {
-        'group-scheme': 'theme-dark',
-        'group-density': 'theme-cozy',
-      },
-    });
-
-    await openAppearance(user);
-
-    expect(summary()).toContain('2 inherited');
-  });
-
-  it('prefers the override over what would otherwise be inherited', async () => {
-    const { user } = await renderPanel({
-      overrides: { 'group-scheme': 'theme-light' },
-      activeThemes: { 'group-scheme': 'theme-dark' },
-    });
-
-    await openAppearance(user);
-
-    expect(summary()).toContain('Light');
-    expect(summary()).not.toContain('Dark');
-  });
-
-  it('says what the control is for when there is nothing to report', async () => {
-    const { user } = await renderPanel();
-
-    await openAppearance(user);
-
-    // Nothing overridden and no active Token Theme to inherit: no state to
-    // report, so the control names its own job instead.
     expect(summary()).toContain('Select theme override');
-  });
-});
-
-describe('Token Theme override — one control, Groups inside its menu', () => {
-  it('spends no category on itself, and no row per Group', async () => {
-    const { user } = await renderPanel();
-
-    await openAppearance(user);
-
-    // It is a FIELD carried inside Appearance — a heading and a disclosure over
-    // one control spend a whole category saying the control's name twice.
     expect(
       screen.queryByRole('button', { name: 'Theme Overrides' }),
     ).toBeNull();
-
-    // And ONE control rather than a row per Group: two seeded Groups still draw
-    // one line, and neither Group's name is printed beside it.
     expect(
       screen.getAllByRole('combobox', { name: 'Theme overrides' }),
     ).toHaveLength(1);
     expect(screen.queryByText('Scheme')).toBeNull();
     expect(screen.queryByText('Density')).toBeNull();
-  });
 
-  it('prints the Groups as headers once the menu is open', async () => {
-    const { user } = await renderPanel();
-
-    await openAppearance(user);
     await user.click(themeControl());
-
-    // The same shape the Tokens panel's active-Themes control has, because it
-    // is the same question asked of one node instead of the document.
     expect(await screen.findByText('Scheme')).toBeTruthy();
     expect(screen.getByText('Density')).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'Light' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Cozy' })).toBeTruthy();
+
+    await pickTheme(user, 'Light');
+    await waitFor(() => {
+      expect(overridesOf(doc)).toEqual({ 'group-scheme': 'theme-light' });
+      expect(summary()).toContain('Light');
+    });
+
+    await pickTheme(user, 'Compact');
+    await waitFor(() => {
+      expect(overridesOf(doc)).toEqual({
+        'group-scheme': 'theme-light',
+        'group-density': 'theme-compact',
+      });
+      expect(summary()).toContain('2 overrides');
+    });
+    const selected = (name: string) =>
+      screen.getByRole('option', { name }).getAttribute('aria-selected');
+    expect(selected('Light')).toBe('true');
+    expect(selected('Compact')).toBe('true');
+
+    await pickTheme(user, 'Dark');
+    await waitFor(() =>
+      expect(overridesOf(doc)).toEqual({
+        'group-scheme': 'theme-dark',
+        'group-density': 'theme-compact',
+      }),
+    );
+    expect(selected('Light')).toBe('false');
+
+    await pickTheme(user, 'Compact');
+    await waitFor(() =>
+      expect(overridesOf(doc)).toEqual({ 'group-scheme': 'theme-dark' }),
+    );
+
+    await pickTheme(user, 'Dark');
+    await waitFor(() => expect(overridesOf(doc)).toBeUndefined());
+    expect(selected('Dark')).toBe('false');
   });
 
-  it('renders nothing at all when the document has no Token Theme Groups', async () => {
+  it('reports inherited Themes and gives a node override precedence until it is cleared', async () => {
+    const { user, doc } = await renderPanel({
+      activeThemes: { 'group-scheme': 'theme-dark' },
+    });
+
+    await openAppearance(user);
+    expect(summary()).toContain('Dark');
+
+    await pickTheme(user, 'Light');
+    await waitFor(() => {
+      expect(summary()).toContain('Light');
+      expect(summary()).not.toContain('Dark');
+    });
+
+    act(() =>
+      doc.tokenStore.setActiveTokenTheme('group-density', 'theme-cozy'),
+    );
+    await pickTheme(user, 'Light');
+    await waitFor(() => expect(summary()).toContain('2 inherited'));
+  });
+
+  it('renders no override control when the document has no Token Theme Groups', async () => {
     const { user } = await renderPanel({ seed: seedNothing });
 
     await openAppearance(user);
-
     expect(screen.getByRole('textbox', { name: 'Opacity' })).toBeTruthy();
     expect(
       screen.queryByRole('combobox', { name: 'Theme overrides' }),
@@ -455,16 +311,6 @@ describe('Token Theme override — stale references', () => {
     doc.tokenStore.removeTokenTheme('theme-dark');
   }
 
-  it('does not offer a Token Theme that no longer exists', async () => {
-    const { user } = await renderPanel({ seed: seedWithDeletedTheme });
-
-    await openAppearance(user);
-    await user.click(themeControl());
-
-    expect(await screen.findByRole('option', { name: 'Light' })).toBeTruthy();
-    expect(screen.queryByRole('option', { name: 'Dark' })).toBeNull();
-  });
-
   it('lights up no option for an override pointing at a deleted Token Theme', async () => {
     const { user } = await renderPanel({
       seed: seedWithDeletedTheme,
@@ -478,7 +324,9 @@ describe('Token Theme override — stale references', () => {
     expect(summary()).toContain('Select theme override');
 
     await user.click(themeControl());
-    for (const option of await screen.findAllByRole('option')) {
+    expect(await screen.findByRole('option', { name: 'Light' })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: 'Dark' })).toBeNull();
+    for (const option of screen.getAllByRole('option')) {
       expect(option.getAttribute('aria-selected')).toBe('false');
     }
   });

@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import {
@@ -511,6 +511,7 @@ describe('Auto Layout Properties multi-selection', () => {
 async function renderSpacingPair(
   first: FlexLayout['distribution'],
   second: FlexLayout['distribution'],
+  mixedHorizontal = false,
 ) {
   const utils = await renderWithDoc(
     <PropertyPanelSelectionHarness
@@ -528,7 +529,15 @@ async function renderSpacingPair(
             ...createTestNode('frame', {
               children: {
                 clipContent: true,
-                flexLayout: { ...horizontal, wrap: false, distribution },
+                flexLayout: {
+                  ...horizontal,
+                  wrap: false,
+                  distribution,
+                  alignment: {
+                    horizontal: mixedHorizontal && id === 'second' ? 'end' : 'start',
+                    vertical: 'start',
+                  },
+                },
               },
             }),
             id,
@@ -561,8 +570,14 @@ describe('Auto Layout multi-selection gap spacing', () => {
     ['mixed gap modes', { mode: 'packed', gap: 8 }, { mode: 'around', gap: 8 }],
   ] as const)(
     'typing Auto into Gap switches every frame to auto spacing (%s)',
-    async (_case, first, second) => {
-      const { user, readModes } = await renderSpacingPair(first, second);
+    async (scenario, first, second) => {
+      const checkMixedAlignment = scenario === 'equal fixed gaps';
+      const { user, readModes } = await renderSpacingPair(first, second, checkMixedAlignment);
+      if (checkMixedAlignment) {
+        const alignment = within(screen.getByRole('group', { name: 'Mixed alignment' }));
+        expect(alignment.queryByRole('button', { name: 'Baseline' })).toBeNull();
+        expect(alignment.queryByRole('checkbox', { name: 'Text baseline alignment' })).toBeNull();
+      }
       const input = screen.getByLabelText('Gap') as HTMLInputElement;
 
       await user.click(input);

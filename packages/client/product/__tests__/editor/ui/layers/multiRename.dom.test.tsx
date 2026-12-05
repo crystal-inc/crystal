@@ -52,7 +52,7 @@ async function setupLastInteracted(
   name: string,
   selectedIds: ReadonlyArray<string>,
 ): Promise<void> {
-  const row = screen.getByRole('treeitem', { name });
+  const row = await screen.findByRole('treeitem', { name });
   await user.click(row);
   act(() => {
     useSelectionStore.setState({
@@ -62,62 +62,29 @@ async function setupLastInteracted(
 }
 
 describe('layers multi-rename', () => {
-  it.each(['F2', 'double click'] as const)(
-    'keeps rename disabled for a locked row through %s',
-    async (entry) => {
-      const { user } = await renderWithDoc(<LayersHarness />, {
-        setup: (doc) => {
-          const graph = doc.getPages()[0]!.sceneGraph;
-          attachSceneGraph(graph);
-          graph.addNode({
-            ...createTestNode('rect', { appearance: { locked: true } }),
-            id: 'locked',
-            name: 'Locked row',
-          });
-          useSelectionStore
-            .getState()
-            .setSelection(nodeSceneTargets(['locked']));
-        },
-      });
-      if (entry === 'F2') await user.keyboard('{F2}');
-      else
-        await user.dblClick(
-          screen.getByRole('treeitem', { name: 'Locked row' }),
-        );
-      expect(screen.queryByRole('textbox')).toBeNull();
-      expect(
-        screen.getByRole('treeitem', { name: 'Locked row' }),
-      ).toBeDefined();
-    },
-  );
-
-  it('updates a visible row when the node is renamed outside the Layers panel', async () => {
-    const { doc } = await renderWithDoc(<LayersHarness />, {
-      setup: (d) => {
-        const page = d.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({
-          ...createTestNode('rect'),
-          id: 'a',
-          name: 'Instance A',
+  it('keeps rename disabled for a locked row through F2 and double click', async () => {
+    const { user } = await renderWithDoc(<LayersHarness />, {
+      setup: (doc) => {
+        const graph = doc.getPages()[0]!.sceneGraph;
+        attachSceneGraph(graph);
+        graph.addNode({
+          ...createTestNode('rect', { appearance: { locked: true } }),
+          id: 'locked',
+          name: 'Locked row',
         });
+        useSelectionStore.getState().setSelection(nodeSceneTargets(['locked']));
       },
     });
 
-    expect(screen.getByRole('treeitem', { name: 'Instance A' })).toBeDefined();
+    await user.keyboard('{F2}');
+    expect(screen.queryByRole('textbox')).toBeNull();
 
-    act(() => {
-      doc.getPages()[0].sceneGraph.updateNode('a', { name: 'Instance D' });
-    });
-
-    await waitFor(() => {
-      expect(
-        screen.getByRole('treeitem', { name: 'Instance D' }),
-      ).toBeDefined();
-    });
+    await user.dblClick(screen.getByText('Locked row'));
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByRole('treeitem', { name: 'Locked row' })).toBeDefined();
   });
 
-  it('F2 with 3 selected renames every node in DFS order via pattern', async () => {
+  it('cancels a pattern, then commits explicit and automatic ordinals in DFS order', async () => {
     const { doc, user } = await renderWithDoc(<LayersHarness />, {
       setup: (d) => {
         const page = d.getPages()[0];
@@ -151,82 +118,39 @@ describe('layers multi-rename', () => {
     expect(input.closest('button')).toBeNull();
 
     await user.clear(input);
-    await user.type(input, 'Card %n of 3{Enter}');
+    await user.type(input, 'Should not stick');
+    await user.keyboard('{Escape}');
 
     const page = doc.getPages()[0];
+    expect(screen.getByDisplayValue('Old B')).toBe(input);
+    expect(document.activeElement).not.toBe(input);
+    expect(page.sceneGraph.getNode('a')?.name).toBe('Old A');
+    expect(page.sceneGraph.getNode('b')?.name).toBe('Old B');
+    expect(page.sceneGraph.getNode('c')?.name).toBe('Old C');
+
+    await user.clear(input);
+    await user.type(input, 'Card %n of 3{Enter}');
+
     await waitFor(() => {
       expect(page.sceneGraph.getNode('a')?.name).toBe('Card 1 of 3');
     });
     expect(page.sceneGraph.getNode('b')?.name).toBe('Card 2 of 3');
     expect(page.sceneGraph.getNode('c')?.name).toBe('Card 3 of 3');
-  });
 
-  it('auto-suffixes when the pattern has no %n', async () => {
-    const { doc, user } = await renderWithDoc(<LayersHarness />, {
-      setup: (d) => {
-        const page = d.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({
-          ...createTestNode('rect'),
-          id: 'a',
-          name: 'A',
-        });
-        page.sceneGraph.addNode({
-          ...createTestNode('rect'),
-          id: 'b',
-          name: 'B',
-        });
-      },
-    });
-
-    await setupLastInteracted(user, 'A', ['a', 'b']);
-
+    await setupLastInteracted(user, 'Card 2 of 3', ['c', 'b', 'a']);
     await user.keyboard('{F2}');
+    const next = await screen.findByDisplayValue('Card 2 of 3');
+    await user.clear(next);
+    await user.type(next, 'Tile{Enter}');
 
-    const input = await screen.findByDisplayValue('A');
-    await user.clear(input);
-    await user.type(input, 'Card{Enter}');
-
-    const page = doc.getPages()[0];
     await waitFor(() => {
-      expect(page.sceneGraph.getNode('a')?.name).toBe('Card 1');
+      expect(page.sceneGraph.getNode('a')?.name).toBe('Tile 1');
     });
-    expect(page.sceneGraph.getNode('b')?.name).toBe('Card 2');
+    expect(page.sceneGraph.getNode('b')?.name).toBe('Tile 2');
+    expect(page.sceneGraph.getNode('c')?.name).toBe('Tile 3');
   });
 
-  it('Escape cancels without writing', async () => {
-    const { doc, user } = await renderWithDoc(<LayersHarness />, {
-      setup: (d) => {
-        const page = d.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({
-          ...createTestNode('rect'),
-          id: 'a',
-          name: 'Original A',
-        });
-        page.sceneGraph.addNode({
-          ...createTestNode('rect'),
-          id: 'b',
-          name: 'Original B',
-        });
-      },
-    });
-
-    await setupLastInteracted(user, 'Original A', ['a', 'b']);
-
-    await user.keyboard('{F2}');
-
-    const input = await screen.findByDisplayValue('Original A');
-    await user.clear(input);
-    await user.type(input, 'Should not stick');
-    await user.keyboard('{Escape}');
-
-    const page = doc.getPages()[0];
-    expect(page.sceneGraph.getNode('a')?.name).toBe('Original A');
-    expect(page.sceneGraph.getNode('b')?.name).toBe('Original B');
-  });
-
-  it('falls back to first DFS row when lastInteractedRowId is null', async () => {
+  it('uses the first row without interaction and then ignores an obsolete anchor for one selected row', async () => {
     const { doc, user } = await renderWithDoc(<LayersHarness />, {
       setup: (d) => {
         const page = d.getPages()[0];
@@ -262,37 +186,30 @@ describe('layers multi-rename', () => {
       expect(page.sceneGraph.getNode('a')?.name).toBe('X 1');
     });
     expect(page.sceneGraph.getNode('b')?.name).toBe('X 2');
-  });
 
-  it('single-selection F2 renames the selected row instead of a stale last-interacted row', async () => {
-    const { doc, user } = await renderWithDoc(<LayersHarness />, {
-      setup: (d) => {
-        const page = d.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({
-          ...createTestNode('rect'),
-          id: 'source',
-          name: 'Default',
-        });
-        page.sceneGraph.addNode({
-          ...createTestNode('rect'),
-          id: 'instance',
-          name: 'Frame',
-        });
-      },
-    });
-
-    await setupLastInteracted(user, 'Default', ['instance']);
+    await setupLastInteracted(user, 'X 1', ['b']);
     await user.keyboard('{F2}');
+    const selected = await screen.findByDisplayValue('X 2');
+    await user.clear(selected);
+    await user.type(selected, 'Instance D{Enter}');
 
-    const input = await screen.findByDisplayValue('Frame');
-    await user.clear(input);
-    await user.type(input, 'Instance D{Enter}');
-
-    const graph = doc.getPages()[0].sceneGraph;
     await waitFor(() => {
-      expect(graph.getNode('instance')?.name).toBe('Instance D');
+      expect(page.sceneGraph.getNode('b')?.name).toBe('Instance D');
     });
-    expect(graph.getNode('source')?.name).toBe('Default');
+    expect(page.sceneGraph.getNode('a')?.name).toBe('X 1');
+
+    // A rename from outside the Layers panel also updates unselected rows.
+    expect(screen.getByRole('treeitem', { name: 'X 1' }).ariaSelected).toBe(
+      'false',
+    );
+    act(() => page.sceneGraph.updateNode('a', { name: 'Remote name' }));
+    expect(
+      (await screen.findByRole('treeitem', { name: 'Remote name' }))
+        .ariaSelected,
+    ).toBe('false');
+    expect(screen.queryByRole('treeitem', { name: 'X 1' })).toBeNull();
+    expect(
+      screen.getByRole('treeitem', { name: 'Instance D' }).ariaSelected,
+    ).toBe('true');
   });
 });

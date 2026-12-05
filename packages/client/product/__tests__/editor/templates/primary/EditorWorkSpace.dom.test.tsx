@@ -214,27 +214,7 @@ afterEach(() => {
 });
 
 describe('editor work space', () => {
-  it('opens Tokens in the work row under its titlebar and closes it', async () => {
-    const { user } = await renderEditor();
-    await user.click(screen.getByRole('button', { name: 'Tokens' }));
-    const space = screen.getByRole('region', { name: 'Tokens' });
-    const titlebar = screen.getByRole('banner', { name: 'Editor titlebar' });
-    const canvasFrame = document.querySelector<HTMLElement>(
-      '[data-work-surface-frame]',
-    );
-    expect(space.parentElement).toBe(canvasFrame?.parentElement);
-    expect(
-      titlebar.compareDocumentPosition(space) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      screen.getByRole('heading', { level: 2, name: 'Tokens' }),
-    ).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Close Tokens' }));
-    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
-  });
-
-  it('opens the chat list alone from the titlebar, right of the canvas', async () => {
+  it('opens the Agents list outside the canvas and supports toggle, focus return and lifetime reset', async () => {
     const { user } = await renderEditor();
     const titlebar = screen.getByRole('banner', { name: 'Editor titlebar' });
     expect(
@@ -259,6 +239,18 @@ describe('editor work space', () => {
     ).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
     await user.click(agents);
+    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
+
+    await user.click(agents);
+    await user.click(screen.getByRole('button', { name: 'Hide chats' }));
+    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+    expect(document.activeElement).toBe(agents);
+    expect(screen.queryByRole('button', { name: 'Show chats' })).toBeNull();
+
+    await user.click(agents);
+    expect(screen.getByRole('navigation', { name: 'Chats' })).toBeTruthy();
+    await act(async () => resetE2EEditorTransientState());
     expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
   });
 
@@ -339,17 +331,6 @@ describe('editor work space', () => {
     ).toBeTruthy();
   });
 
-  it('closes the list without opening a chat and returns focus to Agents', async () => {
-    const { user } = await renderEditor();
-    const agents = screen.getByRole('button', { name: 'Agents' });
-    await user.click(agents);
-    await user.click(screen.getByRole('button', { name: 'Hide chats' }));
-    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
-    expect(document.activeElement).toBe(agents);
-    expect(screen.queryByRole('button', { name: 'Show chats' })).toBeNull();
-  });
-
   it('toggles the chat on Cmd+E with its draft focused, leaving canvas text editing alone', async () => {
     const { fake, user } = await renderEditor();
     act(() => {
@@ -391,10 +372,23 @@ describe('editor work space', () => {
     await waitFor(() => expect(document.activeElement).toBe(reopened));
   });
 
-  it('keeps the workspace Tokens panel and its trigger mounted across Space changes', async () => {
+  it('opens Tokens below the titlebar and keeps its panel and trigger across Space changes', async () => {
     const { user, rerender } = await renderEditor();
     const tokens = screen.getByRole('button', { name: 'Tokens' });
     await user.click(tokens);
+    const space = screen.getByRole('region', { name: 'Tokens' });
+    const titlebar = screen.getByRole('banner', { name: 'Editor titlebar' });
+    const canvasFrame = document.querySelector<HTMLElement>(
+      '[data-work-surface-frame]',
+    );
+    expect(space.parentElement).toBe(canvasFrame?.parentElement);
+    expect(
+      titlebar.compareDocumentPosition(space) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Tokens' }),
+    ).toBeTruthy();
     const panel = screen.getByText('Tokens panel');
     const canvasPane = (workspaceId: string): EditorPane => {
       const resource: CanvasResourceDescriptor = {
@@ -457,6 +451,9 @@ describe('editor work space', () => {
     rerender(<TestEditor />);
     expect(screen.getByRole('button', { name: 'Tokens' })).toBe(tokens);
     expect(screen.getByText('Tokens panel')).toBe(reopened);
+
+    await user.click(screen.getByRole('button', { name: 'Close Tokens' }));
+    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
   });
 
   it('starts the canvas prompt on an offered model when an excluded family is listed first', async () => {
@@ -525,12 +522,4 @@ describe('editor work space', () => {
       );
     },
   );
-
-  it('resets an open Agents panel through the editor lifetime port', async () => {
-    const { user } = await renderEditor();
-    await user.click(screen.getByRole('button', { name: 'Agents' }));
-    expect(screen.getByRole('navigation', { name: 'Chats' })).toBeTruthy();
-    await act(async () => resetE2EEditorTransientState());
-    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
-  });
 });

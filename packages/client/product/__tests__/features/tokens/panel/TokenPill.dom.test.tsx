@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { ApplyMenuNode } from '@/features/tokens/shared/components/buildApplyMenu';
 import { useEffectiveTokens } from '@/features/tokens/panel/hooks/useEffectiveTokens';
@@ -109,11 +109,22 @@ afterEach(() => {
 });
 
 describe('TokenPill', () => {
-  it('shows the leaf name with the resolved value and a path-first tooltip', async () => {
+  it('keeps pill names accessible and describes their resolved values', async () => {
     const { user } = await renderWithDoc(
-      <PillHarness path='space.md' actions={spyActions()} />,
+      <>
+        <PillHarness path='space.md' actions={spyActions()} />
+        <PillHarness path='type.heading' actions={spyActions()} />
+        <PillHarness path='radius.pill' actions={spyActions()} />
+      </>,
       { setup: seed },
     );
+    const heading = pill('heading');
+    expect(within(heading).getByText('Aa').getAttribute('aria-hidden')).toBe(
+      'true',
+    );
+    expect(heading.textContent).toContain('32 / 600');
+    expect(pill('pill').parentElement?.style.borderRadius).toBe('12px');
+
     const button = pill('md');
     expect(button.textContent).toContain('16');
     expect(description(button)).toBeNull();
@@ -121,29 +132,6 @@ describe('TokenPill', () => {
     const tooltip = await screen.findByRole('tooltip', { hidden: true });
     expect(tooltip.textContent?.split('\n')[0]).toBe('space.md');
     expect(tooltip.textContent).toContain('Set: Core');
-  });
-
-  it('draws a border radius into the pill, clamped', async () => {
-    await renderWithDoc(
-      <PillHarness path='radius.pill' actions={spyActions()} />,
-      {
-        setup: seed,
-      },
-    );
-    expect(pill('pill').parentElement!.style.borderRadius).toBe('12px');
-  });
-
-  it('previews typography as Aa with size / weight', async () => {
-    await renderWithDoc(
-      <PillHarness path='type.heading' actions={spyActions()} />,
-      {
-        setup: seed,
-      },
-    );
-    // "Aa" is decorative (aria-hidden), so the accessible name starts at the leaf.
-    const button = pill('heading');
-    expect(button.textContent).toContain('Aa');
-    expect(button.textContent).toContain('32 / 600');
   });
 
   it('marks an unresolved token with ? and says why', async () => {
@@ -162,86 +150,49 @@ describe('TokenPill', () => {
     ).toContain('Resolved: unresolved');
   });
 
-  it('applies on click when something is selected', async () => {
+  it('applies and edits once according to selection and the actual click gesture', async () => {
     const actions = spyActions();
-    const { user } = await renderWithDoc(
-      <PillHarness path='space.md' actions={actions} hasSelection />,
+    const { user, rerender } = await renderWithDoc(
+      <PillHarness path='space.md' actions={actions} />,
       { setup: seed },
     );
+
     await user.click(pill('md'));
-    expect(actions.apply).toHaveBeenCalledTimes(1);
+    expect(actions.edit).toHaveBeenCalledOnce();
+    expect(actions.edit.mock.calls[0]![1]).toEqual(anchorRect);
+    expect(actions.apply).not.toHaveBeenCalled();
+
+    actions.edit.mockClear();
+    await user.dblClick(pill('md'));
+    expect(actions.edit).toHaveBeenCalledOnce();
+    expect(actions.edit.mock.calls[0]![1]).toEqual(anchorRect);
+    expect(actions.apply).not.toHaveBeenCalled();
+
+    rerender(<PillHarness path='space.md' actions={actions} hasSelection />);
+    actions.edit.mockClear();
+    await user.click(pill('md'));
+    expect(actions.apply).toHaveBeenCalledOnce();
     expect(actions.edit).not.toHaveBeenCalled();
-  });
 
-  it('opens the editor on click with no selection, and on ⌘-click with one', async () => {
-    const withoutSelection = spyActions();
-    const first = await renderWithDoc(
-      <PillHarness path='space.md' actions={withoutSelection} />,
-      { setup: seed },
-    );
-    await first.user.click(pill('md'));
-    expect(withoutSelection.edit).toHaveBeenCalledTimes(1);
-    expect(withoutSelection.edit.mock.calls[0]![1]).toEqual(anchorRect);
-    expect(withoutSelection.apply).not.toHaveBeenCalled();
-    cleanup();
-
-    const withSelection = spyActions();
-    const { user } = await renderWithDoc(
-      <PillHarness path='space.md' actions={withSelection} hasSelection />,
-      { setup: seed },
-    );
+    actions.apply.mockClear();
     await user.keyboard('{Meta>}');
     await user.click(pill('md'));
     await user.keyboard('{/Meta}');
-    expect(withSelection.edit).toHaveBeenCalledTimes(1);
-    expect(withSelection.apply).not.toHaveBeenCalled();
-  });
-
-  it('opens the editor exactly once on a double-click with no selection', async () => {
-    const actions = spyActions();
-    const { user } = await renderWithDoc(
-      <PillHarness path='space.md' actions={actions} />,
-      {
-        setup: seed,
-      },
-    );
-    await user.dblClick(pill('md'));
-    expect(actions.edit).toHaveBeenCalledTimes(1);
-    expect(actions.edit.mock.calls[0]![1]).toEqual(anchorRect);
+    expect(actions.edit).toHaveBeenCalledOnce();
     expect(actions.apply).not.toHaveBeenCalled();
-  });
 
-  it('applies once and then opens the editor once on a double-click with a selection', async () => {
-    const actions = spyActions();
-    const { user } = await renderWithDoc(
-      <PillHarness path='space.md' actions={actions} hasSelection />,
-      { setup: seed },
-    );
+    actions.edit.mockClear();
     await user.dblClick(pill('md'));
-    expect(actions.apply).toHaveBeenCalledTimes(1);
-    expect(actions.edit).toHaveBeenCalledTimes(1);
-  });
-
-  it('opens the editor once on a double-click of an inert pill with a selection', async () => {
-    const actions = spyActions();
-    const { user } = await renderWithDoc(
-      <PillHarness path='space.md' actions={actions} hasSelection />,
-      {
-        setup: (doc) => {
-          seed(doc);
-          doc.tokenStore.setTokenSetStatus('core', 'disabled');
-          useActiveTokenSetStore.getState().filter('core');
-        },
-      },
+    expect(actions.apply).toHaveBeenCalledOnce();
+    expect(actions.edit).toHaveBeenCalledOnce();
+    expect(actions.apply.mock.invocationCallOrder[0]).toBeLessThan(
+      actions.edit.mock.invocationCallOrder[0]!,
     );
-    await user.dblClick(pill('md'));
-    expect(actions.edit).toHaveBeenCalledTimes(1);
-    expect(actions.apply).not.toHaveBeenCalled();
   });
 
-  it('renders a token of a disabled Set inert: a click with a selection does nothing', async () => {
+  it('describes a disabled-set pill and still allows the gestures that edit it', async () => {
     const actions = spyActions();
-    const { user } = await renderWithDoc(
+    const { user, rerender } = await renderWithDoc(
       <PillHarness path='space.md' actions={actions} hasSelection />,
       {
         setup: (doc) => {
@@ -252,32 +203,24 @@ describe('TokenPill', () => {
       },
     );
     const button = pill('md');
-    // It still opens the editor, so it is described as inert rather than disabled.
     expect(button.hasAttribute('aria-disabled')).toBe(false);
     expect(description(button)).toContain('is disabled');
     await user.hover(button);
     expect(
       (await screen.findByRole('tooltip', { hidden: true })).textContent,
     ).toContain('is disabled');
+
     await user.click(button);
     expect(actions.apply).not.toHaveBeenCalled();
     expect(actions.edit).not.toHaveBeenCalled();
-  });
+    await user.dblClick(button);
+    expect(actions.edit).toHaveBeenCalledOnce();
+    expect(actions.apply).not.toHaveBeenCalled();
 
-  it('opens the editor for a disabled-Set token clicked with no selection, never applying', async () => {
-    const actions = spyActions();
-    const { user } = await renderWithDoc(
-      <PillHarness path='space.md' actions={actions} />,
-      {
-        setup: (doc) => {
-          seed(doc);
-          doc.tokenStore.setTokenSetStatus('core', 'disabled');
-          useActiveTokenSetStore.getState().filter('core');
-        },
-      },
-    );
+    rerender(<PillHarness path='space.md' actions={actions} />);
+    actions.edit.mockClear();
     await user.click(pill('md'));
-    expect(actions.edit).toHaveBeenCalledTimes(1);
+    expect(actions.edit).toHaveBeenCalledOnce();
     expect(actions.apply).not.toHaveBeenCalled();
   });
 
@@ -295,14 +238,14 @@ describe('TokenPill', () => {
     expect(actions.apply).not.toHaveBeenCalled();
   });
 
-  it('offers the right-click menu, apply targets first', async () => {
+  it('orders and dispatches the right-click menu for selected and unselected states', async () => {
     const actions = spyActions();
     const width: ApplyMenuNode = {
       kind: 'item',
       label: 'Width',
       target: { kind: 'transform', field: 'width' },
     };
-    const { user } = await renderWithDoc(
+    const { user, rerender } = await renderWithDoc(
       <PillHarness
         path='space.md'
         actions={actions}
@@ -325,16 +268,9 @@ describe('TokenPill', () => {
     ]);
     await user.click(screen.getByRole('menuitem', { name: 'Apply to Width' }));
     expect(actions.applyTo).toHaveBeenCalledWith(expect.anything(), width);
-  });
+    expect(screen.queryByRole('menu')).toBeNull();
 
-  it('routes the non-apply menu rows to their actions', async () => {
-    const actions = spyActions();
-    const { user } = await renderWithDoc(
-      <PillHarness path='space.md' actions={actions} />,
-      {
-        setup: seed,
-      },
-    );
+    rerender(<PillHarness path='space.md' actions={actions} />);
     const open = () =>
       user.pointer({ keys: '[MouseRight]', target: pill('md') });
     await open();

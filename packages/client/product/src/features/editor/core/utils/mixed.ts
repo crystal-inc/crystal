@@ -11,16 +11,19 @@ export type WithMixed<T> = T | typeof MIXED;
  * Reduce a per-item read to either the common value or `MIXED`. `undefined` when
  * `items` is empty (no selection). Equality defaults to `Object.is` — pass a
  * custom predicate when comparing structural values (paints, transforms, …).
+ * A read may report MIXED itself, which ends the scan without comparing it.
  */
 export function commonOrMixed<T, Item = string>(
   items: readonly Item[],
-  read: (item: Item) => T,
-  eq: (a: T, b: T) => boolean = Object.is,
+  read: (item: Item) => WithMixed<T>,
+  eq: (a: NoInfer<T>, b: NoInfer<T>) => boolean = Object.is,
 ): WithMixed<T> | undefined {
   if (items.length === 0) return undefined;
   const first = read(items[0]!);
+  if (first === MIXED) return MIXED;
   for (let i = 1; i < items.length; i++) {
-    if (!eq(first, read(items[i]!))) return MIXED;
+    const value = read(items[i]!);
+    if (value === MIXED || !eq(first, value)) return MIXED;
   }
   return first;
 }

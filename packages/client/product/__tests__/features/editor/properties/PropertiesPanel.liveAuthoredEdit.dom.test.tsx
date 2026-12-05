@@ -742,6 +742,16 @@ describe('PropertiesPanel — live authored edits', () => {
         normalX: 0,
         normalY: 1,
       }),
+      // The held root frame also publishes its name above its live top edge.
+      expect.objectContaining({
+        text: created.name,
+        anchorX: 0,
+        anchorY: 0,
+        tangentX: 1,
+        normalY: -1,
+        align: 'start',
+        fitBasedVisibility: true,
+      }),
     ]);
 
     expect(chrome.labels[0]?.tangentY === 0).toBe(true);

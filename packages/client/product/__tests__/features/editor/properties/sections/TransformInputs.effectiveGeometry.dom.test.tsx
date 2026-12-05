@@ -183,117 +183,113 @@ it('keeps selected subscriptions granular through StrictMode replay, ID changes,
   await rendered.doc.destroy();
 });
 
-it.each<{
-  kind: GestureKind;
-  patch: Partial<TransformComponent>;
-  expected: string[];
-}>([
-  {
-    kind: 'local-transform',
-    patch: { x: 25 },
-    expected: ['25', '20', '153', '48'],
-  },
-  {
-    kind: 'local-transform',
-    patch: { width: 210 },
-    expected: ['10', '20', '210', '48'],
-  },
-  { kind: 'resize', patch: { x: 125 }, expected: ['25', '20', '153', '48'] },
-  // With a 90-degree parent, changing world X changes parent-local Y.
-  { kind: 'drag', patch: { x: 380 }, expected: ['10', '0', '153', '48'] },
-])(
-  'retains private residuals for sparse $kind $patch',
-  async ({ kind, patch, expected }) => {
-    const rendered = await renderWithDoc(
-      <PropertyPanelSelectionHarness ids={['a']} component={GeometryInputs} />,
-      {
-        setup(doc) {
-          const graph = doc.getPages()[0]!.sceneGraph;
-          attachSceneGraph(graph);
-          graph.addNode({
-            ...createNode('frame', {
+it('retains the right private residuals for each independent sparse projection', async () => {
+  const cases: {
+    kind: GestureKind;
+    patch: Partial<TransformComponent>;
+    expected: string[];
+  }[] = [
+    {
+      kind: 'local-transform',
+      patch: { x: 25 },
+      expected: ['25', '20', '153', '48'],
+    },
+    {
+      kind: 'local-transform',
+      patch: { width: 210 },
+      expected: ['10', '20', '210', '48'],
+    },
+    { kind: 'resize', patch: { x: 125 }, expected: ['25', '20', '153', '48'] },
+    // With a 90-degree parent, changing world X changes parent-local Y.
+    { kind: 'drag', patch: { x: 380 }, expected: ['10', '0', '153', '48'] },
+  ];
+  const rendered = await renderWithDoc(
+    <PropertyPanelSelectionHarness ids={['a']} component={GeometryInputs} />,
+    {
+      setup(doc) {
+        const graph = doc.getPages()[0]!.sceneGraph;
+        attachSceneGraph(graph);
+        graph.addNode({
+          ...createNode('frame', {
+            transform: {
+              x: 100,
+              y: 50,
+              width: 400,
+              height: 300,
+              rotation: 90,
+            },
+          }),
+          id: 'parent',
+        });
+        graph.addNode(
+          {
+            ...createNode('rect', {
               transform: {
-                x: 100,
-                y: 50,
-                width: 400,
-                height: 300,
-                rotation: 90,
+                x: 10,
+                y: 20,
+                width: 100,
+                height: 40,
+                rotation: 0,
               },
             }),
-            id: 'parent',
-          });
-          graph.addNode(
-            {
-              ...createNode('rect', {
-                transform: {
-                  x: 10,
-                  y: 20,
-                  width: 100,
-                  height: 40,
-                  rotation: 0,
-                },
-              }),
-              id: 'a',
-            },
-            'parent',
-          );
-        },
+            id: 'a',
+          },
+          'parent',
+        );
       },
+    },
+  );
+
+  const graph = rendered.doc.getPages()[0]!.sceneGraph;
+  const readInputs = () =>
+    ['X', 'Y', 'Width', 'Height'].map(
+      (label) => (screen.getByLabelText(label) as HTMLInputElement).value,
     );
-    const publisher = createAuthoredEditProjectionPublisher(
-      rendered.presence,
-      'sparse',
+  try {
+    act(() =>
+      rendered.localScene
+        .forOwner('geometry', { role: 'derived-background' })
+        .overrideNode('a', { transform: { width: 153, height: 48 } }),
     );
-    const graph = rendered.doc.getPages()[0]!.sceneGraph;
-    try {
-      act(() =>
-        rendered.localScene
-          .forOwner('geometry', { role: 'derived-background' })
-          .overrideNode('a', { transform: { width: 153, height: 48 } }),
+    for (const [index, { kind, patch, expected }] of cases.entries()) {
+      // Give each producer and gesture a distinct lifetime, then prove clear
+      // before measuring another sparse receipt against the common graph.
+      const id = `sparse-${index}`;
+      const publisher = createAuthoredEditProjectionPublisher(
+        rendered.presence,
+        id,
       );
-      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
-        '153',
-      );
-      expect((screen.getByLabelText('Height') as HTMLInputElement).value).toBe(
-        '48',
-      );
-      act(() =>
-        publisher.publish({
-          gestureId: 'sparse',
-          kind,
-          nodeIds: ['a'],
-          // The public presence type requires complete components; exercise the
-          // decoder's runtime tolerance of sparse transform fields explicitly.
-          // @ts-expect-error Deliberately sparse runtime projection regression.
-          overrides: new Map([['a', { transform: patch }]]),
-        }),
-      );
-      expect(
-        ['X', 'Y', 'Width', 'Height'].map(
-          (label) => (screen.getByLabelText(label) as HTMLInputElement).value,
-        ),
-      ).toEqual(expected);
-      expect(graph.getNode('a')!.components.transform).toMatchObject({
-        x: 10,
-        y: 20,
-        width: 100,
-        height: 40,
-        rotation: 0,
-      });
-      act(() => publisher.clear());
-      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
-        '153',
-      );
-      expect((screen.getByLabelText('Height') as HTMLInputElement).value).toBe(
-        '48',
-      );
-    } finally {
-      publisher.clear();
-      rendered.unmount();
-      await rendered.doc.destroy();
+      expect(readInputs(), id).toEqual(['10', '20', '153', '48']);
+      try {
+        act(() =>
+          publisher.publish({
+            gestureId: id,
+            kind,
+            nodeIds: ['a'],
+            // The public presence type requires complete components; exercise the
+            // decoder's runtime tolerance of sparse transform fields explicitly.
+            // @ts-expect-error Deliberately sparse runtime projection regression.
+            overrides: new Map([['a', { transform: patch }]]),
+          }),
+        );
+        expect(readInputs(), id).toEqual(expected);
+        expect(graph.getNode('a')!.components.transform).toMatchObject({
+          x: 10,
+          y: 20,
+          width: 100,
+          height: 40,
+          rotation: 0,
+        });
+      } finally {
+        act(() => publisher.clear());
+      }
+      expect(readInputs(), id).toEqual(['10', '20', '153', '48']);
     }
-  },
-);
+  } finally {
+    rendered.unmount();
+    await rendered.doc.destroy();
+  }
+});
 
 it('shows private readonly-sized geometry in the current primary inspector without changing the canonical size', async () => {
   const rendered = await renderWithDoc(<PrimaryPropertiesPanel />, {

@@ -12,18 +12,7 @@ const setup = (doc: WorkspaceDoc) => {
 };
 
 describe('Token editor opened from a field value', () => {
-  it('opens holding the value it was given, on that value\'s type', async () => {
-    await renderTokenEditor(
-      createTarget({ type: 'sizing', value: { type: 'sizing', source: '257' } }),
-      { setup },
-    );
-    expect((screen.getByLabelText('Value') as HTMLInputElement).value).toBe('257');
-    expect(screen.queryByRole('radiogroup', { name: 'Type' })).toBeNull();
-    // Still nameless, so it cannot be created yet.
-    expect((screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it('reports the created Token so the caller can bind it', async () => {
+  it('prefills a typed value and reports the created Token to the caller', async () => {
     const onCreated = vi.fn();
     const { user, doc } = await renderTokenEditor(
       createTarget({
@@ -34,11 +23,23 @@ describe('Token editor opened from a field value', () => {
       { setup },
     );
 
+    expect((screen.getByLabelText('Value') as HTMLInputElement).value).toBe(
+      '257',
+    );
+    expect(screen.queryByRole('radiogroup', { name: 'Type' })).toBeNull();
+    expect(
+      (screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+
     await user.keyboard('size.custom');
     await user.click(screen.getByRole('button', { name: 'Create' }));
 
     await waitFor(() =>
-      expect(onCreated).toHaveBeenCalledWith({ name: 'size.custom', type: 'sizing' }),
+      expect(onCreated).toHaveBeenCalledWith({
+        name: 'size.custom',
+        type: 'sizing',
+      }),
     );
     expect(getTestToken(doc.tokenStore, SET_ID, 'size.custom')?.value).toEqual({
       type: 'sizing',
@@ -49,7 +50,11 @@ describe('Token editor opened from a field value', () => {
   it('does not report anything when the create is cancelled', async () => {
     const onCreated = vi.fn();
     const { user } = await renderTokenEditor(
-      createTarget({ type: 'sizing', value: { type: 'sizing', source: '257' }, onCreated }),
+      createTarget({
+        type: 'sizing',
+        value: { type: 'sizing', source: '257' },
+        onCreated,
+      }),
       { setup },
     );
     await user.keyboard('size.custom');

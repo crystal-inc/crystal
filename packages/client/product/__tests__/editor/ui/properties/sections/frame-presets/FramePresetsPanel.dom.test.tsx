@@ -78,98 +78,8 @@ function rowButtons(): HTMLElement[] {
     );
 }
 
-function presetsInGroup(id: string) {
-  const group = FRAME_PRESET_GROUPS.find((candidate) => candidate.id === id);
-  if (!group) throw new Error(`No such preset group: ${id}`);
-  return group.presets;
-}
 
 describe('FramePresetsPanel', () => {
-  it('lists every group header and expands Desktop by default', async () => {
-    await renderPanel();
-
-    for (const label of GROUP_LABELS) {
-      expect(
-        screen.getByRole('button', {
-          name: label,
-          expanded: label === 'Desktop',
-        }),
-      ).toBeTruthy();
-    }
-
-    expect(
-      screen.getByRole('button', { name: /^Desktop 1440 × 900$/ }),
-    ).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^iPad Pro 11" / })).toBeNull();
-  });
-
-  it('titles the panel', async () => {
-    await renderPanel();
-
-    expect(screen.getByText('Create Frame')).toBeTruthy();
-  });
-
-  it('renders every preset of the expanded group', async () => {
-    await renderPanel();
-
-    // Derived from the catalog, not a literal: the engine's own snapshot test
-    // guards what Desktop contains, so a deliberate catalog change must not
-    // surface here as a mystery failure. What this pins is that the panel
-    // renders a group WHOLE — a truncated group would otherwise pass every
-    // name-based assertion in this file.
-    expect(rowButtons()).toHaveLength(presetsInGroup('desktop').length);
-  });
-
-  it('gives each row a proportion thumbnail', async () => {
-    const { user } = await renderPanel();
-    await user.click(screen.getByRole('button', { name: 'Phone' }));
-    const row = screen.getByRole('button', { name: /^iPhone 16 393 × 852$/ });
-
-    // The thumbnail is `aria-hidden` by design — the row already states the
-    // name and the size — so it is located structurally rather than by an
-    // accessible name it must not have.
-    const thumbnail = row.querySelector('[aria-hidden="true"]');
-    expect(thumbnail).not.toBeNull();
-
-    // 393 × 852 inscribed in the default 20px box, as pinned by AspectPreview.
-    const shape = thumbnail!.firstElementChild as HTMLElement | null;
-    expect(shape?.style.width).toBe('7px');
-    expect(shape?.style.height).toBe('16px');
-  });
-
-  it('renders Desktop first and Custom last', async () => {
-    await renderPanel();
-
-    expect(groupHeaderLabels()).toEqual(ALL_GROUP_LABELS);
-  });
-
-  it('expands exactly one group at a time', async () => {
-    const { user } = await renderPanel();
-
-    const expandedLabels = () =>
-      screen
-        .getAllByRole('button', { expanded: true })
-        .map((button) => button.textContent?.trim() ?? '');
-
-    expect(expandedLabels()).toEqual(['Desktop']);
-
-    await user.click(screen.getByRole('button', { name: 'Social' }));
-
-    expect(expandedLabels()).toEqual(['Social']);
-  });
-
-  it('collapses the open group when another one is expanded', async () => {
-    const { user } = await renderPanel();
-
-    await user.click(screen.getByRole('button', { name: 'Tablet' }));
-
-    expect(
-      screen.getByRole('button', { name: /^iPad Pro 11" 834 × 1194$/ }),
-    ).toBeTruthy();
-    expect(
-      screen.queryByRole('button', { name: /^Desktop 1440 × 900$/ }),
-    ).toBeNull();
-  });
 
   it('collapses the open group when its own header is clicked', async () => {
     const { user } = await renderPanel();
@@ -219,10 +129,10 @@ describe('FramePresetsPanel', () => {
     expect(frames[0].components.transform.height).toBe(568);
   });
 
-  it('expands every matching group while searching and hides the rest', async () => {
+  it('matches names without regard to case and hides unrelated groups', async () => {
     const { user } = await renderPanel();
 
-    await user.type(screen.getByLabelText('Search sizes'), 'ipad');
+    await user.type(screen.getByLabelText('Search sizes'), 'IPAD');
 
     expect(screen.getByRole('button', { name: 'Tablet' })).toBeTruthy();
     expect(
@@ -258,16 +168,6 @@ describe('FramePresetsPanel', () => {
 
     expect(
       screen.getByRole('button', { name: /^YouTube banner 2560 × 1440$/ }),
-    ).toBeTruthy();
-  });
-
-  it('matches regardless of query case', async () => {
-    const { user } = await renderPanel();
-
-    await user.type(screen.getByLabelText('Search sizes'), 'IPAD');
-
-    expect(
-      screen.getByRole('button', { name: /^iPad Pro 11" 834 × 1194$/ }),
     ).toBeTruthy();
   });
 

@@ -5,6 +5,7 @@ import {
   fireEvent,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
 import { nodeSceneTargets } from '@repo/engine/scene';
@@ -36,7 +37,7 @@ afterEach(() => {
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
 });
 
-it('offers front and back actions without the single-step actions with shortcut hints and supports undo', async () => {
+it('reorders unlocked layers through the menu with undo and declines a locked selection', async () => {
   const { doc, user } = await renderWithDoc(<Menu />, {
     setup(d) {
       const graph = d.getPages()[0]!.sceneGraph;
@@ -68,24 +69,19 @@ it('offers front and back actions without the single-step actions with shortcut 
   fireEvent.contextMenu(screen.getByText('canvas surface'));
   await user.click(screen.getByRole('menuitem', { name: /^Send to back/ }));
   await waitFor(() => expect(graph.getRootIds()).toEqual(['b', 'a', 'c']));
-});
-
-it('does not offer layer reordering for a locked layer', async () => {
-  await renderWithDoc(<Menu />, {
-    setup(d) {
-      const graph = d.getPages()[0]!.sceneGraph;
-      attachSceneGraph(graph);
-      graph.addNode({
-        ...createNode('rect', { appearance: { locked: true } }),
-        id: 'locked',
-      });
-      useSelectionStore.setState({
-        selection: createSceneSelection(nodeSceneTargets(['locked'])),
-      });
-    },
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  act(() => {
+    graph.addNode({
+      ...createNode('rect', { appearance: { locked: true } }),
+      id: 'locked',
+    });
+    useSelectionStore.setState({
+      selection: createSceneSelection(nodeSceneTargets(['locked'])),
+    });
   });
   fireEvent.contextMenu(screen.getByText('canvas surface'));
+  const lockedMenu = await screen.findByRole('menu');
   expect(
-    screen.queryByRole('menuitem', { name: /^Bring to front/ }),
+    within(lockedMenu).queryByRole('menuitem', { name: /^Bring to front/ }),
   ).toBeNull();
 });

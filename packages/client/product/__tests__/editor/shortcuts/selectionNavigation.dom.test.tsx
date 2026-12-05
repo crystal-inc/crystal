@@ -9,8 +9,7 @@ import { PropertyPanelSelectionHarness } from '../../_sceneTargetTestUtils';
 import { addTestSet } from '../../_tokenTestUtils';
 import { nodeSceneTarget, nodeSceneTargets } from '@repo/engine/scene';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { renderWithDoc } from '../../_test-utils';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import {
@@ -18,6 +17,7 @@ import {
   useSceneStore,
 } from '@/features/editor/core/stores/scene';
 import { useSelectionShortcuts } from '@/features/editor/core/hooks/useSelectionShortcuts';
+import { isApplePlatform } from '@/shared/utils/keyboard';
 import { createTestNode } from '@repo/engine/testing';
 import {
   createSceneSelection,
@@ -36,8 +36,7 @@ function ShortcutHost() {
   return <input aria-label='outside-canvas' />;
 }
 
-// `keyboard.ts` resolves `isMac` from `navigator.platform` at module load.
-const META = navigator.platform.startsWith('Mac') ? 'Meta' : 'Control';
+const META = isApplePlatform ? 'Meta' : 'Control';
 
 afterEach(() => {
   cleanup();
@@ -46,154 +45,78 @@ afterEach(() => {
 });
 
 describe('keyboard shortcuts: selection navigation', () => {
-  it('Cmd+A with no selection selects all root-level nodes', async () => {
-    await renderWithDoc(<ShortcutHost />, {
-      setup: (d) => {
-        const page = d.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'r1' });
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'r2' });
+  it('lets the focused input keep Cmd+A and then selects all root nodes after blur', async () => {
+    const { user } = await renderWithDoc(<ShortcutHost />, {
+      setup(doc) {
+        const graph = doc.getPages()[0]!.sceneGraph;
+        attachSceneGraph(graph);
+        graph.addNode({ ...createTestNode('rect'), id: 'r1' });
+        graph.addNode({ ...createTestNode('rect'), id: 'r2' });
       },
     });
-
-    const user = userEvent.setup();
+    const input = screen.getByRole('textbox', { name: 'outside-canvas' });
+    await user.click(input);
+    expect(document.activeElement).toBe(input);
     await user.keyboard(`{${META}>}a{/${META}}`);
+    expect(selectedNodeIds().size).toBe(0);
 
-    const selected = selectedNodeIds();
-    expect([...selected].sort()).toEqual(['r1', 'r2']);
+    input.blur();
+    expect(document.activeElement).toBe(document.body);
+    await user.keyboard(`{${META}>}a{/${META}}`);
+    expect([...selectedNodeIds()].sort()).toEqual(['r1', 'r2']);
   });
 
-  it("Cmd+A inside a frame selects all of that frame's children", async () => {
-    await renderWithDoc(<ShortcutHost />, {
-      setup: (d) => {
-        const page = d.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createTestNode('frame'), id: 'f1' });
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a' }, 'f1');
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b' }, 'f1');
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'root-r' });
+  it('selects within the active frame by keyboard, leaves Escape to the canvas, then falls back to root across parents', async () => {
+    const { user } = await renderWithDoc(<ShortcutHost />, {
+      setup(doc) {
+        const graph = doc.getPages()[0]!.sceneGraph;
+        attachSceneGraph(graph);
+        graph.addNode({ ...createTestNode('frame'), id: 'f1' });
+        graph.addNode({ ...createTestNode('rect'), id: 'a' }, 'f1');
+        graph.addNode({ ...createTestNode('rect'), id: 'b' }, 'f1');
+        graph.addNode({ ...createTestNode('rect'), id: 'root-r' });
         useSelectionStore.setState(selectionState(['a']));
       },
     });
-
-    const user = userEvent.setup();
     await user.keyboard(`{${META}>}a{/${META}}`);
-
-    const selected = selectedNodeIds();
-    expect([...selected].sort()).toEqual(['a', 'b']);
-  });
-
-  it('Cmd+A falls back to root when the selection crosses parents', async () => {
-    await renderWithDoc(<ShortcutHost />, {
-      setup: (d) => {
-        const page = d.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createTestNode('frame'), id: 'f1' });
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a' }, 'f1');
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'root-r' });
-        useSelectionStore.setState(selectionState(['a', 'root-r']));
-      },
+    expect([...selectedNodeIds()].sort()).toEqual(['a', 'b']);
+    const escape = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      code: 'Escape',
+      bubbles: true,
+      cancelable: true,
     });
+    act(() => document.body.dispatchEvent(escape));
+    expect(escape.defaultPrevented).toBe(false);
+    expect([...selectedNodeIds()].sort()).toEqual(['a', 'b']);
 
-    const user = userEvent.setup();
+    act(() => useSelectionStore.setState(selectionState(['a', 'root-r'])));
     await user.keyboard(`{${META}>}a{/${META}}`);
-
-    const selected = selectedNodeIds();
-    expect([...selected].sort()).toEqual(['f1', 'root-r']);
+    expect([...selectedNodeIds()].sort()).toEqual(['f1', 'root-r']);
   });
 
-  it('Tab cycles to next sibling on single selection', async () => {
-    await renderWithDoc(<ShortcutHost />, {
-      setup: (d) => {
-        const page = d.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a' });
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b' });
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'c' });
+  it('cycles in both directions for a singleton and leaves a multiple selection alone', async () => {
+    const { user } = await renderWithDoc(<ShortcutHost />, {
+      setup(doc) {
+        const graph = doc.getPages()[0]!.sceneGraph;
+        attachSceneGraph(graph);
+        for (const id of ['a', 'b', 'c'])
+          graph.addNode({ ...createTestNode('rect'), id });
         useSelectionStore.setState(selectionState(['a']));
       },
     });
-
-    const user = userEvent.setup();
     await user.keyboard('{Tab}');
     expect([...selectedNodeIds()]).toEqual(['b']);
-
-    await user.keyboard('{Tab}');
-    expect([...selectedNodeIds()]).toEqual(['c']);
-
-    await user.keyboard('{Tab}');
-    // Wraps.
-    expect([...selectedNodeIds()]).toEqual(['a']);
-  });
-
-  it('Shift+Tab cycles to previous sibling', async () => {
-    await renderWithDoc(<ShortcutHost />, {
-      setup: (d) => {
-        const page = d.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a' });
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b' });
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'c' });
-        useSelectionStore.setState(selectionState(['b']));
-      },
-    });
-
-    const user = userEvent.setup();
     await user.keyboard('{Shift>}{Tab}{/Shift}');
     expect([...selectedNodeIds()]).toEqual(['a']);
-  });
+    for (const expected of ['b', 'c', 'a']) {
+      await user.keyboard('{Tab}');
+      expect([...selectedNodeIds()]).toEqual([expected]);
+    }
 
-  it('Tab is ignored when multiple nodes are selected', async () => {
-    await renderWithDoc(<ShortcutHost />, {
-      setup: (d) => {
-        const page = d.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a' });
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b' });
-        useSelectionStore.setState(selectionState(['a', 'b']));
-      },
-    });
-
-    const user = userEvent.setup();
+    act(() => useSelectionStore.setState(selectionState(['a', 'b'])));
     await user.keyboard('{Tab}');
     expect([...selectedNodeIds()].sort()).toEqual(['a', 'b']);
-  });
-
-  it('Escape leaves selection ownership to the canvas interaction layer', async () => {
-    await renderWithDoc(<ShortcutHost />, {
-      setup: (d) => {
-        const page = d.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createTestNode('frame'), id: 'f1' });
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a' }, 'f1');
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b' }, 'f1');
-        useSelectionStore.setState(selectionState(['a', 'b']));
-      },
-    });
-
-    const user = userEvent.setup();
-    await user.keyboard('{Escape}');
-    expect([...selectedNodeIds()].sort()).toEqual(['a', 'b']);
-  });
-
-  it('Cmd+A is ignored while focus is in an input', async () => {
-    await renderWithDoc(<ShortcutHost />, {
-      setup: (d) => {
-        const page = d.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'r1' });
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'r2' });
-      },
-    });
-
-    const user = userEvent.setup();
-    const input = document.querySelector(
-      'input[aria-label="outside-canvas"]',
-    ) as HTMLInputElement;
-    await user.click(input);
-    await user.keyboard(`{${META}>}a{/${META}}`);
-
-    expect(selectedNodeIds().size).toBe(0);
   });
 });
 
@@ -221,39 +144,37 @@ async function focusFixture() {
     },
   });
 }
-it.each([false, true])(
-  'Tab from focused property button retains canvas selection, backwards=%s',
-  async (backwards) => {
-    const { user } = await focusFixture();
-    const button = screen.getByRole('button', { name: 'Per-side padding' });
+it('keeps native Tab focus on property controls but traverses canvas siblings', async () => {
+  const { user } = await focusFixture();
+  const button = screen.getByRole('button', { name: 'Per-side padding' });
+  for (const [shift, label] of [
+    [false, 'Padding top'],
+    [true, 'Before property'],
+  ] as const) {
     await user.click(button);
     expect(document.activeElement).toBe(button);
-    await user.tab({ shift: backwards });
+    await user.tab({ shift });
     expect([...selectedNodeIds()]).toEqual(['a']);
-    expect(document.activeElement).toBe(
-      screen.getByRole('textbox', {
-        name: backwards ? 'Before property' : 'Padding top',
-      }),
-    );
-  },
-);
-it.each(['link', 'checkbox'])(
-  'Tab from focused %s retains canvas selection',
-  async (role) => {
-    const { user } = await focusFixture();
-    const control =
-      role === 'link'
-        ? screen.getByRole('link', { name: 'Field help' })
-        : screen.getByRole('checkbox', { name: 'Field enabled' });
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: label }));
+  }
+  for (const control of [
+    screen.getByRole('link', { name: 'Field help' }),
+    screen.getByRole('checkbox', { name: 'Field enabled' }),
+  ]) {
     await user.click(control);
     expect(document.activeElement).toBe(control);
     await user.tab();
     expect([...selectedNodeIds()]).toEqual(['a']);
     expect(document.activeElement).not.toBe(control);
-  },
-);
-it('focused Canvas retains sibling Tab navigation', async () => {
-  const { user } = await focusFixture();
+  }
+
+  // The Tab focus rule does not suppress other shortcuts for the same button.
+  await user.click(button);
+  expect(document.activeElement).toBe(button);
+  await user.keyboard(`{${META}>}a{/${META}}`);
+  expect([...selectedNodeIds()]).toEqual(['a', 'b']);
+
+  act(() => useSelectionStore.setState(selectionState(['a'])));
   const canvas = screen.getByLabelText('Canvas input');
   await user.click(canvas);
   expect(document.activeElement).toBe(canvas);
@@ -434,10 +355,4 @@ it('real Layers treeitem retains Tab and Shift+Tab sibling selection', async () 
   expect([...selectedNodeIds()]).toEqual(['b']);
   await user.keyboard('{Shift>}{Tab}{/Shift}');
   expect([...selectedNodeIds()]).toEqual(['a']);
-});
-it('focused button keeps the existing non-Tab Cmd+A shortcut', async () => {
-  const { user } = await focusFixture();
-  await user.click(screen.getByRole('button', { name: 'Per-side padding' }));
-  await user.keyboard(`{${META}>}a{/${META}}`);
-  expect([...selectedNodeIds()]).toEqual(['a', 'b']);
 });

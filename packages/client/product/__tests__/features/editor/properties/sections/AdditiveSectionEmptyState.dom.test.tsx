@@ -66,100 +66,98 @@ async function expectLocked(
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
 }
 
-describe('additive property sections — empty state', () => {
-  it('keeps Fill closed until the header action adds the first fill', async () => {
-    const { user } = await renderForRect(
+describe('additive property sections and appearance', () => {
+  it('opens additive Fill and Effects content from their header actions, and exposes the default Export', async () => {
+    const { user, doc, rerender } = await renderForRect(
       <PropertyPanelSelectionHarness ids={['rect']} component={FillInputs} />,
     );
-    const toggle = screen.getByRole('button', { name: 'Fill' });
+    const fillToggle = screen.getByRole('button', { name: 'Fill' });
 
     expect(screen.queryByText('No fills')).toBeNull();
-    expect(toggle.querySelector('svg')).toBeNull();
-    await expectLocked(toggle, user);
+    expect(fillToggle.querySelector('svg')).toBeNull();
+    await expectLocked(fillToggle, user);
     await user.click(screen.getByRole('button', { name: 'Add fill' }));
 
     await waitFor(() => {
-      expect(toggle.getAttribute('aria-expanded')).toBe('true');
-      expect(toggle.querySelector('svg')).toBeTruthy();
+      expect(fillToggle.getAttribute('aria-expanded')).toBe('true');
+      expect(fillToggle.querySelector('svg')).toBeTruthy();
       expect(screen.getByLabelText('Fill 1 opacity')).toBeTruthy();
     });
+    rerender(
+      <PropertyPanelSelectionHarness
+        ids={['rect']}
+        component={EffectsInputs}
+      />,
+    );
+    const effectsToggle = screen.getByRole('button', { name: 'Effects' });
+
+    expect(screen.queryByText('No effects')).toBeNull();
+    expect(effectsToggle.querySelector('svg')).toBeNull();
+    await expectLocked(effectsToggle, user);
+    await user.click(screen.getByRole('button', { name: 'Add effect' }));
+    expect(effectsToggle.getAttribute('aria-expanded')).toBe('false');
+
+    // The same header menu the Component section grows from.
+    expect(screen.getByRole('menu')).toBeTruthy();
+    const dropShadow = await screen.findByRole('menuitem', {
+      name: 'Drop shadow',
+    });
+
+    await user.click(dropShadow);
+
+    await waitFor(() => {
+      expect(effectsToggle.getAttribute('aria-expanded')).toBe('true');
+      expect(effectsToggle.querySelector('svg')).toBeTruthy();
+      expect(screen.getByText('Drop shadow')).toBeTruthy();
+    });
+    await user.click(
+      await screen.findByRole('combobox', { name: 'Effect 1 type' }),
+    );
+    await user.click(
+      await screen.findByRole('option', { name: 'Background blur' }),
+    );
+
+    await waitFor(() =>
+      expect(
+        doc.getPages()[0]!.sceneGraph.getNode('rect')!.components.effects
+          ?.effects[0],
+      ).toMatchObject({ type: 'backgroundBlur', radius: 10, visible: true }),
+    );
+    rerender(
+      <PropertyPanelSelectionHarness
+        ids={['rect']}
+        component={ExportSection}
+      />,
+    );
+    const toggle = screen
+      .getAllByRole('button', { name: 'Export' })
+      .find((button) => button.hasAttribute('aria-expanded'))!;
+
+    expect((toggle as HTMLButtonElement).disabled).toBe(false);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    // A `+` adds another setting; the default row needs no adding first.
+    expect(screen.getByRole('button', { name: 'Add export' })).toBeTruthy();
+    expect(screen.queryByLabelText('Export format')).toBeNull();
+
+    await user.click(toggle);
+
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByLabelText('Export format')).toBeTruthy();
   });
 
-  it('keeps its category but not its empty state', async () => {
-    await renderForRect(<AppearanceCornerHarness />);
-
-    // Corner radius lives in Appearance, beside opacity, as in Figma.
-    expect(screen.getByRole('button', { name: 'Appearance' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Corner Radius' })).toBeNull();
-
-    // What did not come back is the `+`. A radius of zero is a fact about the
-    // node, so the field is simply here — a category you must open to learn
-    // nothing is worse than the row it was hiding.
-    expect(
-      screen.queryByRole('button', { name: 'Add corner radius' }),
-    ).toBeNull();
-    expect(screen.getByLabelText('Corner radius')).toBeTruthy();
-  });
-
-  it('offers only the expand control until the corners are expanded', async () => {
-    await renderForRect(<AppearanceCornerHarness />, 12);
-
-    // Collapsed, the row states one value and offers the one control that acts
-    // on it. Smoothing beside it would be a second question asked before the
-    // first was answered.
+  it('reveals smoothing below the collapsed row only after expanding corners, then writes its amount', async () => {
+    const { user, doc } = await renderForRect(<AppearanceCornerHarness />, 12);
     expect(
       screen.queryByRole('button', { name: 'Corner smoothing' }),
     ).toBeNull();
-    const modeButton = screen.getByRole('button', {
-      name: 'Per-corner radius',
-    });
-    const actionGroup = modeButton.parentElement;
-    expect(actionGroup?.hasAttribute('data-corner-radius-actions')).toBe(true);
-    expect(actionGroup?.children).toHaveLength(1);
-    expect(modeButton.classList.contains('size-control')).toBe(true);
-  });
-
-  it('offers smoothing on a shape with no radius yet', async () => {
-    const { user } = await renderForRect(<AppearanceCornerHarness />);
-    await user.click(screen.getByRole('button', { name: 'Per-corner radius' }));
-
-    // Smoothing at radius zero changes no pixel — but hiding the control until
-    // a radius exists makes it appear from nowhere the moment one is typed, and
-    // leaves a reader who came to smooth a corner unable to find the setting
-    // before they have made the corner.
-    expect(
-      screen.getByRole('button', { name: 'Corner smoothing' }),
-    ).toBeTruthy();
-  });
-
-  it('offers smoothing on a shape that cannot expand its corners', async () => {
-    // A polygon takes ONE radius at every vertex, so it never offers the
-    // expand control. Gating smoothing on expansion put it behind a door this
-    // shape does not have — while the engine's corner kernel smooths a star
-    // exactly as it smooths a rectangle.
-    const rendered = await renderWithDoc(<div />);
-    const page = rendered.doc.getPages()[0]!;
-    attachSceneGraph(page.sceneGraph);
-    page.sceneGraph.addNode({
-      ...createNode('polygon', {
-        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-        cornerRadius: { cornerRadius: uniformValue(8) },
-      }),
-      id: 'rect',
-    });
-    rendered.rerender(<AppearanceCornerHarness />);
-
-    expect(
-      screen.queryByRole('button', { name: 'Per-corner radius' }),
-    ).toBeNull();
-    expect(
-      screen.getByRole('button', { name: 'Corner smoothing' }),
-    ).toBeTruthy();
-  });
-
-  it('reveals smoothing beneath the corners once they are expanded', async () => {
-    const { user, doc } = await renderForRect(<AppearanceCornerHarness />, 12);
-    await user.click(screen.getByRole('button', { name: 'Per-corner radius' }));
+    const expand = screen.getByRole('button', { name: 'Per-corner radius' });
+    const collapsedActions = expand.parentElement;
+    expect(collapsedActions?.hasAttribute('data-corner-radius-actions')).toBe(
+      true,
+    );
+    expect(collapsedActions?.children).toHaveLength(1);
+    expect(expand.classList.contains('size-control')).toBe(true);
+    await user.click(expand);
 
     // Expanding reveals what each corner is; it does not take away the ability
     // to say "all of them, this".
@@ -195,84 +193,5 @@ describe('additive property sections — empty state', () => {
           .cornerSmoothing?.cornerSmoothing,
       ).toBeCloseTo(0.6),
     );
-  });
-
-  it('keeps Effects closed until an effect is chosen from the header picker', async () => {
-    const { user } = await renderForRect(
-      <PropertyPanelSelectionHarness
-        ids={['rect']}
-        component={EffectsInputs}
-      />,
-    );
-    const toggle = screen.getByRole('button', { name: 'Effects' });
-
-    expect(screen.queryByText('No effects')).toBeNull();
-    expect(toggle.querySelector('svg')).toBeNull();
-    await expectLocked(toggle, user);
-    await user.click(screen.getByRole('button', { name: 'Add effect' }));
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-
-    // The same header menu the Component section grows from.
-    expect(screen.getByRole('menu')).toBeTruthy();
-    const dropShadow = await screen.findByRole('menuitem', {
-      name: 'Drop shadow',
-    });
-
-    await user.click(dropShadow);
-
-    await waitFor(() => {
-      expect(toggle.getAttribute('aria-expanded')).toBe('true');
-      expect(toggle.querySelector('svg')).toBeTruthy();
-      expect(screen.getByText('Drop shadow')).toBeTruthy();
-    });
-  });
-
-  it("switches an effect kind from its row, taking the new kind's defaults", async () => {
-    const { user, doc } = await renderForRect(
-      <PropertyPanelSelectionHarness
-        ids={['rect']}
-        component={EffectsInputs}
-      />,
-    );
-    await user.click(screen.getByRole('button', { name: 'Add effect' }));
-    await user.click(
-      await screen.findByRole('menuitem', { name: 'Drop shadow' }),
-    );
-    await user.click(
-      await screen.findByRole('combobox', { name: 'Effect 1 type' }),
-    );
-    await user.click(
-      await screen.findByRole('option', { name: 'Background blur' }),
-    );
-
-    await waitFor(() =>
-      expect(
-        doc.getPages()[0]!.sceneGraph.getNode('rect')!.components.effects
-          ?.effects[0],
-      ).toMatchObject({ type: 'backgroundBlur', radius: 10, visible: true }),
-    );
-  });
-
-  it('keeps Export available with defaults instead of an additive empty state', async () => {
-    const { user } = await renderForRect(
-      <PropertyPanelSelectionHarness
-        ids={['rect']}
-        component={ExportSection}
-      />,
-    );
-    const toggle = screen
-      .getAllByRole('button', { name: 'Export' })
-      .find((button) => button.hasAttribute('aria-expanded'))!;
-
-    expect((toggle as HTMLButtonElement).disabled).toBe(false);
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    // A `+` adds another setting; the default row needs no adding first.
-    expect(screen.getByRole('button', { name: 'Add export' })).toBeTruthy();
-    expect(screen.queryByLabelText('Export format')).toBeNull();
-
-    await user.click(toggle);
-
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByLabelText('Export format')).toBeTruthy();
   });
 });

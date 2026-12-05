@@ -22,7 +22,7 @@ function view(...payloads: AgentSessionEventPayload[]) {
   );
   return buildAgentChatView({ timeline, pending: [] })[0]!;
 }
-it('shows real recovery in the work header and returns to Working after reconciliation', () => {
+it('reports recovery, then resumes work or shows Stopped when recovery fails', () => {
   const started = { kind: 'turn.started' as const, ordinal: 1 };
   const recovering = {
     kind: 'device.recovery' as const,
@@ -30,7 +30,9 @@ it('shows real recovery in the work header and returns to Working after reconcil
   };
   const turn = view(started, recovering);
   const { rerender } = render(
-    <AgentChatWork {...turn} hasWork>Saved progress</AgentChatWork>,
+    <AgentChatWork {...turn} hasWork>
+      Saved progress
+    </AgentChatWork>,
   );
   expect(screen.getByText('Recovering connection')).toBeTruthy();
   expect(screen.queryByText(/^Working/)).toBeNull();
@@ -48,14 +50,24 @@ it('shows real recovery in the work header and returns to Working after reconcil
   );
   expect(screen.queryByText('Recovering connection')).toBeNull();
   expect(screen.getByText(/^Working/)).toBeTruthy();
-});
-it('ends pending recovery with a stopped header after the recovery budget fails', () => {
-  const turn = view(
-    { kind: 'turn.started', ordinal: 1 },
-    { kind: 'device.recovery', status: 'running' },
-    { kind: 'turn.failed', code: 'device-recovery-unavailable' },
+
+  rerender(
+    <AgentChatWork {...view(started, recovering)} hasWork>
+      Saved progress
+    </AgentChatWork>,
   );
-  render(<AgentChatWork {...turn} hasWork>Saved progress</AgentChatWork>);
+  expect(screen.getByText('Recovering connection')).toBeTruthy();
+  rerender(
+    <AgentChatWork
+      {...view(started, recovering, {
+        kind: 'turn.failed',
+        code: 'device-recovery-unavailable',
+      })}
+      hasWork
+    >
+      Saved progress
+    </AgentChatWork>,
+  );
   expect(screen.queryByText('Recovering connection')).toBeNull();
   expect(screen.getByText(/^Stopped/)).toBeTruthy();
 });

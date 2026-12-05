@@ -80,8 +80,8 @@ afterEach(() => {
 });
 
 describe('BehaviorSection — entry row', () => {
-  it('shows a collapsed row as trigger · title · eye · minus, with no details', async () => {
-    await renderEntries();
+  it('keeps detail and code disclosures scoped to the currently opened entry', async () => {
+    const { user, read } = await renderEntries();
     const lift = row(1);
     const disclosure = lift.getByRole('button', {
       expanded: false,
@@ -93,16 +93,22 @@ describe('BehaviorSection — entry row', () => {
     expect(screen.queryByLabelText('Behavior 1 description')).toBeNull();
     expect(screen.queryByLabelText('Behavior 1 CSS')).toBeNull();
     expect(row(2).getByRole('button', { description: 'Press' })).toBeTruthy();
-  });
 
-  it('expands one entry at a time and collapses on a second click', async () => {
-    const { user } = await renderEntries();
     await open(user, 1);
     expect(row(1).getByRole('button', { expanded: true })).toBeTruthy();
     expect(screen.getByLabelText('Behavior 1 description')).toHaveProperty(
       'value',
       'Lifts the card on hover.',
     );
+
+    expect(screen.queryByLabelText('Behavior 1 CSS')).toBeNull();
+    await user.click(row(1).getByRole('button', { name: 'Code' }));
+    const css = screen.getByLabelText('Behavior 1 CSS') as HTMLTextAreaElement;
+    expect(css.value).toBe(LIFT.css);
+    await user.clear(css);
+    await user.type(css, 'opacity: 1');
+    await user.tab();
+    await waitFor(() => expect(read()[0]!.css).toBe('opacity: 1'));
 
     await open(user, 2);
     expect(screen.queryByLabelText('Behavior 1 description')).toBeNull();
@@ -112,20 +118,7 @@ describe('BehaviorSection — entry row', () => {
     expect(screen.queryByLabelText('Behavior 2 description')).toBeNull();
   });
 
-  it('keeps the code editor behind a quiet Code disclosure', async () => {
-    const { user, read } = await renderEntries();
-    await open(user, 1);
-    expect(screen.queryByLabelText('Behavior 1 CSS')).toBeNull();
-    await user.click(row(1).getByRole('button', { name: 'Code' }));
-    const css = screen.getByLabelText('Behavior 1 CSS') as HTMLTextAreaElement;
-    expect(css.value).toBe(LIFT.css);
-    await user.clear(css);
-    await user.type(css, 'opacity: 1');
-    await user.tab();
-    await waitFor(() => expect(read()[0]!.css).toBe('opacity: 1'));
-  });
-
-  it('commits a typed number param clamped to its range as one undo entry', async () => {
+  it('commits typed and picker params and clamps a number in one undo entry', async () => {
     const { user, doc, param } = await renderEntries();
     await open(user, 1);
     const before = doc.undo.undoStackLength;
@@ -142,6 +135,19 @@ describe('BehaviorSection — entry row', () => {
     expect(doc.undo.undoStackLength).toBe(before + 1);
     expect(doc.undo.peekUndoLabel()).toBe('Edit behavior');
     expect(lift.value).toBe('24');
+
+    await user.click(screen.getByRole('button', { name: 'Behavior 1 Tint' }));
+    const hex = screen.getByRole('textbox', { name: 'Hex color' });
+    await user.clear(hex);
+    await user.type(hex, '0000FF{Enter}');
+    await waitFor(() => expect(String(param('tint')).toLowerCase()).toBe('#0000ff'));
+
+    await user.click(screen.getByRole('combobox', { name: 'Behavior 1 Easing' }));
+    await user.click(screen.getByRole('option', { name: 'linear' }));
+    await waitFor(() => expect(param('easing')).toBe('linear'));
+
+    await user.click(screen.getByRole('checkbox', { name: 'Behavior 1 Shadow' }));
+    await waitFor(() => expect(param('shadow')).toBe(true));
   });
 
   it('previews a scrubbed number param and commits it once on release', async () => {
@@ -184,28 +190,21 @@ describe('BehaviorSection — entry row', () => {
     }
   });
 
-  it('commits colour, select and toggle params', async () => {
-    const { user, param } = await renderEntries();
-    await open(user, 1);
-
-    await user.click(screen.getByRole('button', { name: 'Behavior 1 Tint' }));
-    const hex = screen.getByRole('textbox', { name: 'Hex color' });
-    await user.clear(hex);
-    await user.type(hex, '0000FF{Enter}');
-    await waitFor(() => expect(String(param('tint')).toLowerCase()).toBe('#0000ff'));
-
-    await user.click(screen.getByRole('combobox', { name: 'Behavior 1 Easing' }));
-    await user.click(screen.getByRole('option', { name: 'linear' }));
-    await waitFor(() => expect(param('easing')).toBe('linear'));
-
-    await user.click(screen.getByRole('checkbox', { name: 'Behavior 1 Shadow' }));
-    await waitFor(() => expect(param('shadow')).toBe(true));
-  });
-
   it('hands an Entered description to a new agent task naming the node and entry', async () => {
     const { user, fake, read } = await renderEntries();
     await open(user, 1);
-    const description = screen.getByLabelText('Behavior 1 description');
+    const description = screen.getByLabelText('Behavior 1 description') as HTMLTextAreaElement;
+
+    await user.clear(description);
+    await user.type(description, 'Something else');
+    await user.click(screen.getByLabelText('Behavior 1 Lift'));
+    expect(description.value).toBe('Lifts the card on hover.');
+
+    await user.clear(description);
+    await user.type(description, 'Other{Escape}');
+    expect(description.value).toBe('Lifts the card on hover.');
+    expect(fake.service.sendMessage).not.toHaveBeenCalled();
+
     await user.clear(description);
     await user.type(description, 'Lift higher{Shift>}{Enter}{/Shift}and faster{Enter}');
 
@@ -262,22 +261,6 @@ describe('BehaviorSection — entry row', () => {
     // A pointerdown that is not prevented would move focus off the field in
     // WebKit with no relatedTarget, dropping the draft before the click lands.
     expect(fireEvent.pointerDown(screen.getByRole('button', { name: 'Apply' }))).toBe(false);
-  });
-
-  it('restores the stored description on blur and on Escape, starting nothing', async () => {
-    const { user, fake } = await renderEntries();
-    await open(user, 1);
-    const description = screen.getByLabelText('Behavior 1 description') as HTMLTextAreaElement;
-
-    await user.clear(description);
-    await user.type(description, 'Something else');
-    await user.click(screen.getByLabelText('Behavior 1 Lift'));
-    expect(description.value).toBe('Lifts the card on hover.');
-
-    await user.clear(description);
-    await user.type(description, 'Other{Escape}');
-    expect(description.value).toBe('Lifts the card on hover.');
-    expect(fake.service.sendMessage).not.toHaveBeenCalled();
   });
 
   it('keeps aggregate rows read-only in the same row style', async () => {

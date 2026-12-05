@@ -67,36 +67,38 @@ afterEach(() => {
 });
 
 describe('SizeInputs — Hug for text', () => {
-  it('offers Fixed and Hug for a text outside auto layout', async () => {
-    const { user } = await renderText('fixed');
-    await user.click(screen.getByRole('combobox', { name: 'Width sizing' }));
-    expect(
-      screen.getAllByRole('option').map((option) => option.textContent?.trim()),
-    ).toEqual(['Fixed', 'Hug']);
-  });
+  it('offers Fixed and Hug outside Auto Layout and preserves every resize transition through Undo', async () => {
+    const { user, readResize, doc } = await renderText('fixed');
+    const graph = doc.getPages()[0]!.sceneGraph;
 
-  it.each([
-    ['fixed', 'Width', 'Hug', 'auto-width'],
-    ['fixed', 'Height', 'Hug', 'auto-height'],
-    ['auto-width', 'Height', 'Hug', 'auto-both'],
-    ['auto-height', 'Width', 'Hug', 'auto-both'],
-    ['auto-both', 'Width', 'Fixed', 'auto-height'],
-    ['auto-both', 'Height', 'Fixed', 'auto-width'],
-    ['auto-width', 'Width', 'Fixed', 'fixed'],
-  ] as const)(
-    'maps %s + %s %s to text resize %s in one undo step',
-    async (initial, axis, option, expected) => {
-      const { user, readResize, doc } = await renderText(initial);
+    for (const [initial, axis, option, expected] of [
+      ['fixed', 'Width', 'Hug', 'auto-width'],
+      ['fixed', 'Height', 'Hug', 'auto-height'],
+      ['auto-width', 'Height', 'Hug', 'auto-both'],
+      ['auto-height', 'Width', 'Hug', 'auto-both'],
+      ['auto-both', 'Width', 'Fixed', 'auto-height'],
+      ['auto-both', 'Height', 'Fixed', 'auto-width'],
+      ['auto-width', 'Width', 'Fixed', 'fixed'],
+    ] as const) {
+      if (readResize() !== initial) {
+        await act(async () => {
+          graph.updateComponent('text', 'text', { autoResize: initial });
+        });
+      }
+      expect(readResize()).toBe(initial);
+      doc.undo.stopCapturing();
       const before = doc.undo.undoStackLength;
-
-      await choose(user, axis, option);
-
-      await waitFor(() => expect(readResize()).toBe(expected));
+      await user.click(screen.getByRole('combobox', { name: `${axis} sizing` }));
+      if (initial === 'fixed' && axis === 'Width') {
+        expect(screen.getAllByRole('option').map((item) => item.textContent?.trim())).toEqual(['Fixed', 'Hug']);
+      }
+      await user.click(screen.getByRole('option', { name: option }));
+      await waitFor(() => expect(readResize(), `${initial} + ${axis} ${option}`).toBe(expected));
       expect(doc.undo.undoStackLength).toBe(before + 1);
       act(() => doc.undo.undo());
       await waitFor(() => expect(readResize()).toBe(initial));
-    },
-  );
+    }
+  });
 
   it('shows Hug on each axis the text auto-sizes', async () => {
     await renderText('auto-width');

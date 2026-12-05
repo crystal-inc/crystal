@@ -206,7 +206,7 @@ describe('auto-layout sizing transitions', () => {
     expect(clearPreview).toHaveBeenCalled();
   });
 
-  it('shows the same resulting width on canvas hover and the committed panel edit', async () => {
+  it('matches Fill hover to the committed width, parent conversion and atomic undo/redo', async () => {
     const { user, graph, doc, undoBefore } = await renderFixture(
       'child',
       SizeInputs,
@@ -247,7 +247,40 @@ describe('auto-layout sizing transitions', () => {
       ),
     );
     expect(store.resolve()).toEqual([]);
+    await waitFor(() => {
+      expect(
+        graph.getNode('child')?.components.layoutChild?.sizing.horizontal,
+      ).toBe('fill');
+      expect(
+        graph.getNode('parent')?.components.children?.flexLayout?.sizing
+          .horizontal,
+      ).toBe('fixed');
+    });
+    expect(graph.getNode('child')?.components.transform.width).toBe(200);
     expect(doc.undo.undoStackLength).toBe(undoBefore + 1);
+
+    act(() => doc.undo.undo());
+    await waitFor(() => {
+      expect(
+        graph.getNode('child')?.components.layoutChild?.sizing.horizontal,
+      ).toBe('fixed');
+      expect(
+        graph.getNode('parent')?.components.children?.flexLayout?.sizing
+          .horizontal,
+      ).toBe('hug');
+      expect(graph.getNode('child')?.components.transform.width).toBe(100);
+    });
+    act(() => doc.undo.redo());
+    await waitFor(() => {
+      expect(
+        graph.getNode('child')?.components.layoutChild?.sizing.horizontal,
+      ).toBe('fill');
+      expect(
+        graph.getNode('parent')?.components.children?.flexLayout?.sizing
+          .horizontal,
+      ).toBe('fixed');
+      expect(graph.getNode('child')?.components.transform.width).toBe(200);
+    });
   });
 
   it('previews a legal cross-axis Hug edit with a locked Fill child and matches its commit', async () => {
@@ -305,52 +338,6 @@ describe('auto-layout sizing transitions', () => {
     expect(graph.getNode('parent')?.components.transform.height).toBe(
       previewHeight,
     );
-  });
-
-  it('makes a child Fill edit win over parent Hug and reflows in the same receipt', async () => {
-    const { user, graph, doc, undoBefore } = await renderFixture(
-      'child',
-      SizeInputs,
-      'fixed',
-    );
-
-    await user.click(screen.getByRole('combobox', { name: 'Width sizing' }));
-    await user.click(screen.getByRole('option', { name: 'Fill' }));
-
-    await waitFor(() => {
-      expect(
-        graph.getNode('child')?.components.layoutChild?.sizing.horizontal,
-      ).toBe('fill');
-      expect(
-        graph.getNode('parent')?.components.children?.flexLayout?.sizing
-          .horizontal,
-      ).toBe('fixed');
-    });
-    expect(graph.getNode('child')?.components.transform.width).toBe(200);
-    expect(doc.undo.undoStackLength).toBe(undoBefore + 1);
-
-    act(() => doc.undo.undo());
-    await waitFor(() => {
-      expect(
-        graph.getNode('child')?.components.layoutChild?.sizing.horizontal,
-      ).toBe('fixed');
-      expect(
-        graph.getNode('parent')?.components.children?.flexLayout?.sizing
-          .horizontal,
-      ).toBe('hug');
-      expect(graph.getNode('child')?.components.transform.width).toBe(100);
-    });
-    act(() => doc.undo.redo());
-    await waitFor(() => {
-      expect(
-        graph.getNode('child')?.components.layoutChild?.sizing.horizontal,
-      ).toBe('fill');
-      expect(
-        graph.getNode('parent')?.components.children?.flexLayout?.sizing
-          .horizontal,
-      ).toBe('fixed');
-      expect(graph.getNode('child')?.components.transform.width).toBe(200);
-    });
   });
 
   it('makes a parent Hug edit win by fixing its conflicting Fill child', async () => {

@@ -41,7 +41,7 @@ async function openExport(
 }
 
 describe('ExportSection', () => {
-  it('starts collapsed and reveals the default PNG @1× row, with an add action', async () => {
+  it('opens an unsaved default, edits and removes it, then adds a second export row', async () => {
     const { user, readSettings } = await renderRect();
     const toggle = screen
       .getAllByRole('button', { name: 'Export' })
@@ -58,20 +58,23 @@ describe('ExportSection', () => {
     expect(
       screen.getByRole('combobox', { name: 'Export format' }).textContent,
     ).toContain('PNG');
-    expect((screen.getByLabelText('Scale') as HTMLInputElement).value).toBe(
-      '1',
-    );
+    expect((screen.getByLabelText('Scale') as HTMLInputElement).value).toBe('1');
     expect(readSettings()).toHaveLength(0);
-  });
-
-  it('changes an export row format to JPG via the Select', async () => {
-    const { user, readSettings } = await renderRect();
-    await openExport(user);
 
     await user.click(screen.getByRole('combobox', { name: 'Export format' }));
     await user.click(await screen.findByRole('option', { name: 'JPG' }));
 
     await waitFor(() => expect(readSettings()[0]?.format).toBe('jpg'));
+    expect(readSettings()).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Remove export' }));
+    await waitFor(() => expect(readSettings()).toHaveLength(0));
+
+    await user.click(screen.getByRole('button', { name: 'Add export' }));
+    await waitFor(() => expect(readSettings()).toHaveLength(2));
+    expect(
+      screen.getAllByRole('combobox', { name: 'Export format' }),
+    ).toHaveLength(2);
+    expect(screen.queryByLabelText('Suffix')).toBeNull();
   });
 
   it('normalizes scale to 1 and removes the scale editor when switching to SVG', async () => {
@@ -91,29 +94,5 @@ describe('ExportSection', () => {
       expect(readSettings()[0]).toMatchObject({ format: 'svg', scale: 1 }),
     );
     expect(screen.queryByLabelText('Scale')).toBeNull();
-  });
-
-  it('adds a second row beside the default one', async () => {
-    const { user, readSettings } = await renderRect();
-    await openExport(user);
-
-    await user.click(screen.getByRole('button', { name: 'Add export' }));
-    await waitFor(() => expect(readSettings()).toHaveLength(2));
-    expect(
-      screen.getAllByRole('combobox', { name: 'Export format' }),
-    ).toHaveLength(2);
-    // No suffix field for now; the stored suffix stays as it was.
-    expect(screen.queryByLabelText('Suffix')).toBeNull();
-  });
-
-  it('removes an export row (clearing the component when empty)', async () => {
-    const { user, readSettings } = await renderRect();
-    await openExport(user);
-    await user.click(screen.getByRole('combobox', { name: 'Export format' }));
-    await user.click(await screen.findByRole('option', { name: 'JPG' }));
-    await waitFor(() => expect(readSettings()).toHaveLength(1));
-
-    await user.click(screen.getByRole('button', { name: 'Remove export' }));
-    await waitFor(() => expect(readSettings()).toHaveLength(0));
   });
 });

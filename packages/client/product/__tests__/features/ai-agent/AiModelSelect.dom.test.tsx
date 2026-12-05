@@ -28,10 +28,10 @@ const models: AgentModelSummary[] = [
   },
 ];
 
-it('groups equal display names by execution location and never offers an unavailable model', async () => {
+it('groups equal model names, hides unavailable choices and labels the selected location', async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
-  render(
+  const { rerender } = render(
     <AiModelSelect models={models} value='missing-cli' onChange={onChange} />,
   );
   // Availability is the composer's notice, not a caption under the picker.
@@ -49,16 +49,32 @@ it('groups equal display names by execution location and never offers an unavail
   await user.click(
     within(list).getAllByRole('option', { name: 'Same name' })[1]!,
   );
-  expect(onChange).toHaveBeenCalledWith('crystal');
+  expect(onChange).toHaveBeenCalledExactlyOnceWith('crystal');
+
+  for (const [value, location, otherLocation] of [
+    ['local', 'On this device', 'AI Crystal'],
+    ['crystal', 'AI Crystal', 'On this device'],
+  ] as const) {
+    rerender(
+      <AiModelSelect models={models} value={value} onChange={onChange} />,
+    );
+    const trigger = screen.getByRole('combobox', { name: 'AI model' });
+    expect(within(trigger).getByLabelText(location)).toBeTruthy();
+    expect(within(trigger).queryByLabelText(otherLocation)).toBeNull();
+    expect(trigger.textContent).toBe('Same name');
+  }
+  expect(onChange).toHaveBeenCalledTimes(1);
 });
 
-it('explains a missing local executor only inside the empty local group', async () => {
+it('updates the empty local group for each diagnostic while the hosted model stays selected', async () => {
   const user = userEvent.setup();
-  render(
+  const onChange = vi.fn();
+  const hosted = [models[1]!];
+  const { rerender } = render(
     <AiModelSelect
-      models={[models[1]!]}
+      models={hosted}
       value='crystal'
-      onChange={() => undefined}
+      onChange={onChange}
       diagnostics={[
         { code: 'agent.device-required', message: 'Device required' },
       ]}
@@ -66,61 +82,40 @@ it('explains a missing local executor only inside the empty local group', async 
   );
   expect(screen.queryByText(/macOS/)).toBeNull();
   await user.click(screen.getByRole('combobox', { name: 'AI model' }));
-  const list = screen.getByRole('listbox');
-  expect(within(list).queryByText('On this device')).toBeNull();
+  const list = within(screen.getByRole('listbox'));
+  expect(list.queryByText('On this device')).toBeNull();
   expect(screen.queryByText('Connect Codex')).toBeNull();
-  expect(
-    within(list).getByText('Available in the Crystal macOS app.'),
-  ).toBeTruthy();
-  // The note is not a choice.
-  expect(within(list).getAllByRole('option')).toHaveLength(1);
-  expect(within(list).queryByText('Device required')).toBeNull();
-});
+  expect(list.getByText('Available in the Crystal macOS app.')).toBeTruthy();
+  expect(list.getAllByRole('option')).toHaveLength(1);
+  expect(list.queryByText('Device required')).toBeNull();
 
-it.each([
-  ['agent.executable-missing', 'Install this provider’s CLI'],
-  ['agent.provider-not-authenticated', 'Sign in'],
-  ['agent.unsupported-version', 'Update'],
-  ['agent.process-startup-failed', 'Could not start'],
-] as const)(
-  'explains local %s under the local group while Crystal AI stays selected',
-  async (code, message) => {
-    const user = userEvent.setup();
-    render(
+  let previousNotice = 'Available in the Crystal macOS app.';
+  for (const [code, message] of [
+    ['agent.executable-missing', 'Install this provider’s CLI'],
+    ['agent.provider-not-authenticated', 'Sign in'],
+    ['agent.unsupported-version', 'Update'],
+    ['agent.process-startup-failed', 'Could not start'],
+  ] as const) {
+    rerender(
       <AiModelSelect
-        models={[models[1]!]}
+        models={hosted}
         value='crystal'
-        onChange={() => undefined}
+        onChange={onChange}
         diagnostics={[{ code, message: 'Unavailable' }]}
       />,
     );
     expect(screen.queryByRole('status')).toBeNull();
-    await user.click(screen.getByRole('combobox', { name: 'AI model' }));
+    const options = within(screen.getByRole('listbox'));
+    expect(options.getByText(new RegExp(message))).toBeTruthy();
+    expect(options.queryByText(new RegExp(previousNotice))).toBeNull();
+    expect(options.getAllByRole('option')).toHaveLength(1);
     expect(
-      within(screen.getByRole('listbox')).getByText(new RegExp(message)),
+      options.getByRole('option', { name: 'Same name', selected: true }),
     ).toBeTruthy();
-  },
-);
-
-it.each([
-  ['local', 'On this device'],
-  ['crystal', 'AI Crystal'],
-] as const)(
-  'names the chosen %s model alone and marks where it runs with a labelled icon',
-  (value, location) => {
-    render(
-      <AiModelSelect
-        models={models}
-        value={value}
-        onChange={() => undefined}
-      />,
-    );
-    const trigger = screen.getByRole('combobox', { name: 'AI model' });
-    expect(within(trigger).getByLabelText(location)).toBeTruthy();
-    expect(trigger.textContent).toContain('Same name');
-    expect(trigger.textContent).not.toContain('/');
-  },
-);
+    previousNotice = message;
+  }
+  expect(onChange).not.toHaveBeenCalled();
+});
 
 it('names local engines and their sign-in while preserving distinct model variants', async () => {
   const user = userEvent.setup();
@@ -162,7 +157,7 @@ it('names local engines and their sign-in while preserving distinct model varian
   expect(onChange).toHaveBeenCalledWith('device:claude-code-cli:opus');
 });
 
-it('keeps an older pinned model labelled while offering only the newest family release', async () => {
+it('keeps a pinned release labelled while the newest permitted option changes', async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
   const catalogue: AgentModelSummary[] = ['5.7', '5.8', '5.9'].map(
@@ -191,17 +186,18 @@ it('keeps an older pinned model labelled while offering only the newest family r
   ).toEqual(['GPT-5.9 Sol']);
   await user.click(list.getByRole('option', { name: 'GPT-5.9 Sol' }));
   expect(onChange).toHaveBeenCalledExactlyOnceWith('gpt-5.9-sol');
+  const updatedCatalogue: AgentModelSummary[] = [
+    ...catalogue,
+    {
+      id: 'gpt-5.10-sol',
+      displayName: 'GPT-5.10 Sol',
+      executionLocation: 'crystal',
+      availability: 'available',
+    },
+  ];
   rerender(
     <AiModelSelect
-      models={[
-        ...catalogue,
-        {
-          id: 'gpt-5.10-sol',
-          displayName: 'GPT-5.10 Sol',
-          executionLocation: 'crystal',
-          availability: 'available',
-        },
-      ]}
+      models={updatedCatalogue}
       value='gpt-5.7-sol'
       onChange={onChange}
     />,
@@ -213,27 +209,24 @@ it('keeps an older pinned model labelled while offering only the newest family r
     list.getAllByRole('option').map((option) => option.textContent),
   ).toEqual(['GPT-5.10 Sol']);
   expect(onChange).toHaveBeenCalledTimes(1);
-});
 
-it('applies availability and allowed-model constraints before limiting family releases', async () => {
-  const user = userEvent.setup();
-  render(
+  rerender(
     <AiModelSelect
-      models={['5.7', '5.8', '5.9', '5.10'].map((version) => ({
-        id: `gpt-${version}-sol`,
-        displayName: `GPT-${version} Sol`,
-        executionLocation: 'crystal',
-        availability: version === '5.9' ? 'unavailable' : 'available',
-      }))}
+      models={updatedCatalogue.map((model) =>
+        model.id === 'gpt-5.9-sol'
+          ? { ...model, availability: 'unavailable' }
+          : model,
+      )}
       value='gpt-5.7-sol'
-      onChange={() => undefined}
+      onChange={onChange}
       allowedModelIds={['gpt-5.7-sol', 'gpt-5.8-sol', 'gpt-5.9-sol']}
     />,
   );
-  await user.click(screen.getByRole('combobox', { name: 'AI model' }));
+  expect(trigger.textContent).toContain('GPT-5.7 Sol');
   expect(
     within(screen.getByRole('listbox'))
       .getAllByRole('option')
       .map((option) => option.textContent),
   ).toEqual(['GPT-5.8 Sol']);
+  expect(onChange).toHaveBeenCalledExactlyOnceWith('gpt-5.9-sol');
 });

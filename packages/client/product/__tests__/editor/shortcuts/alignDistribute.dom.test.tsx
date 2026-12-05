@@ -1,7 +1,6 @@
 import { nodeSceneTargets } from '@repo/engine/scene';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, cleanup, screen } from '@testing-library/react';
 import { renderWithDoc } from '../../_test-utils';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import {
@@ -9,7 +8,9 @@ import {
   useSceneStore,
 } from '@/features/editor/core/stores/scene';
 import { useSelectionShortcuts } from '@/features/editor/core/hooks/useSelectionShortcuts';
+import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
 import { createNode } from '@repo/engine/nodes';
+import { isApplePlatform } from '@/shared/utils/keyboard';
 import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 
 const selectionState = (ids: Iterable<string> = []) => ({
@@ -22,10 +23,7 @@ function ShortcutHost() {
   return <input aria-label='outside-canvas' />;
 }
 
-// `keyboard.ts` resolves `isMac` from `navigator.platform` at module load. Use
-// the corresponding userEvent meta key so the same suite passes on macOS,
-// Linux CI, and Windows.
-const META = navigator.platform.startsWith('Mac') ? 'Meta' : 'Control';
+const META = isApplePlatform ? 'Meta' : 'Control';
 
 afterEach(() => {
   cleanup();
@@ -34,211 +32,92 @@ afterEach(() => {
 });
 
 describe('keyboard shortcuts: align/distribute', () => {
-  it('Alt+A aligns selection to the bbox left edge', async () => {
-    const { doc } = await renderWithDoc(<ShortcutHost />, {
-      setup: (d) => {
-        const page = d.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({
-          ...createNode('rect', {
-            transform: { x: 10, y: 0, width: 10, height: 10, rotation: 0 },
-          }),
-          id: 'a',
-        });
-        page.sceneGraph.addNode({
-          ...createNode('rect', {
-            transform: { x: 100, y: 0, width: 10, height: 10, rotation: 0 },
-          }),
-          id: 'b',
-        });
+  it('uses the exact bounding-box start, end and vertical start for independent selections', async () => {
+    const cases = [
+      { key: 'a', nodes: [[10, 0, 10], [100, 0, 10]], axis: 'x', expected: [10, 10] },
+      { key: 'd', nodes: [[0, 0, 10], [50, 0, 20]], axis: 'x', expected: [60, 50] },
+      { key: 'w', nodes: [[0, 10, 10], [0, 100, 10]], axis: 'y', expected: [10, 10] },
+    ] as const;
+    const { doc, user } = await renderWithDoc(<ShortcutHost />, {
+      setup(workspace) {
+        const graph = workspace.getPages()[0]!.sceneGraph;
+        attachSceneGraph(graph);
+        for (const { key, nodes } of cases) {
+          nodes.forEach(([x, y, width], index) => {
+            graph.addNode({
+              ...createNode('rect', { transform: { x, y, width, height: 10, rotation: 0 } }),
+              id: `${key}${index}`,
+            });
+          });
+        }
+      },
+    });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    for (const { key, axis, expected } of cases) {
+      const ids = [`${key}0`, `${key}1`];
+      act(() => useSelectionStore.setState(selectionState(ids)));
+      await user.keyboard(`{Alt>}${key}{/Alt}`);
+      await awaitWorkspaceActionsIdle(doc);
+      expect(ids.map((id) => graph.getNode(id)!.components.transform[axis]), key).toEqual(expected);
+      if (key === 'a') expect(doc.undo.canUndo()).toBe(true);
+    }
+  });
+
+  it('distributes an uneven middle node only once a third node is selected', async () => {
+    const { doc, user } = await renderWithDoc(<ShortcutHost />, {
+      setup(workspace) {
+        const graph = workspace.getPages()[0]!.sceneGraph;
+        attachSceneGraph(graph);
+        for (const [id, x] of [['a', 5], ['b', 50], ['c', 115]] as const) {
+          graph.addNode({
+            ...createNode('rect', { transform: { x, y: 0, width: 10, height: 10, rotation: 0 } }),
+            id,
+          });
+        }
         useSelectionStore.setState(selectionState(['a', 'b']));
       },
     });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const x = (id: string) => graph.getNode(id)!.components.transform.x;
+    const distribute = `{${META}>}{Alt>}h{/Alt}{/${META}}`;
+    await user.keyboard(distribute);
+    await awaitWorkspaceActionsIdle(doc);
+    expect([x('a'), x('b'), x('c')]).toEqual([5, 50, 115]);
 
-    const user = userEvent.setup();
-    await user.keyboard('{Alt>}a{/Alt}');
-
-    const page = doc.getPages()[0];
-    expect(page.sceneGraph.getNode('a')!.components.transform.x).toBe(10);
-    expect(page.sceneGraph.getNode('b')!.components.transform.x).toBe(10);
-    expect(doc.undo.canUndo()).toBe(true);
+    act(() => useSelectionStore.setState(selectionState(['a', 'b', 'c'])));
+    await user.keyboard(distribute);
+    await awaitWorkspaceActionsIdle(doc);
+    expect([x('a'), x('b'), x('c')]).toEqual([5, 60, 115]);
   });
 
-  it('Alt+D aligns selection to the bbox right edge', async () => {
-    const { doc } = await renderWithDoc(<ShortcutHost />, {
-      setup: (d) => {
-        const page = d.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({
-          ...createNode('rect', {
-            transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-          }),
-          id: 'a',
-        });
-        page.sceneGraph.addNode({
-          ...createNode('rect', {
-            transform: { x: 50, y: 0, width: 20, height: 10, rotation: 0 },
-          }),
-          id: 'b',
-        });
+  it('does not align while a textbox owns the key or when one node remains selected', async () => {
+    const { doc, user } = await renderWithDoc(<ShortcutHost />, {
+      setup(workspace) {
+        const graph = workspace.getPages()[0]!.sceneGraph;
+        attachSceneGraph(graph);
+        for (const [id, x] of [['a', 5], ['b', 50]] as const) {
+          graph.addNode({
+            ...createNode('rect', { transform: { x, y: 0, width: 10, height: 10, rotation: 0 } }),
+            id,
+          });
+        }
         useSelectionStore.setState(selectionState(['a', 'b']));
       },
     });
-
-    const user = userEvent.setup();
-    await user.keyboard('{Alt>}d{/Alt}');
-
-    const page = doc.getPages()[0];
-    // bbox right = 70; a → 70 - 10 = 60; b → 70 - 20 = 50.
-    expect(page.sceneGraph.getNode('a')!.components.transform.x).toBe(60);
-    expect(page.sceneGraph.getNode('b')!.components.transform.x).toBe(50);
-  });
-
-  it('Alt+W aligns vertical start', async () => {
-    const { doc } = await renderWithDoc(<ShortcutHost />, {
-      setup: (d) => {
-        const page = d.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({
-          ...createNode('rect', {
-            transform: { x: 0, y: 10, width: 10, height: 10, rotation: 0 },
-          }),
-          id: 'a',
-        });
-        page.sceneGraph.addNode({
-          ...createNode('rect', {
-            transform: { x: 0, y: 100, width: 10, height: 10, rotation: 0 },
-          }),
-          id: 'b',
-        });
-        useSelectionStore.setState(selectionState(['a', 'b']));
-      },
-    });
-
-    const user = userEvent.setup();
-    await user.keyboard('{Alt>}w{/Alt}');
-    const page = doc.getPages()[0];
-    expect(page.sceneGraph.getNode('a')!.components.transform.y).toBe(10);
-    expect(page.sceneGraph.getNode('b')!.components.transform.y).toBe(10);
-  });
-
-  it('Alt+Cmd+H distributes horizontally when ids.length >= 3', async () => {
-    const { doc } = await renderWithDoc(<ShortcutHost />, {
-      setup: (d) => {
-        const page = d.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({
-          ...createNode('rect', {
-            transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-          }),
-          id: 'a',
-        });
-        page.sceneGraph.addNode({
-          ...createNode('rect', {
-            transform: { x: 50, y: 0, width: 10, height: 10, rotation: 0 },
-          }),
-          id: 'b',
-        });
-        page.sceneGraph.addNode({
-          ...createNode('rect', {
-            transform: { x: 100, y: 0, width: 10, height: 10, rotation: 0 },
-          }),
-          id: 'c',
-        });
-        useSelectionStore.setState(selectionState(['a', 'b', 'c']));
-      },
-    });
-
-    const user = userEvent.setup();
-    await user.keyboard(`{${META}>}{Alt>}h{/Alt}{/${META}}`);
-
-    const page = doc.getPages()[0];
-    // Outer rects stay put.
-    expect(page.sceneGraph.getNode('a')!.components.transform.x).toBe(0);
-    expect(page.sceneGraph.getNode('c')!.components.transform.x).toBe(100);
-  });
-
-  it('Alt+Cmd+H is a no-op for 2-node selections', async () => {
-    const { doc } = await renderWithDoc(<ShortcutHost />, {
-      setup: (d) => {
-        const page = d.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({
-          ...createNode('rect', {
-            transform: { x: 5, y: 0, width: 10, height: 10, rotation: 0 },
-          }),
-          id: 'a',
-        });
-        page.sceneGraph.addNode({
-          ...createNode('rect', {
-            transform: { x: 50, y: 0, width: 10, height: 10, rotation: 0 },
-          }),
-          id: 'b',
-        });
-        useSelectionStore.setState(selectionState(['a', 'b']));
-      },
-    });
-
-    const user = userEvent.setup();
-    await user.keyboard(`{${META}>}{Alt>}h{/Alt}{/${META}}`);
-
-    const page = doc.getPages()[0];
-    expect(page.sceneGraph.getNode('a')!.components.transform.x).toBe(5);
-    expect(page.sceneGraph.getNode('b')!.components.transform.x).toBe(50);
-  });
-
-  it('does not fire alignment while typing in an input', async () => {
-    const { doc } = await renderWithDoc(<ShortcutHost />, {
-      setup: (d) => {
-        const page = d.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({
-          ...createNode('rect', {
-            transform: { x: 5, y: 0, width: 10, height: 10, rotation: 0 },
-          }),
-          id: 'a',
-        });
-        page.sceneGraph.addNode({
-          ...createNode('rect', {
-            transform: { x: 50, y: 0, width: 10, height: 10, rotation: 0 },
-          }),
-          id: 'b',
-        });
-        useSelectionStore.setState(selectionState(['a', 'b']));
-      },
-    });
-
-    const user = userEvent.setup();
-    const input = document.querySelector(
-      'input[aria-label="outside-canvas"]',
-    ) as HTMLInputElement;
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const input = screen.getByRole('textbox', { name: 'outside-canvas' });
+    const x = (id: string) => graph.getNode(id)!.components.transform.x;
     await user.click(input);
+    expect(document.activeElement).toBe(input);
     await user.keyboard('{Alt>}a{/Alt}');
+    await awaitWorkspaceActionsIdle(doc);
+    expect([x('a'), x('b')]).toEqual([5, 50]);
 
-    const page = doc.getPages()[0];
-    expect(page.sceneGraph.getNode('a')!.components.transform.x).toBe(5);
-    expect(page.sceneGraph.getNode('b')!.components.transform.x).toBe(50);
-  });
-
-  it('alignment is a no-op for single selection', async () => {
-    const { doc } = await renderWithDoc(<ShortcutHost />, {
-      setup: (d) => {
-        const page = d.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({
-          ...createNode('rect', {
-            transform: { x: 5, y: 0, width: 10, height: 10, rotation: 0 },
-          }),
-          id: 'a',
-        });
-        useSelectionStore.setState(selectionState(['a']));
-      },
-    });
-
-    const user = userEvent.setup();
+    input.blur();
+    expect(document.activeElement).toBe(document.body);
+    act(() => useSelectionStore.setState(selectionState(['a'])));
     await user.keyboard('{Alt>}a{/Alt}');
-
-    const page = doc.getPages()[0];
-    expect(page.sceneGraph.getNode('a')!.components.transform.x).toBe(5);
+    await awaitWorkspaceActionsIdle(doc);
+    expect([x('a'), x('b')]).toEqual([5, 50]);
   });
 });

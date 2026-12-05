@@ -138,33 +138,6 @@ function setup(userId = 'first', client?: QueryClient, blocking = true) {
 }
 
 describe('in-editor onboarding', () => {
-  it('keeps Tasks expanded with a static heading', async () => {
-    transport.get.mockResolvedValue(pending());
-    const { user } = setup();
-    const tasks = within(await screen.findByRole('region', { name: 'Tasks' }));
-    const heading = tasks.getByRole('heading', { name: 'Tasks' });
-    expect(within(heading).queryByRole('button')).toBeNull();
-    await user.click(heading);
-    expect(tasks.getAllByRole('listitem').length).toBeGreaterThan(0);
-  });
-
-  it('places zoom at the top-right of the canvas and resets it to 100%', async () => {
-    transport.get.mockResolvedValue(pending());
-    const { user } = setup();
-    const zoom = await screen.findByRole('button', {
-      name: 'Reset zoom, 100%',
-    });
-    expect(zoom.parentElement?.style.top).toBe(`${CONTROL_ROW_INSET}px`);
-    expect(zoom.parentElement?.style.right).toBe(`${WORK_SURFACE_GUTTER}px`);
-
-    fireEvent.keyDown(window, { key: '+', metaKey: true });
-    await waitFor(() =>
-      expect(zoom.getAttribute('aria-label')).not.toBe('Reset zoom, 100%'),
-    );
-    await user.click(zoom);
-    expect(zoom.getAttribute('aria-label')).toBe('Reset zoom, 100%');
-  });
-
   it('does not restore cached answers while the fresh read is paused offline', async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -224,6 +197,24 @@ describe('in-editor onboarding', () => {
     await screen.findByRole('heading', { name: ROLE });
     const productNode = screen.getByTestId('product');
     expect(screen.getByRole('region', { name: 'Tasks' })).toBeTruthy();
+    const tasks = within(await screen.findByRole('region', { name: 'Tasks' }));
+    const heading = tasks.getByRole('heading', { name: 'Tasks' });
+    expect(within(heading).queryByRole('button')).toBeNull();
+    await user.click(heading);
+    expect(tasks.getAllByRole('listitem').length).toBeGreaterThan(0);
+
+    const zoom = await screen.findByRole('button', {
+      name: 'Reset zoom, 100%',
+    });
+    expect(zoom.parentElement?.style.top).toBe(`${CONTROL_ROW_INSET}px`);
+    expect(zoom.parentElement?.style.right).toBe(`${WORK_SURFACE_GUTTER}px`);
+
+    fireEvent.keyDown(window, { key: '+', metaKey: true });
+    await waitFor(() =>
+      expect(zoom.getAttribute('aria-label')).not.toBe('Reset zoom, 100%'),
+    );
+    await user.click(zoom);
+    expect(zoom.getAttribute('aria-label')).toBe('Reset zoom, 100%');
 
     await user.click(screen.getByRole('radio', { name: /Brand designer/ }));
     await user.click(screen.getByRole('button', { name: 'Continue' }));

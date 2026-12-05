@@ -1275,17 +1275,21 @@ describe('AgentChat compounds', () => {
       expect(screen.getByText('I am adjusting the hero.')).toBeTruthy();
     },
   );
-  it('opens an empty conversation on the composer alone', () => {
-    render(
-      <AgentChat.Provider value={value()}>
+  it('focuses an empty composer and exposes loading and notice changes', () => {
+    const chat = value();
+    const content = (
+      state: AgentChatContextValue['state'],
+      sessionKey = 'reopened',
+    ) => (
+      <AgentChat.Provider key={sessionKey} value={{ ...chat, state }}>
         <AgentChat.Timeline />
         <AgentChat.Composer />
-      </AgentChat.Provider>,
+      </AgentChat.Provider>
     );
+    const { rerender } = render(content(chat.state, 'fresh'));
+    const log = () => screen.getByRole('log', { name: 'Agent conversation' });
     expect(screen.queryByRole('heading')).toBeNull();
-    expect(
-      screen.getByRole('log', { name: 'Agent conversation' }).children,
-    ).toHaveLength(0);
+    expect(log().children).toHaveLength(0);
     const prompt = screen.getByRole('textbox', { name: 'Ask AI' });
     expect(prompt.getAttribute('aria-placeholder')).toBe(
       'What do you want to create?',
@@ -1293,56 +1297,69 @@ describe('AgentChat compounds', () => {
     expect(document.activeElement).toBe(prompt);
     expect(screen.getByRole('button', { name: 'Add' })).toBeTruthy();
     expect(actions.send).not.toHaveBeenCalled();
-  });
 
-  it('tells the user a reopened conversation is still loading', () => {
-    const chat = value();
-    const view = render(
-      <AgentChat.Provider
-        value={{ ...chat, state: { ...chat.state, loading: true } }}
-      >
-        <AgentChat.Timeline />
-      </AgentChat.Provider>,
-    );
-    const log = screen.getByRole('log', { name: 'Agent conversation' });
-    expect(within(log).getByRole('status').textContent).toBe(
+    rerender(content({ ...chat.state, loading: true }));
+    expect(within(log()).getByRole('status').textContent).toBe(
       'Loading conversation…',
     );
-    view.rerender(
-      <AgentChat.Provider value={chat}>
-        <AgentChat.Timeline />
-      </AgentChat.Provider>,
-    );
+    rerender(content(chat.state));
     expect(screen.queryByText('Loading conversation…')).toBeNull();
-  });
+    expect(log().children).toHaveLength(0);
 
-  it('describes composer failures at the prompt field', () => {
-    const chat = value();
-    render(
-      <AgentChat.Provider
-        value={{
-          ...chat,
-          state: {
-            ...chat.state,
-            notices: [
-              {
-                id: 'submission:failed',
-                severity: 'error',
-                message: 'Could not send the message.',
-              },
-            ],
+    rerender(
+      content({
+        ...chat.state,
+        notices: [
+          {
+            id: 'submission:failed',
+            severity: 'error',
+            message: 'Could not send the message.',
           },
-        }}
-      >
-        <AgentChat.Composer />
-      </AgentChat.Provider>,
+        ],
+      }),
     );
-    const field = screen.getByRole('textbox', { name: 'Ask AI' });
-    const description = field.getAttribute('aria-describedby');
-    expect(description).toBeTruthy();
-    expect(document.getElementById(description!)?.textContent).toContain(
-      'Could not send the message.',
+    const description = () => {
+      const field = screen.getByRole('textbox', { name: 'Ask AI' });
+      const id = field.getAttribute('aria-describedby');
+      expect(id).toBeTruthy();
+      return document.getElementById(id!)!;
+    };
+    expect(description().textContent).toContain('Could not send the message.');
+
+    const providerUrl = 'https://claude.ai/settings/usage?from=chat&tab=limits';
+    const message = `Limit reached. See ${providerUrl}.`;
+    rerender(
+      content({
+        ...chat.state,
+        notices: [{ id: 'provider', severity: 'error', message }],
+      }),
     );
+    const external = within(description()).getByRole('link', {
+      name: providerUrl,
+    });
+    expect(external.getAttribute('href')).toBe(providerUrl);
+    expect(external.getAttribute('target')).toBe('_blank');
+    expect(external.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(external.getAttribute('data-link-target')).toBe('external');
+    expect(description().textContent).toBe(message);
+
+    rerender(
+      content({
+        ...chat.state,
+        notices: [
+          {
+            id: 'info',
+            severity: 'info',
+            message: 'See https://example.com/help.',
+          },
+        ],
+      }),
+    );
+    const info = within(description()).getByRole('link', {
+      name: 'https://example.com/help',
+    });
+    expect(info.getAttribute('href')).toBe('https://example.com/help');
+    expect(info.hasAttribute('data-link-target')).toBe(false);
   });
 
   it('shows a live run timer and freezes its duration when the turn completes', () => {
@@ -1969,9 +1986,11 @@ describe('AgentChat compounds', () => {
   });
   it('keeps a short conversation at the top without dots or a completion marker on main messages', () => {
     const chat = value();
+    const literalPrompt =
+      'Sprawdź **to**: https://example.com/a_(b).\nOraz www.example.org/help.';
     const turn: AgentChatContextValue['state']['turns'][number] = {
       turnId: 't1',
-      userText: 'Create a landing page',
+      userText: literalPrompt,
       attachmentCount: 2,
       pending: false,
       phase: 'completed',
@@ -1995,6 +2014,17 @@ describe('AgentChat compounds', () => {
       </AgentChat.Provider>,
     );
     const log = screen.getByRole('log', { name: 'Agent conversation' });
+    const longUrl = within(log).getByRole('link', {
+      name: 'https://example.com/a_(b)',
+    });
+    expect(longUrl.getAttribute('href')).toBe('https://example.com/a_(b)');
+    expect(
+      within(log)
+        .getByRole('link', { name: 'www.example.org/help' })
+        .getAttribute('href'),
+    ).toBe('http://www.example.org/help');
+    expect(longUrl.closest('p')?.textContent).toBe(literalPrompt);
+    expect(longUrl.closest('p')?.querySelector('strong')).toBeNull();
     expect(log.className).not.toContain('flex-col-reverse');
     expect(log.querySelector('.activity-dot')).toBeNull();
     expect(
@@ -2196,63 +2226,7 @@ describe('AgentChat compounds', () => {
     );
     expect(actions.removeAttachment).toHaveBeenCalledWith('link-1');
   });
-  it('links Pexels without detached placement credits', () => {
-    const chat = value();
-    const photo = {
-      credit: 'Photo by Ana Example on Pexels',
-      pageUrl: 'https://www.pexels.com/photo/1/',
-    };
-    const base = {
-      kind: 'tool' as const,
-      key: 'photo',
-      name: 'place_image',
-      photoAttribution: photo,
-      label: 'Photo: Sunlit studio',
-      statusLabel: null,
-      status: 'completed' as const,
-      detail: null,
-      changedIds: [],
-      lookAssetRefs: [],
-      subagents: [],
-    };
-    const turn: AgentChatContextValue['state']['turns'][number] = {
-      turnId: 't1',
-      userText: null,
-      attachmentCount: 0,
-      pending: false,
-      phase: 'completed',
-      timing: null,
-      outcome: null,
-
-      items: [
-        base,
-        {
-          ...base,
-          key: 'search',
-          name: 'search_images',
-          photoAttribution: null,
-          label: 'Searched images on Pexels',
-        },
-      ],
-    };
-    render(
-      <AgentChat.Provider
-        value={{ ...chat, state: { ...chat.state, turns: [turn] } }}
-      >
-        <AgentChat.Timeline />
-      </AgentChat.Provider>,
-    );
-    expect(
-      screen.queryByRole('link', {
-        name: `by ${photo.credit.replace(/^Photo by /, '').replace(/ on Pexels$/, '')}`,
-      }),
-    ).toBeNull();
-    expect(
-      screen.getByRole('link', { name: 'Pexels' }).getAttribute('href'),
-    ).toBe('https://www.pexels.com/');
-  });
-
-  it('opens Pexels externally without toggling search and keeps credits inside search', async () => {
+  it('opens Pexels externally without toggling search and shows credits only for supported searches', async () => {
     const browser = installEmbeddedBrowserFixture();
     onTestFinished(browser.restore);
     const user = userEvent.setup();
@@ -2275,6 +2249,35 @@ describe('AgentChat compounds', () => {
       photoAttributions: [photo],
       subagents: [],
     };
+    const placementPhoto = {
+      credit: 'Photo by Placement Author on Pexels',
+      pageUrl: 'https://www.pexels.com/photo/1/',
+    };
+    const editPhoto = {
+      credit: 'Photo by Edit Author on Pexels',
+      pageUrl: 'https://www.pexels.com/photo/3/',
+    };
+    const unrelatedPhoto = {
+      credit: 'Photo by Unrelated Author on Pexels',
+      pageUrl: 'https://example.com/photo/4/',
+    };
+    const nonSearchAttributions = [
+      {
+        ...search,
+        key: 'placement',
+        name: 'place_image',
+        label: 'Photo: Sunlit studio',
+        photoAttribution: placementPhoto,
+        photoAttributions: [],
+      },
+      {
+        ...search,
+        key: 'edit',
+        name: 'edit',
+        label: 'Editing photos',
+        photoAttributions: [placementPhoto, editPhoto],
+      },
+    ];
     render(
       <AgentChat.Provider
         value={{
@@ -2306,6 +2309,21 @@ describe('AgentChat compounds', () => {
         }}
       >
         <AgentChat.Timeline />
+        <section aria-label='Additional image activity'>
+          {nonSearchAttributions.map((item) => (
+            <AgentChat.ToolCard key={item.key} item={item} />
+          ))}
+          <AgentChat.ToolCard
+            item={{
+              ...search,
+              key: 'unrelated-search',
+              label: 'Searched images',
+              detail: 'Search returned a result',
+              photoAttribution: unrelatedPhoto,
+              photoAttributions: [],
+            }}
+          />
+        </section>
       </AgentChat.Provider>,
     );
     const provider = screen.getByRole('link', { name: 'Pexels' });
@@ -2343,6 +2361,19 @@ describe('AgentChat compounds', () => {
     expect(browser.openExternal).toHaveBeenLastCalledWith(photo.pageUrl);
     expect(browser.create).not.toHaveBeenCalled();
     expect(screen.getAllByRole('link', { name: 'Pexels' })).toHaveLength(1);
+    const otherRegion = screen.getByRole('region', {
+      name: 'Additional image activity',
+    });
+    const otherActivity = within(otherRegion);
+    expect(otherActivity.getByText('Photo: Sunlit studio')).toBeTruthy();
+    expect(otherActivity.getByText('Editing photos')).toBeTruthy();
+    await user.click(otherActivity.getByText('Searched images'));
+    expect(otherActivity.getByText('Search returned a result')).toBeTruthy();
+    expect(otherActivity.queryByRole('link')).toBeNull();
+    expect(
+      screen.queryByRole('link', { name: /by (Placement|Edit|Unrelated) Author/ }),
+    ).toBeNull();
+
   });
 
   it('shows a Wikimedia result with its source and license', async () => {
@@ -2406,98 +2437,6 @@ describe('AgentChat compounds', () => {
     expect(screen.getByText('Failed.')).toBeTruthy();
   });
 
-  it('does not repeat edit credits outside image search', () => {
-    const chat = value();
-    const photoAttributions = [
-      {
-        credit: 'Photo by Ana on Pexels',
-        pageUrl: 'https://www.pexels.com/photo/1/',
-      },
-      {
-        credit: 'Photo by Bo on Pexels',
-        pageUrl: 'https://www.pexels.com/photo/2/',
-      },
-    ];
-    const item = {
-      kind: 'tool' as const,
-      key: 'edit',
-      name: 'edit',
-      photoAttribution: null,
-      photoAttributions,
-      label: 'Editing photos',
-      statusLabel: null,
-      status: 'completed' as const,
-      detail: null,
-      changedIds: [],
-      lookAssetRefs: [],
-      subagents: [],
-    };
-    const turn: AgentChatContextValue['state']['turns'][number] = {
-      turnId: 't1',
-      userText: null,
-      attachmentCount: 0,
-      pending: false,
-      phase: 'completed',
-      timing: null,
-      outcome: null,
-
-      items: [item],
-    };
-    render(
-      <AgentChat.Provider
-        value={{ ...chat, state: { ...chat.state, turns: [turn] } }}
-      >
-        <AgentChat.Timeline />
-      </AgentChat.Provider>,
-    );
-    for (const photo of photoAttributions)
-      expect(
-        screen.queryByRole('link', {
-          name: `by ${photo.credit.replace(/^Photo by /, '').replace(/ on Pexels$/, '')}`,
-        }),
-      ).toBeNull();
-  });
-
-  it('does not turn an unrelated URL into a Pexels photo credit link', () => {
-    const chat = value();
-    const item = {
-      kind: 'tool' as const,
-      key: 'photo',
-      name: 'place_image',
-      photoAttribution: {
-        credit: 'Photo by Someone',
-        pageUrl: 'https://example.com/photo/1/',
-      },
-      label: 'Photo: Test',
-      statusLabel: null,
-      status: 'completed' as const,
-      detail: null,
-      changedIds: [],
-      lookAssetRefs: [],
-      subagents: [],
-    };
-    const turn: AgentChatContextValue['state']['turns'][number] = {
-      turnId: 't1',
-      userText: null,
-      attachmentCount: 0,
-      pending: false,
-      phase: 'completed',
-      timing: null,
-      outcome: null,
-
-      items: [item],
-    };
-    render(
-      <AgentChat.Provider
-        value={{ ...chat, state: { ...chat.state, turns: [turn] } }}
-      >
-        <AgentChat.Timeline />
-      </AgentChat.Provider>,
-    );
-    expect(
-      screen.queryByRole('link', { name: item.photoAttribution.credit }),
-    ).toBeNull();
-  });
   it('keeps streamed text and tool status available to the live log', () => {
     const chat = value();
     const turn: AgentChatContextValue['state']['turns'][number] = {
@@ -3000,49 +2939,8 @@ describe('AgentChat compounds', () => {
     ).toBe('data:image/png;base64,iVBORw0KGgo=');
   });
 
-  it('offers retry only when the outcome belongs to the retryable turn', async () => {
+  it('announces failed outcomes and offers retry only on the matching turn', async () => {
     const user = userEvent.setup();
-    const chat = value();
-    const turn: AgentChatContextValue['state']['turns'][number] = {
-      turnId: 't1',
-      userText: 'Try again',
-      attachmentCount: 0,
-      pending: false,
-      phase: 'failed',
-      timing: null,
-      items: [],
-
-      outcome: {
-        id: 'failed',
-        severity: 'error',
-        message: 'Model unavailable',
-        action: 'retry-turn',
-      },
-    };
-    const state = { ...chat.state, turns: [turn] };
-    const view = render(
-      <AgentChat.Provider value={{ ...chat, state }}>
-        <AgentChat.Timeline />
-      </AgentChat.Provider>,
-    );
-    expect(screen.getByText('Model unavailable')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
-    view.rerender(
-      <AgentChat.Provider
-        value={{
-          ...chat,
-          state,
-          meta: { ...chat.meta, retryableTurnId: 't1' },
-        }}
-      >
-        <AgentChat.Timeline />
-      </AgentChat.Provider>,
-    );
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(actions.retryTurn).toHaveBeenCalledWith('t1');
-  });
-
-  it("writes the outcome as the agent's closing line, an alert only for an error", () => {
     const chat = value();
     const turn = (
       severity: 'info' | 'error',
@@ -3054,74 +2952,50 @@ describe('AgentChat compounds', () => {
       phase: severity === 'error' ? 'failed' : 'cancelled',
       timing: null,
       items: [],
-
       outcome: {
         id: severity,
         severity,
         message: severity === 'error' ? 'Model unavailable' : 'Stopped.',
+        ...(severity === 'error' ? { action: 'retry-turn' as const } : {}),
       },
     });
-    const view = render(
+    const content = (
+      severity: 'info' | 'error',
+      retryableTurnId: string | null = null,
+      undoableTurnIds = new Set<string>(),
+    ) => (
       <AgentChat.Provider
-        value={{ ...chat, state: { ...chat.state, turns: [turn('info')] } }}
+        value={{
+          ...chat,
+          state: { ...chat.state, turns: [turn(severity)] },
+          meta: { ...chat.meta, retryableTurnId, undoableTurnIds },
+        }}
       >
         <AgentChat.Timeline />
-      </AgentChat.Provider>,
+      </AgentChat.Provider>
     );
+    const { rerender } = render(content('info'));
     const stopped = screen.getByText('Stopped.');
     expect(stopped.tagName).toBe('P');
     expect(stopped.getAttribute('role')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
-    view.rerender(
-      <AgentChat.Provider
-        value={{ ...chat, state: { ...chat.state, turns: [turn('error')] } }}
-      >
-        <AgentChat.Timeline />
-      </AgentChat.Provider>,
-    );
+
+    rerender(content('error'));
     const alert = screen.getByRole('alert');
     expect(alert.tagName).toBe('P');
     expect(alert.textContent).toBe('Model unavailable');
-  });
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
 
-  it('offers Try again even when the turn can be undone', async () => {
-    const user = userEvent.setup();
-    const chat = value();
-    const turn: AgentChatContextValue['state']['turns'][number] = {
-      turnId: 't1',
-      userText: 'Make a hero',
-      attachmentCount: 0,
-      pending: false,
-      phase: 'failed',
-      timing: null,
-      items: [],
+    rerender(content('error', 'different-turn'));
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    rerender(content('error', 't1'));
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(actions.retryTurn).toHaveBeenNthCalledWith(1, 't1');
 
-      outcome: {
-        id: 'failed',
-        severity: 'error',
-        message: 'Model unavailable',
-        action: 'retry-turn',
-      },
-    };
-    render(
-      <AgentChat.Provider
-        value={{
-          ...chat,
-          state: { ...chat.state, turns: [turn] },
-          meta: {
-            ...chat.meta,
-            retryableTurnId: 't1',
-            undoableTurnIds: new Set(['t1']),
-          },
-        }}
-      >
-        <AgentChat.Timeline />
-      </AgentChat.Provider>,
-    );
-    const retry = screen.getByRole('button', { name: 'Try again' });
+    rerender(content('error', 't1', new Set(['t1'])));
     expect(screen.queryByRole('button', { name: 'Undo turn' })).toBeNull();
-    await user.click(retry);
-    expect(actions.retryTurn).toHaveBeenCalledWith('t1');
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(actions.retryTurn).toHaveBeenNthCalledWith(2, 't1');
   });
 });
 
@@ -3254,38 +3128,8 @@ it('keeps completed tools under one Thinking disclosure until later assistant te
   ).toBeNull();
 });
 
-it('binds the lost-connection Retry button to connection recovery', async () => {
+it('shows unknown progress, recovers the connection on Retry and resumes the same turn', async () => {
   const user = userEvent.setup();
-  const base = value();
-  render(
-    <AgentChat.Provider
-      value={{
-        ...base,
-        state: {
-          ...base.state,
-          running: true,
-          notices: [
-            {
-              id: 'agent-connection:lost',
-              severity: 'warning',
-              message:
-                'Connection lost. The agent’s current progress is unknown.',
-              action: 'retry-connection',
-            },
-          ],
-        },
-      }}
-    >
-      <AgentChat.Composer />
-    </AgentChat.Provider>,
-  );
-  await user.click(screen.getByRole('button', { name: 'Retry' }));
-  expect(actions.retryConnection).toHaveBeenCalledOnce();
-  expect(actions.retryTurn).not.toHaveBeenCalled();
-  expect(actions.send).not.toHaveBeenCalled();
-});
-
-it('shows unknown progress without a working timer while connection is lost, then restores the same running turn', () => {
   const chat = value();
   const turn: AgentChatContextValue['state']['turns'][number] = {
     turnId: 'running-turn',
@@ -3297,39 +3141,44 @@ it('shows unknown progress without a working timer while connection is lost, the
     items: [],
     timing: { startedAtMs: Date.now(), endedAtMs: null },
   };
-  const view = render(
+  const content = (connectionLost: boolean) => (
     <AgentChat.Provider
       value={{
         ...chat,
         state: {
           ...chat.state,
           running: true,
-          connectionLost: true,
+          connectionLost,
           turns: [turn],
+          notices: connectionLost
+            ? [
+                {
+                  id: 'agent-connection:lost',
+                  severity: 'warning',
+                  message:
+                    'Connection lost. The agent’s current progress is unknown.',
+                  action: 'retry-connection',
+                },
+              ]
+            : [],
         },
       }}
     >
       <AgentChat.Timeline />
-    </AgentChat.Provider>,
+      <AgentChat.Composer />
+    </AgentChat.Provider>
   );
-  expect(screen.getByText('Connection lost')).toBeTruthy();
+  const { rerender } = render(content(true));
+  expect(screen.getByText('Connection lost', { exact: true })).toBeTruthy();
   expect(screen.queryByRole('timer')).toBeNull();
   expect(screen.queryByText('Worked for')).toBeNull();
-  view.rerender(
-    <AgentChat.Provider
-      value={{
-        ...chat,
-        state: {
-          ...chat.state,
-          running: true,
-          connectionLost: false,
-          turns: [turn],
-        },
-      }}
-    >
-      <AgentChat.Timeline />
-    </AgentChat.Provider>,
-  );
+  await user.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(actions.retryConnection).toHaveBeenCalledOnce();
+  expect(actions.retryTurn).not.toHaveBeenCalled();
+  expect(actions.send).not.toHaveBeenCalled();
+
+  rerender(content(false));
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   expect(screen.getByRole('timer').textContent).toContain('Working for');
 });
 
@@ -3562,11 +3411,20 @@ describe('tool grouping and search disclosure', () => {
     expect(
       screen.getByRole('link', { name: 'Pexels' }).closest('summary'),
     ).toBeNull();
+    const completed = {
+      ...search,
+      status: 'completed' as const,
+      label: 'Searched images on Pexels',
+    };
+    view.rerender(content(completed));
+    const emptyResultProvider = screen.getByRole('link', { name: 'Pexels' });
+    expect(emptyResultProvider.getAttribute('href')).toBe(
+      'https://www.pexels.com/',
+    );
+    expect(emptyResultProvider.closest('summary')).toBeNull();
     view.rerender(
       content({
-        ...search,
-        status: 'completed',
-        label: 'Searched images on Pexels',
+        ...completed,
         photoAttributions: [
           {
             credit: 'Photo by Author on Pexels',

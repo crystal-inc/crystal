@@ -321,13 +321,20 @@ afterEach(() => {
 });
 
 describe('live canvas chrome', () => {
-  it('covers a new agent photo until its asset is ready and leaves manual changes alone', async () => {
+  it('reveals only new agent photos and retires a replaced photo before its asset resolves', async () => {
     const photos = new Map<string, readonly string[]>();
-    let ready!: (ok: boolean) => void;
+    let reveal!: (ok: boolean) => void;
+    let stale!: (ok: boolean) => void;
     const pending = new Promise<boolean>((resolve) => {
-      ready = resolve;
+      reveal = resolve;
     });
-    const waitForImageAsset = vi.fn(() => pending);
+    const replaced = new Promise<boolean>((resolve) => {
+      stale = resolve;
+    });
+    const waitForImageAsset = vi.fn((key: string) => {
+      if (key === 'cached') return null;
+      return key === 'agent.jpg' ? pending : replaced;
+    });
     const f = fixture(false, 'browser', {
       captureSources() {
         const snapshot = new Map(photos);
@@ -336,82 +343,57 @@ describe('live canvas chrome', () => {
       readSources: (id) => photos.get(id) ?? [],
       waitUntilReady: waitForImageAsset,
     });
-    const photo = () =>
-      f.instances().find((item) => item.clipId.startsWith('photo-'));
-    const manual = {
+    const photo = () => f.instances().find((item) => item.id === 'photo:frame');
+    const manual = (serverSequence: number) => ({
       ...receipt,
+      serverSequence,
       phase: 'applied' as const,
       delivery: 'live' as const,
       nodeIds: ['frame'],
-    };
-    photos.set('frame', ['manual.jpg']);
-    f.canonical(manual);
-    expect(waitForImageAsset).not.toHaveBeenCalled();
-
-    f.before();
-    photos.set('frame', ['agent.jpg']);
-    f.canonical({
-      ...manual,
-      author: { kind: 'agent', runId: 't1', onBehalfOf: 'u1' },
     });
+    const publishAgentPhoto = (serverSequence: number, src: string) => {
+      const row = {
+        ...manual(serverSequence),
+        author: { kind: 'agent' as const, runId: 't1', onBehalfOf: 'u1' },
+      };
+      f.canonical({ ...row, phase: 'before', nodeIds: [] });
+      photos.set('frame', [src]);
+      f.canonical(row);
+    };
+
+    photos.set('frame', ['manual.jpg']);
+    f.canonical(manual(1));
+    expect(waitForImageAsset).not.toHaveBeenCalled();
+    expect(photo()).toBeUndefined();
+
+    publishAgentPhoto(2, 'agent.jpg');
     expect(waitForImageAsset).toHaveBeenCalledExactlyOnceWith('agent.jpg');
     expect(photo()?.clipId).toBe('photo-loading');
     expect(photo()?.followNodeId).toBe('frame');
-
-    ready(true);
+    reveal(true);
     await vi.advanceTimersByTimeAsync(0);
     expect(photo()?.clipId).toBe('photo-reveal');
     await vi.advanceTimersByTimeAsync(600);
     expect(photo()).toBeUndefined();
-  });
 
-  it('skips an already registered image and drops a veil when the image is replaced', async () => {
-    let src = '';
-    let ready!: (ok: boolean) => void;
-    const pending = new Promise<boolean>((resolve) => {
-      ready = resolve;
-    });
-    const waitForImageAsset = vi.fn((key: string) =>
-      key === 'cached' ? null : pending,
-    );
-    const f = fixture(false, 'browser', {
-      captureSources() {
-        const captured = src;
-        return () => (captured ? [captured] : []);
-      },
-      readSources: () => (src ? [src] : []),
-      waitUntilReady: waitForImageAsset,
-    });
-    const event = {
-      ...receipt,
-      phase: 'applied' as const,
-      delivery: 'live' as const,
-      nodeIds: ['frame'],
-    };
-    const agent = {
-      ...event,
-      author: { kind: 'agent' as const, runId: 't1', onBehalfOf: 'u1' },
-    };
-    const photo = () => f.instances().find((item) => item.id === 'photo:frame');
-
-    f.before();
-    src = 'cached';
-    f.canonical(agent);
+    waitForImageAsset.mockClear();
+    publishAgentPhoto(3, 'cached');
+    expect(waitForImageAsset).toHaveBeenCalledExactlyOnceWith('cached');
     expect(photo()).toBeUndefined();
 
-    f.before();
-    src = 'pending';
-    f.canonical(agent);
+    waitForImageAsset.mockClear();
+    publishAgentPhoto(4, 'pending');
+    expect(waitForImageAsset).toHaveBeenCalledExactlyOnceWith('pending');
     expect(photo()?.clipId).toBe('photo-loading');
-    src = 'manual';
-    f.canonical(event);
+    photos.set('frame', ['manual']);
+    f.canonical(manual(5));
     expect(photo()).toBeUndefined();
-    ready(true);
+    stale(true);
     await vi.advanceTimersByTimeAsync(0);
     expect(photo()).toBeUndefined();
   });
 
-  it('keeps MCP context reads scan-only even when the host supplies a selected frame', () => {
+  it('keeps MCP reads scan-only and shows later page work only on its own page', () => {
     const f = fixture();
     const bridge = createMcpCanvasActivityBridge(f.store);
     cleanups.push(() => bridge.dispose());
@@ -436,13 +418,11 @@ describe('live canvas chrome', () => {
     });
     call.dispose();
     expect(loader.hidden).toBe(true);
-  });
+    vi.advanceTimersByTime(1100);
+    expect(f.outline()).toBeNull();
+    expect(f.working()).toBeNull();
 
-  it('keeps page-only MCP work visible without claiming another page', () => {
-    const f = fixture();
-    const bridge = createMcpCanvasActivityBridge(f.store);
-    cleanups.push(() => bridge.dispose());
-    const call = bridge.begin({
+    const pageWork = bridge.begin({
       connectionId: 'mcp',
       callId: 'new-page',
       pageId: 'p1',
@@ -453,14 +433,13 @@ describe('live canvas chrome', () => {
       revision: 1,
       pages: [{ pageId: 'p1', nodeIds: [] }],
     });
-    const loader = f.loader;
     expect(loader.hidden).toBe(false);
     expect(f.working()).not.toBeNull();
     f.source.getPageId = () => 'p2';
     f.changed();
     expect(loader.hidden).toBe(true);
     expect(f.working()).toBeNull();
-    call.dispose();
+    pageWork.dispose();
   });
 
   it('does not assign frame loading while gathering context, but keeps read scanning', () => {
@@ -842,17 +821,25 @@ describe('live canvas chrome', () => {
     }
   });
 
-  it('keeps the tiny loader above the highest frame between tools and clears it on stop', () => {
+  it('starts the fixed-offset loader after idle, sleeps between tool changes and clears it on stop', () => {
     const f = fixture();
     const loader = f.loader;
+    vi.advanceTimersByTime(2000);
     expect(loader.hidden).toBe(true);
     f.emit({ kind: 'turn.started', ordinal: 1 });
     expect(loader.hidden).toBe(true);
     f.emit(f.activity('started', 'look'));
     expect(loader.hidden).toBe(false);
+    expect(f.source.getWorkingIndicator('frame')?.worldAnchor).toEqual({
+      x: 110,
+      y: 20,
+    });
     expect(
-      f.instances().find((item) => item.clipId === 'loader')?.placement,
-    ).toMatchObject({ kind: 'screen', sizeCssPx: [8, 8] });
+      f.instances().find((item) => item.clipId === 'loader'),
+    ).toMatchObject({
+      elapsedMs: 0,
+      placement: { kind: 'screen', sizeCssPx: [8, 8] },
+    });
     expect(loader.placement).toMatchObject({
       kind: 'screen',
       worldAnchor: [110, 20],
@@ -860,6 +847,9 @@ describe('live canvas chrome', () => {
       rotation: 0,
     });
     expect(f.outline()).not.toBeNull();
+    vi.advanceTimersByTime(32);
+    expect(f.instances().some((item) => item.clipId === 'look')).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
     f.emit({
       kind: 'tool.completed',
       toolCallId: 'call-1',
@@ -875,26 +865,28 @@ describe('live canvas chrome', () => {
     vi.advanceTimersByTime(200);
     expect(f.outline()).toBeNull();
   });
-  it.each(['look', 'review'] as const)(
-    'keeps loading visible until a short %s finishes its scan',
-    (operation) => {
-      const f = fixture();
-      f.emit({ kind: 'turn.started', ordinal: 1 });
+  it('keeps loading visible until each short look or review scan finishes', () => {
+    const f = fixture();
+    for (const [ordinal, operation] of (['look', 'review'] as const).entries()) {
+      const turnId = `short-${operation}`;
+      expect(f.outline()).toBeNull();
+      expect(f.loader.hidden).toBe(true);
+      f.emit({ kind: 'turn.started', ordinal: ordinal + 1 }, turnId);
       const activity = {
         ...f.activity('started', operation),
         activityId: 'quick-read',
       };
-      f.emit(activity);
-      f.emit({ ...activity, phase: 'completed' });
-      f.emit({ kind: 'turn.completed' });
-      expect(f.loader.hidden).toBe(false);
+      f.emit(activity, turnId);
+      f.emit({ ...activity, phase: 'completed' }, turnId);
+      f.emit({ kind: 'turn.completed' }, turnId);
+      expect(f.loader.hidden, operation).toBe(false);
       vi.advanceTimersByTime(304);
-      expect(f.outline()).not.toBeNull();
+      expect(f.outline(), operation).not.toBeNull();
       vi.advanceTimersByTime(1200);
-      expect(f.outline()).toBeNull();
-      expect(f.loader.hidden).toBe(true);
-    },
-  );
+      expect(f.outline(), operation).toBeNull();
+      expect(f.loader.hidden, operation).toBe(true);
+    }
+  });
 
   it('keeps the loader anchored to the label edge as its frame crosses the viewport edge', () => {
     const f = fixture();
@@ -944,21 +936,6 @@ describe('live canvas chrome', () => {
     vi.advanceTimersByTime(600);
     expect(f.outline()).toBeNull();
   });
-  it('shrinks the old outline after deletion, without resurrecting the element', () => {
-    const f = fixture();
-    f.before();
-    f.geometry.delete('frame');
-    f.changed();
-    f.applied();
-    f.emit(f.activity('committed', 'edit', true));
-    const original = worldPoints(f.outline());
-    expect(original).toBe('10,20 110,20 110,120 10,120');
-    vi.advanceTimersByTime(160);
-    expect(worldPoints(f.outline())).not.toBe(original);
-    expect(f.geometry.has('frame')).toBe(false);
-    vi.advanceTimersByTime(180);
-    expect(f.outline()).toBeNull();
-  });
   it('animates a size resolved after the canonical row without moving the content', () => {
     const f = fixture();
     f.before();
@@ -1006,7 +983,7 @@ describe('live canvas chrome', () => {
     expect(f.loader.hidden).toBe(true);
   });
 
-  it('captures a late-addressed edit target beyond 5000 nodes when document apply beats tool events', () => {
+  it('shrinks the late-addressed outline beyond 5000 nodes without restoring the deleted node', () => {
     const f = fixture();
     f.geometry.clear();
     for (let i = 0; i < 5000; i++) f.geometry.set(`n${i}`, box(100));
@@ -1017,10 +994,16 @@ describe('live canvas chrome', () => {
     f.changed();
     f.applied();
     f.emit(f.activity('committed', 'edit', true));
-    const outlines = [...f.effects()];
-    expect(worldPoints(outlines.at(-1))).toBe('10,20 110,20 110,120 10,120');
-    vi.advanceTimersByTime(340);
+    const original = worldPoints(f.effects().at(-1));
+    expect(original).toBe('10,20 110,20 110,120 10,120');
+    vi.advanceTimersByTime(160);
+    const shrinking = worldPoints(f.outline());
+    expect(shrinking).toBeDefined();
+    expect(shrinking).not.toBe(original);
+    expect(f.geometry.has('frame')).toBe(false);
+    vi.advanceTimersByTime(180);
     expect(f.outline()).toBeNull();
+    expect(f.geometry.has('frame')).toBe(false);
   });
   it('retires an already animating old receipt when a newer user row arrives', () => {
     const f = fixture();
@@ -1219,8 +1202,15 @@ it('holds only UI scans and child outlines until section reveal finishes; canoni
   expect(f.effects('look')[0] ?? null).toBeNull();
 });
 
-it('reveals section content immediately on interaction and clears presentation on disposal', () => {
+it('leaves idle input alone and reveals active section content on interaction', () => {
   const f = fixture();
+  vi.advanceTimersByTime(100);
+  const publish = vi.spyOn(f.source, 'setReveals');
+  document.dispatchEvent(new Event('pointerdown'));
+  document.dispatchEvent(new Event('keydown'));
+  expect(publish).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+
   f.sectionIds.add('section');
   f.before();
   f.geometry.set('section', box(100));
@@ -1236,16 +1226,6 @@ it('reveals section content immediately on interaction and clears presentation o
   expect(f.revealPaint()).toEqual([]);
   f.dispose();
   expect(f.revealPaint()).toEqual([]);
-});
-
-it('leaves ordinary pointer and keyboard input idle once agent presentation has settled', () => {
-  const f = fixture();
-  vi.advanceTimersByTime(100);
-  const publish = vi.spyOn(f.source, 'setReveals');
-  document.dispatchEvent(new Event('pointerdown'));
-  document.dispatchEvent(new Event('keydown'));
-  expect(publish).not.toHaveBeenCalled();
-  expect(vi.getTimerCount()).toBe(0);
 });
 
 it.each([
@@ -1399,15 +1379,6 @@ it('applies removed and finite group fades to both static and motion layers', ()
   expect(scan!.tints[0]! & 255).toBeLessThan(255);
 });
 
-it('lets steady phase playback sleep the product frame loop', () => {
-  const f = fixture();
-  f.emit({ kind: 'turn.started', ordinal: 1 });
-  f.emit(f.activity('started', 'look'));
-  vi.advanceTimersByTime(32);
-  expect(f.instances().some((item) => item.clipId === 'look')).toBe(true);
-  expect(vi.getTimerCount()).toBe(0);
-});
-
 it('reads live CSS tint roles only at theme invalidation and releases the observer on detach', async () => {
   const root = document.createElement('div');
   document.body.append(root);
@@ -1431,47 +1402,34 @@ it('reads live CSS tint roles only at theme invalidation and releases the observ
   root.remove();
 });
 
-it.each(['product-first', 'binding-first'])(
-  'renews a retired same-port lease when page binding arrives %s',
-  (order) => {
-    const f = fixture();
-    f.emit({ kind: 'turn.started', ordinal: 1 });
-    f.emit(f.activity('started', 'look'));
-    const oldId = f.outline()!.id;
-    f.source.getPageId = () => 'p2';
-    f.geometry.set('frame', box(300));
+it('renews a retired same-port lease in either page-binding order', () => {
+  const f = fixture();
+  f.emit({ kind: 'turn.started', ordinal: 1 });
+  f.emit(f.activity('started', 'look'));
+  for (const { order, pageId, width, endX } of [
+    { order: 'product-first', pageId: 'p2', width: 300, endX: 310 },
+    { order: 'binding-first', pageId: 'p3', width: 500, endX: 510 },
+  ]) {
+    const old = f.outline()!;
+    const lease = f.acquired.at(-1)!;
+    expect(lease.disposed, order).toBe(false);
+    f.source.getPageId = () => pageId;
+    f.geometry.set('frame', box(width));
     if (order === 'product-first') f.changed();
     f.invalidateBinding();
     if (order === 'binding-first') f.changed();
-    expect(f.effects()).toEqual([]);
-    f.emit({ ...f.activity('started', 'look'), pageId: 'p2' });
-    expect(f.outline()).not.toBeNull();
-    expect(f.outline()!.id).not.toBe(oldId);
-    expect(worldPoints(f.outline())).toBe('10,20 310,20 310,120 10,120');
-    expect(f.acquired.at(-1)?.disposed).toBe(false);
-  },
-);
+    expect(lease.disposed, order).toBe(true);
+    expect(f.effects(), order).toEqual([]);
 
-it('keeps start-aligned label edge length out of the fixed screen offset', () => {
-  const f = fixture();
-  f.emit({ kind: 'turn.started', ordinal: 1 });
-  f.emit(f.activity('started', 'look'));
-  const accessory = f.source.getWorkingIndicator('frame')!;
-  expect(accessory.worldAnchor).toEqual({ x: 110, y: 20 });
-  expect(f.loader.placement).toMatchObject({
-    worldAnchor: [110, 20],
-    offsetCssPx: [-8, -15.5],
-  });
-});
-
-it('starts the loader intro when work first becomes visible after an idle view mount', () => {
-  const f = fixture();
-  vi.advanceTimersByTime(2000);
-  f.emit({ kind: 'turn.started', ordinal: 1 });
-  f.emit(f.activity('started', 'look'));
-  expect(
-    f.instances().find((item) => item.clipId === 'loader')?.elapsedMs,
-  ).toBe(0);
+    f.emit({ ...f.activity('started', 'look'), pageId });
+    const next = f.outline()!;
+    expect(next, order).not.toBeNull();
+    expect(next.id, order).not.toBe(old.id);
+    expect(worldPoints(next), order).toBe(
+      `10,20 ${endX},20 ${endX},120 10,120`,
+    );
+    expect(f.acquired.at(-1)?.disposed, order).toBe(false);
+  }
 });
 
 it('keeps edit transitions on the renderer clock across retarget, tint updates, host changes and reduced motion', () => {
@@ -1568,44 +1526,54 @@ it('holds inserted roots until their deadline, replays a replaced renderer and r
   expect(scene.paint(2100)).toBe(Infinity);
 });
 
-it.each([
-  { operation: 'read', duration: 1050, outlineOpacity: 0.27 },
-  { operation: 'look', duration: 1400, outlineOpacity: 0 },
-  { operation: 'review', duration: 1400, outlineOpacity: 0.32 },
-] as const)('delegates the settled $operation scan fade with its authored outline opacity', ({
-  operation, duration, outlineOpacity,
-}) => {
+it('delegates read, look and review fades with each authored outline opacity', () => {
   const f = fixture(false, 'browser', undefined, true);
-  const activity = f.activity('started', operation);
-  f.emit(activity);
-  f.emit({ ...activity, phase: 'completed' });
-  const scan = () => f.instances().find((item) => item.clipId === operation)!;
-  expect(scan().tintFade).toBeUndefined();
-  vi.advanceTimersByTime(duration - 80);
-  const fade = { startMs: duration - 150, durationMs: 150, easing: 'linear' };
-  expect(scan().tintFade).toEqual({ ...fade, opacity: 1 });
-  expect(scan().placementTransition).toBeUndefined();
-  if (outlineOpacity)
-    expect(f.outline()!.tintFade).toEqual({ ...fade, opacity: outlineOpacity });
-  else {
-    expect(f.outline()!.tintFade).toBeUndefined();
-    expect(f.outline()!.tints[0] & 255).toBe(0);
+  for (const { operation, duration, outlineOpacity } of [
+    { operation: 'read', duration: 1050, outlineOpacity: 0.27 },
+    { operation: 'look', duration: 1400, outlineOpacity: 0 },
+    { operation: 'review', duration: 1400, outlineOpacity: 0.32 },
+  ] as const) {
+    expect(f.instances(), operation).toEqual([]);
+    const activity = f.activity('started', operation);
+    f.emit(activity);
+    f.emit({ ...activity, phase: 'completed' });
+    const scan = () => f.instances().find((item) => item.clipId === operation)!;
+    expect(scan().tintFade, operation).toBeUndefined();
+    vi.advanceTimersByTime(duration - 80);
+    const fade = { startMs: duration - 150, durationMs: 150, easing: 'linear' };
+    expect(scan().tintFade, operation).toEqual({ ...fade, opacity: 1 });
+    expect(scan().placementTransition, operation).toBeUndefined();
+    if (outlineOpacity)
+      expect(f.outline()!.tintFade, operation).toEqual({
+        ...fade,
+        opacity: outlineOpacity,
+      });
+    else {
+      expect(f.outline()!.tintFade, operation).toBeUndefined();
+      expect(f.outline()!.tints[0] & 255, operation).toBe(0);
+    }
+    const original = f.instances();
+    vi.advanceTimersByTime(16);
+    expect(f.instances(), operation).toBe(original);
+    f.setTints([0xaabbcc81, 0x22334489, 0x335577aa]);
+    const elapsed = scan().elapsedMs;
+    expect(scan().tints[0], operation).toBe(0xaabbcc81);
+    f.animationPort.supportsInstanceTransitions = false;
+    f.replaceRenderer();
+    expect(scan().tintFade, operation).toBeUndefined();
+    const remaining = (duration - elapsed) / 150;
+    expect(scan().tints[0] & 255, operation).toBe(Math.round(129 * remaining));
+    expect(f.outline()!.tints[0] & 255, operation).toBe(
+      Math.round(129 * (remaining * outlineOpacity)),
+    );
+    vi.advanceTimersByTime(100);
+    expect(scan(), operation).toBeUndefined();
+    expect(f.outline(), operation).toBeNull();
+
+    f.animationPort.supportsInstanceTransitions = true;
+    f.setTints([0x123456ff, 0xdcecffff, 0xf3f7ffff]);
+    f.replaceRenderer();
   }
-  const original = f.instances();
-  vi.advanceTimersByTime(16);
-  expect(f.instances()).toBe(original);
-  f.setTints([0xaabbcc81, 0x22334489, 0x335577aa]);
-  const elapsed = scan().elapsedMs;
-  expect(scan().tints[0]).toBe(0xaabbcc81);
-  f.animationPort.supportsInstanceTransitions = false;
-  f.replaceRenderer();
-  expect(scan().tintFade).toBeUndefined();
-  const remaining = (duration - elapsed) / 150;
-  expect(scan().tints[0] & 255).toBe(Math.round(129 * remaining));
-  expect(f.outline()!.tints[0] & 255).toBe(Math.round(129 * (remaining * outlineOpacity)));
-  vi.advanceTimersByTime(100);
-  expect(scan()).toBeUndefined();
-  expect(f.outline()).toBeNull();
 });
 
 it.each(['cancel', 'finish'] as const)('keeps the full world quad paired with its growing scene node through renderer replacement and %s', (ending) => {

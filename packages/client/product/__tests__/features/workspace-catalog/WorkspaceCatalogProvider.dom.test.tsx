@@ -292,20 +292,25 @@ describe('WorkspaceCatalogProvider', () => {
     expect(fake.catalog.subscribe).not.toHaveBeenCalled();
   });
 
-  it('shows factory failures without attempting to destroy a catalog', async () => {
-    const failure = new Error('IndexedDB unavailable');
-    const fake = createFakeCatalog();
-    renderProvider(
-      createService(async () => {
-        throw failure;
-      }),
-      <CatalogReady />,
+  it('shows the factory failure only in the gated subtree', async () => {
+    const factory = vi.fn(async () => {
+      throw new Error('IndexedDB unavailable');
+    });
+    renderProviderUngated(
+      createService(factory),
+      <>
+        <CatalogProbe />
+        <RequireWorkspaceCatalog failed={(error) => <p role='alert'>{error.message}</p>}>
+          <CatalogReady />
+        </RequireWorkspaceCatalog>
+      </>,
     );
 
-    expect((await screen.findByRole('alert')).textContent).toContain(
-      'IndexedDB unavailable',
-    );
-    expect(fake.catalog.destroy).not.toHaveBeenCalled();
+    expect((await screen.findByRole('alert')).textContent).toContain('IndexedDB unavailable');
+    expect(screen.getByText('Catalog absent')).toBeTruthy();
+    expect(screen.queryByText('Catalog ready')).toBeNull();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(factory).toHaveBeenCalledOnce();
   });
 
   it('keeps StrictMode loser and winner lifecycles isolated', async () => {
@@ -360,17 +365,5 @@ describe('WorkspaceCatalogProvider', () => {
     resolveCatalog(fake.catalog);
 
     expect(await screen.findByText('Catalog present')).not.toBeNull();
-  });
-
-  it('renders its children after the catalog fails to open', async () => {
-    renderProviderUngated(
-      createService(async () => {
-        throw new Error('IndexedDB unavailable');
-      }),
-      <CatalogProbe />,
-    );
-
-    expect(await screen.findByText('Catalog absent')).not.toBeNull();
-    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
