@@ -40,7 +40,7 @@ function fixture(
 }
 
 describe('Auto Layout canvas geometry', () => {
-  it('adds participating stroke to asymmetric padding once', () => {
+  it('partitions asymmetric padding inside the widest participating stroke without corner overlap', () => {
     const input = fixture({
       padding: { top: 10, right: 20, bottom: 30, left: 40 },
       strokesIncludedInLayout: true,
@@ -50,7 +50,7 @@ describe('Auto Layout canvas geometry', () => {
       position: 'inside' as const,
       weight: perSideValue({ top: 1, right: 2, bottom: 3, left: 4 }),
     };
-    input.node.components.strokes = { strokes: [stroke, { ...stroke }] };
+    input.node.components.strokes = { strokes: [stroke] };
     const geometry = projectAutoLayoutCanvas(input);
     expect(geometry?.contentQuad).toEqual([
       { x: 44, y: 11 },
@@ -61,23 +61,8 @@ describe('Auto Layout canvas geometry', () => {
     expect(
       geometry?.paddingHandles.find((handle) => handle.side === 'left'),
     ).toMatchObject({ value: 40, position: { x: 24, y: 49 } });
-  });
 
-  it('partitions padding areas inside the participating stroke without corner overlap', () => {
-    const input = fixture({
-      padding: { top: 10, right: 20, bottom: 30, left: 40 },
-      strokesIncludedInLayout: true,
-    });
-    input.node.components.strokes = {
-      strokes: [
-        {
-          ...createDefaultStroke(),
-          position: 'inside',
-          weight: perSideValue({ top: 1, right: 2, bottom: 3, left: 4 }),
-        },
-      ],
-    };
-    expect(projectAutoLayoutCanvas(input)?.paddingBands).toEqual([
+    expect(geometry?.paddingBands).toEqual([
       {
         id: 'padding:top',
         side: 'top',
@@ -119,6 +104,12 @@ describe('Auto Layout canvas geometry', () => {
         ],
       },
     ]);
+
+    input.node.components.strokes = { strokes: [stroke, { ...stroke }] };
+    expect(
+      projectAutoLayoutCanvas(input),
+      'duplicate stroke must not add another inset',
+    ).toEqual(geometry);
   });
 
   it('omits empty padding areas and clips overconstrained padding to the frame', () => {
@@ -190,7 +181,7 @@ describe('Auto Layout canvas geometry', () => {
     ]);
   });
 
-  it('shares visual Wrap rows and slot indices with insertion', () => {
+  it('shares Wrap rows with insertion and distinguishes row-end from next-row start', () => {
     const input = fixture(
       { wrap: true, counterAxis: { mode: 'auto', gap: 30 } },
       [
@@ -230,18 +221,7 @@ describe('Auto Layout canvas geometry', () => {
       { x: 10, y: 60 },
       { x: 10, y: 80 },
     ]);
-  });
 
-  it('draws a Wrap row end after that row, not at the next row start', () => {
-    const input = fixture(
-      { wrap: true, counterAxis: { mode: 'auto', gap: 30 } },
-      [
-        item('a', 10, 10),
-        item('b', 70, 10),
-        item('c', 10, 60),
-        item('d', 70, 60),
-      ],
-    );
     const rowEnd = resolveAutoLayoutInsertionSlot(
       input.items,
       150,

@@ -32,7 +32,7 @@ describe('attributeDivergence', () => {
     expect(regions).toEqual([]);
   });
 
-  it('attributes a divergent region to the node-kind under it (parity-class)', () => {
+  it('fails a large interior divergence and reports the affected kind and area', () => {
     // An interior 3×3 divergent block under a large rect → genuine content
     // divergence (reaches the eroded interior) → parity-class.
     const cells: number[][] = [];
@@ -51,33 +51,30 @@ describe('attributeDivergence', () => {
     expect(regions[0]!.parityClass).toBe('parity');
     expect(regions[0]!.areaPx2).toBe(9 * 64);
     expect(regions[0]!.worstSsim).toBeCloseTo(0.4);
+    expect(regions[0]!.aaEdge).toBe(false);
+    const verdict = parityVerdict(0.9, regions, { mssimGate: 0.995, maxRegionAreaPx2: 128 });
+    expect(verdict.pass).toBe(false);
+    expect(verdict.parityFailures).toHaveLength(1);
+    expect(verdict.reBaselineRegions).toHaveLength(0);
   });
 
-  it('classifies a text-covered divergence as re-baseline (never a parity fail)', () => {
-    const windows = gridWindows([
-      [0.6, 1],
-      [1, 1],
-    ]);
-    const boxes = [box('t1', 'text', 0, 0, 8, 8)];
-    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
-    expect(regions[0]!.parityClass).toBe('re-baseline');
-    expect(regions[0]!.hasReBaseline).toBe(true);
-  });
-
-  it('treats a node with the reBaseline flag (shadow/blur/gradient) as re-baseline', () => {
-    const windows = gridWindows([[0.5, 1]]);
-    const boxes = [box('r1', 'rect', 0, 0, 8, 8, /* reBaseline */ true)];
-    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
-    expect(regions[0]!.parityClass).toBe('re-baseline');
-  });
-
-  it('takes the most-permissive class when parity + re-baseline kinds overlap', () => {
-    // A divergent window covered by BOTH a plain rect and a text node → re-baseline.
+  it('attributes the same divergent window to text, effect-marked content or overlapping kinds', () => {
     const windows = gridWindows([[0.5]]);
-    const boxes = [box('r1', 'rect', 0, 0, 8, 8), box('t1', 'text', 0, 0, 8, 8)];
-    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
-    expect(regions[0]!.kinds.sort()).toEqual(['rect', 'text']);
-    expect(regions[0]!.parityClass).toBe('re-baseline');
+    const text = box('t1', 'text', 0, 0, 8, 8);
+    const rect = box('r1', 'rect', 0, 0, 8, 8);
+    const probes = [
+      ['text', [text], ['text']],
+      ['effect', [box('r1', 'rect', 0, 0, 8, 8, true)], ['rect']],
+      ['overlap', [rect, text], ['rect', 'text']],
+    ] as const;
+    for (const [name, boxes, kinds] of probes) {
+      const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
+      expect(regions, name).toHaveLength(1);
+      expect([...regions[0]!.kinds].sort(), name).toEqual(kinds);
+      expect(regions[0], name).toMatchObject({
+        parityClass: 're-baseline', hasReBaseline: true,
+      });
+    }
   });
 
   it('merges 4-connected divergent windows into one region', () => {
@@ -100,7 +97,7 @@ describe('AA-edge tolerance (interior-erode + min-area)', () => {
   // interior once the perimeter band is eroded. Divergence on the PERIMETER band
   // is edge-AA (re-baseline); divergence in the INTERIOR is a real draw bug (parity).
 
-  it('reclassifies a perimeter-only divergent ring as re-baseline (AA edge, not a bug)', () => {
+  it('classifies a perimeter-only ring as AA and passes despite its low MSSIM', () => {
     // 7×7 grid; only the OUTER ring diverges, the interior 5×5 matches → edge-AA.
     const ring = (cx: number, cy: number): number =>
       cx === 0 || cy === 0 || cx === 6 || cy === 6 ? 0.4 : 1;
@@ -116,24 +113,10 @@ describe('AA-edge tolerance (interior-erode + min-area)', () => {
     expect(regions[0]!.parityClass).toBe('re-baseline');
     expect(regions[0]!.aaEdge).toBe(true);
     expect(regions[0]!.hasReBaseline).toBe(true);
-  });
-
-  it('keeps an interior divergent block as a parity fail (real content/geometry bug)', () => {
-    // A solid 3×3 divergent block in the CENTER of the rect → interior bug, must fail.
-    const cells: number[][] = [];
-    for (let cy = 0; cy < 7; cy++) {
-      cells.push(
-        Array.from({ length: 7 }, (_, cx) =>
-          cx >= 2 && cx <= 4 && cy >= 2 && cy <= 4 ? 0.3 : 1,
-        ),
-      );
-    }
-    const windows = gridWindows(cells);
-    const boxes = [box('r1', 'rect', 0, 0, 56, 56)];
-    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
-    expect(regions).toHaveLength(1);
-    expect(regions[0]!.parityClass).toBe('parity');
-    expect(regions[0]!.aaEdge).toBe(false);
+    const verdict = parityVerdict(0.85, regions, { mssimGate: 0.995, maxRegionAreaPx2: 256 });
+    expect(verdict.pass).toBe(true);
+    expect(verdict.parityFailures).toHaveLength(0);
+    expect(verdict.reBaselineRegions).toHaveLength(1);
   });
 
   it('treats a tiny sub-floor region (1px AA sliver) as edge-AA even off-box', () => {
@@ -144,6 +127,7 @@ describe('AA-edge tolerance (interior-erode + min-area)', () => {
     const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
     expect(regions[0]!.aaEdge).toBe(true);
     expect(regions[0]!.parityClass).toBe('re-baseline');
+    expect(parityVerdict(0.997, regions, { mssimGate: 0.995, maxRegionAreaPx2: 256 }).pass).toBe(true);
   });
 
   it('SAFETY NET: a SHIFTED rect (large interior divergence) still FAILS parity', () => {
@@ -162,21 +146,7 @@ describe('AA-edge tolerance (interior-erode + min-area)', () => {
     expect(regions[0]!.aaEdge).toBe(false);
   });
 
-  it('SAFETY NET: an AA-only frame (perimeter rings only) PASSES parity', () => {
-    const ring = (cx: number, cy: number): number =>
-      cx === 0 || cy === 0 || cx === 6 || cy === 6 ? 0.4 : 1;
-    const cells: number[][] = [];
-    for (let cy = 0; cy < 7; cy++) {
-      cells.push(Array.from({ length: 7 }, (_, cx) => ring(cx, cy)));
-    }
-    const windows = gridWindows(cells);
-    const boxes = [box('r1', 'rect', 0, 0, 56, 56)];
-    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
-    const v = parityVerdict(0.85, regions, { mssimGate: 0.995, maxRegionAreaPx2: 256 });
-    expect(v.pass).toBe(true);
-    expect(v.parityFailures).toHaveLength(0);
-    expect(v.reBaselineRegions).toHaveLength(1);
-  });
+
 });
 
 describe('B#1 — small-node interior scales with node size', () => {
@@ -266,42 +236,21 @@ describe('B#2-live — empty-kinds fringe adjacent to a re-baseline box is its A
   // The guard stays narrow: a multi-window block in TRUE empty background (near NO
   // re-baseline box) still stays PARITY, so a genuine stray-content bug is never hidden.
 
-  it('an empty-kinds fringe within the AA band of a re-baseline box → re-baseline', () => {
-    // A 2-window divergent strip at x=56..72 (cells 7,8) — OUTSIDE the re-baseline
-    // box [0..56] but within the 16px AA erode of its right edge. It overlaps NO
-    // box (empty kinds) but is that box's edge fringe.
-    const cells: number[][] = [Array.from({ length: 10 }, (_, cx) => (cx === 7 || cx === 8 ? 0.2 : 1))];
-    const windows = gridWindows(cells);
-    const boxes = [box('inst', 'frame', 0, 0, 56, 24, /* reBaseline */ true)];
-    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
-    expect(regions).toHaveLength(1);
-    expect(regions[0]!.kinds).toEqual([]); // no box overlapped → empty kinds
-    expect(regions[0]!.parityClass).toBe('re-baseline');
-    expect(regions[0]!.aaEdge).toBe(true);
-  });
-
-  it('SAFETY NET: an empty-kinds block far from any re-baseline box stays PARITY', () => {
-    // The same 2-window block, but the only box is a PARITY rect far away. Nothing
-    // re-baseline is near → a real stray-content divergence → must stay parity.
-    const cells: number[][] = [Array.from({ length: 10 }, (_, cx) => (cx === 7 || cx === 8 ? 0.2 : 1))];
-    const windows = gridWindows(cells);
-    const boxes = [box('r1', 'rect', 200, 200, 56, 56)];
-    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
-    expect(regions).toHaveLength(1);
-    expect(regions[0]!.kinds).toEqual([]);
-    expect(regions[0]!.parityClass).toBe('parity');
-    expect(regions[0]!.aaEdge).toBe(false);
-  });
-
-  it('SAFETY NET: a fringe near a PARITY box (not re-baseline) stays PARITY', () => {
-    // Edge fringe adjacent to a plain rect (parity) — a plain-rect edge MUST match
-    // pixel-for-pixel, so its fringe divergence is a real parity concern, not waved.
-    const cells: number[][] = [Array.from({ length: 10 }, (_, cx) => (cx === 7 || cx === 8 ? 0.2 : 1))];
-    const windows = gridWindows(cells);
-    const boxes = [box('r1', 'rect', 0, 0, 56, 24, /* reBaseline */ false)];
-    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
-    expect(regions).toHaveLength(1);
-    expect(regions[0]!.parityClass).toBe('parity');
+  it('only treats an unattributed nearby fringe as AA for a re-baseline box', () => {
+    const windows = gridWindows([
+      Array.from({ length: 10 }, (_, cx) => cx === 7 || cx === 8 ? 0.2 : 1),
+    ]);
+    const probes = [
+      ['near re-baseline', box('inst', 'frame', 0, 0, 56, 24, true), 're-baseline', true],
+      ['far away', box('r1', 'rect', 200, 200, 56, 56), 'parity', false],
+      ['near parity', box('r1', 'rect', 0, 0, 56, 24), 'parity', false],
+    ] as const;
+    for (const [label, projected, parityClass, aaEdge] of probes) {
+      expect(
+        attributeDivergence(windows, [projected], { ssimThreshold: 0.995 }),
+        label,
+      ).toEqual([expect.objectContaining({ kinds: [], parityClass, aaEdge })]);
+    }
   });
 });
 
@@ -341,26 +290,6 @@ describe('parityVerdict', () => {
     expect(v.parityFailures).toEqual([]);
   });
 
-  it('fails on a parity-class region larger than the area cap', () => {
-    // A large interior divergent block under a big rect (reaches the eroded
-    // interior → genuine bug) larger than the area cap → parity fail.
-    const cells: number[][] = [];
-    for (let cy = 0; cy < 7; cy++) {
-      cells.push(
-        Array.from({ length: 7 }, (_, cx) =>
-          cx >= 2 && cx <= 4 && cy >= 2 && cy <= 4 ? 0.3 : 1,
-        ),
-      );
-    }
-    const windows = gridWindows(cells);
-    const boxes = [box('r1', 'rect', 0, 0, 56, 56)];
-    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
-    const v = parityVerdict(0.9, regions, { mssimGate: 0.995, maxRegionAreaPx2: 128 });
-    expect(v.pass).toBe(false);
-    expect(v.parityFailures).toHaveLength(1);
-    expect(v.reBaselineRegions).toHaveLength(0);
-  });
-
   it('does NOT fail on re-baseline regions even when large + low mssim', () => {
     const windows = gridWindows([
       [0.2, 0.2],
@@ -375,12 +304,5 @@ describe('parityVerdict', () => {
     expect(v.reBaselineRegions).toHaveLength(1);
   });
 
-  it('tolerates a tiny parity AA-fringe region below the area cap', () => {
-    const windows = gridWindows([[0.9, 1, 1]]);
-    const boxes = [box('r1', 'rect', 0, 0, 8, 8)];
-    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
-    // One 64px² parity region, cap 256 → no parity failure; mssim high → pass.
-    const v = parityVerdict(0.997, regions, { mssimGate: 0.995, maxRegionAreaPx2: 256 });
-    expect(v.pass).toBe(true);
-  });
+
 });

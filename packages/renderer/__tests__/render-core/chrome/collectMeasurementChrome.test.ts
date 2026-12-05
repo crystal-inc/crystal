@@ -1,95 +1,161 @@
 import { describe, expect, it } from 'vitest';
-import type { Measurement } from '@repo/engine/snapping';
+import type {
+  AltMeasureLine,
+  EqualSpacingSegment,
+  Measurement,
+} from '@repo/engine/snapping';
 import {
+  collectAltMeasureChrome,
+  collectEqualSpacingChrome,
   collectMeasurementChrome,
-  MEASURE_RED,
 } from '../../../src/render-core/chrome/collectMeasurementChrome';
 import { CONTAINER_LABEL_GAP_PX } from '../../../src/config';
 
-describe('collectMeasurementChrome', () => {
-  it('returns empty arrays for no measurements', () => {
-    expect(collectMeasurementChrome([])).toEqual({ measureLines: [], labels: [] });
+describe('measurement chrome', () => {
+  it('emits no segments or labels when there are no measurements', () => {
+    const empty = { measureLines: [], labels: [] };
+    expect(collectMeasurementChrome([])).toEqual(empty);
+    expect(collectEqualSpacingChrome([])).toEqual(empty);
+    expect(collectAltMeasureChrome([])).toEqual(empty);
   });
 
-  it('maps a measurement to a segment with both end-ticks', () => {
-    const m: Measurement = {
-      side: 'left',
-      x1: 40,
-      y1: 25,
-      x2: 100,
-      y2: 25,
-      distance: 60,
-      targetId: 'sib',
-    };
-    const { measureLines } = collectMeasurementChrome([m]);
+  it('draws one capped line and one upright rounded distance label per drag gap', () => {
+    const measurements: Measurement[] = [
+      {
+        side: 'left',
+        x1: 40,
+        y1: 25,
+        x2: 100,
+        y2: 25,
+        distance: 60,
+        targetId: 'sib',
+      },
+      {
+        side: 'top',
+        x1: 90,
+        y1: 14,
+        x2: 90,
+        y2: 50,
+        distance: 36,
+        targetId: 'above',
+      },
+      {
+        side: 'right',
+        x1: 0,
+        y1: 0,
+        x2: 12.6,
+        y2: 0,
+        distance: 12.6,
+        targetId: 'right',
+      },
+    ];
+    const { measureLines, labels } = collectMeasurementChrome(measurements);
+
     expect(measureLines).toEqual([
       { x1: 40, y1: 25, x2: 100, y2: 25, startTick: true, endTick: true },
+      { x1: 90, y1: 14, x2: 90, y2: 50, startTick: true, endTick: true },
+      { x1: 0, y1: 0, x2: 12.6, y2: 0, startTick: true, endTick: true },
+    ]);
+    expect(labels.map(({ text }) => text)).toEqual(['60', '36', '13']);
+    expect(labels[1]).toMatchObject({
+      anchorX: 90,
+      anchorY: 32,
+      tangentX: 1,
+      tangentY: 0,
+      normalX: 0,
+      normalY: -1,
+      color: 0xff0000ff,
+      align: 'start',
+      gapPx: CONTAINER_LABEL_GAP_PX,
+    });
+  });
+
+  it('pairs each equal-spacing line and its equals mark with a magenta number', () => {
+    const segments: EqualSpacingSegment[] = [
+      {
+        x1: 40,
+        y1: 25,
+        x2: 100,
+        y2: 25,
+        distance: 60,
+        targetId: 'a',
+        equal: true,
+      },
+      {
+        x1: 150,
+        y1: 25,
+        x2: 210,
+        y2: 25,
+        distance: 60,
+        targetId: 'b',
+        equal: true,
+      },
+    ];
+    const { measureLines, labels } = collectEqualSpacingChrome(segments);
+
+    expect(measureLines).toEqual([
+      {
+        x1: 40,
+        y1: 25,
+        x2: 100,
+        y2: 25,
+        startTick: true,
+        endTick: true,
+        equalMark: true,
+      },
+      {
+        x1: 150,
+        y1: 25,
+        x2: 210,
+        y2: 25,
+        startTick: true,
+        endTick: true,
+        equalMark: true,
+      },
+    ]);
+    expect(labels).toMatchObject([
+      {
+        text: '60',
+        anchorX: 70,
+        anchorY: 25,
+        color: 0xff00ffff,
+        tangentX: 1,
+        normalY: -1,
+      },
+      { text: '60', anchorX: 180, anchorY: 25, color: 0xff00ffff },
     ]);
   });
 
-  it('emits a red distance number anchored at the segment midpoint', () => {
-    const m: Measurement = {
-      side: 'top',
-      x1: 90,
-      y1: 14,
-      x2: 90,
-      y2: 50,
-      distance: 36,
-      targetId: 'above',
-    };
-    const { labels } = collectMeasurementChrome([m]);
-    expect(labels).toHaveLength(1);
-    const label = labels[0]!;
-    expect(label.text).toBe('36');
-    expect(label.color).toBe(MEASURE_RED);
-    expect(label.anchorX).toBe(90); // midpoint x
-    expect(label.anchorY).toBe(32); // midpoint y (14..50)
-  });
-
-  it('places the number upright above the segment, whatever the segment does', () => {
-    // A VERTICAL segment. The number reads along world +x and is lifted along
-    // world -y (screen up) all the same — a measurement is upright by rule, not
-    // by following the thing it measures. `start` puts the anchor at the number's
-    // left edge, which is the midpoint-anchored placement it has always had.
-    const m: Measurement = {
-      side: 'top',
-      x1: 90,
-      y1: 14,
-      x2: 90,
-      y2: 50,
-      distance: 36,
-      targetId: 'above',
-    };
-    const label = collectMeasurementChrome([m]).labels[0]!;
-    expect(label.tangentX).toBe(1);
-    expect(label.tangentY).toBe(0);
-    expect(label.normalX).toBe(0);
-    expect(label.normalY).toBe(-1);
-    expect(label.gapPx).toBe(CONTAINER_LABEL_GAP_PX);
-    expect(label.align).toBe('start');
-  });
-
-  it('rounds the distance for the number text', () => {
-    const m: Measurement = {
-      side: 'right',
-      x1: 0,
-      y1: 0,
-      x2: 12.6,
-      y2: 0,
-      distance: 12.6,
-      targetId: 't',
-    };
-    expect(collectMeasurementChrome([m]).labels[0]!.text).toBe('13');
-  });
-
-  it('produces one segment + one label per measurement', () => {
-    const ms: Measurement[] = [
-      { side: 'left', x1: 0, y1: 0, x2: 10, y2: 0, distance: 10, targetId: 'a' },
-      { side: 'right', x1: 20, y1: 0, x2: 40, y2: 0, distance: 20, targetId: 'b' },
-      { side: 'top', x1: 5, y1: 0, x2: 5, y2: 30, distance: 30, targetId: 'c' },
+  it('keeps each Alt-measure line’s own ticks and red distance label', () => {
+    const lines: AltMeasureLine[] = [
+      {
+        x1: 50,
+        y1: 25,
+        x2: 80,
+        y2: 25,
+        distance: 30,
+        startTick: true,
+        endTick: true,
+      },
+      {
+        x1: 25,
+        y1: 50,
+        x2: 25,
+        y2: 100,
+        distance: 50,
+        startTick: false,
+        endTick: true,
+      },
     ];
-    const { measureLines, labels } = collectMeasurementChrome(ms);
-    expect(measureLines).toHaveLength(3);
-    expect(labels).toHaveLength(3);
+    const { measureLines, labels } = collectAltMeasureChrome(lines);
+
+    expect(measureLines).toEqual([
+      { x1: 50, y1: 25, x2: 80, y2: 25, startTick: true, endTick: true },
+      { x1: 25, y1: 50, x2: 25, y2: 100, startTick: false, endTick: true },
+    ]);
+    expect(labels).toMatchObject([
+      { text: '30', anchorX: 65, anchorY: 25, color: 0xff0000ff },
+      { text: '50', anchorX: 25, anchorY: 75, color: 0xff0000ff },
+    ]);
   });
 });

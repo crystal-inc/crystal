@@ -95,51 +95,51 @@ describe('ClipboardHandler reset boundary', () => {
     ]);
   });
 
-  it.each(['copy', 'cut', 'paste'] as const)(
-    'does not take %s already handled by another surface',
-    (type) => {
-      const captureOperationState = vi.fn(() => null);
-      const handler = new ClipboardHandler();
-      handlers.push(handler);
-      handler.init({
-        canvas: document.createElement('canvas'),
-        interactionTasks: new InteractionTaskScope(),
-        state: { captureOperationState },
-      } as unknown as SharedEngineContext);
+  it('leaves copy, cut and paste already handled by another surface alone', () => {
+    const captureOperationState = vi.fn(() => null);
+    const handler = new ClipboardHandler();
+    handlers.push(handler);
+    handler.init({
+      canvas: document.createElement('canvas'),
+      interactionTasks: new InteractionTaskScope(),
+      state: { captureOperationState },
+    } as unknown as SharedEngineContext);
+
+    for (const type of ['copy', 'cut', 'paste']) {
       const event = new Event(type, { cancelable: true });
       event.preventDefault();
       window.dispatchEvent(event);
-      expect(captureOperationState).not.toHaveBeenCalled();
-    },
-  );
+      expect(captureOperationState, type).not.toHaveBeenCalled();
+    }
+  });
 
-  it.each(['copy', 'cut', 'paste'] as const)(
-    'retains the editing surface ownership of %s when a transaction removes the target',
-    (type) => {
-      const captureOperationState = vi.fn(() => null);
-      const handler = new ClipboardHandler();
-      handlers.push(handler);
-      handler.init({
-        canvas: document.createElement('canvas'),
-        interactionTasks: new InteractionTaskScope(),
-        state: { captureOperationState },
-      } as unknown as SharedEngineContext);
-      const editor = document.createElement('div');
-      editor.contentEditable = 'true';
-      editor.setAttribute('contenteditable', 'true');
-      const target = editor.appendChild(document.createElement('p'));
-      document.body.append(editor);
-      target.addEventListener(type, () => target.remove());
-      try {
+  it('leaves clipboard events with the editing surface when a transaction removes the target', () => {
+    const captureOperationState = vi.fn(() => null);
+    const handler = new ClipboardHandler();
+    handlers.push(handler);
+    handler.init({
+      canvas: document.createElement('canvas'),
+      interactionTasks: new InteractionTaskScope(),
+      state: { captureOperationState },
+    } as unknown as SharedEngineContext);
+    const editor = document.createElement('div');
+    editor.contentEditable = 'true';
+    editor.setAttribute('contenteditable', 'true');
+    document.body.append(editor);
+
+    try {
+      for (const type of ['copy', 'cut', 'paste']) {
+        const target = editor.appendChild(document.createElement('p'));
+        target.addEventListener(type, () => target.remove());
         target.dispatchEvent(
           new Event(type, { bubbles: true, cancelable: true }),
         );
-        expect(captureOperationState).not.toHaveBeenCalled();
-      } finally {
-        editor.remove();
+        expect(captureOperationState, type).not.toHaveBeenCalled();
       }
-    },
-  );
+    } finally {
+      editor.remove();
+    }
+  });
 
   it('does not partially copy the concrete node in a mixed exact selection', () => {
     const graph = createStandaloneSceneGraph();

@@ -23,34 +23,7 @@ describe('buildChromeState', () => {
     expect(state.marquee).toEqual({ x: 40, y: 30, w: 60, h: 50 });
   });
 
-  it('maps engine snap-line axes (x/y) to wire axes (0/1)', () => {
-    const state = buildChromeState({
-      selection: null,
-      hover: null,
-      marquee: null,
-      snapLines: [
-        {
-          axis: 'x',
-          value: 12.5,
-          sourceId: 'a',
-          from: 0,
-          to: 500,
-          contacts: [],
-        },
-        { axis: 'y', value: 42, sourceId: 'b', from: 0, to: 500, contacts: [] },
-      ],
-      theme: 'dark',
-      selectionColor: 0,
-      componentSelectionColor: 0,
-    });
-    expect(state.snapLines).toEqual([
-      { axis: 0, value: 12.5, from: 0, to: 500, contacts: [] },
-      { axis: 1, value: 42, from: 0, to: 500, contacts: [] },
-    ]);
-    expect(state.theme).toBe('dark');
-  });
-
-  it('forwards edge + center snap guides (7c.1 object snapping) onto the wire', () => {
+  it('maps mixed snap guide axes without rounding fractional coordinates', () => {
     // The guides a real edge/center gesture produces (computeSnap output):
     // a vertical edge guide, a vertical center guide, a horizontal edge guide.
     const state = buildChromeState({
@@ -60,7 +33,7 @@ describe('buildChromeState', () => {
       snapLines: [
         {
           axis: 'x',
-          value: 150,
+          value: 150.5,
           sourceId: 's1',
           from: 0,
           to: 500,
@@ -83,18 +56,19 @@ describe('buildChromeState', () => {
           contacts: [],
         }, // edge↔edge (other axis)
       ],
-      theme: 'light',
+      theme: 'dark',
       selectionColor: 0,
       componentSelectionColor: 0,
     });
+    expect(state.theme).toBe('dark');
     expect(state.snapLines).toEqual([
-      { axis: 0, value: 150, from: 0, to: 500, contacts: [] },
+      { axis: 0, value: 150.5, from: 0, to: 500, contacts: [] },
       { axis: 0, value: 50, from: 0, to: 500, contacts: [] },
       { axis: 1, value: 100, from: 0, to: 500, contacts: [] },
     ]);
   });
 
-  it('leaves selection/hover/labels/cursors empty when nothing is selected', () => {
+  it('keeps every absent overlay empty in the initial chrome frame', () => {
     const state = buildChromeState({
       selection: null,
       hover: null,
@@ -104,25 +78,17 @@ describe('buildChromeState', () => {
       selectionColor: 0,
       componentSelectionColor: 0,
     });
-    expect(state.selection).toEqual([]);
-    expect(state.hover).toBeNull();
-    expect(state.labels).toEqual([]);
-    expect(state.cursors).toEqual([]);
-    expect(state.cornerHandles).toEqual([]);
-    expect(state.marquee).toBeNull();
-  });
-
-  it('defaults cornerHandles to empty when the input is omitted', () => {
-    const state = buildChromeState({
-      selection: null,
+    expect(state).toMatchObject({
+      selection: [],
       hover: null,
+      labels: [],
+      cursors: [],
+      cornerHandles: [],
       marquee: null,
-      snapLines: [],
-      theme: 'light',
-      selectionColor: 0,
-      componentSelectionColor: 0,
+      measureLines: [],
+      penGuides: [],
+      remoteSelections: [],
     });
-    expect(state.cornerHandles).toEqual([]);
   });
 
   it('forwards precomputed corner-radius handles onto the state', () => {
@@ -148,32 +114,6 @@ describe('buildChromeState', () => {
       componentSelectionColor: 0,
     });
     expect(state.cornerHandles).toEqual(cornerHandles);
-  });
-
-  it('defaults measureLines to empty when the input is omitted', () => {
-    const state = buildChromeState({
-      selection: null,
-      hover: null,
-      marquee: null,
-      snapLines: [],
-      theme: 'light',
-      selectionColor: 0,
-      componentSelectionColor: 0,
-    });
-    expect(state.measureLines).toEqual([]);
-  });
-
-  it('defaults penGuides to empty when the input is omitted', () => {
-    const state = buildChromeState({
-      selection: null,
-      hover: null,
-      marquee: null,
-      snapLines: [],
-      theme: 'light',
-      selectionColor: 0,
-      componentSelectionColor: 0,
-    });
-    expect(state.penGuides).toEqual([]);
   });
 
   it('forwards pen-creation guides (rubber band + hint/connect) onto the wire', () => {
@@ -374,20 +314,6 @@ describe('buildChromeState', () => {
       componentSelectionColor: 0,
     });
     expect(state.hover).toEqual(hover);
-  });
-
-  it('defaults remoteCursors + remoteSelections to empty when omitted', () => {
-    const state = buildChromeState({
-      selection: null,
-      hover: null,
-      marquee: null,
-      snapLines: [],
-      theme: 'light',
-      selectionColor: 0,
-      componentSelectionColor: 0,
-    });
-    expect(state.cursors).toEqual([]);
-    expect(state.remoteSelections).toEqual([]);
   });
 
   it('forwards eased remote cursors onto the cursors wire array', () => {

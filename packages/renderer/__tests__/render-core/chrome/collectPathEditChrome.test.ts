@@ -87,24 +87,9 @@ const baseInputs = () => ({
 });
 
 describe('collectPathEditChrome', () => {
-  it('returns an empty array when nothing is being edited', () => {
-    const graph = makeGraph({
-      a: makeNode('a', {}, pathComp([{ x: 0, y: 0 }])),
-    });
-    expect(
-      collectPathEditChrome({ ...baseInputs(), editingPathId: null, graph }),
-    ).toEqual([]);
-  });
-
-  it('returns an empty array when the node has no path component', () => {
-    const graph = makeGraph({ a: makeNode('a') });
-    expect(
-      collectPathEditChrome({ ...baseInputs(), editingPathId: 'a', graph }),
-    ).toEqual([]);
-  });
-
   it('emits a flat world-point list with resolved handle endpoints', () => {
     const graph = makeGraph({
+      a: makeNode('a'),
       p: makeNode(
         'p',
         { x: 100, y: 200 },
@@ -119,6 +104,13 @@ describe('collectPathEditChrome', () => {
         ]),
       ),
     });
+    expect(
+      collectPathEditChrome({ ...baseInputs(), editingPathId: null, graph }),
+    ).toEqual([]);
+    expect(
+      collectPathEditChrome({ ...baseInputs(), editingPathId: 'a', graph }),
+    ).toEqual([]);
+
     const result = collectPathEditChrome({
       ...baseInputs(),
       editingPathId: 'p',
@@ -145,13 +137,19 @@ describe('collectPathEditChrome', () => {
     });
   });
 
-  it('includes ANCESTOR offset (the bug fix): a path nested in a frame', () => {
+  it('uses ancestor, node rotation and live presence transforms for path anchors', () => {
     // Frame at (50,60); path child at local (100,200). Old code used the path's
     // plain transform only — the fix folds in the ancestor offset via the world
     // transform. Vertex (0,0) → world (50+100, 60+200) = (150,260).
     const graph = makeGraph({
       frame: makeNode('frame', { x: 50, y: 60 }),
       p: makeNode('p', { x: 100, y: 200 }, pathComp([{ x: 0, y: 0 }]), 'frame'),
+      rotated: makeNode(
+        'rotated',
+        { x: 0, y: 0, width: 100, height: 100, rotation: 90 },
+        pathComp([{ x: 0, y: 0 }]),
+      ),
+      live: makeNode('live', { x: 100, y: 200 }, pathComp([{ x: 5, y: 5 }])),
     });
     const result = collectPathEditChrome({
       ...baseInputs(),
@@ -160,35 +158,24 @@ describe('collectPathEditChrome', () => {
     });
     expect(result[0]!.ax).toBe(150);
     expect(result[0]!.ay).toBe(260);
-  });
 
-  it('applies node ROTATION (the bug fix): vertex rotates about the box center', () => {
     // 90° rotation, box 100×100 at origin → center (50,50); local (0,0) → (100,0).
-    const graph = makeGraph({
-      p: makeNode(
-        'p',
-        { x: 0, y: 0, width: 100, height: 100, rotation: 90 },
-        pathComp([{ x: 0, y: 0 }]),
-      ),
-    });
-    const result = collectPathEditChrome({
+    const turned = collectPathEditChrome({
       ...baseInputs(),
-      editingPathId: 'p',
+      editingPathId: 'rotated',
       graph,
     });
-    expect(result[0]!.ax).toBeCloseTo(100, 5);
-    expect(result[0]!.ay).toBeCloseTo(0, 5);
-  });
+    expect(turned[0]!.ax).toBeCloseTo(100, 5);
+    expect(turned[0]!.ay).toBeCloseTo(0, 5);
 
-  it('honors a PRESENCE override (the bug fix): a live drag moves the overlay', () => {
     const dragged: PresenceProvider = {
       getLocalPresence: () => ({
         gestureId: 'g',
         kind: 'drag',
-        nodeIds: ['p'],
+        nodeIds: ['live'],
         overrides: new Map([
           [
-            'p',
+            'live',
             {
               transform: {
                 x: 300,
@@ -205,19 +192,15 @@ describe('collectPathEditChrome', () => {
       setLocalPresence: () => {},
       subscribe: () => () => {},
     } as unknown as PresenceProvider;
-
-    const graph = makeGraph({
-      p: makeNode('p', { x: 100, y: 200 }, pathComp([{ x: 5, y: 5 }])),
-    });
-    const result = collectPathEditChrome({
+    const moved = collectPathEditChrome({
       ...baseInputs(),
       presence: dragged,
-      editingPathId: 'p',
+      editingPathId: 'live',
       graph,
     });
     // Overridden world origin (300,400) + local (5,5) = (305,405).
-    expect(result[0]!.ax).toBe(305);
-    expect(result[0]!.ay).toBe(405);
+    expect(moved[0]!.ax).toBe(305);
+    expect(moved[0]!.ay).toBe(405);
   });
 
   it('maps anchors and both handles through nested skew and mirroring', () => {

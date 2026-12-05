@@ -49,26 +49,27 @@ function fittedSet() {
 }
 
 describe('persistent Component Set outlines during a variant drag', () => {
-  it.each([0, 10])(
-    'keeps the fitted outline for an interior variant movement of %i',
-    (dx) => {
-      const { graph, set, interior } = fittedSet();
-      try {
-        const presence = presenceProvider(null);
-        const worldTransformCache = new WorldTransformCache();
-        const collect = () =>
-          collectComponentSetOutlinesChrome({
-            graph,
-            presence,
-            worldTransformCache,
-          });
-        const expected = [{ x: 10, y: 20, w: 320, h: 240 }];
-        const canonical = graph.getAllNodes();
-        const version = graph.getVersion();
+  it('keeps the fitted outline through zero and positive interior variant displacement', () => {
+    const { graph, set, interior } = fittedSet();
+    try {
+      const presence = presenceProvider(null);
+      const worldTransformCache = new WorldTransformCache();
+      const collect = () =>
+        collectComponentSetOutlinesChrome({
+          graph,
+          presence,
+          worldTransformCache,
+        });
+      const expected = [{ x: 10, y: 20, w: 320, h: 240 }];
+      const canonical = graph.getAllNodes();
+      const version = graph.getVersion();
 
+      for (const dx of [0, 10]) {
+        presence.setLocalPresence(null);
         expect(collect()).toEqual(expected);
+
         presence.setLocalPresence({
-          gestureId: 'interior-variant-drag',
+          gestureId: `interior-variant-drag-${dx}`,
           kind: 'drag',
           nodeIds: [interior.id],
           overrides: new Map([
@@ -89,15 +90,14 @@ describe('persistent Component Set outlines during a variant drag', () => {
             ],
           ]),
         });
-
-        expect(collect()).toEqual(expected);
+        expect(collect(), `interior displacement ${dx}`).toEqual(expected);
         expect(graph.getAllNodes()).toEqual(canonical);
         expect(graph.getVersion()).toBe(version);
-      } finally {
-        graph.destroy();
       }
-    },
-  );
+    } finally {
+      graph.destroy();
+    }
+  });
 
   it('still omits the outline for a non-finite live variant transform', () => {
     const { graph, interior } = fittedSet();

@@ -29,29 +29,26 @@ import { dragPresence } from '../../_gesturePresence';
 import { frameWithChild } from './_drawnSceneFixture';
 
 describe('presenceSceneGraph', () => {
-  it('is the input graph itself when nothing is in flight', () => {
+  it('returns the original graph and no search without overrides', () => {
     const graph = frameWithChild();
-    expect(presenceSceneGraph(graph, new WorldTransformCache(), null)).toBe(
-      graph,
-    );
-  });
-
-  it('is the input graph itself when a gesture holds no overrides', () => {
-    const graph = frameWithChild();
+    const cache = new WorldTransformCache();
+    expect(presenceSceneGraph(graph, cache, null)).toBe(graph);
     const empty: GesturePresence = {
       gestureId: 'g',
       kind: 'drag',
       nodeIds: [],
       overrides: new Map(),
     };
-    expect(presenceSceneGraph(graph, new WorldTransformCache(), empty)).toBe(
-      graph,
-    );
+    expect(presenceSceneGraph(graph, cache, empty)).toBe(graph);
+
+    const scene = drawnScene(graph, cache, null);
+    expect(scene.graph).toBe(graph);
+    expect(scene.unindexed).toBeUndefined();
   });
 
-  it('reports the overridden node in its live PARENT-LOCAL box', () => {
+  it('projects the dragged parent, child and hit targets without changing topology', () => {
     const graph = frameWithChild();
-    const live = presenceSceneGraph(
+    const { graph: live, unindexed } = drawnScene(
       graph,
       new WorldTransformCache(),
       dragPresence(graph, 'f', 300, 40),
@@ -69,15 +66,6 @@ describe('presenceSceneGraph', () => {
       x: 0,
       y: 0,
     });
-  });
-
-  it('carries a child of a dragged container without an override of its own', () => {
-    const graph = frameWithChild();
-    const live = presenceSceneGraph(
-      graph,
-      new WorldTransformCache(),
-      dragPresence(graph, 'f', 300, 40),
-    );
 
     // Its own box is unchanged — it moves because its PARENT does.
     expect(live.getNode('c')!.components.transform).toMatchObject({
@@ -87,6 +75,18 @@ describe('presenceSceneGraph', () => {
     const world = nodeWorldAffine(live, 'c');
     expect(world.tx).toBeCloseTo(350, 9);
     expect(world.ty).toBeCloseTo(90, 9);
+
+    expect(live.getRootIds()).toEqual(graph.getRootIds());
+    expect(live.getChildIds('f')).toEqual(['c']);
+    expect(live.getDescendants('f').map((n) => n.id)).toEqual(['c']);
+    expect(live.getParent('c')!.id).toBe('f');
+    expect(live.getAncestors('c').map((n) => n.id)).toEqual(['f']);
+    expect([...live.getAllNodes().keys()].sort()).toEqual(['c', 'f']);
+
+    // The graph and search describe the same frame at 300..500 × 40..240.
+    expect(nodeWorldAffine(live, 'f').tx).toBeCloseTo(300, 9);
+    expect(unindexed!({ x: 320, y: 60, width: 1, height: 1 })).toEqual(['f']);
+    expect(unindexed!({ x: 20, y: 60, width: 1, height: 1 })).toEqual([]);
   });
 
   /**
@@ -164,51 +164,9 @@ describe('presenceSceneGraph', () => {
     expect(live.getAllNodes().has('ghost')).toBe(true);
     expect(graph.getNode('ghost')).toBeUndefined();
   });
-
-  it('leaves topology alone — a gesture moves things, it does not reparent them', () => {
-    const graph = frameWithChild();
-    const live = presenceSceneGraph(
-      graph,
-      new WorldTransformCache(),
-      dragPresence(graph, 'f', 300, 40),
-    );
-
-    expect(live.getRootIds()).toEqual(graph.getRootIds());
-    expect(live.getChildIds('f')).toEqual(['c']);
-    expect(live.getDescendants('f').map((n) => n.id)).toEqual(['c']);
-    expect(live.getParent('c')!.id).toBe('f');
-    expect(live.getAncestors('c').map((n) => n.id)).toEqual(['f']);
-    expect([...live.getAllNodes().keys()].sort()).toEqual(['c', 'f']);
-  });
 });
 
 describe('drawnScene', () => {
-  it('hands back the committed graph and no search when nothing is in flight', () => {
-    const graph = frameWithChild();
-    const scene = drawnScene(graph, new WorldTransformCache(), null);
-
-    expect(scene.graph).toBe(graph);
-    expect(scene.unindexed).toBeUndefined();
-  });
-
-  /**
-   * The pair has to describe ONE gesture frame: a graph projected from one and
-   * a candidate set built from another is the two-pictures fault in miniature.
-   */
-  it('builds its graph and its search from the same gesture', () => {
-    const graph = frameWithChild();
-    const { graph: live, unindexed } = drawnScene(
-      graph,
-      new WorldTransformCache(),
-      dragPresence(graph, 'f', 300, 40),
-    );
-
-    // The frame is drawn over 300..500 × 40..240 in both halves of the answer.
-    expect(nodeWorldAffine(live, 'f').tx).toBeCloseTo(300, 9);
-    expect(unindexed!({ x: 320, y: 60, width: 1, height: 1 })).toEqual(['f']);
-    expect(unindexed!({ x: 20, y: 60, width: 1, height: 1 })).toEqual([]);
-  });
-
   /**
    * Derived geometry is indexed at its settled bounds, so it must not turn
    * every pointer move into a linear scan: a large imported file holds such a

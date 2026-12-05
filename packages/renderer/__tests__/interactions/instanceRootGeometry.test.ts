@@ -146,9 +146,80 @@ function fixture(
   };
 }
 
+function preparePicking(setup: ReturnType<typeof fixture>) {
+  const spatialIndex = new SpatialIndex();
+  reconcileSpatialIndex(
+    setup.graph,
+    spatialIndex,
+    new Set(['__all__']),
+    setup.nodeBounds,
+  );
+  return {
+    spatialIndex,
+    grab: (point: { x: number; y: number }) =>
+      hitTestGrab(
+        setup.graph,
+        point,
+        VIEWPORT,
+        spatialIndex,
+        new Set(),
+        setup.effectiveBox,
+      ),
+  };
+}
+
+function selectedByMarquee(
+  setup: ReturnType<typeof fixture>,
+  spatialIndex: SpatialIndex,
+  marquee: Bounds,
+): Set<string> {
+  const selected = new Set<string>();
+  const state = {
+    getGraph: () => setup.graph,
+    getActivePageId: () => 'page',
+    getComponentIndex: () => setup.components,
+    getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
+    getSelection: () => ({
+      targets: new Map(),
+      hoveredTarget: null,
+      dropTargetFrameId: null,
+    }),
+    clearSelection: vi.fn(() => selected.clear()),
+    select: vi.fn(
+      (targets: Parameters<CanvasStateProvider['select']>[0]) => {
+        selected.clear();
+        for (const target of targets) {
+          if (target.kind === 'node') selected.add(target.nodeId);
+        }
+      },
+    ),
+  } as unknown as CanvasStateProvider;
+  const interaction = new MarqueeInteraction({
+    state,
+    spatialIndex,
+    requestRender: vi.fn(),
+  } as unknown as SharedEngineContext);
+  interaction.onPointerDown(
+    { shiftKey: false } as PointerEvent,
+    { x: marquee.x, y: marquee.y },
+    {} as DOMRect,
+  );
+  interaction.onPointerMove(
+    {} as PointerEvent,
+    {
+      x: marquee.x + marquee.width,
+      y: marquee.y + marquee.height,
+    },
+    {} as DOMRect,
+  );
+  return selected;
+}
+
 describe('effective instance-root geometry', () => {
-  it('draws and hits resize controls at the source-grown root edge', () => {
-    const { graph, instance, resolvedNodeTargets } = fixture(220);
+  it('uses the effective root after source growth and shrink for handles, body and marquee', () => {
+    const grown = fixture(220);
+    const { graph, instance, resolvedNodeTargets } = grown;
     const selectedIds = new Set([instance.id]);
     const worldTransformCache = new WorldTransformCache();
 
@@ -183,46 +254,29 @@ describe('effective instance-root geometry', () => {
       screenY: 30,
     });
     expect(hitTestSelectionScopeBoxes({ x: 180, y: 30 }, hit.scopes)).toBe(0);
-  });
 
-  it('uses the effective root for body broad-phase after source growth and shrink', () => {
-    const grown = fixture(220);
-    const grownIndex = new SpatialIndex();
-    reconcileSpatialIndex(
-      grown.graph,
-      grownIndex,
-      new Set(['__all__']),
-      grown.nodeBounds,
-    );
+    const grownPicking = preparePicking(grown);
+    expect(grownPicking.grab({ x: 180, y: 30 })).toBe(instance.id);
     expect(
-      hitTestGrab(
-        grown.graph,
-        { x: 180, y: 30 },
-        VIEWPORT,
-        grownIndex,
-        new Set(),
-        grown.effectiveBox,
-      ),
-    ).toBe(grown.instance.id);
+      selectedByMarquee(grown, grownPicking.spatialIndex, {
+        x: 170,
+        y: 10,
+        width: 30,
+        height: 30,
+      }).has(instance.id),
+    ).toBe(true);
 
     const shrunk = fixture(40);
-    const shrunkIndex = new SpatialIndex();
-    reconcileSpatialIndex(
-      shrunk.graph,
-      shrunkIndex,
-      new Set(['__all__']),
-      shrunk.nodeBounds,
-    );
+    const shrunkPicking = preparePicking(shrunk);
+    expect(shrunkPicking.grab({ x: 80, y: 30 })).toBeNull();
     expect(
-      hitTestGrab(
-        shrunk.graph,
-        { x: 80, y: 30 },
-        VIEWPORT,
-        shrunkIndex,
-        new Set(),
-        shrunk.effectiveBox,
-      ),
-    ).toBeNull();
+      selectedByMarquee(shrunk, shrunkPicking.spatialIndex, {
+        x: 70,
+        y: 10,
+        width: 20,
+        height: 30,
+      }).has(shrunk.instance.id),
+    ).toBe(false);
   });
 
   /**
@@ -236,22 +290,7 @@ describe('effective instance-root geometry', () => {
    */
   it('takes a turned instance on the block its effective root is drawn in', () => {
     const turned = fixture(220, 45);
-    const index = new SpatialIndex();
-    reconcileSpatialIndex(
-      turned.graph,
-      index,
-      new Set(['__all__']),
-      turned.nodeBounds,
-    );
-    const grab = (point: { x: number; y: number }) =>
-      hitTestGrab(
-        turned.graph,
-        point,
-        VIEWPORT,
-        index,
-        new Set(),
-        turned.effectiveBox,
-      );
+    const { spatialIndex: index, grab } = preparePicking(turned);
 
     // The effective root's own centre, and two of its drawn corners.
     expect(grab({ x: 110, y: 30 })).toBe(turned.instance.id);
@@ -267,6 +306,22 @@ describe('effective instance-root geometry', () => {
       turned.instance.id,
     );
     expect(grab({ x: 180, y: 30 })).toBeNull();
+    expect(
+      selectedByMarquee(turned, index, {
+        x: 48,
+        y: -74,
+        width: 12,
+        height: 12,
+      }).has(turned.instance.id),
+    ).toBe(true);
+    expect(
+      selectedByMarquee(turned, index, {
+        x: 175,
+        y: 25,
+        width: 10,
+        height: 10,
+      }).has(turned.instance.id),
+    ).toBe(false);
   });
 
   /**
@@ -290,22 +345,7 @@ describe('effective instance-root geometry', () => {
         },
       ],
     });
-    const index = new SpatialIndex();
-    reconcileSpatialIndex(
-      shadowed.graph,
-      index,
-      new Set(['__all__']),
-      shadowed.nodeBounds,
-    );
-    const grab = (point: { x: number; y: number }) =>
-      hitTestGrab(
-        shadowed.graph,
-        point,
-        VIEWPORT,
-        index,
-        new Set(),
-        shadowed.effectiveBox,
-      );
+    const { spatialIndex: index, grab } = preparePicking(shadowed);
 
     expect(grab({ x: 50, y: 30 })).toBe(shadowed.instance.id);
     // Well inside the shadow, well outside the block.
@@ -314,90 +354,6 @@ describe('effective instance-root geometry', () => {
     );
     expect(grab({ x: 120, y: 30 })).toBeNull();
   });
-
-  it.each([
-    {
-      sourceWidth: 220,
-      rotation: 0,
-      area: { x: 170, y: 10, width: 30, height: 30 },
-      hit: true,
-    },
-    {
-      sourceWidth: 40,
-      rotation: 0,
-      area: { x: 70, y: 10, width: 20, height: 30 },
-      hit: false,
-    },
-    {
-      sourceWidth: 220,
-      rotation: 45,
-      area: { x: 48, y: -74, width: 12, height: 12 },
-      hit: true,
-    },
-    {
-      sourceWidth: 220,
-      rotation: 45,
-      area: { x: 175, y: 25, width: 10, height: 10 },
-      hit: false,
-    },
-  ])(
-    'uses effective instance geometry for marquee: width=$sourceWidth, rotation=$rotation, hit=$hit',
-    ({ sourceWidth, rotation, area, hit }) => {
-      const selectedByMarquee = (marquee: Bounds) => {
-        const setup = fixture(sourceWidth, rotation);
-        const spatialIndex = new SpatialIndex();
-        reconcileSpatialIndex(
-          setup.graph,
-          spatialIndex,
-          new Set(['__all__']),
-          setup.nodeBounds,
-        );
-        const selected = new Set<string>();
-        const state = {
-          getGraph: () => setup.graph,
-          getActivePageId: () => 'page',
-          getComponentIndex: () => setup.components,
-          getViewport: () => ({ x: 0, y: 0, scale: 1 }),
-          getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
-          getSelection: () => ({
-            targets: new Map(),
-            hoveredTarget: null,
-            dropTargetFrameId: null,
-          }),
-          clearSelection: vi.fn(() => selected.clear()),
-          select: vi.fn(
-            (targets: Parameters<CanvasStateProvider['select']>[0]) => {
-              selected.clear();
-              for (const target of targets) {
-                if (target.kind === 'node') selected.add(target.nodeId);
-              }
-            },
-          ),
-        } as unknown as CanvasStateProvider;
-        const interaction = new MarqueeInteraction({
-          state,
-          spatialIndex,
-          requestRender: vi.fn(),
-        } as unknown as SharedEngineContext);
-        interaction.onPointerDown(
-          { shiftKey: false } as PointerEvent,
-          { x: marquee.x, y: marquee.y },
-          {} as DOMRect,
-        );
-        interaction.onPointerMove(
-          {} as PointerEvent,
-          {
-            x: marquee.x + marquee.width,
-            y: marquee.y + marquee.height,
-          },
-          {} as DOMRect,
-        );
-        return selected;
-      };
-
-      expect(selectedByMarquee(area).has('instance')).toBe(hit);
-    },
-  );
 
   it('reindexes dependent instance roots when their source geometry changes', () => {
     const { graph, components, variant, child, instance, nodeBounds } =

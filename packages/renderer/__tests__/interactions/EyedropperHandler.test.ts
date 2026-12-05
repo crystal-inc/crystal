@@ -10,45 +10,48 @@ import { CursorManager } from '../../src/systems/CursorManager';
 import { CREATION_CURSOR, MAIN_CURSOR } from '../../src/interactions/cursors';
 
 describe('EyedropperHandler cursor', () => {
-  it.each([
-    ['move', 'move', MAIN_CURSOR],
-    ['shapes', 'rect', CREATION_CURSOR],
-  ])(
-    'hides the %s/%s canvas cursor while picking and restores it on cancel',
-    (activeTool, activeSubTool, restoredCursor) => {
-      const canvas = document.createElement('canvas');
-      const bodyCursor = document.body.style.cursor;
-      const cursorManager = new CursorManager();
-      const context = {
-        canvas,
-        state: {
-          getActiveTool: () => ({ activeTool, activeSubTool }),
-        },
-        keyboard: {
-          onKeydown: () => () => {},
-          onKeyup: () => () => {},
-        },
-        getPlugin: (name: string) =>
-          name === 'cursorManager' ? cursorManager : undefined,
-      } as unknown as SharedEngineContext;
-      cursorManager.init(context);
-      const eyedropper = new EyedropperHandler(() => null);
-      eyedropper.init(context);
-      eyedropper.activate(
-        () => {},
-        () => {},
-      );
+  it('hides the canvas cursor while picking and restores the current tool cursor on cancel', () => {
+    const canvas = document.createElement('canvas');
+    const bodyCursor = document.body.style.cursor;
+    const cursorManager = new CursorManager();
+    let active = { activeTool: 'move', activeSubTool: 'move' };
+    const context = {
+      canvas,
+      state: { getActiveTool: () => active },
+      keyboard: {
+        onKeydown: () => () => {},
+        onKeyup: () => () => {},
+      },
+      getPlugin: (name: string) =>
+        name === 'cursorManager' ? cursorManager : undefined,
+    } as unknown as SharedEngineContext;
+    cursorManager.init(context);
+    const eyedropper = new EyedropperHandler(() => null);
+    eyedropper.init(context);
 
-      expect(canvas.style.cursor).toBe('none');
-      eyedropper.onPointerMove(new PointerEvent('pointermove'), canvas);
-      cursorManager.update();
-      expect(canvas.style.cursor).toBe('none');
-      expect(document.body.style.cursor).toBe(bodyCursor);
-      eyedropper.cancel();
-      expect(canvas.style.cursor).toBe(restoredCursor);
+    try {
+      for (const [activeTool, activeSubTool, restoredCursor] of [
+        ['move', 'move', MAIN_CURSOR],
+        ['shapes', 'rect', CREATION_CURSOR],
+      ] as const) {
+        active = { activeTool, activeSubTool };
+        eyedropper.activate(
+          () => {},
+          () => {},
+        );
+        expect(canvas.style.cursor).toBe('none');
+        eyedropper.onPointerMove(new PointerEvent('pointermove'), canvas);
+        cursorManager.update();
+        expect(canvas.style.cursor).toBe('none');
+        expect(document.body.style.cursor).toBe(bodyCursor);
+        eyedropper.cancel();
+        expect(canvas.style.cursor).toBe(restoredCursor);
+      }
+    } finally {
+      eyedropper.destroy();
       cursorManager.destroy();
-    },
-  );
+    }
+  });
 });
 
 describe('EyedropperHandler pixel sampling', () => {

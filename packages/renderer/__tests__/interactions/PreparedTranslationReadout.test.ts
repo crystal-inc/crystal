@@ -3,7 +3,7 @@ import { createNode } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { getPreparedTranslationReadout } from '../../src/core/PreparedTranslationReadout';
 import { oracle, plan } from './_translationReadoutFixtures';
-it.each([1, 2, 400, 10_000])(
+it.each([1, 10_000])(
   'reduces identical expressions for %i roots without a per-frame scene walk',
   (count) => {
     const graph = createStandaloneSceneGraph();

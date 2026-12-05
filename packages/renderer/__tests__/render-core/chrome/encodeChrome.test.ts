@@ -214,40 +214,14 @@ function fullState(): FlatChromeState {
 const utf8 = new TextEncoder();
 
 describe('encodeChrome', () => {
-  it('writes exactly the measured size', () => {
+  it('encodes the exact full frame, text cache, and optional contour and contact offsets', () => {
     const state = fullState();
-    const buf = new ArrayBuffer(measureChrome(state));
-    const view = new DataView(buf);
-    const end = encodeChrome(view, 0, state);
-    expect(end).toBe(measureChrome(state));
-  });
-
-  it('writes identical bytes when sizing and writing reuse encoded text', () => {
-    const state = fullState();
-    const cache = new Map<string, Uint8Array>();
-    let encodes = 0;
-    const textBytes = (text: string): Uint8Array => {
-      const hit = cache.get(text);
-      if (hit) return hit;
-      encodes += 1;
-      const bytes = utf8.encode(text);
-      cache.set(text, bytes);
-      return bytes;
-    };
-    expect(serializeChrome(state, textBytes)).toEqual(serializeChrome(state));
-    expect(serializeChrome(state, textBytes)).toEqual(serializeChrome(state));
-    expect(encodes).toBe(
-      new Set([
-        ...state.labels.map((label) => label.text),
-        ...state.cursors.map((cursor) => cursor.name),
-      ]).size,
-    );
-  });
-
-  it('header carries counts, flags, theme, and colors', () => {
-    const state = fullState();
+    const size = measureChrome(state);
+    const direct = new DataView(new ArrayBuffer(size));
+    expect(encodeChrome(direct, 0, state)).toBe(size);
     const bytes = serializeChrome(state);
-    const view = new DataView(bytes.buffer);
+    expect(bytes).toEqual(new Uint8Array(direct.buffer));
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
     expect(view.getUint16(CHROME_HEADER_OFFSETS.selectionCount, true)).toBe(1);
     expect(view.getUint16(CHROME_HEADER_OFFSETS.snapLineCount, true)).toBe(2);
@@ -288,13 +262,6 @@ describe('encodeChrome', () => {
     expect(
       view.getUint32(CHROME_HEADER_OFFSETS.componentSelectionColor, true),
     ).toBe(COMPONENT_SELECTION_COLOR);
-  });
-
-  it('records appear in wire order and the trailing blob holds label texts then cursor names', () => {
-    const state = fullState();
-    const bytes = serializeChrome(state);
-    const view = new DataView(bytes.buffer);
-
     // Walk the buffer the way the Rust decoder does.
     let off = CHROME_HEADER_SIZE;
 
@@ -610,58 +577,80 @@ describe('encodeChrome', () => {
 
     // The walk consumed the whole buffer.
     expect(off).toBe(bytes.length);
-  });
+    expect(readAutoLayoutMarks(bytes)).toEqual([]);
 
-  it('clears both flags when marquee and hover are absent', () => {
-    const state: FlatChromeState = {
-      selection: [],
-      snapLines: [],
-      marquee: null,
-      hover: null,
-      labels: [],
-      cursors: [],
-      cornerHandles: [],
-      pathVertices: [],
-      measureLines: [],
-      remoteSelections: [],
-      penGuides: [],
-      layoutGrids: [],
-      autoLayoutMarks: [],
-      componentSetOutlines: [],
-      selectionColor: 0,
-      componentSelectionColor: 0,
-      theme: 'light',
+    const cache = new Map<string, Uint8Array>();
+    let encodes = 0;
+    const textBytes = (text: string): Uint8Array => {
+      const hit = cache.get(text);
+      if (hit) return hit;
+      encodes += 1;
+      const bytes = utf8.encode(text);
+      cache.set(text, bytes);
+      return bytes;
     };
-    const bytes = serializeChrome(state);
-    expect(bytes.length).toBe(CHROME_HEADER_SIZE);
-    const view = new DataView(bytes.buffer);
-    expect(view.getUint16(CHROME_HEADER_OFFSETS.flags, true)).toBe(0);
-    expect(view.getUint8(CHROME_HEADER_OFFSETS.theme)).toBe(0); // light
-  });
-});
+    expect(serializeChrome(state, textBytes)).toEqual(bytes);
+    expect(serializeChrome(state, textBytes)).toEqual(bytes);
+    expect(encodes).toBe(
+      new Set([
+        ...state.labels.map((label) => label.text),
+        ...state.cursors.map((cursor) => cursor.name),
+      ]).size,
+    );
 
-it('writes selected member contours with the hover vertex encoding before the next record', () => {
-  const state = fullState();
-  const before = serializeChrome(state);
-  state.selection[0]!.contour = state.hover!.contour;
-  const after = serializeChrome(state);
-  const count = state.hover!.contour.length;
-  const at = CHROME_HEADER_SIZE + CHROME_SELECTION_RECORD_SIZE;
-  const extra = count * CHROME_HOVER_VERTEX_RECORD_SIZE;
-  const hoverAt =
-    at +
-    state.snapLines.length * CHROME_SNAP_LINE_RECORD_SIZE +
-    CHROME_MARQUEE_RECT_SIZE;
-  expect(
-    new DataView(after.buffer).getUint16(
-      CHROME_HEADER_SIZE + CHROME_SELECTION_OFFSETS.contourVertexCount,
-      true,
-    ),
-  ).toBe(count);
-  expect(after.subarray(at, at + extra)).toEqual(
-    before.subarray(hoverAt, hoverAt + extra),
-  );
-  expect(after.subarray(at + extra)).toEqual(before.subarray(at));
+    // Selected member contour shifts the following records without rewriting their bytes.
+    {
+      const member = { ...state.selection[0]!, contour: state.hover!.contour };
+      const contoured = { ...state, selection: [member] };
+      const after = serializeChrome(contoured);
+      const count = state.hover!.contour.length;
+      const at = CHROME_HEADER_SIZE + CHROME_SELECTION_RECORD_SIZE;
+      const extra = count * CHROME_HOVER_VERTEX_RECORD_SIZE;
+      const hoverAt =
+        at +
+        state.snapLines.length * CHROME_SNAP_LINE_RECORD_SIZE +
+        CHROME_MARQUEE_RECT_SIZE;
+      expect(
+        new DataView(after.buffer).getUint16(
+          CHROME_HEADER_SIZE + CHROME_SELECTION_OFFSETS.contourVertexCount,
+          true,
+        ),
+      ).toBe(count);
+      expect(after.subarray(at, at + extra)).toEqual(
+        bytes.subarray(hoverAt, hoverAt + extra),
+      );
+      expect(after.subarray(at + extra)).toEqual(bytes.subarray(at));
+    }
+
+    // Contact payload shifts the following record after both snap lines.
+    {
+      const firstLine = {
+        ...state.snapLines[0]!,
+        from: 20,
+        to: 80,
+        contacts: [
+          { x: 12.5, y: 20 },
+          { x: 12.5, y: 80 },
+        ],
+      };
+      const withContacts = {
+        ...state,
+        snapLines: [firstLine, ...state.snapLines.slice(1)],
+      };
+      expect(measureChrome(withContacts)).toBe(size + 16);
+      const bytes = serializeChrome(withContacts);
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const at = CHROME_HEADER_SIZE + CHROME_SELECTION_RECORD_SIZE;
+      expect(view.getUint16(at + CHROME_SNAP_LINE_OFFSETS.contactCount, true)).toBe(
+        2,
+      );
+      expect(view.getFloat32(at + CHROME_SNAP_LINE_OFFSETS.from, true)).toBe(20);
+      expect(view.getFloat32(at + CHROME_SNAP_LINE_RECORD_SIZE, true)).toBe(12.5);
+      expect(view.getFloat32(at + CHROME_SNAP_LINE_RECORD_SIZE + 4, true)).toBe(20);
+      const marquee = at + 2 * CHROME_SNAP_LINE_RECORD_SIZE + 16;
+      expect(view.getFloat32(marquee + CHROME_MARQUEE_OFFSETS.x, true)).toBe(5);
+    }
+  });
 });
 
 describe('auto layout mark transport', () => {
@@ -690,37 +679,6 @@ describe('auto layout mark transport', () => {
     expect(readChromeLabels(bytes).labels).toEqual(state.labels);
     expect(readChromeLabels(bytes).endOffset).toBe(bytes.byteLength);
   });
-
-  it('encodes an empty mark group without disturbing existing chrome', () => {
-    const state = { ...fullState(), autoLayoutMarks: [] };
-    expect(readAutoLayoutMarks(serializeChrome(state))).toEqual([]);
-  });
-});
-
-it('accounts for contact payload separately from the line header', () => {
-  const state = fullState();
-  const original = measureChrome(state);
-  state.snapLines[0] = {
-    ...state.snapLines[0]!,
-    from: 20,
-    to: 80,
-    contacts: [
-      { x: 12.5, y: 20 },
-      { x: 12.5, y: 80 },
-    ],
-  };
-  expect(measureChrome(state)).toBe(original + 16);
-  const bytes = serializeChrome(state);
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const at = CHROME_HEADER_SIZE + CHROME_SELECTION_RECORD_SIZE;
-  expect(view.getUint16(at + CHROME_SNAP_LINE_OFFSETS.contactCount, true)).toBe(
-    2,
-  );
-  expect(view.getFloat32(at + CHROME_SNAP_LINE_OFFSETS.from, true)).toBe(20);
-  expect(view.getFloat32(at + CHROME_SNAP_LINE_RECORD_SIZE, true)).toBe(12.5);
-  expect(view.getFloat32(at + CHROME_SNAP_LINE_RECORD_SIZE + 4, true)).toBe(20);
-  const marquee = at + 2 * CHROME_SNAP_LINE_RECORD_SIZE + 16;
-  expect(view.getFloat32(marquee + CHROME_MARQUEE_OFFSETS.x, true)).toBe(5);
 });
 
 /** An empty chrome frame: no records of any kind. */
@@ -747,9 +705,16 @@ function emptyState(): FlatChromeState {
 }
 
 describe('retired optional chrome records', () => {
-  it('never emits the retired overlay flag or record, even from an older JavaScript caller', () => {
+  it('keeps an empty light frame clear of optional flags, including a retired record sent by an older caller', () => {
+    const empty = emptyState();
+    const baseline = serializeChrome(empty);
+    expect(baseline.length).toBe(CHROME_HEADER_SIZE);
+    const view = new DataView(baseline.buffer);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.flags, true)).toBe(0);
+    expect(view.getUint8(CHROME_HEADER_OFFSETS.theme)).toBe(0);
+
     const oldState = {
-      ...emptyState(),
+      ...empty,
       focusDim: { x: 1, y: 2, w: 3, h: 4, rotation: 0, skew: 0, alpha: 0.55 },
     };
     const bytes = serializeChrome(oldState);
@@ -757,7 +722,7 @@ describe('retired optional chrome records', () => {
       new DataView(bytes.buffer).getUint16(CHROME_HEADER_OFFSETS.flags, true) &
         CHROME_HEADER_FLAGS.HAS_FOCUS_DIM,
     ).toBe(0);
-    expect(bytes).toEqual(serializeChrome(emptyState()));
+    expect(bytes).toEqual(baseline);
   });
 });
 

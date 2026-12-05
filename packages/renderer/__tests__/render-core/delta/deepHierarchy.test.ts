@@ -49,30 +49,33 @@ beforeAll(() => {
 }, 60000);
 afterAll(() => graph.destroy());
 
-it('sends the whole frame and Component Set hierarchy in a bulk', () => {
-  const writer = new DeltaSerializerV2(graph, new LocalScene(graph));
-  expect(new DataView(writer.serializeBulk()).getUint32(6, true)).toBe(depth);
-  expect(writer.internedId(last)).toBeDefined();
+it('sends, retires, and restores the deep frame and Component Set hierarchy', () => {
+  const local = new LocalScene(graph);
+  const preview = local.forOwner('preview');
+  const writer = new DeltaSerializerV2(graph, local);
+  try {
+    expect(new DataView(writer.serializeBulk()).getUint32(6, true)).toBe(depth);
+    expect(writer.internedId(last)).toBeDefined();
+    preview.setHidden('1', true);
+    writer.serializeIncremental(new Set());
+    expect(writer.internedId(last)).toBeUndefined();
+    preview.overrideNode('0', { transform: { x: 2 } });
+    preview.setHidden('1', false);
+    writer.serializeIncremental(new Set());
+    expect(writer.internedId(last)).toBeDefined();
+  } finally {
+    writer.dispose();
+  }
 });
 
 it('sends all descendants when only an arriving frame is dirty', () => {
   const writer = new DeltaSerializerV2(graph, new LocalScene(graph));
-  writer.serializeIncremental(new Set(['0']));
-  expect(writer.internedId(last)).toBeDefined();
-});
-
-it('retires and restores a deeply nested preview subtree', () => {
-  const local = new LocalScene(graph);
-  const preview = local.forOwner('preview');
-  const writer = new DeltaSerializerV2(graph, local);
-  writer.serializeBulk();
-  preview.setHidden('1', true);
-  writer.serializeIncremental(new Set());
-  expect(writer.internedId(last)).toBeUndefined();
-  preview.overrideNode('0', { transform: { x: 2 } });
-  preview.setHidden('1', false);
-  writer.serializeIncremental(new Set());
-  expect(writer.internedId(last)).toBeDefined();
+  try {
+    writer.serializeIncremental(new Set(['0']));
+    expect(writer.internedId(last)).toBeDefined();
+  } finally {
+    writer.dispose();
+  }
 });
 
 it('preserves all nodes in projected interaction and invalidation reads', () => {

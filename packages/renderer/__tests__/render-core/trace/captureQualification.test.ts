@@ -137,13 +137,15 @@ const qualifiedInput = readFileSync(
   'utf8',
 );
 
+const qualifiedRecordInputs = qualifiedInput
+  .trimEnd()
+  .split('\n')
+  .map((record) => JSON.parse(record) as Record<string, unknown>);
+
 function editQualified(
   edit: (records: Array<Record<string, unknown>>) => void,
 ): string {
-  const records = qualifiedInput
-    .trimEnd()
-    .split('\n')
-    .map((record) => JSON.parse(record) as Record<string, unknown>);
+  const records = structuredClone(qualifiedRecordInputs);
   edit(records);
   return records.map(line).join('');
 }
@@ -230,7 +232,7 @@ describe('qualifyCapture', () => {
     });
   });
 
-  it.each([
+  const envelopeCases = [
     [
       'missing qualification evidence',
       editQualified((records) => {
@@ -320,6 +322,8 @@ describe('qualifyCapture', () => {
       }),
       { failedGates: ['capability-declarations'] },
     ],
+  ] as const;
+  const lineageCases = [
     [
       'malformed record',
       qualifiedInput + 'not-json\n',
@@ -349,6 +353,8 @@ describe('qualifyCapture', () => {
         failedGates: ['producer-sequences'],
       },
     ],
+  ] as const;
+  const lossCases = [
     [
       'missing loss inventory',
       editQualified((records) => {
@@ -402,12 +408,17 @@ describe('qualifyCapture', () => {
         failedGates: ['unreported-loss'],
       },
     ],
-  ] as const)(
-    'reports the exact structural gate for %s',
-    (_, input, expectedIntegrity) => {
-      const { structuralGate } = qualifyCapture(parseProfileTrace(input));
+  ] as const;
 
-      expect(structuralGate).toEqual({
+  it.each([
+    ['envelope and declarations', envelopeCases],
+    ['records and lineage', lineageCases],
+    ['loss inventory', lossCases],
+  ] as const)('reports exact structural gates for %s', (_, cases) => {
+    for (const [label, input, expectedIntegrity] of cases) {
+      const parsed = parseProfileTrace(input);
+      const qualification = qualifyCapture(parsed);
+      expect(qualification.structuralGate, label).toEqual({
         passed: false,
         recordCount: 3,
         analysisRecordCount: 3,
@@ -420,23 +431,24 @@ describe('qualifyCapture', () => {
         unreportedLossesBySource: zeroUnreportedLosses,
         ...expectedIntegrity,
       });
-    },
-  );
-
-  it('reports the exact structural gate for duplicate terminal loss inventory', () => {
-    const completeSession = session();
-    const input = `${completeSession}${line({
-      ...(JSON.parse(completeSession.trimEnd().split('\n')[2]!) as Record<
-        string,
-        unknown
-      >),
-      seq: 2,
-      producerSeq: 4,
-    })}`;
-    const { structuralGate } = qualifyCapture(parseProfileTrace(input));
-
-    expect(structuralGate.failedGates).toEqual(['loss-inventory']);
-    expect(structuralGate.passed).toBe(false);
+      if (label === 'unsupported version declaration') {
+        expect(parsed.issues).toContainEqual(
+          expect.objectContaining({ kind: 'unsupported-json-version' }),
+        );
+        expect(qualification.status).toBe('incomplete');
+        expect(qualification.absoluteLatencyEligible).toBe(false);
+        expect(qualification.reasons).toContainEqual(
+          expect.objectContaining({ code: 'trace.incomplete' }),
+        );
+      }
+      if (label === 'missing loss inventory') {
+        expect(qualification.status).toBe('incomplete');
+        expect(qualification.absoluteLatencyEligible).toBe(false);
+        expect(qualification.reasons).toContainEqual(
+          expect.objectContaining({ code: 'loss.inventory-missing' }),
+        );
+      }
+    }
   });
 
   it('keeps unknown host facts analyzable but marks the capture incomplete', () => {
@@ -477,27 +489,27 @@ describe('qualifyCapture', () => {
     );
   });
 
-  it.each([
-    [
-      'missing synchronization support',
-      qualificationWithoutSynchronizationSupport,
-      'incomplete',
-      'clock.synchronization-unknown',
-    ],
-    [
-      'explicitly unsupported synchronization',
-      { ...completeQualification, synchronizationSupported: false },
-      'disqualified',
-      'clock.synchronization-unsupported',
-    ],
-  ] as const)(
-    'keeps %s analyzable but ineligible for absolute latency',
-    (_, facts, status, reason) => {
+  it('distinguishes missing from unsupported synchronization without trusting latency', () => {
+    const cases = [
+      [
+        'missing synchronization support',
+        qualificationWithoutSynchronizationSupport,
+        'incomplete',
+        'clock.synchronization-unknown',
+      ],
+      [
+        'explicitly unsupported synchronization',
+        { ...completeQualification, synchronizationSupported: false },
+        'disqualified',
+        'clock.synchronization-unsupported',
+      ],
+    ] as const;
+    for (const [label, facts, status, reason] of cases) {
       const parsed = parseProfileTrace(session(facts));
       const qualification = qualifyCapture(parsed);
 
       expect(parsed.analysisRecords).toHaveLength(3);
-      expect(qualification.status).toBe(status);
+      expect(qualification.status, label).toBe(status);
       expect(qualification.absoluteLatencyEligible).toBe(false);
       expect(qualification.reasons).toContainEqual(
         expect.objectContaining({ code: reason, severity: status }),
@@ -505,8 +517,8 @@ describe('qualifyCapture', () => {
       expect(absoluteLatencyConfidence(qualification, 'confirmed')).toBe(
         'unverifiable',
       );
-    },
-  );
+    }
+  });
 
   it('does not treat a present record as trusted display scanout evidence', () => {
     const displayUnknown = {
@@ -626,44 +638,44 @@ describe('qualifyCapture', () => {
     );
   });
 
-  it.each([
-    [
-      'debug build mode',
-      { ...completeQualification, buildMode: 'development' },
-      'build.debug-mode',
-    ],
-    [
-      'explicit unsupported present probe',
-      {
-        ...completeQualification,
-        probes: probeInventory.map((probe) =>
-          probe.probeId === TRACE_PROBES.present
-            ? { ...probe, state: 'unsupported', trusted: false }
-            : probe,
-        ),
-      },
-      'probe.required-unsupported',
-    ],
-    [
-      'explicit untrusted display clock',
-      {
-        ...completeQualification,
-        clocks: clockInventory.map((clock) =>
-          clock.clockId === TRACE_CLOCKS['display-present']
-            ? { ...clock, trusted: false }
-            : clock,
-        ),
-      },
-      'clock.untrusted',
-    ],
-  ])(
-    'disqualifies %s without discarding parsed evidence',
-    (_, facts, reason) => {
+  it('disqualifies each explicit environment, probe and clock defect without losing evidence', () => {
+    const cases = [
+      [
+        'debug build mode',
+        { ...completeQualification, buildMode: 'development' },
+        'build.debug-mode',
+      ],
+      [
+        'explicit unsupported present probe',
+        {
+          ...completeQualification,
+          probes: probeInventory.map((probe) =>
+            probe.probeId === TRACE_PROBES.present
+              ? { ...probe, state: 'unsupported', trusted: false }
+              : probe,
+          ),
+        },
+        'probe.required-unsupported',
+      ],
+      [
+        'explicit untrusted display clock',
+        {
+          ...completeQualification,
+          clocks: clockInventory.map((clock) =>
+            clock.clockId === TRACE_CLOCKS['display-present']
+              ? { ...clock, trusted: false }
+              : clock,
+          ),
+        },
+        'clock.untrusted',
+      ],
+    ] as const;
+    for (const [label, facts, reason] of cases) {
       const parsed = parseProfileTrace(session(facts));
       const qualification = qualifyCapture(parsed);
 
       expect(parsed.analysisRecords).toHaveLength(3);
-      expect(qualification.status).toBe('disqualified');
+      expect(qualification.status, label).toBe('disqualified');
       expect(qualification.absoluteLatencyEligible).toBe(false);
       expect(qualification.reasons).toContainEqual(
         expect.objectContaining({ code: reason, severity: 'disqualified' }),
@@ -671,8 +683,8 @@ describe('qualifyCapture', () => {
       expect(absoluteLatencyConfidence(qualification, 'high-confidence')).toBe(
         'unverifiable',
       );
-    },
-  );
+    }
+  });
 
   it('consumes terminal per-source losses without reconstructing them from sequence gaps', () => {
     const qualification = qualifyCapture(
@@ -793,37 +805,16 @@ describe('qualifyCapture', () => {
       ),
     );
 
+    expect(qualification.structuralGate.failedGates).toEqual(['loss-inventory']);
+    expect(qualification.structuralGate.passed).toBe(false);
     expect(qualification.status).toBe('disqualified');
     expect(qualification.reasons).toContainEqual(
       expect.objectContaining({ code: 'loss.corrupt' }),
     );
   });
 
-  it('treats an absent terminal loss inventory as incomplete rather than assuming zero loss', () => {
-    const qualification = qualifyCapture(
-      parseProfileTrace(session().replace(/,"losses":\[[^\]]*\]/, '')),
-    );
-
-    expect(qualification.status).toBe('incomplete');
-    expect(qualification.absoluteLatencyEligible).toBe(false);
-    expect(qualification.reasons).toContainEqual(
-      expect.objectContaining({ code: 'loss.inventory-missing' }),
-    );
-  });
-
-  it.each([
-    [
-      'unsupported JSON record version',
-      line({
-        v: 99,
-        kind: 'future-record',
-        sessionId: 'qualified-session',
-      }),
-      'unsupported-json-version',
-    ],
-    [
-      'unsupported binary payload version',
-      line({
+  it('blocks absolute latency for an unsupported binary payload version', () => {
+    const record = line({
         v: 2,
         kind: 'canvas-event',
         priority: 'performance',
@@ -837,15 +828,12 @@ describe('qualifyCapture', () => {
         subject: 'present',
         binaryVersion: 99,
         payload: { kind: 'none' },
-      }),
-      'unsupported-binary-version',
-    ],
-  ])('blocks absolute latency for an %s', (_, record, issueKind) => {
+      });
     const parsed = parseProfileTrace(`${session()}${record}`);
     const qualification = qualifyCapture(parsed);
 
     expect(parsed.issues).toContainEqual(
-      expect.objectContaining({ kind: issueKind }),
+      expect.objectContaining({ kind: 'unsupported-binary-version' }),
     );
     expect(qualification.status).toBe('incomplete');
     expect(qualification.absoluteLatencyEligible).toBe(false);

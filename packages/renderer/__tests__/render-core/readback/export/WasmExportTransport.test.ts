@@ -242,75 +242,109 @@ describe('WasmExportTransport', () => {
     expect(host.pdfCalls).toEqual([{ nodeId: 8, contentsOnly: 0 }]);
   });
 
-  it.each([
-    [
-      7,
-      {
-        kind: 'resource-limit',
-        limit: 'scene',
-        detail: 'render-core PDF scene walk exceeded its export limit',
-        reportJson: '',
-      },
-    ],
-    [
-      8,
-      {
-        kind: 'failed',
-        detail: 'render-core PDF export scene contains a cycle',
-        reportJson: '',
-      },
-    ],
-    [
-      9,
-      {
-        kind: 'resource-limit',
-        limit: 'bytes',
-        detail: 'render-core PDF export exceeded its byte budget',
-        reportJson: '',
-      },
-    ],
-  ])('preserves queued PDF terminal status %i', async (status, expected) => {
+  it('keeps queued PDF terminal statuses separate across jobs', async () => {
+    const cases = [
+      [
+        7,
+        {
+          kind: 'resource-limit',
+          limit: 'scene',
+          detail: 'render-core PDF scene walk exceeded its export limit',
+          reportJson: '',
+        },
+      ],
+      [
+        8,
+        {
+          kind: 'failed',
+          detail: 'render-core PDF export scene contains a cycle',
+          reportJson: '',
+        },
+      ],
+      [
+        9,
+        {
+          kind: 'resource-limit',
+          limit: 'bytes',
+          detail: 'render-core PDF export exceeded its byte budget',
+          reportJson: '',
+        },
+      ],
+    ] as const;
     const host = wasmModule();
-    host.setPdfStatus(status);
     const manual = manualScheduler();
     const transport = new WasmExportTransport(host.mod, manual.scheduler);
 
-    const ticket = transport.submit({
-      kind: 'pdf',
-      nodeId: 8,
-      contentsOnly: true,
-    });
-
-    manual.run();
-    await expect(ticket.result).resolves.toEqual(expected);
+    try {
+      let id = 0x80000000;
+      for (const [status, expected] of cases) {
+        host.setPdfStatus(status);
+        const ticket = transport.submit({
+          kind: 'pdf',
+          nodeId: 8,
+          contentsOnly: true,
+        });
+        expect(ticket.id).toBe(id++);
+        manual.run();
+        expect(await ticket.result, `PDF status ${status}`).toEqual(expected);
+      }
+      expect(host.pdfCalls).toEqual([
+        { nodeId: 8, contentsOnly: 1 },
+        { nodeId: 8, contentsOnly: 1 },
+        { nodeId: 8, contentsOnly: 1 },
+      ]);
+    } finally {
+      transport.dispose();
+    }
   });
 
-  it.each([
-    [4, { kind: 'rejected' }],
-    [5, { kind: 'cancelled' }],
-    [6, { kind: 'failed', detail: 'render-core export failed' }],
-    [7, {
-      kind: 'resource-limit',
-      limit: 'scene',
-      detail: 'render-core scene walk exceeded its export limit',
-    }],
-    [8, { kind: 'failed', detail: 'render-core export scene contains a cycle' }],
-    [9, {
-      kind: 'resource-limit',
-      limit: 'bytes',
-      detail: 'render-core raster export exceeded its byte budget',
-    }],
-  ])('maps terminal status %i before taking bytes', async (status, expected) => {
+  it('maps every raster terminal status and reclaims each addressed job', async () => {
+    const cases = [
+      [4, { kind: 'rejected' }],
+      [5, { kind: 'cancelled' }],
+      [6, { kind: 'failed', detail: 'render-core export failed' }],
+      [
+        7,
+        {
+          kind: 'resource-limit',
+          limit: 'scene',
+          detail: 'render-core scene walk exceeded its export limit',
+        },
+      ],
+      [
+        8,
+        { kind: 'failed', detail: 'render-core export scene contains a cycle' },
+      ],
+      [
+        9,
+        {
+          kind: 'resource-limit',
+          limit: 'bytes',
+          detail: 'render-core raster export exceeded its byte budget',
+        },
+      ],
+    ] as const;
     const host = wasmModule();
     const manual = manualScheduler();
     const transport = new WasmExportTransport(host.mod, manual.scheduler);
-    const ticket = transport.submit(NODE);
 
-    host.statuses.set(ticket.id, status);
-    manual.run();
-
-    expect(await ticket.result).toEqual(expected);
-    expect(host.taken).toEqual([ticket.id]);
+    try {
+      let id = 4;
+      for (const [status, expected] of cases) {
+        const ticket = transport.submit(NODE);
+        expect(ticket.id).toBe(id++);
+        host.statuses.set(ticket.id, status);
+        const previousTakes = [...host.taken];
+        manual.run();
+        expect(await ticket.result, `raster status ${status}`).toEqual(
+          expected,
+        );
+        expect(host.taken).toEqual([...previousTakes, ticket.id]);
+        expect(host.statuses.has(ticket.id)).toBe(false);
+      }
+    } finally {
+      transport.dispose();
+    }
   });
 
   it('reports unknown ids as failed rather than accepting another request', async () => {

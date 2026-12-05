@@ -19,98 +19,54 @@ beforeEach(() => {
 });
 
 describe('renderInstrumentation', () => {
-  it('starts empty', () => {
-    const s = readInstrumentation();
-    expect(s.imageDecode.active).toBe(0);
-  });
-
-  it('tracks active count + peak across enqueue/complete', () => {
-    reportImageDecodeEnqueued();
-    reportImageDecodeEnqueued();
-    reportImageDecodeEnqueued();
-    expect(readInstrumentation().imageDecode.active).toBe(3);
-    expect(readInstrumentation().imageDecode.peakActive).toBe(3);
-
-    reportImageDecodeComplete(5);
-    const s = readInstrumentation();
-    expect(s.imageDecode.active).toBe(2);
-    // Peak stays at the high-water mark even after one completes.
-    expect(s.imageDecode.peakActive).toBe(3);
-    expect(s.imageDecode.completed).toBe(1);
-  });
-
-  it('records last + max duration on completion', () => {
-    reportImageDecodeEnqueued();
-    reportImageDecodeEnqueued();
-    reportImageDecodeComplete(12);
-    reportImageDecodeComplete(4);
-    const s = readInstrumentation();
-    expect(s.imageDecode.lastDurationMs).toBe(4);
-    expect(s.imageDecode.maxDurationMs).toBe(12);
-    expect(s.imageDecode.completed).toBe(2);
-  });
-
-  it('clamps active at 0 on an unmatched completion', () => {
-    reportImageDecodeComplete(8);
+  it('tracks queue depth and durations and resets the observation window without losing live work', () => {
     expect(readInstrumentation().imageDecode.active).toBe(0);
-    expect(readInstrumentation().imageDecode.completed).toBe(1);
-  });
 
-  it('treats negative / non-finite durations as 0', () => {
-    reportImageDecodeEnqueued();
-    reportImageDecodeComplete(-5);
-    reportImageDecodeEnqueued();
-    reportImageDecodeComplete(Number.NaN);
-    const s = readInstrumentation();
-    expect(s.imageDecode.lastDurationMs).toBe(0);
-    expect(s.imageDecode.maxDurationMs).toBe(0);
-  });
-
-  it('reset zeroes counters/peaks/durations but keeps live active', () => {
     reportImageDecodeEnqueued();
     reportImageDecodeEnqueued();
-    reportImageDecodeComplete(20);
-    // 1 still active, 1 completed, peak 2, max 20.
+    reportImageDecodeEnqueued();
+    expect(readInstrumentation().imageDecode).toMatchObject({ active: 3, peakActive: 3 });
+    reportImageDecodeComplete(12);
+    expect(readInstrumentation().imageDecode).toMatchObject({
+      active: 2, peakActive: 3, completed: 1, lastDurationMs: 12, maxDurationMs: 12,
+    });
+    reportImageDecodeComplete(4);
+    expect(readInstrumentation().imageDecode).toMatchObject({
+      active: 1, peakActive: 3, completed: 2, lastDurationMs: 4, maxDurationMs: 12,
+    });
     resetInstrumentation();
-    const s = readInstrumentation();
-    expect(s.imageDecode.active).toBe(1); // live in-flight survives
-    expect(s.imageDecode.peakActive).toBe(1); // peak re-baselined to current active
-    expect(s.imageDecode.completed).toBe(0);
-    expect(s.imageDecode.maxDurationMs).toBe(0);
-    // drain
+    expect(readInstrumentation().imageDecode).toMatchObject({
+      active: 1, peakActive: 1, completed: 0, lastDurationMs: 0, maxDurationMs: 0,
+    });
     reportImageDecodeComplete(0);
   });
 
-  describe('deltaErrors (render-core-audit P0 #19)', () => {
-    // `deltaErrors.count` is a SESSION-LIFETIME tally (mirrors the Rust-side
-    // `metrics::delta_error_count`, also never reset) — deliberately never
-    // zeroed by `resetInstrumentation` or a test helper, so these assertions
-    // are RELATIVE to a captured baseline rather than an absolute `0`, to stay
-    // order-independent within this module.
+  it('clamps unmatched completion and normalizes each invalid duration', () => {
+    reportImageDecodeComplete(8);
+    expect(readInstrumentation().imageDecode).toMatchObject({ active: 0, completed: 1 });
+    resetInstrumentation();
 
-    it('tracks count + the most recent rejection context', () => {
-      const before = readInstrumentation().deltaErrors.count;
+    for (const value of [-5, Number.NaN]) {
+      reportImageDecodeEnqueued();
+      reportImageDecodeComplete(value);
+      expect(readInstrumentation().imageDecode).toMatchObject({
+        active: 0, lastDurationMs: 0, maxDurationMs: 0,
+      });
+    }
+  });
 
-      reportDeltaApplyError(-5, 'Truncated', false);
-      let s = readInstrumentation();
-      expect(s.deltaErrors.count).toBe(before + 1);
-      expect(s.deltaErrors.lastCode).toBe(-5);
-      expect(s.deltaErrors.lastReason).toBe('Truncated');
-      expect(s.deltaErrors.lastWasBulk).toBe(false);
-
-      reportDeltaApplyError(-2, 'Version', true);
-      s = readInstrumentation();
-      expect(s.deltaErrors.count).toBe(before + 2);
-      expect(s.deltaErrors.lastCode).toBe(-2);
-      expect(s.deltaErrors.lastReason).toBe('Version');
-      expect(s.deltaErrors.lastWasBulk).toBe(true);
+  it('reports each delta rejection and preserves the latest context across timing reset', () => {
+    const before = readInstrumentation().deltaErrors.count;
+    reportDeltaApplyError(-5, 'Truncated', false);
+    expect(readInstrumentation().deltaErrors).toMatchObject({
+      count: before + 1, lastCode: -5, lastReason: 'Truncated', lastWasBulk: false,
     });
-
-    it('is NOT cleared by resetInstrumentation (a correctness event, not a per-window perf stat)', () => {
-      const before = readInstrumentation().deltaErrors.count;
-      reportDeltaApplyError(-5, 'Truncated', false);
-      resetInstrumentation();
-      expect(readInstrumentation().deltaErrors.count).toBe(before + 1);
-    });
+    reportDeltaApplyError(-2, 'Version', true);
+    const latest = {
+      count: before + 2, lastCode: -2, lastReason: 'Version', lastWasBulk: true,
+    };
+    expect(readInstrumentation().deltaErrors).toMatchObject(latest);
+    resetInstrumentation();
+    expect(readInstrumentation().deltaErrors).toMatchObject(latest);
   });
 });

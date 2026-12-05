@@ -13,13 +13,13 @@ import { cardDesign } from './_instanceTextDesign';
 function design() {
   const { graph, instanceIds } = cardDesign(8);
   const index = createTestComponentIndex(graph);
-  let publish: ((change: ComponentIndexChange) => void) | undefined;
+  const listeners = new Set<(change: ComponentIndexChange) => void>();
   const components: ComponentIndexReader & ComponentIndexChangeSource = {
     ...index,
     subscribeComponentIndex: (listener) => {
-      publish = listener;
+      listeners.add(listener);
       return () => {
-        publish = undefined;
+        listeners.delete(listener);
       };
     },
   };
@@ -31,75 +31,78 @@ function design() {
     instanceIds,
     components,
     setId,
-    publish: (change: ComponentIndexChange) => publish!(change),
+    publish: (change: ComponentIndexChange) => {
+      for (const listener of listeners) listener(change);
+    },
+    listenerCount: () => listeners.size,
   };
 }
 
 describe('a component source changing on its own page', () => {
-  it('wakes exactly its instances, never a whole-scene resync', () => {
-    const { graph, instanceIds, components, setId, publish } = design();
-    const foreign = vi.fn();
-    const local = vi.fn();
-    const serializer = new DeltaSerializerV2(
-      graph,
-      new LocalScene(graph),
-      { pageId: 'page', components },
-      foreign,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      local,
-    );
+  it('wakes exactly its instances or falls back for a fresh host without a targeted wake', () => {
+    const { graph, instanceIds, components, setId, publish, listenerCount } =
+      design();
+    const changeSource = () =>
+      publish({
+        pageId: 'page',
+        nodeIds: new Set([setId]),
+        componentSetIds: new Set([setId]),
+      });
     try {
-      serializer.serializeBulk();
-      publish({
-        pageId: 'page',
-        nodeIds: new Set([setId]),
-        componentSetIds: new Set([setId]),
-      });
-      expect(foreign).not.toHaveBeenCalled();
-      expect(local).toHaveBeenCalledTimes(1);
-      expect([...local.mock.calls[0]![0]].sort()).toEqual(
-        [...instanceIds].sort(),
+      const foreign = vi.fn();
+      const local = vi.fn();
+      const serializer = new DeltaSerializerV2(
+        graph,
+        new LocalScene(graph),
+        { pageId: 'page', components },
+        foreign,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        local,
       );
-      // The next incremental delta re-encodes them without being told again.
-      const delta = serializer.serializeIncremental(new Set());
-      expect(new DataView(delta).getUint32(6, true)).toBeGreaterThanOrEqual(
-        instanceIds.length,
-      );
-      // Once delivered, a later change wakes them again.
-      publish({
-        pageId: 'page',
-        nodeIds: new Set([setId]),
-        componentSetIds: new Set([setId]),
-      });
-      expect(local).toHaveBeenCalledTimes(2);
-    } finally {
-      serializer.dispose();
-    }
-  });
+      try {
+        serializer.serializeBulk();
+        changeSource();
+        expect(foreign).not.toHaveBeenCalled();
+        expect(local).toHaveBeenCalledTimes(1);
+        expect([...local.mock.calls[0]![0]].sort()).toEqual(
+          [...instanceIds].sort(),
+        );
+        // The next incremental delta re-encodes them without being told again.
+        const delta = serializer.serializeIncremental(new Set());
+        expect(new DataView(delta).getUint32(6, true)).toBeGreaterThanOrEqual(
+          instanceIds.length,
+        );
+        // Once delivered, a later change wakes them again.
+        changeSource();
+        expect(local).toHaveBeenCalledTimes(2);
+      } finally {
+        serializer.dispose();
+      }
+      expect(listenerCount()).toBe(0);
 
-  it('falls back to the resync when the host has no targeted wake', () => {
-    const { graph, components, setId, publish } = design();
-    const foreign = vi.fn();
-    const serializer = new DeltaSerializerV2(
-      graph,
-      new LocalScene(graph),
-      { pageId: 'page', components },
-      foreign,
-    );
-    try {
-      serializer.serializeBulk();
-      publish({
-        pageId: 'page',
-        nodeIds: new Set([setId]),
-        componentSetIds: new Set([setId]),
-      });
-      expect(foreign).toHaveBeenCalledTimes(1);
+      const resync = vi.fn();
+      const fallback = new DeltaSerializerV2(
+        graph,
+        new LocalScene(graph),
+        { pageId: 'page', components },
+        resync,
+      );
+      try {
+        fallback.serializeBulk();
+        expect(resync).not.toHaveBeenCalled();
+        changeSource();
+        expect(resync).toHaveBeenCalledTimes(1);
+        expect(local).toHaveBeenCalledTimes(2);
+      } finally {
+        fallback.dispose();
+      }
+      expect(listenerCount()).toBe(0);
     } finally {
-      serializer.dispose();
+      graph.destroy();
     }
   });
 });

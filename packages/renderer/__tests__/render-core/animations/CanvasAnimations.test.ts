@@ -164,111 +164,97 @@ function setup(delayed = false, installChannel = true) {
   };
 }
 describe('canvas animation resource leases', () => {
-  it('rejects linked growth placements on older renderers before publishing them', () => {
+  it('rejects unsupported growth and invalid following before accepting a world placement', () => {
     const { animations } = setup();
     const lease = animations.acquire(catalog);
-    expect(() => lease.set([{
-      ...instance,
-      growthNodeId: 'frame',
-      placement: { kind: 'world', quad: [0, 0, 10, 0, 10, 10, 0, 10] },
-    }])).toThrow('Renderer does not support frame growth');
-    expect(animations.snapshot()).toEqual([]);
-    lease.dispose();
-  });
-
-  it('rejects a followed node without one or without a world quad', () => {
-    const { animations } = setup();
-    const lease = animations.acquire(catalog);
-    const world = { kind: 'world', quad: [0, 0, 10, 0, 10, 10, 0, 10] } as const;
-    for (const value of [
-      { ...instance, followNodeId: '', placement: world },
-      {
-        ...instance,
-        followNodeId: 'frame',
-        placement: {
-          kind: 'screen',
-          worldAnchor: [0, 0],
-          offsetCssPx: [0, 0],
-          sizeCssPx: [10, 10],
-          rotation: 0,
+    const world = {
+      kind: 'world',
+      quad: [0, 0, 10, 0, 10, 10, 0, 10],
+    } as const;
+    expect(() =>
+      lease.set([
+        {
+          ...instance,
+          growthNodeId: 'frame',
+          placement: world,
         },
-      } as const,
-    ])
-      expect(() => lease.set([value])).toThrow('Animation follow requires');
+      ]),
+    ).toThrow('Renderer does not support frame growth');
+    expect(animations.snapshot()).toEqual([]);
+    expect(() =>
+      lease.set([{ ...instance, followNodeId: '', placement: world }]),
+    ).toThrow('Animation follow requires');
+    expect(() =>
+      lease.set([
+        { ...instance, followNodeId: 'frame', placement: instance.placement },
+      ]),
+    ).toThrow('Animation follow requires');
     expect(() =>
       lease.set([{ ...instance, followNodeId: 'frame', placement: world }]),
     ).not.toThrow();
     lease.dispose();
   });
 
-  it('reports a missing HTTP image once with clip and source identity', async () => {
+  it('reports distinct missing, invalid data and rejected fetch sources without publishing a clip', async () => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const s = setup(true);
-    const lease = s.animations.acquire(catalog);
-    lease.set([instance]);
+    const attempt = (src: string, fingerprint: string) => {
+      const lease = s.animations.acquire({
+        ...catalog,
+        sourceFingerprint: fingerprint,
+        images: [{ ...catalog.images[0]!, src }],
+      });
+      lease.set([instance]);
+      return lease;
+    };
+    const expectUnavailable = (src: string, fingerprint: string) => {
+      expect(warning).toHaveBeenCalledWith(
+        'Canvas animation registration failed',
+        { clipId: 'fixture', sourceFingerprint: fingerprint },
+        expect.objectContaining({ message: expect.stringContaining(src) }),
+      );
+      expect(s.registerAsset).not.toHaveBeenCalled();
+      expect(s.registerAnimationClip).not.toHaveBeenCalled();
+      expect(s.animations.snapshot()).toEqual([]);
+    };
+
+    const missingSrc = catalog.images[0]!.src;
+    const missing = attempt(missingSrc, 'test');
     s.respond({ ok: false, status: 404 } as Response);
     await flush();
-    for (let i = 0; i < 3; i++) lease.set([instance]);
+    for (let i = 0; i < 3; i++) missing.set([instance]);
     await flush();
     expect(warning).toHaveBeenCalledTimes(1);
-    expect(warning).toHaveBeenCalledWith(
-      'Canvas animation registration failed',
-      { clipId: 'fixture', sourceFingerprint: 'test' },
-      expect.objectContaining({
-        message: expect.stringContaining('atlas.png'),
-      }),
-    );
     expect(s.fetcher).toHaveBeenCalledTimes(1);
-    expect(s.registerAsset).not.toHaveBeenCalled();
-    expect(s.registerAnimationClip).not.toHaveBeenCalled();
-    expect(s.animations.snapshot()).toEqual([]);
-  });
-  it('reports null bytes from an invalid data image with clip and source identity', async () => {
-    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const s = setup(true);
-    const lease = s.animations.acquire({
-      ...catalog,
-      images: [{ ...catalog.images[0]!, src: 'data:image/png;base64,%%%' }],
-    });
-    lease.set([instance]);
+    expectUnavailable(missingSrc, 'test');
+    missing.dispose();
+
+    warning.mockClear();
+    const invalidSrc = 'data:image/png;base64,%%%';
+    const invalid = attempt(invalidSrc, 'invalid-data');
     await flush();
     expect(warning).toHaveBeenCalledTimes(1);
-    expect(warning).toHaveBeenCalledWith(
-      'Canvas animation registration failed',
-      { clipId: 'fixture', sourceFingerprint: 'test' },
-      expect.objectContaining({
-        message: expect.stringContaining('data:image/png;base64,%%%'),
-      }),
-    );
-    expect(s.fetcher).not.toHaveBeenCalled();
-    expect(s.registerAnimationClip).not.toHaveBeenCalled();
-    expect(s.animations.snapshot()).toEqual([]);
-  });
-  it('reports rejected image loads while retaining the registry diagnostic', async () => {
-    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const s = setup(true);
-    const lease = s.animations.acquire(catalog);
-    lease.set([instance]);
+    expect(s.fetcher).toHaveBeenCalledTimes(1);
+    expectUnavailable(invalidSrc, 'invalid-data');
+    invalid.dispose();
+
+    warning.mockClear();
+    const rejectedSrc = 'https://assets.example.test/rejected.png';
+    const rejected = attempt(rejectedSrc, 'rejected-fetch');
     const error = new Error('network unavailable');
     s.rejectLoad(error);
     await flush();
     expect(warning).toHaveBeenCalledTimes(2);
     expect(warning).toHaveBeenCalledWith(
       'AssetRegistry failed to load asset bytes',
-      'https://assets.example.test/atlas.png',
+      rejectedSrc,
       error,
     );
-    expect(warning).toHaveBeenCalledWith(
-      'Canvas animation registration failed',
-      { clipId: 'fixture', sourceFingerprint: 'test' },
-      expect.objectContaining({
-        message: expect.stringContaining('atlas.png'),
-      }),
-    );
-    expect(s.registerAsset).not.toHaveBeenCalled();
-    expect(s.registerAnimationClip).not.toHaveBeenCalled();
-    expect(s.animations.snapshot()).toEqual([]);
+    expect(s.fetcher).toHaveBeenCalledTimes(2);
+    expectUnavailable(rejectedSrc, 'rejected-fetch');
+    rejected.dispose();
   });
+
   it('reports a rejected host resource push with the failing image identity', async () => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const s = setup(true, false);
@@ -395,70 +381,77 @@ describe('canvas animation resource leases', () => {
     expect(s.registerAnimationClip).not.toHaveBeenCalled();
     expect(s.animations.snapshot()).toEqual([]);
   });
-  it('keeps uploaded resources and stable image IDs across bulk resets and page switches', async () => {
+  it('preserves image IDs through bulk and a page switch, then restores definitions and elapsed time', async () => {
     const s = setup();
-    const a = s.animations.acquire(catalog);
-    a.set([instance]);
+    const first = s.animations.acquire(catalog);
+    first.set([instance]);
     await flush();
     s.bulk();
     expect(s.registerAsset).toHaveBeenCalledTimes(1);
+
     s.page();
-    const b = s.animations.acquire(catalog);
-    b.set([instance]);
-    await flush();
-    const records = s.registerAnimationClip.mock.calls.map(
-      (call) => call[1] as Uint8Array,
-    );
-    expect(
-      new DataView(records[0]!.buffer).getUint32(
-        ANIMATION_HEADER_SIZE +
-          ANIMATION_PRIMITIVE_SIZE +
-          ANIMATION_SAMPLE_SIZE +
-          ANIMATION_VARIANT_OFFSET_ASSET_ID,
-        true,
-      ),
-    ).toBe(1);
-    expect(
-      new DataView(records[1]!.buffer).getUint32(
-        ANIMATION_HEADER_SIZE +
-          ANIMATION_PRIMITIVE_SIZE +
-          ANIMATION_SAMPLE_SIZE +
-          ANIMATION_VARIANT_OFFSET_ASSET_ID,
-        true,
-      ),
-    ).toBe(1);
-    expect(s.registerAsset).toHaveBeenCalledTimes(1);
-  });
-  it('preserves matching generation anchors on set and restarts only a new generation', async () => {
-    const s = setup();
-    const a = s.animations.acquire(catalog);
-    a.set([instance]);
-    await flush();
-    s.advance();
-    a.set([{ ...instance, elapsedMs: 999 }]);
-    expect(s.animations.snapshot()[0]?.elapsedMs).toBe(120);
-    a.set([{ ...instance, generation: 2, elapsedMs: 7 }]);
-    expect(s.animations.snapshot()[0]?.elapsedMs).toBe(7);
-    s.animations.dispose();
-    a.set([instance]);
+    first.set([instance]);
     expect(s.animations.snapshot()).toEqual([]);
+    const second = s.animations.acquire(catalog);
+    second.set([instance]);
+    await flush();
+    const visible = s.animations.snapshot();
+    expect(visible).toHaveLength(1);
+    expect(s.registerAsset).toHaveBeenCalledTimes(1);
+    expect(s.registerAnimationClip).toHaveBeenCalledTimes(2);
+
+    s.advance();
+    expect(s.animations.snapshot()).toBe(visible);
+    s.restore();
+    await flush();
+    expect(s.animations.snapshot()[0]?.elapsedMs).toBe(120);
+    expect(s.registerAsset).toHaveBeenCalledTimes(2);
+    expect(s.registerAnimationClip).toHaveBeenCalledTimes(3);
+    const imageIds = s.registerAnimationClip.mock.calls.map((call) => {
+      const bytes = call[1] as Uint8Array;
+      return new DataView(bytes.buffer).getUint32(
+        ANIMATION_HEADER_SIZE +
+          ANIMATION_PRIMITIVE_SIZE +
+          ANIMATION_SAMPLE_SIZE +
+          ANIMATION_VARIANT_OFFSET_ASSET_ID,
+        true,
+      );
+    });
+    expect(imageIds).toEqual([1, 1, 1]);
   });
-  it('shares image and definition registration; overlapping leases have independent IDs', async () => {
+
+  it('shares pending registration across independent leases and restarts only a changed generation', async () => {
     const s = setup();
     const a = s.animations.acquire(catalog);
     const b = s.animations.acquire(catalog);
     a.set([instance]);
-    b.set([instance]);
+    b.set([{ ...instance, elapsedMs: 40 }]);
     await flush();
     expect(s.registerAsset).toHaveBeenCalledTimes(1);
     expect(s.registerAnimationClip).toHaveBeenCalledTimes(1);
-    expect(new Set(s.animations.snapshot().map((i) => i.instanceId)).size).toBe(
-      2,
-    );
+    const initial = s.animations.snapshot();
+    expect(initial).toHaveLength(2);
+    expect(new Set(initial.map((i) => i.instanceId)).size).toBe(2);
+    const aId = initial.find((i) => i.elapsedMs === 20)!.instanceId;
+    const elapsedA = () =>
+      s.animations.snapshot().find((i) => i.instanceId === aId)?.elapsedMs;
+
+    s.advance();
+    a.set([{ ...instance, elapsedMs: 999 }]);
+    expect(elapsedA()).toBe(120);
+    a.set([{ ...instance, generation: 2, elapsedMs: 7 }]);
+    expect(elapsedA()).toBe(7);
     a.dispose();
     expect(s.animations.snapshot()).toHaveLength(1);
     b.dispose();
-    expect(s.animations.snapshot()).toHaveLength(0);
+    expect(s.animations.snapshot()).toEqual([]);
+
+    const currentLease = s.animations.acquire(catalog);
+    currentLease.set([instance]);
+    expect(s.animations.snapshot()).toHaveLength(1);
+    s.animations.dispose();
+    currentLease.set([instance]);
+    expect(s.animations.snapshot()).toEqual([]);
   });
   it('cannot revive or push an obsolete view after delayed loading', async () => {
     const s = setup(true);
@@ -474,34 +467,6 @@ describe('canvas animation resource leases', () => {
     expect(s.registerAsset).not.toHaveBeenCalled();
     expect(s.registerAnimationClip).not.toHaveBeenCalled();
     expect(s.wake).not.toHaveBeenCalled();
-  });
-  it('restores definitions and images with elapsed catch-up and stable snapshots between changes', async () => {
-    const s = setup();
-    const a = s.animations.acquire(catalog);
-    a.set([instance]);
-    await flush();
-    const before = s.animations.snapshot();
-    s.advance();
-    expect(s.animations.snapshot()).toBe(before);
-    s.restore();
-    await flush();
-    expect(s.animations.snapshot()[0]?.elapsedMs).toBe(120);
-    expect(s.registerAsset).toHaveBeenCalledTimes(2);
-    expect(s.registerAnimationClip).toHaveBeenCalledTimes(2);
-  });
-  it('retires leases on page switch and rebinds a newly acquired catalog', async () => {
-    const s = setup();
-    const a = s.animations.acquire(catalog);
-    a.set([instance]);
-    await flush();
-    s.page();
-    a.set([instance]);
-    expect(s.animations.snapshot()).toEqual([]);
-    const b = s.animations.acquire(catalog);
-    b.set([instance]);
-    await flush();
-    expect(s.animations.snapshot()).toHaveLength(1);
-    expect(s.registerAnimationClip).toHaveBeenCalledTimes(2);
   });
 });
 

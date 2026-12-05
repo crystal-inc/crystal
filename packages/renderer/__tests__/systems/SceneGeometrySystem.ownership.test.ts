@@ -962,23 +962,24 @@ function receive(
   Y.applyUpdate(f.doc, Y.encodeStateAsUpdate(remote, vector), {});
   remote.destroy();
 }
-function xml(graph: SceneGraph) {
+function xml(graph: SceneGraph, id = 'text') {
   let paragraph = graph
-    .getNode('text')!
+    .getNode(id)!
     .components.text!.doc.get(0) as Y.XmlElement;
   while (paragraph.nodeName !== 'paragraph')
     paragraph = paragraph.get(0) as Y.XmlElement;
   return { paragraph, text: paragraph.get(0) as Y.XmlText };
 }
-function row(graph: SceneGraph, group = false) {
+function row(graph: SceneGraph, group = false, prefix = '') {
   graph.removeNode('text');
   const frame = createNode(group ? 'group' : 'frame', {
     transform: { x: 0, y: 0, width: 100, height: 20 },
   });
-  frame.id = 'frame';
+  const frameId = `${prefix}frame`;
+  frame.id = frameId;
   graph.addNode(frame);
   if (!group)
-    graph.updateComponent('frame', 'children', {
+    graph.updateComponent(frameId, 'children', {
       flexLayout: {
         ...DEFAULT_FLEX_LAYOUT,
         direction: 'horizontal',
@@ -995,133 +996,180 @@ function row(graph: SceneGraph, group = false) {
     const child = createNode('rect', {
       transform: { x, y: 0, width: 50, height: 20 },
     });
-    child.id = id;
-    graph.addNode(child, 'frame');
+    child.id = `${prefix}${id}`;
+    graph.addNode(child, frameId);
   }
   const other = createNode('frame');
-  other.id = 'other';
+  other.id = `${prefix}other`;
   graph.addNode(other);
 }
 
 describe('final fix wave contributors', () => {
-  it.each(['textCase', 'paragraphIndent', 'listStyle', 'bulletStyle'] as const)(
-    'F1 received %s plus owned font remains private, owned input publishes',
-    (key) => {
-      const initialize = (graph: SceneGraph) => {
-        if (key !== 'listStyle' && key !== 'bulletStyle') return;
-        const doc = graph.getNode('text')!.components.text!.doc;
-        const list = new Y.XmlElement('bullet_list');
-        const item = new Y.XmlElement('list_item');
-        const paragraph = new Y.XmlElement('paragraph');
-        const text = new Y.XmlText('Text');
-        paragraph.insert(0, [text]);
-        item.insert(0, [paragraph]);
-        list.insert(0, [item]);
-        doc.delete(0, doc.length);
-        doc.insert(0, [list]);
-      };
-      const edit = (graph: SceneGraph) => {
-        const { paragraph, text } = xml(graph);
-        if (key === 'textCase')
-          text.format(0, text.length, { textCase: { value: 'upper' } });
-        else if (key === 'paragraphIndent')
-          paragraph.setAttribute('paragraphIndent', 12 as never);
-        else {
-          const list = graph
-            .getNode('text')!
-            .components.text!.doc.get(0) as Y.XmlElement;
-          (key === 'bulletStyle'
-            ? list
-            : (list.get(0) as Y.XmlElement)
-          ).setAttribute(key, 'none');
+  it('keeps received intrinsic text fields private while separate owned fields publish', () => {
+    const keys = ['textCase', 'paragraphIndent', 'listStyle', 'bulletStyle'] as const;
+    const unusedListSpacing = 'unused-list-spacing';
+    const initialize = (graph: SceneGraph, ids: readonly string[] = keys) => {
+      graph.removeNode('text');
+      for (const key of ids) {
+        const node = createNode('text', { transform: { width: 50, height: 20 } });
+        node.id = key;
+        const text = node.components.text!;
+        text.autoResize = 'auto-width';
+        text.doc = buildTextDocFragment([
+          { runs: [{ text: 'Text', marks: [] }] },
+        ]);
+        graph.addNode(node);
+        if (key === 'listStyle' || key === 'bulletStyle') {
+          const doc = graph.getNode(key)!.components.text!.doc;
+          const list = new Y.XmlElement('bullet_list');
+          const item = new Y.XmlElement('list_item');
+          const paragraph = new Y.XmlElement('paragraph');
+          paragraph.insert(0, [new Y.XmlText('Text')]);
+          item.insert(0, [paragraph]);
+          list.insert(0, [item]);
+          doc.delete(0, doc.length);
+          doc.insert(0, [list]);
         }
-        const measured = flattenTextDoc(
-          graph.getNode('text')!.components.text!,
-          () => 0,
-        ).paragraphs[0]!;
-        if (key === 'textCase')
-          expect(measured.spans[0]!.textCase).toBe('upper');
-        else if (key === 'paragraphIndent')
-          expect(measured.paragraphIndent).toBe(12);
-        else expect(measured.listStyle).toBe('none');
-      };
-      const f = fixture('auto-width', false, undefined, initialize);
-      receive(f, edit);
-      f.mutate(true, () =>
-        xml(f.graph).text.format(0, 4, {
+      }
+    };
+    const received = fixture('auto-width', false, undefined, (graph) =>
+      initialize(graph, [...keys, unusedListSpacing]),
+    );
+    const owned = fixture('auto-width', false, undefined, initialize);
+    try {
+      received.metrics({ width: 153, height: 48 });
+      owned.metrics({ width: 153, height: 48 });
+      for (const key of keys) {
+        const edit = (graph: SceneGraph) => {
+          const { paragraph, text } = xml(graph, key);
+          if (key === 'textCase')
+            text.format(0, text.length, { textCase: { value: 'upper' } });
+          else if (key === 'paragraphIndent')
+            paragraph.setAttribute('paragraphIndent', 12 as never);
+          else {
+            const list = graph.getNode(key)!.components.text!.doc.get(0) as Y.XmlElement;
+            (key === 'bulletStyle' ? list : (list.get(0) as Y.XmlElement))
+              .setAttribute(key, 'none');
+          }
+          const measured = flattenTextDoc(
+            graph.getNode(key)!.components.text!,
+            () => 0,
+          ).paragraphs[0]!;
+          if (key === 'textCase') expect(measured.spans[0]!.textCase).toBe('upper');
+          else if (key === 'paragraphIndent') expect(measured.paragraphIndent).toBe(12);
+          else expect(measured.listStyle).toBe('none');
+        };
+
+        received.provider(true);
+        receive(received, edit);
+        received.mutate(true, () =>
+          xml(received.graph, key).text.format(0, 4, {
+            fontSize: { value: 32, tokenRef: null },
+          }),
+        );
+        received.updates.length = 0;
+        received.frame([key]);
+        expect.soft(
+          received.localScene.getEffectiveNode(key)!.components.transform.width,
+          key,
+        ).toBe(153);
+        expect.soft(received.graph.getNode(key)!.components.transform.width, key).toBe(50);
+        expect.soft(received.updates, key).toHaveLength(0);
+
+        owned.provider(true);
+        expect.soft(owned.graph.getNode(key)!.components.transform.width, key).toBe(50);
+        owned.mutate(true, () => edit(owned.graph));
+        owned.updates.length = 0;
+        owned.frame([key]);
+        expect.soft(owned.graph.getNode(key)!.components.transform.width, key).toBe(153);
+        expect.soft(owned.updates, key).toHaveLength(1);
+      }
+
+      received.provider(true);
+      expect(
+        received.graph.getNode(unusedListSpacing)!.components.transform.width,
+      ).toBe(50);
+      receive(received, (graph) =>
+        xml(graph, unusedListSpacing).paragraph.setAttribute(
+          'listSpacing',
+          12 as never,
+        ),
+      );
+      expect(
+        xml(received.graph, unusedListSpacing).paragraph.getAttribute(
+          'listSpacing',
+        ),
+      ).toBe(12);
+      received.mutate(true, () =>
+        xml(received.graph, unusedListSpacing).text.format(0, 4, {
           fontSize: { value: 32, tokenRef: null },
         }),
       );
-      f.metrics({ width: 153, height: 48 });
-      f.updates.length = 0;
-      f.frame();
+      received.updates.length = 0;
+      received.frame([unusedListSpacing]);
       expect(
-        f.localScene.getEffectiveNode('text')!.components.transform.width,
+        received.graph.getNode(unusedListSpacing)!.components.transform.width,
       ).toBe(153);
-      expect(f.updates).toHaveLength(0);
-      f.system.destroy();
-      const owned = fixture('auto-width', false, undefined, initialize);
-      owned.mutate(true, () => edit(owned.graph));
-      owned.metrics({ width: 153, height: 48 });
-      owned.updates.length = 0;
-      owned.frame();
-      expect(owned.graph.getNode('text')!.components.transform.width).toBe(153);
-      expect(owned.updates).toHaveLength(1);
-      owned.system.destroy();
-    },
-  );
-
-  it('F1 unused listSpacing does not confer or taint intrinsic ownership', () => {
-    const f = fixture();
-    receive(f, (graph) =>
-      xml(graph).paragraph.setAttribute('listSpacing', 12 as never),
-    );
-    f.mutate(true, () =>
-      xml(f.graph).text.format(0, 4, {
-        fontSize: { value: 32, tokenRef: null },
-      }),
-    );
-    f.metrics({ width: 153, height: 48 });
-    f.updates.length = 0;
-    f.frame();
-    expect(f.graph.getNode('text')!.components.transform.width).toBe(153);
-    expect(f.updates).toHaveLength(1);
-    f.system.destroy();
+      expect(received.updates).toHaveLength(1);
+    } finally {
+      for (const f of [received, owned]) {
+        f.system.destroy();
+        f.graph.destroy();
+        f.doc.destroy();
+      }
+    }
   });
 
-  it.each(['hide', 'absolute', 'remove', 'reparent'] as const)(
-    'F2 received %s stays in surviving Flex scope after private settlement',
-    (kind) => {
-      const f = fixture('auto-width', false, undefined, (graph) => row(graph));
-      receive(f, (graph) => {
-        if (kind === 'hide')
-          graph.updateComponent('b', 'appearance', { visible: false });
-        else if (kind === 'absolute')
-          graph.updateComponent('b', 'layoutChild', {
-            ...DEFAULT_FLEX_ITEM_LAYOUT,
-            participation: 'absolute',
-          });
-        else if (kind === 'remove') graph.removeNode('b');
-        else graph.moveNode('b', 'other');
-      });
-      f.updates.length = 0;
-      f.frame(['frame', 'a']);
-      expect(
-        f.localScene.getEffectiveNode('frame')!.components.transform.width,
-      ).toBe(50);
-      expect(f.updates).toHaveLength(0);
-      f.mutate(true, () =>
-        f.graph.updateComponent('a', 'transform', { width: 60 }),
-      );
-      f.updates.length = 0;
-      f.frame(['frame', 'a']);
-      expect(
-        f.localScene.getEffectiveNode('frame')!.components.transform.width,
-      ).toBe(60);
-      expect(f.updates).toHaveLength(0);
+  it('keeps received participation decisions private in each independently authored container', () => {
+    const stations = [
+      ['hide', false],
+      ['absolute', false],
+      ['remove', false],
+      ['reparent', false],
+      ['remove', true],
+      ['reparent', true],
+    ] as const;
+    const f = fixture('auto-width', false, undefined, (graph) => {
+      stations.forEach(([, group], index) => row(graph, group, `station-${index}-`));
+    });
+    try {
+      for (const [index, [kind, group]] of stations.entries()) {
+        const label = `${group ? 'AutoFit' : 'Flex'} ${kind}`;
+        const prefix = `station-${index}-`;
+        const frame = `${prefix}frame`;
+        const first = `${prefix}a`;
+        const second = `${prefix}b`;
+        const width = () =>
+          f.localScene.getEffectiveNode(frame)!.components.transform.width;
+        expect.soft(width(), `before ${label}`).toBe(100);
+        receive(f, (graph) => {
+          if (kind === 'hide')
+            graph.updateComponent(second, 'appearance', { visible: false });
+          else if (kind === 'absolute')
+            graph.updateComponent(second, 'layoutChild', {
+              ...DEFAULT_FLEX_ITEM_LAYOUT,
+              participation: 'absolute',
+            });
+          else if (kind === 'remove') graph.removeNode(second);
+          else graph.moveNode(second, `${prefix}other`);
+        });
+        f.updates.length = 0;
+        f.frame([frame, first]);
+        expect.soft(width(), label).toBe(50);
+        expect.soft(f.updates, label).toHaveLength(0);
+
+        f.mutate(true, () => f.graph.updateComponent(first, 'transform', { width: 60 }));
+        f.updates.length = 0;
+        f.frame([frame, first]);
+        expect.soft(width(), label).toBe(60);
+        expect.soft(f.updates, label).toHaveLength(0);
+      }
+    } finally {
       f.system.destroy();
-    },
-  );
+      f.graph.destroy();
+      f.doc.destroy();
+    }
+  });
 
   it.each([false, true])(
     'F2 owned deletion repairs surviving container (AutoFit=%s)',
@@ -1177,36 +1225,6 @@ describe('final fix wave contributors', () => {
       expect(
         f.localScene.getEffectiveNode('frame')!.components.transform.width,
       ).toBe(110 + (kind === 'weight' ? 8 : kind === 'remove' ? 0 : 4));
-      expect(f.updates).toHaveLength(0);
-      f.system.destroy();
-    },
-  );
-
-  it.each(['remove', 'reparent'] as const)(
-    'F2 received AutoFit %s survives private settlement and a later owned width',
-    (kind) => {
-      const f = fixture('auto-width', false, undefined, (graph) =>
-        row(graph, true),
-      );
-      receive(f, (graph) =>
-        kind === 'remove'
-          ? graph.removeNode('b')
-          : graph.moveNode('b', 'other'),
-      );
-      f.updates.length = 0;
-      f.frame(['frame', 'a']);
-      expect(
-        f.localScene.getEffectiveNode('frame')!.components.transform.width,
-      ).toBe(50);
-      expect(f.updates).toHaveLength(0);
-      f.mutate(true, () =>
-        f.graph.updateComponent('a', 'transform', { width: 60 }),
-      );
-      f.updates.length = 0;
-      f.frame(['frame', 'a']);
-      expect(
-        f.localScene.getEffectiveNode('frame')!.components.transform.width,
-      ).toBe(60);
       expect(f.updates).toHaveLength(0);
       f.system.destroy();
     },
@@ -1276,47 +1294,45 @@ describe('final fix wave contributors', () => {
     },
   );
 
-  it.each(['weight', 'add', 'remove'] as const)(
-    'F3 owned stroke %s publishes inset geometry',
-    (kind) => {
-      const stroke = {
-        ...createDefaultStroke(),
-        position: 'inside' as const,
-        weight: uniformValue(2),
-      };
-      const f = fixture('auto-width', false, undefined, (graph) => {
-        row(graph);
-        graph.updateComponent('frame', 'children', {
-          flexLayout: {
-            ...graph.getNode('frame')!.components.children!.flexLayout!,
-            strokesIncludedInLayout: true,
-          },
-        });
-        if (kind !== 'add')
-          graph.insertCollectionItem('frame', 'strokes', stroke);
+  it('publishes the distinct inset geometry as an owned stroke is added, weighted and removed', () => {
+    const stroke = {
+      ...createDefaultStroke(),
+      position: 'inside' as const,
+      weight: uniformValue(2),
+    };
+    const f = fixture('auto-width', false, undefined, (graph) => {
+      row(graph);
+      graph.updateComponent('frame', 'children', {
+        flexLayout: {
+          ...graph.getNode('frame')!.components.children!.flexLayout!,
+          strokesIncludedInLayout: true,
+        },
       });
-      f.mutate(true, () => {
-        if (kind === 'weight')
+    });
+    try {
+      const steps = [
+        ['add', () => f.graph.insertCollectionItem('frame', 'strokes', stroke), 104, 2],
+        ['weight', () =>
           f.graph.updateCollectionItem('frame', 'strokes', firstStrokeId(f.graph), {
             weight: uniformValue(4),
-          });
-        else if (kind === 'remove')
-          f.graph.removeCollectionItem('frame', 'strokes', firstStrokeId(f.graph));
-        else f.graph.insertCollectionItem('frame', 'strokes', stroke);
-      });
-      f.updates.length = 0;
-      f.frame(['frame', 'a', 'b']);
-      expect(f.graph.getNode('frame')!.components.transform.width).toBe(
-        100 + (kind === 'weight' ? 8 : kind === 'remove' ? 0 : 4),
-      );
-      // Removal can be zero-diff to the canonical box; placement still settles.
-      expect(f.graph.getNode('a')!.components.transform.x).toBe(
-        kind === 'weight' ? 4 : kind === 'remove' ? 0 : 2,
-      );
-      expect(f.localScene.isEmpty()).toBe(true);
+          }), 108, 4],
+        ['remove', () =>
+          f.graph.removeCollectionItem('frame', 'strokes', firstStrokeId(f.graph)), 100, 0],
+      ] as const;
+      for (const [name, change, width, x] of steps) {
+        f.mutate(true, change);
+        f.updates.length = 0;
+        f.frame(['frame', 'a', 'b']);
+        expect.soft(f.graph.getNode('frame')!.components.transform.width, name).toBe(width);
+        expect.soft(f.graph.getNode('a')!.components.transform.x, name).toBe(x);
+        expect.soft(f.localScene.isEmpty(), name).toBe(true);
+      }
+    } finally {
       f.system.destroy();
-    },
-  );
+      f.graph.destroy();
+      f.doc.destroy();
+    }
+  });
 
   it.each([true, false])(
     'F3 received paint-only stroke does not taint owned layout (included=%s)',

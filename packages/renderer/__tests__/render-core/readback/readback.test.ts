@@ -133,12 +133,6 @@ function uniformSteps(sourceText: string, perUnit: number): RunSpec['steps'] {
 }
 
 describe('decodeLayoutSnapshot', () => {
-  it('carries the exact render-core content revision', () => {
-    expect(decodeCanonicalLayoutSnapshot(buildSnapshot([], 42))?.revision).toBe(
-      42,
-    );
-  });
-
   it('decodes a two-line snapshot with multiple runs', () => {
     const buf = buildSnapshot([
       {
@@ -329,7 +323,7 @@ describe('decodeLayoutSnapshot', () => {
 
 describe('revision-gated layout readback', () => {
   it('accepts only the expected revision and rejects stale snapshots', () => {
-    const encoded = new Uint8Array(buildSnapshot([], 9));
+    const encoded = new Uint8Array(buildSnapshot([], 42));
     const ptr = 32;
     const heap = new Uint8Array(ptr + encoded.length);
     heap.set(encoded, ptr);
@@ -344,8 +338,8 @@ describe('revision-gated layout readback', () => {
       HEAPU8: heap,
     } satisfies RenderCoreReadbackExports;
     const channel = createRenderCoreReadbackChannel(mod, () => 1);
-    expect(channel.getLayoutSnapshot('node', 9)).not.toBeNull();
-    expect(channel.getLayoutSnapshot('node', 10)).toBeNull();
+    expect(channel.getLayoutSnapshot('node', 42)).not.toBeNull();
+    expect(channel.getLayoutSnapshot('node', 43)).toBeNull();
   });
 
   it('does not accept an identity-less v2 snapshot as current', () => {
@@ -510,15 +504,6 @@ describe('decodeSampledPixel (eyedropper, 9b.7)', () => {
     expect(rgba).toEqual({ r: 1, g: 0, b: 0, a: 1 });
   });
 
-  it('decodes a mid-range pixel exactly (÷255)', () => {
-    const rgba = decodeSampledPixel(new Uint8Array([128, 64, 32, 0]));
-    expect(rgba).not.toBeNull();
-    expect(rgba!.r).toBeCloseTo(128 / 255, 6);
-    expect(rgba!.g).toBeCloseTo(64 / 255, 6);
-    expect(rgba!.b).toBeCloseTo(32 / 255, 6);
-    expect(rgba!.a).toBe(0);
-  });
-
   it('returns null for a too-short (failed / out-of-bounds) read', () => {
     expect(decodeSampledPixel(new Uint8Array([1, 2, 3]))).toBeNull();
     expect(decodeSampledPixel(new Uint8Array([]))).toBeNull();
@@ -534,6 +519,7 @@ describe('samplePixel over a mock render-core module', () => {
   function mockModule(pixel: number[]): {
     mod: RenderCoreReadbackExports;
     calls: { x: number; y: number; w: number; h: number }[];
+    pixelBuffer: Uint8Array;
   } {
     const PTR = 64;
     const heap = new Uint8Array(256);
@@ -552,16 +538,29 @@ describe('samplePixel over a mock render-core module', () => {
       _free: () => {},
       HEAPU8: heap,
     };
-    return { mod, calls };
+    return { mod, calls, pixelBuffer: heap.subarray(PTR, PTR + pixel.length) };
   }
 
   it('reads a 1×1 device-pixel rect at the rounded coord and decodes it', () => {
-    const { mod, calls } = mockModule([0, 255, 0, 255]); // opaque green
+    const { mod, calls, pixelBuffer } = mockModule([128, 64, 32, 0]);
     const channel = createRenderCoreReadbackChannel(mod, () => undefined);
     const rgba = channel.samplePixel(12.4, 34.7);
-    expect(rgba).toEqual({ r: 0, g: 1, b: 0, a: 1 });
-    // 1×1 read at the rounded coord.
-    expect(calls).toEqual([{ x: 12, y: 35, w: 1, h: 1 }]);
+    expect(rgba).not.toBeNull();
+    expect(rgba!.r).toBeCloseTo(128 / 255, 6);
+    expect(rgba!.g).toBeCloseTo(64 / 255, 6);
+    expect(rgba!.b).toBeCloseTo(32 / 255, 6);
+    expect(rgba!.a).toBe(0);
+    pixelBuffer.set([0, 255, 0, 255]);
+    expect(channel.samplePixel(12.4, 34.7)).toEqual({
+      r: 0,
+      g: 1,
+      b: 0,
+      a: 1,
+    });
+    expect(calls).toEqual([
+      { x: 12, y: 35, w: 1, h: 1 },
+      { x: 12, y: 35, w: 1, h: 1 },
+    ]);
   });
 
   it('copies a tightly packed pixel region and rejects incomplete reads', () => {
@@ -582,19 +581,9 @@ describe('samplePixel over a mock render-core module', () => {
   });
 });
 
-describe('createStubReadbackChannel', () => {
-  it('returns null from getLayoutSnapshot (graceful degradation)', () => {
-    const channel = createStubReadbackChannel();
-    expect(channel.getLayoutSnapshot('any-node', 1)).toBeNull();
-  });
-
-  it('returns null from samplePixel (no painted surface)', () => {
-    const channel = createStubReadbackChannel();
-    expect(channel.samplePixel(0, 0)).toBeNull();
-  });
-
-  it('rejects async label measurement', async () => {
-    const channel = createStubReadbackChannel();
-    await expect(channel.measureLabel('x', 12)).rejects.toThrow();
-  });
+it('a channel without render-core has no layout or pixels and rejects label measurement', async () => {
+  const channel = createStubReadbackChannel();
+  expect(channel.getLayoutSnapshot('any-node', 1)).toBeNull();
+  expect(channel.samplePixel(0, 0)).toBeNull();
+  await expect(channel.measureLabel('x', 12)).rejects.toThrow();
 });

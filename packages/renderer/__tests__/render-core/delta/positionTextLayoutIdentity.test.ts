@@ -57,9 +57,9 @@ function fixture(size = 1) {
     serializer.dispose();
     graph.destroy();
   });
-  function move() {
+  function move(selected = nodes) {
     graph.batchUpdate(() => {
-      for (const node of nodes) {
+      for (const node of selected) {
         const transform = graph.getNode(node.id)!.components.transform;
         graph.updateComponent(node.id, 'transform', {
           x: transform.x + 0.173,
@@ -89,67 +89,74 @@ describe('POSITION text layout identity ownership', () => {
     },
   );
 
-  it.each([
-    'omitted',
-    'width',
-    'rotation',
-    'stroke',
-    'style',
-    'xml',
-    'cross-poll-xml',
-    'metadata',
-    'recreated',
-  ])('recomputes content after a full %s publication', (control) => {
-    const f = fixture();
-    const node = f.nodes[0]!;
-    const spy = vi.spyOn(f.fragments[0]!, 'toJSON');
-    f.move();
-    if (control === 'width')
-      f.graph.updateComponent(node.id, 'transform', { width: 121.25 });
-    if (control === 'rotation')
-      f.graph.updateComponent(node.id, 'transform', { rotation: 12 });
-    if (control === 'stroke')
-      f.graph.insertCollectionItem(node.id, 'strokes', {
-        paint: { type: 'solid', color: { r: 0.1, g: 0.2, b: 0.3, a: 1 } },
-        weight: { kind: 'uniform', value: 3 },
-        opacity: 1,
-        visible: true,
-        position: 'center',
-      });
-    if (control === 'style')
-      f.graph.updateComponent(node.id, 'text', { verticalAlign: 'bottom' });
-    if (control === 'xml' || control === 'cross-poll-xml') {
-      // Drain XY precision before the later XML event; the later event
-      // itself must prevent narrow admission for the same root.
-      if (control === 'cross-poll-xml') f.changes();
-      setPlainTextOnYFragment(f.fragments[0]!, 'new nested payload');
-    }
-    if (control === 'metadata')
-      f.graph.updateNode(node.id, { name: 'renamed text' });
-    if (control === 'recreated') {
-      const current = f.graph.getNode(node.id)!;
-      f.graph.removeNode(node.id);
-      f.graph.addNode(current);
-      f.move();
-    }
-    // A recreated node owns a newly integrated fragment.
-    const currentFragment = f.graph.getNode(node.id)!.components.text!.doc;
-    const currentSpy =
-      currentFragment === f.fragments[0]
-        ? spy
-        : vi.spyOn(currentFragment, 'toJSON');
-    currentSpy.mockClear();
-    const dirty = f.changes();
-    expect(
-      recordOps(
+  it('recomputes content after each independent full publication', () => {
+    const controls = [
+      'omitted',
+      'width',
+      'rotation',
+      'stroke',
+      'style',
+      'xml',
+      'cross-poll-xml',
+      'metadata',
+      'recreated',
+    ] as const;
+    const f = fixture(controls.length);
+    for (const [index, control] of controls.entries()) {
+      // Each refusal has an untouched text root and independent XML, after
+      // the same real bulk established committed text identity for all roots.
+      const node = f.nodes[index]!;
+      const fragment = f.fragments[index]!;
+      const spy = vi.spyOn(fragment, 'toJSON');
+      f.move([node]);
+      if (control === 'width')
+        f.graph.updateComponent(node.id, 'transform', { width: 121.25 });
+      if (control === 'rotation')
+        f.graph.updateComponent(node.id, 'transform', { rotation: 12 });
+      if (control === 'stroke')
+        f.graph.insertCollectionItem(node.id, 'strokes', {
+          paint: { type: 'solid', color: { r: 0.1, g: 0.2, b: 0.3, a: 1 } },
+          weight: { kind: 'uniform', value: 3 },
+          opacity: 1,
+          visible: true,
+          position: 'center',
+        });
+      if (control === 'style')
+        f.graph.updateComponent(node.id, 'text', { verticalAlign: 'bottom' });
+      if (control === 'xml' || control === 'cross-poll-xml') {
+        // Drain XY precision before the later XML event; the later event
+        // itself must prevent narrow admission for the same root.
+        if (control === 'cross-poll-xml') f.changes();
+        setPlainTextOnYFragment(fragment, 'new nested payload');
+      }
+      if (control === 'metadata')
+        f.graph.updateNode(node.id, { name: 'renamed text' });
+      if (control === 'recreated') {
+        const current = f.graph.getNode(node.id)!;
+        f.graph.removeNode(node.id);
+        f.graph.addNode(current);
+        f.move([node]);
+      }
+      // A recreated node owns a newly integrated fragment.
+      const currentFragment = f.graph.getNode(node.id)!.components.text!.doc;
+      const currentSpy =
+        currentFragment === fragment
+          ? spy
+          : vi.spyOn(currentFragment, 'toJSON');
+      currentSpy.mockClear();
+      const dirty = f.changes();
+      const operations = recordOps(
         f.serializer.serializeIncremental(
           dirty.nodes,
           control === 'omitted' ? undefined : dirty,
         ),
-      ),
-    ).not.toContain(OPS.POSITION);
-    expect(currentSpy).toHaveBeenCalled();
-    expect(f.serializer.expectedTextLayoutRevision(node.id)).not.toBeNull();
+      );
+      expect(operations, control).not.toContain(OPS.POSITION);
+      expect(currentSpy, control).toHaveBeenCalled();
+      expect(f.serializer.expectedTextLayoutRevision(node.id), control).not.toBeNull();
+      currentSpy.mockRestore();
+      if (currentSpy !== spy) spy.mockRestore();
+    }
   });
 
   it('rejects nested edits after POSITION emission before dirty changes drain', () => {
