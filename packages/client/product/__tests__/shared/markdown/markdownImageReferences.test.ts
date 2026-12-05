@@ -2,30 +2,35 @@ import { describe, expect, it } from 'vitest';
 import { markdownImageReferences } from '@/shared/markdown/markdownImageReferences';
 
 describe('Markdown image placement references', () => {
-  it.each([
-    '![Open](artifact:ui:one)',
-    '![Open](<artifact:ui:one>)',
-    '![Open][card]\n\n[card]: artifact:ui:one',
-  ])('recognizes actual image syntax: %s', (text) => {
-    expect(markdownImageReferences(text)).toMatchObject([
-      { reference: 'artifact:ui:one', offset: 0 },
-    ]);
+  it('recognizes Markdown image syntax with direct and reference targets', () => {
+    const images = [
+      '![Open](artifact:ui:one)',
+      '![Open](<artifact:ui:one>)',
+      '![Open][card]\n\n[card]: artifact:ui:one',
+    ];
+
+    for (const text of images) {
+      expect.soft(markdownImageReferences(text), text).toMatchObject([
+        { reference: 'artifact:ui:one', offset: 0 },
+      ]);
+    }
   });
 
-  it.each([
-    '`![Open](artifact:ui:one)`',
-    '```md\n![Open](artifact:ui:one)\n```',
-    '\\![Open](artifact:ui:one)',
-    '[Open](artifact:ui:one)',
-    '![Open](artifact:ui:one',
-    '[^unused]: text ![Open](artifact:ui:one)',
-    'https://example.com/![Open](artifact:ui:one)',
-  ])(
-    'does not mistake prose, code or incomplete syntax for placement: %s',
-    (text) => {
-      expect(markdownImageReferences(text)).toEqual([]);
-    },
-  );
+  it('ignores prose, code, and incomplete image syntax', () => {
+    const textSamples = [
+      '`![Open](artifact:ui:one)`',
+      '```md\n![Open](artifact:ui:one)\n```',
+      '\\![Open](artifact:ui:one)',
+      '[Open](artifact:ui:one)',
+      '![Open](artifact:ui:one',
+      '[^unused]: text ![Open](artifact:ui:one)',
+      'https://example.com/![Open](artifact:ui:one)',
+    ];
+
+    for (const text of textSamples) {
+      expect.soft(markdownImageReferences(text), text).toEqual([]);
+    }
+  });
 
   it('keeps distinct source offsets for repeated and nested images', () => {
     const text = '🙂 ![One](artifact:ui:one)\n\n> ![Two](artifact:ui:one)';

@@ -113,16 +113,20 @@ describe('titlebar tab allocation', () => {
     expect(layout.pages).toBe(470);
   });
 
-  it.each([60, 100, 200, 300, 400, 600, 900, 1200])(
-    'keeps both add controls inside a %ipx budget',
-    (available) => {
+  it('keeps both add controls inside each available strip budget', () => {
+    for (const available of [60, 100, 200, 300, 400, 600, 900, 1200]) {
       const layout = tabStripLayout({ ...crowded, available });
       const pageButton = layout.pageLabel ? 80 : 30;
       const spaceButton = layout.spaceLabel ? 110 : 30;
-      expect(layout.pages).toBeGreaterThanOrEqual(pageButton);
-      expect(layout.spaces).toBeGreaterThanOrEqual(spaceButton);
-      expect(layout.spaceMinimum).toBeLessThanOrEqual(layout.spaces);
-      expect(layout.pages + layout.spaces).toBeLessThanOrEqual(available);
-    },
-  );
+      const budget = `${available}px`;
+      expect.soft(layout.pages, budget).toBeGreaterThanOrEqual(pageButton);
+      expect.soft(layout.spaces, budget).toBeGreaterThanOrEqual(spaceButton);
+      expect
+        .soft(layout.spaceMinimum, budget)
+        .toBeLessThanOrEqual(layout.spaces);
+      expect
+        .soft(layout.pages + layout.spaces, budget)
+        .toBeLessThanOrEqual(available);
+    }
+  });
 });
