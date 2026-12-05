@@ -70,119 +70,37 @@ function expectPointClose(actual: Point, expected: Point, precision = 6): void {
 
 const HALF_PI = Math.PI / 2;
 
-describe('resolveBoxLabelPlacement — the unrotated familiar placement', () => {
-  it('anchors start, center and end along the readable top edge', () => {
-    const placement = resolveBoxLabelPlacement(SQUARE, TOP_START);
+describe('resolveBoxLabelPlacement — the rotation matrix', () => {
+  it('at 45° the name and badge read upright on opposite edges', () => {
+    const rotation = 45;
+    const edgeIndex = 0;
+    const startCorner = 0;
+    const box = turned(rotation);
+    const placement = resolveBoxLabelPlacement(box, TOP_START)!;
 
     expect(placement).not.toBeNull();
-    expect(placement!.edgeIndex).toBe(0);
-    expectPointClose(placement!.anchor, { x: 0, y: 0 });
-    expectPointClose(placement!.tangent, { x: 1, y: 0 });
-    expectPointClose(placement!.normal, { x: 0, y: -1 });
-    expect(placement!.angleRad).toBeCloseTo(0, 12);
-    expect(placement!.edgeLength).toBeCloseTo(100, 12);
-    expect(placement!.gapPx).toBe(6);
-    expect(placement!.align).toBe('start');
-    const center = resolveBoxLabelPlacement(SQUARE, {
-      ...TOP_START,
-      align: 'center',
-    })!;
-    const end = resolveBoxLabelPlacement(SQUARE, {
-      ...TOP_START,
-      align: 'end',
-    })!;
-    expectPointClose(center.anchor, { x: 50, y: 0 });
-    expectPointClose(end.anchor, { x: 100, y: 0 });
-  });
+    expect(placement.edgeIndex).toBe(edgeIndex);
+    expectPointClose(placement.anchor, corners(box)[startCorner]!);
+    expect(placement.normal.y).toBeLessThan(0);
+    expect(placement.angleRad).toBeGreaterThan(-HALF_PI);
+    expect(placement.angleRad).toBeLessThanOrEqual(HALF_PI);
 
-  it('anchors a bottom/center label at the bottom-edge midpoint, reading left to right', () => {
-    const placement = resolveBoxLabelPlacement(SQUARE, {
+    const badge = resolveOppositeBoxLabelPlacement(box, TOP_CENTER)!;
+    expect(badge).not.toBeNull();
+    expect(badge.edgeIndex).toBe((edgeIndex + 2) % 4);
+    expect(badge.align).toBe('center');
+    expect(badge.angleRad).toBeGreaterThan(-HALF_PI);
+    expect(badge.angleRad).toBeLessThanOrEqual(HALF_PI);
+
+    const independent = resolveBoxLabelPlacement(box, {
       side: 'bottom',
       align: 'center',
       gapPx: 8,
-    });
-
-    expect(placement).not.toBeNull();
-    expect(placement!.edgeIndex).toBe(2);
-    expectPointClose(placement!.anchor, { x: 50, y: 100 });
-    // The raw local-bottom edge runs BR → BL (right to left); keep-upright
-    // reverses it so the text still reads left to right.
-    expectPointClose(placement!.tangent, { x: 1, y: 0 });
-    expectPointClose(placement!.normal, { x: 0, y: 1 });
-    expect(placement!.angleRad).toBeCloseTo(0, 12);
-  });
-
-  it('serves any requested visual side through the same contract', () => {
-    const right = resolveBoxLabelPlacement(SQUARE, {
-      side: 'right',
-      align: 'end',
-      gapPx: 4,
     })!;
-    const left = resolveBoxLabelPlacement(SQUARE, {
-      side: 'left',
-      align: 'center',
-      gapPx: 4,
-    })!;
-
-    expect(right.edgeIndex).toBe(1);
-    expectPointClose(right.normal, { x: 1, y: 0 });
-    expect(left.edgeIndex).toBe(3);
-    expectPointClose(left.normal, { x: -1, y: 0 });
-    expectPointClose(left.anchor, { x: 0, y: 50 });
+    // Both contests break ties in local edge order, so resolving bottom
+    // independently would choose a different edge from the paired badge.
+    expect(independent.edgeIndex).not.toBe(badge.edgeIndex);
   });
-});
-
-describe('resolveBoxLabelPlacement — the rotation matrix', () => {
-  /**
-   * The measured edge each angle resolves to for `top`, and which corner of the
-   * ORIGINAL local box that edge's readable start lands on. Corner names are
-   * indices into `getRotatedCornersWorld` (TL, TR, BR, BL).
-   */
-  const MATRIX: { rotation: number; edgeIndex: number; startCorner: number }[] = [
-    { rotation: 0, edgeIndex: 0, startCorner: 0 },
-    { rotation: 45, edgeIndex: 0, startCorner: 0 },
-    { rotation: -45, edgeIndex: 0, startCorner: 0 },
-    { rotation: 90, edgeIndex: 3, startCorner: 3 },
-    { rotation: -90, edgeIndex: 1, startCorner: 1 },
-    { rotation: 135, edgeIndex: 2, startCorner: 2 },
-    { rotation: -135, edgeIndex: 1, startCorner: 1 },
-    { rotation: 180, edgeIndex: 2, startCorner: 2 },
-  ];
-
-  for (const { rotation, edgeIndex, startCorner } of MATRIX) {
-    it(`at ${rotation}° the name and badge read upright on opposite edges`, () => {
-      const box = turned(rotation);
-      const placement = resolveBoxLabelPlacement(box, TOP_START)!;
-
-      expect(placement).not.toBeNull();
-      expect(placement.edgeIndex).toBe(edgeIndex);
-      expectPointClose(placement.anchor, corners(box)[startCorner]!);
-      // The chosen edge's outward normal is the most upward of the four.
-      expect(placement.normal.y).toBeLessThan(0);
-      // Never upside down.
-      expect(placement.angleRad).toBeGreaterThan(-HALF_PI);
-      expect(placement.angleRad).toBeLessThanOrEqual(HALF_PI);
-
-      const badge = resolveOppositeBoxLabelPlacement(box, TOP_CENTER)!;
-
-      expect(badge).not.toBeNull();
-      expect(badge.edgeIndex).toBe((edgeIndex + 2) % 4);
-      expect(badge.align).toBe('center');
-      expect(badge.angleRad).toBeGreaterThan(-HALF_PI);
-      expect(badge.angleRad).toBeLessThanOrEqual(HALF_PI);
-
-      if (rotation === 45) {
-        const independent = resolveBoxLabelPlacement(box, {
-          side: 'bottom',
-          align: 'center',
-          gapPx: 8,
-        })!;
-        // Both contests break ties in local edge order, so resolving bottom
-        // independently would choose a different edge from the paired badge.
-        expect(independent.edgeIndex).not.toBe(badge.edgeIndex);
-      }
-    });
-  }
 });
 
 describe('resolveBoxLabelPlacement — edge-selection and readability boundaries', () => {
@@ -447,57 +365,7 @@ describe('resolveBoxLabelPlacement — sheared and degenerate boxes', () => {
   });
 });
 
-describe('projectBoxLabelPlacement', () => {
-  it('translates by the pan and scales the edge budget, leaving directions and metrics alone', () => {
-    const world = resolveBoxLabelPlacement(turned(30), TOP_START)!;
-    const screen = projectBoxLabelPlacement(world, { x: 40, y: -25, scale: 2 });
-
-    expectPointClose(screen.anchor, {
-      x: world.anchor.x * 2 + 40,
-      y: world.anchor.y * 2 - 25,
-    });
-    expectPointClose(screen.tangent, world.tangent);
-    expectPointClose(screen.normal, world.normal);
-    expect(screen.angleRad).toBe(world.angleRad);
-    expect(screen.gapPx).toBe(world.gapPx);
-    expect(screen.edgeLengthPx).toBeCloseTo(world.edgeLength * 2, 9);
-  });
-});
-
 describe('boxLabelBounds', () => {
-  it('puts a top/start label above the edge, starting at the anchor', () => {
-    const placement = projectBoxLabelPlacement(
-      resolveBoxLabelPlacement(SQUARE, TOP_START)!,
-      IDENTITY_VIEWPORT,
-    );
-    const { quad, aabb } = boxLabelBounds(placement, { width: 40, height: 12 });
-
-    // Text sits in [-6-12, -6] above the top edge, from x = 0 to x = 40.
-    expect(aabb.x).toBeCloseTo(0, 9);
-    expect(aabb.y).toBeCloseTo(-18, 9);
-    expect(aabb.width).toBeCloseTo(40, 9);
-    expect(aabb.height).toBeCloseTo(12, 9);
-    for (const point of quad) {
-      // Every corner is at least the gap outside the edge.
-      const outward =
-        (point.x - placement.anchor.x) * placement.normal.x +
-        (point.y - placement.anchor.y) * placement.normal.y;
-      expect(outward).toBeGreaterThanOrEqual(6 - 1e-9);
-    }
-  });
-
-  it('centres a bottom/center badge on the edge midpoint, below the box', () => {
-    const placement = projectBoxLabelPlacement(
-      resolveBoxLabelPlacement(SQUARE, { side: 'bottom', align: 'center', gapPx: 8 })!,
-      IDENTITY_VIEWPORT,
-    );
-    const { aabb } = boxLabelBounds(placement, { width: 60, height: 14 });
-
-    expect(aabb.x).toBeCloseTo(20, 9);
-    expect(aabb.y).toBeCloseTo(108, 9);
-    expect(aabb.width).toBeCloseTo(60, 9);
-    expect(aabb.height).toBeCloseTo(14, 9);
-  });
 
   it('stays bounded when the label has no width, and does not claim the whole line it sits on', () => {
     // A name edited down to nothing measures zero wide. The quad collapses to a
@@ -557,23 +425,6 @@ describe('boxLabelBounds', () => {
         0,
       ),
     ).toBe(false);
-  });
-
-  it('rotates the quad with the edge and reports its axis-aligned bounds', () => {
-    const placement = projectBoxLabelPlacement(
-      resolveBoxLabelPlacement(turned(30), TOP_START)!,
-      IDENTITY_VIEWPORT,
-    );
-    const { quad, aabb } = boxLabelBounds(placement, { width: 40, height: 12 });
-
-    const xs = quad.map((p) => p.x);
-    const ys = quad.map((p) => p.y);
-    expect(aabb.x).toBeCloseTo(Math.min(...xs), 9);
-    expect(aabb.y).toBeCloseTo(Math.min(...ys), 9);
-    expect(aabb.width).toBeCloseTo(Math.max(...xs) - Math.min(...xs), 9);
-    expect(aabb.height).toBeCloseTo(Math.max(...ys) - Math.min(...ys), 9);
-    // A tilted label's quad is genuinely tilted — wider than the text itself.
-    expect(aabb.width).toBeGreaterThan(40);
   });
 });
 

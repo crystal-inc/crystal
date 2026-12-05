@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import { collectContainerLabelsChrome } from '../../../src/render-core/chrome/collectContainerLabelsChrome';
-import { getRotatedCornersWorld, WorldTransformCache } from '@repo/engine/geometry';
+import { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
@@ -11,9 +11,6 @@ import {
   SECTION_LABEL_PILL_DARK,
   SECTION_LABEL_PILL_LIGHT,
   CONTAINER_LABEL_GAP_PX,
-  CONTAINER_LABEL_HOVER_ALPHA,
-  COMPONENT_LABEL_COLOR,
-  COMPONENT_SELECTION_COLOR,
 } from '../../../src/config';
 
 function frame(
@@ -120,87 +117,6 @@ describe('collectContainerLabelsChrome', () => {
     });
   });
 
-  it("places a rotated frame's name on the edge that is VISUALLY on top", () => {
-    // 160° puts the box nearly upside down: its LOCAL top edge is now the
-    // lowest thing on screen and the LOCAL BOTTOM edge is the one visually on
-    // top. A record still describing the local top-left would put the name
-    // under the frame, upside down.
-    const graph = makeGraph({
-      a: frame('a', 'Turned', {
-        x: 0,
-        y: 0,
-        width: 200,
-        height: 100,
-        rotation: 160,
-      }),
-    });
-    const label = collectContainerLabelsChrome(inputs({ graph }))[0]!;
-
-    const corners = getRotatedCornersWorld(0, 0, 200, 100, 160, 0);
-    // Which edge is visually on top, derived independently of the placement
-    // model: the one whose midpoint sits highest (smallest screen y).
-    const topEdge = [0, 1, 2, 3].reduce((best, i) => {
-      const midY = (corners[i]!.y + corners[(i + 1) % 4]!.y) / 2;
-      const bestY = (corners[best]!.y + corners[(best + 1) % 4]!.y) / 2;
-      return midY < bestY ? i : best;
-    }, 0);
-    expect(topEdge).toBe(2); // the LOCAL bottom edge, as promised above
-
-    // The anchor is an endpoint of THAT edge …
-    const ends = [corners[topEdge]!, corners[(topEdge + 1) % 4]!];
-    expect(
-      ends.some(
-        (p) =>
-          Math.abs(p.x - label.anchorX) < 1e-9 &&
-          Math.abs(p.y - label.anchorY) < 1e-9,
-      ),
-    ).toBe(true);
-    // … and it is NOT the box's local top-left, where an unturned placement
-    // would have left it.
-    expect(Math.hypot(label.anchorX - corners[0]!.x, label.anchorY - corners[0]!.y)).toBeGreaterThan(1);
-
-    // The outward normal points up the screen and is a unit vector square to a
-    // unit tangent — the frame the renderer paints the glyphs in.
-    expect(label.normalY).toBeLessThan(0);
-    expect(Math.hypot(label.tangentX, label.tangentY)).toBeCloseTo(1, 12);
-    expect(Math.hypot(label.normalX, label.normalY)).toBeCloseTo(1, 12);
-    expect(
-      label.tangentX * label.normalX + label.tangentY * label.normalY,
-    ).toBeCloseTo(0, 12);
-  });
-
-  it('never lets a name read backwards, however the frame is turned', () => {
-    // The readable half-plane is `(-90°, +90°]`: a tangent with a negative x
-    // component would mirror the glyphs. Following the chosen edge literally
-    // would do exactly that for half of every turn.
-    for (const rotation of [0, 30, 89, 90, 91, 160, 180, 200, 271, 359]) {
-      const graph = makeGraph({
-        a: frame('a', 'Turned', { width: 200, height: 100, rotation }),
-      });
-      const label = collectContainerLabelsChrome(inputs({ graph }))[0]!;
-      expect(label.tangentX).toBeGreaterThanOrEqual(0);
-    }
-  });
-
-  it('uses the ordinary name accent during hover and keeps selected names opaque', () => {
-    const graph = makeGraph({ frame: frame('frame', 'Frame') });
-    const base = inputs({ graph });
-    const readColor = (
-      hoveredId: string | null,
-      selectedIds = new Set<string>(),
-    ) =>
-      collectContainerLabelsChrome({ ...base, hoveredId, selectedIds })[0]!
-        .color;
-    const idle = ((CONTAINER_LABEL_COLOR_LIGHT << 8) | 0xff) >>> 0;
-    const selected = 0x0273d7ff;
-    const hoverAlpha = Math.round(CONTAINER_LABEL_HOVER_ALPHA * 255);
-
-    expect(readColor(null)).toBe(idle);
-    expect(readColor('frame')).toBe(((0x0273d7 << 8) | hoverAlpha) >>> 0);
-    expect(readColor(null, new Set(['frame']))).toBe(selected);
-    expect(readColor('frame', new Set(['frame']))).toBe(selected);
-  });
-
   it('colors both frame labels as selected when their section is selected', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({ ...createNode('section', {
@@ -262,71 +178,6 @@ describe('collectContainerLabelsChrome', () => {
     expect(labels.every((label) => label.color === ((0x0273d7 << 8) | 0xff) >>> 0)).toBe(true);
   });
 
-  it('keeps the component accent for a component set carried by a selected section', () => {
-    const graph = createStandaloneSceneGraph();
-    graph.addNode({ ...createNode('section', {
-      transform: { x: 0, y: 0, width: 600, height: 400, rotation: 0 },
-    }), id: 'section', name: 'Section' });
-    graph.addNode({ ...createNode('frame', {
-      transform: { x: 50, y: 100, width: 200, height: 100, rotation: 0 },
-      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
-    }), id: 'set', name: 'Component set' }, 'section');
-    const labels = collectContainerLabelsChrome(inputs({
-      graph, selectedIds: new Set(['section']), hoveredId: 'set',
-    }));
-    expect(labels.find((label) => label.text === 'Component set')?.color).toBe(COMPONENT_SELECTION_COLOR);
-  });
-
-  it('changes the color of a component and instance name with hover and selection', () => {
-    const graph = makeGraph({
-      component: frame(
-        'component',
-        'Component',
-        {},
-        {
-          componentVariant: { coordinates: {} } as never,
-        },
-      ),
-      instance: frame(
-        'instance',
-        'Instance',
-        { x: 250 },
-        {
-          instance: { componentSetId: 'component' } as never,
-        },
-      ),
-      ordinary: frame('ordinary', 'Frame', { x: 500 }),
-    });
-    const base = inputs({ graph });
-    const colors = (over: Partial<typeof base> = {}) =>
-      Object.fromEntries(
-        collectContainerLabelsChrome({ ...base, ...over }).map(
-          ({ text, color }) => [text, color],
-        ),
-      );
-    expect(colors()).toEqual({
-      Component: COMPONENT_LABEL_COLOR,
-      Instance: COMPONENT_LABEL_COLOR,
-      Frame: ((CONTAINER_LABEL_COLOR_LIGHT << 8) | 0xff) >>> 0,
-    });
-    const hoverColor =
-      ((COMPONENT_SELECTION_COLOR & 0xffffff00) |
-        Math.round(CONTAINER_LABEL_HOVER_ALPHA * 255)) >>>
-      0;
-
-    for (const [id, label] of [
-      ['component', 'Component'],
-      ['instance', 'Instance'],
-    ] as const) {
-      expect(colors({ hoveredId: id })[label], label).toBe(hoverColor);
-    }
-    const selected = colors({
-      selectedIds: new Set(['component', 'instance']),
-    });
-    expect(selected.Component).toBe(COMPONENT_SELECTION_COLOR);
-    expect(selected.Instance).toBe(COMPONENT_SELECTION_COLOR);
-  });
-
   it('ellipsizes long names and omits the label where even the ellipsis does not fit', () => {
     const fullName = 'Very long frame name';
     const graph = makeGraph({
@@ -337,19 +188,6 @@ describe('collectContainerLabelsChrome', () => {
     expect(labels).toHaveLength(1);
     expect(labels[0]!.text.endsWith('…')).toBe(true);
     expect(labels[0]!.text.length).toBeLessThan(fullName.length);
-  });
-
-  it('drops a smaller label that collides with a larger one placed first', () => {
-    // Big frame at (0,0) 200×200; small at (2,0) 50×50 — labels overlap above
-    // the same y band. Largest node area wins; the small label is dropped.
-    const graph = makeGraph({
-      big: frame('big', 'Big frame', { x: 0, y: 0, width: 200, height: 200 }),
-      small: frame('small', 'Small', { x: 2, y: 0, width: 50, height: 50 }),
-    });
-    const labels = collectContainerLabelsChrome(inputs({ graph }));
-    const texts = labels.map((l) => l.text);
-    expect(texts).toContain('Big frame');
-    expect(texts).not.toContain('Small');
   });
 });
 

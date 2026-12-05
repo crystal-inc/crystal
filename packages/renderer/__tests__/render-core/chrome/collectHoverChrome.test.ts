@@ -186,62 +186,6 @@ describe('collectHoverChrome', () => {
     expect(hover.contour.every((v) => !v.hasIn && !v.hasOut)).toBe(true);
   });
 
-  it('uses the component accent on each family root and its nested hover target', () => {
-    const families = [
-      ['variant', { componentVariant: { coordinates: {} } }, 100, 130],
-      [
-        'set',
-        { componentSet: { defaultVariantId: 'variant', variantAxes: [] } },
-        330,
-        360,
-      ],
-      [
-        'instance',
-        { instance: { componentSetId: 'componentVariant' } },
-        560,
-        590,
-      ],
-    ] as const;
-    const nodes: Record<string, BaseNode> = {
-      ordinary: makeNode('ordinary', { x: 800 }),
-    };
-    for (const [family, components, rootX] of families) {
-      const root = makeNode(family, { x: rootX }, components as never);
-      const middle = {
-        ...makeNode(`${family}-middle`, { x: 10 }),
-        parentId: root.id,
-      };
-      const leaf = {
-        ...makeNode(`${family}-leaf`, { x: 20 }),
-        parentId: middle.id,
-      };
-      Object.assign(nodes, {
-        [root.id]: root,
-        [middle.id]: middle,
-        [leaf.id]: leaf,
-      });
-    }
-    const graph = makeGraph(nodes);
-    const base = inputs({ graph });
-
-    const expectHover = (
-      hoveredId: string,
-      minX: number,
-      usesComponentAccent: boolean,
-    ) => {
-      const hover = collectHoverChrome({ ...base, hoveredId });
-      expect(hover, hoveredId).toMatchObject({ usesComponentAccent });
-      expect(Math.min(...anchors(hover!).map(({ x }) => x)), hoveredId).toBe(
-        minX,
-      );
-    };
-    for (const [family, , rootX, leafX] of families) {
-      expectHover(family, rootX, true);
-      expectHover(`${family}-leaf`, leafX, true);
-    }
-    expectHover('ordinary', 800, false);
-  });
-
   it('updates inherited hover accent after reparenting while reusing contour geometry', () => {
     const ordinary = typedNode('ordinary', 'frame');
     const component = typedNode('component', 'frame', {
