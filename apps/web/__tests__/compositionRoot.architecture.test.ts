@@ -15,13 +15,9 @@ describe('web composition root', () => {
       source.indexOf('createRoot('),
     );
     expect(source).toContain('composition={webProductComposition}');
-  });
-
-  it('owns a typed product composition even before web-only screens exist', () => {
     expect(productCompositionSource).toContain(
       'import type { ProductComposition }',
     );
     expect(productCompositionSource).toContain('satisfies ProductComposition');
-    expect(productCompositionSource).toMatch(/screens:\s*\{\s*\}/);
   });
 });

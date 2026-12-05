@@ -1,8 +1,8 @@
 import { afterAll, expect, it } from 'vitest';
 import type { Page } from 'playwright';
 import { captureCssStates } from '../src/capture-css-states';
-import { closeBrowser, evaluateClosure, openPage } from './_chromium';
-import { closeWebKit, openWebKitPage } from './_webkit';
+import { closeBrowser, evaluateClosure, newPage, openPage } from './_chromium';
+import { closeWebKit, newWebKitPage, openWebKitPage } from './_webkit';
 
 afterAll(async () => {
   await closeBrowser();
@@ -39,6 +39,19 @@ async function prepare(page: Page) {
       document.getElementById('card'),
     ]),
   );
+}
+
+/** Reuse the page/context with a fresh document and JavaScript realm for each input. */
+async function loadCase(page: Page, source: string, markup: string) {
+  await page.goto('about:blank');
+  await page.setContent(`<style>${source}</style>${markup}`);
+  expect(
+    await page.evaluate(() => ({
+      alreadySampled: Reflect.has(globalThis, '__nestedStates'),
+      authoredCss: document.querySelector('style')?.textContent,
+    })),
+  ).toEqual({ alreadySampled: false, authoredCss: source });
+  await prepare(page);
 }
 
 async function sourceState(page: Page) {
@@ -119,9 +132,9 @@ async function exhaustive(page: Page, source: string) {
   }, source);
 }
 
-for (const [engine, open] of [
-  ['Chromium', openPage],
-  ['WebKit', openWebKitPage],
+for (const [engine, open, createPage] of [
+  ['Chromium', openPage, newPage],
+  ['WebKit', openWebKitPage, newWebKitPage],
 ] as const) {
   it(`${engine} samples terminal nested states with native parent-list specificity and conditions`, async () => {
     const page = await open(
@@ -167,71 +180,91 @@ for (const [engine, open] of [
     await page.close();
   });
 
-  for (const [name, source] of [
-    ['dynamic ancestors', '.card:hover { &:active { opacity:.2 } }'],
-    ['functional parents', ':is(.card,.other) { &:hover { opacity:.2 } }'],
-    ['relative nested paths', '.group { .card { &:hover { opacity:.2 } } }'],
-    ['relative state descendants', '.card { &:hover > .child { opacity:.2 } }'],
-    ['combined state children', '.card { &:hover:active { opacity:.2 } }'],
-  ] as const)
-    it(`${engine} reports unsupported nested ${name} without changing source rules`, async () => {
-      const page = await open(
-        `<style>${source}</style><div class="group"><div id="card" class="card"><div class="child"></div></div></div>`,
-      );
-      await prepare(page);
-      const before = await sourceState(page);
-      const result = await evaluateClosure(page, captureCssStates, options);
-      expect(result.layers.flatMap((layer) => layer.states)).toEqual([]);
-      expect([
-        ...result.warnings,
-        ...result.layers.flatMap((layer) => layer.unsupported),
-      ]).toContain('Complex CSS state selector was not captured');
-      expect(await sourceState(page)).toEqual(before);
+  it(`${engine} reports each unsupported nested selector without changing source rules`, async () => {
+    const page = await createPage();
+    try {
+      for (const [name, source] of [
+        ['dynamic ancestors', '.card:hover { &:active { opacity:.2 } }'],
+        ['functional parents', ':is(.card,.other) { &:hover { opacity:.2 } }'],
+        [
+          'relative nested paths',
+          '.group { .card { &:hover { opacity:.2 } } }',
+        ],
+        [
+          'relative state descendants',
+          '.card { &:hover > .child { opacity:.2 } }',
+        ],
+        ['combined state children', '.card { &:hover:active { opacity:.2 } }'],
+      ] as const) {
+        await loadCase(
+          page,
+          source,
+          `<div class="group"><div id="card" class="card"><div class="child"></div></div></div>`,
+        );
+        const before = await sourceState(page);
+        const result = await evaluateClosure(page, captureCssStates, options);
+        expect(
+          result.layers.flatMap((layer) => layer.states),
+          name,
+        ).toEqual([]);
+        expect(
+          [
+            ...result.warnings,
+            ...result.layers.flatMap((layer) => layer.unsupported),
+          ],
+          name,
+        ).toContain('Complex CSS state selector was not captured');
+        expect(await sourceState(page), name).toEqual(before);
+      }
+    } finally {
       await page.close();
-    });
+    }
+  });
 
-  for (const [name, limits, source] of [
-    [
-      'scanned-rules',
-      { maxScannedRules: 1 },
-      '.card { &:hover { opacity:.5 } }',
-    ],
-    [
-      'state-rules',
-      { maxRules: 1 },
-      '.card { &:hover { opacity:.5 } &:active { opacity:.2 } }',
-    ],
-    [
-      'selectors',
-      { maxSelectors: 1 },
-      '.card, #other { &:hover { opacity:.5 } }',
-    ],
-    [
-      'samples',
-      { maxSamples: 2 },
-      '.card { &:hover { opacity:.5 } &:active { opacity:.2 } }',
-    ],
-    [
-      'nesting-depth',
-      {},
-      `.card { ${'@media(all) {'.repeat(13)} &:hover { opacity:.5 } ${'}'.repeat(13)} }`,
-    ],
-  ] as const)
-    it(`${engine} includes nested rules in the ${name} budget and restores an incomplete sample`, async () => {
-      const page = await open(
-        `<style>${source}</style><div id="card" class="card"></div>`,
-      );
-      await prepare(page);
-      const before = await sourceState(page);
-      const result = await evaluateClosure(page, captureCssStates, {
-        ...options,
-        ...limits,
-      });
-      expect(result.layers).toEqual([]);
-      expect(result.warnings).toContainEqual(
-        expect.stringContaining(`budget ${name} exceeded`),
-      );
-      expect(await sourceState(page)).toEqual(before);
+  it(`${engine} includes nested rules in each budget and restores incomplete samples`, async () => {
+    const page = await createPage();
+    try {
+      for (const [name, limits, source] of [
+        [
+          'scanned-rules',
+          { maxScannedRules: 1 },
+          '.card { &:hover { opacity:.5 } }',
+        ],
+        [
+          'state-rules',
+          { maxRules: 1 },
+          '.card { &:hover { opacity:.5 } &:active { opacity:.2 } }',
+        ],
+        [
+          'selectors',
+          { maxSelectors: 1 },
+          '.card, #other { &:hover { opacity:.5 } }',
+        ],
+        [
+          'samples',
+          { maxSamples: 2 },
+          '.card { &:hover { opacity:.5 } &:active { opacity:.2 } }',
+        ],
+        [
+          'nesting-depth',
+          {},
+          `.card { ${'@media(all) {'.repeat(13)} &:hover { opacity:.5 } ${'}'.repeat(13)} }`,
+        ],
+      ] as const) {
+        await loadCase(page, source, `<div id="card" class="card"></div>`);
+        const before = await sourceState(page);
+        const result = await evaluateClosure(page, captureCssStates, {
+          ...options,
+          ...limits,
+        });
+        expect(result.layers, name).toEqual([]);
+        expect(result.warnings, name).toContainEqual(
+          expect.stringContaining(`budget ${name} exceeded`),
+        );
+        expect(await sourceState(page), name).toEqual(before);
+      }
+    } finally {
       await page.close();
-    });
+    }
+  });
 }

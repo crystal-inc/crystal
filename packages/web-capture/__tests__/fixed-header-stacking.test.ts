@@ -34,6 +34,50 @@ function topBox(node: WebImportLayerNode, x: number, y: number): string | null {
   return result;
 }
 
+function headerCaseBatches<T>(variants: readonly T[]) {
+  // Keep the existing per-test deadline while amortizing browser context setup.
+  const variantsPerPage = 4;
+  return (['chromium', 'webkit'] as const).flatMap((browser) =>
+    Array.from({ length: Math.ceil(variants.length / variantsPerPage) }, (_, index) => {
+      const first = index * variantsPerPage;
+      const entries = variants.slice(first, first + variantsPerPage);
+      return { browser, first: first + 1, last: first + entries.length, entries };
+    }),
+  );
+}
+
+async function headerFixturePage(browser: 'chromium' | 'webkit') {
+  const viewport = { width: 800, height: 600 };
+  page =
+    browser === 'webkit'
+      ? await (webkitBrowser ??= await webkit.launch()).newPage({ viewport })
+      : await newPage(viewport);
+  const html = await readFile(
+    new URL('./fixtures/pages/nested-fixed-header.html', import.meta.url),
+    'utf8',
+  );
+  return { page, html };
+}
+
+async function verifyHeaderPaint(
+  page: Page,
+  expected: string,
+  variant: string,
+) {
+  // The source browser supplies an independent stacking-order oracle.
+  expect.soft(
+    await page.evaluate(() => document.elementFromPoint(100, 20)?.id),
+    `source paint order: ${variant}`,
+  ).toBe(expected);
+  const result = await capturePage(playwrightTestHost(page), {
+    viewport: { width: 800, height: 600, pixelRatio: 1, fullHeight: true },
+  });
+  expect.soft(
+    topBox(result.layerTree.root, 100, 20),
+    `captured paint order: ${variant}`,
+  ).toBe(expected);
+}
+
 const cases = [
   { style: '', expected: 'floating-nav' },
   { style: 'position:relative;z-index:auto', expected: 'floating-nav' },
@@ -60,46 +104,23 @@ const cases = [
   { style: 'view-transition-name:sample', expected: 'content' },
   { style: 'view-transition-name:none', expected: 'floating-nav' },
 ];
-it.each(
-  ['chromium', 'webkit'].flatMap((browser) =>
-    cases.map((entry) => ({
-      browser,
-      ...entry,
-      expected:
-        browser === 'webkit'
-          ? (entry.webkitExpected ?? entry.expected)
-          : entry.expected,
-    })),
-  ),
-)(
-  '$browser keeps a nested fixed header in its CSS stacking context: $style',
-  async ({ browser, style, expected }) => {
-    page =
-      browser === 'webkit'
-        ? await (webkitBrowser ??= await webkit.launch()).newPage({
-            viewport: { width: 800, height: 600 },
-          })
-        : await newPage({ width: 800, height: 600 });
-    await page.setContent(
-      await readFile(
-        new URL('./fixtures/pages/nested-fixed-header.html', import.meta.url),
-        'utf8',
-      ),
-    );
-    await page
-      .locator('#shell')
-      .evaluate(
+it.each(headerCaseBatches(cases))(
+  '$browser keeps nested fixed headers in their CSS stacking contexts ($first–$last)',
+  async ({ browser, entries }) => {
+    const { page, html } = await headerFixturePage(browser);
+    for (const [index, entry] of entries.entries()) {
+      // Navigation discards capture globals and DOM from the previous variant.
+      if (index > 0) await page.goto('about:blank');
+      await page.setContent(html);
+      await page.locator('#shell').evaluate(
         (element, value) => element.setAttribute('style', value),
-        style,
+        entry.style,
       );
-    // The source browser supplies an independent stacking-order oracle.
-    expect(
-      await page.evaluate(() => document.elementFromPoint(100, 20)?.id),
-    ).toBe(expected);
-    const result = await capturePage(playwrightTestHost(page), {
-      viewport: { width: 800, height: 600, pixelRatio: 1, fullHeight: true },
-    });
-    expect(topBox(result.layerTree.root, 100, 20)).toBe(expected);
+      const expected = browser === 'webkit'
+        ? (entry.webkitExpected ?? entry.expected)
+        : entry.expected;
+      await verifyHeaderPaint(page, expected, entry.style || 'unstyled shell');
+    }
   },
 );
 
@@ -136,90 +157,70 @@ const compositeCases = [
     expected: 'content',
   },
 ];
-it.each(
-  ['chromium', 'webkit'].flatMap((browser) =>
-    compositeCases.map((entry) => ({
-      browser,
-      ...entry,
-      expected:
-        browser === 'webkit'
-          ? (entry.webkitExpected ?? entry.expected)
-          : entry.expected,
-    })),
-  ),
-)(
-  '$browser preserves the source header paint order with $scenario',
-  async ({ browser, scenario, expected }) => {
-    page =
-      browser === 'webkit'
-        ? await (webkitBrowser ??= await webkit.launch()).newPage({
-            viewport: { width: 800, height: 600 },
-          })
-        : await newPage({ width: 800, height: 600 });
-    await page.setContent(
-      await readFile(
-        new URL('./fixtures/pages/nested-fixed-header.html', import.meta.url),
-        'utf8',
-      ),
-    );
-    await page.addStyleTag({
-      content: `
-        @keyframes retained-opacity { from { opacity: 1 } to { opacity: 1 } }
-        @keyframes paint-only { from { background-color: yellow } to { background-color: yellow } }
-      `,
-    });
-    await page.locator('#shell').evaluate((element, variant) => {
-      const shell = element as HTMLElement;
-      if (variant === 'preserve-3d') shell.style.transformStyle = 'preserve-3d';
-      else if (variant.startsWith('transform on ')) {
-        shell.style.display = variant.includes('inline-block')
-          ? 'inline-block'
-          : 'inline';
-        shell.style.transform = 'translateX(0)';
-        // A nonzero inline box must be retained so it can expose false contexts.
-        shell.prepend('Shell text');
-      } else if (variant.startsWith('inline will-change ')) {
-        shell.style.display = 'inline';
-        shell.style.willChange = variant
-          .slice('inline will-change '.length)
-          .replace(' positioned', '');
-        if (variant.endsWith(' positioned')) shell.style.position = 'relative';
-        shell.prepend('Shell text');
-      } else if (variant === 'flex item through display:contents') {
-        shell.style.zIndex = '0';
-        const flex = document.createElement('div');
-        flex.style.display = 'flex';
-        const contents = document.createElement('div');
-        contents.style.display = 'contents';
-        shell.before(flex);
-        flex.append(contents);
-        contents.append(shell);
-      } else if (variant.includes('WAAPI')) {
-        shell
-          .animate(
-            variant === 'retained WAAPI opacity animation'
-              ? { opacity: [0.5, 1] }
-              : { backgroundColor: ['yellow', 'yellow'] },
-            { duration: 1000, fill: 'forwards' },
-          )
-          .finish();
-      } else {
-        const name =
-          variant === 'retained opacity animation'
-            ? 'retained-opacity'
-            : 'paint-only';
-        shell.style.animation = `${name} 1s both paused`;
-        // Keep a finished animation at an identity endpoint with its fill active.
-        shell.getAnimations()[0]!.finish();
-      }
-    }, scenario);
-    expect(
-      await page.evaluate(() => document.elementFromPoint(100, 20)?.id),
-    ).toBe(expected);
-    const result = await capturePage(playwrightTestHost(page), {
-      viewport: { width: 800, height: 600, pixelRatio: 1, fullHeight: true },
-    });
-    expect(topBox(result.layerTree.root, 100, 20)).toBe(expected);
+it.each(headerCaseBatches(compositeCases))(
+  '$browser preserves the source header paint order with composite styles ($first–$last)',
+  async ({ browser, entries }) => {
+    const { page, html } = await headerFixturePage(browser);
+    for (const [index, entry] of entries.entries()) {
+      if (index > 0) await page.goto('about:blank');
+      await page.setContent(html);
+      const { scenario } = entry;
+      await page.addStyleTag({
+        content: `
+          @keyframes retained-opacity { from { opacity: 1 } to { opacity: 1 } }
+          @keyframes paint-only { from { background-color: yellow } to { background-color: yellow } }
+        `,
+      });
+      await page.locator('#shell').evaluate((element, variant) => {
+        const shell = element as HTMLElement;
+        if (variant === 'preserve-3d') shell.style.transformStyle = 'preserve-3d';
+        else if (variant.startsWith('transform on ')) {
+          shell.style.display = variant.includes('inline-block')
+            ? 'inline-block'
+            : 'inline';
+          shell.style.transform = 'translateX(0)';
+          // A nonzero inline box must be retained so it can expose false contexts.
+          shell.prepend('Shell text');
+        } else if (variant.startsWith('inline will-change ')) {
+          shell.style.display = 'inline';
+          shell.style.willChange = variant
+            .slice('inline will-change '.length)
+            .replace(' positioned', '');
+          if (variant.endsWith(' positioned')) shell.style.position = 'relative';
+          shell.prepend('Shell text');
+        } else if (variant === 'flex item through display:contents') {
+          shell.style.zIndex = '0';
+          const flex = document.createElement('div');
+          flex.style.display = 'flex';
+          const contents = document.createElement('div');
+          contents.style.display = 'contents';
+          shell.before(flex);
+          flex.append(contents);
+          contents.append(shell);
+        } else if (variant.includes('WAAPI')) {
+          shell
+            .animate(
+              variant === 'retained WAAPI opacity animation'
+                ? { opacity: [0.5, 1] }
+                : { backgroundColor: ['yellow', 'yellow'] },
+              { duration: 1000, fill: 'forwards' },
+            )
+            .finish();
+        } else {
+          const name =
+            variant === 'retained opacity animation'
+              ? 'retained-opacity'
+              : 'paint-only';
+          shell.style.animation = `${name} 1s both paused`;
+          // Keep a finished animation at an identity endpoint with its fill active.
+          shell.getAnimations()[0]!.finish();
+        }
+      }, scenario);
+      const expected = browser === 'webkit'
+        ? (entry.webkitExpected ?? entry.expected)
+        : entry.expected;
+      await verifyHeaderPaint(page, expected, scenario);
+    }
   },
 );
 
