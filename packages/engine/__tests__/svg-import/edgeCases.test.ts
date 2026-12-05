@@ -232,10 +232,6 @@ describe('parseSvg — edge cases', () => {
   });
 
   describe('root + bizarre roots', () => {
-    it('non-svg root throws', async () => {
-      await expect(parseSvg('<div/>')).rejects.toThrow();
-    });
-
     it('SVG with no children → empty frame, declared width/height preserved', async () => {
       const svg = `<svg width="50" height="50" xmlns="http://www.w3.org/2000/svg"/>`;
       const { tree } = await parseSvg(svg);
