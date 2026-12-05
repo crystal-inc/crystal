@@ -47,10 +47,23 @@ function scene() {
 }
 
 describe('createPatchPreview', () => {
-  it('adds a locked, faded ghost for each add op and never touches the committed graph', () => {
+  it('shows cold private set overrides and replaces a locked appended ghost', () => {
     const { graph, local } = scene();
     const before = graph.getVersion();
     const preview = createPatchPreview(() => local);
+    const edit = editCompletion();
+    expect(preview.show(edit)).toBe(true);
+    expect(local.size().overrides).toBe(3);
+    expect(
+      local.getEffectiveNode('a')!.components.cornerRadius?.cornerRadius,
+    ).toEqual(uniformValue(12));
+    expect(
+      graph.getNode('a')!.components.cornerRadius?.cornerRadius,
+    ).not.toEqual(uniformValue(12));
+    expect(graph.getVersion()).toBe(before);
+    preview.clear();
+    expect(local.isEmpty()).toBe(true);
+
     const completion = insertCompletion();
     expect(preview.owner).toBe(PREVIEW_OWNER);
     expect(preview.show(completion)).toBe(true);
@@ -68,13 +81,22 @@ describe('createPatchPreview', () => {
     expect(ghost.components.appearance.opacity).toBeCloseTo(0.45);
     expect(graph.getVersion()).toBe(before);
     expect(graph.getNode('d')).toBeUndefined();
+    expect(
+      local.getEffectiveChildEntries('f1').map((entry) => entry.id),
+    ).toEqual(['a', 'b', 'c', 'd']);
+
+    expect(preview.show(edit)).toBe(true);
+    expect(local.size()).toMatchObject({ ghosts: 0, overrides: 3 });
+    expect(preview.shown).toBe(edit);
+    expect(graph.getVersion()).toBe(before);
     preview.clear();
     expect(local.isEmpty()).toBe(true);
     expect(preview.shown).toBeNull();
   });
 
-  it('fades only the top ghost of an added subtree, so a child is not faded twice', () => {
+  it('fades only a subtree root and preserves exact ghost sibling and child order', () => {
     const { local } = scene();
+    const preview = createPatchPreview(() => local);
     const card = node('card', 'frame', 'f1', { x: 360, y: 0, w: 100, h: 80 });
     const label = node('label', 'rect', 'card', { x: 10, y: 10, w: 20, h: 20 });
     const patch: CrystalPatch = [
@@ -86,7 +108,7 @@ describe('createPatchPreview', () => {
       patch,
       addedIds: ['card', 'label'],
     };
-    expect(createPatchPreview(() => local).show(nested)).toBe(true);
+    expect(preview.show(nested)).toBe(true);
     expect(
       local.getEffectiveNode('card')!.components.appearance.opacity,
     ).toBeCloseTo(0.45);
@@ -100,21 +122,32 @@ describe('createPatchPreview', () => {
     expect(
       local.getEffectiveChildEntries('f1').map((entry) => entry.id),
     ).toEqual(['a', 'b', 'c', 'card']);
-  });
 
-  it('overrides changed components for set ops', () => {
-    const { graph, local } = scene();
-    const before = graph.getVersion();
-    const preview = createPatchPreview(() => local);
-    expect(preview.show(editCompletion())).toBe(true);
-    expect(local.size().overrides).toBe(3);
+    preview.clear();
+    expect(local.isEmpty()).toBe(true);
+    expect(preview.shown).toBeNull();
+
+    const base = rowDocument();
+    let candidate = withNode(
+      base,
+      node('m', 'frame', 'f1', { x: 110, y: 0, w: 5, h: 5 }),
+      1,
+    );
+    candidate = withNode(
+      candidate,
+      node('m1', 'rect', 'm', { x: 0, y: 0, w: 1, h: 1 }),
+    );
+    candidate = withNode(
+      candidate,
+      node('m2', 'rect', 'm', { x: 2, y: 0, w: 1, h: 1 }),
+    );
+    expect(preview.show(completionFrom(base, candidate))).toBe(true);
     expect(
-      local.getEffectiveNode('a')!.components.cornerRadius?.cornerRadius,
-    ).toEqual(uniformValue(12));
+      local.getEffectiveChildEntries('f1').map((entry) => entry.id),
+    ).toEqual(['a', 'm', 'b', 'c']);
     expect(
-      graph.getNode('a')!.components.cornerRadius?.cornerRadius,
-    ).not.toEqual(uniformValue(12));
-    expect(graph.getVersion()).toBe(before);
+      local.getEffectiveChildEntries('m').map((entry) => entry.id),
+    ).toEqual(['m1', 'm2']);
   });
 
   it('previews a text continuation without changing the committed text', () => {
@@ -147,111 +180,56 @@ describe('createPatchPreview', () => {
     );
   });
 
-  it('replaces the previous completion instead of stacking on it', () => {
-    const { local } = scene();
-    const preview = createPatchPreview(() => local);
-    preview.show(insertCompletion());
-    const edit = editCompletion();
-    expect(preview.show(edit)).toBe(true);
-    expect(local.size()).toMatchObject({ ghosts: 0, overrides: 3 });
-    expect(preview.shown).toBe(edit);
-  });
-
-  it('yields to a foreign owner and reports availability accordingly', () => {
+  it('defers to a foreign owner before and after preview publication', () => {
     const { local } = scene();
     const other = local.forOwner(Symbol('other'));
     other.overrideNode('a', { transform: { x: 5 } });
     const preview = createPatchPreview(() => local);
+    const completion = insertCompletion();
     expect(preview.isAvailable()).toBe(false);
-    expect(preview.show(insertCompletion())).toBe(false);
+    expect(preview.show(completion)).toBe(false);
     expect(preview.shown).toBeNull();
     other.clear();
     expect(preview.isAvailable()).toBe(true);
-    expect(preview.show(insertCompletion())).toBe(true);
-    expect(preview.isAvailable()).toBe(true);
-  });
-
-  it('stops being available once another owner writes over a shown preview, and steps aside', () => {
-    const { local } = scene();
-    const preview = createPatchPreview(() => local);
-    const completion = insertCompletion();
     expect(preview.show(completion)).toBe(true);
-    local.forOwner(Symbol('drag')).overrideNode('b', { transform: { x: 9 } });
+    expect(preview.isAvailable()).toBe(true);
+
+    const drag = local.forOwner(Symbol('drag'));
+    drag.overrideNode('b', { transform: { x: 9 } });
     expect(preview.isAvailable()).toBe(false);
     expect(preview.show(completion)).toBe(false);
     expect(preview.shown).toBeNull();
     expect(local.getEffectiveNode('d')).toBeUndefined();
+    expect(local.getEffectiveNode('b')?.components.transform.x).toBe(9);
   });
 
-  it('re-installs the same completion into a scene that replaced the one it was shown in', () => {
+  it('installs the same preview when a scene arrives, clears externally, or is replaced', () => {
     const first = scene().local;
     const second = scene().local;
-    let current = first;
+    let current: LocalScene | null = null;
     const preview = createPatchPreview(() => current);
     const completion = insertCompletion();
+    expect(preview.isAvailable()).toBe(true);
+    expect(preview.show(completion)).toBe(false);
+    expect(preview.shown).toBeNull();
+
+    current = first;
     expect(preview.show(completion)).toBe(true);
+    first.clearAll();
+    expect(first.isEmpty()).toBe(true);
+    expect(preview.show(completion)).toBe(true);
+    expect(first.size().ghosts).toBe(1);
+
     current = second;
     expect(preview.show(completion)).toBe(true);
     expect(second.size().ghosts).toBe(1);
     expect(second.getEffectiveNode('d')).toBeDefined();
     expect(first.isEmpty()).toBe(true);
   });
-
-  it('re-installs the same completion after its own overlay state was emptied externally', () => {
-    const { local } = scene();
-    const preview = createPatchPreview(() => local);
-    const completion = insertCompletion();
-    expect(preview.show(completion)).toBe(true);
-    local.clearAll();
-    expect(preview.show(completion)).toBe(true);
-    expect(local.size().ghosts).toBe(1);
-  });
-
-  it('places an appended ghost after its siblings, at the patch index', () => {
-    const { local } = scene();
-    expect(createPatchPreview(() => local).show(insertCompletion())).toBe(true);
-    expect(
-      local.getEffectiveChildEntries('f1').map((entry) => entry.id),
-    ).toEqual(['a', 'b', 'c', 'd']);
-  });
-
-  it('places a ghost inserted between siblings between them, and nested ghosts in their own order', () => {
-    const { local } = scene();
-    const base = rowDocument();
-    let candidate = withNode(
-      base,
-      node('m', 'frame', 'f1', { x: 110, y: 0, w: 5, h: 5 }),
-      1,
-    );
-    candidate = withNode(
-      candidate,
-      node('m1', 'rect', 'm', { x: 0, y: 0, w: 1, h: 1 }),
-    );
-    candidate = withNode(
-      candidate,
-      node('m2', 'rect', 'm', { x: 2, y: 0, w: 1, h: 1 }),
-    );
-    expect(
-      createPatchPreview(() => local).show(completionFrom(base, candidate)),
-    ).toBe(true);
-    expect(
-      local.getEffectiveChildEntries('f1').map((entry) => entry.id),
-    ).toEqual(['a', 'm', 'b', 'c']);
-    expect(
-      local.getEffectiveChildEntries('m').map((entry) => entry.id),
-    ).toEqual(['m1', 'm2']);
-  });
-
-  it('is available but shows nothing when no scene is live', () => {
-    const preview = createPatchPreview(() => null);
-    expect(preview.isAvailable()).toBe(true);
-    expect(preview.show(insertCompletion())).toBe(false);
-    expect(preview.shown).toBeNull();
-  });
 });
 
 describe('componentPatchFor', () => {
-  it('takes every component the attributes land in, whole, from the candidate node', () => {
+  it('takes only addressed whole components and ignores name and unknown attributes', () => {
     const candidate = node(
       'a',
       'rect',
@@ -268,9 +246,7 @@ describe('componentPatchFor', () => {
       width: 100,
       height: 80,
     });
-  });
 
-  it('ignores the name and unknown attributes', () => {
     expect(
       componentPatchFor(node('a', 'rect', null, { x: 0, y: 0, w: 1, h: 1 }), [
         'name',

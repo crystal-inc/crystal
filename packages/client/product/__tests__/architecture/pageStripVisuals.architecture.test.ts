@@ -1,12 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import {
-  generate,
-  parse,
-  type Block,
-  type Declaration,
-  type StyleSheet,
-} from 'css-tree';
+import { generate, parse, type Declaration } from 'css-tree';
 import { describe, expect, it } from 'vitest';
 
 const styles = readFileSync(
@@ -14,31 +8,34 @@ const styles = readFileSync(
   'utf8',
 );
 
-function scopeBlock(selector: ':root' | '.dark'): Block {
-  const stylesheet = parse(styles, { context: 'stylesheet' });
+const stylesheet = parse(styles, { context: 'stylesheet' });
+
+function scopeDeclarations(selector: ':root' | '.dark'): Declaration[] {
   if (stylesheet.type !== 'StyleSheet') {
     throw new Error(`Expected a stylesheet, received ${stylesheet.type}`);
   }
 
-  const block = (stylesheet as StyleSheet).children
-    .toArray()
-    .find(
-      (node) =>
-        node.type === 'Rule' && generate(node.prelude).trim() === selector,
-    );
-  if (!block || block.type !== 'Rule') {
+  const blocks = stylesheet.children.toArray().flatMap((node) =>
+    node.type === 'Rule' && generate(node.prelude).trim() === selector
+      ? [node.block]
+      : [],
+  );
+  if (blocks.length === 0) {
     throw new Error(`Missing ${selector} scope in index.css`);
   }
-  return block.block;
+  return blocks.flatMap((block) =>
+    block.children
+      .toArray()
+      .filter((node): node is Declaration => node.type === 'Declaration'),
+  );
 }
 
-function tokenValue(block: Block, property: string): string {
-  const declaration = block.children
-    .toArray()
-    .find(
-      (node): node is Declaration =>
-        node.type === 'Declaration' && node.property === property,
-    );
+function tokenValue(declarations: readonly Declaration[], property: string): string {
+  // More than one top-level rule can use the same theme selector. The last
+  // declaration at the winning priority is the one that controls the token.
+  const matching = declarations.filter((node) => node.property === property);
+  const declaration =
+    matching.findLast((node) => node.important) ?? matching.at(-1);
   if (!declaration) throw new Error(`Missing ${property} in theme scope`);
   return generate(declaration.value)
     .replace(/\s+/g, ' ')
@@ -52,7 +49,10 @@ const neutralMix = (percentage: number, background = 'transparent') =>
 
 describe('page-strip visual tokens', () => {
   it('reuses panel group edges and the opaque work-surface tab fill in both themes', () => {
-    for (const tokenTheme of [scopeBlock(':root'), scopeBlock('.dark')]) {
+    for (const tokenTheme of [
+      scopeDeclarations(':root'),
+      scopeDeclarations('.dark'),
+    ]) {
       expect(tokenValue(tokenTheme, '--page-group-bg')).toBe(
         'var(--panel-input-bg)',
       );
@@ -66,7 +66,10 @@ describe('page-strip visual tokens', () => {
   });
 
   it('keeps every interaction token neutral in both themes', () => {
-    for (const tokenTheme of [scopeBlock(':root'), scopeBlock('.dark')]) {
+    for (const tokenTheme of [
+      scopeDeclarations(':root'),
+      scopeDeclarations('.dark'),
+    ]) {
       expect(tokenValue(tokenTheme, '--page-tab-hover-bg')).toBe(
         neutralMix(4, 'var(--app-surface-bg)'),
       );

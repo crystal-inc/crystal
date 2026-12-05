@@ -34,7 +34,7 @@ const none = new Set<string>();
 const RIGHT = 100; // the rect's right edge (world x)
 
 describe('hitTestGrab — GRAB_HIT_PADDING widens the hit region', () => {
-  it('grabs an unselected body within ten screen pixels at every tested zoom', () => {
+  it('grabs straight edges and rounded corners within ten screen pixels', () => {
     const { graph, spatialIndex } = setup();
     for (const scale of [0.1, 1, 2]) {
       const viewport = { x: 0, y: 0, scale };
@@ -60,10 +60,7 @@ describe('hitTestGrab — GRAB_HIT_PADDING widens the hit region', () => {
       ).toBeNull();
     }
     expect(hitTestGrab(graph, { x: 50, y: 50 }, vp1, spatialIndex, none)).toBe('a');
-  });
 
-  it('measures the allowance as a straight line, so a corner is rounded', () => {
-    const { graph, spatialIndex } = setup();
     // Off the bottom-right corner by the SAME amount on each axis. The allowance
     // is a DISTANCE to the shape, so what decides is the straight line from the
     // corner — not the larger of the two axes. `beyond` is comfortably within
@@ -78,17 +75,6 @@ describe('hitTestGrab — GRAB_HIT_PADDING widens the hit region', () => {
     expect(
       hitTestGrab(graph, { x: RIGHT + beyond, y: RIGHT + beyond }, vp1, spatialIndex, none),
     ).toBeNull();
-  });
-
-  it('does not reach across a gap wide enough to see', () => {
-    // Two rects four paddings apart. Neither halo comes near the middle.
-    const graph = createStandaloneSceneGraph();
-    const gap = GRAB_HIT_PADDING * 4;
-    graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }), id: 'L' });
-    graph.addNode({ ...createNode('rect', { transform: { x: 100 + gap, y: 0, width: 100, height: 100, rotation: 0 } }), id: 'R' });
-    const spatialIndex = new SpatialIndex();
-    reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
-    expect(hitTestGrab(graph, { x: 100 + gap / 2, y: 50 }, vp1, spatialIndex, none)).toBeNull();
   });
 
   it('does not let a small shape be grabbed from far away', () => {
@@ -289,7 +275,7 @@ describe('hitTestGrab — a node that draws no contour keeps its box', () => {
    * that its origin and size describe is somewhere else and almost entirely
    * empty.
    */
-  it('grabs a turned block on the block, and outlines the same block on hover', () => {
+  it('grabs and outlines a turned block at its committed and live drag positions', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('text', {
@@ -319,21 +305,7 @@ describe('hitTestGrab — a node that draws no contour keeps its box', () => {
     expect(hitTestGrab(graph, { x: 200, y: 120 }, vp1, spatialIndex, none)).toBe('t');
     expect(hitTestGrab(graph, { x: 299, y: 101 }, vp1, spatialIndex, none)).toBeNull();
     expect(hitTestGrab(graph, { x: 110, y: 105 }, vp1, spatialIndex, none)).toBeNull();
-  });
 
-  /**
-   * …and it stays the same block while a gesture is HOLDING it somewhere else.
-   *
-   * The outline has always been drawn from the live gesture and the grab used to
-   * be measured against the committed document, so the two agreed only inside
-   * the element's pre-gesture footprint. Both now read the scene as drawn, so
-   * the block the outline traces is the block the pointer takes — and the
-   * committed footprint, where nothing is painted any more, takes nothing.
-   *
-   * The corners are the SAME diamond as above, carried 400 to the right: a drag
-   * is a translation, so it moves each of them by exactly that and no more.
-   */
-  it('grabs the block where a live drag is holding it, and outlines it there', () => {
     const heldCorners = [
       [543.4314575050762, 35.14718625761429],
       [684.8528137423857, 176.5685424949238],
@@ -341,31 +313,23 @@ describe('hitTestGrab — a node that draws no contour keeps its box', () => {
       [515.14718625761429, 63.4314575050762],
     ] as const;
 
-    const graph = createStandaloneSceneGraph();
-    graph.addNode({
-      ...createNode('text', {
-        transform: { x: 100, y: 100, width: 200, height: 40, rotation: 45 },
-      }),
-      id: 't',
-    });
-    const spatialIndex = new SpatialIndex();
-    reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
-
+    // During drag, both picking and the outline move with the block. The
+    // committed footprint must stop accepting clicks.
     const presence = dragPresence(graph, 't', 500, 100);
     const wtc = new WorldTransformCache();
 
     // What hover traces — the production collector, not a re-derivation of it.
-    const outline = collectHoverChrome({
+    const liveOutline = collectHoverChrome({
       hoveredId: 't',
       tool: 'move',
       graph,
       presence: { getLocalPresence: () => presence } as never,
       worldTransformCache: wtc,
     });
-    expect(outline).not.toBeNull();
+    expect(liveOutline).not.toBeNull();
     for (const [index, [x, y]] of heldCorners.entries()) {
-      expect(outline!.contour[index]!.ax).toBeCloseTo(x, 6);
-      expect(outline!.contour[index]!.ay).toBeCloseTo(y, 6);
+      expect(liveOutline!.contour[index]!.ax).toBeCloseTo(x, 6);
+      expect(liveOutline!.contour[index]!.ay).toBeCloseTo(y, 6);
     }
 
     // What a click takes: the very same corners.
@@ -425,7 +389,7 @@ describe('hitTestGrab — the NEAREST element wins where two paddings overlap', 
     return { graph, spatialIndex };
   }
 
-  it('chooses the nearer side of an overlapping pair even when it is below in z-order', () => {
+  it('chooses by distance across the gap and uses z-order only for an exact tie', () => {
     const { graph, spatialIndex } = twoRects();
     // x=102: 2 from A (edge 100), 4 from B (edge 106) → A is nearer, though B is on top.
     expect(hitTestGrab(graph, { x: 102, y: 50 }, vp1, spatialIndex, none)).toBe('A');
@@ -433,27 +397,20 @@ describe('hitTestGrab — the NEAREST element wins where two paddings overlap', 
     expect(hitTestGrab(graph, { x: 104, y: 50 }, vp1, spatialIndex, none)).toBe('B');
     // Distance 0 to A → un-padded exact hit, regardless of B being topmost.
     expect(hitTestGrab(graph, { x: 50, y: 50 }, vp1, spatialIndex, none)).toBe('A');
-  });
 
-  it('gives an exact tie to the topmost of the two', () => {
-    // A gap of exactly two paddings, so its midpoint is the same distance from
-    // both edges and both are within the allowance. Nearest cannot separate
-    // them, and z-order decides — B was added last.
-    const graph = createStandaloneSceneGraph();
-    graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }), id: 'A' });
-    graph.addNode({
-      ...createNode('rect', {
-        transform: { x: 100 + GRAB_HIT_PADDING * 2, y: 0, width: 100, height: 100, rotation: 0 },
-      }),
-      id: 'B',
-    });
-    const spatialIndex = new SpatialIndex();
-    reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
+    // At exactly one pad from either shape, both candidates qualify and
+    // z-order breaks the tie. A small nudge must still choose by distance.
+    graph.updateComponent('B', 'transform', { x: RIGHT + GRAB_HIT_PADDING * 2 });
+    reconcileSpatialIndex(graph, spatialIndex, new Set(['B']));
+    const hitGap = (x: number) =>
+      hitTestGrab(graph, { x, y: 50 }, vp1, spatialIndex, none);
+    expect(hitGap(RIGHT + GRAB_HIT_PADDING)).toBe('B');
+    expect(hitGap(RIGHT + GRAB_HIT_PADDING - 0.5)).toBe('A');
 
-    expect(hitTestGrab(graph, { x: 100 + GRAB_HIT_PADDING, y: 50 }, vp1, spatialIndex, none)).toBe('B');
-    // A hair towards A breaks the tie, so it is the tie that produced B and not
-    // a blanket preference for whatever is on top.
-    expect(hitTestGrab(graph, { x: 100 + GRAB_HIT_PADDING - 0.5, y: 50 }, vp1, spatialIndex, none)).toBe('A');
+    // Nothing should reach the middle when the two allowances do not overlap.
+    graph.updateComponent('B', 'transform', { x: RIGHT + GRAB_HIT_PADDING * 4 });
+    reconcileSpatialIndex(graph, spatialIndex, new Set(['B']));
+    expect(hitGap(RIGHT + GRAB_HIT_PADDING * 2)).toBeNull();
   });
 
   it('skips a NEARER non-grabbable (invisible) element and grabs the farther visible one', () => {
@@ -468,23 +425,6 @@ describe('hitTestGrab — the NEAREST element wins where two paddings overlap', 
     // x=103: 1px from 'inv' (invisible → hitTest skips it), 3px from 'vis' → the
     // probe advances past the nearer non-grabbable one and grabs 'vis'.
     expect(hitTestGrab(graph, { x: 103, y: 50 }, vp1, spatialIndex, none)).toBe('vis');
-  });
-});
-
-describe('hitTestGrab — padding does not reach a child through its frame body', () => {
-  // Frame 'f' [0,0,200,200] with a small child 'c' [20,20,20,20] (world) inside it.
-  // A pointer a few px OUTSIDE 'c' but INSIDE 'f' sits on the frame body (distance 0
-  // to 'f'), so the closest probe is exact and grabs the FRAME, not the child — the
-  // padding never reaches past what the pointer is already on top of. Guards against
-  // a regression to a blanket full-pad hit that would grab the child.
-  it('grabs the frame, not the child just beside the pointer inside it', () => {
-    const graph = createStandaloneSceneGraph();
-    graph.addNode({ ...createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 } }), id: 'f' });
-    graph.addNode({ ...createNode('rect', { transform: { x: 20, y: 20, width: 20, height: 20, rotation: 0 } }), id: 'c' }, 'f');
-    const spatialIndex = new SpatialIndex();
-    reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
-    // (43,30): 3px right of 'c'’s right edge (40), well inside 'f'.
-    expect(hitTestGrab(graph, { x: 43, y: 30 }, vp1, spatialIndex, none)).toBe('f');
   });
 });
 
@@ -504,8 +444,10 @@ describe('hitTestGrab — a frame with a child, beside a rect: nearest OUTER edg
     return { graph, spatialIndex };
   }
 
-  it('chooses the nearer outer edge of the frame or rect without entering the frame', () => {
+  it('chooses the nearer outer edge and does not reach a child through the frame body', () => {
     const { graph, spatialIndex } = frameBesideRect();
+    // The pointer is 3 px outside the child but already on the frame.
+    expect(hitTestGrab(graph, { x: 83, y: 50 }, vp1, spatialIndex, none)).toBe('f');
     // x=102: 2 from the frame edge (100), 4 from the rect edge (106).
     expect(hitTestGrab(graph, { x: 102, y: 50 }, vp1, spatialIndex, none)).toBe('f');
     // x=104: 4 from the frame edge, 2 from the rect edge.

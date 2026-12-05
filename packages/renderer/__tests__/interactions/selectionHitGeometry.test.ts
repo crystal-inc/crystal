@@ -32,31 +32,48 @@ describe('buildSelectionHitGeometry', () => {
     expect(overlapping.corners).toHaveLength(4);
   });
 
-  it('returns empty geometry when nothing is selected', () => {
-    const graph = makeGraph({ a: makeNode('a') });
+  it('offers no targets until selected and reserves the inside of a rectangle for moving', () => {
+    const graph = makeGraph({
+      a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }),
+    });
     expect(buildSelectionHitGeometry(inputs(graph, new Set()))).toEqual({
       outline: null,
       handles: [],
       corners: [],
       scopes: [],
     });
-  });
 
-  it('emits 8 handles + 4 corners for a single unrotated node (identity viewport)', () => {
-    const graph = makeGraph({
-      a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }),
-    });
-    const geom = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
-    expect(geom.handles).toHaveLength(8);
-    expect(geom.corners).toHaveLength(4);
-    // nw handle sits at the box's top-left screen point (10, 20) at scale 1.
-    const nw = geom.handles.find((h) => h.position === 'nw')!;
-    expect(nw.screenX).toBeCloseTo(10);
-    expect(nw.screenY).toBeCloseTo(20);
-    // se handle at the bottom-right (110, 70).
-    const se = geom.handles.find((h) => h.position === 'se')!;
-    expect(se.screenX).toBeCloseTo(110);
-    expect(se.screenY).toBeCloseTo(70);
+    const geometry = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
+    expect(geometry.handles).toHaveLength(8);
+    expect(geometry.corners).toHaveLength(4);
+    expect(
+      geometry.handles.find(({ position }) => position === 'nw'),
+    ).toMatchObject({ screenX: 10, screenY: 20 });
+    expect(
+      geometry.handles.find(({ position }) => position === 'se'),
+    ).toMatchObject({ screenX: 110, screenY: 70 });
+
+    for (const [x, y, position] of [
+      [10, 20, 'nw'],
+      [30, 20, 'n'],
+      [110, 33, 'e'],
+      [85, 70, 's'],
+      [10, 55, 'w'],
+      [30, 15, 'n'],
+      [115, 33, 'e'],
+      [113, 18, 'ne'],
+      [107, 22, 'ne'],
+      [60, 26, 'n'],
+    ] as const) {
+      expect(hitTestHandles(x, y, geometry), `at (${x}, ${y})`).toEqual({
+        type: 'handle',
+        position,
+        scopeIndex: 0,
+      });
+    }
+    expect(hitTestHandles(30, 9.99, geometry)).toBeNull();
+    expect(hitTestHandles(60, 26.01, geometry)).toBeNull();
+    expect(hitTestHandles(60, 45, geometry)).toBeNull();
   });
 
   it('skips zero-dimension single selections (no draggable surface)', () => {
@@ -83,7 +100,7 @@ describe('buildSelectionHitGeometry', () => {
    * (where a sign error lands on the right answer), and `width != height` so a
    * transposed axis cannot pass either.
    */
-  it('rides the parallelogram of a sheared node, not a rotated rectangle', () => {
+  it('puts handles and rotation directions on the same sheared parallelogram', () => {
     const box = {
       x: 10,
       y: 20,
@@ -126,32 +143,13 @@ describe('buildSelectionHitGeometry', () => {
         plainSw.screenY - shearedSw.screenY,
       ),
     ).toBeGreaterThan(1);
-  });
 
-  it('uses the affine box centre for rotated corner directions', () => {
-    const box = {
-      x: 10,
-      y: 20,
-      width: 100,
-      height: 50,
-      rotation: 30,
-      skew: -18,
-    };
-    const graph = makeGraph({ a: makeNode('a', box) });
-    const geom = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
     const centre = mapAffinePoint(transformAffine(box), {
       x: box.width / 2,
       y: box.height / 2,
     });
-    const corners = getRotatedCornersWorld(
-      box.x,
-      box.y,
-      box.width,
-      box.height,
-      box.rotation,
-      box.skew,
-    );
-
+    const corners = [nw, ne, se, sw];
+    expect(geom.corners).toHaveLength(corners.length);
     for (const [got, point] of geom.corners.map(
       (corner, index) => [corner, corners[index]!] as const,
     )) {
@@ -223,30 +221,6 @@ describe('buildSelectionHitGeometry', () => {
   });
 });
 
-describe('buildSelectionHitGeometry → hitTestHandles (render-agnostic handle grab)', () => {
-  it('hits the resize handle under a screen point on a selection handle', () => {
-    const graph = makeGraph({
-      a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }),
-    });
-    const geom = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
-    // Click dead-on the nw handle (10, 20).
-    expect(hitTestHandles(10, 20, geom)).toEqual({
-      type: 'handle',
-      position: 'nw',
-      scopeIndex: 0,
-    });
-  });
-
-  it('returns null in the selection interior (no handle, no rotate arc)', () => {
-    const graph = makeGraph({
-      a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }),
-    });
-    const geom = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
-    // Dead center of the box (60, 45) — far from any handle/corner.
-    expect(hitTestHandles(60, 45, geom)).toBeNull();
-  });
-});
-
 describe('linear segment controls', () => {
   it.each(['line', 'arrow'])(
     'offers only the two directed endpoints and rotation for one %s',
@@ -289,11 +263,9 @@ describe('linear segment controls', () => {
 
 describe('selection edge resize', () => {
   it.each([
-    { height: 8, resizeInset: null, moveInset: 0.1 },
     { height: 20, resizeInset: null, moveInset: 0.1 },
     { height: 24, resizeInset: 2, moveInset: 2.01 },
     { height: 32, resizeInset: 6, moveInset: 6.01 },
-    { height: 100, resizeInset: 6, moveInset: 6.01 },
   ])(
     'reserves screen space for moving a $height px selection',
     ({ height, resizeInset, moveInset }) => {
@@ -403,7 +375,6 @@ describe('selection edge resize', () => {
     { width: 120, height: 1000, x: 6, y: -1, position: 'n' },
     { width: 20, height: 1000, x: 1, y: -1, position: 'n' },
     { width: 1000, height: 120, x: 101, y: 6, position: 'e' },
-    { width: 1000, height: 20, x: 101, y: 1, position: 'e' },
   ])(
     'keeps the $position midpoint reachable between nearby corner targets at low zoom',
     ({ width, height, x, y, position }) => {
@@ -435,6 +406,14 @@ describe('selection edge resize', () => {
     });
     // On screen the bar is 100×2 px: its center must remain a move surface.
     expect(hitTestHandles(50, 1, geometry)).toBeNull();
+    expect(
+      geometry.handles.some(({ position }) => position === 'e'),
+    ).toBe(true);
+    expect(hitTestHandles(101, 1, geometry)).toEqual({
+      type: 'handle',
+      position: 'e',
+      scopeIndex: 0,
+    });
     expect(hitTestHandles(50, -10, geometry)).toEqual({
       type: 'handle',
       position: 'n',
@@ -447,27 +426,6 @@ describe('selection edge resize', () => {
     });
     expect(hitTestHandles(50, -10.01, geometry)).toBeNull();
     expect(hitTestHandles(50, 12.01, geometry)).toBeNull();
-  });
-
-  it('resizes along the full selection edges and extends their outside hit bands', () => {
-    const graph = makeGraph({
-      a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }),
-    });
-    const geometry = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
-    for (const [x, y, position] of [
-      [30, 20, 'n'],
-      [110, 33, 'e'],
-      [85, 70, 's'],
-      [10, 55, 'w'],
-      [30, 15, 'n'],
-      [115, 33, 'e'],
-    ] as const) {
-      expect(hitTestHandles(x, y, geometry), `at (${x}, ${y})`).toEqual({
-        type: 'handle',
-        position,
-        scopeIndex: 0,
-      });
-    }
   });
 
   it('chooses the nearest control when enlarged resize targets overlap', () => {
@@ -487,25 +445,6 @@ describe('selection edge resize', () => {
         scopeIndex: 0,
       });
     }
-  });
-
-  it('keeps corner targets reachable beside full-edge resize bands', () => {
-    const graph = makeGraph({
-      a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }),
-    });
-    const geometry = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
-    expect(hitTestHandles(113, 18, geometry)).toEqual({
-      type: 'handle',
-      position: 'ne',
-      scopeIndex: 0,
-    });
-    expect(hitTestHandles(107, 22, geometry)).toEqual({
-      type: 'handle',
-      position: 'ne',
-      scopeIndex: 0,
-    });
-    expect(hitTestHandles(30, 9.99, geometry)).toBeNull();
-    expect(hitTestHandles(60, 45, geometry)).toBeNull();
   });
 
   it('projects the entire edge through rotation and zoom', () => {

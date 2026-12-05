@@ -634,9 +634,7 @@ describe("projectSceneGeometry", () => {
     expect(isSceneGeometryResultCurrent(newer, 8)).toBe(true);
   });
 
-  it.each(ambientPerturbations)(
-    "is unchanged when forbidden ambient $name is perturbed",
-    ({ perturb }) => {
+  it("projects the same authored text under each forbidden ambient perturbation", () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode("frame", {
       transform: { x: 0, y: 0, width: 200, height: 50 },
@@ -675,13 +673,16 @@ describe("projectSceneGeometry", () => {
       maxPasses: 8,
     } as const;
     const before = projectSceneGeometry(graph, request);
-    perturb();
-
-    const after = projectSceneGeometry(graph, request);
-
-    expect(after).toEqual(before);
-    },
-  );
+    for (const { name, perturb } of ambientPerturbations) {
+      try {
+        perturb();
+        expect(projectSceneGeometry(graph, request), name).toEqual(before);
+      } finally {
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+      }
+    }
+  });
 
   it("rejects an allowed-id set containing a missing or duplicate node before projection", () => {
     const graph = createStandaloneSceneGraph();

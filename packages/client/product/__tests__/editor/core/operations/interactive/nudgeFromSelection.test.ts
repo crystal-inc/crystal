@@ -75,7 +75,7 @@ function addFlow(
 }
 
 describe('arrow keys on free layers (pixel nudge)', () => {
-  it('moves 1 world unit per press in each direction', async () => {
+  it('moves one world unit per direction and ten with Shift', async () => {
     addRect('a');
     select('a');
 
@@ -86,11 +86,6 @@ describe('arrow keys on free layers (pixel nudge)', () => {
     await nudgeFromSelection('left', 'nudge');
     await nudgeFromSelection('up', 'nudge');
     expect(position('a')).toEqual({ x: 10, y: 20 });
-  });
-
-  it('Shift moves by the big nudge (10)', async () => {
-    addRect('a');
-    select('a');
 
     await nudgeFromSelection('left', 'big-nudge');
     expect(position('a')).toEqual({ x: 0, y: 20 });
@@ -163,10 +158,25 @@ describe('arrow keys on free layers (pixel nudge)', () => {
 });
 
 describe('arrow keys on auto layout flow children (reorder)', () => {
-  it('Left/Right walk a horizontal flow; Up/Down do nothing', async () => {
+  it('walks and clamps horizontal flow with one undo per press and ignores the other axis', async () => {
     addFlow('row', 'horizontal', ['a', 'b', 'c']);
-    select('b');
+    const undoDepth = doc.undo.undoStackLength;
+    select('a');
+    await nudgeFromSelection('left', 'nudge');
+    expect(graph.getChildIds('row')).toEqual(['a', 'b', 'c']);
+    select('c');
+    await nudgeFromSelection('right', 'nudge');
+    expect(graph.getChildIds('row')).toEqual(['a', 'b', 'c']);
+    expect(doc.undo.undoStackLength).toBe(undoDepth);
 
+    await nudgeFromSelection('left', 'nudge');
+    expect(graph.getChildIds('row')).toEqual(['a', 'c', 'b']);
+    expect(doc.undo.peekUndoLabel()).toBe('Move layer');
+    expect(doc.undo.undoStackLength).toBe(undoDepth + 1);
+    doc.undo.undo();
+    expect(graph.getChildIds('row')).toEqual(['a', 'b', 'c']);
+
+    select('b');
     await nudgeFromSelection('right', 'nudge');
     expect(graph.getChildIds('row')).toEqual(['a', 'c', 'b']);
     await nudgeFromSelection('left', 'nudge');
@@ -198,17 +208,6 @@ describe('arrow keys on auto layout flow children (reorder)', () => {
 
     await nudgeFromSelection('left', 'nudge');
     expect(graph.getChildIds('wrap')).toEqual(['a', 'c', 'b']);
-  });
-
-  it('clamps at both ends', async () => {
-    addFlow('row', 'horizontal', ['a', 'b', 'c']);
-    select('a');
-    await nudgeFromSelection('left', 'nudge');
-    expect(graph.getChildIds('row')).toEqual(['a', 'b', 'c']);
-
-    select('c');
-    await nudgeFromSelection('right', 'nudge');
-    expect(graph.getChildIds('row')).toEqual(['a', 'b', 'c']);
   });
 
   it('moves a multi-selection as one block, clamped at the end', async () => {
@@ -243,16 +242,6 @@ describe('arrow keys on auto layout flow children (reorder)', () => {
 
     await nudgeFromSelection('left', 'nudge');
     expect(graph.getChildIds('row')).toEqual(['a', 'b']);
-  });
-
-  it('lands each press as one undo entry, the layers-panel move', async () => {
-    addFlow('row', 'horizontal', ['a', 'b', 'c']);
-    select('c');
-
-    await nudgeFromSelection('left', 'nudge');
-    expect(doc.undo.peekUndoLabel()).toBe('Move layer');
-    doc.undo.undo();
-    expect(graph.getChildIds('row')).toEqual(['a', 'b', 'c']);
   });
 
   it('steps every container of a multi-parent selection in ONE action', async () => {

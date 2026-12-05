@@ -361,40 +361,6 @@ describe('DeltaSerializerV2', () => {
     expect(view.getUint8(f1 + 1)).toBe(18);
   });
 
-  it('REORDER: graph reorderChildren emits parent + full ordered child list', () => {
-    const g = createStandaloneSceneGraph();
-    const frame = createTestNode('frame');
-    g.addNode(frame, null);
-    const a = createTestNode('rect');
-    const b = createTestNode('rect');
-    const c = createTestNode('rect');
-    g.addNode(a, frame.id);
-    g.addNode(b, frame.id);
-    g.addNode(c, frame.id);
-
-    const s = new DeltaSerializerV2(g, new LocalScene(g));
-    s.serializeBulk();
-    g.reorderChildren(frame.id, [c.id, a.id, b.id]);
-
-    const view = new DataView(s.serializeIncremental());
-    const reorders = readRecords(view).filter((r) => r.op === OPS.REORDER);
-    expect(reorders).toHaveLength(1);
-    const { bodyOff, bodyLen } = recordAt(reorders, 0);
-    expect(view.getUint32(bodyOff, true)).toBe(s.internedId(frame.id));
-    expect(view.getUint32(bodyOff + 4, true)).toBe(3); // count
-    expect(bodyLen).toBe(8 + 4 * 3);
-    const ids = [
-      view.getUint32(bodyOff + 8, true),
-      view.getUint32(bodyOff + 12, true),
-      view.getUint32(bodyOff + 16, true),
-    ];
-    expect(ids).toEqual([
-      s.internedId(c.id),
-      s.internedId(a.id),
-      s.internedId(b.id),
-    ]);
-  });
-
   it('keeps structural child order independent from auto-layout paint order', () => {
     const g = createStandaloneSceneGraph();
     const frame = createTestNode('frame', {
@@ -477,17 +443,20 @@ describe('DeltaSerializerV2', () => {
     expect(frameReads).toHaveLength(3);
   });
 
-  it('insert-at-index emits a REORDER carrying the true mid-list order', () => {
+  it('emits exact child order for middle insertion and reorder, but no redundant append record', () => {
     const g = createStandaloneSceneGraph();
     const frame = createTestNode('frame');
     g.addNode(frame, null);
     const a = createTestNode('rect');
     const b = createTestNode('rect');
     g.addNode(a, frame.id);
-    g.addNode(b, frame.id);
 
     const s = new DeltaSerializerV2(g, new LocalScene(g));
     s.serializeBulk();
+
+    g.addNode(b, frame.id);
+    const appended = readRecords(new DataView(s.serializeIncremental()));
+    expect(appended.filter((record) => record.op === OPS.REORDER)).toHaveLength(0);
 
     // Insert mid-list: the mirror's upsert APPENDS, so [a, b, c] is what it
     // would predictably hold — the true order [a, c, b] needs a REORDER.
@@ -517,21 +486,20 @@ describe('DeltaSerializerV2', () => {
       s.internedId(c.id),
       s.internedId(b.id),
     ]);
-  });
 
-  it('append-at-end emits NO REORDER (mirror append already matches)', () => {
-    const g = createStandaloneSceneGraph();
-    const frame = createTestNode('frame');
-    g.addNode(frame, null);
-    g.addNode(createTestNode('rect'), frame.id);
-
-    const s = new DeltaSerializerV2(g, new LocalScene(g));
-    s.serializeBulk();
-    g.addNode(createTestNode('rect'), frame.id); // appended at the end
-
-    const view = new DataView(s.serializeIncremental());
-    const reorders = readRecords(view).filter((r) => r.op === OPS.REORDER);
-    expect(reorders).toHaveLength(0);
+    g.reorderChildren(frame.id, [c.id, a.id, b.id]);
+    const reorderedView = new DataView(s.serializeIncremental());
+    const explicit = readRecords(reorderedView).filter((record) => record.op === OPS.REORDER);
+    expect(explicit).toHaveLength(1);
+    const reorder = recordAt(explicit, 0);
+    expect(reorderedView.getUint32(reorder.bodyOff, true)).toBe(s.internedId(frame.id));
+    expect(reorderedView.getUint32(reorder.bodyOff + 4, true)).toBe(3);
+    expect(reorder.bodyLen).toBe(8 + 4 * 3);
+    expect([
+      reorderedView.getUint32(reorder.bodyOff + 8, true),
+      reorderedView.getUint32(reorder.bodyOff + 12, true),
+      reorderedView.getUint32(reorder.bodyOff + 16, true),
+    ]).toEqual([s.internedId(c.id), s.internedId(a.id), s.internedId(b.id)]);
   });
 
   it('flipHorizontal sets CORE flag bit', () => {
