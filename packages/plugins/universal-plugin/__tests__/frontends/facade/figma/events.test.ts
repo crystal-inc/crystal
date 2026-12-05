@@ -101,17 +101,11 @@ describe('figma.on / once / off', () => {
     ]);
   });
 
-  it('figma.on("timerstart") throws Unimplemented (no surface backing)', () => {
+  it('rejects unsupported figma events', () => {
     const { events } = makeFakeEvents();
     const hub = createEventsHub(events, new AbortController().signal);
     const figma = figmaWithHub(hub);
     expect(() => figma.on('timerstart', () => {})).toThrow(Unimplemented);
-  });
-
-  it('figma.on("run") throws Unimplemented (lifecycle deferred to the session runner, R3)', () => {
-    const { events } = makeFakeEvents();
-    const hub = createEventsHub(events, new AbortController().signal);
-    const figma = figmaWithHub(hub);
     expect(() => figma.on('run', () => {})).toThrow(Unimplemented);
   });
 
