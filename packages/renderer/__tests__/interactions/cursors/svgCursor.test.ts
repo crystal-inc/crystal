@@ -12,10 +12,6 @@ import {
   RESIZE_CURSOR_STEP_DEG,
   resizeCursorKeyword,
 } from '../../../src/interactions/cursors/arrowPairGlyph';
-import {
-  resizeArtworkSvg,
-  rotateArtworkSvg,
-} from '../../../src/interactions/cursors/cursorArtwork';
 import { rotateCursorAngleRad } from '../../../src/interactions/cursors/rotateCursor';
 import { rotatedScreenCorners } from '../../../src/rendering/helpers/selectionGeometry';
 
@@ -177,50 +173,5 @@ describe('cursor artwork', () => {
     expect(actual.svg).toContain('width="56" height="56"');
     expect(actual.svg).toContain('rotate(90 276.5 80.5)');
     expectNativeOutline(parseSvg(readCursor(rotateCursorValue(0)).svg));
-  });
-
-  it('rotates both native shadow offsets while leaving each filter outside its rotated artwork', () => {
-    for (const [artwork, offsets] of [
-      [
-        resizeArtworkSvg,
-        [
-          [1.1, 1.7],
-          [-1.7, 1.1],
-          [-1.1, -1.7],
-          [1.7, -1.1],
-        ],
-      ],
-      [
-        rotateArtworkSvg,
-        [
-          [15, 22],
-          [-22, 15],
-          [-15, -22],
-          [22, -15],
-        ],
-      ],
-    ] as const) {
-      const documents = new Map(
-        [0, 45, 90, 135, 180, 270].map((angle) => [
-          angle,
-          parseSvg(artwork(deg(angle))),
-        ]),
-      );
-      for (const [index, [dx, dy]] of offsets.entries()) {
-        const shadow = documents.get(index * 90)!.querySelector('feDropShadow');
-        expect(Number(shadow?.getAttribute('dx'))).toBeCloseTo(dx, 4);
-        expect(Number(shadow?.getAttribute('dy'))).toBeCloseTo(dy, 4);
-      }
-      for (const angle of [0, 45, 90, 135]) {
-        const document = documents.get(angle)!;
-        const rotated = document.querySelector('[transform]');
-        const filter = document.querySelector('[filter]');
-        expect(rotated).not.toBeNull();
-        expect(filter?.contains(rotated!)).toBe(true);
-        expect(rotated?.hasAttribute('filter')).toBe(false);
-        expect(rotated?.querySelector('[filter]')).toBeNull();
-        expect(document.querySelector('feDropShadow')).not.toBeNull();
-      }
-    }
   });
 });

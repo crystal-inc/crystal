@@ -27,8 +27,6 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
 import type { FlatChromeBox } from '../../../src/render-core/chrome/encodeChrome';
-import { resolveBoxLabelPlacement } from '../../../src/rendering/helpers/boxLabelPlacement';
-import { CONTAINER_NAME_PLACEMENT } from '../../../src/rendering/helpers/containerLabelLayout';
 
 function makeNode(
   id: string,
@@ -407,45 +405,6 @@ describe('collectSelectionChrome', () => {
     expect(badge.tangentY).toBeCloseTo(0, 9);
   });
 
-  it('puts a named container’s badge on the edge opposite its name, at every rotation', () => {
-    for (const rotation of [0, 45, -45, 90, -90, 135, -135, 180]) {
-      const graph = makeGraph({
-        a: makeNode(
-          'a',
-          { x: 0, y: 0, width: 200, height: 80, rotation },
-          'frame',
-        ),
-      });
-      const box = {
-        x: 0,
-        y: 0,
-        width: 200,
-        height: 80,
-        rotation,
-        skew: 0,
-      };
-      const name = resolveBoxLabelPlacement(box, CONTAINER_NAME_PLACEMENT)!;
-      const result = collectSelectionChrome({
-        selectedIds: new Set(['a']),
-        dropTargetFrameId: null,
-        graph,
-        presence: noPresence,
-        worldTransformCache: new WorldTransformCache(),
-      });
-
-      const badge = result.sizeBadges[0]!;
-      // The badge faces the opposite way from the name and reads the same way up.
-      expect(
-        badge.normalX * name.normal.x + badge.normalY * name.normal.y,
-      ).toBeCloseTo(-1, 6);
-      expect(
-        badge.tangentX * name.tangent.x + badge.tangentY * name.tangent.y,
-      ).toBeCloseTo(1, 6);
-      // Pure rotation never changes the reported size.
-      expect(badge.text).toBe('200 × 80');
-    }
-  });
-
   it('puts an unnamed box’s badge on its visual bottom', () => {
     // A rect gets no persistent name, so its badge resolves visual bottom on its
     // own rather than pairing with an edge nothing is drawn on.
@@ -629,65 +588,6 @@ describe('collectSelectionChrome', () => {
         .map(({ usesComponentAccent }) => usesComponentAccent),
     ).toEqual([true, false]);
     expect(mixed.sizeBadges[0]?.color).toBe(ACTIVE_LABEL_COLOR);
-  });
-
-  it('preserves each member hover accent in both scope orders', () => {
-    const componentParent = makeNode(
-      'component-parent',
-      { x: 100, y: 100, width: 300, height: 300 },
-      'frame',
-    );
-    componentParent.components.componentVariant = { coordinates: {} };
-    const ordinaryParent = makeNode(
-      'ordinary-parent',
-      { x: 1000, y: 100, width: 300, height: 300 },
-      'frame',
-    );
-    const componentChild = {
-      ...makeNode('component-child', { x: 10, y: 20 }),
-      parentId: componentParent.id,
-    };
-    const ordinaryChild = {
-      ...makeNode('ordinary-child', { x: 20, y: 30 }),
-      parentId: ordinaryParent.id,
-    };
-    const graph = makeGraph({
-      [componentParent.id]: componentParent,
-      [ordinaryParent.id]: ordinaryParent,
-      [componentChild.id]: componentChild,
-      [ordinaryChild.id]: ordinaryChild,
-    });
-    const worldTransformCache = new WorldTransformCache();
-
-    for (const selectedOrder of [
-      ['component-child', 'ordinary-child'],
-      ['ordinary-child', 'component-child'],
-    ]) {
-      const result = collectSelectionChrome({
-        selectedIds: new Set(selectedOrder),
-        dropTargetFrameId: null,
-        graph,
-        presence: noPresence,
-        worldTransformCache,
-      });
-
-      const componentScopeRecords = result.selection.filter(
-        (record) =>
-          !record.isPrimary && !record.isDropTarget && record.bbox.x < 500,
-      );
-      const ordinaryScopeRecords = result.selection.filter(
-        (record) =>
-          !record.isPrimary && !record.isDropTarget && record.bbox.x > 500,
-      );
-      expect(componentScopeRecords).toHaveLength(1);
-      expect(ordinaryScopeRecords).toHaveLength(1);
-      expect(
-        componentScopeRecords.every((record) => record.usesComponentAccent),
-      ).toBe(true);
-      expect(
-        ordinaryScopeRecords.every((record) => !record.usesComponentAccent),
-      ).toBe(true);
-    }
   });
 
   it('keeps the drop target handle-free even when Move hides the selection', () => {

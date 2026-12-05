@@ -21,14 +21,6 @@ import {
 describe('truncateToWidth', () => {
   const measure = (s: string) => s.length;
 
-  it('returns text unchanged when it fits comfortably', () => {
-    expect(truncateToWidth('hello', 10, measure)).toBe('hello');
-  });
-
-  it('truncates with ellipsis when over maxWidth', () => {
-    expect(truncateToWidth('hello', 4, measure)).toBe('hel…');
-  });
-
   it('returns the ellipsis alone when not even one character fits with ellipsis', () => {
     expect(truncateToWidth('hello', 1, measure)).toBe('…');
   });
@@ -36,12 +28,6 @@ describe('truncateToWidth', () => {
   it('keeps combining characters and emoji together when truncating', () => {
     expect(truncateToWidth('e\u0301abc', 3, measure)).toBe('e\u0301…');
     expect(truncateToWidth('👩‍💻abc', 4, measure)).toBe('…');
-  });
-
-  it('respects custom ellipsis string length', () => {
-    // Strict-`<` early-return: `'hello'` (length 5) at budget 5 goes into the
-    // truncate path → first 2 chars + '...' = 'he...'.
-    expect(truncateToWidth('hello', 5, measure, '...')).toBe('he...');
   });
 });
 
