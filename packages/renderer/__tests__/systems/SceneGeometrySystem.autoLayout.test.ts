@@ -467,7 +467,7 @@ describe('SceneGeometrySystem — same-frame convergence (§14.9)', () => {
     });
   });
 
-  it('re-feeds reflowed child ids into THIS frame dirty set + nodeTouches', () => {
+  it('re-feeds every moved child and preserves existing component touches', () => {
     const g = createStandaloneSceneGraph();
     const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
@@ -489,6 +489,8 @@ describe('SceneGeometrySystem — same-frame convergence (§14.9)', () => {
     system.init(makeContext(g));
 
     const dirty = emptyDirty();
+    dirty.nodes.add(a.id);
+    dirty.nodeTouches.set(a.id, new Set<keyof NodeComponents>(['fills']));
     system.update(dirty);
 
     // Each reflowed child must be re-fed into THIS frame's dirty set so
@@ -496,7 +498,9 @@ describe('SceneGeometrySystem — same-frame convergence (§14.9)', () => {
     expect(dirty.nodes.has(a.id)).toBe(true);
     expect(dirty.nodes.has(b.id)).toBe(true);
     // Precise component touch drives the transform-vs-geometry split.
-    expect(dirty.nodeTouches.get(a.id)?.has('transform')).toBe(true);
+    expect(dirty.nodeTouches.get(a.id)).toEqual(
+      new Set(['fills', 'transform']),
+    );
     expect(dirty.nodeTouches.get(b.id)?.has('transform')).toBe(true);
   });
 
@@ -523,31 +527,6 @@ describe('SceneGeometrySystem — same-frame convergence (§14.9)', () => {
     // (the DirtyTracker contract forbids touches alongside __all__).
     expect(dirty.nodeTouches.size).toBe(0);
     expect(dirty.nodes.has(child.id)).toBe(false);
-  });
-
-  it('merges transform into an existing nodeTouches entry for a reflowed child', () => {
-    const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
-    });
-    g.addNode(frame);
-    g.updateComponent(frame.id, 'children', { flexLayout: SYSTEM_LAYOUT });
-    const child = createNode('rect', {
-      transform: { x: 999, y: 999, width: 50, height: 50, rotation: 0 },
-    });
-    g.addNode(child, frame.id);
-
-    const system = new SceneGeometrySystem();
-    system.init(makeContext(g));
-
-    const dirty = emptyDirty();
-    dirty.nodes.add(child.id);
-    dirty.nodeTouches.set(child.id, new Set<keyof NodeComponents>(['fills']));
-    system.update(dirty);
-
-    const touched = dirty.nodeTouches.get(child.id);
-    expect(touched?.has('fills')).toBe(true);
-    expect(touched?.has('transform')).toBe(true);
   });
 
   it('[AL-PROPERTY-002] settles on the second update: no writes, no new dirty ids (idempotent)', () => {

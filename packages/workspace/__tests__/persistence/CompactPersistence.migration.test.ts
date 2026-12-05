@@ -383,17 +383,6 @@ it('blocks an upgrade while another compact author remains open', async () => {
   ).toBe(5);
 });
 
-it('refuses a real upgrade without Web Locks while current copy access remains available', async () => {
-  vi.stubGlobal('navigator', {});
-  const name = `compact-upgrade-no-locks-${crypto.randomUUID()}`;
-  const source = await seed(name);
-  await expect(
-    source.persistence.publishUpgrade(source.stored, prepared()),
-  ).rejects.toThrow('requires Web Locks');
-  expect((await open(name)).stored).toEqual(source.stored);
-  expect(await backups(name)).toEqual([]);
-});
-
 it('refuses another compact opener while the publication owns exclusive admission', async () => {
   const name = `compact-upgrade-new-author-${crypto.randomUUID()}`;
   const source = await seed(name);
@@ -415,33 +404,38 @@ it('refuses another compact opener while the publication owns exclusive admissio
   await expect(opening).rejects.toThrow('being imported');
 });
 
-it('requires Web Locks for an incoming replacement that also needs a real schema migration', async () => {
+it('requires Web Locks only for schema migration on an existing compact source', async () => {
   vi.stubGlobal('navigator', {});
-  const name = `compact-replacement-upgrade-no-locks-${crypto.randomUUID()}`;
+  const name = `compact-migration-no-locks-${crypto.randomUUID()}`;
   const source = await seed(name);
   const migration = prepared();
+  const expectSourceUnchanged = async () => {
+    const reader = await open(name);
+    try {
+      expect(reader.stored).toEqual(source.stored);
+      expect(await backups(name)).toEqual([]);
+    } finally {
+      await reader.persistence.destroy();
+    }
+  };
+
+  await expect(
+    source.persistence.publishUpgrade(source.stored, migration),
+  ).rejects.toThrow('requires Web Locks');
+  await expectSourceUnchanged();
   await expect(
     source.persistence.publishReplacement(source.stored, migration, migration),
   ).rejects.toThrow('requires Web Locks');
-  expect((await open(name)).stored).toEqual(source.stored);
-  expect(await backups(name)).toEqual([]);
-});
+  await expectSourceUnchanged();
 
-it('keeps current-schema replacement available without Web Locks', async () => {
-  vi.stubGlobal('navigator', {});
-  const name = `compact-current-replacement-no-locks-${crypto.randomUUID()}`;
-  const source = await seed(name);
   const published = await source.persistence.publishReplacement(
     source.stored,
-    prepared(),
+    migration,
   );
   expect(published.cursor).toBeNull();
+  const reopened = await open(name);
   expect(
-    decodeSnapshot((await open(name)).stored.snapshot!).get(
-      'meta',
-      'meta',
-      'storeVersion',
-    ),
+    decodeSnapshot(reopened.stored.snapshot!).get('meta', 'meta', 'storeVersion'),
   ).toBe(5);
 });
 

@@ -51,12 +51,9 @@ describe('applyOps invariants', () => {
     },
   );
 
-  it.prop([arbitraryBatches])('a rejected batch leaves the state exactly as it was', (batches) => {
-    expect(sequence(batches).rejectedUnchanged).toBe(true);
-  });
-
-  it.prop([arbitraryBatches])('owner references always resolve to an allowed kind, and placements never cycle', (batches) => {
-    const { state } = sequence(batches);
+  it.prop([arbitraryBatches])('batch rejection is atomic and accepted placements keep valid, acyclic ownership', (batches) => {
+    const { state, rejectedUnchanged } = sequence(batches);
+    expect(rejectedUnchanged).toBe(true);
     for (const kind of ENTITY_KINDS) {
       const rule = OWNER_RULES[kind];
       if (rule === null) continue;

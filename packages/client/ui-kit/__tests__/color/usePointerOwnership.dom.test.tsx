@@ -35,20 +35,28 @@ function installCapture(element: HTMLElement) {
 }
 
 describe('usePointerOwnership', () => {
-  it('owns one pointer and ignores foreign move/up events', () => {
+  it('owns a single pointer without bubbling start or accepting foreign move/up events', () => {
     const onUpdate = vi.fn();
     const onCommit = vi.fn();
-    render(<Harness onUpdate={onUpdate} onCommit={onCommit} />);
+    const parentPointerDown = vi.fn();
+    render(
+      <div onPointerDown={parentPointerDown}>
+        <Harness onUpdate={onUpdate} onCommit={onCommit} />
+      </div>,
+    );
     const surface = screen.getByLabelText('surface');
     installCapture(surface);
 
     fireEvent(surface, pointer('pointerdown', 7, 10));
+    expect(parentPointerDown).not.toHaveBeenCalled();
     fireEvent(surface, pointer('pointermove', 8, 20));
     fireEvent(surface, pointer('pointerup', 8, 20));
     fireEvent(surface, pointer('pointermove', 7, 30));
     fireEvent(surface, pointer('pointerup', 7, 30));
 
-    expect(onUpdate.mock.calls.map(([event]) => event.clientX)).toEqual([10, 30]);
+    expect(onUpdate.mock.calls.map(([event]) => event.clientX)).toEqual([
+      10, 30,
+    ]);
     expect(onCommit).toHaveBeenCalledTimes(1);
   });
 
@@ -80,20 +88,5 @@ describe('usePointerOwnership', () => {
     fireEvent(surface, pointer('pointerdown', 3));
     view.unmount();
     expect(onCancel).toHaveBeenCalledTimes(2);
-  });
-
-  it('does not bubble drag start into a parent add action', () => {
-    const parentPointerDown = vi.fn();
-    render(
-      <div onPointerDown={parentPointerDown}>
-        <Harness />
-      </div>,
-    );
-    const surface = screen.getByLabelText('surface');
-    installCapture(surface);
-
-    fireEvent(surface, pointer('pointerdown', 1));
-
-    expect(parentPointerDown).not.toHaveBeenCalled();
   });
 });

@@ -14,7 +14,7 @@
 // sources.
 
 /** The `sessionStorage` key and the query parameter share one name. */
-export const GPU_TIMING_OPT_IN_KEY = 'glaze.gpuTiming';
+export const GPU_TIMING_OPT_IN_KEY = 'crystal.gpuTiming';
 
 /** The subset of `Storage` this reads and writes. */
 export interface OptInStorage {
@@ -30,7 +30,7 @@ const FALSE_VALUES = new Set(['0', 'false', 'off', 'no']);
  * Whether GPU timing should start enabled for this tab.
  *
  * A query parameter wins over the stored value and is persisted into it, so
- * `?glaze.gpuTiming=1` switches the tab on and `=0` switches it back off. With
+ * `?crystal.gpuTiming=1` switches the tab on and `=0` switches it back off. With
  * no parameter the stored value answers, and with neither the answer is `false`
  * — the default is always off.
  */
@@ -70,7 +70,7 @@ function readQuery(search: string | null | undefined): boolean | null {
   const raw = params.get(GPU_TIMING_OPT_IN_KEY);
   if (raw === null) return null;
   const value = raw.trim().toLowerCase();
-  // A bare `?glaze.gpuTiming` is a request to switch it on.
+  // A bare `?crystal.gpuTiming` is a request to switch it on.
   if (value === '') return true;
   if (TRUE_VALUES.has(value)) return true;
   if (FALSE_VALUES.has(value)) return false;

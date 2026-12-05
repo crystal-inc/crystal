@@ -72,7 +72,7 @@ async function revokeDuring(
     release();
   }
 }
-it('rolls back the actual raw page rename when access changes before asynchronous commit', async () => {
+it('restores raw page names and individually denied page and group operations', async () => {
   const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
   docs.push(doc);
   const page = doc.getPages()[0]!;
@@ -84,46 +84,35 @@ it('rolls back the actual raw page rename when access changes before asynchronou
     );
   });
   expect(doc.getPage(page.id)?.name).toBe('Saved');
-});
-it.each([
-  'create-page',
-  'delete-page',
-  'create-group',
-  'delete-group',
-] as const)(
-  'compensates raw atomic structural %s after revocation',
-  async (operation) => {
-    const doc = await WorkspaceTesting.open({
-      workspaceId: crypto.randomUUID(),
-    });
-    docs.push(doc);
-    const page = doc.getPages()[0]!;
-    const secondId = doc.addPage('Second');
-    const group =
-      operation === 'delete-group'
-        ? doc.addPageGroup('Original', 'gray', [page.id])
-        : undefined;
-    const before = {
-      pages: doc
-        .getPages()
-        .map((p) => ({ id: p.id, name: p.name, groupId: p.groupId })),
-      groups: doc.getPageGroups(),
-    };
+
+  const secondId = doc.addPage('Second');
+  const readStructure = () => ({
+    pages: doc
+      .getPages()
+      .map((p) => ({ id: p.id, name: p.name, groupId: p.groupId })),
+    groups: doc.getPageGroups(),
+  });
+  const loose = readStructure();
+  for (const [label, write] of [
+    ['create page', () => doc.addPage('Temporary')],
+    ['delete page', () => doc.removePage(secondId)],
+    ['create group', () => doc.addPageGroup('Temporary', 'gray', [page.id])],
+  ] as const) {
     await revokeDuring(doc, () => {
-      if (operation === 'create-page') doc.addPage('Temporary');
-      if (operation === 'delete-page') doc.removePage(secondId);
-      if (operation === 'create-group')
-        doc.addPageGroup('Temporary', 'gray', [page.id]);
-      if (operation === 'delete-group') doc.ungroupPageGroup(group!);
+      write();
+      expect(readStructure(), label).not.toEqual(loose);
     });
-    expect({
-      pages: doc
-        .getPages()
-        .map((p) => ({ id: p.id, name: p.name, groupId: p.groupId })),
-      groups: doc.getPageGroups(),
-    }).toEqual(before);
-  },
-);
+    expect(readStructure(), label).toEqual(loose);
+  }
+
+  const group = doc.addPageGroup('Original', 'gray', [page.id]);
+  const grouped = readStructure();
+  await revokeDuring(doc, () => {
+    doc.ungroupPageGroup(group);
+    expect(readStructure()).toEqual(loose);
+  });
+  expect(readStructure()).toEqual(grouped);
+});
 
 it('preserves remote same-value metadata and other-key edits while restoring only local scalars', async () => {
   const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
@@ -226,29 +215,30 @@ it('preserves a concurrent remote page and isolates compensation from another li
   expect(other.getPages()[0]!.name).toBe('Independent');
 });
 
-it.each(['page', 'group'] as const)(
-  'restores earlier scalar rename when a later %s deletion is compensated',
-  async (kind) => {
-    const doc = await WorkspaceTesting.open({
-      workspaceId: crypto.randomUUID(),
-    });
-    docs.push(doc);
-    const page = doc.getPages()[0]!;
-    const group = doc.addPageGroup('Saved group', 'gray', [page.id]);
-    doc.renamePage(page.id, 'Saved page');
-    await revokeDuring(doc, () => {
-      if (kind === 'page') {
-        doc.renamePage(page.id, 'Temporary page');
-        doc.removePage(page.id);
-      } else {
-        doc.renamePageGroup(group, 'Temporary group');
-        doc.ungroupPageGroup(group);
-      }
-    });
-    expect(doc.getPage(page.id)?.name).toBe('Saved page');
-    expect(doc.getPageGroups()[0]?.name).toBe('Saved group');
-  },
-);
+it('restores earlier page and group names after separately denied deletions', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
+  docs.push(doc);
+  const page = doc.getPages()[0]!;
+  const group = doc.addPageGroup('Saved group', 'gray', [page.id]);
+  doc.renamePage(page.id, 'Saved page');
+  await revokeDuring(doc, () => {
+    doc.renamePage(page.id, 'Temporary page');
+    doc.removePage(page.id);
+    expect(doc.getPage(page.id)).toBeUndefined();
+  });
+  expect(doc.getPage(page.id)?.name).toBe('Saved page');
+  expect(doc.getPage(page.id)?.groupId).toBe(group);
+  expect(doc.getPageGroups()[0]?.name).toBe('Saved group');
+
+  await revokeDuring(doc, () => {
+    doc.renamePageGroup(group, 'Temporary group');
+    doc.ungroupPageGroup(group);
+    expect(doc.getPageGroups()).toEqual([]);
+  });
+  expect(doc.getPage(page.id)?.name).toBe('Saved page');
+  expect(doc.getPage(page.id)?.groupId).toBe(group);
+  expect(doc.getPageGroups()[0]?.name).toBe('Saved group');
+});
 
 it('preserves the remote scalar winner through later local deletion and structural restoration', async () => {
   const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });

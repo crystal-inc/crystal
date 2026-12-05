@@ -22,10 +22,14 @@ describe('wrapped Auto Layout insertion policy', () => {
     item('d', 80, 60),
   ];
 
-  it('uses the visual line before the main-axis midpoint', () => {
+  it('uses the visual rows and midpoints, or the flat order when wrapping is disabled', () => {
+    // The same structural index represents two different visible row edges.
     expect(
-      resolveAutoLayoutInsertionSlot(wrapped, 20, 70, 'horizontal', true).index,
-    ).toBe(2);
+      resolveAutoLayoutInsertionSlot(wrapped, 140, 20, 'horizontal', true),
+    ).toEqual({ index: 2, line: 0 });
+    expect(
+      resolveAutoLayoutInsertionSlot(wrapped, 20, 70, 'horizontal', true),
+    ).toEqual({ index: 2, line: 1 });
     expect(
       resolveAutoLayoutInsertionSlot(wrapped, 75, 70, 'horizontal', true).index,
     ).toBe(3);
@@ -33,18 +37,7 @@ describe('wrapped Auto Layout insertion policy', () => {
       resolveAutoLayoutInsertionSlot(wrapped, 140, 70, 'horizontal', true)
         .index,
     ).toBe(4);
-  });
 
-  it('names the chosen line so a row end differs from the next row start', () => {
-    expect(
-      resolveAutoLayoutInsertionSlot(wrapped, 140, 20, 'horizontal', true),
-    ).toEqual({ index: 2, line: 0 });
-    expect(
-      resolveAutoLayoutInsertionSlot(wrapped, 20, 70, 'horizontal', true),
-    ).toEqual({ index: 2, line: 1 });
-  });
-
-  it('chooses the nearest line above, between, and below line bands', () => {
     expect(
       resolveAutoLayoutInsertionSlot(wrapped, 20, -20, 'horizontal', true)
         .index,
@@ -56,9 +49,14 @@ describe('wrapped Auto Layout insertion policy', () => {
       resolveAutoLayoutInsertionSlot(wrapped, 20, 200, 'horizontal', true)
         .index,
     ).toBe(2);
+
+    expect(
+      resolveAutoLayoutInsertionSlot(wrapped, 75, 200, 'horizontal', false)
+        .index,
+    ).toBe(1);
   });
 
-  it('splits equal-x one-item rows by their cross-axis geometry', () => {
+  it('splits equal-x rows and recovers when the supplied line counts are stale', () => {
     const onePerRow = [
       item('a', 10, 10),
       item('b', 10, 60),
@@ -73,22 +71,15 @@ describe('wrapped Auto Layout insertion policy', () => {
       resolveAutoLayoutInsertionSlot(onePerRow, 20, 120, 'horizontal', true)
         .index,
     ).toBe(2);
-  });
-
-  it('keeps signed primary-axis overlap on one visual row', () => {
-    const overlapping = [item('a', 80, 10), item('b', 20, 10)];
 
     expect(
-      resolveAutoLayoutInsertionSlot(overlapping, 500, 200, 'horizontal', true)
-        .index,
-    ).toBe(2);
-  });
-
-  it('keeps the flat midpoint policy when wrapping is disabled', () => {
-    expect(
-      resolveAutoLayoutInsertionSlot(wrapped, 75, 200, 'horizontal', false)
-        .index,
-    ).toBe(1);
+      classifyAutoLayoutLines(
+        onePerRow.slice(0, 2),
+        'horizontal',
+        true,
+        [3],
+      ),
+    ).toHaveLength(2);
   });
 
   it('uses vertical midpoints for an unwrapped vertical layout', () => {
@@ -114,11 +105,9 @@ describe('slot before a placed item', () => {
   it("sits on the item's own line, so a Wrap row start is not the row above's end", () => {
     expect(autoLayoutSlotBefore(lines, 2)).toEqual({ index: 2, line: 1 });
     expect(autoLayoutSlotBefore(lines, 1)).toEqual({ index: 1, line: 0 });
-  });
-
-  it('falls back to the last line past the final item', () => {
     expect(autoLayoutSlotBefore(lines, 3)).toEqual({ index: 3, line: 1 });
   });
+
 });
 
 describe('Auto Layout structural insertion index', () => {
@@ -131,23 +120,11 @@ describe('Auto Layout structural insertion index', () => {
   ];
   const flow = ['flow-a', 'flow-b'];
 
-  it.each([
-    { name: 'before', flowSlot: 0, expected: 1 },
-    { name: 'between', flowSlot: 1, expected: 3 },
-    { name: 'after', flowSlot: 2, expected: 4 },
-  ])(
-    'maps a $name flow slot into the full child list',
-    ({ flowSlot, expected }) => {
-      expect(resolveAutoLayoutStructuralIndex(structural, flow, flowSlot)).toBe(
-        expected,
-      );
-    },
-  );
-
-  it('appends when the layout has no visible flow children', () => {
-    expect(resolveAutoLayoutStructuralIndex(structural, [], 0)).toBe(
-      structural.length,
-    );
+  it('maps before, between and after flow slots and appends when there are no flow children', () => {
+    expect(resolveAutoLayoutStructuralIndex(structural, flow, 0)).toBe(1);
+    expect(resolveAutoLayoutStructuralIndex(structural, flow, 1)).toBe(3);
+    expect(resolveAutoLayoutStructuralIndex(structural, flow, 2)).toBe(4);
+    expect(resolveAutoLayoutStructuralIndex(structural, [], 0)).toBe(structural.length);
   });
 });
 
@@ -186,25 +163,19 @@ describe('shared Auto Layout visual lines', () => {
     ).toBe(0);
   });
 
-  it('ignores stale line counts that do not account for the supplied flow children', () => {
-    expect(
-      classifyAutoLayoutLines(
-        [item('a', 10, 10), item('b', 10, 60)],
-        'horizontal',
-        true,
-        [3],
-      ),
-    ).toHaveLength(2);
-  });
-
-  it('keeps negative main-axis overlap in structural flow order', () => {
+  it('keeps negative overlap on one visual row in structural order', () => {
+    const items = [item('a', 80, 10), item('b', 20, 10)];
     const lines = classifyAutoLayoutLines(
-      [item('a', 80, 10), item('b', 20, 10)],
+      items,
       'horizontal',
       true,
     );
     expect(lines).toHaveLength(1);
     expect(lines[0]?.items.map(({ id }) => id)).toEqual(['a', 'b']);
+    expect(
+      resolveAutoLayoutInsertionSlot(items, 500, 200, 'horizontal', true)
+        .index,
+    ).toBe(2);
   });
 
   it('uses a single vertical line even for a stale wrap flag', () => {

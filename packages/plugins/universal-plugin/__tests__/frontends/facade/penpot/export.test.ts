@@ -20,30 +20,14 @@ import { makeFakeSessionBackend, rich } from '../../../session/_fakeSessionBacke
  */
 
 describe('mapPenpotExportConfig (host config → neutral)', () => {
-  it('png stays png (scale forwarded)', () => {
-    expect(mapPenpotExportConfig({ type: 'png', scale: 2 })).toEqual({ format: 'png', scale: 2 });
-  });
-
-  it('jpeg → jpg', () => {
-    expect(mapPenpotExportConfig({ type: 'jpeg', scale: 3 })).toEqual({ format: 'jpg', scale: 3 });
-  });
-
-  it('svg → svg', () => {
-    expect(mapPenpotExportConfig({ type: 'svg' })).toEqual({ format: 'svg' });
-  });
-
-  it('pdf maps to the public neutral PDF format', () => {
-    expect(mapPenpotExportConfig({ type: 'pdf' })).toEqual({ format: 'pdf' });
-  });
-
   it('NEVER-SILENT: an unknown type throws Unavailable', () => {
     expect(() => mapPenpotExportConfig({ type: 'tiff' } as unknown as Export)).toThrow(Unavailable);
   });
 });
 describe('penpot.shape.export → runtime.export (session path)', () => {
-  async function runExport(body: (penpot: PenpotSessionLike) => Promise<void>, kind: 'rect' | 'slice' = 'rect'): Promise<ReturnType<typeof makeFakeExportPort>> {
+  async function runExport(body: (penpot: PenpotSessionLike) => Promise<void>): Promise<ReturnType<typeof makeFakeExportPort>> {
     const port = makeFakeExportPort();
-    const { backend } = makeFakeSessionBackend({ nodes: [rich({ id: 'n1', kind })] });
+    const { backend } = makeFakeSessionBackend({ nodes: [rich({ id: 'n1', kind: 'rect' }), rich({ id: 'slice', kind: 'slice' })] });
     backend.export = createExport(port);
     const plugin: PluginModule = { main: (api) => body(api as PenpotSessionLike) };
     const session = await openPluginSession(backend, 'penpot', plugin);
@@ -51,31 +35,24 @@ describe('penpot.shape.export → runtime.export (session path)', () => {
     return port;
   }
 
-  it('{type:"jpeg"} → BYTES, mapped to the neutral jpg request on the port', async () => {
-    let out: Uint8Array | string | undefined;
+  it('exports pixels, SVG text and slice PDF with the matching neutral formats and scale', async () => {
     const port = await runExport(async (penpot) => {
-      out = await penpot.currentPage.getShapeById('n1')!.export({ type: 'jpeg', scale: 2 });
+      const shape = penpot.currentPage.getShapeById('n1')!;
+      expect(await shape.export({ type: 'jpeg', scale: 2 })).toEqual(new Uint8Array([0x4a, 20, 0xff]));
+      expect(await shape.export({ type: 'jpeg', scale: 3 })).toEqual(new Uint8Array([0x4a, 30, 0xff]));
+      expect(await shape.export({ type: 'png', scale: 2 })).toEqual(new Uint8Array([0x50, 20, 0xff]));
+      expect(await shape.export({ type: 'svg' })).toBe('<svg data-id="n1" data-scale=""></svg>');
+      expect(await penpot.currentPage.getShapeById('slice')!.export({ type: 'pdf' })).toEqual(
+        new Uint8Array([0x44, 10, 0xff]),
+      );
     });
-    expect(out).toBeInstanceOf(Uint8Array);
-    expect(port.calls).toEqual([{ id: 'n1', opts: { format: 'jpg', scale: 2 } }]);
-  });
-
-  it('{type:"svg"} → STRING', async () => {
-    let out: Uint8Array | string | undefined;
-    await runExport(async (penpot) => {
-      out = await penpot.currentPage.getShapeById('n1')!.export({ type: 'svg' });
-    });
-    expect(typeof out).toBe('string');
-    expect(out).toContain('<svg');
-  });
-
-  it('{type:"pdf"} reaches the same public byte capability', async () => {
-    let out: Uint8Array | string | undefined;
-    const port = await runExport(async (penpot) => {
-      out = await penpot.currentPage.getShapeById('n1')!.export({ type: 'pdf' });
-    }, 'slice');
-    expect(out).toBeInstanceOf(Uint8Array);
-    expect(port.calls).toEqual([{ id: 'n1', opts: { format: 'pdf' } }]);
+    expect(port.calls).toEqual([
+      { id: 'n1', opts: { format: 'jpg', scale: 2 } },
+      { id: 'n1', opts: { format: 'jpg', scale: 3 } },
+      { id: 'n1', opts: { format: 'png', scale: 2 } },
+      { id: 'n1', opts: { format: 'svg' } },
+      { id: 'slice', opts: { format: 'pdf' } },
+    ]);
   });
 
   it('keeps pdf unavailable for ordinary shapes', async () => {

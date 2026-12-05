@@ -18,12 +18,12 @@ import {
   type LocalMcpHostScope,
 } from '@repo/api-contracts/mcp-host/authority';
 import { HostAccessError } from './access.js';
+import { HOST_CALL_MS } from './callBudget.js';
 import { verifyLocalHostAuthorization } from './localHostAuthorization.js';
 
 const digest = (value: string) =>
   createHash('sha256').update(value).digest('hex');
 const MAX_BODY_BYTES = MCP_HOST_MAX_BODY_BYTES;
-const CALL_MS = 60_000;
 const POLL_MS = 25_000;
 const NO_HOST =
   'No authenticated Crystal host is connected. Open Crystal and connect the current workspace.';
@@ -364,7 +364,7 @@ export function createHostBridge(options: {
                 'Crystal host reply was not received. Inspect the document before repeating a write.',
               ),
             ),
-          CALL_MS,
+          HOST_CALL_MS,
         );
         host.pending.set(callId, pending);
         context.signal.addEventListener('abort', abort, { once: true });
@@ -376,7 +376,7 @@ export function createHostBridge(options: {
             name,
             input,
             connectionId: context.connectionId,
-            deadline: Date.now() + CALL_MS,
+            deadline: Date.now() + HOST_CALL_MS,
           });
       });
     },

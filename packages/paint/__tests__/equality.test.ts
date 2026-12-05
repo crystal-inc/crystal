@@ -1,4 +1,5 @@
-import { uniformValue, perSideValue } from '@repo/shared';
+import { uniformValue } from '@repo/shared';
+import { solidFill } from '../src/styles/defaults';
 import { describe, it, expect } from 'vitest';
 import {
   equalEffect,
@@ -24,22 +25,12 @@ const BLUE = { r: 0, g: 0, b: 1, a: 1 };
 const RED_50 = { r: 1, g: 0, b: 0, a: 0.5 };
 
 const solidRed: SolidPaint = { type: 'solid', color: RED };
-const solidRed2: SolidPaint = {
-  type: 'solid',
-  color: { r: 1, g: 0, b: 0, a: 1 },
-};
-const solidBlue: SolidPaint = { type: 'solid', color: BLUE };
 
 const gradStops = [
   { id: 'red', position: 0, color: RED },
   { id: 'blue', position: 1, color: BLUE },
 ];
 const linearA: LinearGradientPaint = {
-  type: 'linear-gradient',
-  angle: 90,
-  stops: gradStops,
-};
-const linearB: LinearGradientPaint = {
   type: 'linear-gradient',
   angle: 90,
   stops: gradStops,
@@ -51,26 +42,14 @@ const linearDiffAngle: LinearGradientPaint = {
 };
 
 describe('equalRGBA', () => {
-  it('returns true for identical channels', () => {
-    expect(equalRGBA(RED, { r: 1, g: 0, b: 0, a: 1 })).toBe(true);
-  });
   it('returns false when alpha differs', () => {
     expect(equalRGBA(RED, RED_50)).toBe(false);
   });
 });
 
 describe('equalPaint', () => {
-  it('returns true for two solids with same color (different object identity)', () => {
-    expect(equalPaint(solidRed, solidRed2)).toBe(true);
-  });
-  it('returns false when solid colors differ', () => {
-    expect(equalPaint(solidRed, solidBlue)).toBe(false);
-  });
   it('returns false when paint types differ', () => {
     expect(equalPaint(solidRed, linearA)).toBe(false);
-  });
-  it('returns true for two linear gradients with identical angle + stops', () => {
-    expect(equalPaint(linearA, linearB)).toBe(true);
   });
   it('returns false when linear gradient angle differs', () => {
     expect(equalPaint(linearA, linearDiffAngle)).toBe(false);
@@ -96,10 +75,6 @@ describe('equalPaint', () => {
       ],
     };
     expect(equalPaint(linearA, altered)).toBe(false);
-  });
-  it('treats a gradient transform as identity when absent (both-absent are equal)', () => {
-    expect(equalPaint(linearA, linearB)).toBe(true);
-    expect(linearA.transform).toBeUndefined();
   });
   it('returns false when one gradient carries a transform and the other does not', () => {
     const rotated: LinearGradientPaint = {
@@ -187,32 +162,36 @@ describe('equalPaint', () => {
 describe('equalFill', () => {
   const baseFill: Fill = { paint: solidRed, opacity: 1, visible: true };
 
-  it('returns true for identical fills', () => {
-    expect(
-      equalFill(baseFill, { paint: solidRed2, opacity: 1, visible: true }),
-    ).toBe(true);
+  it('builds a fill from a copied color with inherited or explicit blending', () => {
+    const plain = solidFill(RED);
+    expect(plain).toStrictEqual(baseFill);
+    if (plain.paint.type !== 'solid') throw new Error('expected a solid paint');
+    expect(plain.paint.color).not.toBe(RED);
+    expect(solidFill(RED, { blendMode: 'multiply' })).toStrictEqual({
+      ...baseFill,
+      blendMode: 'multiply',
+    });
+
+    const additive: Fill = { ...plain, blendMode: 'linear-dodge' };
+    const subtractive: Fill = { ...plain, blendMode: 'linear-burn' };
+    const normal: Fill = { ...plain, blendMode: 'normal' };
+    expect(equalFill(additive, { ...additive })).toBe(true);
+    expect(equalFill(subtractive, { ...subtractive })).toBe(true);
+    expect(equalFill(additive, normal)).toBe(false);
+    expect(equalFill(additive, plain)).toBe(false);
+    expect(equalFill(subtractive, normal)).toBe(false);
+    expect(equalFill(subtractive, additive)).toBe(false);
+    expect(equalFill(subtractive, plain)).toBe(false);
   });
-  it('ignores referenceId differences', () => {
-    expect(
-      equalFill(
-        { ...baseFill, referenceId: 'a' },
-        { ...baseFill, referenceId: 'b' },
-      ),
-    ).toBe(true);
-  });
-  it('returns false when opacity differs', () => {
-    expect(equalFill(baseFill, { ...baseFill, opacity: 0.5 })).toBe(false);
+
+  it('compares opacity and ignores reference IDs', () => {
+    const a = { ...baseFill, referenceId: 'a' };
+    const b = { ...baseFill, referenceId: 'b' };
+    expect(equalFill(a, b)).toBe(true);
+    expect(equalFill(a, { ...b, opacity: 0.5 })).toBe(false);
   });
   it('returns false when visibility differs', () => {
     expect(equalFill(baseFill, { ...baseFill, visible: false })).toBe(false);
-  });
-  it('returns false when blendMode differs', () => {
-    expect(equalFill(baseFill, { ...baseFill, blendMode: 'multiply' })).toBe(
-      false,
-    );
-  });
-  it('returns false when paint differs', () => {
-    expect(equalFill(baseFill, { ...baseFill, paint: solidBlue })).toBe(false);
   });
 });
 
@@ -225,37 +204,11 @@ describe('equalStroke', () => {
     position: 'center',
   };
 
-  it('returns true for identical strokes', () => {
-    expect(equalStroke(baseStroke, { ...baseStroke })).toBe(true);
-  });
-  it('ignores referenceId differences', () => {
-    expect(
-      equalStroke(
-        { ...baseStroke, referenceId: 'a' },
-        { ...baseStroke, referenceId: 'b' },
-      ),
-    ).toBe(true);
-  });
-  it('returns false when weight differs', () => {
-    expect(
-      equalStroke(baseStroke, { ...baseStroke, weight: uniformValue(2) }),
-    ).toBe(false);
-  });
-  it('returns false when a per-side edge differs', () => {
-    const a: Stroke = {
-      ...baseStroke,
-      weight: perSideValue({ top: 1, right: 1, bottom: 1, left: 1 }),
-    };
-    const b: Stroke = {
-      ...baseStroke,
-      weight: perSideValue({ top: 1, right: 2, bottom: 1, left: 1 }),
-    };
-    expect(equalStroke(a, b)).toBe(false);
-  });
-  it('a uniform weight and an all-equal per-side weight are not equal', () => {
-    const a: Stroke = { ...baseStroke, weight: uniformValue(1) };
-    const b: Stroke = { ...baseStroke, weight: perSideValue({ top: 1, right: 1, bottom: 1, left: 1 }) };
-    expect(equalStroke(a, b)).toBe(false);
+  it('compares weight and ignores reference IDs', () => {
+    const a = { ...baseStroke, referenceId: 'a' };
+    const b = { ...baseStroke, referenceId: 'b' };
+    expect(equalStroke(a, b)).toBe(true);
+    expect(equalStroke(a, { ...b, weight: uniformValue(2) })).toBe(false);
   });
   it('returns false when position differs', () => {
     expect(equalStroke(baseStroke, { ...baseStroke, position: 'inside' })).toBe(

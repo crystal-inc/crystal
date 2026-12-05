@@ -29,8 +29,14 @@ export function createAuthenticatedRpcLink(
   });
   return new RPCLink({
     url: input.url,
-    fetch: async (request, init, options) =>
-      takeRawResponseBody(await authorizedFetch(request, init), options),
+    fetch: async (request, init: RequestInit, options) =>
+      takeRawResponseBody(
+        await authorizedFetch(request, {
+          ...init,
+          signal: options.signal ?? init?.signal,
+        }),
+        options,
+      ),
   });
 }
 

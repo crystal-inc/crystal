@@ -349,82 +349,64 @@ describe('lenient repair re-validates after dropping', () => {
   const wrap = (body: string) =>
     `<Crystal version="1" baseFontSize={16}>\n  <Page id="p1" name="Home">\n${body}\n  </Page>\n</Crystal>\n`;
 
-  it('drops only a bad companion and keeps the node and its children', () => {
+  it('drops a bad companion or companions orphaned by an invalid primary', () => {
     const { doc, diagnostics } = parse(
-      wrap(
-        '    <Frame id="f" x={0} y={0} w={100} h={100} layout="column" gap="big">\n      <Rect id="c" x={0} y={0} w={10} h={10} />\n    </Frame>',
-      ),
+      wrap([
+        '    <Frame id="f" x={0} y={0} w={100} h={100} layout="column" gap="big">',
+        '      <Rect id="c" x={0} y={0} w={10} h={10} />',
+        '    </Frame>',
+        '    <Frame id="orphaned" x={0} y={0} w={100} h={100} layout="diagonal" gap={4} padding={8} />',
+      ].join('\n')),
       { mode: 'lenient' },
     );
-    expect(diagnostics.map((d) => [d.code, d.nodeId, d.attr])).toEqual([
-      ['invalid-attr', 'f', 'gap'],
+    expect(diagnostics.filter((d) => d.nodeId === 'f').map((d) => [d.code, d.attr])).toEqual([
+      ['invalid-attr', 'gap'],
     ]);
     expect(doc.nodes.get('f')?.attrs).toMatchObject({ layout: 'column' });
     expect(doc.nodes.get('f')?.attrs).not.toHaveProperty('gap');
     expect(childrenOf(doc, 'node:f')).toEqual(['c']);
-  });
-
-  it('drops companions orphaned by a dropped primary, each reported once', () => {
-    const { doc, diagnostics } = parse(
-      wrap(
-        '    <Frame id="f" x={0} y={0} w={100} h={100} layout="diagonal" gap={4} padding={8} />',
-      ),
-      { mode: 'lenient' },
-    );
-    expect(diagnostics.map((d) => d.attr).sort()).toEqual([
-      'gap',
-      'layout',
-      'padding',
+    expect(diagnostics.filter((d) => d.nodeId === 'orphaned').map((d) => d.attr).sort()).toEqual([
+      'gap', 'layout', 'padding',
     ]);
-    const attrs = doc.nodes.get('f')!.attrs;
+    expect(diagnostics).toHaveLength(4);
+    const attrs = doc.nodes.get('orphaned')!.attrs;
     expect(attrs).not.toHaveProperty('layout');
     expect(attrs).not.toHaveProperty('gap');
     expect(attrs).not.toHaveProperty('padding');
   });
 
   const big = 'x'.repeat(200_000);
-  const line = (behavior: unknown) =>
-    wrap(
-      `    <Rect id="r" x={0} y={0} w={10} h={10} behavior={${JSON.stringify(behavior)}} />`,
-    );
+  const behaviorNode = (id: string, behavior: unknown) =>
+    `    <Rect id="${id}" x={0} y={0} w={10} h={10} behavior={${JSON.stringify(behavior)}} />`;
+  const line = (behavior: unknown) => wrap(behaviorNode('r', behavior));
 
-  it('drops only the bad behavior entries, keeps the node and reports each', () => {
+  it('reports the location and cause of lost behavior entries on both surviving nodes', () => {
     const good = { id: 'ok', kind: 'hover', title: 'Lift', enabled: true };
-    const { doc, diagnostics } = parse(
-      line([
+    const source = wrap([
+      behaviorNode('r', [
         good,
         { id: 'boom', kind: 'explode', title: '', enabled: true },
         { id: 'huge', kind: 'load', title: '', enabled: true, js: big },
       ]),
-      { mode: 'lenient' },
-    );
-    expect(doc.nodes.get('r')?.attrs.behavior).toEqual([good]);
-    expect(
-      diagnostics.map((d) => [d.code, d.nodeId, d.attr, d.detail]),
-    ).toEqual([
-      ['invalid-attr', 'r', 'behavior', 'entry 1 "boom"'],
-      ['invalid-attr', 'r', 'behavior', 'entry 2 "huge"'],
-    ]);
-  });
-  it('says why an entry was dropped and marks it as a lost part with its id', () => {
-    const { diagnostics } = parse(
-      line([
+      behaviorNode('all-bad', [
         { id: 'a', kind: 'hover', title: 'x', enabled: true, trigger: 'hover' },
         { id: 'b', kind: 'hover', title: 'y' },
       ]),
-      { mode: 'lenient' },
-    );
-    expect(diagnostics.map((d) => [d.message, d.loss, d.partId])).toEqual([
+    ].join('\n'));
+    const { doc, diagnostics } = parse(source, { mode: 'lenient' });
+    expect(doc.nodes.get('r')?.attrs.behavior).toEqual([good]);
+    expect(doc.nodes.has('all-bad')).toBe(true);
+    expect(doc.nodes.get('all-bad')!.attrs).not.toHaveProperty('behavior');
+    expect(diagnostics.map((d) => [d.code, d.nodeId, d.attr, d.detail])).toEqual([
+      ['invalid-attr', 'r', 'behavior', 'entry 1 "boom"'],
+      ['invalid-attr', 'r', 'behavior', 'entry 2 "huge"'],
+      ['invalid-attr', 'all-bad', 'behavior', 'entry 0 "a"'],
+      ['invalid-attr', 'all-bad', 'behavior', 'entry 1 "b"'],
+    ]);
+    expect(diagnostics.slice(2).map((d) => [d.message, d.loss, d.partId])).toEqual([
       [expect.stringContaining('unknown key "trigger"'), 'part', 'a'],
       [expect.stringContaining('enabled must be true or false'), 'part', 'b'],
     ]);
-  });
-  it('marks a non-array behavior as a lost value', () => {
-    expect(
-      parse(line({ id: 'x' }), { mode: 'lenient' }).diagnostics.map(
-        (d) => d.loss,
-      ),
-    ).toEqual(['value']);
   });
   it.each(['strict', 'lenient'] as const)(
     'normalizes behavior={[]} to no attribute (%s), matching fromWorkspace',
@@ -450,11 +432,11 @@ describe('lenient repair re-validates after dropping', () => {
     expect(entry!.id).not.toBe('');
     expect(diagnostics.map((d) => d.detail)).toEqual(['entry 0']);
   });
-  it('drops a non-array behavior and keeps the node', () => {
+  it('reports a non-array behavior as a lost value and keeps the node', () => {
     const { doc, diagnostics } = parse(line({ id: 'x' }), { mode: 'lenient' });
     expect(doc.nodes.get('r')?.attrs).not.toHaveProperty('behavior');
-    expect(diagnostics.map((d) => [d.attr, d.detail])).toEqual([
-      ['behavior', undefined],
+    expect(diagnostics.map((d) => [d.attr, d.detail, d.loss])).toEqual([
+      ['behavior', undefined, 'value'],
     ]);
   });
   it('regenerates a duplicate entry id', () => {
@@ -511,26 +493,25 @@ describe('lenient repair re-validates after dropping', () => {
     description: 'Card lifts on hover',
     params: [lift, easing],
   };
-  it('round-trips a description and params strictly', () => {
-    const { doc, diagnostics } = parse(line([described]), { mode: 'strict' });
-    expect(diagnostics).toEqual([]);
-    expect(doc.nodes.get('r')!.attrs.behavior).toEqual([described]);
-    const again = parse(print(doc), { mode: 'strict' });
-    expect(again.diagnostics).toEqual([]);
-    expect(documentEquals(again.doc, doc)).toBe(true);
-    expect(print(again.doc)).toBe(print(doc));
-  });
-  it('preserves declared node refs through strict source parse and print', () => {
-    const entry = {
+  it('preserves description, params and declared node references in strict round trips', () => {
+    const withRefs = {
       ...described,
       nodeRefs: { owner: 'scene', control0: 'next', variant0: 'initial' },
     };
-    const { doc, diagnostics } = parse(line([entry]), { mode: 'strict' });
+    const source = wrap([
+      behaviorNode('r', [described]),
+      behaviorNode('refs', [withRefs]),
+    ].join('\n'));
+    const { doc, diagnostics } = parse(source, { mode: 'strict' });
     expect(diagnostics).toEqual([]);
-    expect(doc.nodes.get('r')!.attrs.behavior).toEqual([entry]);
-    const again = parse(print(doc), { mode: 'strict' });
+    expect(doc.nodes.get('r')!.attrs.behavior).toEqual([described]);
+    expect(doc.nodes.get('refs')!.attrs.behavior).toEqual([withRefs]);
+    const printed = print(doc);
+    expect(printed).toContain('"description":"Card lifts on hover"');
+    const again = parse(printed, { mode: 'strict' });
     expect(again.diagnostics).toEqual([]);
     expect(documentEquals(again.doc, doc)).toBe(true);
+    expect(print(again.doc)).toBe(printed);
   });
 
   it('drops each invalid param and an invalid description on its own in lenient mode, keeping the entry', () => {
@@ -572,10 +553,6 @@ describe('lenient repair re-validates after dropping', () => {
         mode: 'strict',
       }).ok,
     ).toBe(false);
-  });
-  it('prints the description inside the entry JSON', () => {
-    const { doc } = parse(line([described]), { mode: 'strict' });
-    expect(print(doc)).toContain('"description":"Card lifts on hover"');
   });
   it('removes an all-invalid behavior list with one diagnostic per entry', () => {
     const { doc, diagnostics } = parse(

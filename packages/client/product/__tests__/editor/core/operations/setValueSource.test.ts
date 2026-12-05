@@ -94,26 +94,6 @@ describe('setValueSource', () => {
     ).toBe('25 + 3');
   });
 
-  it('unit literal "1rem" (base 16) → width 16 + entry stored', async () => {
-    const { doc, graph } = await setup();
-    const node = createNode('rect', {
-      transform: { width: 10, x: 0, y: 0, height: 100, rotation: 0 },
-    });
-    await addNode(doc, graph, node);
-    const res = await setValueSource({
-      nodeId: node.id,
-      target: WIDTH,
-      text: '1rem',
-    });
-
-    expect(res.ok).toBe(true);
-    const updated = graph.getNode(node.id)!;
-    expect(updated.components.transform.width).toBe(16);
-    expect(
-      updated.components.valueSources?.sources['transform:width']?.source,
-    ).toBe('1rem');
-  });
-
   it('plain number "100" → width 100 + NO entry', async () => {
     const { doc, graph } = await setup();
     const node = createNode('rect', {
@@ -134,20 +114,24 @@ describe('setValueSource', () => {
     ).toBeUndefined();
   });
 
-  it('plain number clears a pre-existing source entry', async () => {
+  it('writes a cold rem source and clears it when a plain width replaces it', async () => {
     const { doc, graph } = await setup();
     const node = createNode('rect', {
       transform: { width: 10, x: 0, y: 0, height: 100, rotation: 0 },
     });
     await addNode(doc, graph, node);
 
-    // First set a non-trivial source so an entry exists.
-    await setValueSource({ nodeId: node.id, target: WIDTH, text: '1rem' });
+    const unit = await setValueSource({
+      nodeId: node.id,
+      target: WIDTH,
+      text: '1rem',
+    });
+    expect(unit.ok).toBe(true);
+    const stored = graph.getNode(node.id)!;
+    expect(stored.components.transform.width).toBe(16);
     expect(
-      graph.getNode(node.id)!.components.valueSources?.sources[
-        'transform:width'
-      ],
-    ).toBeDefined();
+      stored.components.valueSources?.sources['transform:width']?.source,
+    ).toBe('1rem');
 
     // Now a plain number must drop it.
     const res = await setValueSource({
@@ -187,45 +171,27 @@ describe('setValueSource', () => {
     ).toBe('{spacing.base}');
   });
 
-  it('invalid "abc" retains the source and last valid width', async () => {
+  it('retains the invalid syntax or missing reference and the last valid width', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', {
-      transform: { width: 42, x: 0, y: 0, height: 100, rotation: 0 },
-    });
-    await addNode(doc, graph, node);
-    const res = await setValueSource({
-      nodeId: node.id,
-      target: WIDTH,
-      text: 'abc',
-    });
+    for (const text of ['abc', '{does.not.exist}']) {
+      const node = createNode('rect', {
+        transform: { width: 42, x: 0, y: 0, height: 100, rotation: 0 },
+      });
+      await addNode(doc, graph, node);
+      const res = await setValueSource({
+        nodeId: node.id,
+        target: WIDTH,
+        text,
+      });
 
-    expect(res.ok).toBe(false);
-    const updated = graph.getNode(node.id)!;
-    expect(updated.components.transform.width).toBe(42);
-    expect(
-      updated.components.valueSources?.sources['transform:width']?.source,
-    ).toBe('abc');
-  });
-
-  it('unresolvable reference retains the source and last valid width', async () => {
-    const { doc, graph } = await setup();
-    const node = createNode('rect', {
-      transform: { width: 42, x: 0, y: 0, height: 100, rotation: 0 },
-    });
-    await addNode(doc, graph, node);
-
-    const res = await setValueSource({
-      nodeId: node.id,
-      target: WIDTH,
-      text: '{does.not.exist}',
-    });
-
-    expect(res.ok).toBe(false);
-    const updated = graph.getNode(node.id)!;
-    expect(updated.components.transform.width).toBe(42);
-    expect(
-      updated.components.valueSources?.sources['transform:width']?.source,
-    ).toBe('{does.not.exist}');
+      expect(res.ok, text).toBe(false);
+      const updated = graph.getNode(node.id)!;
+      expect(updated.components.transform.width, text).toBe(42);
+      expect(
+        updated.components.valueSources?.sources['transform:width']?.source,
+        text,
+      ).toBe(text);
+    }
   });
 });
 
@@ -257,32 +223,20 @@ async function addRectWithStroke(
 }
 
 describe('setValueSource — stroke width (collection target)', () => {
-  it('plain number "8" persists to strokes[0].width (was silently reverted to 1)', async () => {
+  it('persists plain widths 8 and 12 on independent cold stroke targets without source metadata', async () => {
     const { doc, graph } = await setup();
-    const node = await addRectWithStroke(doc, graph);
-
-    const res = await setValueSource({
-      nodeId: node.id,
-      target: strokeWidth(firstStroke(graph, node.id).referenceId!),
-      text: '8',
-    });
-
-    expect(res.ok).toBe(true);
-    expect(firstStroke(graph, node.id).weight).toEqual(uniformValue(8));
-    // Plain number keeps NO source metadata.
-    expect(graph.getNode(node.id)!.components.valueSources).toBeUndefined();
-  });
-
-  it('blur-style plain number "12" persists to strokes[0].width', async () => {
-    const { doc, graph } = await setup();
-    const node = await addRectWithStroke(doc, graph);
-    const res = await setValueSource({
-      nodeId: node.id,
-      target: strokeWidth(firstStroke(graph, node.id).referenceId!),
-      text: '12',
-    });
-    expect(res.ok).toBe(true);
-    expect(firstStroke(graph, node.id).weight).toEqual(uniformValue(12));
+    for (const width of [8, 12]) {
+      const node = await addRectWithStroke(doc, graph);
+      expect(firstStroke(graph, node.id).weight).toEqual(uniformValue(1));
+      const res = await setValueSource({
+        nodeId: node.id,
+        target: strokeWidth(firstStroke(graph, node.id).referenceId!),
+        text: String(width),
+      });
+      expect(res.ok).toBe(true);
+      expect(firstStroke(graph, node.id).weight).toEqual(uniformValue(width));
+      expect(graph.getNode(node.id)!.components.valueSources).toBeUndefined();
+    }
   });
 
   it('unit literal "8px" → width 8 + entry stored (non-trivial path not regressed)', async () => {
@@ -401,7 +355,7 @@ describe('setValueSource — inherited instance collection target', () => {
     ]);
   });
 
-  it('committing the value already shown leaves the instance inheriting', async () => {
+  it('only a real edit creates an override while the other instance still inherits', async () => {
     // A property field commits on blur, so clicking into any appearance number
     // and clicking away commits the value it already displayed. An override is
     // permanent and invisible — nothing in the UI tells an instance that owns
@@ -421,9 +375,15 @@ describe('setValueSource — inherited instance collection target', () => {
       variantId: main.id,
       transform: { x: 200, y: 0, width: 100, height: 100, rotation: 0 },
     });
+    const editedInstance = createInstanceNode({
+      componentSetId: main.id,
+      variantId: main.id,
+      transform: { x: 400, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     await doc.atomic('add component fixture', () => {
       graph.addNode(main);
       graph.addNode(instance);
+      graph.addNode(editedInstance);
     });
 
     const res = await setValueSource({
@@ -440,6 +400,24 @@ describe('setValueSource — inherited instance collection target', () => {
     expect(res.ok).toBe(true);
     expect(graph.getNode(instance.id)!.components.effects).toBeUndefined();
 
+    expect(
+      graph.getNode(editedInstance.id)!.components.effects,
+    ).toBeUndefined();
+    const edited = await setValueSource({
+      nodeId: editedInstance.id,
+      target: {
+        kind: 'effect',
+        effectKey: 'effect-1',
+        field: 'radius',
+        itemIndex: 0,
+      },
+      text: '18',
+    });
+    expect(edited.ok).toBe(true);
+    expect(
+      graph.getNode(editedInstance.id)!.components.effects?.effects,
+    ).toMatchObject([{ radius: 18 }]);
+
     // Proven the only way override presence can be: change the component and
     // see whether this instance still follows.
     await doc.atomic('edit main', () => {
@@ -454,43 +432,12 @@ describe('setValueSource — inherited instance collection target', () => {
     expect(
       resolveInstanceCollectionItems(graph, node, 'effects'),
     ).toMatchObject([{ radius: 21 }]);
-  });
-
-  it('a real edit through the same path does create the override', async () => {
-    // The other half of the rule: the discard must not swallow an actual change.
-    const { doc, graph } = await setup();
-    const main = createNode('frame', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      effects: {
-        effects: [
-          { type: 'blur', visible: true, radius: 7, referenceId: 'effect-1' },
-        ],
-      },
-    });
-    const instance = createInstanceNode({
-      componentSetId: main.id,
-      variantId: main.id,
-      transform: { x: 200, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    await doc.atomic('add component fixture', () => {
-      graph.addNode(main);
-      graph.addNode(instance);
-    });
-
-    const res = await setValueSource({
-      nodeId: instance.id,
-      target: {
-        kind: 'effect',
-        effectKey: 'effect-1',
-        field: 'radius',
-        itemIndex: 0,
-      },
-      text: '18',
-    });
-
-    expect(res.ok).toBe(true);
     expect(
-      graph.getNode(instance.id)!.components.effects?.effects,
+      resolveInstanceCollectionItems(
+        graph,
+        graph.getNode(editedInstance.id)!,
+        'effects',
+      ),
     ).toMatchObject([{ radius: 18 }]);
   });
 

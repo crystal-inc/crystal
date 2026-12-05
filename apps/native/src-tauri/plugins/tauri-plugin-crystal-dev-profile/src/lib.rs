@@ -915,6 +915,8 @@ struct CoordinatorSnapshot {
     loss_ledger: LossLedger,
 }
 
+// Sent a handful of times per recording; boxing `Begin` would buy nothing.
+#[allow(clippy::large_enum_variant)]
 enum WorkerCommand {
     Begin {
         primary_directory: Option<PathBuf>,
@@ -1217,7 +1219,7 @@ fn observe_native_losses(ledger: &mut LossLedger, ndjson: &[u8]) {
                 .get("count")
                 .and_then(serde_json::Value::as_u64)
                 .map(|count| (TraceLossSource::NativeRecorder, count)),
-            Some(15 | 16 | 17) => record
+            Some(15..=17) => record
                 .get("count")
                 .and_then(serde_json::Value::as_u64)
                 .map(|count| (TraceLossSource::NativeRuntime, count)),

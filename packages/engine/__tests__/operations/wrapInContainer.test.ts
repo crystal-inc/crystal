@@ -20,6 +20,7 @@ describe('wrapInContainer', () => {
     const containerId = wrapInContainer(graph, [a.id, b.id], 'frame');
     const container = graph.getNode(containerId!)!;
     expect(container.type).toBe('frame');
+    expect(container.components.fills?.fills).toEqual([]);
     expect(graph.getChildIds(containerId!)).toContain(a.id);
     expect(graph.getChildIds(containerId!)).toContain(b.id);
 
@@ -37,59 +38,24 @@ describe('wrapInContainer', () => {
     for (const node of [a!, b!, c!, d!]) graph.addNode(node);
 
     const first = wrapInContainer(graph, [a!.id], 'group')!;
+    expect(graph.getNode(first)!.components.fills).toBeUndefined();
     expect(graph.getChildIds(null)).toEqual([first, b!.id, c!.id, d!.id]);
 
     const pair = wrapInContainer(graph, [b!.id, c!.id], 'frame')!;
     expect(graph.getChildIds(null)).toEqual([first, pair, d!.id]);
   });
 
-  it('also works for type="section"', () => {
-    const graph = createStandaloneSceneGraph();
-    const a = createNode('rect', { transform: { x: 100, y: 100, width: 50, height: 50, rotation: 0 } });
-    graph.addNode(a);
-
-    const containerId = wrapInContainer(graph, [a.id], 'section');
-    expect(graph.getNode(containerId!)!.type).toBe('section');
-  });
-
-  it('returns null for empty nodeIds', () => {
-    const graph = createStandaloneSceneGraph();
-    const result = wrapInContainer(graph, [], 'frame');
-    expect(result).toBeNull();
-  });
-
-  it('preserves section default fill when wrapping (does not override)', () => {
+  it('creates a Section wrapper and preserves its default fill', () => {
     const graph = createStandaloneSceneGraph();
     const a = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } });
     graph.addNode(a);
 
     const sectionId = wrapInContainer(graph, [a.id], 'section');
     const section = graph.getNode(sectionId!)!;
+    expect(section.type).toBe('section');
     // Section's default fill must survive wrap (frame clears, section keeps).
     expect(section.components.fills?.fills).toHaveLength(1);
     expect(section.components.fills?.fills[0]?.paint.type).toBe('solid');
-  });
-
-  it('clears default fills when wrapping into a frame (preserves existing wrap behavior)', () => {
-    const graph = createStandaloneSceneGraph();
-    const a = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } });
-    graph.addNode(a);
-
-    const frameId = wrapInContainer(graph, [a.id], 'frame');
-    const frame = graph.getNode(frameId!)!;
-    expect(frame.components.fills?.fills).toEqual([]);
-  });
-
-  it('keeps a group boxless when wrapping existing nodes', () => {
-    const graph = createStandaloneSceneGraph();
-    const a = createNode('rect', {
-      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
-    });
-    graph.addNode(a);
-
-    const groupId = wrapInContainer(graph, [a.id], 'group');
-    const group = graph.getNode(groupId!)!;
-    expect(group.components.fills).toBeUndefined();
   });
 
   // ── Same-parent regression guard (behavior byte-identical to pre-cross-parent) ──
@@ -285,8 +251,9 @@ describe('wrapInContainer', () => {
     expect(getWorldTransform(graph, b.id)).toMatchObject({ x: worldB.x, y: worldB.y });
   });
 
-  it('aborts (returns null) when any node fails canAcceptChild', () => {
+  it('does nothing for an empty selection or a child forbidden in the wrapper', () => {
     const graph = createStandaloneSceneGraph();
+    expect(wrapInContainer(graph, [], 'frame')).toBeNull();
     const slice = createNode('slice', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } });
     graph.addNode(slice);
     // slice is rootOnly — cannot be a child of a frame wrapper

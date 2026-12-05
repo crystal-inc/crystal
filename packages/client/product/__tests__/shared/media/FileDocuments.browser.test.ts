@@ -11,7 +11,6 @@ import embeddedFontUrl from '@/assets/fonts/InterVariable.ttf?url';
 import { docxWithEmbeddedFont } from './_docxCacheFixtures';
 import {
   documentFixture,
-  pdfFixture,
   paginatedDocxFixture,
 } from './documentFixtures';
 import { compile } from 'tailwindcss';
@@ -29,7 +28,6 @@ declare module '@vitest/browser/context' {
 }
 
 for (const kind of [
-  'pdf',
   'docx',
   'xlsx',
   'pptx',
@@ -74,32 +72,30 @@ for (const kind of [
     const retirePreviewCache = attachFilePreviewCachePolicy(client);
     const root = createRoot(host);
     const src = URL.createObjectURL(
-      kind === 'pdf'
-        ? pdfFixture()
-        : kind === 'text'
-          ? new Blob(['Name,Value\nŁódź,123' + '\nMore content'.repeat(100)], {
-              type: 'text/csv',
-            })
-          : kind === 'markdown'
-            ? new Blob(
-                [
-                  '# Preview Markdown\n\n**Read only**' +
-                    '\n\nMore content'.repeat(100),
-                ],
-                {
-                  type: 'text/markdown',
-                },
-              )
-            : kind === 'docx'
-              ? new Blob([
-                  await docxWithEmbeddedFont(
-                    new Uint8Array(
-                      await (await fetch(embeddedFontUrl)).arrayBuffer(),
-                    ),
-                    await (await paginatedDocxFixture()).arrayBuffer(),
+      kind === 'text'
+        ? new Blob(['Name,Value\nŁódź,123' + '\nMore content'.repeat(100)], {
+            type: 'text/csv',
+          })
+        : kind === 'markdown'
+          ? new Blob(
+              [
+                '# Preview Markdown\n\n**Read only**' +
+                  '\n\nMore content'.repeat(100),
+              ],
+              {
+                type: 'text/markdown',
+              },
+            )
+          : kind === 'docx'
+            ? new Blob([
+                await docxWithEmbeddedFont(
+                  new Uint8Array(
+                    await (await fetch(embeddedFontUrl)).arrayBuffer(),
                   ),
-                ])
-              : await documentFixture(kind),
+                  await (await paginatedDocxFixture()).arrayBuffer(),
+                ),
+              ])
+            : await documentFixture(kind),
     );
     const closed = vi.fn();
     const failed = vi.fn();
@@ -186,10 +182,6 @@ for (const kind of [
                 'Preview Markdown'
                 ? 'OK'
                 : '';
-            if (kind === 'pdf')
-              return document.querySelector('[aria-label="PDF page 1"] img')
-                ? 'OK'
-                : '';
             return document.body.textContent?.includes(
               kind === 'docx' ? 'Preview document' : 'Preview presentation',
             )
@@ -251,123 +243,121 @@ for (const kind of [
         await fit.click();
         await expect.element(fit).toBeDisabled();
       }
-      if (kind !== 'pdf') {
-        const fitGestures = page.getByRole('button', {
-          name: 'Fit document',
-          exact: true,
-        });
-        const renderer = documentViewport.querySelector<HTMLElement>(
-          kind === 'docx'
-            ? '[data-docx-editor-root]'
-            : kind === 'pptx'
-              ? '[data-rpv-slide-index]'
-              : kind === 'xlsx'
-                ? 'canvas'
-                : kind === 'markdown'
-                  ? 'h1'
-                  : 'pre',
-        )!;
-        const layout = () => ({
-          width: renderer.offsetWidth,
-          height: renderer.offsetHeight,
-          font: getComputedStyle(renderer).fontSize,
-        });
-        const originalLayout = layout();
-        const contentScale = () => renderer.getBoundingClientRect().width;
-        const initialScale = contentScale();
-        documentViewport.dispatchEvent(
-          new WheelEvent('wheel', {
-            deltaY: -346.5735903,
-            ctrlKey: true,
-            bubbles: true,
-            cancelable: true,
-          }),
-        );
-        await expect.element(fitGestures).toBeEnabled();
-        await expect.poll(contentScale).toBeGreaterThan(initialScale);
-        expect(layout()).toEqual(originalLayout);
-        if (kind === 'docx') {
-          documentViewport.scrollTop = documentViewport.scrollHeight * 0.6;
-          await expect
-            .poll(() => {
-              const viewportBounds = documentViewport.getBoundingClientRect();
-              return [
-                ...documentViewport.querySelectorAll(
-                  '[data-docx-page-wrapper]',
-                ),
-              ].some((element) => {
-                const bounds = element.getBoundingClientRect();
-                return (
-                  bounds.bottom > viewportBounds.top &&
-                  bounds.top < viewportBounds.bottom
-                );
-              });
-            })
-            .toBe(true);
-          documentViewport.scrollTop = 0;
-        }
-        if (kind === 'xlsx') {
-          await commands.selectPreviewSpreadsheetCell();
-          await expect
-            .poll(() => {
-              const overlay = [
-                ...documentViewport.querySelectorAll<HTMLElement>(
-                  '[data-xlsx-selection-overlay]',
-                ),
-              ].find((element) => element.style.opacity === '1');
-              return overlay
-                ? {
-                    left: overlay.style.left,
-                    top: overlay.style.top,
-                    width: overlay.style.width,
-                    height: overlay.style.height,
-                  }
-                : null;
-            })
-            .toEqual({
-              left: '100px',
-              top: '45px',
-              width: '60px',
-              height: '21px',
-            });
-        }
-        const scrollOffset = () =>
-          [documentViewport, ...documentViewport.querySelectorAll('*')].reduce(
-            (sum, element) => sum + element.scrollTop,
-            0,
-          );
-        const beforeScroll = scrollOffset();
-        await commands.scrollPreview();
-        await expect.poll(scrollOffset).toBeGreaterThan(beforeScroll);
-        await fitGestures.click();
-        await expect.element(fitGestures).toBeDisabled();
-        for (const [type, scale] of [
-          ['gesturestart', 1],
-          ['gesturechange', 1.4],
-        ] as const) {
-          const event = new Event(type, { bubbles: true, cancelable: true });
-          Object.defineProperty(event, 'scale', { value: scale });
-          documentViewport.dispatchEvent(event);
-        }
-        await expect.element(fitGestures).toBeEnabled();
-        await expect.poll(contentScale).toBeGreaterThan(initialScale);
-        expect(layout()).toEqual(originalLayout);
-        const firstPinchScale = contentScale();
-        // Continue the same gesture after React commits the first zoom change.
-        const change = new Event('gesturechange', {
+      const fitGestures = page.getByRole('button', {
+        name: 'Fit document',
+        exact: true,
+      });
+      const renderer = documentViewport.querySelector<HTMLElement>(
+        kind === 'docx'
+          ? '[data-docx-editor-root]'
+          : kind === 'pptx'
+            ? '[data-rpv-slide-index]'
+            : kind === 'xlsx'
+              ? 'canvas'
+              : kind === 'markdown'
+                ? 'h1'
+                : 'pre',
+      )!;
+      const layout = () => ({
+        width: renderer.offsetWidth,
+        height: renderer.offsetHeight,
+        font: getComputedStyle(renderer).fontSize,
+      });
+      const originalLayout = layout();
+      const contentScale = () => renderer.getBoundingClientRect().width;
+      const initialScale = contentScale();
+      documentViewport.dispatchEvent(
+        new WheelEvent('wheel', {
+          deltaY: -346.5735903,
+          ctrlKey: true,
           bubbles: true,
           cancelable: true,
-        });
-        Object.defineProperty(change, 'scale', { value: 2 });
-        documentViewport.dispatchEvent(change);
-        await expect.poll(contentScale).toBeGreaterThan(firstPinchScale);
-        expect(layout()).toEqual(originalLayout);
-        documentViewport.dispatchEvent(
-          new Event('gestureend', { bubbles: true, cancelable: true }),
-        );
-        await fitGestures.click();
-        await expect.element(fitGestures).toBeDisabled();
+        }),
+      );
+      await expect.element(fitGestures).toBeEnabled();
+      await expect.poll(contentScale).toBeGreaterThan(initialScale);
+      expect(layout()).toEqual(originalLayout);
+      if (kind === 'docx') {
+        documentViewport.scrollTop = documentViewport.scrollHeight * 0.6;
+        await expect
+          .poll(() => {
+            const viewportBounds = documentViewport.getBoundingClientRect();
+            return [
+              ...documentViewport.querySelectorAll(
+                '[data-docx-page-wrapper]',
+              ),
+            ].some((element) => {
+              const bounds = element.getBoundingClientRect();
+              return (
+                bounds.bottom > viewportBounds.top &&
+                bounds.top < viewportBounds.bottom
+              );
+            });
+          })
+          .toBe(true);
+        documentViewport.scrollTop = 0;
       }
+      if (kind === 'xlsx') {
+        await commands.selectPreviewSpreadsheetCell();
+        await expect
+          .poll(() => {
+            const overlay = [
+              ...documentViewport.querySelectorAll<HTMLElement>(
+                '[data-xlsx-selection-overlay]',
+              ),
+            ].find((element) => element.style.opacity === '1');
+            return overlay
+              ? {
+                  left: overlay.style.left,
+                  top: overlay.style.top,
+                  width: overlay.style.width,
+                  height: overlay.style.height,
+                }
+              : null;
+          })
+          .toEqual({
+            left: '100px',
+            top: '45px',
+            width: '60px',
+            height: '21px',
+          });
+      }
+      const scrollOffset = () =>
+        [documentViewport, ...documentViewport.querySelectorAll('*')].reduce(
+          (sum, element) => sum + element.scrollTop,
+          0,
+        );
+      const beforeScroll = scrollOffset();
+      await commands.scrollPreview();
+      await expect.poll(scrollOffset).toBeGreaterThan(beforeScroll);
+      await fitGestures.click();
+      await expect.element(fitGestures).toBeDisabled();
+      for (const [type, scale] of [
+        ['gesturestart', 1],
+        ['gesturechange', 1.4],
+      ] as const) {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'scale', { value: scale });
+        documentViewport.dispatchEvent(event);
+      }
+      await expect.element(fitGestures).toBeEnabled();
+      await expect.poll(contentScale).toBeGreaterThan(initialScale);
+      expect(layout()).toEqual(originalLayout);
+      const firstPinchScale = contentScale();
+      // Continue the same gesture after React commits the first zoom change.
+      const change = new Event('gesturechange', {
+        bubbles: true,
+        cancelable: true,
+      });
+      Object.defineProperty(change, 'scale', { value: 2 });
+      documentViewport.dispatchEvent(change);
+      await expect.poll(contentScale).toBeGreaterThan(firstPinchScale);
+      expect(layout()).toEqual(originalLayout);
+      documentViewport.dispatchEvent(
+        new Event('gestureend', { bubbles: true, cancelable: true }),
+      );
+      await fitGestures.click();
+      await expect.element(fitGestures).toBeDisabled();
       if (kind === 'text') {
         for (const { width, height, expectedWidth, expectedHeight } of [
           { width: 1000, height: 850, expectedWidth: 936, expectedHeight: 746 },

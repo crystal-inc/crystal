@@ -12,22 +12,25 @@ function collector(): { push: PushWarning; warnings: ImportWarning[] } {
 }
 
 describe('convertConstraints', () => {
-  it('maps each figma enum to the neutral value', () => {
-    expect(convertConstraints(nc('MAX', 'CENTER'))).toEqual({ horizontal: 'max', vertical: 'center' });
-    expect(convertConstraints(nc('STRETCH', 'SCALE'))).toEqual({ horizontal: 'stretch', vertical: 'scale' });
-    expect(convertConstraints(nc('MIN', 'MAX'))).toEqual({ horizontal: 'min', vertical: 'max' });
-  });
-
-  it('returns null when both axes are the default MIN (no component)', () => {
+  it('preserves authored axes, defaults an omitted axis and skips the default component', () => {
+    expect(convertConstraints(nc('MAX', 'CENTER'))).toEqual({
+      horizontal: 'max',
+      vertical: 'center',
+    });
+    expect(convertConstraints(nc('STRETCH', 'SCALE'))).toEqual({
+      horizontal: 'stretch',
+      vertical: 'scale',
+    });
+    expect(convertConstraints(nc('MIN', 'MAX'))).toEqual({
+      horizontal: 'min',
+      vertical: 'max',
+    });
+    expect(convertConstraints(nc('MAX', undefined))).toEqual({
+      horizontal: 'max',
+      vertical: 'min',
+    });
     expect(convertConstraints(nc('MIN', 'MIN'))).toBeNull();
-  });
-
-  it('returns null when neither axis is present', () => {
     expect(convertConstraints(nc(undefined, undefined))).toBeNull();
-  });
-
-  it('treats an absent axis as MIN (so MAX/undefined → max/min)', () => {
-    expect(convertConstraints(nc('MAX', undefined))).toEqual({ horizontal: 'max', vertical: 'min' });
   });
 
   it('an unknown enum falls back to min AND pushes a lossy-report entry', () => {

@@ -18,9 +18,9 @@
  * file holds a point the container's origin is not at, and it nests two levels
  * so the doubling would compound rather than cancel.
  *
- * Everything asserts the COMMITTED graph after `onPointerUp`, in each node's own
- * PARENT-LOCAL space — the space the scope pipeline works in and the commit
- * writes, with no conversion left anywhere between them.
+ * The live cases read back the advertised handle, presence boxes and actual
+ * world corners during the drag. After release the graph is checked in its
+ * own parent-local space or against the same independent corner oracle.
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
@@ -34,6 +34,7 @@ import {
   type Point,
 } from '@repo/engine/geometry';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
+import { getEffectiveWorldCorners } from '../../src/core/effectiveTransform';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
 import { nodeSelection } from '../_sceneSelection';
@@ -424,7 +425,7 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
     });
   });
 
-  it('commits a turned lopsided group about the published opposite corner', async () => {
+  it('previews and commits a turned lopsided group about the published opposite corner', async () => {
     const graph = rotatedGroupScene();
     const selectedIds = new Set(['rotated-group']);
     const { ctx, commits } = makeCtx(graph, selectedIds);
@@ -473,6 +474,43 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
       target,
       RECT,
     );
+    const presence = ctx.presence.getLocalPresence();
+    expect(presence?.kind).toBe('scale');
+    expectPointWithin(
+      handlePoint(graph, ctx, selectedIds, 'nw'),
+      fixed,
+      ROTATED_TOLERANCE.livePoint,
+    );
+    const liveGroup = presence!.overrides.get('rotated-group')!.transform!;
+    const expectedCentre = scaleAbout(publishedCentre, fixed);
+    expectPointWithin(
+      {
+        x: liveGroup.x + liveGroup.width / 2,
+        y: liveGroup.y + liveGroup.height / 2,
+      },
+      expectedCentre,
+      ROTATED_TOLERANCE.livePoint,
+    );
+    const expectedCorners = originalCorners.map((corners) =>
+      corners.map((corner) => scaleAbout(corner, fixed)),
+    );
+    ROTATED_CHILD_IDS.forEach((id, childIndex) => {
+      const corners = getEffectiveWorldCorners(
+        graph,
+        new WorldTransformCache(),
+        ctx.presence,
+        id,
+      );
+      if (!corners) throw new Error(`${id} has no live world corners`);
+      corners.forEach((corner, cornerIndex) =>
+        expectPointWithin(
+          corner,
+          expectedCorners[childIndex]![cornerIndex]!,
+          ROTATED_TOLERANCE.livePoint,
+        ),
+      );
+    });
+
     await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
     expect(commits).toEqual(['Scale']);
 
@@ -496,18 +534,14 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
         x: groupResult.x + groupResult.width / 2,
         y: groupResult.y + groupResult.height / 2,
       },
-      scaleAbout(publishedCentre, fixed),
+      expectedCentre,
     );
 
-    ROTATED_CHILDREN.forEach((_child, childIndex) => {
-      const childId = ROTATED_CHILD_IDS[childIndex]!;
+    ROTATED_CHILD_IDS.forEach((childId, childIndex) => {
       const actual = getNodeWorldCorners(graph, childId);
       if (!actual) throw new Error(`${childId} has no committed world corners`);
-      const expected = originalCorners[childIndex]!.map((corner) =>
-        scaleAbout(corner, fixed),
-      );
       actual.forEach((corner, cornerIndex) => {
-        expectPointWithin(corner, expected[cornerIndex]!);
+        expectPointWithin(corner, expectedCorners[childIndex]![cornerIndex]!);
       });
     });
   });
@@ -576,7 +610,7 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
     });
   });
 
-  it('normalizes ancestor and child selection, then carries every descendant once', async () => {
+  it('scales both axes without Shift and carries each normalized descendant once', async () => {
     const graph = nestedScene();
     // The product normalizes selection at writes through this engine helper.
     // A selected ancestor owns the gesture even if the child was selected first.
@@ -606,7 +640,8 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
       .sort();
     expect(transformWriteIds).toEqual(['f', 'g', 'r']);
 
-    // Shared width 100 grows by 40: all levels take the same 1.4 factor.
+    // An east-only drag grows the width by 40. Without Shift both axes
+    // take the 1.4 scale, and the untouched axis grows around its centre.
     // Explicitly selecting the child must not scale its subtree a second time.
     expect(getNodeWorldCorners(graph, 'g')).toEqual([
       { x: 100, y: 34 },
@@ -628,31 +663,6 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
     ]);
   });
 
-  it('couples both axes without Shift — that is what makes it a scale', async () => {
-    const graph = nestedScene();
-    const selectedIds = new Set(['g']);
-    const { ctx } = makeCtx(graph, selectedIds);
-
-    const grab = handlePoint(graph, ctx, selectedIds, 'e');
-    const interaction = new TransformInteraction(ctx);
-    interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT);
-    const target = { x: grab.x + 100, y: grab.y };
-    interaction.onPointerMove(
-      ptr('pointermove', target.x, target.y),
-      target,
-      RECT,
-    );
-    await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
-
-    // The dragged axis holds its far edge (x stays at 100 and the width
-    // doubles); the axis the handle does not touch has no edge to hold and grows
-    // about its own middle, so the height doubles too and the box rises by 40.
-    // A resize would have left the height at 80 — the coupling is the whole
-    // difference.
-    const box = transformOf(graph, 'g');
-    expect(box).toMatchObject({ x: 100, y: 10, width: 200, height: 160 });
-  });
-
   it('uses the closest proportional size for a diagonal drag', async () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
@@ -661,7 +671,16 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
       }),
       id: 'subject',
     });
-    const selectedIds = new Set([wrapInGroup(graph, 'subject')]);
+    const groupId = wrapInGroup(graph, 'subject');
+    const child = { x: 70, y: 12, width: 80, height: 22 };
+    graph.addNode(
+      {
+        ...createNode('rect', { transform: { ...child, rotation: 0 } }),
+        id: 'offset-child',
+      },
+      groupId,
+    );
+    const selectedIds = new Set([groupId]);
     const { ctx, commits } = makeCtx(graph, selectedIds);
 
     const grab = handlePoint(graph, ctx, selectedIds, 'se');
@@ -676,10 +695,24 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
       target,
       RECT,
     );
+    const presence = ctx.presence.getLocalPresence();
+    expect(presence?.kind).toBe('scale');
+    const groupBox = presence!.overrides.get(groupId)!.transform!;
+    const childBox = presence!.overrides.get('offset-child')!.transform!;
+    const factor = 294 / 241;
+    // Group transport can round pixels before the commit. Compare both axes
+    // to the scalar result within the same half-pixel bound as its write policy.
+    expect(groupBox.width).toBeCloseTo(300 * factor, 0);
+    expect(groupBox.height).toBeCloseTo(80 * factor, 0);
+    expect(childBox.width / child.width).toBeCloseTo(factor, 1);
+    expect(childBox.height / child.height).toBeCloseTo(factor, 1);
+    expect((childBox.x - groupBox.x) / child.x).toBeCloseTo(factor, 1);
+    expect((childBox.y - groupBox.y) / child.y).toBeCloseTo(factor, 1);
+
     await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
 
     expect(commits).toEqual(['Scale']);
-    const result = transformOf(graph, 'subject-group');
+    const result = transformOf(graph, groupId);
     // Projecting (360, 120) onto the 300:80 diagonal gives factor 294/241.
     // The group's transform write policy rounds the resulting box to pixels.
     expect(result).toMatchObject({ x: 1500, y: 2250, width: 366, height: 98 });
@@ -688,9 +721,8 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
   });
 
   it('leaves the subtree alone on a plain resize', async () => {
-    // The control: same fixture, same handle, no modifier — but a frame
-    // constrains its children, so the gesture stays a resize and the carry never
-    // happens.
+    // A frame constrains its children, so an ordinary side-handle drag stays
+    // a resize and does not carry the subtree.
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('frame', {
@@ -726,6 +758,13 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
       target,
       RECT,
     );
+    const presence = ctx.presence.getLocalPresence();
+    expect(presence?.kind).toBe('resize');
+    expect(presence?.overrides.get('outer')?.transform).toMatchObject({
+      width: 200,
+      height: 80,
+    });
+    expect(presence?.overrides.get('inner')).toBeUndefined();
     await interaction.onPointerUp({
       ...ptr('pointerup', target.x, target.y),
       metaKey: false,

@@ -27,8 +27,9 @@ function state(equal = true): AuthoredFlexState {
 }
 
 describe('equal wrapped Fill tracks', () => {
-  it('keeps the final row the same width as a full row across repeated allocation', () => {
+  it('keeps the final centered row on the shared tracks across repeated allocation', () => {
     const authored = state();
+    authored.container.alignment = { horizontal: 'center', vertical: 'start' };
     const canonical = canonicalizeFlexState(authored);
     expect(canonical.diagnostics).toEqual([]);
     expect(canonical.state.container.wrapTrackSizing).toBe('equal');
@@ -58,10 +59,32 @@ describe('equal wrapped Fill tracks', () => {
     expect(again.items).toEqual(first.items);
   });
 
-  it('retains per-line Fill allocation when the optional track policy is absent', () => {
-    const result = resolveFlexLayout(canonicalizeFlexState(state(false)).state);
-    expect(result.items.get('card-0')?.width).toBe(290);
-    expect(result.items.get('card-2')?.width).toBe(600);
+  it('retains per-line Fill and its source wrap basis when no track policy is authored', () => {
+    const authored = state(false);
+    authored.container.geometry.width = 160;
+    authored.container.distribution.gap = 10;
+    authored.container.counterAxis = { mode: 'auto', gap: 10 };
+    for (const item of authored.items) {
+      item.geometry.width = 30;
+      item.geometry.height = 30;
+      item.wrapBasis = 60;
+    }
+
+    const first = resolveFlexLayout(canonicalizeFlexState(authored).state);
+    expect(first.items.get('card-0')).toMatchObject({ width: 75, y: 0 });
+    expect(first.items.get('card-2')).toMatchObject({ width: 160, y: 40 });
+    const again = resolveFlexLayout(
+      canonicalizeFlexState({
+        ...authored,
+        container: { ...authored.container, geometry: first.container },
+        items: authored.items.map((item) => ({
+          ...item,
+          geometry: first.items.get(item.id)!,
+        })),
+      }).state,
+    );
+    expect(again.items).toEqual(first.items);
+    expect(again.container).toEqual(first.container);
   });
 
   it('resolves equal outer tracks independently from per-card content insets', () => {
@@ -107,17 +130,6 @@ it('roundtrips the optional equal-track policy through the native scene boundary
   malformed.nodes[0].components.children.flexLayout.wrapTrackSizing =
     'surprise';
   expect(() => decodeNativeSceneSnapshot(malformed)).toThrow(/wrapTrackSizing/);
-});
-
-it('keeps incomplete rows aligned to the shared grid tracks under center alignment', () => {
-  const authored = state();
-  authored.container.alignment = { horizontal: 'center', vertical: 'start' };
-  const result = resolveFlexLayout(canonicalizeFlexState(authored).state);
-  expect(result.items.get('card-2')).toMatchObject({
-    x: 0,
-    y: 100,
-    width: 290,
-  });
 });
 
 it('retains a track slot when a card is capped below the common track width', () => {

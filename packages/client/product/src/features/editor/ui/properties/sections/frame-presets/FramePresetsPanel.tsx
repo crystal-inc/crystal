@@ -6,7 +6,7 @@ import {
 } from '@repo/engine/nodes';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { Search } from '@repo/ui-kit/icons';
-import { useCustomFramePresetsStore } from '@/features/editor/core/stores/customFramePresets';
+import { useCustomFramePresets } from '@/features/editor/core/hooks/useCustomFramePresets';
 import { Properties } from '../../index';
 import { CustomFramePresetsSection } from './CustomFramePresetsSection';
 import { FramePresetRow } from './FramePresetRow';
@@ -39,7 +39,7 @@ export function FramePresetsPanel(): JSX.Element {
   );
   const [query, setQuery] = useState('');
 
-  const customPresets = useCustomFramePresetsStore((state) => state.presets);
+  const customPresets = useCustomFramePresets();
 
   const normalized = query.trim().toLowerCase();
   const searching = normalized.length > 0;

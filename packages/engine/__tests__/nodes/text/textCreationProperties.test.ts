@@ -9,8 +9,8 @@ import {
 import { DEFAULT_TEXT_PRESET } from '../../../src/nodes/presets';
 
 describe('text creation properties', () => {
-  it('defines the exact unit-aware baseline', () => {
-    expect(DEFAULT_TEXT_CREATION_PROPERTIES).toEqual({
+  it('uses the exact unit-aware defaults in the creation preset', () => {
+    const expected = {
       fontFamily: 'Inter',
       fontWeight: 400,
       fontSize: 16,
@@ -18,30 +18,12 @@ describe('text creation properties', () => {
       letterSpacing: { unit: 'percent', value: 0 },
       horizontalAlignment: 'left',
       verticalAlignment: 'top',
-    });
-  });
-
-  it('keeps zero-percent letter spacing distinct from zero pixels', () => {
-    expect(DEFAULT_TEXT_CREATION_PROPERTIES.letterSpacing).not.toEqual({
-      unit: 'px',
-      value: 0,
-    });
-  });
-
-  it('drives the overlapping fields of the default text preset', () => {
-    expect(DEFAULT_TEXT_PRESET.runs).toMatchObject({
-      fontFamily: DEFAULT_TEXT_CREATION_PROPERTIES.fontFamily,
-      fontWeight: DEFAULT_TEXT_CREATION_PROPERTIES.fontWeight,
-      fontSize: DEFAULT_TEXT_CREATION_PROPERTIES.fontSize,
-      lineHeight: DEFAULT_TEXT_CREATION_PROPERTIES.lineHeight,
-      letterSpacing: DEFAULT_TEXT_CREATION_PROPERTIES.letterSpacing,
-    });
-    expect(DEFAULT_TEXT_PRESET.paragraph.textAlign).toBe(
-      DEFAULT_TEXT_CREATION_PROPERTIES.horizontalAlignment,
-    );
-    expect(DEFAULT_TEXT_PRESET.container.verticalAlign).toBe(
-      DEFAULT_TEXT_CREATION_PROPERTIES.verticalAlignment,
-    );
+    };
+    expect(DEFAULT_TEXT_CREATION_PROPERTIES).toEqual(expected);
+    const { horizontalAlignment, verticalAlignment, ...runs } = expected;
+    expect(DEFAULT_TEXT_PRESET.runs).toMatchObject(runs);
+    expect(DEFAULT_TEXT_PRESET.paragraph.textAlign).toBe(horizontalAlignment);
+    expect(DEFAULT_TEXT_PRESET.container.verticalAlign).toBe(verticalAlignment);
   });
 
   it('defines exhaustive storage metadata for every creation-property field', () => {
@@ -79,72 +61,53 @@ describe('text creation properties', () => {
     });
   });
 
-  it('parses every persisted field with strict bounds and unit semantics', () => {
-    expect(TEXT_CREATION_PROPERTY_FIELD_CONFIG.fontFamily.parse('Inter')).toBe(
-      'Inter',
-    );
-    expect(TEXT_CREATION_PROPERTY_FIELD_CONFIG.fontWeight.parse('Bold')).toBe(
-      700,
-    );
-    expect(TEXT_CREATION_PROPERTY_FIELD_CONFIG.fontSize.parse(0)).toBeNull();
-    expect(
-      TEXT_CREATION_PROPERTY_FIELD_CONFIG.fontSize.parse(200_000),
-    ).toBeNull();
-    expect(
-      TEXT_CREATION_PROPERTY_FIELD_CONFIG.lineHeight.parse({
-        unit: 'auto',
-      }),
-    ).toEqual({ unit: 'auto' });
-    expect(
-      TEXT_CREATION_PROPERTY_FIELD_CONFIG.lineHeight.parse({
-        unit: 'px',
-        value: 24,
-      }),
-    ).toEqual({ unit: 'px', value: 24 });
-    expect(
-      TEXT_CREATION_PROPERTY_FIELD_CONFIG.lineHeight.parse({
-        unit: 'percent',
-        value: 150,
-      }),
-    ).toEqual({ unit: 'percent', value: 150 });
-    expect(
-      TEXT_CREATION_PROPERTY_FIELD_CONFIG.letterSpacing.parse({
-        unit: 'px',
-        value: -2,
-      }),
-    ).toEqual({ unit: 'px', value: -2 });
-    expect(
-      TEXT_CREATION_PROPERTY_FIELD_CONFIG.letterSpacing.parse({
-        unit: 'percent',
-        value: 5,
-      }),
-    ).toEqual({ unit: 'percent', value: 5 });
-    expect(
-      TEXT_CREATION_PROPERTY_FIELD_CONFIG.horizontalAlignment.parse('center'),
-    ).toBe('center');
-    expect(
-      TEXT_CREATION_PROPERTY_FIELD_CONFIG.verticalAlignment.parse('bottom'),
-    ).toBe('bottom');
+  it('validates persisted font and alignment fields independently of the editor controls', () => {
+    const {
+      fontFamily,
+      fontWeight,
+      fontSize,
+      horizontalAlignment,
+      verticalAlignment,
+    } = TEXT_CREATION_PROPERTY_FIELD_CONFIG;
+    expect(fontFamily.parse('Inter')).toBe('Inter');
+    expect(fontFamily.parse('')).toBeNull();
+    expect(fontWeight.parse('Bold')).toBe(700);
+    expect(fontWeight.parse({})).toBeNull();
+    expect(fontSize.parse(0)).toBeNull();
+    expect(fontSize.parse(200_000)).toBeNull();
+    expect(fontSize.parse(Number.NaN)).toBeNull();
+    expect(horizontalAlignment.parse('center')).toBe('center');
+    expect(horizontalAlignment.parse('justify')).toBeNull();
+    expect(verticalAlignment.parse('bottom')).toBe('bottom');
+    expect(verticalAlignment.parse('baseline')).toBeNull();
   });
 
-  it.each([
-    ['fontFamily', ''],
-    ['fontWeight', {}],
-    ['fontSize', Number.NaN],
-    ['lineHeight', { unit: 'auto', extra: true }],
-    ['lineHeight', { unit: 'px', value: -1 }],
-    ['lineHeight', { unit: 'px', value: 24, extra: true }],
-    ['lineHeight', { unit: 'percent', value: 150, extra: true }],
-    ['lineHeight', { unit: 'em', value: 1 }],
-    ['letterSpacing', { unit: 'auto' }],
-    ['letterSpacing', { unit: 'px', value: -2, extra: true }],
-    ['letterSpacing', { unit: 'percent', value: 5, extra: true }],
-    ['letterSpacing', { unit: 'px', value: Number.POSITIVE_INFINITY }],
-    ['horizontalAlignment', 'justify'],
-    ['verticalAlignment', 'baseline'],
-  ] as const)('rejects invalid %s persisted values', (field, value) => {
-    const definition = TEXT_CREATION_PROPERTY_FIELD_CONFIG[field];
-    expect(definition.parse(value)).toBeNull();
+  it('accepts only exact stored line-height shapes with supported units and nonnegative values', () => {
+    const { parse } = TEXT_CREATION_PROPERTY_FIELD_CONFIG.lineHeight;
+    expect(parse({ unit: 'auto' })).toEqual({ unit: 'auto' });
+    expect(parse({ unit: 'px', value: 24 })).toEqual({ unit: 'px', value: 24 });
+    expect(parse({ unit: 'percent', value: 150 })).toEqual({
+      unit: 'percent',
+      value: 150,
+    });
+    expect(parse({ unit: 'auto', extra: true })).toBeNull();
+    expect(parse({ unit: 'px', value: -1 })).toBeNull();
+    expect(parse({ unit: 'px', value: 24, extra: true })).toBeNull();
+    expect(parse({ unit: 'percent', value: 150, extra: true })).toBeNull();
+    expect(parse({ unit: 'em', value: 1 })).toBeNull();
+  });
+
+  it('accepts signed letter spacing while rejecting unsupported units, extra fields and non-finite values', () => {
+    const { parse } = TEXT_CREATION_PROPERTY_FIELD_CONFIG.letterSpacing;
+    expect(parse({ unit: 'px', value: -2 })).toEqual({ unit: 'px', value: -2 });
+    expect(parse({ unit: 'percent', value: 5 })).toEqual({
+      unit: 'percent',
+      value: 5,
+    });
+    expect(parse({ unit: 'auto' })).toBeNull();
+    expect(parse({ unit: 'px', value: -2, extra: true })).toBeNull();
+    expect(parse({ unit: 'percent', value: 5, extra: true })).toBeNull();
+    expect(parse({ unit: 'px', value: Number.POSITIVE_INFINITY })).toBeNull();
   });
 
   it('compares semantic unit values structurally', () => {
@@ -164,40 +127,34 @@ describe('text creation properties', () => {
 });
 
 describe('canonicalizeTextFontSize', () => {
-  it.each([
-    { input: 16.5, expected: 16.5 },
-    { input: 1, expected: 1 },
-    { input: 100_000, expected: 100_000 },
-    { input: 0, expected: 1 },
-    { input: -40, expected: 1 },
-    { input: 200_000, expected: 100_000 },
-  ])('maps $input to $expected', ({ input, expected }) => {
-    expect(canonicalizeTextFontSize(input)).toBe(expected);
+  it('keeps in-range and boundary sizes while clamping user input outside the bounds', () => {
+    expect(canonicalizeTextFontSize(16.5)).toBe(16.5);
+    expect(canonicalizeTextFontSize(1)).toBe(1);
+    expect(canonicalizeTextFontSize(100_000)).toBe(100_000);
+    expect(canonicalizeTextFontSize(0)).toBe(1);
+    expect(canonicalizeTextFontSize(-40)).toBe(1);
+    expect(canonicalizeTextFontSize(200_000)).toBe(100_000);
   });
 
-  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
-    'rejects non-finite value %s',
-    (input) => {
-      expect(canonicalizeTextFontSize(input)).toBeNull();
-    },
-  );
+  it('rejects non-finite sizes', () => {
+    expect(canonicalizeTextFontSize(Number.NaN)).toBeNull();
+    expect(canonicalizeTextFontSize(Number.POSITIVE_INFINITY)).toBeNull();
+    expect(canonicalizeTextFontSize(Number.NEGATIVE_INFINITY)).toBeNull();
+  });
 });
 
 describe('canonicalizeTextFontWeight', () => {
-  it.each([
-    { input: 400, expected: 400 },
-    { input: '400', expected: 400 },
-    { input: 'Regular', expected: 400 },
-    { input: 'normal', expected: 400 },
-    { input: 'Bold', expected: 700 },
-  ])('maps $input to $expected', ({ input, expected }) => {
-    expect(canonicalizeTextFontWeight(input)).toBe(expected);
+  it('accepts numbers, numeric strings and weight keywords as CSS weights', () => {
+    expect(canonicalizeTextFontWeight(400)).toBe(400);
+    expect(canonicalizeTextFontWeight('400')).toBe(400);
+    expect(canonicalizeTextFontWeight('Regular')).toBe(400);
+    expect(canonicalizeTextFontWeight('normal')).toBe(400);
   });
 
-  it.each(['', 'unknown', Number.NaN, Number.POSITIVE_INFINITY])(
-    'rejects invalid weight %s',
-    (input) => {
-      expect(canonicalizeTextFontWeight(input)).toBeNull();
-    },
-  );
+  it('rejects empty or unknown weight names and non-finite numbers', () => {
+    expect(canonicalizeTextFontWeight('')).toBeNull();
+    expect(canonicalizeTextFontWeight('unknown')).toBeNull();
+    expect(canonicalizeTextFontWeight(Number.NaN)).toBeNull();
+    expect(canonicalizeTextFontWeight(Number.POSITIVE_INFINITY)).toBeNull();
+  });
 });

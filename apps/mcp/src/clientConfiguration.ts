@@ -117,8 +117,7 @@ export function localServerEntry(
   name: string,
   origin: string,
 ): McpServerEntry {
-  if (!/^crystal(?:-[a-z0-9-]+)?$/.test(name))
-    throw new Error('MCP_CLIENT_NAME_INVALID');
+  if (!MANAGED_NAME.test(name)) throw new Error('MCP_CLIENT_NAME_INVALID');
   const launcher = join(dirname(entrypoint), 'bin', 'node');
   return {
     name,
@@ -185,6 +184,59 @@ function managedEntry(entry: unknown, connectionPath: string): boolean {
     entry.args[1] === '--stdio' &&
     entry.args[2] === '--connection' &&
     entry.args[3] === connectionPath
+  );
+}
+
+/** Every name a Crystal installation registers under (`crystal`, `crystal-dev-3011`, …). */
+const MANAGED_NAME = /^crystal(?:-[a-z0-9-]+)?$/;
+
+/** Only a definite absence counts: an unreadable path may still be live. */
+async function gone(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return false;
+  } catch (error) {
+    return isJsonObject(error) && error.code === 'ENOENT';
+  }
+}
+
+/**
+ * Crystal registrations whose installation is gone: the stdio bridge's Node command, its
+ * `mcp.mjs` or its connection file no longer exists (a deleted app or dev slot). Entries Crystal
+ * did not write, addresses (nothing on disk says they are gone) and live installations are kept.
+ */
+async function staleRegistrations(
+  servers: Record<string, unknown>,
+  keep: string,
+): Promise<ReadonlySet<string>> {
+  const stale = new Set<string>();
+  for (const [name, entry] of Object.entries(servers)) {
+    if (name === keep || !MANAGED_NAME.test(name) || !isJsonObject(entry))
+      continue;
+    const { command, args } = entry;
+    if (
+      typeof command !== 'string' ||
+      !Array.isArray(args) ||
+      args.length !== 4 ||
+      typeof args[0] !== 'string' ||
+      !args[0].endsWith('/mcp.mjs') ||
+      args[1] !== '--stdio' ||
+      args[2] !== '--connection' ||
+      typeof args[3] !== 'string'
+    )
+      continue;
+    const absent = await Promise.all([command, args[0], args[3]].map(gone));
+    if (absent.includes(true)) stale.add(name);
+  }
+  return stale;
+}
+
+function withoutNames(
+  servers: Record<string, unknown>,
+  names: ReadonlySet<string>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(servers).filter(([name]) => !names.has(name)),
   );
 }
 
@@ -299,6 +351,7 @@ function updateJson(
   entry: Record<string, unknown>,
   name: string,
   required: Readonly<Record<string, unknown>> = {},
+  stale: ReadonlySet<string> = new Set(),
 ): string {
   const formatting = {
     formattingOptions: { insertSpaces: true, tabSize: 2, eol: '\n' },
@@ -311,13 +364,15 @@ function updateJson(
   for (const [key, value] of Object.entries(added))
     next = applyEdits(next, modify(next, [key], value, formatting));
   next = applyEdits(next, modify(next, [...path, name], entry, formatting));
+  for (const gone of stale)
+    next = applyEdits(next, modify(next, [...path, gone], undefined, formatting));
   const errors: ParseError[] = [];
   const parsed: unknown = parseJsonc(next, errors, JSONC);
   if (
     errors.length > 0 ||
     !isDeepStrictEqual(
       parsed,
-      withEntry({ ...config, ...added }, path, name, entry),
+      withEntry({ ...config, ...added }, path, name, entry, stale),
     )
   )
     throw new Error('INVALID_CLIENT_CONFIGURATION');
@@ -329,13 +384,15 @@ function withEntry(
   path: readonly string[],
   name: string,
   entry: Record<string, unknown>,
+  stale: ReadonlySet<string> = new Set(),
 ): Record<string, unknown> {
   const [key, ...rest] = path;
-  if (key === undefined) return { ...value, [name]: entry };
+  if (key === undefined)
+    return { ...withoutNames(value, stale), [name]: entry };
   const child = value[key];
   return {
     ...value,
-    [key]: withEntry(isJsonObject(child) ? child : {}, rest, name, entry),
+    [key]: withEntry(isJsonObject(child) ? child : {}, rest, name, entry, stale),
   };
 }
 
@@ -351,11 +408,13 @@ function updateServerTables(
   key: string,
   entry: Record<string, unknown>,
   name: string,
+  stale: ReadonlySet<string> = new Set(),
 ): string {
   const config = parse(previous);
   const candidate: unknown = config[key];
   const servers = isJsonObject(candidate) ? candidate : {};
-  if (isDeepStrictEqual(servers[name], entry)) return previous;
+  if (isDeepStrictEqual(servers[name], entry) && stale.size === 0)
+    return previous;
   // Unsupported inline/table spellings stay intact and fail the validation below.
   const table = new RegExp(
     `^\\s*\\[\\s*${escapeRegExp(key)}\\.(?:"([^"\\n]+)"|'([^'\\n]+)'|([\\w-]+))(?=\\.|\\s*\\])`,
@@ -366,7 +425,8 @@ function updateServerTables(
     .filter((line) => {
       if (/^\s*\[/.test(line)) {
         const match = table.exec(line);
-        skip = (match?.[1] ?? match?.[2] ?? match?.[3]) === name;
+        const found = match?.[1] ?? match?.[2] ?? match?.[3];
+        skip = found === name || (found !== undefined && stale.has(found));
       }
       return !skip;
     })
@@ -374,7 +434,10 @@ function updateServerTables(
   const next =
     (kept.trimEnd() ? kept.trimEnd() + '\n\n' : '') +
     stringify({ [key]: { [name]: entry } });
-  const expected = { ...config, [key]: { ...servers, [name]: entry } };
+  const expected = {
+    ...config,
+    [key]: { ...withoutNames(servers, stale), [name]: entry },
+  };
   if (!isDeepStrictEqual(parse(next), expected))
     throw new Error('INVALID_CLIENT_CONFIGURATION');
   return next;
@@ -391,6 +454,7 @@ function updateServerList(
   key: string,
   entry: Record<string, unknown>,
   name: string,
+  stale: ReadonlySet<string> = new Set(),
 ): string {
   const config = parse(previous);
   const list: unknown = config[key];
@@ -409,7 +473,8 @@ function updateServerList(
     if (!new RegExp(`^\\s*\\[\\[\\s*${escaped}\\s*\\]\\]`).test(group[0] ?? ''))
       return false;
     const parsed: unknown = parse(group.join('\n'))[key];
-    return Array.isArray(parsed) && isJsonObject(parsed[0]) && parsed[0].name === name;
+    const own = Array.isArray(parsed) && isJsonObject(parsed[0]) ? parsed[0].name : undefined;
+    return own === name || (typeof own === 'string' && stale.has(own));
   };
   const kept = groups
     .filter((group, index) => index === 0 || !ours(group))
@@ -423,7 +488,12 @@ function updateServerList(
     ...config,
     [key]: [
       ...servers.filter(
-        (server) => !(isJsonObject(server) && server.name === name),
+        (server) =>
+          !(
+            isJsonObject(server) &&
+            (server.name === name ||
+              (typeof server.name === 'string' && stale.has(server.name)))
+          ),
       ),
       element,
     ],
@@ -443,12 +513,19 @@ function updateYaml(
   path: readonly string[],
   entry: Record<string, unknown>,
   name: string,
+  stale: ReadonlySet<string> = new Set(),
 ): string {
   const document = parseDocument(previous?.trim() ? previous : '{}');
   if (document.errors.length > 0) throw new Error('INVALID_CLIENT_CONFIGURATION');
   document.setIn([...path, name], document.createNode(entry));
+  for (const gone of stale) document.deleteIn([...path, gone]);
   const next = String(document);
-  if (!isDeepStrictEqual(parseYaml(next), withEntry(config, path, name, entry)))
+  if (
+    !isDeepStrictEqual(
+      parseYaml(next),
+      withEntry(config, path, name, entry, stale),
+    )
+  )
     throw new Error('INVALID_CLIENT_CONFIGURATION');
   return next;
 }
@@ -583,7 +660,9 @@ export async function configureLocalClients(
         continue;
       }
       const fresh = definition.stored(entry);
-      if (repairOnly && reachesBy(current, fresh)) continue;
+      // Registrations of deleted apps and dev slots go whenever Crystal writes here.
+      const stale = await staleRegistrations(servers, entry.name);
+      if (repairOnly && reachesBy(current, fresh) && stale.size === 0) continue;
       // Crystal's own entry keeps whatever the user set on it (disabled, timeouts, headers);
       // only how it reaches Crystal changes. An entry of another kind (an older stdio bridge
       // becoming an address) is written anew.
@@ -594,11 +673,18 @@ export async function configureLocalClients(
       const key = serversPath[0]!;
       const next =
         definition.format === 'toml'
-          ? updateServerTables(previous ?? '', key, stored, entry.name)
+          ? updateServerTables(previous ?? '', key, stored, entry.name, stale)
           : definition.format === 'toml-list'
-            ? updateServerList(previous ?? '', key, stored, entry.name)
+            ? updateServerList(previous ?? '', key, stored, entry.name, stale)
             : definition.format === 'yaml'
-              ? updateYaml(previous, config, serversPath, stored, entry.name)
+              ? updateYaml(
+                  previous,
+                  config,
+                  serversPath,
+                  stored,
+                  entry.name,
+                  stale,
+                )
               : updateJson(
                   previous,
                   config,
@@ -606,6 +692,7 @@ export async function configureLocalClients(
                   stored,
                   entry.name,
                   definition.required,
+                  stale,
                 );
       await replaceFile(path, previous, next);
       results.push({ client, status: 'configured' });

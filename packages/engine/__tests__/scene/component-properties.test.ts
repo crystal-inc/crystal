@@ -70,49 +70,32 @@ const DEFS: ComponentPropertyDef[] = [
 // ── componentPropertyDefs — independently mergeable CRDT entries ────────
 
 describe('componentPropertyDefs (independently mergeable entries on the componentSet)', () => {
-  it('round-trips addNode → Y.Map → shadow', () => {
-    const { graph } = freshGraph();
+  it('adds and cold-rebuilds definitions, then replaces and removes the collection', () => {
+    const { graph, ydoc, yNodes } = freshGraph();
     graph.addNode(
       makeFrame('set', { componentPropertyDefs: { definitions: DEFS } }),
     );
     expect(
       graph.getNode('set')?.components.componentPropertyDefs?.definitions,
     ).toEqual(DEFS);
-  });
 
-  it('updateComponent replaces the visible definition collection', () => {
-    const { graph } = freshGraph();
-    graph.addNode(
-      makeFrame('set', { componentPropertyDefs: { definitions: DEFS } }),
-    );
+    const reopened = reopen(ydoc, yNodes);
+    expect(
+      reopened.getNode('set')?.components.componentPropertyDefs?.definitions,
+    ).toEqual(DEFS);
+    reopened.destroy();
+
     const next: ComponentPropertyDefsComponent = { definitions: [DEFS[1]!] };
     graph.updateComponent('set', 'componentPropertyDefs', next);
     expect(
       graph.getNode('set')?.components.componentPropertyDefs?.definitions,
     ).toEqual([DEFS[1]!]);
-  });
 
-  it('removeComponent drops it', () => {
-    const { graph, yNodes } = freshGraph();
-    graph.addNode(
-      makeFrame('set', { componentPropertyDefs: { definitions: DEFS } }),
-    );
     graph.removeComponent('set', 'componentPropertyDefs');
     expect(
       graph.getNode('set')?.components.componentPropertyDefs,
     ).toBeUndefined();
     expect(yNodes.get('set')?.has(COMPONENT_PROPERTY_DEFS_PRESENT)).toBe(false);
-  });
-
-  it('persists across a shadow rebuild (CRDT persistence)', () => {
-    const { graph, ydoc, yNodes } = freshGraph();
-    graph.addNode(
-      makeFrame('set', { componentPropertyDefs: { definitions: DEFS } }),
-    );
-    const reopened = reopen(ydoc, yNodes);
-    expect(
-      reopened.getNode('set')?.components.componentPropertyDefs?.definitions,
-    ).toEqual(DEFS);
   });
 
   it('round-trips an explicitly empty definition collection', () => {
@@ -231,34 +214,14 @@ describe('componentPropertyDefs (independently mergeable entries on the componen
 // ── componentPropertyRefs — 3 prefixed scalars on a child (precedent: endpoints) ──
 
 describe('componentPropertyRefs (scalars on a child node)', () => {
-  it('round-trips; component present iff any scalar is set', () => {
-    const { graph } = freshGraph();
+  it('adds, merges and removes the independent reference scalars', () => {
+    const { graph, ydoc, yNodes } = freshGraph();
     graph.addNode(
       makeFrame('child', { componentPropertyRefs: { visible: 'p2' } }),
     );
     expect(graph.getNode('child')?.components.componentPropertyRefs).toEqual({
       visible: 'p2',
     });
-  });
-
-  it('carries all three fields', () => {
-    const { graph, ydoc, yNodes } = freshGraph();
-    const refs: ComponentPropertyRefsComponent = {
-      visible: 'p2',
-      characters: 'p3',
-      mainComponent: 'p4',
-    };
-    graph.addNode(makeFrame('child', { componentPropertyRefs: refs }));
-    expect(
-      reopen(ydoc, yNodes).getNode('child')?.components.componentPropertyRefs,
-    ).toEqual(refs);
-  });
-
-  it('updateComponent sets individual scalars, merging with existing', () => {
-    const { graph } = freshGraph();
-    graph.addNode(
-      makeFrame('child', { componentPropertyRefs: { visible: 'p2' } }),
-    );
     graph.updateComponent('child', 'componentPropertyRefs', {
       characters: 'p3',
     });
@@ -266,24 +229,24 @@ describe('componentPropertyRefs (scalars on a child node)', () => {
       visible: 'p2',
       characters: 'p3',
     });
-  });
 
-  it('removeComponent deletes all three scalars', () => {
-    const { graph, yNodes } = freshGraph();
-    graph.addNode(
-      makeFrame('child', {
-        componentPropertyRefs: {
-          visible: 'p2',
-          characters: 'p3',
-          mainComponent: 'p4',
-        },
-      }),
+    const refs: ComponentPropertyRefsComponent = {
+      visible: 'p2',
+      characters: 'p3',
+      mainComponent: 'p4',
+    };
+    graph.addNode(makeFrame('full', { componentPropertyRefs: refs }));
+    const reopened = reopen(ydoc, yNodes);
+    expect(reopened.getNode('full')?.components.componentPropertyRefs).toEqual(
+      refs,
     );
-    graph.removeComponent('child', 'componentPropertyRefs');
+    reopened.destroy();
+
+    graph.removeComponent('full', 'componentPropertyRefs');
     expect(
-      graph.getNode('child')?.components.componentPropertyRefs,
+      graph.getNode('full')?.components.componentPropertyRefs,
     ).toBeUndefined();
-    const yNode = yNodes.get('child')!;
+    const yNode = yNodes.get('full')!;
     expect(yNode.has(COMPONENT_PROPERTY_REF_VISIBLE)).toBe(false);
     expect(yNode.has(COMPONENT_PROPERTY_REF_CHARACTERS)).toBe(false);
     expect(yNode.has(COMPONENT_PROPERTY_REF_MAIN_COMPONENT)).toBe(false);
@@ -306,24 +269,29 @@ describe('componentPropertyRefs (scalars on a child node)', () => {
 // ── componentProperties — nested Y.Map on the instance (precedent: themeOverrides) ──
 
 describe('componentProperties (nested Y.Map on the instance)', () => {
-  it('round-trips addNode → Y.Map → shadow', () => {
-    const { graph } = freshGraph();
-    graph.addNode(
-      makeFrame('inst', {
-        componentProperties: { values: { p1: 'Large', p2: false } },
-      }),
-    );
+  it('stores instance values in a nested Y.Map, rebuilds them and removes the map', () => {
+    const { graph, ydoc, yNodes } = freshGraph();
+    const values: ComponentPropertiesComponent['values'] = {
+      p1: 'Large',
+      p2: false,
+      p3: 'Hi',
+    };
+    graph.addNode(makeFrame('inst', { componentProperties: { values } }));
+    expect(yNodes.get('inst')?.get(COMPONENT_PROPERTIES)).toBeInstanceOf(Y.Map);
     expect(
       graph.getNode('inst')?.components.componentProperties?.values,
-    ).toEqual({ p1: 'Large', p2: false });
-  });
+    ).toEqual(values);
+    const reopened = reopen(ydoc, yNodes);
+    expect(
+      reopened.getNode('inst')?.components.componentProperties?.values,
+    ).toEqual(values);
+    reopened.destroy();
 
-  it('stores as a real Y.Map (nested type, not a blob)', () => {
-    const { graph, yNodes } = freshGraph();
-    graph.addNode(
-      makeFrame('inst', { componentProperties: { values: { p1: 'Large' } } }),
-    );
-    expect(yNodes.get('inst')?.get(COMPONENT_PROPERTIES)).toBeInstanceOf(Y.Map);
+    graph.removeComponent('inst', 'componentProperties');
+    expect(
+      graph.getNode('inst')?.components.componentProperties,
+    ).toBeUndefined();
+    expect(yNodes.get('inst')?.has(COMPONENT_PROPERTIES)).toBe(false);
   });
 
   it('MERGE: two updateComponent partials on different defIds both survive', () => {
@@ -388,32 +356,6 @@ describe('componentProperties (nested Y.Map on the instance)', () => {
     expect(
       rightGraph.getNode('inst')?.components.componentProperties?.values,
     ).toEqual({ p2: 'After' });
-  });
-
-  it('removeComponent drops the nested map', () => {
-    const { graph, yNodes } = freshGraph();
-    graph.addNode(
-      makeFrame('inst', { componentProperties: { values: { p1: 'Large' } } }),
-    );
-    graph.removeComponent('inst', 'componentProperties');
-    expect(
-      graph.getNode('inst')?.components.componentProperties,
-    ).toBeUndefined();
-    expect(yNodes.get('inst')?.has(COMPONENT_PROPERTIES)).toBe(false);
-  });
-
-  it('persists across a shadow rebuild (CRDT persistence)', () => {
-    const { graph, ydoc, yNodes } = freshGraph();
-    const values: ComponentPropertiesComponent['values'] = {
-      p1: 'Large',
-      p2: false,
-      p3: 'Hi',
-    };
-    graph.addNode(makeFrame('inst', { componentProperties: { values } }));
-    expect(
-      reopen(ydoc, yNodes).getNode('inst')?.components.componentProperties
-        ?.values,
-    ).toEqual(values);
   });
 
   it('cloneNode makes an independent copy of the values record', () => {

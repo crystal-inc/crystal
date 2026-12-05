@@ -18,37 +18,50 @@ function node(type: NodeType, id: string, x: number, y: number): BaseNode {
 }
 
 describe('carrySubtrees', () => {
-  it('carries a frame subtree, parents before children', () => {
+  it('carries only scaling subtrees without changing the selected scope measurements', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(node('frame', 'f', 10, 20));
     graph.addNode(node('frame', 'inner', 3, 7), 'f');
     graph.addNode(node('rect', 'deep', 5, 9), 'inner');
-
-    const [scope] = carrySubtrees(resolveScopes(['f'], graph), graph);
-
-    expect(scope!.carried.map((m) => m.id)).toEqual(['inner', 'deep']);
-    expect(scope!.carried.map((m) => m.containerId)).toEqual(['f', 'inner']);
-  });
-
-  it('carries nothing for a type whose descendants do not scale with it', () => {
-    // The rule is the existing `parenting.scalesDescendants` flag, read through
-    // its accessor — a section keeps its children put while its own box grows.
-    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('rect', 'overflowing', 500, 400), 'f');
     graph.addNode(node('section', 's', 0, 0));
-    graph.addNode(node('rect', 'child', 4, 6), 's');
-
-    const [scope] = carrySubtrees(resolveScopes(['s'], graph), graph);
-
-    expect(scope!.carried).toEqual([]);
-  });
-
-  it('carries nothing for a leaf', () => {
-    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('rect', 'section-child', 4, 6), 's');
     graph.addNode(node('rect', 'r', 0, 0));
 
-    const [scope] = carrySubtrees(resolveScopes(['r'], graph), graph);
+    const selection = resolveScopes(['f', 's', 'r'], graph);
+    const [before] = selection;
+    const bounds = { ...before!.bounds };
+    const orientation = before!.orientation;
+    const members = before!.members.map(({ id, transform }) => ({
+      id,
+      transform: { ...transform },
+    }));
+    const carried = carrySubtrees(selection, graph);
+    const [scope] = carried;
 
-    expect(scope!.carried).toEqual([]);
+    const expectedCarried = [
+      ['inner', 'f'],
+      ['deep', 'inner'],
+      ['overflowing', 'f'],
+    ];
+    expect(
+      scope!.carried.map(({ id, containerId }) => [id, containerId]),
+    ).toEqual(expectedCarried);
+    expect(scope!.bounds).toEqual(bounds);
+    expect(scope!.orientation).toBe(orientation);
+    expect(scope!.members).toEqual(members);
+
+    const [again] = carrySubtrees(carried, graph);
+    expect(
+      [scope, again].map((current) =>
+        current!.carried.map(({ id, containerId }) => [id, containerId]),
+      ),
+    ).toEqual([expectedCarried, expectedCarried]);
+    for (const id of ['s', 'r']) {
+      const [alone] = carrySubtrees(resolveScopes([id], graph), graph);
+      expect(alone!.carried, id).toEqual([]);
+    }
+    graph.destroy();
   });
 
   it('gives a selected descendant and its subtree exactly one owning scope', () => {
@@ -93,42 +106,15 @@ describe('carrySubtrees', () => {
         ]),
       ),
     ).toEqual({ f: 1, inner: 1, deep: 1, sibling: 1 });
-  });
 
-  it('snapshots each carried transform — a later graph edit does not reach it', () => {
-    const graph = createStandaloneSceneGraph();
-    graph.addNode(node('frame', 'f', 0, 0));
-    graph.addNode(node('rect', 'k', 3, 7), 'f');
-
-    const [scope] = carrySubtrees(resolveScopes(['f'], graph), graph);
-    graph.updateComponent('k', 'transform', { x: 999 });
-
-    expect(scope!.carried[0]!.transform.x).toBe(3);
-  });
-
-  it('leaves the scope measurements to the SELECTED members alone', () => {
-    // The box the handles ride is the selection's, not the subtree's: a child
-    // hanging outside its container must not move the handles.
-    const graph = createStandaloneSceneGraph();
-    graph.addNode(node('frame', 'f', 0, 0));
-    graph.addNode(node('rect', 'overflowing', 500, 400), 'f');
-
-    const [before] = resolveScopes(['f'], graph);
-    const [after] = carrySubtrees([before!], graph);
-
-    expect(after!.bounds).toEqual(before!.bounds);
-    expect(after!.orientation).toBe(before!.orientation);
-    expect(after!.members).toEqual(before!.members);
-  });
-
-  it('is idempotent — carrying twice carries once', () => {
-    const graph = createStandaloneSceneGraph();
-    graph.addNode(node('frame', 'f', 0, 0));
-    graph.addNode(node('rect', 'k', 3, 7), 'f');
-
-    const once = carrySubtrees(resolveScopes(['f'], graph), graph);
-    const twice = carrySubtrees(once, graph);
-
-    expect(twice[0]!.carried.map((m) => m.id)).toEqual(['k']);
+    const captured = scopes[0]!.carried[0]!.transform;
+    expect(captured).not.toBe(graph.getNode('deep')!.components.transform);
+    graph.updateComponent('deep', 'transform', { x: 999 });
+    expect(captured.x).toBe(5);
+    expect(
+      carrySubtrees(resolveScopes(['inner'], graph), graph)[0]!.carried[0]!
+        .transform.x,
+    ).toBe(999);
+    graph.destroy();
   });
 });

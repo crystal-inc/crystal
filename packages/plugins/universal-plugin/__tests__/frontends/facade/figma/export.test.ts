@@ -15,43 +15,11 @@ import { makeFakeSessionBackend, rich } from '../../../session/_fakeSessionBacke
 /**
  * Layer D — the figma EXPORT façade: `node.exportAsync(settings?)` maps onto the
  * neutral `runtime.export.exportNode(id, mapFigmaExportSettings(settings))`. SVG →
- * STRING, PNG/JPG/PDF → BYTES. Two levels: the pure
- * settings mapper, and the whole node → capability → port path over a fake port.
+ * STRING, PNG/JPG/PDF → BYTES. The session path observes the mapped options at
+ * the host port, alongside the unsupported-settings and unavailable-bridge cases.
  */
 
 describe('mapFigmaExportSettings (host settings → neutral)', () => {
-  it('PNG carries its SCALE constraint + contentsOnly (default true)', () => {
-    expect(mapFigmaExportSettings({ format: 'PNG', constraint: { type: 'SCALE', value: 2 } })).toEqual({
-      format: 'png',
-      scale: 2,
-      contentsOnly: true,
-    });
-  });
-
-  it('JPG maps + honors an explicit contentsOnly:false', () => {
-    expect(mapFigmaExportSettings({ format: 'JPG', contentsOnly: false })).toEqual({
-      format: 'jpg',
-      scale: 1,
-      contentsOnly: false,
-    });
-  });
-
-  it('SVG and SVG_STRING both reduce to the neutral svg format', () => {
-    expect(mapFigmaExportSettings({ format: 'SVG' }).format).toBe('svg');
-    expect(mapFigmaExportSettings({ format: 'SVG_STRING' }).format).toBe('svg');
-  });
-
-  it('omitted settings default to figma’s PNG @1x, contentsOnly true', () => {
-    expect(mapFigmaExportSettings()).toEqual({ format: 'png', scale: 1, contentsOnly: true });
-  });
-
-  it('PDF maps to the public neutral PDF format', () => {
-    expect(mapFigmaExportSettings({ format: 'PDF' })).toEqual({
-      format: 'pdf',
-      contentsOnly: true,
-    });
-  });
-
   it('NEVER-SILENT: an unknown host format (JSON_REST_V1) throws Unavailable', () => {
     expect(() => mapFigmaExportSettings({ format: 'JSON_REST_V1' } as unknown as FigmaExportSettings)).toThrow(
       Unavailable,
@@ -59,9 +27,9 @@ describe('mapFigmaExportSettings (host settings → neutral)', () => {
   });
 });
 describe('figma.node.exportAsync → runtime.export (session path)', () => {
-  async function runExport(body: (figma: FigmaSessionLike) => Promise<void>, kind: 'rect' | 'slice' = 'rect'): Promise<ReturnType<typeof makeFakeExportPort>> {
+  async function runExport(body: (figma: FigmaSessionLike) => Promise<void>): Promise<ReturnType<typeof makeFakeExportPort>> {
     const port = makeFakeExportPort();
-    const { backend } = makeFakeSessionBackend({ nodes: [rich({ id: 'n1', name: 'Hero', kind })] });
+    const { backend } = makeFakeSessionBackend({ nodes: [rich({ id: 'n1', kind: 'rect' }), rich({ id: 'slice', kind: 'slice' })] });
     backend.export = createExport(port);
     const plugin: PluginModule = { main: (api) => body(api as FigmaSessionLike) };
     const session = await openPluginSession(backend, 'figma', plugin);
@@ -69,32 +37,29 @@ describe('figma.node.exportAsync → runtime.export (session path)', () => {
     return port;
   }
 
-  it('{format:"PNG"} → BYTES, and the port sees the mapped neutral png request', async () => {
-    let out: Uint8Array | string | undefined;
+  it('exports bytes and SVG text with the exact settings for each format', async () => {
     const port = await runExport(async (figma) => {
-      out = await figma.getNodeById('n1')!.exportAsync({ format: 'PNG', constraint: { type: 'SCALE', value: 2 } });
+      const node = figma.getNodeById('n1')!;
+      expect(await node.exportAsync()).toEqual(new Uint8Array([0x50, 10, 0xff]));
+      expect(await node.exportAsync({ format: 'PNG', constraint: { type: 'SCALE', value: 2 } })).toEqual(
+        new Uint8Array([0x50, 20, 0xff]),
+      );
+      expect(await node.exportAsync({ format: 'JPG', contentsOnly: false })).toEqual(
+        new Uint8Array([0x4a, 10, 0xff]),
+      );
+      expect(await node.exportAsync({ format: 'SVG' })).toBe('<svg data-id="n1" data-scale=""></svg>');
+      expect(await node.exportAsync({ format: 'SVG_STRING' })).toBe('<svg data-id="n1" data-scale=""></svg>');
+      expect(await figma.getNodeById('slice')!.exportAsync({ format: 'PDF' })).toEqual(
+        new Uint8Array([0x44, 10, 0xff]),
+      );
     });
-    expect(out).toBeInstanceOf(Uint8Array);
-    expect(port.calls).toEqual([{ id: 'n1', opts: { format: 'png', scale: 2, contentsOnly: true } }]);
-  });
-
-  it('{format:"SVG"} → STRING containing <svg', async () => {
-    let out: Uint8Array | string | undefined;
-    await runExport(async (figma) => {
-      out = await figma.getNodeById('n1')!.exportAsync({ format: 'SVG' });
-    });
-    expect(typeof out).toBe('string');
-    expect(out).toContain('<svg');
-  });
-
-  it('{format:"PDF"} reaches the same public byte capability', async () => {
-    let out: Uint8Array | string | undefined;
-    const port = await runExport(async (figma) => {
-      out = await figma.getNodeById('n1')!.exportAsync({ format: 'PDF' });
-    }, 'slice');
-    expect(out).toBeInstanceOf(Uint8Array);
     expect(port.calls).toEqual([
-      { id: 'n1', opts: { format: 'pdf', contentsOnly: true } },
+      { id: 'n1', opts: { format: 'png', scale: 1, contentsOnly: true } },
+      { id: 'n1', opts: { format: 'png', scale: 2, contentsOnly: true } },
+      { id: 'n1', opts: { format: 'jpg', scale: 1, contentsOnly: false } },
+      { id: 'n1', opts: { format: 'svg', contentsOnly: true } },
+      { id: 'n1', opts: { format: 'svg', contentsOnly: true } },
+      { id: 'slice', opts: { format: 'pdf', contentsOnly: true } },
     ]);
   });
 

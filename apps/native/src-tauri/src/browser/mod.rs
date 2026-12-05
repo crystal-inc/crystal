@@ -148,7 +148,7 @@ pub async fn browser_screenshot(webview: tauri::Webview, id: String, capture_id:
         use tauri::Manager;
         let (send, receive) = tokio::sync::oneshot::channel();
         on_main(webview.app_handle(), move || macos::screenshot(&id, capture_id, options, Box::new(move |result| { let _ = send.send(result); }))).await?;
-        return receive.await.map_err(|_| "screenshot-failed".to_string())?;
+        receive.await.map_err(|_| "screenshot-failed".to_string())?
     }
     #[cfg(not(target_os = "macos"))]
     { let _ = (id, capture_id, options); Err("Embedded browsing is available on macOS".into()) }
@@ -229,11 +229,11 @@ pub async fn browser_element_at(
         use tauri::Manager;
         let (send, receive) = tokio::sync::oneshot::channel();
         on_main(webview.app_handle(), move || macos::element_at(&id, x, y, send)).await?;
-        return match tokio::time::timeout(std::time::Duration::from_secs(2), receive).await {
+        match tokio::time::timeout(std::time::Duration::from_secs(2), receive).await {
             Ok(Ok(answer)) => answer,
             Ok(Err(_)) => Err("Browser session is closed".into()),
             Err(_) => Err("Element lookup timed out".into()),
-        };
+        }
     }
     #[cfg(not(target_os = "macos"))]
     {

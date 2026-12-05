@@ -26,12 +26,16 @@ function Harness({
   menuZIndex,
   menuMinWidth,
   menuSurface,
+  selectionLabel,
+  appearance,
 }: {
   options: SelectNode[];
   initial: string;
   menuZIndex?: number;
   menuMinWidth?: number;
   menuSurface?: SelectProps['menuSurface'];
+  selectionLabel?: SelectProps['selectionLabel'];
+  appearance?: SelectProps['appearance'];
 }) {
   const [value, setValue] = useState(initial);
   return (
@@ -43,6 +47,8 @@ function Harness({
       menuZIndex={menuZIndex}
       menuMinWidth={menuMinWidth}
       menuSurface={menuSurface}
+      selectionLabel={selectionLabel}
+      appearance={appearance}
     />
   );
 }
@@ -74,43 +80,14 @@ describe('Select (custom dropdown)', () => {
     expect(trigger().getAttribute('aria-describedby')).toBeNull();
   });
 
-  it('can render a plain text trigger without a control surface', () => {
-    render(
-      <Select
-        aria-label='Test'
-        value='normal'
-        onChange={() => undefined}
-        options={FLAT}
-        appearance='plain'
-      />,
-    );
-
-    expect(trigger().textContent).toContain('Normal');
-    expect(trigger().querySelector('svg')).not.toBeNull();
-    expect(trigger().style.background).toBe('transparent');
-    expect(trigger().style.border).toBe('');
-    expect(trigger().classList.contains('rounded-md')).toBe(false);
-  });
-
-  it('opens on click and picks an option', async () => {
+  it('opens the compact single-select panel and closes after an option is picked', async () => {
     const user = userEvent.setup();
     render(<Harness options={FLAT} initial='normal' />);
     expect(trigger().textContent).toContain('Normal');
 
     await user.click(trigger());
-    await user.click(await screen.findByRole('option', { name: 'Multiply' }));
-
-    expect(trigger().textContent).toContain('Multiply');
-    expect(screen.queryByRole('listbox')).toBeNull(); // closed after pick
-  });
-
-  it('uses the compact panel menu surface and a neutral selected state', async () => {
-    const user = userEvent.setup();
-    render(<Harness options={FLAT} initial='normal' />);
-
-    await user.click(trigger());
-
-    const listbox = screen.getByRole('listbox');
+    const listbox = await screen.findByRole('listbox');
+    expect(listbox.hasAttribute('aria-multiselectable')).toBe(false);
     const selected = screen.getByRole('option', { name: 'Normal' });
     expect(listbox.classList.contains('rounded-md')).toBe(true);
     expect(listbox.classList.contains('p-1')).toBe(true);
@@ -126,28 +103,39 @@ describe('Select (custom dropdown)', () => {
       true,
     );
     expect(selected.classList.contains('bg-[var(--primary)]')).toBe(false);
+
+    await user.click(screen.getByRole('option', { name: 'Multiply' }));
+    expect(trigger().textContent).toContain('Multiply');
+    expect(screen.queryByRole('listbox')).toBeNull();
   });
 
-  it('places a portaled menu on the requested overlay stack', async () => {
+  it('opens a wide portaled menu from a plain trigger at the requested overlay stack', async () => {
     const user = userEvent.setup();
-    render(<Harness options={FLAT} initial='normal' menuZIndex={1002} />);
+    const { container } = render(
+      <Harness
+        options={FLAT}
+        initial='normal'
+        appearance='plain'
+        menuZIndex={1002}
+        menuMinWidth={128}
+      />,
+    );
+
+    expect(trigger().textContent).toContain('Normal');
+    expect(trigger().querySelector('svg')).not.toBeNull();
+    expect(trigger().style.background).toBe('transparent');
+    expect(trigger().style.border).toBe('');
+    expect(trigger().classList.contains('rounded-md')).toBe(false);
 
     await user.click(trigger());
-
-    expect(screen.getByRole('listbox').style.zIndex).toBe('1002');
-  });
-
-  it('can keep a compact trigger while giving its option menu a usable width', async () => {
-    const user = userEvent.setup();
-    render(<Harness options={FLAT} initial='normal' menuMinWidth={128} />);
-
-    await user.click(trigger());
-
-    expect(screen.getByRole('listbox').style.minWidth).toBe('128px');
+    const listbox = await screen.findByRole('listbox');
+    expect(container.contains(listbox)).toBe(false);
+    expect(listbox.style.zIndex).toBe('1002');
+    expect(listbox.style.minWidth).toBe('128px');
   });
 
   it.each(['panel', 'floating'] as const)(
-    'arrow-key navigation + Enter selects in the %s menu',
+    'selects with arrows and Enter, then dismisses with Escape in the %s menu',
     async (menuSurface) => {
       const user = userEvent.setup();
       render(
@@ -167,61 +155,36 @@ describe('Select (custom dropdown)', () => {
       await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
 
       expect(trigger().textContent).toContain('Screen');
-    },
-  );
-
-  it.each(['panel', 'floating'] as const)(
-    'Escape closes the %s menu without selecting',
-    async (menuSurface) => {
-      const user = userEvent.setup();
-      render(
-        <Harness options={FLAT} initial='normal' menuSurface={menuSurface} />,
-      );
+      expect(screen.queryByRole('listbox')).toBeNull();
 
       await user.click(trigger());
-      expect(screen.getByRole('listbox')).toBeTruthy();
+      const screenOption = await screen.findByRole('option', { name: 'Screen' });
+      await waitFor(() => expect(document.activeElement).toBe(screenOption));
+      await user.keyboard('{ArrowUp}');
+      const multiplyOption = screen.getByRole('option', { name: 'Multiply' });
+      await waitFor(() => expect(document.activeElement).toBe(multiplyOption));
 
       await user.keyboard('{Escape}');
       expect(screen.queryByRole('listbox')).toBeNull();
-      expect(trigger().textContent).toContain('Normal');
+      expect(trigger().textContent).toContain('Screen');
     },
   );
 
-  it('renders nested groups; trigger shows the selection breadcrumb', async () => {
+  it('opens nested groups and can show the selection with or without its group path', async () => {
     const user = userEvent.setup();
-    render(<Harness options={NESTED} initial='brand' />);
-    // Closed trigger disambiguates the nested leaf with its group path.
+    const { rerender } = render(<Harness options={NESTED} initial='brand' />);
     expect(trigger().textContent).toContain('primitives/brand');
 
     await user.click(trigger());
-    expect(screen.getByText('primitives')).toBeTruthy(); // group header
+    expect(screen.getByText('primitives')).toBeTruthy();
     await user.click(screen.getByRole('option', { name: 'brand' }));
     expect(trigger().textContent).toContain('primitives/brand');
-  });
 
-  it('can name a nested selection by its option alone', () => {
-    render(
-      <Select
-        aria-label='Test'
-        value='brand'
-        options={NESTED}
-        selectionLabel='option'
-        onChange={() => undefined}
-      />,
+    rerender(
+      <Harness options={NESTED} initial='brand' selectionLabel='option' />,
     );
     expect(trigger().textContent).toContain('brand');
     expect(trigger().textContent).not.toContain('primitives');
-  });
-
-  it('marks the listbox single-selectable', async () => {
-    const user = userEvent.setup();
-    render(<Harness options={FLAT} initial='normal' />);
-
-    await user.click(trigger());
-
-    expect(
-      screen.getByRole('listbox').hasAttribute('aria-multiselectable'),
-    ).toBe(false);
   });
 });
 
@@ -277,15 +240,53 @@ function MultiHarness({
 describe('Select (multiple)', () => {
   afterEach(() => cleanup());
 
-  it('exposes a multi-selectable listbox with per-option selected state', async () => {
+  it('picks and removes several values in one open menu with a live trigger summary', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <MultiHarness options={GROUPED} initial={[]} placeholder='No themes' />,
+    );
+
+    expect(trigger().textContent).toContain('No themes');
+    await user.click(trigger());
+    await user.click(await screen.findByRole('option', { name: 'Light' }));
+    expect(
+      screen.getByRole('option', { name: 'Light', selected: true }),
+    ).toBeTruthy();
+
+    await user.click(screen.getByRole('option', { name: 'Compact' }));
+    expect(
+      screen.getByRole('option', { name: 'Light', selected: true }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('option', { name: 'Compact', selected: true }),
+    ).toBeTruthy();
+    expect(trigger().textContent).toContain('Appearance/Light');
+    expect(trigger().textContent).toContain('Density/Compact');
+
+    rerender(
+      <MultiHarness options={GROUPED} initial={[]} summary='2 active themes' />,
+    );
+    expect(trigger().textContent).toContain('2 active themes');
+    expect(trigger().textContent).not.toContain('Appearance/Light');
+
+    await user.click(
+      screen.getByRole('option', { name: 'Compact', selected: true }),
+    );
+    expect(
+      screen.getByRole('option', { name: 'Compact', selected: false }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('option', { name: 'Light', selected: true }),
+    ).toBeTruthy();
+  });
+
+  it('keeps arrow-key navigation and Enter toggling', async () => {
     const user = userEvent.setup();
     render(<MultiHarness options={GROUPED} initial={['light']} />);
 
     await user.click(trigger());
-
-    expect(
-      screen.getByRole('listbox').getAttribute('aria-multiselectable'),
-    ).toBe('true');
+    const listbox = await screen.findByRole('listbox');
+    expect(listbox.getAttribute('aria-multiselectable')).toBe('true');
     expect(
       screen.getByRole('option', { name: 'Light', selected: true }),
     ).toBeTruthy();
@@ -295,76 +296,7 @@ describe('Select (multiple)', () => {
     expect(
       screen.getByRole('option', { name: 'Compact', selected: false }),
     ).toBeTruthy();
-  });
 
-  it('toggles values without closing the menu, so several can be picked in one visit', async () => {
-    const user = userEvent.setup();
-    render(<MultiHarness options={GROUPED} initial={[]} />);
-
-    await user.click(trigger());
-    await user.click(await screen.findByRole('option', { name: 'Light' }));
-
-    // Still open — that is the whole point of the mode.
-    expect(screen.getByRole('listbox')).toBeTruthy();
-    expect(
-      screen.getByRole('option', { name: 'Light', selected: true }),
-    ).toBeTruthy();
-
-    await user.click(screen.getByRole('option', { name: 'Compact' }));
-
-    expect(
-      screen.getByRole('option', { name: 'Light', selected: true }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole('option', { name: 'Compact', selected: true }),
-    ).toBeTruthy();
-  });
-
-  it('reports an already-selected value again, so the caller can deselect it', async () => {
-    const user = userEvent.setup();
-    render(<MultiHarness options={GROUPED} initial={['dark']} />);
-
-    await user.click(trigger());
-    await user.click(await screen.findByRole('option', { name: 'Dark' }));
-
-    expect(
-      screen.getByRole('option', { name: 'Dark', selected: false }),
-    ).toBeTruthy();
-  });
-
-  it('falls back to the placeholder when nothing is selected', () => {
-    render(
-      <MultiHarness options={GROUPED} initial={[]} placeholder='No themes' />,
-    );
-
-    expect(trigger().textContent).toContain('No themes');
-  });
-
-  it('defaults the trigger to the selected leaves, like single mode', () => {
-    render(<MultiHarness options={GROUPED} initial={['light', 'compact']} />);
-
-    expect(trigger().textContent).toContain('Appearance/Light');
-    expect(trigger().textContent).toContain('Density/Compact');
-  });
-
-  it('lets the caller name the selection itself', () => {
-    render(
-      <MultiHarness
-        options={GROUPED}
-        initial={['light', 'compact']}
-        summary='2 active themes'
-      />,
-    );
-
-    expect(trigger().textContent).toContain('2 active themes');
-    expect(trigger().textContent).not.toContain('Appearance/Light');
-  });
-
-  it('keeps arrow-key navigation and Enter toggling', async () => {
-    const user = userEvent.setup();
-    render(<MultiHarness options={GROUPED} initial={['light']} />);
-
-    await user.click(trigger());
     await waitFor(() =>
       expect(document.activeElement).toBe(
         screen.getByRole('option', { name: 'Light' }),
@@ -381,9 +313,14 @@ describe('Select (multiple)', () => {
     ).toBeTruthy();
   });
 
-  it('keeps typeahead moving the highlight while the list is open', async () => {
+  it('moves the highlight with typeahead only when the list is open', async () => {
     const user = userEvent.setup();
     render(<MultiHarness options={GROUPED} initial={[]} />);
+
+    trigger().focus();
+    await user.keyboard('comp');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(trigger().textContent).not.toContain('Compact');
 
     await user.click(trigger());
     await screen.findByRole('listbox');
@@ -395,19 +332,7 @@ describe('Select (multiple)', () => {
       ),
     );
   });
-
-  it('never toggles from a closed trigger, so a keystroke cannot make a hidden edit', async () => {
-    const user = userEvent.setup();
-    render(<MultiHarness options={GROUPED} initial={[]} />);
-
-    trigger().focus();
-    await user.keyboard('comp');
-
-    expect(screen.queryByRole('listbox')).toBeNull();
-    expect(trigger().textContent).not.toContain('Compact');
-  });
 });
-
 
 it('skips separators during keyboard navigation and retains selected option labels', async () => {
   const user = userEvent.setup();

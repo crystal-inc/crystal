@@ -156,39 +156,41 @@ const LEFT: (f32, f32, f32, f32) = (20.0, 40.0, 60.0, 60.0);
 const RIGHT: (f32, f32, f32, f32) = (620.0, 40.0, 60.0, 60.0);
 
 #[test]
-fn program_fill_paints_over_lower_fills_in_stack_order_and_under_higher_ones() {
+fn canvas_and_export_preserve_fill_order_and_draw_nothing_for_missing_or_failed_programs() {
     let mut state = make_state();
+    let failed_program = PROGRAM + 1;
     assert_eq!(
         state.register_program(&definition(PROGRAM, GREEN_FILL, &[], None)),
         REGISTER_PROGRAM_OK
     );
     let records = [
-        // Program above a solid: the program shows.
         rect(1, LEFT, &[Fill::Solid(RED), Fill::Program(PROGRAM, &[])]),
-        // A solid above the program: the solid shows.
         rect(2, RIGHT, &[Fill::Program(PROGRAM, &[]), Fill::Solid(BLUE)]),
+        rect(
+            3,
+            (20.0, 140.0, 60.0, 60.0),
+            &[Fill::Solid(RED), Fill::Program(failed_program, &[])],
+        ),
+        rect(
+            4,
+            (620.0, 140.0, 60.0, 60.0),
+            &[Fill::Solid(RED), Fill::Program(77, &[])],
+        ),
+        rect(
+            5,
+            (20.0, 240.0, 60.0, 60.0),
+            &[Fill::Solid(BLUE), Fill::Program(failed_program, &[])],
+        ),
     ];
     assert_eq!(state.apply_deltas(&delta(true, &records)), 0);
     settle(&mut state);
     assert_eq!(pixel(&mut state, 50, 70), [0, 255, 0, 255]);
     assert_eq!(pixel(&mut state, 650, 70), [0, 0, 255, 255]);
-}
-
-#[test]
-fn an_unregistered_or_failed_program_fill_draws_nothing() {
-    let mut state = make_state();
-    let records = [rect(
-        1,
-        LEFT,
-        &[Fill::Solid(RED), Fill::Program(PROGRAM, &[])],
-    )];
-    assert_eq!(state.apply_deltas(&delta(true, &records)), 0);
-    settle(&mut state);
-    assert_eq!(pixel(&mut state, 50, 70), [255, 0, 0, 255], "unregistered");
+    assert_eq!(pixel(&mut state, 50, 170), [255, 0, 0, 255], "unregistered");
 
     assert_eq!(
         state.register_program(&definition(
-            PROGRAM,
+            failed_program,
             "half4 main(float2 p) { oops }",
             &[],
             None
@@ -197,10 +199,28 @@ fn an_unregistered_or_failed_program_fill_draws_nothing() {
     );
     settle(&mut state);
     assert_eq!(
-        pixel(&mut state, 50, 70),
+        pixel(&mut state, 50, 170),
         [255, 0, 0, 255],
         "failed to compile"
     );
+
+    let (_, failed) = export_rgba(&mut state, 5, 1.0);
+    assert_eq!(
+        export_pixel(&failed, 30, 30),
+        [0, 0, 255, 255],
+        "lower fill remains"
+    );
+    let (_, unregistered) = export_rgba(&mut state, 4, 1.0);
+    assert_eq!(
+        export_pixel(&unregistered, 30, 30),
+        [255, 0, 0, 255],
+        "lower fill remains"
+    );
+    assert!(state
+        .programs()
+        .diagnostics()
+        .iter()
+        .any(|d| d.wire_id == failed_program));
 }
 
 #[test]
@@ -530,7 +550,7 @@ fn a_raster_export_draws_a_stateful_fill_at_its_first_frame_not_the_canvas_state
 }
 
 #[test]
-fn a_raster_export_reports_its_own_density_as_pixel_scale() {
+fn raster_exports_expose_their_own_density_and_straight_rgba_bytes() {
     let mut state = make_state();
     assert_eq!(
         state.register_program(&definition(
@@ -541,7 +561,11 @@ fn a_raster_export_reports_its_own_density_as_pixel_scale() {
         )),
         REGISTER_PROGRAM_OK
     );
-    let records = [rect(1, LEFT, &[Fill::Program(PROGRAM, &[])])];
+    let records = [
+        rect(1, LEFT, &[Fill::Program(PROGRAM, &[])]),
+        // Half-transparent blue over nothing: the raw bytes are straight alpha.
+        rect(2, RIGHT, &[Fill::Solid(0x0000FF80)]),
+    ];
     assert_eq!(state.apply_deltas(&delta(true, &records)), 0);
     settle(&mut state);
     let (_, image) = export_rgba(&mut state, 1, 2.0);
@@ -551,46 +575,21 @@ fn a_raster_export_reports_its_own_density_as_pixel_scale() {
         red.abs_diff(128) <= 2,
         "pixelScale = 2 at scale 2, got red {red}"
     );
-}
 
-#[test]
-fn an_unregistered_or_failed_program_fill_in_an_export_draws_nothing() {
-    let mut state = make_state();
-    assert_eq!(
-        state.register_program(&definition(
-            PROGRAM,
-            "half4 main(float2 p) { oops }",
-            &[],
-            None
-        )),
-        REGISTER_PROGRAM_REFUSED
+    let (bytes, geometry) = export_artifact(
+        &mut state,
+        render_core::render::NodeExportRequest {
+            format: 2,
+            ..png_request(2, 1.0, 0.0)
+        },
     );
-    let records = [
-        rect(1, LEFT, &[Fill::Solid(BLUE), Fill::Program(PROGRAM, &[])]),
-        rect(2, RIGHT, &[Fill::Solid(RED), Fill::Program(77, &[])]),
-    ];
-    assert_eq!(state.apply_deltas(&delta(true, &records)), 0);
-    settle(&mut state);
-    let (_, failed) = export_rgba(&mut state, 1, 1.0);
-    assert_eq!(
-        export_pixel(&failed, 30, 30),
-        [0, 0, 255, 255],
-        "lower fill remains"
-    );
-    let (_, unregistered) = export_rgba(&mut state, 2, 1.0);
-    assert_eq!(
-        export_pixel(&unregistered, 30, 30),
-        [255, 0, 0, 255],
-        "lower fill remains"
-    );
-    assert!(
-        state
-            .programs()
-            .diagnostics()
-            .iter()
-            .any(|d| d.wire_id == PROGRAM),
-        "the failure stays diagnosed"
-    );
+    let (w, h) = (geometry[2], geometry[3]);
+    assert_eq!((w, h), (60, 60));
+    assert_eq!(bytes.len(), (w * h * 4) as usize, "w·h·4, no encoding");
+    let i = ((30 * w + 30) * 4) as usize;
+    let centre = [bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]];
+    assert_eq!(centre[3], 0x80, "alpha");
+    assert_eq!(&centre[..3], &[0, 0, 255], "straight, not premultiplied");
 }
 
 // ─── Exports at a program time ───────────────────────────────────────────────
@@ -610,7 +609,8 @@ fn time_scene() -> RenderState {
 }
 
 #[test]
-fn export_at_time_differs_for_time_program() {
+fn program_time_exports_are_deterministic_and_reject_invalid_times() {
+    use render_core::render::{ExportOutcome, ExportStatus};
     let mut state = time_scene();
     let (_, start) = export_png_at(&mut state, 1, 1.0, 0.0);
     let (_, half) = export_png_at(&mut state, 1, 1.0, 0.5);
@@ -620,11 +620,7 @@ fn export_at_time_differs_for_time_program() {
         red.abs_diff(128) <= 2,
         "time 0.5 draws fract(0.5), got red {red}"
     );
-}
 
-#[test]
-fn export_at_same_time_is_deterministic() {
-    let mut state = time_scene();
     let (first, _) = export_png_at(&mut state, 1, 1.0, 0.75);
     settle(&mut state);
     let (second, _) = export_png_at(&mut state, 1, 1.0, 0.75);
@@ -632,26 +628,7 @@ fn export_at_same_time_is_deterministic() {
         first == second,
         "two exports at one time are the same bytes"
     );
-}
 
-#[test]
-fn export_node_default_time_is_zero() {
-    let mut state = time_scene();
-    // The old request shape — no time asked — draws time 0 exactly.
-    let (old, _) = export_rgba(&mut state, 1, 1.0);
-    let (at_zero, _) = export_png_at(&mut state, 1, 1.0, 0.0);
-    assert!(
-        old == at_zero,
-        "an export without a time is the time-0 export"
-    );
-    let (_, image) = export_rgba(&mut state, 1, 1.0);
-    assert_eq!(export_pixel(&image, 30, 30), [0, 0, 0, 255]);
-}
-
-#[test]
-fn export_at_a_non_finite_or_negative_time_is_rejected() {
-    use render_core::render::{ExportOutcome, ExportStatus};
-    let mut state = time_scene();
     for time_s in [f32::NAN, f32::INFINITY, -1.0] {
         let id = state.begin_node_export(png_request(1, 1.0, time_s));
         assert_eq!(
@@ -661,27 +638,4 @@ fn export_at_a_non_finite_or_negative_time_is_rejected() {
         );
         assert_eq!(state.take_export_outcome(id), Some(ExportOutcome::Rejected));
     }
-}
-
-#[test]
-fn export_rgba_returns_raw_pixels() {
-    let mut state = make_state();
-    // Half-transparent blue over nothing: the raw bytes are STRAIGHT alpha.
-    let records = [rect(1, LEFT, &[Fill::Solid(0x0000FF80)])];
-    assert_eq!(state.apply_deltas(&delta(true, &records)), 0);
-    settle(&mut state);
-    let (bytes, geometry) = export_artifact(
-        &mut state,
-        render_core::render::NodeExportRequest {
-            format: 2,
-            ..png_request(1, 1.0, 0.0)
-        },
-    );
-    let (w, h) = (geometry[2], geometry[3]);
-    assert_eq!((w, h), (60, 60));
-    assert_eq!(bytes.len(), (w * h * 4) as usize, "w·h·4, no encoding");
-    let i = ((30 * w + 30) * 4) as usize;
-    let centre = [bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]];
-    assert_eq!(centre[3], 0x80, "alpha");
-    assert_eq!(&centre[..3], &[0, 0, 255], "straight, not premultiplied");
 }

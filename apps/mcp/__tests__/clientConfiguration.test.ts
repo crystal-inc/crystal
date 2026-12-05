@@ -628,6 +628,55 @@ test('a moved address is followed, and what the user set on Crystal’s entry st
   expect((await claudeServers()).crystal).toBeUndefined();
 });
 
+test('drops Crystal registrations whose installation is gone and keeps everything else', async () => {
+  // Stdio bridges of earlier Crystal builds: a live dev app, a deleted dev app (its
+  // `mcp.mjs` is gone) and a dev slot whose data directory was removed.
+  const bridge = async (name: string, deleted?: 'app' | 'data') => {
+    const entrypoint = join(profile, name, 'mcp.mjs');
+    const connection = join(profile, name, 'data/connection.json');
+    await mkdir(join(profile, name, 'data'), { recursive: true });
+    await writeFile(entrypoint, '');
+    await writeFile(connection, '{}');
+    if (deleted === 'app') await rm(entrypoint);
+    if (deleted === 'data') await rm(join(profile, name, 'data'), { recursive: true });
+    return {
+      command: process.execPath,
+      args: [entrypoint, '--stdio', '--connection', connection],
+    };
+  };
+  const servers = {
+    crystal: { url: 'http://127.0.0.1:23600/mcp' },
+    'crystal-dev-3111': await bridge('live'),
+    'crystal-dev-3211': await bridge('deleted-app', 'app'),
+    'crystal-dev-3311': await bridge('deleted-data', 'data'),
+    // Written by the user under a Crystal-like name, and one unrelated to Crystal.
+    'crystal-mine': { command: '/nowhere/node', args: ['/nowhere/server.js'] },
+    other: { url: 'https://example.com/mcp' },
+  };
+  await writeFile(join(profile, '.claude.json'), JSON.stringify({ mcpServers: servers }));
+  await writeFile(
+    join(profile, '.codex/config.toml'),
+    Object.entries(servers)
+      .map(([name, entry]) =>
+        'url' in entry
+          ? `[mcp_servers.${name}]\nurl = "${entry.url}"\n`
+          : `[mcp_servers.${name}]\ncommand = ${JSON.stringify(entry.command)}\nargs = ${JSON.stringify(entry.args)}\n`,
+      )
+      .join('\n'),
+  );
+  await add('crystal', 'existing');
+  for (const current of [await claudeServers(), await codexServers()]) {
+    expect(Object.keys(current).sort()).toEqual([
+      'crystal',
+      'crystal-dev-3111',
+      'crystal-mine',
+      'other',
+    ]);
+    expect(current['crystal-dev-3111']).toMatchObject(servers['crystal-dev-3111']);
+    expect(current.crystal).toMatchObject({ url: `${ORIGIN}/mcp` });
+  }
+});
+
 test('a configuration kept as a symlink stays one, and keeps its permissions', async () => {
   const dotfiles = join(profile, 'dotfiles');
   await mkdir(dotfiles);

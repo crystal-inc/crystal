@@ -5,6 +5,8 @@ import {
   ZOOM_LEVELS,
   clampZoom,
   nextZoomLevel,
+  screenToWorld,
+  worldToScreen,
   zoomViewportToPoint,
 } from '@repo/engine/geometry';
 
@@ -55,34 +57,44 @@ describe('zoom domain', () => {
   });
 
   describe('zoomViewportToPoint', () => {
-    it('keeps the anchored screen point fixed', () => {
-      const before = { x: 0, y: 0, scale: 1 };
-      const sx = 100;
-      const sy = 40;
-      // world point currently under (sx, sy): w = (screen - v) / scale
-      const worldX = (sx - before.x) / before.scale;
-      const worldY = (sy - before.y) / before.scale;
+    it('converts concrete world and screen points before keeping the anchor through zoom', () => {
+      const identity = { x: 0, y: 0, scale: 1 };
+      expect(screenToWorld(100, 200, identity)).toEqual({ x: 100, y: 200 });
+      expect(worldToScreen({ x: 100, y: 200 }, identity)).toEqual({
+        x: 100,
+        y: 200,
+      });
 
-      const after = zoomViewportToPoint(before, sx, sy, 2);
-      expect(after.scale).toBe(2);
-      // the same world point must still map to (sx, sy): screen = world*scale + v
-      expect(worldX * after.scale + after.x).toBeCloseTo(sx);
-      expect(worldY * after.scale + after.y).toBeCloseTo(sy);
-    });
+      const panned = { x: 50, y: 100, scale: 2 };
+      expect(screenToWorld(200, 300, panned)).toEqual({ x: 75, y: 100 });
+      expect(worldToScreen({ x: 75, y: 100 }, panned)).toEqual({
+        x: 200,
+        y: 300,
+      });
 
-    it('keeps the anchored point fixed with a non-zero offset + off-ladder scale', () => {
-      // Non-zero x/y so the `(screen - v)` offset term is actually exercised (a
-      // zero viewport makes world == screen and hides offset bugs).
-      const before = { x: 137, y: -84, scale: 1.37 };
-      const sx = 220;
-      const sy = 96;
-      const worldX = (sx - before.x) / before.scale;
-      const worldY = (sy - before.y) / before.scale;
+      const fractional = { x: -120, y: 40, scale: 0.5 };
+      const world = { x: 12.5, y: -34 };
+      expect(worldToScreen(world, fractional)).toEqual({ x: -113.75, y: 23 });
+      expect(screenToWorld(-113.75, 23, fractional)).toEqual(world);
 
-      const after = zoomViewportToPoint(before, sx, sy, 3.2);
-      expect(after.scale).toBe(3.2);
-      expect(worldX * after.scale + after.x).toBeCloseTo(sx);
-      expect(worldY * after.scale + after.y).toBeCloseTo(sy);
+      for (const viewport of [identity, panned, fractional]) {
+        for (const point of [
+          { x: 0, y: 0 },
+          { x: 12.5, y: -34 },
+          { x: 300, y: 220 },
+        ]) {
+          const screen = worldToScreen(point, viewport);
+          const back = screenToWorld(screen.x, screen.y, viewport);
+          expect(back.x).toBeCloseTo(point.x, 10);
+          expect(back.y).toBeCloseTo(point.y, 10);
+        }
+      }
+
+      const zoomed = zoomViewportToPoint(fractional, -113.75, 23, 3.2);
+      expect(zoomed.scale).toBe(3.2);
+      const screen = worldToScreen(world, zoomed);
+      expect(screen.x).toBeCloseTo(-113.75, 9);
+      expect(screen.y).toBeCloseTo(23, 9);
     });
 
     it('clamps the target scale', () => {

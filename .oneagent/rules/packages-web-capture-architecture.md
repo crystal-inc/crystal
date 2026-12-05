@@ -3,6 +3,8 @@ name: "@repo/web-capture architecture"
 description: "Architecture and API docs for @repo/web-capture"
 globs: "packages/web-capture/**"
 applyTo: "packages/web-capture/**"
+paths:
+  - "packages/web-capture/**"
 ---
 
 # @repo/web-capture

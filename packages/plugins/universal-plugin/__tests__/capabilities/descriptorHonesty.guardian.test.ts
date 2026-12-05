@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CAPABILITIES,
+  supportFor,
   type CapabilityDescriptor,
   type NonOperationProbe,
   type RuntimeRouteProbe,
@@ -237,6 +238,18 @@ const NON_OPERATION_PROBES = {
   'runtime.export.pdf': probeContract('runtime.export.pdf', probeRuntime, `figma.getNodeById('node')!.exportAsync({ format: 'PDF' })`, `penpot.currentPage.getShapeById('node')!.export({ type: 'pdf' })`),
 } satisfies Record<NonOperationProbe, NonOperationProbeContract>;
 
+const LANDED_OPERATION_METHODS = [
+  'node.remove',
+  'node.reparent',
+  'node.group',
+  'node.ungroup',
+  'text.setCharacters',
+  'node.imageFill',
+  'node.imageAdjust',
+  'node.autoLayoutFlex',
+  'node.autoLayoutFlexChild',
+] as const;
+
 type AuditedRoute = 'operation' | 'read' | 'runtime' | 'unavailable';
 function honestyFailures(entries: readonly CapabilityDescriptor[]): string[] {
   const failures: string[] = [];
@@ -286,11 +299,18 @@ describe('capability descriptor honesty guardian', () => {
       expect(descriptor, `missing descriptor for ${method}`).toBeDefined();
       for (const host of HOST_IDS) {
         expect(descriptor?.hosts[host], `${method}.${host}`).toBe('unavailable');
+        expect(supportFor(method, host), `${method}.${host}: support lookup`).toBe('unavailable');
       }
     }
   });
 
   it('proves each operation descriptor reaches neutral routing, validation, staging syntax, and the analyzer', () => {
+    for (const method of LANDED_OPERATION_METHODS) {
+      const descriptor = CAPABILITIES.find((candidate) => candidate.method === method);
+      expect(descriptor?.route, `${method}: public neutral route`).toBe('operation');
+      expect(Object.keys(descriptor?.hosts ?? {}).sort(), `${method}: host keys`).toEqual(['crystal', 'figma', 'penpot']);
+    }
+
     const ref = nodeId('guardian-node');
     const adapters: Record<HostId, AdapterProbe> = {
       figma: figmaAdapter(createFakeFigma().figma),

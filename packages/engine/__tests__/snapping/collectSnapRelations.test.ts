@@ -10,7 +10,7 @@ const buttons: SnapTarget[] = [
 const moving = { x: 10, y: 0, width: 100, height: 49 };
 
 describe('snap relationship feedback', () => {
-  it('puts markers only on the moving box boundary and bounds the line', () => {
+  it('bounds marker lines on the moving box and rebuilds them on normalization', () => {
     const result = snapping.computeSnap(moving, buttons, 5);
     expect(result.guides.filter((g) => g.axis === 'y')).toEqual([
       {
@@ -36,6 +36,16 @@ describe('snap relationship feedback', () => {
         ],
       },
     ]);
+    const lines = snapping.reconcileSnapGuides(
+      { x: 9, y: 1, width: 102, height: 49 },
+      result.guides,
+    );
+    expect(lines).not.toEqual([]);
+    expect(
+      lines.every((line) =>
+        line.contacts.every((p) => p.y === 50 && (p.x === 9 || p.x === 111)),
+      ),
+    ).toBe(true);
   });
   it('marks a center relationship only on the moving point', () => {
     const result = snapping.computeSnap(
@@ -60,20 +70,7 @@ describe('snap relationship feedback', () => {
       { x: 30, y: 240 },
     ]);
   });
-  it('rebuilds contacts on the final normalized box', () => {
-    const result = snapping.computeSnap(moving, buttons, 5);
-    const lines = snapping.reconcileSnapGuides(
-      { x: 9, y: 1, width: 102, height: 49 },
-      result.guides,
-    );
-    expect(lines).not.toEqual([]);
-    expect(
-      lines.every((line) =>
-        line.contacts.every((p) => p.y === 50 && (p.x === 9 || p.x === 111)),
-      ),
-    ).toBe(true);
-  });
-  it('drops a guide when final normalization no longer meets the target', () => {
+  it('drops guides after lost contact or target removal', () => {
     const decision = snapping.resolveSnapCandidates(moving, buttons, 5);
     expect(
       snapping.collectSnapRelations(
@@ -82,9 +79,18 @@ describe('snap relationship feedback', () => {
         decision,
       ),
     ).toEqual([]);
-  });
-  it('drops relationships to a target removed during a gesture', () => {
-    const decision = snapping.resolveSnapCandidates(moving, buttons, 5);
+
+    // The target-removal probe must still have both original relationships.
+    expect(
+      decision.matches.map(({ sourceId, movingKey, targetKey }) => ({
+        sourceId,
+        movingKey,
+        targetKey,
+      })),
+    ).toEqual([
+      { sourceId: 'a', movingKey: 'bottom', targetKey: 'top' },
+      { sourceId: 'b', movingKey: 'bottom', targetKey: 'top' },
+    ]);
     expect(
       snapping.collectSnapRelations({ ...moving, height: 50 }, [], decision),
     ).toEqual([]);

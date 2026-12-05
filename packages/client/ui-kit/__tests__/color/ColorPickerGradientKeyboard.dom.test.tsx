@@ -21,15 +21,15 @@ const INITIAL: GradientPaint = {
   stops: STOPS,
 };
 
-function setup() {
+function setup(initial: Paint = INITIAL) {
   const anchor = document.createElement('button');
   const canvas = document.createElement('canvas');
   canvas.tabIndex = 0;
   document.body.append(anchor, canvas);
-  let latest: Paint = INITIAL;
+  let latest = initial;
   const onUpdate = vi.fn();
   function Picker() {
-    const [paint, setPaint] = useState<Paint>(INITIAL);
+    const [paint, setPaint] = useState(initial);
     const [open, setOpen] = useState(true);
     return (
       open && (
@@ -76,28 +76,33 @@ async function selectStop(
   await user.click(stop(id));
 }
 
-it.each(['Backspace', 'Delete'])(
-  'deletes the mouse-selected stop with %s before canvas shortcuts',
-  async (key) => {
-    const canvasShortcut = vi.fn();
-    window.addEventListener('keydown', canvasShortcut);
-    try {
-      const picker = setup();
-      const user = userEvent.setup();
-      await selectStop(user, 'green');
-      expect(document.activeElement).toBe(stop('green'));
-      await user.keyboard(`{${key}}`);
-      expect(picker.paint()).toEqual({
-        ...INITIAL,
-        stops: [STOPS[0], STOPS[2]],
-      });
-      expect(picker.onUpdate).toHaveBeenLastCalledWith(picker.paint(), 0.7);
-      expect(canvasShortcut).not.toHaveBeenCalled();
-    } finally {
-      window.removeEventListener('keydown', canvasShortcut);
-    }
-  },
-);
+it('transfers focus from text to a mouse-selected stop and claims both deletion keys before canvas shortcuts', async () => {
+  const canvasShortcut = vi.fn();
+  window.addEventListener('keydown', canvasShortcut);
+  try {
+    const picker = setup();
+    const user = userEvent.setup();
+    const input = screen.getByLabelText('Hex color');
+    await user.click(input);
+    expect(document.activeElement).toBe(input);
+
+    await selectStop(user, 'green');
+    expect(document.activeElement).toBe(stop('green'));
+    await user.keyboard('{Backspace}');
+    expect(picker.paint()).toEqual({ ...INITIAL, stops: [STOPS[0], STOPS[2]] });
+    expect(picker.onUpdate).toHaveBeenLastCalledWith(picker.paint(), 0.7);
+    expect(canvasShortcut).not.toHaveBeenCalled();
+
+    await selectStop(user, 'red');
+    expect(document.activeElement).toBe(stop('red'));
+    await user.keyboard('{Delete}');
+    expect(picker.paint()).toEqual({ ...INITIAL, stops: [STOPS[2]] });
+    expect(picker.onUpdate).toHaveBeenLastCalledWith(picker.paint(), 0.7);
+    expect(canvasShortcut).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener('keydown', canvasShortcut);
+  }
+});
 
 it('owns deletion while canvas still has focus and keeps the final stop', async () => {
   const picker = setup();
@@ -120,41 +125,51 @@ it('owns deletion while canvas still has focus and keeps the final stop', async 
   expect(picker.onUpdate).not.toHaveBeenCalled();
 });
 
-it.each(['Hex color', 'Angle'])(
-  'keeps native deletion in the %s input',
-  async (label) => {
-    const picker = setup();
+it('keeps native deletion in both the Hex color and Angle inputs', async () => {
+  const picker = setup();
+  const user = userEvent.setup();
+  for (const label of ['Angle', 'Hex color']) {
     const input = screen.getByLabelText<HTMLInputElement>(label);
-    const user = userEvent.setup();
     await user.click(input);
+    expect(document.activeElement).toBe(input);
     const before = input.value;
+    expect(before.length, label).toBeGreaterThan(0);
     await user.keyboard('{End}{Backspace}');
     expect(input.value).toBe(before.slice(0, -1));
     expect(picker.paint()).toMatchObject({ stops: STOPS });
-  },
-);
-
-it('transfers keyboard focus from text editing to a mouse-selected stop', async () => {
-  const picker = setup();
-  const user = userEvent.setup();
-  await user.click(screen.getByLabelText('Hex color'));
-  await selectStop(user, 'green');
-  expect(document.activeElement).toBe(stop('green'));
-  await userEvent.setup().keyboard('{Backspace}');
-  expect(picker.paint()).toMatchObject({ stops: [STOPS[0], STOPS[2]] });
+  }
 });
 
-it.each(['Hue', 'Opacity', 'Color saturation and brightness'])(
-  'deletes the selected stop while %s owns focus',
-  async (label) => {
-    const picker = setup();
-    const user = userEvent.setup();
-    await selectStop(user, 'green');
-    screen.getByLabelText(label).focus();
+it('deletes the selected stop while each of the Hue, Opacity and color sliders owns focus', async () => {
+  const fourth = {
+    id: 'yellow',
+    position: 0.7,
+    color: { r: 1, g: 1, b: 0, a: 1 },
+  };
+  const picker = setup({
+    ...INITIAL,
+    stops: [STOPS[0]!, STOPS[1]!, fourth, STOPS[2]!],
+  });
+  const user = userEvent.setup();
+
+  for (const [label, selected, remaining] of [
+    ['Hue', 'green', [STOPS[0], fourth, STOPS[2]]],
+    ['Opacity', 'blue', [STOPS[0], fourth]],
+    ['Color saturation and brightness', 'red', [fourth]],
+  ] as const) {
+    await selectStop(user, selected);
+    const slider = screen.getByLabelText(label);
+    slider.focus();
+    expect(document.activeElement).toBe(slider);
+    picker.onUpdate.mockClear();
     await user.keyboard('{Delete}');
-    expect(picker.paint()).toMatchObject({ stops: [STOPS[0], STOPS[2]] });
-  },
-);
+    expect(picker.paint()).toMatchObject({ stops: remaining });
+    expect(picker.onUpdate).toHaveBeenCalledExactlyOnceWith(
+      picker.paint(),
+      0.7,
+    );
+  }
+});
 
 it('does not remove a stop in an active drag, and resumes after release', async () => {
   const picker = setup();

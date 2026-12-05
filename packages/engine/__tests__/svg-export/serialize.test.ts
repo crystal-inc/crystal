@@ -1,10 +1,11 @@
 import { uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
+import { expectSvgExportMatrixLoss } from '../import/_fidelityMatrixWitnesses';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { contourCornerRadii } from '../../src/geometry/cornerKernel';
 
-import { serializeNodeToSvg } from '../../src/svg-export/serialize';
+import { serializeNodeToSvg } from '../../src/svg-export';
 import type { Fill } from '@repo/paint';
 import {
   evaluateSvgTransform,
@@ -338,7 +339,12 @@ describe('serializeNodeToSvg — node appearance blend modes', () => {
     // silently drops. Never-silent: degrade with an omitted outcome, no style=.
     const { svg, report } = blendedRect('linear-burn');
     expect(svg).not.toContain('mix-blend-mode');
-    expect(hasBlendOmit(report)).toBe(true);
+    const code = 'blend-mode-unsupported';
+    const omittedCodes = report.outcomes.flatMap((outcome) =>
+      outcome.kind === 'omitted' ? [outcome.reason.code] : [],
+    );
+    expect(omittedCodes).toEqual([code]);
+    expectSvgExportMatrixLoss('blend-mode', code);
   });
 
   it('does NOT emit invalid CSS for linear-dodge — reports it unsupported instead', () => {

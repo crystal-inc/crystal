@@ -114,7 +114,7 @@ describe('LocalWorkspacePreviewRepository', () => {
     }
   });
 
-  it('ignores a delayed preview marker and overlays the authority reference on reopen', async () => {
+  it('keeps the authoritative thumbnail and defensive asset bytes across a cold reopen', async () => {
     const dbName = 'designer-workspace-preview:test:delayed-marker';
     const catalog = await createLocalWorkspaceCatalog({
       dbName,
@@ -127,7 +127,6 @@ describe('LocalWorkspacePreviewRepository', () => {
         .mockReturnValueOnce('lease'),
       generatePreviewLeaseNamespace: () => 'namespace',
     });
-    let reference: string | undefined;
     try {
       const identity = await catalog.getLocalIdentity();
       const team = await catalog.getCurrentTeam();
@@ -162,13 +161,19 @@ describe('LocalWorkspacePreviewRepository', () => {
         leaseMs: 10,
       });
       if (!lease) throw new Error('Expected a lease');
+      const bytes = new Uint8Array([1, 2, 3]);
       const manifest = await catalog.previews.commitGeneration({
         lease,
-        asset: { bytes: new Uint8Array([7]), mimeType: 'image/jpeg' },
+        asset: { bytes, mimeType: 'image/jpeg' },
         at: 2,
       });
-      reference = manifest?.reference ?? undefined;
+      const reference = manifest?.reference;
       if (!reference) throw new Error('Expected a preview reference');
+      bytes[0] = 9;
+      const firstRead = await catalog.previews.readAsset(reference);
+      if (!firstRead) throw new Error('Expected preview asset');
+      expect(firstRead.bytes).toEqual(new Uint8Array([1, 2, 3]));
+      firstRead.bytes[1] = 9;
       await catalog.destroy();
 
       const delayedDoc = new Y.Doc();
@@ -194,6 +199,10 @@ describe('LocalWorkspacePreviewRepository', () => {
         ).resolves.toEqual([
           expect.objectContaining({ id, thumbnail: reference }),
         ]);
+        await expect(reopened.previews.readAsset(reference)).resolves.toEqual({
+          bytes: new Uint8Array([1, 2, 3]),
+          mimeType: 'image/jpeg',
+        });
       } finally {
         await reopened.destroy();
       }
@@ -310,62 +319,4 @@ describe('LocalWorkspacePreviewRepository', () => {
     }
   });
 
-  it('returns defensive asset copies after a fresh catalog instance opens', async () => {
-    const dbName = 'designer-workspace-preview:test:asset-copies';
-    const generateId = vi
-      .fn<() => string>()
-      .mockReturnValueOnce('user')
-      .mockReturnValueOnce('team')
-      .mockReturnValueOnce('project')
-      .mockReturnValueOnce('seed-workspace')
-      .mockReturnValueOnce('lease');
-    const first = await createLocalWorkspaceCatalog({ dbName, generateId });
-    try {
-      const identity = await first.getLocalIdentity();
-      const team = await first.getCurrentTeam();
-      if (!team) throw new Error('Fixture requires a bootstrapped team');
-      const id = workspaceId('asset-copy-workspace');
-      await first.createWorkspace({
-        id,
-        name: 'Asset copy',
-        location: {
-          kind: 'project',
-          teamId: team.id,
-          projectId: await ownProject(first, team.id, identity.userId, id),
-        },
-        actorId: identity.userId,
-        at: 0,
-      });
-      await first.previews.markStale({
-        workspaceId: id, sourceRevision: 'revision', firstPageId: null,
-        rendererVersion: '1', preset: 'workspace-card-v1', width: 960, height: 600, at: 1,
-      });
-      const lease = await first.previews.beginGeneration({
-        workspaceId: id, sourceRevision: 'revision', firstPageId: null, at: 2, leaseMs: 10,
-      });
-      if (!lease) throw new Error('Expected a lease');
-      const input = new Uint8Array([1, 2, 3]);
-      const manifest = await first.previews.commitGeneration({
-        lease, asset: { bytes: input, mimeType: 'image/jpeg' }, at: 3,
-      });
-      if (!manifest?.reference) throw new Error('Expected a preview reference');
-      input[0] = 9;
-      const firstRead = await first.previews.readAsset(manifest.reference);
-      if (!firstRead) throw new Error('Expected preview asset');
-      firstRead.bytes[1] = 9;
-      await first.destroy();
-
-      const reopened = await createLocalWorkspaceCatalog({ dbName, generateId });
-      try {
-        await expect(reopened.previews.readAsset(manifest.reference)).resolves.toEqual({
-          bytes: new Uint8Array([1, 2, 3]), mimeType: 'image/jpeg',
-        });
-      } finally {
-        await reopened.destroy();
-      }
-    } finally {
-      await first.destroy();
-      await deleteDatabase(dbName);
-    }
-  });
 });

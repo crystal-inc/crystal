@@ -42,6 +42,8 @@ mod plugin_artifact_store;
 mod plugin_network;
 #[cfg(target_os = "macos")]
 mod startup;
+#[cfg(test)]
+mod test_support;
 
 use std::collections::HashMap;
 #[cfg(any(test, all(target_os = "macos", feature = "e2e-runtime")))]

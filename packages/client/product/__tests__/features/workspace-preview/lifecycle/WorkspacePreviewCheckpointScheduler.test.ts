@@ -50,44 +50,7 @@ function fixture() {
 }
 
 describe('WorkspacePreviewCheckpointScheduler', () => {
-  it('never touches the document while observing, only when it captures', async () => {
-    vi.useFakeTimers();
-    const f = fixture();
-
-    f.edit('r1');
-    f.edit('r2');
-    f.edit('r3');
-    await settle();
-
-    // Observation is the per-keystroke path: materializing the render payload
-    // there is what made it cost the whole document.
-    expect(f.captureCheckpoint).not.toHaveBeenCalled();
-
-    f.advance(20_000);
-    await settle();
-
-    expect(f.captureCheckpoint).toHaveBeenCalledOnce();
-    vi.useRealTimers();
-  });
-
-  it('captures the document as it is at capture time, not as first observed', async () => {
-    vi.useFakeTimers();
-    const f = fixture();
-
-    f.edit('r1');
-    f.advance(10_000);
-    f.edit('r2');
-    f.advance(20_000);
-    await settle();
-
-    expect(f.generator.generateSnapshot).toHaveBeenCalledOnce();
-    expect(f.generator.generateSnapshot).toHaveBeenCalledWith(
-      checkpointFor('r2'),
-    );
-    vi.useRealTimers();
-  });
-
-  it('resets the idle window and reschedules an explicit durable retry deadline', async () => {
+  it('captures only after observing settles, restarts the idle window, and honors a durable retry deadline', async () => {
     vi.useFakeTimers();
     const f = fixture();
     vi.mocked(f.generator.generateSnapshot)
@@ -95,14 +58,22 @@ describe('WorkspacePreviewCheckpointScheduler', () => {
       .mockResolvedValueOnce({ status: 'committed' });
 
     f.edit('r1');
-    f.advance(10_000);
     f.edit('r2');
+    await settle();
+    // Serializing the document during this per-keystroke path is not a cheap observation.
+    expect(f.captureCheckpoint).not.toHaveBeenCalled();
+    f.advance(10_000);
+    f.edit('r3');
     f.advance(19_999);
     await settle();
+    expect(f.captureCheckpoint).not.toHaveBeenCalled();
     expect(f.generator.generateSnapshot).not.toHaveBeenCalled();
     f.advance(1);
     await settle();
-    expect(f.generator.generateSnapshot).toHaveBeenCalledTimes(1);
+    expect(f.captureCheckpoint).toHaveBeenCalledOnce();
+    expect(f.generator.generateSnapshot).toHaveBeenCalledExactlyOnceWith(
+      checkpointFor('r3'),
+    );
     f.advance(49_999);
     await settle();
     expect(f.generator.generateSnapshot).toHaveBeenCalledTimes(1);

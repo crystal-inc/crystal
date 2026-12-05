@@ -22,20 +22,24 @@ async function outcome(
   const hover = new SelectionHandler();
   const hoverHarness = makeHarness(graph);
   hover.init(hoverHarness.ctx);
-  hoverHarness.setLabelHit(labelId);
-  hover.onPointerMove(move(x, y), makeCanvas());
-
   const press = new SelectionHandler();
   const pressHarness = makeHarness(graph);
   press.init(pressHarness.ctx);
-  pressHarness.setLabelHit(labelId);
-  const canvas = makeCanvas();
-  press.onPointerDown(down(x, y), canvas);
-  await press.onPointerUp(up(x, y), canvas);
-  return {
-    hovered: hoverHarness.selection.hoveredId,
-    selected: [...pressHarness.selection.selectedIds],
-  };
+  try {
+    hoverHarness.setLabelHit(labelId);
+    hover.onPointerMove(move(x, y), makeCanvas());
+    pressHarness.setLabelHit(labelId);
+    const canvas = makeCanvas();
+    press.onPointerDown(down(x, y), canvas);
+    await press.onPointerUp(up(x, y), canvas);
+    return {
+      hovered: hoverHarness.selection.hoveredId,
+      selected: [...pressHarness.selection.selectedIds],
+    };
+  } finally {
+    press.destroy();
+    hover.destroy();
+  }
 }
 
 function frame(
@@ -83,15 +87,17 @@ describe('container label priority', () => {
     expect(await outcome(graph, left.id, 240, 10)).toEqual(withoutLabel);
   });
 
-  it('wins over empty canvas', async () => {
+  it('wins over empty canvas and over an element merely within grab reach', async () => {
     const graph = createStandaloneSceneGraph();
     const owner = frame(graph, 0, 0, 200, 200);
     rect(graph, 10, 10, 50, 50, owner.id);
+    const expected = { hovered: owner.id, selected: [owner.id] };
 
-    expect(await outcome(graph, owner.id, 20, -10)).toEqual({
-      hovered: owner.id,
-      selected: [owner.id],
-    });
+    expect(await outcome(graph, owner.id, 20, -10)).toEqual(expected);
+    // Two px away from the pointer: grabbable, but not under it.
+    const nearby = rect(graph, 22, -40, 50, 28);
+    expect((await outcome(graph, null, 20, -10)).hovered).toBe(nearby.id);
+    expect(await outcome(graph, owner.id, 20, -10)).toEqual(expected);
   });
 
   it('wins over its owner’s ancestors', async () => {
@@ -110,35 +116,16 @@ describe('container label priority', () => {
     });
   });
 
-  it('yields to its owner’s own content that overflows an unclipped frame', async () => {
+  it('yields to overflowing content until the owner clips it away', async () => {
     const graph = createStandaloneSceneGraph();
     const owner = frame(graph, 0, 0, 200, 200, undefined, false);
-    rect(graph, 10, -40, 50, 80, owner.id);
+    const child = rect(graph, 10, -40, 50, 80, owner.id);
 
-    const withoutLabel = await outcome(graph, null, 20, -10);
-    expect(withoutLabel.hovered).not.toBeNull();
-    expect(withoutLabel.hovered).not.toBe(owner.id);
-    expect(await outcome(graph, owner.id, 20, -10)).toEqual(withoutLabel);
-  });
+    const childOutcome = await outcome(graph, null, 20, -10);
+    expect(childOutcome.hovered).toBe(child.id);
+    expect(await outcome(graph, owner.id, 20, -10)).toEqual(childOutcome);
 
-  it('keeps priority over content its owner clips away', async () => {
-    const graph = createStandaloneSceneGraph();
-    const owner = frame(graph, 0, 0, 200, 200, undefined, true);
-    rect(graph, 10, -40, 50, 80, owner.id);
-
-    expect(await outcome(graph, owner.id, 20, -10)).toEqual({
-      hovered: owner.id,
-      selected: [owner.id],
-    });
-  });
-
-  it('keeps priority when the other element is only within grab reach', async () => {
-    const graph = createStandaloneSceneGraph();
-    const owner = frame(graph, 0, 0, 200, 200);
-    rect(graph, 10, 10, 50, 50, owner.id);
-    // Two px away from the pointer: grabbable, but not under it.
-    rect(graph, 22, -40, 50, 28);
-
+    graph.updateComponent(owner.id, 'children', { clipContent: true });
     expect(await outcome(graph, owner.id, 20, -10)).toEqual({
       hovered: owner.id,
       selected: [owner.id],

@@ -25,30 +25,12 @@ function compareCodeUnits(left: string, right: string): number {
 }
 
 describe('geometry quantity dependency graph', () => {
-  it('orders captured edges only when a caller actually traverses them', () => {
+  it('captures edges without sorting until a caller traverses the old snapshot', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { children: {clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT} });
-    const child = createNode('rect', {layoutChild: DEFAULT_FLEX_ITEM_LAYOUT});
-    graph.addNode(frame);
-    graph.addNode(child, frame.id);
-    const sort = vi.spyOn(PackedDependencyEdges.prototype, 'orderByTask');
-    try {
-      const snapshot = buildGeometryDependencyGraph(graphGeometryRead(graph), compareCodeUnits);
-      expect(snapshot.tasks.length).toBeGreaterThan(0);
-      expect(sort).not.toHaveBeenCalled();
-      graph.removeNode(child.id);
-      expect(snapshot.edges.some(edge => edge.to.nodeId === child.id)).toBe(true);
-      expect(snapshot.outgoing.size).toBeGreaterThan(0);
-      expect(sort).toHaveBeenCalledOnce();
-    } finally {
-      sort.mockRestore();
-    }
-  });
-
-  it('never orders edges for readers that ignore order', () => {
-    const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { children: {clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT} });
-    const child = createNode('rect', {layoutChild: DEFAULT_FLEX_ITEM_LAYOUT});
+    const frame = createNode('frame', {
+      children: { clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT },
+    });
+    const child = createNode('rect', { layoutChild: DEFAULT_FLEX_ITEM_LAYOUT });
     graph.addNode(frame);
     graph.addNode(child, frame.id);
     const sort = vi.spyOn(PackedDependencyEdges.prototype, 'orderByTask');
@@ -56,7 +38,7 @@ describe('geometry quantity dependency graph', () => {
     try {
       const read = graphGeometryRead(graph);
       const snapshot = buildGeometryDependencyGraph(read, compareCodeUnits);
-      // The closure walk and the flow-parent lookup read edges unordered.
+      expect(snapshot.tasks.length).toBeGreaterThan(0);
       expect(
         planGeometryWorklist(
           snapshot,
@@ -65,14 +47,21 @@ describe('geometry quantity dependency graph', () => {
         ).length,
       ).toBeGreaterThan(1);
       expect(indexedFlowParent(snapshot, child.id)).toBe(frame.id);
-      // Adopting the page index re-roots it in place, unordered.
-      const forest = GeometryDependencyForest.adopt(snapshot)!;
+
+      const adoptable = buildGeometryDependencyGraph(read, compareCodeUnits);
+      const forest = GeometryDependencyForest.adopt(adoptable)!;
       forest.replaceRoots(read, [frame.id]);
       expect(sort).not.toHaveBeenCalled();
       expect(get).not.toHaveBeenCalled();
+
+      graph.removeNode(child.id);
+      expect(snapshot.edges.some((edge) => edge.to.nodeId === child.id)).toBe(true);
+      expect(snapshot.outgoing.size).toBeGreaterThan(0);
+      expect(sort).toHaveBeenCalledOnce();
     } finally {
       sort.mockRestore();
       get.mockRestore();
+      graph.destroy();
     }
   });
 
@@ -179,16 +168,7 @@ describe('geometry quantity dependency graph', () => {
     expect(touched('group-a')).toContain('group');
   });
 
-  it.each([
-    ['built over the page', (read: ReturnType<typeof graphGeometryRead>) =>
-      GeometryDependencyForest.build(read)],
-    // What the first structural edit after a whole-scene projection gets:
-    // the page's own index, taken over instead of derived again.
-    ['adopted from a whole-page graph', (read: ReturnType<typeof graphGeometryRead>) =>
-      GeometryDependencyForest.adopt(
-        buildGeometryDependencyGraph(read, compareCodeUnits),
-      )!],
-  ])('re-indexes only the page roots a structural change touched (%s)', (_name, create) => {
+  it('re-indexes touched roots in both a built and adopted forest', () => {
     const graph = createStandaloneSceneGraph();
     const add = (
       id: string,
@@ -209,9 +189,16 @@ describe('geometry quantity dependency graph', () => {
     add('b11', 'rect', 'b1');
     add('c', 'frame');
     const read = graphGeometryRead(graph);
-    const forest = create(read);
-    expect(forest.rootOf('b11')).toBe('b');
-    const apply = (changed: readonly string[]) => {
+    const forests = [
+      ['built', GeometryDependencyForest.build(read)],
+      ['adopted', GeometryDependencyForest.adopt(
+        buildGeometryDependencyGraph(read, compareCodeUnits),
+      )!],
+    ] as const;
+    for (const [kind, forest] of forests)
+      expect(forest.rootOf('b11'), kind).toBe('b');
+
+    const apply = (forest: GeometryDependencyForest, changed: readonly string[]) => {
       const roots = new Set<string>();
       for (const id of changed) {
         const before = forest.rootOf(id);
@@ -221,13 +208,13 @@ describe('geometry quantity dependency graph', () => {
       }
       forest.replaceRoots(read, roots);
     };
-    const shape = (index: typeof forest.index) => ({
+    const shape = (index: GeometryDependencyForest['index']) => ({
       outgoing: [...index.outgoing]
         .map(([key, edges]) => [key, edges.map((e) => JSON.stringify(e)).sort()])
         .sort(([x], [y]) => compareCodeUnits(x as string, y as string)),
       depth: [...index.depthByNodeId].sort(([x], [y]) => compareCodeUnits(x, y)),
     });
-    const orderWithin = (index: typeof forest.index, ids: string[]) =>
+    const orderWithin = (index: GeometryDependencyForest['index'], ids: string[]) =>
       [...ids].sort(
         (x, y) =>
           index.documentOrderByNodeId.get(x)! - index.documentOrderByNodeId.get(y)!,
@@ -239,15 +226,22 @@ describe('geometry quantity dependency graph', () => {
       [() => graph.moveNode('a1', 'd'), ['a1']],
       [() => graph.updateComponent('b', 'children', { flexLayout: DEFAULT_FLEX_LAYOUT }), ['b']],
     ];
-    for (const [edit, changed] of steps) {
-      edit();
-      apply(changed);
-      const fresh = buildGeometryDependencyIndex(read);
-      expect(shape(forest.index)).toEqual(shape(fresh));
-      for (const root of graph.getRootIds()) {
-        const ids = [root, ...graph.getDescendants(root).map((n) => n.id)];
-        expect(orderWithin(forest.index, ids)).toEqual(orderWithin(fresh, ids));
+    try {
+      for (const [edit, changed] of steps) {
+        edit();
+        const fresh = buildGeometryDependencyIndex(read);
+        for (const [kind, forest] of forests) {
+          apply(forest, changed);
+          expect.soft(shape(forest.index), kind).toEqual(shape(fresh));
+          for (const root of graph.getRootIds()) {
+            const ids = [root, ...graph.getDescendants(root).map((n) => n.id)];
+            expect.soft(orderWithin(forest.index, ids), `${kind} ${root}`)
+              .toEqual(orderWithin(fresh, ids));
+          }
+        }
       }
+    } finally {
+      graph.destroy();
     }
   });
 

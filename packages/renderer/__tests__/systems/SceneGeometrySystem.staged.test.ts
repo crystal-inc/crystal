@@ -58,18 +58,17 @@ function setup() {
 }
 
 describe('SceneGeometrySystem with staged arrivals', () => {
-  it('does not project a version change explained by staged nodes', () => {
-    const { system, ids } = setup();
-    system.update(flags([], ids));
-    expect(system.takeFrameStats().passes).toBe(0);
-  });
-
-  it('projects the same nodes on their geometry turn', () => {
-    const { system, ids } = setup();
-    system.update(flags([], ids));
-    system.takeFrameStats();
-    system.update(flags(ids));
-    expect(system.takeFrameStats().patches).toBeGreaterThan(0);
+  it('leaves staged nodes alone until their geometry turn', () => {
+    const { graph, system, ids } = setup();
+    try {
+      system.update(flags([], ids));
+      expect(system.takeFrameStats().passes).toBe(0);
+      system.update(flags(ids));
+      expect(system.takeFrameStats().patches).toBeGreaterThan(0);
+    } finally {
+      system.destroy();
+      graph.destroy();
+    }
   });
 
   it('still answers an unexplained version change with a projection', () => {

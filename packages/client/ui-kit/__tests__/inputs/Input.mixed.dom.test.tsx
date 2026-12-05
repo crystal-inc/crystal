@@ -1,65 +1,47 @@
-import { describe, expect, it, afterEach } from 'vitest';
+import type { ReactNode } from 'react';
+import { expect, it, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Input } from '../../src/inputs/Input';
 
 afterEach(cleanup);
 
-describe('<Input mixed>', () => {
-  it('renders empty value with "Mixed" placeholder when mixed=true', () => {
-    render(
-      <Input.Provider value={0} mixed onChange={() => {}}>
-        <Input.Root>
-          <Input.Value aria-label="X" />
-        </Input.Root>
-      </Input.Provider>,
-    );
-    const el = screen.getByLabelText('X') as HTMLInputElement;
-    expect(el.value).toBe('');
-    expect(el.placeholder).toBe('Mixed');
-  });
+it('shows the regular or mixed value and opens details only for a focused mixed field with details', async () => {
+  const user = userEvent.setup();
+  const field = (value: number, mixed: boolean, mixedDetails?: ReactNode) => (
+    <Input.Provider
+      value={value}
+      mixed={mixed}
+      mixedDetails={mixedDetails}
+      onChange={() => {}}
+    >
+      <Input.Root>
+        <Input.Value aria-label='X' />
+      </Input.Root>
+    </Input.Provider>
+  );
+  const { rerender } = render(field(42, false));
+  const regular = screen.getByLabelText<HTMLInputElement>('X');
+  expect(regular.value).toBe('42');
+  expect(regular.placeholder).toBe('');
 
-  it('treats mixed=false as a no-op (regular value display)', () => {
-    render(
-      <Input.Provider value={42} mixed={false} onChange={() => {}}>
-        <Input.Root>
-          <Input.Value aria-label="X" />
-        </Input.Root>
-      </Input.Provider>,
-    );
-    const el = screen.getByLabelText('X') as HTMLInputElement;
-    expect(el.value).toBe('42');
-    expect(el.placeholder).toBe('');
-  });
-});
+  rerender(field(0, true));
+  const mixed = screen.getByLabelText<HTMLInputElement>('X');
+  expect(mixed.value).toBe('');
+  expect(mixed.placeholder).toBe('Mixed');
+  await user.click(mixed);
+  expect(document.activeElement).toBe(mixed);
+  expect(screen.queryByRole('dialog', { hidden: true })).toBeNull();
 
-describe('<Input mixed> popover integration', () => {
-  it('mounts mixedDetails in a popover when input is mixed and focused', async () => {
-    const user = userEvent.setup();
-    render(
-      <Input.Provider value={0} mixed mixedDetails={<div>per-node details here</div>} onChange={() => {}}>
-        <Input.Root>
-          <Input.Value aria-label="X" />
-        </Input.Root>
-      </Input.Provider>,
-    );
-    const input = screen.getByLabelText('X');
-    await user.click(input);
-    const details = await screen.findByText('per-node details here');
-    expect(details).not.toBeNull();
-  });
-
-  it('does not mount popover when mixedDetails is null even if mixed', async () => {
-    const user = userEvent.setup();
-    render(
-      <Input.Provider value={0} mixed onChange={() => {}}>
-        <Input.Root>
-          <Input.Value aria-label="X" />
-        </Input.Root>
-      </Input.Provider>,
-    );
-    await user.click(screen.getByLabelText('X'));
-    // No popover content — the test just confirms nothing throws and no extra DOM appears.
-    expect(screen.queryByText(/per-node/i)).toBeNull();
-  });
+  await user.tab();
+  expect(document.activeElement).not.toBe(mixed);
+  rerender(field(0, true, <div>per-node details here</div>));
+  expect(screen.getByLabelText('X')).toBe(mixed);
+  expect(screen.queryByText('per-node details here')).toBeNull();
+  await user.click(mixed);
+  const details = await screen.findByText('per-node details here');
+  expect(screen.getByRole('dialog', { hidden: true }).contains(details)).toBe(
+    true,
+  );
+  expect(document.activeElement).toBe(mixed);
 });

@@ -20,27 +20,32 @@ describe('preparePropertySource composite plans', () => {
     }
   });
 
-  it.each([
-    [
-      'missing-reference',
-      new Map([
-        [
-          'type.alias',
-          { type: 'typography' as const, source: '{type.missing}' },
-        ],
-      ]),
-    ],
-    [
-      'cycle',
-      new Map([
-        ['type.alias', { type: 'typography' as const, source: '{type.loop}' }],
-        ['type.loop', { type: 'typography' as const, source: '{type.alias}' }],
-      ]),
-    ],
-  ] as const)(
-    'preserves the structured %s error for composite aliases',
-    (code, values) => {
-      const text = createTestNode('text');
+  it('keeps missing-reference and cycle errors distinct on one Typography target', () => {
+    const text = createTestNode('text');
+    for (const [code, values] of [
+      [
+        'missing-reference',
+        new Map([
+          [
+            'type.alias',
+            { type: 'typography' as const, source: '{type.missing}' },
+          ],
+        ]),
+      ],
+      [
+        'cycle',
+        new Map([
+          [
+            'type.alias',
+            { type: 'typography' as const, source: '{type.loop}' },
+          ],
+          [
+            'type.loop',
+            { type: 'typography' as const, source: '{type.alias}' },
+          ],
+        ]),
+      ],
+    ] as const) {
       expect(
         preparePropertySource({
           sceneTarget: { kind: 'node', nodeId: text.id },
@@ -50,9 +55,10 @@ describe('preparePropertySource composite plans', () => {
           environment: { baseFontSize: 16 },
           currentNode: text,
         }),
+        code,
       ).toMatchObject({ ok: false, error: { code } });
-    },
-  );
+    }
+  });
 
   it('allows reference-only dependencies inside token-owned Effect opacity', () => {
     const node = createTestNode('rect');
@@ -212,49 +218,49 @@ describe('preparePropertySource composite plans', () => {
     );
   });
 
-  it.each([{ effectKey: 'effect-existing' }, { itemIndex: 0 }])(
-    'prepares an explicitly selected effect with stable identity and unprefixed part selectors: %j',
-    (target) => {
-      const rect = createTestNode('rect', {
-        effects: {
-          effects: [
-            {
-              referenceId: 'effect-existing',
-              type: 'blur',
-              radius: 4,
-              visible: true,
+  it('uses the same stable effect identity and part selectors via key or positional selection', () => {
+    const rect = createTestNode('rect', {
+      effects: {
+        effects: [
+          {
+            referenceId: 'effect-existing',
+            type: 'blur',
+            radius: 4,
+            visible: true,
+          },
+        ],
+      },
+    });
+    const tokenSnapshot = {
+      values: new Map([
+        [
+          'effect.card',
+          {
+            type: 'effect',
+            parts: {
+              type: 'innerShadow',
+              color: '#ff000080',
+              x: '1px',
+              y: '2px',
+              radius: '3px',
+              spread: '-1px',
             },
-          ],
-        },
-      });
+          },
+        ],
+      ]),
+      enabledPaths: new Set(['effect.card']),
+    } satisfies PreparePropertySourceInput['tokenSnapshot'];
+    for (const target of [{ effectKey: 'effect-existing' }, { itemIndex: 0 }]) {
       const result = preparePropertySource({
         sceneTarget: { kind: 'node', nodeId: rect.id },
         bindingTarget: { kind: 'composite', property: 'effect.all', ...target },
         authoredSource: '{effect.card}',
-        tokenSnapshot: {
-          values: new Map([
-            [
-              'effect.card',
-              {
-                type: 'effect',
-                parts: {
-                  type: 'innerShadow',
-                  color: '#ff000080',
-                  x: '1px',
-                  y: '2px',
-                  radius: '3px',
-                  spread: '-1px',
-                },
-              },
-            ],
-          ]),
-          enabledPaths: new Set(['effect.card']),
-        },
+        tokenSnapshot,
         environment: { baseFontSize: 16 },
         currentNode: rect,
       });
-      expect(result.ok).toBe(true);
-      if (!result.ok) return;
+      expect(result.ok, JSON.stringify(target)).toBe(true);
+      if (!result.ok) throw new Error('Expected an Effect plan');
       expect(
         result.value.intents.find(
           (intent) => intent.kind === 'replace-collection',
@@ -275,8 +281,8 @@ describe('preparePropertySource composite plans', () => {
           .filter((intent) => intent.kind === 'set-binding-source')
           .map((intent) => intent.source.subField),
       ).toEqual(['type', 'color', 'x', 'y', 'radius', 'spread']);
-    },
-  );
+    }
+  });
 
   it('rejects a broken required composite part before returning any plan', () => {
     const rect = createTestNode('rect');

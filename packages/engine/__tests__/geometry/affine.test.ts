@@ -182,17 +182,12 @@ describe("canonical affine geometry", () => {
     });
   });
 
-  it("exposes affine matrix fields as readonly", () => {
-    const matrix: Affine2D = IDENTITY_AFFINE;
+  it("freezes the shared identity matrix at runtime and types its fields as readonly", () => {
     const invalidMutation = (value: Affine2D): void => {
       // @ts-expect-error Affine matrices are immutable values.
       value.a = 2;
     };
-    expect(typeof invalidMutation).toBe("function");
-    expect(matrix.a).toBe(1);
-  });
-
-  it("freezes the shared identity matrix at runtime", () => {
+    void invalidMutation;
     expect(Object.isFrozen(IDENTITY_AFFINE)).toBe(true);
     expect(() => Object.assign(IDENTITY_AFFINE, { a: 2 })).toThrowError(
       TypeError,
@@ -230,49 +225,47 @@ describe("canonical affine geometry", () => {
       worldDelta,
     );
 
-    expect(mapAffineVector(parentAffine, localDelta).x).toBeCloseTo(
-      worldDelta.x,
-      12,
-    );
-    expect(mapAffineVector(parentAffine, localDelta).y).toBeCloseTo(
-      worldDelta.y,
-      12,
-    );
+    const roundTrip = mapAffineVector(parentAffine, localDelta);
+    expect(roundTrip.x).toBeCloseTo(worldDelta.x, 12);
+    expect(roundTrip.y).toBeCloseTo(worldDelta.y, 12);
   });
 });
 
 describe("rotationAffine", () => {
-  it("is the identity at zero", () => {
-    expect(rotationAffine(0)).toEqual(IDENTITY_AFFINE);
+  // A zero-size local box rotates about its origin, as a pure rotation must.
+  const localRotation = (rotation: number) =>
+    transformAffine({ x: 0, y: 0, width: 0, height: 0, rotation });
+
+  it("is the exact identity at zero in both rotation entry points", () => {
+    const matrix = rotationAffine(0);
+    expect(matrix).toEqual(IDENTITY_AFFINE);
+    expect(matrix).toEqual(localRotation(0));
   });
 
   it("turns positive CLOCKWISE on a y-down canvas", () => {
+    const matrix = rotationAffine(90);
     // A quarter turn sends the X axis onto the Y axis.
-    expect(mapAffinePoint(rotationAffine(90), { x: 1, y: 0 })).toEqual({
-      x: 0,
-      y: 1,
-    });
+    expect(mapAffinePoint(matrix, { x: 1, y: 0 })).toEqual({ x: 0, y: 1 });
+    expect(matrix).toMatchObject({ tx: 0, ty: 0 });
+    expect(matrix).toEqual(localRotation(90));
   });
 
   it("never carries a translation", () => {
-    for (const degrees of [-180, -37, 0, 30, 90, 137.5, 360]) {
-      expect(rotationAffine(degrees).tx, `${degrees}°`).toBe(0);
-      expect(rotationAffine(degrees).ty, `${degrees}°`).toBe(0);
+    for (const degrees of [-180, -37, 360]) {
+      expect(rotationAffine(degrees), String(degrees)).toMatchObject({
+        tx: 0,
+        ty: 0,
+      });
     }
   });
 
-  it.each([0, 15, 30, 37, 45, 90, 180, -30, -90, 137.5, 359.5])(
+  it.each([15, 30, 37, 45, 180, -30, -90, 137.5, 359.5])(
     "agrees with transformAffine bit for bit at %s degrees",
     (degrees) => {
-      // `transformAffine` states the engine's rotation convention for every
-      // node, mesh and serializer. A rotation built here that drifted from it
-      // would put selection chrome and the renderer in different frames, so the
-      // two are pinned to the same bits rather than to a tolerance. A zero-sized
-      // box has its centre at its origin, which is what makes its matrix a pure
-      // rotation.
-      expect(rotationAffine(degrees)).toEqual(
-        transformAffine({ x: 0, y: 0, width: 0, height: 0, rotation: degrees }),
-      );
+      const matrix = rotationAffine(degrees);
+      // The gesture and renderer must see the same exact matrix.
+      expect(matrix).toEqual(localRotation(degrees));
+      expect(matrix).toMatchObject({ tx: 0, ty: 0 });
     },
   );
 });

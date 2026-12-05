@@ -22,50 +22,53 @@ const click = (el: Element) => el.dispatchEvent(new MouseEvent('click', { bubble
 const key = (k: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
 
 describe('picker', () => {
-  afterEach(() => { for (const picker of live.splice(0)) picker.setPicking(false); });
+  afterEach(() => {
+    for (const picker of live.splice(0)) {
+      picker.setPicking(false);
+      picker.clearSelection();
+    }
+  });
 
-  it('ignores the page until picking is on', () => {
-    const { span, messages } = setup();
+  it('captures clicks while active, supports keyboard traversal, and clears detached selections', () => {
+    const { picker, span, messages } = setup();
     click(span);
     expect(messages).toEqual([]);
-  });
 
-  it('selects the clicked element and swallows the click', () => {
-    const { picker, span, messages } = setup();
-    picker.setPicking(true);
-    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
-    span.dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(true);
-    expect(messages.at(-1)).toMatchObject({ type: 'selection', selection: { tag: 'span', path: expect.stringContaining('button > span') } });
-  });
-
-  it('walks to the parent with ArrowUp and back with ArrowDown', () => {
-    const { picker, span, messages } = setup();
-    picker.setPicking(true);
-    click(span);
-    key('ArrowUp');
-    expect(messages.at(-1)).toMatchObject({ type: 'selection', selection: { tag: 'button' } });
-    key('ArrowDown');
-    expect(messages.at(-1)).toMatchObject({ type: 'selection', selection: { tag: 'span' } });
-  });
-
-  it('Escape clears the selection first, then exits picking', () => {
-    const { picker, span, messages } = setup();
-    picker.setPicking(true);
-    click(span);
-    key('Escape');
-    expect(messages.at(-1)).toEqual({ type: 'selection', selection: null });
-    key('Escape');
-    expect(messages.at(-1)).toEqual({ type: 'picking', on: false });
-  });
-
-  it('draws its outline inside an ignored, closed overlay host', () => {
-    const { picker, span } = setup();
     picker.setPicking(true);
     move(span);
     const host = document.querySelector('[data-crystal-capture-ignore]');
     expect(host).not.toBeNull();
     expect(host!.shadowRoot).toBeNull(); // closed
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+    span.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(messages.at(-1)).toMatchObject({
+      type: 'selection',
+      selection: {
+        tag: 'span',
+        path: expect.stringContaining('button > span'),
+      },
+    });
+    key('ArrowUp');
+    expect(messages.at(-1)).toMatchObject({
+      type: 'selection',
+      selection: { tag: 'button' },
+    });
+    key('ArrowDown');
+    expect(messages.at(-1)).toMatchObject({
+      type: 'selection',
+      selection: { tag: 'span' },
+    });
+    key('Escape');
+    expect(messages.at(-1)).toEqual({ type: 'selection', selection: null });
+    key('Escape');
+    expect(messages.at(-1)).toEqual({ type: 'picking', on: false });
+
+    picker.setPicking(true);
+    click(span);
+    span.closest('section')!.remove();
+    picker.revalidate();
+    expect(messages.at(-1)).toEqual({ type: 'selection', selection: null });
   });
 
   it('bounds every page-authored field of a picked element', () => {
@@ -101,7 +104,9 @@ describe('picker', () => {
   });
 
   it('picks under a point what a pointer there would pick, never its own overlay', () => {
-    const { span, button } = setup();
+    document.body.innerHTML = '<button id="b"><span id="s">Go</span></button>';
+    const span = document.getElementById('s')!;
+    const button = document.getElementById('b')!;
     // jsdom lays nothing out, so it has no elementFromPoint of its own.
     const at = vi.fn<(x: number, y: number) => Element | null>();
     document.elementFromPoint = at;
@@ -116,14 +121,5 @@ describe('picker', () => {
     at.mockReturnValue(null);
     expect(elementAtPoint(10, 20)).toBeNull();
     delete (document as { elementFromPoint?: unknown }).elementFromPoint;
-  });
-
-  it('reports a detached selection as gone', () => {
-    const { picker, span, messages } = setup();
-    picker.setPicking(true);
-    click(span);
-    span.closest('section')!.remove();
-    picker.revalidate();
-    expect(messages.at(-1)).toEqual({ type: 'selection', selection: null });
   });
 });

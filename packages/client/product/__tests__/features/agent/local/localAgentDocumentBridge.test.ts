@@ -92,9 +92,9 @@ function agentUpdate(): Uint8Array {
   return captured;
 }
 
-it('opens the helper replica with the current snapshot when the helper holds none', async () => {
+it('opens the replica, forwards only its own edits, and detaches cleanly', async () => {
   const f = fakeHost();
-  attachLocalAgentDocument(doc, f.host);
+  const detach = attachLocalAgentDocument(doc, f.host);
   await flush();
   expect(f.calls).toEqual([`sync:${doc.id}`, `open:${doc.id}`]);
   expect(f.host.openDocument).toHaveBeenCalledTimes(1);
@@ -103,19 +103,32 @@ it('opens the helper replica with the current snapshot when the helper holds non
     Uint8Array,
   ];
   expect(id).toBe(doc.id);
-  const replica = new Y.Doc();
-  Y.applyUpdate(replica, snapshot);
-  expect(Y.encodeStateVector(replica)).toEqual(Y.encodeStateVector(doc.ydoc));
-});
+  const checked = new Y.Doc();
+  try {
+    Y.applyUpdate(checked, snapshot);
+    expect(Y.encodeStateVector(checked)).toEqual(Y.encodeStateVector(doc.ydoc));
+  } finally {
+    checked.destroy();
+  }
 
-it('forwards a user edit once, after the open', async () => {
-  const f = fakeHost();
-  attachLocalAgentDocument(doc, f.host);
+  f.emit({ kind: 'update', documentId: 'other', update: agentUpdate() });
+  f.emit({ kind: 'resync', documentId: 'other' });
   await flush();
+  expect(doc.ydoc.getMap('agent-probe').get('k')).toBeUndefined();
+  expect(f.host.closeDocument).not.toHaveBeenCalled();
+
   addRect(doc);
   await flush();
   expect(f.calls).toEqual([`sync:${doc.id}`, `open:${doc.id}`, `push:${doc.id}`]);
   expect(Y.encodeStateVector(f.replica()!)).toEqual(Y.encodeStateVector(doc.ydoc));
+
+  await detach();
+  expect(f.host.closeDocument).toHaveBeenCalledWith(doc.id, undefined);
+  expect(f.listening()).toBe(false);
+  f.calls.length = 0;
+  addRect(doc);
+  await flush();
+  expect(f.calls).toEqual([]);
 });
 
 it('observes one live write around apply and settles recovery silently', async () => {
@@ -160,22 +173,20 @@ it('applies agent updates untracked and never echoes them back', async () => {
   attachLocalAgentDocument(doc, f.host);
   await flush();
   const label = doc.undo.peekUndoLabel();
-  f.emit({ kind: 'update', documentId: doc.id, update: agentUpdate() });
-  await flush();
+  const origins: unknown[] = [];
+  const observeOrigin = (_update: Uint8Array, origin: unknown) => origins.push(origin);
+  doc.ydoc.on('update', observeOrigin);
+  try {
+    f.emit({ kind: 'update', documentId: doc.id, update: agentUpdate() });
+    await flush();
+  } finally {
+    doc.ydoc.off('update', observeOrigin);
+  }
+  expect(origins).toEqual([{ kind: 'agent' }]);
+  expect(origins[0]).toBe(LOCAL_AGENT_ORIGIN);
   expect(doc.ydoc.getMap('agent-probe').get('k')).toBe(1);
   expect(f.host.pushEditorUpdate).not.toHaveBeenCalled();
   expect(doc.undo.peekUndoLabel()).toBe(label);
-});
-
-it('ignores updates for other documents', async () => {
-  const f = fakeHost();
-  attachLocalAgentDocument(doc, f.host);
-  await flush();
-  f.emit({ kind: 'update', documentId: 'other', update: agentUpdate() });
-  f.emit({ kind: 'resync', documentId: 'other' });
-  await flush();
-  expect(doc.ydoc.getMap('agent-probe').get('k')).toBeUndefined();
-  expect(f.host.closeDocument).not.toHaveBeenCalled();
 });
 
 it('a helper that still holds the replica is caught up, never replaced', async () => {
@@ -206,20 +217,6 @@ it('resync catches up both ways: a lost agent write reaches the editor and edito
   expect(f.calls[0]).toBe(`sync:${doc.id}`);
   expect(doc.ydoc.getMap('agent-probe').get('lost')).toBe('agent write');
   expect(Y.encodeStateVector(f.replica()!)).toEqual(Y.encodeStateVector(doc.ydoc));
-});
-
-it('detach closes the document and unsubscribes', async () => {
-  const f = fakeHost();
-  const detach = attachLocalAgentDocument(doc, f.host);
-  await flush();
-  detach();
-  await flush();
-  expect(f.host.closeDocument).toHaveBeenCalledWith(doc.id, undefined);
-  expect(f.listening()).toBe(false);
-  f.calls.length = 0;
-  addRect(doc);
-  await flush();
-  expect(f.calls).toEqual([]);
 });
 
 it('a burst of failing pushes pauses pushes and keeps one pending reopen until the helper recovers', async () => {
@@ -318,10 +315,6 @@ it('a new attach opens only after the previous detach closed', async () => {
     `sync:${doc.id}`,
     `open:${doc.id}`,
   ]);
-});
-
-it('exports the agent origin', () => {
-  expect(LOCAL_AGENT_ORIGIN).toEqual({ kind: 'agent' });
 });
 
 it('edits made while a push is in flight are merged into one push', async () => {

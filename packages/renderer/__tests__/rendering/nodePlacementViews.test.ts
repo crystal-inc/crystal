@@ -12,7 +12,7 @@ import {
 import { projectedSceneGraph } from '../../src/rendering/helpers/projectedSceneGraph';
 
 describe('node placement follows each scene view', () => {
-  it('follows local reparent, transform overrides, caller patches, ghosts and hidden nodes', () => {
+  it('reads local, restored and successively projected placement', () => {
     const graph = createStandaloneSceneGraph(),
       node = createNode('rect'),
       parent = createNode('frame');
@@ -44,12 +44,7 @@ describe('node placement follows each scene view', () => {
     expect(readNodePlacement(view, node.id)).toEqual(
       readNodePlacement(graph, node.id),
     );
-    graph.destroy();
-  });
-  it('reads projected geometry in composed views', () => {
-    const graph = createStandaloneSceneGraph(),
-      node = createNode('rect');
-    graph.addNode(node);
+
     const project = (id: string) => {
       const value = graph.getNode(id);
       return (
@@ -62,10 +57,10 @@ describe('node placement follows each scene view', () => {
         }
       );
     };
-    const view = projectedSceneGraph(graph, project);
-    expect(readNodePlacement(view, node.id)?.transform.x).toBe(91);
-    const next = projectedSceneGraph(view, (id) => {
-      const value = view.getNode(id);
+    const projected = projectedSceneGraph(graph, project);
+    expect(readNodePlacement(projected, node.id)?.transform.x).toBe(91);
+    const next = projectedSceneGraph(projected, (id) => {
+      const value = projected.getNode(id);
       return (
         value && {
           ...value,
@@ -82,7 +77,7 @@ describe('node placement follows each scene view', () => {
     });
     graph.destroy();
   });
-  it('uses the instance view own node reader for unresolved roots as well', () => {
+  it('reads unresolved and resolved roots from their own component views', () => {
     const graph = createStandaloneSceneGraph(),
       node = createNode('frame', {
         instance: {
@@ -120,10 +115,8 @@ describe('node placement follows each scene view', () => {
       parentId: value.parentId,
       transform: value.components.transform,
     });
-    graph.destroy();
-  });
-  it('reads a resolved instance through the current component source projection', () => {
-    const graph = createStandaloneSceneGraph();
+    expect(readNodePlacement(view, node.id)?.transform.x).toBe(55);
+
     const set = createNode('frame', {
       componentSet: { defaultVariantId: 'placement-variant', variantAxes: [] },
     });
@@ -141,24 +134,31 @@ describe('node placement follows each scene view', () => {
     graph.addNode(set);
     graph.addNode(variant, set.id);
     graph.addNode(instance);
-    const components = createTestComponentIndex(graph, 'p');
-    const check = () => {
+    const componentIndex = createTestComponentIndex(graph, 'p');
+    const check = (expected: {
+      x: number;
+      width: number;
+      height: number;
+      rotation: number;
+    }) => {
       const view = effectiveInstanceRootGraph({
         pageId: 'p',
         graph,
-        components,
+        components: componentIndex,
       });
       const value = view.getNode(instance.id)!;
-      expect(readNodePlacement(view, instance.id)).toEqual({
+      const placement = readNodePlacement(view, instance.id);
+      expect(placement).toEqual({
         parentId: value.parentId,
         transform: value.components.transform,
       });
+      expect(placement?.transform).toMatchObject(expected);
     };
-    check();
+    check({ x: 71, width: 300, height: 200, rotation: 30 });
     graph.updateComponent(variant.id, 'transform', { width: 415, height: 270 });
-    check();
+    check({ x: 71, width: 415, height: 270, rotation: 30 });
     graph.updateComponent(instance.id, 'transform', { x: 99, rotation: 45 });
-    check();
+    check({ x: 99, width: 415, height: 270, rotation: 45 });
     graph.destroy();
   });
 });

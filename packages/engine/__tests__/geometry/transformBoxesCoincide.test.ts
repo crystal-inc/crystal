@@ -86,31 +86,28 @@ describe('transformBoxesCoincide — the boxes are the same rectangle', () => {
     ).toBe(true);
   });
 
-  it.each([
-    ['rounded by an import', { width: 199.98, height: 140.01 }],
-    ['a fraction under', { width: 200, height: 139.6 }],
-    ['a fraction over', { width: 200.4, height: 140 }],
-    ['nudged off its origin', { x: 0.3, y: -0.2, width: 200, height: 140 }],
-  ])('accepts a child %s, which nobody can see is different', (_label, spec) => {
-    expect(transformBoxesCoincide(box(spec), PARENT)).toBe(true);
+  it('accepts imperceptible import noise but refuses real dimension and pose changes', () => {
+    for (const [label, spec, expected] of [
+      ['rounded by an import', { width: 199.98, height: 140.01 }, true],
+      ['a fraction under', { width: 200, height: 139.6 }, true],
+      ['a fraction over', { width: 200.4, height: 140 }, true],
+      ['nudged off its origin', { x: 0.3, y: -0.2, width: 200, height: 140 }, true],
+      ['one pixel short in height', { width: 200, height: 139 }, false],
+      ['one pixel short in width', { width: 199, height: 140 }, false],
+      ['just past the slack', { width: 200, height: 139.4 }, false],
+      ['larger in one axis', { width: 200, height: 141 }, false],
+      ['larger in both', { width: 220, height: 160 }, false],
+      ['offset by a pixel', { x: 1, y: 0, width: 200, height: 140 }, false],
+      ['turned', { width: 200, height: 140, rotation: 1 }, false],
+      ['sheared', { width: 200, height: 140, skew: 5 }, false],
+      ['mirrored', { width: 200, height: 140, flipHorizontal: true }, false],
+    ] as const) {
+      expect.soft(transformBoxesCoincide(box(spec), PARENT), label).toBe(expected);
+    }
   });
 });
 
 describe('transformBoxesCoincide — anything short of identical is refused', () => {
-  it.each([
-    ['one pixel short in height', { width: 200, height: 139 }],
-    ['one pixel short in width', { width: 199, height: 140 }],
-    ['just past the slack', { width: 200, height: 139.4 }],
-    ['larger in one axis', { width: 200, height: 141 }],
-    ['larger in both', { width: 220, height: 160 }],
-    ['offset by a pixel', { x: 1, y: 0, width: 200, height: 140 }],
-    ['turned', { width: 200, height: 140, rotation: 1 }],
-    ['sheared', { width: 200, height: 140, skew: 5 }],
-    ['mirrored', { width: 200, height: 140, flipHorizontal: true }],
-  ])('refuses a child %s', (_label, spec) => {
-    expect(transformBoxesCoincide(box(spec), PARENT)).toBe(false);
-  });
-
   it('refuses a larger child that merely contains its parent', () => {
     // The old rule counted this as full coverage. It is not the same rectangle.
     expect(
@@ -132,20 +129,18 @@ describe('transformBoxesCoincide — anything short of identical is refused', ()
 });
 
 describe('transformBoxesCoincide — degenerate geometry fails closed', () => {
-  it.each([
-    ['a non-finite size', { width: Number.NaN, height: 140 }],
-    ['an infinite size', { width: 200, height: Number.POSITIVE_INFINITY }],
-  ])('refuses a child with %s', (_label, spec) => {
-    expect(transformBoxesCoincide(box(spec), PARENT)).toBe(false);
-  });
-
-  it.each([
-    ['a non-finite size', { width: Number.NaN, height: 140 }],
-    ['zero height', { width: 200, height: 0 }],
-  ])('refuses a parent with %s', (_label, spec) => {
-    expect(transformBoxesCoincide(box({ width: 200, height: 140 }), box(spec))).toBe(
-      false,
-    );
+  it('fails closed independently for non-finite or empty dimensions in either role', () => {
+    for (const [label, affected, spec] of [
+      ['NaN width', 'child', { width: Number.NaN, height: 140 }],
+      ['infinite height', 'child', { width: 200, height: Number.POSITIVE_INFINITY }],
+      ['NaN width', 'parent', { width: Number.NaN, height: 140 }],
+      ['zero height', 'parent', { width: 200, height: 0 }],
+    ] as const) {
+      const failed = box(spec);
+      const child = affected === 'child' ? failed : PARENT;
+      const parent = affected === 'parent' ? failed : PARENT;
+      expect.soft(transformBoxesCoincide(child, parent), `${affected}: ${label}`).toBe(false);
+    }
   });
 
   it('refuses a child carried by a non-finite affine', () => {

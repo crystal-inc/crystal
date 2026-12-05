@@ -3,6 +3,8 @@ name: "@repo/api-contracts architecture"
 description: "Architecture and API docs for @repo/api-contracts"
 globs: "packages/server/api-contracts/**"
 applyTo: "packages/server/api-contracts/**"
+paths:
+  - "packages/server/api-contracts/**"
 ---
 
 # @repo/api-contracts

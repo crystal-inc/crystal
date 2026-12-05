@@ -181,49 +181,6 @@ describe('CornerRadiusInteraction under the fork (BUG#1)', () => {
     }
   });
 
-  it('starts a gesture from projected corner-handle geometry', () => {
-    const { ctx } = setup();
-    const handles = buildCornerRadiusHitHandles({
-      selectedIds: new Set(['a']),
-      graph: ctx.state.getGraph(),
-      presence: ctx.presence,
-      worldTransformCache: ctx.worldTransformCache,
-      viewport: ctx.state.getViewport(),
-    });
-    const tl = handles.find((h) => h.cornerIndex === 0)!;
-
-    const interaction = new CornerRadiusInteraction(ctx);
-    const started = interaction.onPointerDown(
-      pe('pointerdown', tl.screenX, tl.screenY),
-      { x: 0, y: 0 },
-      RECT,
-    );
-    expect(started).toBe(true);
-    expect(interaction.isActive).toBe(true);
-    // The live preview carries the 'corner-radius' kind — written on the first
-    // pointermove, when the node live-edit projection pushes the override to presence
-    // (the render-core bridge dispatches set_modifier_corner off this kind).
-    interaction.onPointerMove(
-      pe('pointermove', 40, 40),
-      { x: 40, y: 40 },
-      RECT,
-    );
-    expect(ctx.presence.getLocalPresence()?.kind).toBe('corner-radius');
-  });
-
-  it('does not start when the grab misses every handle', () => {
-    const { ctx } = setup();
-    const interaction = new CornerRadiusInteraction(ctx);
-    // Box center — far from any corner handle.
-    const started = interaction.onPointerDown(
-      pe('pointerdown', 100, 100),
-      { x: 0, y: 0 },
-      RECT,
-    );
-    expect(started).toBe(false);
-    expect(interaction.isActive).toBe(false);
-  });
-
   it('picks the live rounding dots while a property preview moves and resizes the rect', () => {
     const { ctx } = setup();
     const interaction = new CornerRadiusInteraction(ctx);
@@ -244,7 +201,7 @@ describe('CornerRadiusInteraction under the fork (BUG#1)', () => {
     }
   });
 
-  it('commits a rounded corner on pointerup (drag from TL toward center)', async () => {
+  it('rejects a miss, previews a projected corner drag and commits once on release', async () => {
     const { ctx, graph, commits } = setup();
     const handles = buildCornerRadiusHitHandles({
       selectedIds: new Set(['a']),
@@ -256,20 +213,43 @@ describe('CornerRadiusInteraction under the fork (BUG#1)', () => {
     const tl = handles.find((h) => h.cornerIndex === 0)!;
 
     const interaction = new CornerRadiusInteraction(ctx);
-    interaction.onPointerDown(
-      pe('pointerdown', tl.screenX, tl.screenY),
-      { x: 0, y: 0 },
-      RECT,
+    expect(
+      interaction.onPointerDown(
+        pe('pointerdown', 100, 100),
+        { x: 0, y: 0 },
+        RECT,
+      ),
+    ).toBe(false);
+    expect(interaction.isActive).toBe(false);
+    expect(ctx.presence.getLocalPresence()).toBeNull();
+    expect(commits).toEqual([]);
+
+    const initialRadius = structuredClone(
+      graph.getNode('a')!.components.cornerRadius?.cornerRadius,
     );
+    expect(
+      interaction.onPointerDown(
+        pe('pointerdown', tl.screenX, tl.screenY),
+        { x: 0, y: 0 },
+        RECT,
+      ),
+    ).toBe(true);
+    expect(interaction.isActive).toBe(true);
     // Drag inward toward the center (40,40 world ≈ screen at scale 1).
     interaction.onPointerMove(
       pe('pointermove', 40, 40),
       { x: 40, y: 40 },
       RECT,
     );
+    expect(ctx.presence.getLocalPresence()?.kind).toBe('corner-radius');
+    expect(graph.getNode('a')?.components.cornerRadius?.cornerRadius).toEqual(
+      initialRadius,
+    );
+    expect(commits).toEqual([]);
     await interaction.onPointerUp(pe('pointerup', 40, 40));
 
-    expect(commits.some((c) => c.label === 'Corner radius')).toBe(true);
+    expect(commits.map(({ label }) => label)).toEqual(['Corner radius']);
+    expect(interaction.isActive).toBe(false);
     expect(commits[0]?.intents).toEqual([
       expect.objectContaining({
         kind: 'set-property',

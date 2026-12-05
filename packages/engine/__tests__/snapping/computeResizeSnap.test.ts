@@ -4,158 +4,71 @@ import { getFreeEdges } from '../../src/snapping/getFreeEdges';
 import type { SnapTarget } from '../../src/snapping/types';
 
 describe('getFreeEdges', () => {
-  describe('without alt', () => {
-    it('e handle → only right free', () => {
-      expect(getFreeEdges('e', false)).toEqual({
-        left: false,
-        right: true,
-        top: false,
-        bottom: false,
-      });
-    });
-
-    it('w handle → only left free', () => {
-      expect(getFreeEdges('w', false)).toEqual({
-        left: true,
-        right: false,
-        top: false,
-        bottom: false,
-      });
-    });
-
-    it('n handle → only top free', () => {
-      expect(getFreeEdges('n', false)).toEqual({
-        left: false,
-        right: false,
-        top: true,
-        bottom: false,
-      });
-    });
-
-    it('s handle → only bottom free', () => {
-      expect(getFreeEdges('s', false)).toEqual({
-        left: false,
-        right: false,
-        top: false,
-        bottom: true,
-      });
-    });
-
-    it('ne handle → top and right free', () => {
-      expect(getFreeEdges('ne', false)).toEqual({
-        left: false,
-        right: true,
-        top: true,
-        bottom: false,
-      });
-    });
-
-    it('nw handle → top and left free', () => {
-      expect(getFreeEdges('nw', false)).toEqual({
-        left: true,
-        right: false,
-        top: true,
-        bottom: false,
-      });
-    });
-
-    it('se handle → bottom and right free', () => {
-      expect(getFreeEdges('se', false)).toEqual({
-        left: false,
-        right: true,
-        top: false,
-        bottom: true,
-      });
-    });
-
-    it('sw handle → bottom and left free', () => {
-      expect(getFreeEdges('sw', false)).toEqual({
-        left: true,
-        right: false,
-        top: false,
-        bottom: true,
-      });
-    });
+  it('frees only the handled edges for every uncentered resize handle', () => {
+    for (const [handle, expected] of [
+      ['e', { left: false, right: true, top: false, bottom: false }],
+      ['w', { left: true, right: false, top: false, bottom: false }],
+      ['n', { left: false, right: false, top: true, bottom: false }],
+      ['s', { left: false, right: false, top: false, bottom: true }],
+      ['ne', { left: false, right: true, top: true, bottom: false }],
+      ['nw', { left: true, right: false, top: true, bottom: false }],
+      ['se', { left: false, right: true, top: false, bottom: true }],
+      ['sw', { left: true, right: false, top: false, bottom: true }],
+    ] as const) {
+      expect(getFreeEdges(handle, false), handle).toEqual(expected);
+    }
   });
 
-  describe('with alt', () => {
-    it('corner handle with alt → all 4 edges free', () => {
-      expect(getFreeEdges('se', true)).toEqual({
-        left: true,
-        right: true,
-        top: true,
-        bottom: true,
-      });
+  it('frees both edges of each handled axis when snapping around the center', () => {
+    const both = { left: true, right: true, top: true, bottom: true };
+    const vertical = { left: false, right: false, top: true, bottom: true };
+    expect(getFreeEdges('se', true)).toEqual(both);
+    expect(getFreeEdges('nw', true)).toEqual(both);
+    expect(getFreeEdges('e', true)).toEqual({
+      left: true,
+      right: true,
+      top: false,
+      bottom: false,
     });
-
-    it('nw handle with alt → all 4 edges free', () => {
-      expect(getFreeEdges('nw', true)).toEqual({
-        left: true,
-        right: true,
-        top: true,
-        bottom: true,
-      });
-    });
-
-    it('e handle with alt → both left and right free', () => {
-      expect(getFreeEdges('e', true)).toEqual({
-        left: true,
-        right: true,
-        top: false,
-        bottom: false,
-      });
-    });
-
-    it('s handle with alt → both top and bottom free', () => {
-      expect(getFreeEdges('s', true)).toEqual({
-        left: false,
-        right: false,
-        top: true,
-        bottom: true,
-      });
-    });
-
-    it('n handle with alt → both top and bottom free', () => {
-      expect(getFreeEdges('n', true)).toEqual({
-        left: false,
-        right: false,
-        top: true,
-        bottom: true,
-      });
-    });
+    expect(getFreeEdges('s', true)).toEqual(vertical);
+    expect(getFreeEdges('n', true)).toEqual(vertical);
   });
 });
 
 describe('computeResizeSnap', () => {
   const threshold = 5;
 
-  it('right edge snaps to sibling left edge (e handle)', () => {
-    // Object at x=100, width=100 → right edge at 200
-    // Sibling at x=203 → left edge at 203
-    // Dragging right edge: right=200, within 5 of 203
-    const resizedBounds = { x: 100, y: 50, width: 100, height: 80 };
-    const freeEdges = getFreeEdges('e', false);
-    const targets: SnapTarget[] = [
-      {
-        kind: 'object',
-        id: 's1',
-        bounds: { x: 203, y: 0, width: 50, height: 50 },
-      },
-    ];
-
-    const result = computeResizeSnap(
-      resizedBounds,
-      freeEdges,
-      targets,
-      threshold,
+  it('snaps the east edge against its fixed anchor or center, and prefers a closer candidate', () => {
+    const bounds = { x: 100, y: 50, width: 100, height: 80 };
+    const first: SnapTarget = {
+      kind: 'object',
+      id: 's1',
+      bounds: { x: 203, y: 0, width: 50, height: 50 },
+    };
+    const east = getFreeEdges('e', false);
+    const anchored = computeResizeSnap(bounds, east, [first], threshold);
+    expect(anchored.bounds).toEqual({ x: 100, y: 50, width: 103, height: 80 });
+    expect(anchored.guides).toContainEqual(
+      expect.objectContaining({ axis: 'x', value: 203, sourceId: 's1' }),
     );
 
-    expect(result.bounds.x).toBe(100);
-    expect(result.bounds.width).toBe(103); // snapped right to 203
-    expect(result.bounds.y).toBe(50);
-    expect(result.bounds.height).toBe(80);
-    expect(result.guides).toContainEqual(
-      expect.objectContaining({ axis: 'x', value: 203, sourceId: 's1' }),
+    const centered = computeResizeSnap(
+      bounds,
+      getFreeEdges('e', true),
+      [first],
+      threshold,
+    );
+    expect(centered.bounds).toEqual({ x: 97, y: 50, width: 106, height: 80 });
+
+    const closer: SnapTarget = {
+      ...first,
+      id: 's2',
+      bounds: { ...first.bounds, x: 201 },
+    };
+    const nearest = computeResizeSnap(bounds, east, [first, closer], threshold);
+    expect(nearest.bounds.width).toBe(101);
+    expect(nearest.guides).toContainEqual(
+      expect.objectContaining({ axis: 'x', value: 201, sourceId: 's2' }),
     );
   });
 
@@ -237,62 +150,20 @@ describe('computeResizeSnap', () => {
     expect(result.guides).toHaveLength(2);
   });
 
-  it('alt mode — symmetric snap from center (e handle)', () => {
-    // Object at x=100, width=100, centerX=150
-    // right edge at 200, sibling left at 203 → right snaps to 203
-    // In alt mode, center stays at 150, so halfWidth = 203-150=53
-    // new x = 150-53=97, new width=106
-    const resizedBounds = { x: 100, y: 50, width: 100, height: 80 };
-    const freeEdges = getFreeEdges('e', true);
-    const targets: SnapTarget[] = [
-      {
-        kind: 'object',
-        id: 's1',
-        bounds: { x: 203, y: 0, width: 50, height: 50 },
-      },
-    ];
-
-    const result = computeResizeSnap(
-      resizedBounds,
-      freeEdges,
-      targets,
-      threshold,
-    );
-
-    expect(result.bounds.x).toBe(97); // 150 - 53
-    expect(result.bounds.width).toBe(106); // 53 * 2
-  });
-
-  it('no snap when outside threshold', () => {
-    const resizedBounds = { x: 100, y: 100, width: 100, height: 100 };
-    const freeEdges = getFreeEdges('e', false);
-    const targets: SnapTarget[] = [
-      {
-        kind: 'object',
-        id: 's1',
-        bounds: { x: 250, y: 0, width: 50, height: 50 },
-      },
-    ];
-
-    const result = computeResizeSnap(
-      resizedBounds,
-      freeEdges,
-      targets,
-      threshold,
-    );
-
-    expect(result.bounds).toEqual(resizedBounds);
-    expect(result.guides).toMatchObject([]);
-  });
-
-  it('empty targets → original bounds returned', () => {
-    const resizedBounds = { x: 100, y: 100, width: 100, height: 100 };
-    const freeEdges = getFreeEdges('se', false);
-
-    const result = computeResizeSnap(resizedBounds, freeEdges, [], threshold);
-
-    expect(result.bounds).toEqual(resizedBounds);
-    expect(result.guides).toMatchObject([]);
+  it('returns the original bounds and no guides for a distant or absent target', () => {
+    const bounds = { x: 100, y: 100, width: 100, height: 100 };
+    const distant: SnapTarget = {
+      kind: 'object',
+      id: 's1',
+      bounds: { x: 250, y: 0, width: 50, height: 50 },
+    };
+    const expected = { bounds, guides: [] };
+    expect(
+      computeResizeSnap(bounds, getFreeEdges('e', false), [distant], threshold),
+    ).toEqual(expected);
+    expect(
+      computeResizeSnap(bounds, getFreeEdges('se', false), [], threshold),
+    ).toEqual(expected);
   });
 
   it('guide lines are collected correctly', () => {
@@ -325,36 +196,6 @@ describe('computeResizeSnap', () => {
     );
     expect(xGuides).toContainEqual(
       expect.objectContaining({ axis: 'x', value: 200, sourceId: 's2' }),
-    );
-  });
-
-  it('closest candidate wins when multiple exist', () => {
-    // right edge at 200. Sibling1 left at 203 (delta=3), Sibling2 left at 201 (delta=1)
-    const resizedBounds = { x: 100, y: 50, width: 100, height: 80 };
-    const freeEdges = getFreeEdges('e', false);
-    const targets: SnapTarget[] = [
-      {
-        kind: 'object',
-        id: 's1',
-        bounds: { x: 203, y: 0, width: 50, height: 50 },
-      },
-      {
-        kind: 'object',
-        id: 's2',
-        bounds: { x: 201, y: 0, width: 50, height: 50 },
-      },
-    ];
-
-    const result = computeResizeSnap(
-      resizedBounds,
-      freeEdges,
-      targets,
-      threshold,
-    );
-
-    expect(result.bounds.width).toBe(101); // snapped to 201 (closer)
-    expect(result.guides).toContainEqual(
-      expect.objectContaining({ axis: 'x', value: 201, sourceId: 's2' }),
     );
   });
 

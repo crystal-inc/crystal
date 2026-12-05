@@ -1,4 +1,8 @@
 import type { SceneGraph } from '@repo/engine/scene';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 import type {
   FrozenSceneResourceSourceV1,
   SceneRasterizerHostSessionV1,
@@ -254,6 +258,7 @@ type Stage =
 interface Slot {
   readonly session: SceneRasterizerHostSessionV1;
   readonly initial: AbortController;
+  readonly graph: SceneGraph;
   readonly sessionId: string;
   readonly decoder: CleanupRecord;
   serializer?: CleanupRecord;
@@ -353,13 +358,11 @@ describe('detached native host state-machine properties', () => {
     vi.useFakeTimers();
     const ownership = observeAsyncOwnership();
     try {
-      await fc.assert(
-        fc.asyncProperty(
-          fc.array(actionArbitrary, { maxLength: 24 }),
-          async (actions: readonly Action[]) => {
-          const fakes = harness();
-          const slots: Array<Slot | undefined> = [undefined, undefined];
+      const runTrace = async (actions: readonly Action[]) => {
+        const fakes = harness();
+        const slots: Array<Slot | undefined> = [undefined, undefined];
 
+        try {
           for (const action of actions) {
             const target = slots[action.slot];
             const other = slots[action.slot === 0 ? 1 : 0];
@@ -374,20 +377,30 @@ describe('detached native host state-machine properties', () => {
                   const session = await fakes.factory.createSession(
                     initial.signal,
                   );
+                  const graph = createStandaloneSceneGraph();
                   slots[action.slot] = {
                     session,
                     initial,
+                    graph,
                     sessionId: fakes.lastIssuedSession(),
                     decoder: fakes.decoders.at(-1)!,
                     stage: 'created',
                   };
+                  const root = createTestNode('frame', {
+                    transform: {
+                      width: VIEWPORT.width,
+                      height: VIEWPORT.height,
+                    },
+                  });
+                  root.id = 'root';
+                  graph.addNode(root);
                 }
                 break;
               case 'register':
                 if (target) {
                   const work = Promise.resolve(
                     target.session.readiness.registerResources({
-                      graph: {} as SceneGraph,
+                      graph: target.graph,
                       requiredResources: [],
                       source: SOURCE,
                       signal: new AbortController().signal,
@@ -628,19 +641,26 @@ describe('detached native host state-machine properties', () => {
             );
             expect(vi.getTimerCount()).toBe(0);
           }
-
+        } finally {
           for (const slot of slots) {
             if (!slot) continue;
             await slot.session.dispose().catch(() => undefined);
-            expect(slot.decoder.dispose).toHaveBeenCalledOnce();
-            if (slot.serializer)
-              expect(slot.serializer.dispose).toHaveBeenCalledOnce();
-            assertProtocol(commandsForSession(fakes.calls, slot.sessionId));
+            slot.graph.destroy();
           }
-          expect(ownership.activeAbortListeners()).toBe(0);
-          expect(vi.getTimerCount()).toBe(0);
-        },
-        ),
+        }
+
+        for (const slot of slots) {
+          if (!slot) continue;
+          expect(slot.decoder.dispose).toHaveBeenCalledOnce();
+          if (slot.serializer)
+            expect(slot.serializer.dispose).toHaveBeenCalledOnce();
+          assertProtocol(commandsForSession(fakes.calls, slot.sessionId));
+        }
+        expect(ownership.activeAbortListeners()).toBe(0);
+        expect(vi.getTimerCount()).toBe(0);
+      };
+      await fc.assert(
+        fc.asyncProperty(fc.array(actionArbitrary, { maxLength: 24 }), runTrace),
         { numRuns: 50 },
       );
     } finally {

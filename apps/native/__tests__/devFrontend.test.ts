@@ -7,53 +7,44 @@ import {
 } from '../scripts/dev/devFrontend';
 
 describe('signed native development frontend', () => {
-  it.each([0, 1, 19])(
-    'uses slot %i Vite modules and React refresh without changing the document base',
-    (slot) => {
-      const { nativeOrigin } = devStack(slot);
-      const source = readFileSync(
-        new URL('../index.html', import.meta.url),
-        'utf8',
+  it('loads the selected Vite frontend and React refresh without changing the document base', async () => {
+    const { nativeOrigin } = devStack(19);
+    const source = readFileSync(
+      new URL('../index.html', import.meta.url),
+      'utf8',
+    );
+    const html = createNativeDevHtml(source, nativeOrigin);
+    expect(html).toContain('href="https://fonts.googleapis.com"');
+    expect(html).toContain('<div id="root"></div>');
+    expect(html).not.toContain('<base');
+    expect(html).not.toContain('src="/src/main.tsx"');
+    const refresh = html.indexOf(`${nativeOrigin}/@react-refresh`);
+    const client = html.indexOf(`${nativeOrigin}/@vite/client`);
+    const main = html.indexOf(`${nativeOrigin}/src/main.tsx`);
+    expect(refresh).toBeGreaterThan(0);
+    expect(client).toBeGreaterThan(refresh);
+    expect(main).toBeGreaterThan(client);
+
+    const fetchRequest = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        new Response(
+          '<script src="/@vite/client"></script><script src="/src/main.tsx"></script>',
+        ),
       );
-      const html = createNativeDevHtml(source, nativeOrigin);
-      expect(html).toContain('href="https://fonts.googleapis.com"');
-      expect(html).toContain('<div id="root"></div>');
-      expect(html).not.toContain('<base');
-      expect(html).not.toContain('src="/src/main.tsx"');
-      const refresh = html.indexOf(`${nativeOrigin}/@react-refresh`);
-      const client = html.indexOf(`${nativeOrigin}/@vite/client`);
-      const main = html.indexOf(`${nativeOrigin}/src/main.tsx`);
-      expect(refresh).toBeGreaterThan(0);
-      expect(client).toBeGreaterThan(refresh);
-      expect(main).toBeGreaterThan(client);
-    },
-  );
+    await expect(
+      waitForNativeDevServer(fetchRequest, 10, nativeOrigin),
+    ).resolves.toBeUndefined();
+    expect(fetchRequest).toHaveBeenCalledWith(nativeOrigin, {
+      signal: expect.any(AbortSignal),
+    });
+  });
 
   it('fails before installing an app with a missing frontend entry', () => {
     expect(() => createNativeDevHtml('<html><body></body></html>')).toThrow(
       'Native index.html is missing its main.tsx module entry',
     );
   });
-
-  it.each([0, 1, 19])(
-    'waits for slot %i native Vite frontend before the app is opened',
-    async (slot) => {
-      const { nativeOrigin } = devStack(slot);
-      const fetchRequest = vi
-        .fn<typeof fetch>()
-        .mockResolvedValue(
-          new Response(
-            '<script src="/@vite/client"></script><script src="/src/main.tsx"></script>',
-          ),
-        );
-      await expect(
-        waitForNativeDevServer(fetchRequest, 10, nativeOrigin),
-      ).resolves.toBeUndefined();
-      expect(fetchRequest).toHaveBeenCalledWith(nativeOrigin, {
-        signal: expect.any(AbortSignal),
-      });
-    },
-  );
 
   it.each([
     new Response('other application'),

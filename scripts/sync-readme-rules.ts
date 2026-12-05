@@ -1,8 +1,10 @@
 /**
  * Generates .oneagent/rules/ from workspace package READMEs.
  * Auto-discovers all packages via pnpm-workspace.yaml globs,
- * wraps each README with frontmatter (description + globs) so
- * AI agents only load docs relevant to the files being edited.
+ * wraps each README with frontmatter so AI agents only load docs relevant to
+ * the files being edited: `globs` (Cursor), `applyTo` (Copilot) and `paths`
+ * (Claude Code, which reads no other field and loads a rule without `paths`
+ * at the start of every session).
  *
  * Packages that live in a PRIVATE submodule are skipped — see `isPrivate`.
  */
@@ -117,6 +119,8 @@ name: "${pkgName} architecture"
 description: "Architecture and API docs for ${pkgName}"
 globs: "${relDir}/**"
 applyTo: "${relDir}/**"
+paths:
+  - "${relDir}/**"
 ---
 
 ${content}`;

@@ -141,7 +141,9 @@ function createFixture(
   };
   const clone = {
     getPages: vi.fn(() => [{ sceneGraph: { getAllNodes: () => new Map() } }]),
-    getUserPages: vi.fn(() => [{ sceneGraph: { getAllNodes: () => new Map() } }]),
+    getUserPages: vi.fn(() => [
+      { sceneGraph: { getAllNodes: () => new Map() } },
+    ]),
     destroy: vi.fn(() => Promise.resolve()),
   };
   const dependencies: WebWorkspacePreviewRendererDependencies = {
@@ -530,68 +532,72 @@ describe('WebWorkspacePreviewRenderer', () => {
       releaseHost();
     }
   });
-  it('bakes every card through one drawing context', async () => {
-    const fixture = createFixture();
-    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
-
-    await renderer.render(request);
-    await renderer.render(request);
-    await renderer.render(request);
-
-    // Scrolling a collection must not allocate a context per card.
-    expect(fixture.dependencies.loadRenderCore).toHaveBeenCalledOnce();
-    expect(fixture.host.teardown).not.toHaveBeenCalled();
-  });
-
-  it('gives the context back once it has been idle, and takes a fresh one later', async () => {
+  it('publishes the clone through one serializer per JPEG and retains the host until idle', async () => {
     vi.useFakeTimers();
     const fixture = createFixture();
     const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
-
-    // The bake spends its budgeted steps on macrotasks, so a frozen clock has to
-    // be advanced for the render to finish at all.
-    const bake = async (): Promise<unknown> => {
+    const bake = async () => {
       const pending = renderer.render(request);
+      // A budgeted bake advances on a macrotask even with a fake clock.
       await vi.advanceTimersByTimeAsync(0);
       return pending;
     };
 
-    await bake();
-    expect(fixture.host.teardown).not.toHaveBeenCalled();
+    try {
+      await expect(bake()).resolves.toEqual({
+        bytes: new Uint8Array(JPEG_MAGIC),
+        mimeType: 'image/jpeg',
+      });
+      expect(fixture.clone.getUserPages).toHaveBeenCalledOnce();
+      expect(fixture.dependencies.createSerializer).toHaveBeenCalledOnce();
+      expect(fixture.serializer.serializeBulk).toHaveBeenCalledOnce();
+      expect(fixture.host.registerAsset).toHaveBeenCalledWith(
+        17,
+        new Uint8Array([1]),
+      );
+      expect(fixture.host.registerFont).toHaveBeenCalledWith(
+        23,
+        23,
+        new Uint8Array([2]),
+        { weight: 400, italic: false },
+      );
+      expect(fixture.serializer.dispose).toHaveBeenCalledOnce();
+      expect(fixture.clone.destroy).toHaveBeenCalledOnce();
+      expect(fixture.dependencies.resolveViewport).toHaveBeenCalledWith(
+        expect.anything(),
+        {
+          width: WORKSPACE_PREVIEW_WIDTH,
+          height: WORKSPACE_PREVIEW_HEIGHT,
+          fillRatio: 0.88,
+          maxScale: 2,
+        },
+      );
+      // The order and packed background are part of the cross-language contract.
+      expect(fixture.host.rasterExport._export_region).toHaveBeenCalledWith(
+        10,
+        20,
+        2,
+        WORKSPACE_PREVIEW_WIDTH,
+        WORKSPACE_PREVIEW_HEIGHT,
+        1,
+        cssToRgb24(BACKGROUND),
+        DEFAULT_EXPORT_TEXT_WORKING_BYTES,
+      );
 
-    await vi.advanceTimersByTimeAsync(WORKSPACE_PREVIEW_HOST_IDLE_MS);
+      await bake();
+      await bake();
+      expect(fixture.dependencies.createSerializer).toHaveBeenCalledTimes(3);
+      expect(fixture.dependencies.loadRenderCore).toHaveBeenCalledOnce();
+      expect(fixture.host.teardown).not.toHaveBeenCalled();
 
-    // A visit to the dashboard must not pin a WebGL context and a WASM heap for
-    // the rest of the session.
-    expect(fixture.host.teardown).toHaveBeenCalledOnce();
-
-    await bake();
-    expect(fixture.dependencies.loadRenderCore).toHaveBeenCalledTimes(2);
-  });
-
-  it('renders the clone first page through one bulk delta and publishes one complete JPEG frame', async () => {
-    const fixture = createFixture();
-    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
-
-    await expect(renderer.render(request)).resolves.toEqual({
-      bytes: new Uint8Array(JPEG_MAGIC),
-      mimeType: 'image/jpeg',
-    });
-
-    expect(fixture.clone.getUserPages).toHaveBeenCalledOnce();
-    expect(fixture.serializer.serializeBulk).toHaveBeenCalledOnce();
-    expect(fixture.host.registerAsset).toHaveBeenCalledWith(
-      17,
-      new Uint8Array([1]),
-    );
-    expect(fixture.host.registerFont).toHaveBeenCalledWith(
-      23,
-      23,
-      new Uint8Array([2]),
-      { weight: 400, italic: false },
-    );
-    expect(fixture.serializer.dispose).toHaveBeenCalledOnce();
-    expect(fixture.clone.destroy).toHaveBeenCalledOnce();
+      // A visit to the dashboard must not pin the WebGL context and heap indefinitely.
+      await vi.advanceTimersByTimeAsync(WORKSPACE_PREVIEW_HOST_IDLE_MS);
+      expect(fixture.host.teardown).toHaveBeenCalledOnce();
+      await bake();
+      expect(fixture.dependencies.loadRenderCore).toHaveBeenCalledTimes(2);
+    } finally {
+      await renderer.destroy();
+    }
   });
 
   it('registers unicode subsets as distinct physical faces of one logical family', async () => {
@@ -639,15 +645,6 @@ describe('WebWorkspacePreviewRenderer', () => {
     );
   });
 
-  it('constructs exactly one serializer for each preview job', async () => {
-    const fixture = createFixture();
-    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
-
-    await renderer.render(request);
-
-    expect(fixture.dependencies.createSerializer).toHaveBeenCalledOnce();
-  });
-
   it('destroys the clone when serializer cleanup throws', async () => {
     const fixture = createFixture();
     fixture.serializer.dispose.mockImplementation(() => {
@@ -663,35 +660,6 @@ describe('WebWorkspacePreviewRenderer', () => {
     expect(fixture.clone.destroy).toHaveBeenCalledOnce();
   });
 
-  it('frames the export with the resolved camera and the packed background', async () => {
-    const fixture = createFixture();
-    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
-
-    await renderer.render(request);
-
-    expect(fixture.dependencies.resolveViewport).toHaveBeenCalledWith(
-      expect.anything(),
-      {
-        width: WORKSPACE_PREVIEW_WIDTH,
-        height: WORKSPACE_PREVIEW_HEIGHT,
-        fillRatio: 0.88,
-        maxScale: 2,
-      },
-    );
-    // The FFI argument order is a cross-language contract, and the background
-    // crosses it packed rather than as a CSS string.
-    expect(fixture.host.rasterExport._export_region).toHaveBeenCalledWith(
-      10,
-      20,
-      2,
-      WORKSPACE_PREVIEW_WIDTH,
-      WORKSPACE_PREVIEW_HEIGHT,
-      1,
-      cssToRgb24(BACKGROUND),
-      DEFAULT_EXPORT_TEXT_WORKING_BYTES,
-    );
-  });
-
   it('asks the region export for the text budget a text-heavy page needs', async () => {
     // Past the default budget's ~500 paragraphs, the export refuses the whole page.
     const doc = await WorkspaceDoc.createEphemeral({
@@ -701,7 +669,9 @@ describe('WebWorkspacePreviewRenderer', () => {
     const graph = doc.getPages()[0]!.sceneGraph;
     for (let i = 0; i < 600; i++)
       graph.addNode(
-        createNode('text', { transform: { x: 0, y: i * 20, width: 100, height: 16 } }),
+        createNode('text', {
+          transform: { x: 0, y: i * 20, width: 100, height: 16 },
+        }),
       );
     const snapshot = doc.captureSnapshot();
     await doc.destroy();

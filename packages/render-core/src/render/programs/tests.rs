@@ -56,24 +56,16 @@ fn has_diagnostic(store: &ProgramStore, wire_id: u32, needle: &str) -> bool {
 // ---- registration ----
 
 #[test]
-fn compile_error_is_err_with_a_diagnostic_and_nothing_attached() {
+fn compile_error_reports_the_authors_line_without_attaching_a_shader() {
     let mut store = ProgramStore::default();
-    let err = store
-        .register(7, fill("half4 main(float2 p) { return oops; }", vec![]))
-        .unwrap_err();
+    let src = "// line 1\n// line 2\nhalf4 main(float2 p) { return oops; }";
+    let err = store.register(7, fill(src, vec![])).unwrap_err();
     assert!(err.contains("oops"), "{err}");
+    assert!(err.contains("3:"), "expected line 3 in {err}");
     assert!(has_diagnostic(&store, 7, "oops"));
     assert!(store
         .fill_shader(7, &[], &inputs(10.0, 10.0), None)
         .is_none());
-}
-
-#[test]
-fn compile_errors_report_the_authors_own_line_numbers() {
-    let mut store = ProgramStore::default();
-    let src = "// line 1\n// line 2\nhalf4 main(float2 p) { return oops; }";
-    let err = store.register(1, fill(src, vec![])).unwrap_err();
-    assert!(err.contains("3:"), "expected line 3 in {err}");
 }
 
 #[test]
@@ -94,36 +86,33 @@ fn same_source_registered_for_two_ids_compiles_once() {
     store.register(1, fill(RED_FILL, vec![])).unwrap();
     store.register(2, fill(RED_FILL, vec![])).unwrap();
     assert_eq!(store.compile_count(), 1);
+    let shader = store
+        .fill_shader(2, &[], &inputs(10.0, 10.0), None)
+        .unwrap();
+    assert_eq!(pixel(&paint_shader(shader, 10, 10), 5, 5), Color::RED);
 }
 
 #[test]
-fn knob_change_never_recompiles() {
+fn knob_changes_reuse_the_shader_and_mismatches_report_diagnostics() {
     let mut store = ProgramStore::default();
     let src = "uniform float speed; half4 main(float2 p) { return half4(speed, 0, 0, 1); }";
-    store.register(1, fill(src, vec![("speed", 1)])).unwrap();
-    for v in [0.2, 0.4, 0.9] {
-        assert!(store
-            .fill_shader(1, &[v], &inputs(10.0, 10.0), None)
-            .is_some());
-    }
-    assert_eq!(store.compile_count(), 1);
-}
-
-#[test]
-fn wrong_knob_size_is_a_diagnostic_not_a_panic() {
-    let mut store = ProgramStore::default();
-    let src = "uniform float speed; half4 main(float2 p) { return half4(speed, 0, 0, 1); }";
-    // Declared as two floats against a one-float uniform.
+    // Both invalid declarations run before any definition retains the compiled effect.
     assert!(store.register(1, fill(src, vec![("speed", 2)])).is_err());
     assert!(has_diagnostic(&store, 1, "speed"));
-    // An input the program never declares.
     assert!(store.register(2, fill(src, vec![("missing", 1)])).is_err());
     assert!(has_diagnostic(&store, 2, "missing"));
-    // A knob slice of the wrong length draws nothing.
+
     store.register(3, fill(src, vec![("speed", 1)])).unwrap();
+    let compiles = store.compile_count();
     assert!(store
         .fill_shader(3, &[0.1, 0.2], &inputs(10.0, 10.0), None)
         .is_none());
+    for v in [0.2, 0.4, 0.9] {
+        assert!(store
+            .fill_shader(3, &[v], &inputs(10.0, 10.0), None)
+            .is_some());
+    }
+    assert_eq!(store.compile_count(), compiles);
 }
 
 #[test]
@@ -178,14 +167,15 @@ fn every_reserved_name_is_refused_as_a_knob_and_the_previous_definition_stays() 
         "bufSize",
         "firstFrame",
     ];
+    let mut store = ProgramStore::default();
+    store.register(1, fill(RED_FILL, vec![])).unwrap();
     for name in RESERVED {
-        let mut store = ProgramStore::default();
-        store.register(1, fill(RED_FILL, vec![])).unwrap();
         let err = store
             .register(1, fill(RED_FILL, vec![(name, 1)]))
             .unwrap_err();
         assert!(err.contains(name), "{name}: {err}");
         assert!(has_diagnostic(&store, 1, name), "{name}: no diagnostic");
+        store.take_diagnostics();
         assert!(
             store.fill_shader(1, &[], &inputs(4.0, 4.0), None).is_some(),
             "{name}: the previous definition was detached"
@@ -194,23 +184,22 @@ fn every_reserved_name_is_refused_as_a_knob_and_the_previous_definition_stays() 
 }
 
 #[test]
-fn a_successful_register_clears_that_ids_stale_diagnostics() {
+fn register_and_unregister_clear_only_the_affected_ids_diagnostics() {
     let mut store = ProgramStore::default();
-    let _ = store.register(1, fill("half4 main(float2 p) { return oops; }", vec![]));
-    let _ = store.register(2, fill("half4 main(float2 p) { return oops; }", vec![]));
+    let src = "half4 main(float2 p) { return oops; }";
+    assert!(store.register(1, fill(src, vec![])).is_err());
+    assert!(store.register(2, fill(src, vec![])).is_err());
+    assert!(has_diagnostic(&store, 1, "oops"));
+    assert!(has_diagnostic(&store, 2, "oops"));
     store.register(1, fill(RED_FILL, vec![])).unwrap();
     assert!(store.diagnostics().iter().all(|d| d.wire_id != 1));
     assert!(store.diagnostics().iter().any(|d| d.wire_id == 2));
-}
 
-#[test]
-fn unregister_clears_that_ids_stale_diagnostics() {
-    let mut store = ProgramStore::default();
-    let _ = store.register(1, fill("half4 main(float2 p) { return oops; }", vec![]));
-    let _ = store.register(2, fill("half4 main(float2 p) { return oops; }", vec![]));
-    store.unregister(1);
-    assert!(store.diagnostics().iter().all(|d| d.wire_id != 1));
-    assert!(store.diagnostics().iter().any(|d| d.wire_id == 2));
+    assert!(store.register(3, fill(src, vec![])).is_err());
+    assert!(has_diagnostic(&store, 3, "oops"));
+    store.unregister(2);
+    assert!(store.diagnostics().iter().all(|d| d.wire_id != 2));
+    assert!(store.diagnostics().iter().any(|d| d.wire_id == 3));
 }
 
 #[test]
@@ -239,16 +228,6 @@ fn diagnostics_are_bounded_and_the_newest_win() {
 }
 
 // ---- shaders ----
-
-#[test]
-fn fill_shader_renders_on_cpu_raster() {
-    let mut store = ProgramStore::default();
-    store.register(1, fill(RED_FILL, vec![])).unwrap();
-    let shader = store
-        .fill_shader(1, &[], &inputs(10.0, 10.0), None)
-        .unwrap();
-    assert_eq!(pixel(&paint_shader(shader, 10, 10), 5, 5), Color::RED);
-}
 
 #[test]
 fn knob_floats_map_to_inputs_in_order() {
@@ -456,28 +435,28 @@ fn state_resets_when_the_source_changes() {
 }
 
 #[test]
-fn state_is_freed_by_drop_node_state() {
+fn state_bytes_count_both_buffers_until_the_node_or_program_is_removed() {
     let mut store = counter_store();
     step(&mut store, 10, [8.0, 8.0], 0.25, 0);
-    step(&mut store, 11, [8.0, 8.0], 0.25, 0);
+    step(&mut store, 11, [4.0, 2.0], 0.25, 0);
     assert_eq!(store.state_count(), 2);
+    assert_eq!(store.state_bytes(), 2 * 4 * (8 * 8 + 4 * 2));
     store.drop_node_state(10);
     assert_eq!(store.state_count(), 1);
+    assert_eq!(store.state_bytes(), 2 * 4 * (4 * 2));
     store.unregister(1);
     assert_eq!(store.state_count(), 0);
+    assert_eq!(store.state_bytes(), 0);
 }
 
 #[test]
-fn wrong_knob_count_in_a_step_is_a_diagnostic() {
+fn stateful_fill_samples_the_state_buffer_after_a_valid_step() {
     let mut store = counter_store();
     let stepped = store.step_state(10, 1, &[], &inputs(8.0, 8.0), 0, &mut raster);
     assert!(stepped.is_none());
     assert!(has_diagnostic(&store, 1, "knob"));
-}
+    assert_eq!(store.state_count(), 0);
 
-#[test]
-fn stateful_fill_samples_the_state_buffer() {
-    let mut store = counter_store();
     step(&mut store, 10, [8.0, 8.0], 0.5, 0);
     let state = step(&mut store, 10, [8.0, 8.0], 0.5, 1);
     assert!(store
@@ -597,14 +576,6 @@ fn node_states_are_released_by_usage_and_cleared_wholesale() {
 }
 
 // ---- state budget ----
-
-#[test]
-fn state_bytes_count_both_buffers_of_every_state() {
-    let mut store = counter_store();
-    step(&mut store, 10, [8.0, 8.0], 0.25, 0);
-    step(&mut store, 11, [4.0, 2.0], 0.25, 0);
-    assert_eq!(store.state_bytes(), 2 * 4 * (8 * 8 + 4 * 2));
-}
 
 #[test]
 fn a_state_past_the_byte_cap_is_reported_once_and_not_allocated() {

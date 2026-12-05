@@ -7,6 +7,7 @@ import {
   type RpcSessionAuthority,
 } from '@/features/auth/authSession';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
+import { readKeptRefresh } from '@/features/auth/refreshRecovery';
 import {
   BASE_URL,
   createFakeAuthServer,
@@ -320,17 +321,30 @@ describe('a bearer session behind the RPC link', () => {
     expect(keychain.stored()).toBeNull();
   });
 
-  it('keeps the token and reports a failure when the refresh cannot reach the server', async () => {
-    const { session, keychain, call, takeRefreshOffline } = await wokenFromSleep();
+  it('fails the RPC while offline and retains the signed-in session and pending refresh', async () => {
+    const { session, keychain, call, server, takeRefreshOffline } =
+      await wokenFromSleep();
+    const signedIn = session.getSnapshot();
+    expect(signedIn.status).toBe('authenticated');
     const kept = keychain.stored();
+    if (kept === null) throw new Error('The signed-in session has no refresh token');
+    const received = server.received.length;
     takeRefreshOffline();
 
-    await expect(call()).rejects.toBeDefined();
+    await expect(call()).rejects.toThrow('AUTH_REFRESH_TEMPORARILY_UNAVAILABLE');
 
-    expect(session.getSnapshot()).toEqual({
-      status: 'failed',
-      error: 'Failed to fetch',
+    expect(server.received.slice(received)).toEqual([
+      'POST /rpc/agent/listSessions',
+    ]);
+    expect(session.getSnapshot()).toEqual(signedIn);
+    const pending = keychain.stored();
+    if (pending === null) throw new Error('The failed refresh was discarded');
+    expect(readKeptRefresh(pending)).toEqual({
+      token: kept,
+      attemptId: expect.any(String),
     });
-    expect(keychain.stored()).toBe(kept);
+    await expect(session.getRequestAuthorization()).rejects.toThrow(
+      'AUTH_REFRESH_TEMPORARILY_UNAVAILABLE',
+    );
   });
 });

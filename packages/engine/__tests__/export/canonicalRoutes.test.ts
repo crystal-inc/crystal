@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { serializeNodeToSvg } from '../../src/svg-export';
 
 /**
  * SINGLE-OWNER guard for the export routes.
@@ -66,14 +65,20 @@ const SCANNED_SRC_DIRS = [
 const SVG_DOC_NAMESPACE = ['http://www.w3.org', '2000', 'svg'].join('/');
 
 describe('canonical SVG serializer route', () => {
-  it('exposes exactly one serializer entry (serializeNodeToSvg)', () => {
-    expect(typeof serializeNodeToSvg).toBe('function');
-  });
-
-  it('keeps runtime SVG document markup in the canonical serializer', () => {
-    const emitters = SCANNED_SRC_DIRS.flatMap(sourceFiles)
-      .filter((file) => readFileSync(file, 'utf8').includes(SVG_DOC_NAMESPACE))
-      .map((file) => relative(REPO_ROOT, file).replaceAll('\\', '/'));
+  it('keeps the only runtime SVG document serializer at its Engine owner', () => {
+    const emitters: string[] = [];
+    const definitions = new Set<string>();
+    for (const file of SCANNED_SRC_DIRS.flatMap(sourceFiles)) {
+      const source = readFileSync(file, 'utf8');
+      if (source.includes(SVG_DOC_NAMESPACE)) {
+        emitters.push(relative(REPO_ROOT, file).replaceAll('\\', '/'));
+      }
+      for (const match of source.matchAll(
+        /export\s+(?:async\s+)?function\s+(\w*[Tt]oSvg)\b/g,
+      )) {
+        definitions.add(match[1]!);
+      }
+    }
 
     // Standalone paint textures and UI artwork are SVG assets, not serializers
     // of a canvas subtree. Keep these exceptions explicit so a new export route
@@ -87,18 +92,6 @@ describe('canonical SVG serializer route', () => {
     expect(emitters.filter((file) => !assetOwners.has(file))).toEqual([
       'packages/engine/src/svg-export/serialize.ts',
     ]);
-  });
-
-  it('has no second `*ToSvg` serializer function defined anywhere', () => {
-    const definitions = new Set<string>();
-    for (const file of SCANNED_SRC_DIRS.flatMap(sourceFiles)) {
-      const source = readFileSync(file, 'utf8');
-      for (const match of source.matchAll(
-        /export\s+(?:async\s+)?function\s+(\w*[Tt]oSvg)\b/g,
-      )) {
-        definitions.add(match[1]!);
-      }
-    }
     expect([...definitions]).toEqual(['serializeNodeToSvg']);
   });
 });

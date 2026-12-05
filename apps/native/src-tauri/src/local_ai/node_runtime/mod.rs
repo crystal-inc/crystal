@@ -42,6 +42,9 @@ pub fn roots(data: PathBuf, cache: PathBuf) -> (PathBuf, PathBuf) {
     )
 }
 
+/// Receives install progress while a caller follows it.
+type ProgressFollower = Arc<dyn Fn(Progress) + Send + Sync>;
+
 struct Inner {
     data: PathBuf,
     cache: PathBuf,
@@ -52,7 +55,7 @@ struct Inner {
     /// Told of the download's progress and whenever a verified runtime is in place, whoever
     /// asked for it (startup, a helper launch, a retry), so the setup state never keeps
     /// reporting a step that is done.
-    follower: Mutex<Option<Arc<dyn Fn(Progress) + Send + Sync>>>,
+    follower: Mutex<Option<ProgressFollower>>,
     active: Mutex<Option<Arc<transfer::Stop>>>,
     stopped: std::sync::atomic::AtomicBool,
     /// The production app and development apps keep other versions differently (`cleanup`).
@@ -81,7 +84,7 @@ impl NodeRuntime {
         // one serving the built assets before they are published). Digests and the signature
         // are verified exactly as for a release download.
         #[cfg(debug_assertions)]
-        if let Some(base) = std::env::var("CRYSTAL_DEV_NODE_RUNTIME_URL").ok() {
+        if let Ok(base) = std::env::var("CRYSTAL_DEV_NODE_RUNTIME_URL") {
             let file = runtime
                 .artifact
                 .url

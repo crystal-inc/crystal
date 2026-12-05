@@ -119,7 +119,12 @@ describe('prepareDuplicateForest + materialize — clone content and geometry', 
     const second = createNode('rect', { transform: { width: 60, height: 20 } });
     graph.addNode(first);
     graph.addNode(second);
-    const prepared = prepareOrThrow(graph, [second.id, first.id]);
+    const prepared = prepareOrThrow(graph, [
+      second.id,
+      first.id,
+      second.id,
+      first.id,
+    ]);
     expect(prepared.roots.map((root) => root.sourceId)).toEqual([
       second.id,
       first.id,
@@ -141,7 +146,13 @@ describe('prepareDuplicateForest + materialize — clone content and geometry', 
             (id) => localScene.getEffectiveNode(id)!.components.transform.width,
           ),
       ).toEqual([100, 60]);
-      expect(prepared.materialize(graph, NO_PLACEMENT).ok).toBe(true);
+      expect(prepared.materialize(graph, NO_PLACEMENT)).toEqual({
+        ok: true,
+        rootIds: prepared.roots.map((root) => root.resultId),
+      });
+      expect(copyIds.size).toBe(2);
+      expect(copyIds.has(first.id)).toBe(false);
+      expect(copyIds.has(second.id)).toBe(false);
       expect(
         graph
           .getChildIds(null)
@@ -454,49 +465,31 @@ describe('prepareDuplicateForest + materialize — clone content and geometry', 
     },
   );
 
-  it('duplicates a text node with an independent equivalent text document', () => {
+  it('duplicates independent rich-text documents at both forest levels', () => {
     const graph = createStandaloneSceneGraph();
-    const source = createRichTextNode();
-    graph.addNode(source);
-
-    const [duplicateId] = materializeOrThrow(graph, [source.id]);
-    const original = graph.getNode(source.id)!;
-    const duplicate = graph.getNode(duplicateId!)!;
-
-    expect(duplicate.components.text!.doc).not.toBe(
-      original.components.text!.doc,
-    );
-    expect(textFragmentToPmJson(original.components.text!.doc)).toEqual(
-      RICH_TEXT_DOC_JSON,
-    );
-    expect(textFragmentToPmJson(duplicate.components.text!.doc)).toEqual(
-      RICH_TEXT_DOC_JSON,
-    );
-  });
-
-  it('duplicates a frame with a text descendant and preserves its document', () => {
-    const graph = createStandaloneSceneGraph();
+    const rootText = createRichTextNode();
     const frame = createNode('frame', {
       transform: { x: 10, y: 20, width: 240, height: 160, rotation: 0 },
     });
+    const nestedText = createRichTextNode();
+    graph.addNode(rootText);
     graph.addNode(frame);
-    const text = createRichTextNode();
-    graph.addNode(text, frame.id);
+    graph.addNode(nestedText, frame.id);
 
-    const [duplicateFrameId] = materializeOrThrow(graph, [frame.id]);
-    const [duplicateTextId] = graph.getChildIds(duplicateFrameId!);
-    const original = graph.getNode(text.id)!;
-    const duplicate = graph.getNode(duplicateTextId!)!;
+    const [rootCopy, frameCopy] = materializeOrThrow(graph, [
+      rootText.id,
+      frame.id,
+    ]);
+    expect(graph.getChildIds(frameCopy!)).toHaveLength(1);
+    const [nestedCopy] = graph.getChildIds(frameCopy!);
+    const documents = [rootText.id, nestedText.id, rootCopy!, nestedCopy!].map(
+      (id) => graph.getNode(id)!.components.text!.doc,
+    );
 
-    expect(duplicate.components.text!.doc).not.toBe(
-      original.components.text!.doc,
-    );
-    expect(textFragmentToPmJson(original.components.text!.doc)).toEqual(
-      RICH_TEXT_DOC_JSON,
-    );
-    expect(textFragmentToPmJson(duplicate.components.text!.doc)).toEqual(
-      RICH_TEXT_DOC_JSON,
-    );
+    expect(new Set(documents).size).toBe(4);
+    for (const document of documents) {
+      expect(textFragmentToPmJson(document)).toEqual(RICH_TEXT_DOC_JSON);
+    }
   });
 
   it('duplicates a single root node — new id, same parent, preserves children', () => {
@@ -527,24 +520,6 @@ describe('prepareDuplicateForest + materialize — clone content and geometry', 
     expect(newChildren[0]).not.toBe(child.id);
   });
 
-  it('duplicates multiple nodes — returns array in input order', () => {
-    const graph = createStandaloneSceneGraph();
-    const a = createNode('rect', {
-      transform: { x: 25, y: 50, width: 50, height: 50, rotation: 0 },
-    });
-    const b = createNode('rect', {
-      transform: { x: 175, y: 50, width: 50, height: 50, rotation: 0 },
-    });
-    graph.addNode(a);
-    graph.addNode(b);
-
-    const newIds = materializeOrThrow(graph, [a.id, b.id]);
-    expect(newIds).toHaveLength(2);
-    expect(newIds[0]).not.toBe(a.id);
-    expect(newIds[1]).not.toBe(b.id);
-    expect(newIds[0]).not.toBe(newIds[1]);
-  });
-
   it('preserves canonical line geometry when duplicating', () => {
     const graph = createStandaloneSceneGraph();
     const geometry = canonicalLinearSegment(
@@ -562,38 +537,6 @@ describe('prepareDuplicateForest + materialize — clone content and geometry', 
 
     expect(duplicate.components.transform).toEqual(geometry.transform);
     expect(duplicate.components.points).toEqual({ points: geometry.points });
-  });
-
-  it('variant of ComponentSet duplicates as an instance (frame with instance component)', () => {
-    const graph = createStandaloneSceneGraph();
-
-    // ComponentSet at non-zero position to catch transform-space bugs
-    const set = createNode('frame', {
-      transform: { x: 100, y: 50, width: 200, height: 100, rotation: 0 },
-    });
-    graph.addNode(set);
-    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
-    graph.updateComponent(set.id, 'children', {});
-
-    const variant = createNode('frame', {
-      transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 },
-    });
-    graph.addNode(variant, set.id);
-    graph.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
-    graph.updateComponent(set.id, 'componentSet', {
-      defaultVariantId: variant.id,
-    });
-
-    const [newId] = materializeOrThrow(graph, [variant.id]);
-    expect(newId).toBeDefined();
-
-    const newNode = graph.getNode(newId!)!;
-    expect(newNode.components.instance).toBeDefined();
-    expect(newNode.components.instance?.componentSetId).toBe(set.id);
-    expect(newNode.components.instance?.variantId).toBe(variant.id);
-    expect(newNode.components.fills).toBeUndefined();
-    expect(newNode.components.strokes).toBeUndefined();
-    expect(newNode.components.effects).toBeUndefined();
   });
 
   it.each([
@@ -791,7 +734,7 @@ describe('prepareDuplicateForest + materialize — clone content and geometry', 
     expect(graph.getNode(newId!)!.components.transform.rotation).toBe(-30);
   });
 
-  it('variant instance preserves the source variant world position', () => {
+  it('creates an instance with the variant world position and without authored paint', () => {
     // Regression for transform-space bug: copying variant.local verbatim to the
     // instance dropped the ComponentSet's transform contribution, placing the
     // instance at a different world position than the source.
@@ -819,6 +762,14 @@ describe('prepareDuplicateForest + materialize — clone content and geometry', 
     expect(variantWorld).toMatchObject({ x: 110, y: 70 });
 
     const [newId] = materializeOrThrow(graph, [variant.id]);
+    const newNode = graph.getNode(newId!)!;
+    expect(newNode.components.instance).toMatchObject({
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    expect(newNode.components.fills).toBeUndefined();
+    expect(newNode.components.strokes).toBeUndefined();
+    expect(newNode.components.effects).toBeUndefined();
     const newWorld = getWorldTransform(graph, newId!);
 
     // Instance must land at the SAME world position as the source variant
@@ -826,7 +777,7 @@ describe('prepareDuplicateForest + materialize — clone content and geometry', 
     expect(newWorld.y).toBe(variantWorld.y);
   });
 
-  it('variant instance preserves world position through nested ancestors', () => {
+  it('preserves a nested variant world position and inserts its copy next to the set', () => {
     // Same invariant under a deeper ancestor chain: outerFrame > set > variant.
     const graph = createStandaloneSceneGraph();
 
@@ -864,42 +815,7 @@ describe('prepareDuplicateForest + materialize — clone content and geometry', 
     expect(newNode.parentId).toBe(outerFrame.id);
     expect(newWorld.x).toBe(variantWorld.x);
     expect(newWorld.y).toBe(variantWorld.y);
-  });
-
-  it('variant instance lands as sibling of the ComponentSet, not inside it', () => {
-    const graph = createStandaloneSceneGraph();
-
-    const outerFrame = createNode('frame', {
-      transform: { x: 80, y: 120, width: 800, height: 600, rotation: 0 },
-    });
-    graph.addNode(outerFrame);
-
-    const set = createNode('frame', {
-      transform: { x: 40, y: 20, width: 200, height: 100, rotation: 0 },
-    });
-    graph.addNode(set, outerFrame.id);
-    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
-    graph.updateComponent(set.id, 'children', {});
-
-    const variant = createNode('frame', {
-      transform: { x: 5, y: 15, width: 100, height: 100, rotation: 0 },
-    });
-    graph.addNode(variant, set.id);
-    graph.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
-    graph.updateComponent(set.id, 'componentSet', {
-      defaultVariantId: variant.id,
-    });
-
-    const [newId] = materializeOrThrow(graph, [variant.id]);
-    expect(newId).toBeDefined();
-
-    const newNode = graph.getNode(newId!)!;
-    // Must be inside outerFrame (sibling of set), NOT inside the set
-    expect(newNode.parentId).toBe(outerFrame.id);
-
-    // The set's children should still be just the one variant
-    expect(graph.getChildIds(set.id)).toHaveLength(1);
-    expect(graph.getChildIds(set.id)[0]).toBe(variant.id);
+    expect(graph.getChildIds(set.id)).toEqual([variant.id]);
   });
 
   it('deep-clone preserves child→parent relationships under new ids', () => {
@@ -1351,33 +1267,19 @@ describe('prepareDuplicateForest', () => {
     expect(copiedChildIds[0]).not.toBe(child.id);
   });
 
-  it('returns one failure and prepares no nodes when any requested source is missing', () => {
+  it('rejects empty requests and missing sources without preparing writes', () => {
     const graph = createStandaloneSceneGraph();
     const rect = addRect(graph, 'rect');
 
+    expect(prepareDuplicateForest(graph, [])).toEqual({
+      ok: false,
+      error: { kind: 'invalid-root-set', sourceIds: [] },
+    });
     expect(prepareDuplicateForest(graph, [rect.id, 'missing'])).toEqual({
       ok: false,
       error: { kind: 'missing-source', sourceId: 'missing' },
     });
     expect(graph.getRootIds()).toEqual([rect.id]);
-  });
-
-  it('keeps result roots in first-request order and collapses repeated ids', () => {
-    const graph = createStandaloneSceneGraph();
-    const first = addRect(graph, 'first');
-    const second = addRect(graph, 'second');
-
-    const prepared = prepareOrThrow(graph, [
-      second.id,
-      first.id,
-      second.id,
-      first.id,
-    ]);
-
-    expect(prepared.roots.map((root) => root.sourceId)).toEqual([
-      second.id,
-      first.id,
-    ]);
   });
 
   it('reports every id it will write, parents before children, in materialize order', () => {
@@ -1459,15 +1361,6 @@ describe('prepareDuplicateForest', () => {
     ]);
   });
 
-  it('rejects an empty request as an invalid root set', () => {
-    const graph = createStandaloneSceneGraph();
-
-    expect(prepareDuplicateForest(graph, [])).toEqual({
-      ok: false,
-      error: { kind: 'invalid-root-set', sourceIds: [] },
-    });
-  });
-
   it('does not mutate the graph while preparing', () => {
     const graph = createStandaloneSceneGraph();
     const frame = addFrame(graph, 'frame');
@@ -1519,7 +1412,7 @@ describe('prepareDuplicateForest', () => {
 });
 
 describe('PreparedDuplicateForest.project', () => {
-  it('projects the whole forest as ghosts and leaves the document untouched', () => {
+  it('projects every mapped ghost and leaves the document untouched', () => {
     const graph = createStandaloneSceneGraph();
     const frame = addFrame(graph, 'frame');
     addRect(graph, 'child', frame.id);
@@ -1527,46 +1420,31 @@ describe('PreparedDuplicateForest.project', () => {
     const { localScene, overlay } = overlayOver(graph);
 
     const prepared = prepareOrThrow(graph, [frame.id]);
-    const result = prepared.project(overlay, NO_PLACEMENT);
-
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    const [rootId] = result.rootIds;
-    expect(rootId).toBe(prepared.roots[0]!.resultId);
-    expect(localScene.getEffectiveNode(rootId!)).toBeDefined();
-    expect(localScene.getEffectiveParent(rootId!)).toBeNull();
-    expect(
-      localScene.getEffectiveChildEntries(rootId!).map((entry) => entry.id),
-    ).toHaveLength(1);
-    expect(graph.getNode(rootId!)).toBeUndefined();
-    expect(graph.getAllNodes().size).toBe(nodesBefore);
-  });
-
-  it('applies the node mapper to every projected ghost', () => {
-    const graph = createStandaloneSceneGraph();
-    const frame = addFrame(graph, 'frame');
-    addRect(graph, 'child', frame.id);
-    const { localScene, overlay } = overlayOver(graph);
-
-    const prepared = prepareOrThrow(graph, [frame.id]);
-    prepared.project(overlay, NO_PLACEMENT, {
-      mapNode: (node) => ({
-        ...node,
-        components: {
-          ...node.components,
-          appearance: { ...node.components.appearance, opacity: 0.5 },
-        },
-      }),
-    });
-
     const rootId = prepared.roots[0]!.resultId;
-    const childId = localScene.getEffectiveChildEntries(rootId)[0]!.id;
+    expect(
+      prepared.project(overlay, NO_PLACEMENT, {
+        mapNode: (node) => ({
+          ...node,
+          components: {
+            ...node.components,
+            appearance: { ...node.components.appearance, opacity: 0.5 },
+          },
+        }),
+      }),
+    ).toEqual({ ok: true, rootIds: [rootId] });
+
+    expect(localScene.getEffectiveParent(rootId)).toBeNull();
+    const children = localScene.getEffectiveChildEntries(rootId);
+    expect(children).toHaveLength(1);
+    const childId = children[0]!.id;
     expect(
       localScene.getEffectiveNode(rootId)?.components.appearance.opacity,
     ).toBe(0.5);
     expect(
       localScene.getEffectiveNode(childId)?.components.appearance.opacity,
     ).toBe(0.5);
+    expect(graph.getNode(rootId)).toBeUndefined();
+    expect(graph.getAllNodes().size).toBe(nodesBefore);
   });
 
   it('chains sibling indices from the base the caller supplies', () => {
@@ -1704,35 +1582,32 @@ describe('PreparedDuplicateForest.materialize', () => {
     expect(graph.getNode(prepared.roots[0]!.resultId)?.parentId).toBe(frame.id);
   });
 
-  it('is one-shot: a second write is refused rather than duplicating the ids', () => {
+  it('leaves a refused forest writable and consumes it after the first successful write', () => {
     const graph = createStandaloneSceneGraph();
     const frame = addFrame(graph, 'frame');
     addRect(graph, 'child', frame.id);
-
     const prepared = prepareOrThrow(graph, [frame.id]);
-    expect(prepared.materialize(graph, NO_PLACEMENT).ok).toBe(true);
-    const afterFirst = graph.getAllNodes().size;
+    const nodesBefore = graph.getAllNodes().size;
 
-    // A `Result`, not a throw out of `SceneGraph.addNode`'s duplicate-id guard.
+    expect(
+      prepared.materialize(graph, new Map([[frame.id, { parentId: null }]])),
+    ).toEqual({
+      ok: false,
+      error: { kind: 'invalid-root-set', sourceIds: [frame.id] },
+    });
+    expect(graph.getAllNodes().size).toBe(nodesBefore);
+
+    expect(prepared.materialize(graph, NO_PLACEMENT)).toEqual({
+      ok: true,
+      rootIds: [prepared.roots[0]!.resultId],
+    });
+    expect(graph.getAllNodes().size).toBe(nodesBefore + 2);
+
     expect(prepared.materialize(graph, NO_PLACEMENT)).toEqual({
       ok: false,
       error: { kind: 'already-materialized' },
     });
-    expect(graph.getAllNodes().size).toBe(afterFirst);
-  });
-
-  it('stays writable after a REFUSED write, which wrote nothing', () => {
-    const graph = createStandaloneSceneGraph();
-    const rect = addRect(graph, 'rect');
-
-    const prepared = prepareOrThrow(graph, [rect.id]);
-    // Refused: the placement names an id that is not one of this forest's roots.
-    expect(
-      prepared.materialize(graph, new Map([['not-a-root', { parentId: null }]]))
-        .ok,
-    ).toBe(false);
-    // The forest is unconsumed — only a successful write spends it.
-    expect(prepared.materialize(graph, NO_PLACEMENT).ok).toBe(true);
+    expect(graph.getAllNodes().size).toBe(nodesBefore + 2);
   });
 
   it('honours a placement parent, index and root transform', () => {
@@ -1833,22 +1708,6 @@ describe('PreparedDuplicateForest.materialize', () => {
     ).toEqual({
       ok: false,
       error: { kind: 'stale-source', sourceId: rect.id },
-    });
-    expect(graph.getAllNodes().size).toBe(nodesBefore);
-  });
-
-  it('rejects a placement keyed by something that is not a result root', () => {
-    const graph = createStandaloneSceneGraph();
-    const rect = addRect(graph, 'rect');
-
-    const prepared = prepareOrThrow(graph, [rect.id]);
-    const nodesBefore = graph.getAllNodes().size;
-
-    expect(
-      prepared.materialize(graph, new Map([[rect.id, { parentId: null }]])),
-    ).toEqual({
-      ok: false,
-      error: { kind: 'invalid-root-set', sourceIds: [rect.id] },
     });
     expect(graph.getAllNodes().size).toBe(nodesBefore);
   });

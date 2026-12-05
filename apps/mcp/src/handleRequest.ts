@@ -16,10 +16,24 @@ function sameLoopbackHost(host: string | undefined, origin: string): boolean {
   const { port } = new URL(origin);
   return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
 }
+
+/**
+ * A session with no request in flight and no open event stream is detached:
+ * its client was killed, or dropped it without DELETE. A live client keeps
+ * its event stream open between calls, so this only ends abandoned sessions;
+ * a client that is merely idle reconnects on its next call.
+ */
+const DETACHED_SESSION_MS = 15 * 60_000;
+const REAP_INTERVAL_MS = 15_000;
+
 type Session = {
   readonly server: Server;
   readonly transport: StreamableHTTPServerTransport;
   readonly credentialHash: Buffer;
+  /** Responses still open: calls in flight and the client's event stream. */
+  open: number;
+  /** When `open` last reached zero. */
+  detachedAt: number;
 };
 
 export function createMcpRequestHandler(
@@ -42,8 +56,13 @@ export function createMcpRequestHandler(
     readonly onConnectionClosed?: (connectionId: string) => void;
     /** A session opened by address alone (no bearer). */
     readonly onAnonymousConnection?: (connectionId: string) => void;
+    /** Test seams for how long a detached session is kept, and how many fit. */
+    readonly detachedSessionMs?: number;
+    readonly maxSessions?: number;
   },
 ) {
+  const detachedSessionMs = options.detachedSessionMs ?? DETACHED_SESSION_MS;
+  const maxSessions = options.maxSessions ?? MAX_SESSIONS;
   const withoutEditor = options.catalogWithoutEditor;
   /** An agent connecting by address starts without an editor; a tool call still needs one. */
   const anonymousRuntime: DesignMcpRuntime | undefined = withoutEditor && {
@@ -67,8 +86,32 @@ export function createMcpRequestHandler(
     sessions.delete(id);
     await session.server.close();
   }
-  // Reasoning gaps are not session termination. Actual DELETE, close and shutdown
-  // release this session; the existing session-capacity bound remains in force.
+  function track(session: Session, response: ServerResponse) {
+    session.open++;
+    response.once('close', () => {
+      session.open--;
+      if (!session.open) session.detachedAt = Date.now();
+    });
+  }
+  function detached(now: number) {
+    return [...sessions.entries()]
+      .filter(([, session]) => session.open === 0)
+      .sort(([, a], [, b]) => a.detachedAt - b.detachedAt)
+      .map(([id, session]) => ({ id, session, for: now - session.detachedAt }));
+  }
+  // Reasoning gaps are not session termination: a client between calls keeps
+  // its event stream open. DELETE, close, shutdown and abandonment (no request
+  // and no stream for `detachedSessionMs`) release a session.
+  const reaper = setInterval(
+    () => {
+      for (const entry of detached(Date.now()))
+        if (entry.for >= detachedSessionMs)
+          void closeSession(entry.id, entry.session);
+    },
+    Math.min(REAP_INTERVAL_MS, detachedSessionMs),
+  );
+  reaper.unref();
+  scope.own(() => clearInterval(reaper));
   const handle = async (
     request: IncomingMessage,
     response: ServerResponse,
@@ -126,6 +169,7 @@ export function createMcpRequestHandler(
         response.writeHead(404).end();
         return;
       }
+      track(session, response);
       await session.transport.handleRequest(request, response, parsedBody);
       return;
     }
@@ -133,8 +177,18 @@ export function createMcpRequestHandler(
       response.writeHead(400).end('Initialize an MCP session first.');
       return;
     }
-    if (sessions.size + opening >= MAX_SESSIONS) {
-      response.writeHead(503).end('MCP session capacity reached.');
+    if (sessions.size + opening >= maxSessions) {
+      // An abandoned session must never lock out a live client: give its
+      // slot to the newcomer, oldest abandonment first.
+      const oldest = detached(Date.now())[0];
+      if (oldest) await closeSession(oldest.id, oldest.session);
+    }
+    if (sessions.size + opening >= maxSessions) {
+      response
+        .writeHead(503)
+        .end(
+          `MCP session capacity reached: ${maxSessions} agent sessions are connected to Crystal.`,
+        );
       return;
     }
     opening++;
@@ -178,7 +232,10 @@ export function createMcpRequestHandler(
       server,
       transport,
       credentialHash: received,
+      open: 0,
+      detachedAt: Date.now(),
     };
+    track(session, response);
     server.onclose = () => {
       if (!retracted) {
         retracted = true;

@@ -329,6 +329,7 @@ describe('canonical Theme workspace operations', () => {
       expect(doc.tokenThemeStore.getEffectiveSetStatuses().get('tokens')).toBe(
         'reference-only',
       );
+      expect(doc.tokenStore.getTokenSetStatus('tokens')).toBe('reference-only');
       expect(
         [...doc.tokenThemeStore.getGroups().values()].map(({ name }) => name),
       ).not.toContain('Custom');
