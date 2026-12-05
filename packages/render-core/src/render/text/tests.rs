@@ -118,6 +118,8 @@ fn narrower_modifier_width_wraps_into_more_lines() {
     let narrow = layout_text(&fonts, &text, nw, nh, 1, None);
     let narrow_lines: usize = narrow.paragraphs[0].get_line_metrics().len();
 
+    assert!(narrow.total_height > wide.total_height);
+
     assert!(
         narrow_lines > wide_lines,
         "narrow modifier ({nw}) should wrap into more lines than committed ({cw}): \
@@ -126,7 +128,7 @@ fn narrower_modifier_width_wraps_into_more_lines() {
 }
 
 #[test]
-fn list_paragraph_gets_a_prefix_and_indented_origin() {
+fn styled_paragraphs_keep_list_origins_and_block_spacing() {
     let fonts = FontStore::with_bundled();
     let mut bullet = paragraph(vec![span(
         "First item",
@@ -135,8 +137,10 @@ fn list_paragraph_gets_a_prefix_and_indented_origin() {
         0x000000FF,
     )]);
     bullet.list_style = ListStyle::Dot;
+    let mut second = paragraph(vec![span("second", "inter-400-normal", 16.0, 0x000000FF)]);
+    second.paragraph_spacing = 30.0;
     let text = TextData {
-        paragraphs: vec![bullet],
+        paragraphs: vec![bullet, second],
         ..Default::default()
     };
     let cached = layout_text(&fonts, &text, 400.0, f32::MAX, 1, None);
@@ -147,25 +151,10 @@ fn list_paragraph_gets_a_prefix_and_indented_origin() {
     // Marker sits inside the gutter, left of the body text (x = 24).
     assert!(prefix.x > 0.0 && prefix.x < cached.x_origins[0]);
     assert!(prefix.y > 0.0);
-}
 
-#[test]
-fn paragraph_spacing_adds_gap_above_later_paragraphs() {
-    let fonts = FontStore::with_bundled();
-    let mut second = paragraph(vec![span("second", "inter-400-normal", 16.0, 0x000000FF)]);
-    second.paragraph_spacing = 30.0;
-    let text = TextData {
-        paragraphs: vec![
-            paragraph(vec![span("first", "inter-400-normal", 16.0, 0x000000FF)]),
-            second,
-        ],
-        ..Default::default()
-    };
-    let cached = layout_text(&fonts, &text, 400.0, f32::MAX, 1, None);
-    // The second paragraph's top is its first-paragraph height PLUS the gap.
-    let first_height = cached.block_offsets[1] - 30.0;
+    let first_height = cached.paragraphs[0].height();
     assert!(first_height > 0.0);
-    assert!(cached.block_offsets[1] >= first_height + 30.0);
+    assert!((cached.block_offsets[1] - first_height - 30.0).abs() < 0.01);
 }
 
 #[test]
@@ -241,25 +230,6 @@ fn empty_text_lays_out_to_zero_paragraphs() {
     assert_eq!(cached.total_height, 0.0);
 }
 
-#[test]
-fn narrower_box_wraps_to_a_taller_layout() {
-    // The layout box width drives wrapping — a narrow box is taller. This
-    // is exactly why a box-width change must invalidate the cache.
-    let fonts = FontStore::with_bundled();
-    let text = TextData {
-        paragraphs: vec![paragraph(vec![span(
-            "The quick brown fox jumps over the lazy dog",
-            "inter-400-normal",
-            24.0,
-            0x000000FF,
-        )])],
-        ..Default::default()
-    };
-    let wide = layout_text(&fonts, &text, 2000.0, f32::MAX, 1, None);
-    let narrow = layout_text(&fonts, &text, 120.0, f32::MAX, 1, None);
-    assert!(narrow.total_height > wide.total_height);
-}
-
 fn long_paragraph() -> TextData {
     paragraph_text(paragraph(vec![span(
         "The quick brown fox jumps over the lazy dog and keeps running far past the box edge",
@@ -285,87 +255,49 @@ fn line_count(cached: &CachedText) -> usize {
 }
 
 #[test]
-fn ending_truncation_caps_lines_at_max_lines() {
+fn ending_truncation_obeys_line_and_height_caps() {
     let fonts = FontStore::with_bundled();
     let mut text = long_paragraph();
+
+    // Without truncation, a tiny box keeps every line.
+    let tall = line_count(&layout_text(&fonts, &text, 160.0, f32::MAX, 1, None));
+    let tiny = line_count(&layout_text(&fonts, &text, 160.0, 1.0, 1, None));
+    assert_eq!(tall, tiny);
+
     text.truncation = TextTruncation::Ending;
     text.max_lines = Some(2);
-    // Tall box → height never limits; the maxLines cap drives the budget.
-    let cached = layout_text(&fonts, &text, 160.0, 1000.0, 1, None);
-    assert_eq!(line_count(&cached), 2);
-}
+    // In a tall box only the explicit line cap applies.
+    let capped = line_count(&layout_text(&fonts, &text, 160.0, 1000.0, 1, None));
+    assert_eq!(capped, 2);
 
-#[test]
-fn ending_truncation_caps_lines_at_box_height() {
-    let fonts = FontStore::with_bundled();
-    let mut text = long_paragraph();
-    text.truncation = TextTruncation::Ending;
     text.max_lines = None;
-    // Lay out unbounded first to learn the per-line height, then pick a box
-    // height that fits exactly 3 lines and assert the cut lands there.
+    // Learn the authored line height and leave enough space for three lines.
     let unbounded = layout_text(&fonts, &text, 160.0, f32::MAX, 1, None);
-    let line_h = unbounded.total_height / line_count(&unbounded) as f32;
-    assert!(line_count(&unbounded) > 3, "needs to overflow 3 lines");
-    let box_h = line_h * 3.0 + line_h * 0.5; // room for 3 lines, not 4
-    let cached = layout_text(&fonts, &text, 160.0, box_h, 1, None);
-    assert_eq!(line_count(&cached), 3);
-}
+    let unbounded_lines = line_count(&unbounded);
+    assert!(unbounded_lines > 3, "needs to overflow 3 lines");
+    let line_h = unbounded.total_height / unbounded_lines as f32;
+    let box_h = line_h * 3.0 + line_h * 0.5;
+    let capped = line_count(&layout_text(&fonts, &text, 160.0, box_h, 1, None));
+    assert_eq!(capped, 3);
 
-#[test]
-fn no_truncation_ignores_box_height() {
-    // truncation == None → box_h is irrelevant; a tiny box keeps every line.
-    let fonts = FontStore::with_bundled();
-    let text = long_paragraph();
-    let tall = layout_text(&fonts, &text, 160.0, f32::MAX, 1, None);
-    let tiny = layout_text(&fonts, &text, 160.0, 1.0, 1, None);
-    assert_eq!(line_count(&tall), line_count(&tiny));
-}
+    // A zero-height box still keeps one line with the ellipsis.
+    let capped = line_count(&layout_text(&fonts, &text, 160.0, 0.0, 1, None));
+    assert_eq!(capped, 1);
 
-#[test]
-fn ending_truncation_budget_is_at_least_one_line() {
-    // A zero-height box would compute a 0-line budget; `.max(1)` keeps one
-    // line (with the ellipsis) rather than dropping the text entirely.
-    let fonts = FontStore::with_bundled();
-    let mut text = long_paragraph();
+    // Three single-line paragraphs, budget of 2 → first two kept, third
+    // dropped from the cache.
+    let mut text = TextData {
+        paragraphs: vec![
+            paragraph(vec![span("one", "inter-400-normal", 18.0, 0x000000FF)]),
+            paragraph(vec![span("two", "inter-400-normal", 18.0, 0x000000FF)]),
+            paragraph(vec![span("three", "inter-400-normal", 18.0, 0x000000FF)]),
+        ],
+        ..Default::default()
+    };
     text.truncation = TextTruncation::Ending;
-    text.max_lines = None;
-    let cached = layout_text(&fonts, &text, 160.0, 0.0, 1, None);
-    assert_eq!(line_count(&cached), 1);
-}
-
-#[test]
-fn fallback_chain_is_appended_to_run_families() {
-    // B.10 wiring: register a SECOND font under a fallback alias (re-using the
-    // bundled Inter bytes — we only need the chain to be NON-EMPTY, not actual
-    // CJK coverage), then assert the run's family list is [run alias, fallback
-    // alias]. This proves `span_to_text_style` appends `fonts.fallback_chain()`
-    // after the run's own family without needing a CJK/emoji font.
-    use crate::text::fonts::FontFlags;
-    let mut fonts = FontStore::with_bundled();
-    let inter = include_bytes!("../../text/text_fonts/Inter-Regular.ttf");
-    fonts.register(
-        inter,
-        "noto-fallback",
-        FontFlags {
-            is_fallback: true,
-            is_emoji: false,
-        },
-    );
-    assert!(
-        fonts.fallback_for(400, false).is_some(),
-        "registering a fallback must populate the chain"
-    );
-
-    let s = span("Hello", "inter-400-normal", 16.0, 0x000000FF);
-    let style = span_to_text_style(&fonts, &s);
-    let fams = style.font_families();
-    let families: Vec<&str> = fams.iter().collect();
-    // Run's own family first, then the appended fallback alias.
-    assert_eq!(families.first(), Some(&"inter-400-normal"));
-    assert!(
-        families.contains(&"noto-fallback"),
-        "fallback alias must be appended to the family list, got {families:?}"
-    );
+    text.max_lines = Some(2);
+    let cached = layout_text(&fonts, &text, 400.0, 1000.0, 1, None);
+    assert_eq!(cached.paragraphs.len(), 2);
 }
 
 #[test]
@@ -439,17 +371,56 @@ fn bundled_arabic_fallback_shapes_the_figma_reference_without_tofu_metrics() {
 }
 
 #[test]
-fn empty_fallback_chain_leaves_only_the_run_family() {
-    // With the default bundled store (Inter only), the chain is empty, so the
-    // family list is just the run alias — byte-identical to pre-B.10 (this is
-    // why existing goldens don't shift: an empty-chain append is a no-op).
-    let fonts = FontStore::with_bundled();
-    assert!(fonts.fallback_for(400, false).is_none());
+fn appended_fallback_families_participate_in_layout() {
+    use crate::text::fonts::FontFlags;
+
+    let mut fonts = FontStore::with_bundled();
     let s = span("Hello", "inter-400-normal", 16.0, 0x000000FF);
+    {
+        // An empty chain leaves only the authored run family.
+        assert!(fonts.fallback_for(400, false).is_none());
+        let style = span_to_text_style(&fonts, &s);
+        let fams = style.font_families();
+        let families: Vec<&str> = fams.iter().collect();
+        assert_eq!(families, vec!["inter-400-normal"]);
+    }
+
+    // Reuse the bundled Inter data under an alias to exercise family ordering
+    // without depending on an additional font file.
+    let inter = include_bytes!("../../text/text_fonts/Inter-Regular.ttf");
+    fonts.register(
+        inter,
+        "noto-fallback",
+        FontFlags {
+            is_fallback: true,
+            is_emoji: false,
+        },
+    );
+    assert!(
+        fonts.fallback_for(400, false).is_some(),
+        "registering a fallback must populate the chain"
+    );
     let style = span_to_text_style(&fonts, &s);
     let fams = style.font_families();
     let families: Vec<&str> = fams.iter().collect();
-    assert_eq!(families, vec!["inter-400-normal"]);
+    assert_eq!(families.first(), Some(&"inter-400-normal"));
+    assert!(
+        families.contains(&"noto-fallback"),
+        "fallback alias must be appended to the family list, got {families:?}"
+    );
+
+    let text = TextData {
+        paragraphs: vec![paragraph(vec![span(
+            "Hello Świat Привет",
+            "inter-400-normal",
+            24.0,
+            0x000000FF,
+        )])],
+        ..Default::default()
+    };
+    let cached = layout_text(&fonts, &text, 400.0, f32::MAX, 1, None);
+    assert_eq!(cached.paragraphs.len(), 1);
+    assert!(cached.total_height > 0.0);
 }
 
 #[test]
@@ -476,53 +447,6 @@ fn emoji_alias_is_present_in_run_families_when_registered() {
     assert_eq!(families.iter().filter(|f| **f == "emoji").count(), 1);
 }
 
-#[test]
-fn layout_does_not_panic_with_a_populated_fallback_chain() {
-    // The whole observable wiring: a populated chain must lay out cleanly.
-    use crate::text::fonts::FontFlags;
-    let mut fonts = FontStore::with_bundled();
-    let inter = include_bytes!("../../text/text_fonts/Inter-Regular.ttf");
-    fonts.register(
-        inter,
-        "noto-fallback",
-        FontFlags {
-            is_fallback: true,
-            is_emoji: false,
-        },
-    );
-    let text = TextData {
-        paragraphs: vec![paragraph(vec![span(
-            "Hello Świat Привет",
-            "inter-400-normal",
-            24.0,
-            0x000000FF,
-        )])],
-        ..Default::default()
-    };
-    let cached = layout_text(&fonts, &text, 400.0, f32::MAX, 1, None);
-    assert_eq!(cached.paragraphs.len(), 1);
-    assert!(cached.total_height > 0.0);
-}
-
-#[test]
-fn ending_truncation_distributes_budget_across_paragraphs() {
-    // Three single-line paragraphs, budget of 2 → first two kept, third
-    // dropped from the cache.
-    let fonts = FontStore::with_bundled();
-    let mut text = TextData {
-        paragraphs: vec![
-            paragraph(vec![span("one", "inter-400-normal", 18.0, 0x000000FF)]),
-            paragraph(vec![span("two", "inter-400-normal", 18.0, 0x000000FF)]),
-            paragraph(vec![span("three", "inter-400-normal", 18.0, 0x000000FF)]),
-        ],
-        ..Default::default()
-    };
-    text.truncation = TextTruncation::Ending;
-    text.max_lines = Some(2);
-    let cached = layout_text(&fonts, &text, 400.0, 1000.0, 1, None);
-    assert_eq!(cached.paragraphs.len(), 2);
-}
-
 // ─────────────────────── GEOMETRY READ-BACK (C.1) ──────────────────────
 
 /// Build a two-paragraph node where each span's `pm_start` follows PM's
@@ -541,7 +465,7 @@ fn two_paragraph_node() -> TextData {
 }
 
 #[test]
-fn pm_ranges_track_each_paragraphs_pm_span() {
+fn paragraph_layout_exposes_carets_hit_positions_and_selection() {
     let fonts = FontStore::with_bundled();
     let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
     assert_eq!(cached.pm_ranges.len(), 2);
@@ -552,12 +476,7 @@ fn pm_ranges_track_each_paragraphs_pm_span() {
     // No textCase transform → identity mapping (no per-paragraph map).
     assert!(cached.pm_ranges[0].source_to_painted.is_none());
     assert!(cached.pm_ranges[1].source_to_painted.is_none());
-}
 
-#[test]
-fn caret_advances_within_and_across_paragraphs() {
-    let fonts = FontStore::with_bundled();
-    let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
     // Within paragraph 1: caret advances left-to-right.
     let (x0, y0, h0) = caret_rect_for(&cached, 1); // before 'H'
     let (x1, _, _) = caret_rect_for(&cached, 2); // before 'e'
@@ -574,23 +493,12 @@ fn caret_advances_within_and_across_paragraphs() {
     );
     // The second paragraph's first-char y matches its block offset region.
     assert!(y_p2 >= cached.block_offsets[1] - 1.0);
-}
 
-#[test]
-fn caret_at_paragraph_boundary_prefers_the_following_paragraph() {
-    let fonts = FontStore::with_bundled();
-    let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
     // pm 7 is the start of paragraph 2 — the caret lands on paragraph 2's
     // leading edge, not paragraph 1's trailing edge (different y).
     let (_, y_p1_end, _) = caret_rect_for(&cached, 6); // end of paragraph 1
-    let (_, y_p2_start, _) = caret_rect_for(&cached, 7); // start of paragraph 2
-    assert!(y_p2_start > y_p1_end, "boundary yields to the next line");
-}
+    assert!(y_p2 > y_p1_end, "boundary yields to the next line");
 
-#[test]
-fn selection_spans_lines_across_paragraphs() {
-    let fonts = FontStore::with_bundled();
-    let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
     // Select from inside paragraph 1 (pm 3) through inside paragraph 2 (pm 9).
     let rects = selection_rects_for(&cached, 3, 9);
     assert!(
@@ -603,21 +511,10 @@ fn selection_spans_lines_across_paragraphs() {
         ys.windows(2).any(|w| (w[0] - w[1]).abs() > 0.5),
         "selection rects span more than one line: {ys:?}"
     );
-    // Every rect has positive extent.
+    // Every rect has positive extent, and a collapsed selection has none.
     assert!(rects.iter().all(|r| r.2 > 0.0 && r.3 > 0.0));
-}
-
-#[test]
-fn collapsed_selection_yields_no_rects() {
-    let fonts = FontStore::with_bundled();
-    let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
     assert!(selection_rects_for(&cached, 4, 4).is_empty());
-}
 
-#[test]
-fn point_to_pos_round_trips_against_caret_rect() {
-    let fonts = FontStore::with_bundled();
-    let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
     // For several PM positions, the caret rect's point maps back to the pos.
     for pm in [1u32, 2, 3, 4, 7, 8, 9] {
         let (x, y, h) = caret_rect_for(&cached, pm);
@@ -628,12 +525,7 @@ fn point_to_pos_round_trips_against_caret_rect() {
         let got = pm_pos_at_point(&cached, probe_x, probe_y);
         assert_eq!(got, pm, "point round-trip for pm {pm}: got {got}");
     }
-}
 
-#[test]
-fn point_above_first_line_clamps_to_first_paragraph() {
-    let fonts = FontStore::with_bundled();
-    let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
     // A point well above the text resolves into paragraph 1 (pm 1..6).
     let pos = pm_pos_at_point(&cached, 0.0, -100.0);
     assert!((1..=6).contains(&pos), "clamped into paragraph 1: {pos}");
@@ -1893,6 +1785,12 @@ mod canonical_metrics {
             "two explicit lines stack two line boxes: {}",
             two_lines.logical_height,
         );
+
+        let ink = two_lines.ink_bounds.expect("two lines paint ink");
+        assert!(
+            ink.y + ink.height > INTER_AUTO_LINE_HEIGHT,
+            "the ink box must reach into the SECOND line box: {ink:?}",
+        );
     }
 
     // ── per-font Auto height and explicit line height ───────────────────────
@@ -1901,21 +1799,26 @@ mod canonical_metrics {
     fn auto_line_height_comes_from_font_metrics_and_explicit_px_is_honoured() {
         // Auto for the bundled Inter at 100 px is exactly 121 — NOT the 120 a
         // 1.2 multiplier would produce. The multiplier is measurably wrong.
-        for text in ["A", "x", "H", "\u{00c5}g"] {
+        let fonts = FontStore::with_bundled();
+        let measure_height = |text: &str, line_height| {
+            measure_text_layout(&fonts, &payload(text, line_height, 0.0), 0.0, f32::MAX, 1)
+        };
+        let measure_a = measure_height("A", AUTO);
+        let measure_ag = measure_height("\u{00c5}g", AUTO);
+        for (text, metrics) in [
+            ("A", &measure_a),
+            ("x", &measure_height("x", AUTO)),
+            ("H", &measure_height("H", AUTO)),
+            ("\u{00c5}g", &measure_ag),
+        ] {
             assert!(
-                (measure(text).logical_height - INTER_AUTO_LINE_HEIGHT).abs() < 0.01,
+                (metrics.logical_height - INTER_AUTO_LINE_HEIGHT).abs() < 0.01,
                 "Auto line height for {text:?} must be {INTER_AUTO_LINE_HEIGHT}, got {}",
-                measure(text).logical_height,
+                metrics.logical_height,
             );
         }
 
-        let explicit = measure_text_layout(
-            &FontStore::with_bundled(),
-            &payload("\u{00c5}g", (150.0, LineHeightUnit::Px), 0.0),
-            0.0,
-            f32::MAX,
-            1,
-        );
+        let explicit = measure_height("\u{00c5}g", (150.0, LineHeightUnit::Px));
         assert!(
             (explicit.logical_height - 150.0).abs() < 0.01,
             "an explicit 150 px line height must produce a 150 px block: {}",
@@ -1929,18 +1832,15 @@ mod canonical_metrics {
         );
         // Half-leading: the baseline sits BELOW where it would at Auto, because
         // the extra 29 px is split above and below the glyph band.
-        let auto_first = measure("\u{00c5}g").first_line.expect("line");
+        let auto_first = measure_ag.first_line.expect("line");
         assert!(
             first.baseline_from_top > auto_first.baseline_from_top,
             "explicit line height adds half-leading above the baseline: {} vs {}",
             first.baseline_from_top,
             auto_first.baseline_from_top,
         );
-    }
 
-    #[test]
-    fn the_first_line_baseline_sits_inside_its_own_line_box() {
-        let first = measure("A").first_line.expect("a one-line payload has a line");
+        let first = measure_a.first_line.expect("a one-line payload has a line");
         assert!(
             (first.block_size - INTER_AUTO_LINE_HEIGHT).abs() < 0.01,
             "first-line block size: {}",
@@ -1961,32 +1861,45 @@ mod canonical_metrics {
     // product contract puts spacing on the N−1 INTERNAL boundaries only.
 
     #[test]
-    fn positive_letter_spacing_lands_on_internal_boundaries_only() {
-        let base = width(REFERENCE);
-        let spaced = measure_spaced(REFERENCE, 20.0).logical_width;
-        let unit = SIZE * 0.20;
-        let expected = unit * (CLUSTERS - 1.0);
-        assert!(
-            (spaced - base - expected).abs() < 0.01,
-            "+20% over 13 clusters must add 12 boundaries ({expected}), not 13 ({}): \
-             base {base}, spaced {spaced}, delta {}",
-            unit * CLUSTERS,
-            spaced - base,
-        );
-    }
+    fn letter_spacing_changes_only_internal_boundary_widths() {
+        let fonts = FontStore::with_bundled();
+        let measure_payload = |text: &TextData| measure_text_layout(&fonts, text, 0.0, f32::MAX, 1);
+        let base = measure_payload(&payload(REFERENCE, AUTO, 0.0)).logical_width;
+        for spacing in [20.0, -10.0] {
+            let text = payload(REFERENCE, AUTO, spacing);
+            let measured = measure_payload(&text);
+            let unit = SIZE * spacing / 100.0;
+            let expected = unit * (CLUSTERS - 1.0);
+            let delta = measured.logical_width - base;
+            assert!(
+                (delta - expected).abs() < 0.01,
+                "{spacing}% over 13 clusters must affect 12 boundaries ({expected}), got {delta}",
+            );
+            assert!(
+                (measured.logical_height - INTER_AUTO_LINE_HEIGHT).abs() < 0.01,
+                "{spacing}% spacing must not change block height",
+            );
 
-    #[test]
-    fn negative_letter_spacing_lands_on_internal_boundaries_only() {
-        let base = width(REFERENCE);
-        let spaced = measure_spaced(REFERENCE, -10.0).logical_width;
-        let unit = SIZE * -0.10;
-        let expected = unit * (CLUSTERS - 1.0);
+            if spacing > 0.0 {
+                let cached = layout_text(&fonts, &text, f32::MAX, f32::MAX, 1, None);
+                assert!(
+                    (cached.content_width - measured.logical_width).abs() < 0.01,
+                    "the canonical cache and metrics must expose one logical width",
+                );
+            }
+        }
+
+        let mut pixels = payload(REFERENCE, AUTO, 0.0);
+        for para in &mut pixels.paragraphs {
+            for span in &mut para.spans {
+                span.letter_spacing = 20.0;
+                span.letter_spacing_unit = LetterSpacingUnit::Px;
+            }
+        }
+        let spaced = measure_payload(&pixels).logical_width;
         assert!(
-            (spaced - base - expected).abs() < 0.01,
-            "-10% over 13 clusters must remove 12 boundaries ({expected}), not 13 ({}): \
-             base {base}, spaced {spaced}, delta {}",
-            unit * CLUSTERS,
-            spaced - base,
+            (spaced - base - 20.0 * (CLUSTERS - 1.0)).abs() < 0.01,
+            "px spacing must also land on 12 boundaries: base {base}, spaced {spaced}",
         );
     }
 
@@ -2002,21 +1915,6 @@ mod canonical_metrics {
                  {text:?}: base {base}, spaced {spaced}",
             );
         }
-    }
-
-    #[test]
-    fn auto_width_cache_and_metrics_share_the_corrected_logical_width() {
-        let fonts = FontStore::with_bundled();
-        let text = payload(REFERENCE, AUTO, 20.0);
-        let cached = layout_text(&fonts, &text, f32::MAX, f32::MAX, 1, None);
-        let measured = measure_text_layout(&fonts, &text, 0.0, f32::MAX, 1);
-
-        assert!(
-            (cached.content_width - measured.logical_width).abs() < 0.01,
-            "the canonical cache and metrics must expose one logical width: cache {}, metrics {}",
-            cached.content_width,
-            measured.logical_width,
-        );
     }
 
     #[test]
@@ -2107,35 +2005,6 @@ mod canonical_metrics {
             (cached.content_width - expected).abs() < 0.01,
             "the widest corrected hard-newline paragraph owns the node width: {} vs {expected}",
             cached.content_width,
-        );
-    }
-
-    #[test]
-    fn letter_spacing_does_not_move_the_height() {
-        for spacing in [20.0, -10.0] {
-            assert!(
-                (measure_spaced(REFERENCE, spacing).logical_height - INTER_AUTO_LINE_HEIGHT).abs()
-                    < 0.01,
-                "letter spacing is an inline concern; the block height must not move",
-            );
-        }
-    }
-
-    #[test]
-    fn letter_spacing_in_px_is_corrected_the_same_way_as_percent() {
-        let base = width(REFERENCE);
-        let mut data = payload(REFERENCE, AUTO, 0.0);
-        for para in data.paragraphs.iter_mut() {
-            for span in para.spans.iter_mut() {
-                span.letter_spacing = 20.0;
-                span.letter_spacing_unit = LetterSpacingUnit::Px;
-            }
-        }
-        let spaced =
-            measure_text_layout(&FontStore::with_bundled(), &data, 0.0, f32::MAX, 1).logical_width;
-        assert!(
-            (spaced - base - 20.0 * (CLUSTERS - 1.0)).abs() < 0.01,
-            "px spacing must also land on 12 boundaries: base {base}, spaced {spaced}",
         );
     }
 
@@ -2241,6 +2110,10 @@ mod canonical_metrics {
             empty.paragraphs[0].spans = vec![styled("", line_height, 0.0)];
             let measured = measure_text_layout(&fonts, &empty, 0.0, f32::MAX, 1);
 
+            if line_height == AUTO {
+                assert!((measured.logical_height - 121.0).abs() < 0.01);
+            }
+
             let mut with_text = payload(reference, line_height, 0.0);
             with_text.paragraphs[0].spans = vec![styled(reference, line_height, 0.0)];
             let expected = measure_text_layout(&fonts, &with_text, 0.0, f32::MAX, 1);
@@ -2271,24 +2144,11 @@ mod canonical_metrics {
                 "{label}: an empty document paints nothing",
             );
         }
-    }
 
-    #[test]
-    fn an_empty_paragraph_scales_with_its_font_size() {
-        // Two sizes, so the answer cannot be a constant that happens to fit one.
-        let fonts = FontStore::with_bundled();
-        let measure_empty = |size: f32| {
-            let mut empty = payload("", AUTO, 0.0);
-            empty.paragraphs[0].spans = vec![TextSpan {
-                font_size: size,
-                ..styled("", AUTO, 0.0)
-            }];
-            measure_text_layout(&fonts, &empty, 0.0, f32::MAX, 1)
-        };
-        let large = measure_empty(100.0);
-        let small = measure_empty(24.0);
-        assert!((large.logical_height - 121.0).abs() < 0.01, "{}", large.logical_height);
-        assert!((small.logical_height - 29.0).abs() < 0.01, "{}", small.logical_height);
+        let mut small = payload("", AUTO, 0.0);
+        small.paragraphs[0].spans[0].font_size = 24.0;
+        let measured = measure_text_layout(&fonts, &small, 0.0, f32::MAX, 1);
+        assert!((measured.logical_height - 29.0).abs() < 0.01);
     }
 
     #[test]
@@ -2382,16 +2242,6 @@ B", AUTO, 0.0);
             metrics.ink_bounds.is_none(),
             "spaces paint nothing, so there is no ink box: {:?}",
             metrics.ink_bounds,
-        );
-    }
-
-    #[test]
-    fn ink_spans_every_paragraph_of_a_multi_line_payload() {
-        let metrics = measure("A\nVV");
-        let ink = metrics.ink_bounds.expect("two lines paint ink");
-        assert!(
-            ink.y + ink.height > INTER_AUTO_LINE_HEIGHT,
-            "the ink box must reach into the SECOND line box: {ink:?}",
         );
     }
 

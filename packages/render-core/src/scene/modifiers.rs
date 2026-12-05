@@ -507,17 +507,26 @@ mod tests {
         mods.set_modifier(7, 1.5, 2.5);
         assert_eq!(mods.translation(7), (1.5, 2.5));
         assert!(!mods.is_empty());
+        mods.set_modifier(7, 3.0, 4.0);
+        assert_eq!(mods.translation(7), (3.0, 4.0));
+        let eff = mods.effective_local(&base_shape(7));
+        assert_eq!((eff.x, eff.y), (13.0, 24.0));
     }
 
     #[test]
     fn effective_local_defaults_to_shape_values() {
         let mods = Modifiers::new();
-        let eff = mods.effective_local(&base_shape(7));
+        let mut shape = base_shape(7);
+        shape.skew = 12.0;
+        shape.flip_horizontal = true;
+        let eff = mods.effective_local(&shape);
         assert_eq!(
             (eff.x, eff.y, eff.w, eff.h, eff.rotation),
             (10.0, 20.0, 50.0, 60.0, 5.0)
         );
         assert_eq!(eff.corner_radius, [1.0, 2.0, 3.0, 4.0]);
+        assert_eq!(eff.skew, 12.0);
+        assert!(eff.flip_horizontal);
     }
 
     #[test]
@@ -571,16 +580,6 @@ mod tests {
     }
 
     #[test]
-    fn effective_local_without_an_override_keeps_the_shapes_own_shear_and_mirror() {
-        let mut s = base_shape(7);
-        s.skew = 12.0;
-        s.flip_horizontal = true;
-        let eff = Modifiers::new().effective_local(&s);
-        assert_eq!(eff.skew, 12.0);
-        assert!(eff.flip_horizontal);
-    }
-
-    #[test]
     fn set_box_clamps_skew_into_the_invertible_band() {
         // The determinant of the local matrix is `±cos(skew)`: at 90° it is zero
         // and the parallelogram has collapsed. The FFI entry point has no
@@ -599,13 +598,9 @@ mod tests {
         // …and the bound itself is invertible, which is the point of clamping
         // rather than passing the value through.
         assert!(MAX_MODIFIER_SKEW_DEG.to_radians().cos().abs() > 1e-3);
-    }
 
-    #[test]
-    fn set_box_clamps_a_nan_skew_to_a_finite_angle() {
         // Same reasoning as the NaN span guard: `f32::clamp` passes NaN through,
         // and a NaN skew would poison every matrix built from this overlay.
-        let mut mods = Modifiers::new();
         mods.set_box(7, 0.0, 0.0, 10.0, 10.0, 0.0, f32::NAN, false);
         let eff = mods.effective_local(&base_shape(7));
         assert!(
@@ -613,13 +608,9 @@ mod tests {
             "skew must not stay NaN, got {}",
             eff.skew
         );
-    }
 
-    #[test]
-    fn set_box_leaves_an_ordinary_skew_untouched() {
         // Every value a real gesture produces is far inside the bound — the
         // clamp must not perturb one.
-        let mut mods = Modifiers::new();
         mods.set_box(7, 0.0, 0.0, 10.0, 10.0, 0.0, -17.25, false);
         assert_eq!(mods.effective_local(&base_shape(7)).skew, -17.25);
     }
@@ -648,14 +639,6 @@ mod tests {
         let eff = mods.effective_local(&base_shape(7));
         assert_eq!((eff.x, eff.y), (105.0, 105.0));
         assert_eq!((eff.w, eff.h), (200.0, 220.0));
-    }
-
-    #[test]
-    fn translation_alone_still_shifts_base_xy() {
-        let mut mods = Modifiers::new();
-        mods.set_modifier(7, 3.0, 4.0);
-        let eff = mods.effective_local(&base_shape(7));
-        assert_eq!((eff.x, eff.y), (13.0, 24.0));
     }
 
     #[test]
@@ -722,17 +705,6 @@ mod tests {
     }
 
     #[test]
-    fn clean_returns_modified_ids_then_clears() {
-        let mut mods = Modifiers::new();
-        mods.set_modifier(1, 1.0, 1.0);
-        let mut cleaned = mods.clean();
-        cleaned.sort_unstable();
-        assert_eq!(cleaned, vec![1]);
-        // Second clean is empty — the overlay was cleared.
-        assert!(mods.clean().is_empty());
-    }
-
-    #[test]
     fn clean_returns_all_modified_ids() {
         let mut mods = Modifiers::new();
         mods.set_modifier(2, 1.0, 1.0);
@@ -740,6 +712,7 @@ mod tests {
         let mut cleaned = mods.clean();
         cleaned.sort_unstable();
         assert_eq!(cleaned, vec![2, 7]);
+        assert!(mods.clean().is_empty());
     }
 
     // ── P0 #14: box-override span cap ────────────────────────────────────
@@ -763,13 +736,9 @@ mod tests {
         let eff = mods.effective_local(&base_shape(7));
         assert_eq!(eff.w, MAX_MODIFIER_BOX_SPAN);
         assert_eq!(eff.h, MAX_MODIFIER_BOX_SPAN);
-    }
 
-    #[test]
-    fn set_box_clamps_giant_negative_dimensions_preserving_sign() {
         // A negative w/h is a legitimate flip (mirrors the base shape's own
         // flip support) — the clamp must bound MAGNITUDE, not force a sign.
-        let mut mods = Modifiers::new();
         mods.set_box(
             7,
             0.0,
@@ -783,25 +752,10 @@ mod tests {
         let eff = mods.effective_local(&base_shape(7));
         assert_eq!(eff.w, -MAX_MODIFIER_BOX_SPAN);
         assert_eq!(eff.h, -MAX_MODIFIER_BOX_SPAN);
-    }
 
-    #[test]
-    fn set_box_leaves_ordinary_dimensions_untouched() {
-        // Any real resize/rotate/scale gesture is nowhere near the cap — the
-        // clamp must be a no-op for legitimate values (byte-identical to the
-        // pre-guard behavior pinned by `set_box_overrides_geometry_and_rotation`).
-        let mut mods = Modifiers::new();
-        mods.set_box(7, 100.0, 110.0, 200.0, 220.0, 45.0, 0.0, false);
-        let eff = mods.effective_local(&base_shape(7));
-        assert_eq!((eff.w, eff.h), (200.0, 220.0));
-    }
-
-    #[test]
-    fn set_box_clamps_nan_dimensions_to_a_finite_bound_without_panicking() {
         // A NaN w/h must never reach `f32::clamp` downstream (chrome's P0 #16
         // panics exactly this way) — `clamp_span`'s max/min composition must
         // saturate NaN to a finite value instead of propagating it.
-        let mut mods = Modifiers::new();
         mods.set_box(7, 0.0, 0.0, f32::NAN, f32::NAN, 0.0, 0.0, false);
         let eff = mods.effective_local(&base_shape(7));
         assert!(eff.w.is_finite(), "w must not stay NaN, got {}", eff.w);

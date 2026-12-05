@@ -240,22 +240,6 @@ fn red_at(state: &mut RenderState, x: i32, y: i32) -> u8 {
     state.sample_pixels(x, y, 1, 1)[0]
 }
 
-#[test]
-fn time_comes_from_the_injected_clock() {
-    let mut state = scene(&[node(1, (100.0, 100.0, 200.0, 200.0), LIVE)]);
-    let clock = TestClock::new();
-    frame_at(&mut state, &clock);
-    assert!(
-        red_at(&mut state, 200, 200) <= 1,
-        "time 0 at the first frame"
-    );
-    clock.advance_ms(200.0);
-    frame_at(&mut state, &clock);
-    // fract(0.2 × 3) = 0.6 → 153.
-    let red = red_at(&mut state, 200, 200);
-    assert!(red.abs_diff(153) <= 1, "time 0.2 s → red {red}");
-}
-
 fn assert_shader_animates_during_camera_move(camera: impl Fn(u8) -> (f32, f32)) {
     let mut state = scene(&[
         node(1, (100.0, 100.0, 200.0, 200.0), LIVE),
@@ -299,19 +283,27 @@ fn time_advances_while_a_zoom_keeps_retiling_pending() {
 }
 
 #[test]
-fn paused_programs_hold_their_first_frame_and_ask_for_no_frames() {
+fn injected_time_drives_live_pixels_and_pause_holds_the_first_frame() {
     let mut state = scene(&[node(1, (100.0, 100.0, 200.0, 200.0), LIVE)]);
     let clock = TestClock::new();
     clock.advance_ms(200.0);
     frame_at(&mut state, &clock);
+    assert!(
+        red_at(&mut state, 200, 200) <= 1,
+        "time 0 at the first frame"
+    );
     clock.advance_ms(200.0);
     frame_at(&mut state, &clock);
-    assert!(red_at(&mut state, 200, 200) > 1, "animating before the pause");
+    let red = red_at(&mut state, 200, 200);
+    assert!(red.abs_diff(153) <= 1, "time 0.2 s → red {red}");
 
     state.set_programs_paused(true);
     frame_at(&mut state, &clock);
     assert!(red_at(&mut state, 200, 200) <= 1, "paused: drawn at time 0");
-    assert!(!state.needs_animation_frame(0.0), "paused: no frame asked for");
+    assert!(
+        !state.needs_animation_frame(0.0),
+        "paused: no frame asked for"
+    );
     clock.advance_ms(500.0);
     frame_at(&mut state, &clock);
     assert!(red_at(&mut state, 200, 200) <= 1, "paused: time stays at 0");
@@ -643,7 +635,7 @@ fn settle(state: &mut RenderState, clock: &TestClock) -> usize {
 }
 
 #[test]
-fn a_pointer_program_asks_for_no_frames_while_the_pointer_holds_still() {
+fn pointer_flags_and_local_coordinates_drive_pixels_and_wakeups() {
     let mut state = pointer_scene(&[node(1, (100.0, 100.0, 200.0, 200.0), POINTER_X)]);
     let clock = TestClock::new();
     settle(&mut state, &clock);
@@ -655,13 +647,7 @@ fn a_pointer_program_asks_for_no_frames_while_the_pointer_holds_still() {
     // The same pointer again is no change.
     state.set_program_pointer(0.0, 0.0, 0);
     assert!(!state.needs_animation_frame(0.0));
-}
 
-#[test]
-fn the_pointer_reaches_the_program_in_node_local_space() {
-    let mut state = pointer_scene(&[node(1, (100.0, 100.0, 200.0, 200.0), POINTER_X)]);
-    let clock = TestClock::new();
-    settle(&mut state, &clock);
     assert!(red_at(&mut state, 200, 200) <= 1, "no pointer yet");
 
     // World x 150 is local x 50 of a 200-wide box: red 0.25.
@@ -675,12 +661,11 @@ fn the_pointer_reaches_the_program_in_node_local_space() {
     state.set_program_pointer(150.0, 200.0, 0);
     settle(&mut state, &clock);
     assert!(red_at(&mut state, 200, 200) <= 1, "absent pointer");
-}
 
-#[test]
-fn pressed_follows_the_flags() {
-    let mut state = pointer_scene(&[node(1, (100.0, 100.0, 200.0, 200.0), PRESSED)]);
-    let clock = TestClock::new();
+    assert_eq!(
+        state.apply_deltas(&bulk(&[node(1, (100.0, 100.0, 200.0, 200.0), PRESSED)])),
+        0
+    );
     settle(&mut state, &clock);
     state.set_program_pointer(150.0, 150.0, POINTER_PRESENT | POINTER_PRESSED);
     settle(&mut state, &clock);
