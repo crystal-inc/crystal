@@ -4,48 +4,64 @@ import { resolveAgentAttachmentPreview } from '@/features/agent/application/reso
 import { attachmentFromPickedFile } from '@/features/agent/domain/agentAttachments';
 
 describe('attachment preview ownership', () => {
-  it.each([null, 'existing-session'])(
-    'resolves unsent Files in %s from their draft owner',
-    async (sessionId) => {
-      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:draft');
-      const revoke = vi
-        .spyOn(URL, 'revokeObjectURL')
-        .mockImplementation(() => {});
-      const drafts = createAgentComposerDrafts();
-      const attachment = attachmentFromPickedFile({
-        name: 'extensionless',
-        mediaType: 'image/png',
-        size: 10,
-        toFile: async () =>
-          new File(['bytes'], 'extensionless', { type: 'image/png' }),
+  it('resolves and releases unsent previews independently for new and existing drafts', async () => {
+    const createUrl = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockReturnValueOnce('blob:new')
+      .mockReturnValueOnce('blob:existing');
+    const revoke = vi
+      .spyOn(URL, 'revokeObjectURL')
+      .mockImplementation(() => {});
+    const drafts = createAgentComposerDrafts();
+    const readAttachment = vi.fn(() => {
+      throw new Error('Unsent IDs are not uploaded');
+    });
+    const readLocalFile = vi.fn();
+    const service = {
+      drafts,
+      readAttachment,
+      readLocalFile,
+      registerPickedFile: vi.fn(),
+      openLocalFile: vi.fn(),
+    };
+    try {
+      const entries = [
+        { sessionId: null, preview: 'blob:new' },
+        { sessionId: 'existing-session', preview: 'blob:existing' },
+      ].map(({ sessionId, preview }) => {
+        const attachment = attachmentFromPickedFile({
+          name: 'extensionless',
+          mediaType: 'image/png',
+          size: 10,
+          toFile: async () =>
+            new File(['bytes'], 'extensionless', { type: 'image/png' }),
+        });
+        const draft = drafts.get('doc', sessionId);
+        draft.setAttachments([attachment]);
+        return { sessionId, preview, attachment, draft };
       });
-      const draft = drafts.get('doc', sessionId);
-      draft.setAttachments([attachment]);
-      const readAttachment = vi.fn(() => {
-        throw new Error('Unsent IDs are not uploaded');
-      });
-      const readLocalFile = vi.fn();
-      const source = await resolveAgentAttachmentPreview(
-        {
-          drafts,
-          readAttachment,
-          readLocalFile,
-          registerPickedFile: vi.fn(),
-          openLocalFile: vi.fn(),
-        },
-        { documentId: 'doc', sessionId },
-        attachment,
-      );
-      expect(source).toEqual({ kind: 'image', src: 'blob:draft' });
+      for (const { sessionId, preview, attachment } of entries) {
+        expect(
+          await resolveAgentAttachmentPreview(
+            service,
+            { documentId: 'doc', sessionId },
+            attachment,
+          ),
+        ).toEqual({ kind: 'image', src: preview });
+      }
       expect(readAttachment).not.toHaveBeenCalled();
       expect(readLocalFile).not.toHaveBeenCalled();
       expect(revoke).not.toHaveBeenCalled();
-      draft.setAttachments([]);
-      expect(revoke).toHaveBeenCalledWith('blob:draft');
+      entries[0]!.draft.setAttachments([]);
+      expect(revoke.mock.calls).toEqual([['blob:new']]);
+      entries[1]!.draft.setAttachments([]);
+      expect(revoke.mock.calls).toEqual([['blob:new'], ['blob:existing']]);
+    } finally {
       drafts.clear();
-      vi.restoreAllMocks();
-    },
-  );
+      createUrl.mockRestore();
+      revoke.mockRestore();
+    }
+  });
   it('keeps native original, poster and external-open resolution ahead of draft Files', async () => {
     const drafts = createAgentComposerDrafts();
     const file = {
