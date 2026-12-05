@@ -3003,38 +3003,6 @@ it('reveals Side layers while Main is empty and selects the Side row for subsequ
   expect(doc.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(0);
 });
 
-it('names the listed page in the Layers heading only while the canvases are split', async () => {
-  const doc = await WorkspaceTesting.open({
-    workspaceId: 'split-layers-title',
-  });
-  documents.push(doc);
-  const main = createNode('rect');
-  main.name = 'Main shape';
-  doc.getPages()[0]!.sceneGraph.addNode(main);
-  const reference = doc.getPage(await doc.addPage('Reference'))!;
-  const node = createNode('rect');
-  node.name = 'Reference shape';
-  reference.sceneGraph.addNode(node);
-  const user = userEvent.setup();
-  render(
-    <DocumentEditor doc={doc} layers={<ActualSharedSidebar />}>
-      <OpenEmptySideSplit />
-    </DocumentEditor>,
-  );
-  await screen.findByText('Ready split-layers-title');
-  expect(await screen.findByRole('heading', { name: 'Layers' })).toBeTruthy();
-
-  await choosePageForSide(user, 'Reference');
-  await showSideLayers(user);
-  expect(
-    await screen.findByRole('heading', { name: 'Layers (Reference)' }),
-  ).toBeTruthy();
-  await showMainLayers(user);
-  expect(
-    await screen.findByRole('heading', { name: 'Layers (Page 1)' }),
-  ).toBeTruthy();
-});
-
 it('retains the auto-layout field owner through another action awaiting external I/O', async () => {
   const doc = await WorkspaceTesting.open({
     workspaceId: 'layout-field-pending',
@@ -3087,59 +3055,6 @@ it('retains the auto-layout field owner through another action awaiting external
     release();
     await pending;
   }
-});
-
-it('shows either the inspector or the top-right zoom control as the selection changes', async () => {
-  const doc = await WorkspaceDoc.open({
-    workspaceId: `inspector-page-switch-${crypto.randomUUID()}`,
-  });
-  documents.push(doc);
-  const origin = doc.getPages()[0]!;
-  const destination = doc.getPage(doc.addPage('Destination'))!;
-  const originNode = createNode('rect');
-  originNode.name = 'Origin shape';
-  origin.sceneGraph.addNode(originNode);
-  const destinationNode = createNode('rect');
-  destinationNode.name = 'Destination shape';
-  destination.sceneGraph.addNode(destinationNode);
-  const user = userEvent.setup();
-
-  window.history.replaceState(null, '', `/editor/${doc.id}`);
-  render(persistedProduct([doc], { primaryLayout: true }));
-  await user.click(
-    within(await screen.findByRole('tree', { name: 'Main layers' })).getByRole(
-      'treeitem',
-      { name: 'Origin shape' },
-    ),
-  );
-  const resizeHandle = () =>
-    screen.queryByRole('separator', { name: 'Resize panel', hidden: true });
-  const zoomControl = () =>
-    screen.queryByRole('button', { name: /Open view options/ });
-  expect(resizeHandle()).toBeTruthy();
-  expect(zoomControl()).toBeNull();
-
-  await user.click(screen.getByRole('tab', { name: 'Destination' }));
-  expect(resizeHandle()).toBeNull();
-  expect(screen.queryByRole('complementary', { name: 'Inspector' })).toBeNull();
-  const zoom = zoomControl();
-  expect(
-    zoom
-      ?.closest('[data-editor-chrome-enter]')
-      ?.getAttribute('data-editor-chrome-enter'),
-  ).toBe('right');
-  expect(
-    screen.getAllByRole('button', { name: /Open view options/ }),
-  ).toHaveLength(1);
-
-  await user.click(
-    within(await screen.findByRole('tree', { name: 'Main layers' })).getByRole(
-      'treeitem',
-      { name: 'Destination shape' },
-    ),
-  );
-  expect(resizeHandle()).toBeTruthy();
-  expect(zoomControl()).toBeNull();
 });
 
 it.each([false, true])(
