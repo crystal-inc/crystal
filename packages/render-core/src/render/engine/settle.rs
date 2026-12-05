@@ -1,0 +1,148 @@
+//! When a motion channel (presence, viewport, zoom) counts as at rest.
+//!
+//! A host that renders once per input frame (the browser's rAF loop) measures
+//! rest in render ticks: the frame that follows the last motion is evidence of
+//! a pause. A host whose loop renders on its own thread (native) cannot: its
+//! frames say nothing about the user pausing, and presenting frames only to
+//! count them queues drawables ahead of the next input. There rest is a quiet
+//! TIME after the last motion, and the loop wakes when it ends instead.
+
+/// How a host's render loop relates to its input.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum SettleClock {
+    /// Render ticks follow input one to one.
+    Ticks,
+    /// The loop renders on its own; rest is this many ms without motion.
+    Quiet(f64),
+}
+
+impl SettleClock {
+    pub(crate) fn from_quiet_ms(ms: f64) -> Self {
+        if ms.is_finite() && ms > 0.0 {
+            Self::Quiet(ms)
+        } else {
+            Self::Ticks
+        }
+    }
+}
+
+/// One channel's motion history, read under either clock.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct MotionSettle {
+    /// Consecutive motion-free render ticks (`Ticks` clock).
+    still_ticks: u32,
+    /// Injected-clock time of the last observed motion (`Quiet` clock).
+    last_motion_ms: f64,
+}
+
+impl MotionSettle {
+    /// A channel that has never moved: at rest under either clock.
+    pub(crate) const fn at_rest() -> Self {
+        Self {
+            still_ticks: u32::MAX,
+            last_motion_ms: f64::NEG_INFINITY,
+        }
+    }
+
+    /// A channel that moved at `now_ms` and has not been sampled since.
+    pub(crate) const fn moved_at(now_ms: f64) -> Self {
+        Self {
+            still_ticks: 0,
+            last_motion_ms: now_ms,
+        }
+    }
+
+    /// Record one render tick's motion sample at `now_ms`.
+    pub(crate) fn observe(&mut self, motion: bool, now_ms: f64) {
+        if motion {
+            self.still_ticks = 0;
+            self.last_motion_ms = now_ms;
+        } else {
+            self.still_ticks = self.still_ticks.saturating_add(1);
+            // A clock that went back restarts the quiet window rather than
+            // leaving it unreachable.
+            if now_ms < self.last_motion_ms {
+                self.last_motion_ms = now_ms;
+            }
+        }
+    }
+
+    /// End the channel now (an explicit gesture end).
+    pub(crate) fn end(&mut self) {
+        *self = Self::at_rest();
+    }
+
+    /// Whether the channel is still within its settle window.
+    pub(crate) fn active(&self, clock: SettleClock, ticks: u32, now_ms: f64) -> bool {
+        match clock {
+            SettleClock::Ticks => self.still_ticks < ticks,
+            SettleClock::Quiet(ms) => now_ms - self.last_motion_ms < ms,
+        }
+    }
+
+    /// When the window after the last motion closes under a `Quiet` clock.
+    /// `None` under `Ticks`, whose window closes only by rendering, or for a
+    /// channel that never moved.
+    pub(crate) fn quiet_until(&self, clock: SettleClock) -> Option<f64> {
+        match clock {
+            SettleClock::Quiet(ms) => Some(self.last_motion_ms + ms).filter(|t| t.is_finite()),
+            SettleClock::Ticks => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ticks_rest_after_the_motion_free_frames_whatever_the_time() {
+        let mut settle = MotionSettle::at_rest();
+        assert!(!settle.active(SettleClock::Ticks, 4, 0.0));
+        settle.observe(true, 0.0);
+        for tick in 0..4 {
+            assert!(settle.active(SettleClock::Ticks, 4, 10_000.0), "tick {tick}");
+            settle.observe(false, 0.0);
+        }
+        assert!(!settle.active(SettleClock::Ticks, 4, 0.0));
+        assert_eq!(settle.quiet_until(SettleClock::Ticks), None);
+    }
+
+    #[test]
+    fn quiet_time_rests_by_the_clock_without_rendering_any_frame() {
+        let clock = SettleClock::Quiet(120.0);
+        let mut settle = MotionSettle::at_rest();
+        assert_eq!(settle.quiet_until(clock), None);
+        settle.observe(true, 10.0);
+        // However many still frames render inside the window, it stays active.
+        for _ in 0..50 {
+            settle.observe(false, 100.0);
+        }
+        assert!(settle.active(clock, 0, 129.9));
+        assert_eq!(settle.quiet_until(clock), Some(130.0));
+        // No frame at all is needed to reach rest.
+        assert!(!settle.active(clock, 0, 130.0));
+    }
+
+    #[test]
+    fn an_explicit_end_rests_at_once_and_a_backward_clock_restarts_the_window() {
+        let clock = SettleClock::Quiet(120.0);
+        let mut settle = MotionSettle::at_rest();
+        settle.observe(true, 500.0);
+        settle.end();
+        assert!(!settle.active(clock, 0, 500.0));
+        assert!(!settle.active(SettleClock::Ticks, 4, 500.0));
+
+        settle.observe(true, 500.0);
+        settle.observe(false, 5.0);
+        assert_eq!(settle.quiet_until(clock), Some(125.0));
+    }
+
+    #[test]
+    fn non_positive_quiet_times_mean_ticks() {
+        assert_eq!(SettleClock::from_quiet_ms(0.0), SettleClock::Ticks);
+        assert_eq!(SettleClock::from_quiet_ms(-1.0), SettleClock::Ticks);
+        assert_eq!(SettleClock::from_quiet_ms(f64::NAN), SettleClock::Ticks);
+        assert_eq!(SettleClock::from_quiet_ms(120.0), SettleClock::Quiet(120.0));
+    }
+}

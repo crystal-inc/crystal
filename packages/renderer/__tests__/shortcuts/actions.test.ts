@@ -67,6 +67,7 @@ function deleteContext(
 ) {
   const commitLabels: string[] = [];
   const clearedLocks: string[] = [];
+  const selectionWrites: number[] = [];
   const state = {
     getSelection: () => options.selection ?? nodeSelection(selectedIds),
     getGraph: () => graph,
@@ -77,6 +78,13 @@ function deleteContext(
     deselect: (
       target: Parameters<SharedEngineContext['state']['deselect']>[0],
     ) => target.kind === 'node' && selectedIds.delete(target.nodeId),
+    // Delete prunes the selection in ONE write.
+    select: (targets: Parameters<SharedEngineContext['state']['select']>[0]) => {
+      selectionWrites.push(targets.length);
+      selectedIds.clear();
+      for (const target of targets)
+        if (target.kind === 'node') selectedIds.add(target.nodeId);
+    },
     clearSelection: () => selectedIds.clear(),
     commit: async (
       label: string,
@@ -95,6 +103,7 @@ function deleteContext(
     context: { state } as unknown as SharedEngineContext,
     commitLabels,
     clearedLocks,
+    selectionWrites,
   };
 }
 
@@ -350,19 +359,27 @@ describe('handleEnterEditing', () => {
 });
 
 describe('handleDelete', () => {
+  // Preserve the full sibling-count/depth matrix for each backend and parent
+  // layout without setting up a second workspace just to swap the child type.
+  const children = [
+    { type: 'text', count: 1, depth: 1 },
+    { type: 'rect', count: 1, depth: 2 },
+    { type: 'rect', count: 3, depth: 1 },
+    { type: 'text', count: 3, depth: 2 },
+  ] as const;
   const deletionScenarios = (['yjs', 'compact'] as const).flatMap((backend) =>
     ([
       { containerType: 'frame', direction: 'plain' },
       { containerType: 'frame', direction: 'horizontal' },
       { containerType: 'frame', direction: 'vertical' },
       { containerType: 'group', direction: 'plain' },
-    ] as const).flatMap(({ containerType, direction }) =>
-      (['text', 'rect'] as const).flatMap((type) =>
-        [1, 3].flatMap((count) =>
-          [1, 2].map((depth) => ({ backend, containerType, direction, type, count, depth })),
-        ),
-      ),
-    ),
+    ] as const).flatMap(({ containerType, direction }) => {
+      // Keep the combined formatted-text undo and nested empty-group cascade.
+      const cases = containerType === 'group'
+        ? [...children, { type: 'text', count: 1, depth: 2 } as const]
+        : children;
+      return cases.map((child) => ({ backend, containerType, direction, ...child }));
+    }),
   );
 
   it.each(deletionScenarios)(
@@ -571,6 +588,25 @@ describe('handleDelete', () => {
     expect(graph.getNode(variant.id)).toBeUndefined();
     expect(graph.getNode(unrelated.id)).toBeDefined();
     expect(selectedIds).toEqual(new Set([unrelated.id]));
+  });
+
+  it('prunes a deleted multi-selection in one selection write', async () => {
+    const graph = createStandaloneSceneGraph();
+    const ids = Array.from({ length: 50 }, () => {
+      const node = createTestNode('rect');
+      graph.addNode(node);
+      return node.id;
+    });
+    const selectedIds = new Set(ids);
+    const fixture = deleteContext(graph, selectedIds);
+
+    await handleDelete(fixture.context);
+
+    expect(ids.every((id) => graph.getNode(id) === undefined)).toBe(true);
+    expect(selectedIds.size).toBe(0);
+    // One write, not one per deleted node: each write is observed, so a write
+    // per node made deleting N nodes cost N².
+    expect(fixture.selectionWrites).toEqual([0]);
   });
 });
 

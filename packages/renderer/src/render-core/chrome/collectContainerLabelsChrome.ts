@@ -40,6 +40,7 @@ import {
   SECTION_LABEL_PILL_LIGHT,
 } from '../../config';
 import {
+  restyleContainerLabels,
   layoutPreparedContainerLabels,
   prepareContainerLabels,
   type PreparedContainerLabel,
@@ -68,6 +69,8 @@ export interface CollectContainerLabelsChromeInputs {
    * stub. Returns the screen-space width/height of `text` at `fontSize` CSS px.
    */
   measure: (text: string, fontSize: number) => LabelMeasure;
+  /** The screen window to lay labels out for; the whole page when absent. */
+  labelWindow?: { x: number; y: number; width: number; height: number };
 }
 
 /**
@@ -93,6 +96,44 @@ export function createCanvasLabelMeasurer():
   };
 }
 
+function labelColors(
+  theme: CollectContainerLabelsChromeInputs['theme'],
+): ContainerLabelColors {
+  return {
+    ordinary: {
+      idle:
+        theme === 'dark'
+          ? CONTAINER_LABEL_COLOR_DARK
+          : CONTAINER_LABEL_COLOR_LIGHT,
+      active: CONTAINER_LABEL_ACTIVE_COLOR,
+    },
+    component: {
+      idle: COMPONENT_LABEL_COLOR >>> 8,
+      active: COMPONENT_SELECTION_COLOR >>> 8,
+    },
+  };
+}
+
+/**
+ * The same layout with only its selection and hover paint re-resolved — for a
+ * frame on which collision priorities stayed the same.
+ */
+export function restyledContainerLabels(
+  laid: readonly LaidOutContainerLabel[],
+  inputs: CollectContainerLabelsChromeInputs,
+): LaidOutContainerLabel[] {
+  return restyleContainerLabels(laid, {
+    graph: inputs.graph,
+    selectedIds: inputs.selectedIds,
+    hoveredId: inputs.hoveredId,
+    colors: labelColors(inputs.theme),
+    pill:
+      inputs.theme === 'dark'
+        ? SECTION_LABEL_PILL_DARK
+        : SECTION_LABEL_PILL_LIGHT,
+  });
+}
+
 /**
  * Run the shared container-label layout for the chrome inputs — the single pass
  * behind BOTH the drawn labels (`collectContainerLabelsChrome`, below) and the
@@ -106,19 +147,7 @@ export function laidOutContainerLabels(
   inputs: CollectContainerLabelsChromeInputs,
   prepared?: readonly PreparedContainerLabel[],
 ): LaidOutContainerLabel[] {
-  const colors: ContainerLabelColors = {
-    ordinary: {
-      idle:
-        inputs.theme === 'dark'
-          ? CONTAINER_LABEL_COLOR_DARK
-          : CONTAINER_LABEL_COLOR_LIGHT,
-      active: CONTAINER_LABEL_ACTIVE_COLOR,
-    },
-    component: {
-      idle: COMPONENT_LABEL_COLOR >>> 8,
-      active: COMPONENT_SELECTION_COLOR >>> 8,
-    },
-  };
+  const colors = labelColors(inputs.theme);
 
   const sources = prepared ?? prepareContainerLabels(inputs);
   return layoutPreparedContainerLabels(sources, {
@@ -139,6 +168,7 @@ export function laidOutContainerLabels(
         ? SECTION_LABEL_PILL_DARK
         : SECTION_LABEL_PILL_LIGHT,
     measure: inputs.measure,
+    ...(inputs.labelWindow ? { window: inputs.labelWindow } : {}),
   });
 }
 

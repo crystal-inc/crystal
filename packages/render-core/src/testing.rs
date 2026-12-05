@@ -127,7 +127,7 @@ pub fn draw_stroke_dash(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         let eff = EffectiveLocal::from_shape(&shape);
         canvas.save();
         canvas.translate((shape.x, shape.y));
-        draw_shape_strokes(canvas, &shape, &eff, 1.0, false, true);
+        draw_shape_strokes(canvas, &shape, &eff, 1.0, false, crate::render::lod::EdgeAntiAlias::ALWAYS);
         canvas.restore();
     };
 
@@ -1350,6 +1350,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         component_set_outlines: vec![],
         auto_layout_marks: vec![],
         scene_reveals: vec![],
+        frame_growth: Default::default(),
         // A marquee in the lower-right quadrant.
         marquee: Some(ChromeBox {
             x: 70.0,
@@ -1434,6 +1435,7 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         component_set_outlines: vec![],
         auto_layout_marks: vec![],
         scene_reveals: vec![],
+        frame_growth: Default::default(),
         layout_grids: vec![],
         selection_color: 0x0D99FFFF,
         component_selection_color: 0x9747FFFF,
@@ -1537,6 +1539,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
         component_set_outlines: vec![],
         auto_layout_marks: vec![],
         scene_reveals: vec![],
+        frame_growth: Default::default(),
         snap_lines: vec![],
         marquee: None,
         hover: vec![],
@@ -1613,6 +1616,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         component_set_outlines: vec![],
         auto_layout_marks: vec![],
         scene_reveals: vec![],
+        frame_growth: Default::default(),
         selection_color: 0x0D99FFFF, // chrome blue
         component_selection_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1637,6 +1641,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         component_set_outlines: vec![],
         auto_layout_marks: vec![],
         scene_reveals: vec![],
+        frame_growth: Default::default(),
         selection_color: 0x0D99FFFF,
         component_selection_color: 0x9747FFFF,
         theme: 1,
@@ -2055,7 +2060,7 @@ fn draw_chrome_turned_box_labels(canvas: &skia_safe::Canvas, rotation_deg: f32) 
     paint_chrome(canvas, &chrome, &viewport, &fonts, true);
 }
 
-/// CRY-84: the size badge on a NON-RIGHT-ANGLE turn. A 30°-rotated selection
+/// The size badge on a NON-RIGHT-ANGLE turn. A 30°-rotated selection
 /// with its name on the top edge and its "70 × 44" pill centred under the
 /// bottom one. EXPECT: a tilted blue box with white handles, blue tilted name
 /// text hanging off the top edge, and a filled blue pill with white text hanging
@@ -2065,7 +2070,7 @@ pub fn draw_chrome_size_badge_rotated(canvas: &skia_safe::Canvas, _w: f32, _h: f
     draw_chrome_turned_box_labels(canvas, 30.0);
 }
 
-/// CRY-84: the same pair at the QUADRANT BOUNDARY. At 45° the box's two axes sit
+/// The same pair at the QUADRANT BOUNDARY. At 45° the box's two axes sit
 /// symmetric about the diagonal — the angle at which a producer that resolves
 /// "which edge" by quadrant is one degree from changing its mind — so the name
 /// and the badge land on opposite diagonal edges. EXPECT the same two labels,
@@ -2639,6 +2644,18 @@ pub fn draw_background_blur(canvas: &skia_safe::Canvas, w: f32, h: f32) {
 /// directly instead of going through a TypeScript host.
 pub fn configure_test_background(state: &mut crate::render::RenderState) {
     state.set_background(0xF6F7F8, 0xE0E0E0, 1);
+}
+
+/// Wait until the image decodes and resamples the last frames queued have
+/// finished, so the next `render` finds them ready. Preparation runs off the
+/// render thread on native; a test that asserts what a frame shows once its
+/// images are prepared calls this between frames instead of rendering until a
+/// worker happens to finish. Panics after five seconds.
+pub fn await_image_preparation(state: &mut crate::render::RenderState) {
+    assert!(
+        state.wait_for_image_preparation(std::time::Duration::from_secs(5)),
+        "image preparation did not finish"
+    );
 }
 
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and

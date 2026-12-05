@@ -69,10 +69,7 @@ export interface AiPromptEditorHandle {
   ): void;
   markSubmitted(): void;
   removeAttachment(id: string): boolean;
-  insertAttachments(
-    attachments: readonly AiAttachmentRef[],
-    position?: { x: number; y: number },
-  ): void;
+  insertAttachments(attachments: readonly AiAttachmentRef[]): void;
 }
 
 interface Props {
@@ -314,6 +311,8 @@ export function AiPromptEditor(props: Props) {
   >([]);
   const pendingAttachments = useRef<readonly AiAttachmentRef[]>([]);
   const nativePasteTargets = useRef(new Set<{ selection: SelectionBookmark }>());
+  // Whether this draft's selection is one the user placed (it survives blur).
+  const caretPlaced = useRef(false);
   const allAttachments = (current = latest.current.attachments) => {
     return [
       ...current,
@@ -324,36 +323,27 @@ export function AiPromptEditor(props: Props) {
   };
   const insertAttachments = (
     files: readonly AiAttachmentRef[],
-    point?: { x: number; y: number },
     bookmark?: SelectionBookmark,
   ) => {
     const view = editor.current;
     if (!view || latest.current.disabled || files.length === 0) return;
     pendingAttachments.current = files;
     let transaction = view.state.tr;
-    const bounds = view.dom.getBoundingClientRect();
-    const inside =
-      point &&
-      point.x >= bounds.left &&
-      point.x <= bounds.right &&
-      point.y >= bounds.top &&
-      point.y <= bounds.bottom;
-    const focused = view.hasFocus();
-    const position =
-      focused && inside
-        ? view.posAtCoords({ left: point.x, top: point.y })?.pos
-        : undefined;
+    // Files land at the caret the user left, wherever a drag was released,
+    // after any selected text rather than over it. A draft the user never
+    // entered has no caret yet: append to it.
     const pasteSelection = bookmark?.resolve(transaction.doc);
     if (pasteSelection) {
       transaction.setSelection(pasteSelection);
-    } else if (!focused) {
+    } else if (!view.hasFocus() && !caretPlaced.current) {
       transaction = transaction.setSelection(
         TextSelection.atEnd(transaction.doc),
       );
-    } else if (position !== undefined)
+    } else if (!transaction.selection.empty) {
       transaction = transaction.setSelection(
-        TextSelection.near(transaction.doc.resolve(position)),
+        TextSelection.near(transaction.doc.resolve(transaction.selection.to)),
       );
+    }
     for (const file of files)
       transaction = transaction.replaceSelectionWith(
         schema.nodes.attachment.create({ id: file.id, file }),
@@ -685,6 +675,10 @@ export function AiPromptEditor(props: Props) {
           allAttachments(),
         ),
       handleDOMEvents: {
+        focus() {
+          caretPlaced.current = true;
+          return false;
+        },
         paste(view, event) {
           const fileHost = getOptionalClientHost()?.files;
           const { documentKey, onAttachFiles, disabled } = latest.current;
@@ -730,7 +724,6 @@ export function AiPromptEditor(props: Props) {
             if (attachments.length && current.onAttachFiles) {
               insertAttachments(
                 current.onAttachFiles(attachments),
-                undefined,
                 target.selection,
               );
             } else if (text) {
@@ -769,10 +762,7 @@ export function AiPromptEditor(props: Props) {
         if (!files.length || !latest.current.onAttachFiles) return false;
         event.preventDefault();
         if (getClientHost().files.exposesLocalFileReferences) return true;
-        insertAttachments(latest.current.onAttachFiles(files), {
-          x: event.clientX,
-          y: event.clientY,
-        });
+        insertAttachments(latest.current.onAttachFiles(files));
         return true;
       },
       nodeViews: {
@@ -795,11 +785,15 @@ export function AiPromptEditor(props: Props) {
       const doc = draftDocument(props.value, props.attachments);
       if (props.value === '') {
         nativePasteTargets.current.clear();
+        caretPlaced.current = false;
         canvasState().provisional = null;
         view.updateState(
           EditorState.create({ schema, doc, plugins: view.state.plugins }),
         );
       } else {
+        // Another draft (a session or document switch) arrives while the user
+        // is elsewhere: the caret they left belonged to the old one.
+        if (!view.hasFocus()) caretPlaced.current = false;
         const from = view.state.doc.content.findDiffStart(doc.content);
         const end = view.state.doc.content.findDiffEnd(doc.content);
         if (from !== null && end) {

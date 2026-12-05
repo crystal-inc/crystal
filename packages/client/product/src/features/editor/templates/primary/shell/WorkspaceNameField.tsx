@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -13,6 +13,8 @@ interface WorkspaceNameFieldProps {
   displayClassName?: string;
   /** Classes for the draft `<input>` shown while editing. */
   inputClassName?: string;
+  /** Inline style for that input, e.g. the width of the label it replaces. */
+  inputStyle?: CSSProperties;
 }
 
 /**
@@ -26,6 +28,7 @@ export function WorkspaceNameField({
   onEditingComplete,
   displayClassName,
   inputClassName,
+  inputStyle,
 }: WorkspaceNameFieldProps) {
   const [isEditing, setIsEditing] = useState(initiallyEditing);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -41,6 +44,8 @@ export function WorkspaceNameField({
         inputRef={inputRef}
         name={name}
         className={inputClassName}
+        style={inputStyle}
+        selectOnMount={initiallyEditing}
         onCommit={(next) => {
           if (next && next !== name) onRename(next);
         }}
@@ -76,15 +81,21 @@ function WorkspaceNameInput({
   inputRef,
   name,
   className,
+  style,
+  selectOnMount,
   onCommit,
   onFinish,
 }: {
   inputRef: React.RefObject<HTMLInputElement | null>;
   name: string;
   className?: string;
+  style?: CSSProperties;
+  /** Focus with the whole name selected, for a rename another control started. */
+  selectOnMount: boolean;
   onCommit: (next: string) => void;
   onFinish: () => void;
 }) {
+  const selected = useRef(false);
   const { bindings } = useDraftEditor<string>({
     external: name,
     onCommit: (next) => onCommit(next.trim()),
@@ -92,7 +103,19 @@ function WorkspaceNameInput({
 
   return (
     <input
-      ref={inputRef}
+      ref={(element) => {
+        inputRef.current = element;
+        if (element && selectOnMount && !selected.current) {
+          selected.current = true;
+          // After the frame: a closing menu hands focus back to its trigger
+          // first, which would otherwise blur, and so end, the rename.
+          requestAnimationFrame(() => {
+            if (!element.isConnected) return;
+            element.focus();
+            element.select();
+          });
+        }
+      }}
       type='text'
       aria-label='File name'
       {...bindings}
@@ -101,6 +124,7 @@ function WorkspaceNameInput({
         onFinish();
       }}
       className={className}
+      style={style}
     />
   );
 }

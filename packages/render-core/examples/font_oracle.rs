@@ -101,7 +101,7 @@ fn target_oracle(bytes: &[u8]) -> Result<(FontStore, Vec<u16>), String> {
         .filter(|character| !character.is_whitespace())
         .map(|character| font.unichar_to_glyph(character as i32))
         .collect();
-    if glyph_ids.iter().any(|glyph_id| *glyph_id == 0) {
+    if glyph_ids.contains(&0) {
         return Err("font fixture maps a probe character to .notdef".to_string());
     }
     let mut fonts = FontStore::new();

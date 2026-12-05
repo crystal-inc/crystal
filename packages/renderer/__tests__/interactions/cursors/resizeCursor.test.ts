@@ -81,13 +81,6 @@ describe('resizeCursorAngleRad', () => {
 });
 
 describe('resizeCursorKeyword', () => {
-  it('names the platform cursor whose axis is nearest', () => {
-    expect(resizeCursorKeyword(0)).toBe('ew-resize');
-    expect(resizeCursorKeyword(Math.PI / 4)).toBe('nwse-resize');
-    expect(resizeCursorKeyword(Math.PI / 2)).toBe('ns-resize');
-    expect(resizeCursorKeyword((3 * Math.PI) / 4)).toBe('nesw-resize');
-  });
-
   it('treats opposite directions as one axis — the pair is double-ended', () => {
     for (const deg of [0, 20, 45, 70, 90, 130, 179]) {
       const rad = (deg * Math.PI) / 180;

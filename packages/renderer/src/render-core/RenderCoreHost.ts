@@ -1,3 +1,4 @@
+import type { TextLayoutMetricsProvider } from '../text-metrics/types';
 import type { ResourceBudgetPort } from './resource-budget/SharedResourceBudget';
 // packages/renderer/src/render-core/RenderCoreHost.ts
 import type { RGBA } from '@repo/paint';
@@ -214,6 +215,12 @@ export interface RenderCoreHost {
   registerProgram?(bytes: Uint8Array): void;
   /** Drop the definition behind `wireId`; its usages then draw nothing. */
   unregisterProgram?(wireId: number): void;
+  /** The loaded decoder accepts the optional placement and tint records. */
+  readonly supportsAnimationInstanceTransitions?: boolean;
+  /** Scene reveals and linked outline instances can share a renderer-timed height. */
+  readonly supportsFrameGrowth?: boolean;
+  /** The decoder accepts an instance's followed node and tracks its live box. */
+  readonly supportsAnimationFollow?: boolean;
   /** Immutable clip definition; ordered before any frame that references it. */
   registerAnimationClip(clipId: number, bytes: Uint8Array): void;
   /**
@@ -250,6 +257,11 @@ export interface RenderCoreHost {
    * capability rather than answer from an asynchronous layout cache.
    */
   textLayoutMetrics?: TextLayoutMetricsTransport;
+  /** Bind off-thread font replay to this exact output's provider and wire namespace. */
+  bindTextLayoutMetricsProvider?(
+    provider: TextLayoutMetricsProvider,
+    readFontIds: () => ReadonlyMap<string, number>,
+  ): void;
   /** Glyph/line positions for a current encoded TEXT payload. */
   textLayoutSnapshot?: TextLayoutSnapshotTransport;
   /**

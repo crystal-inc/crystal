@@ -6,6 +6,7 @@ import {
   renameComponent,
   renameComponentFolder,
 } from '@/features/editor/core/operations/component-nodes/componentFolders';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { openEditorDoc } from '../../../../_editorDoc';
 
 let cleanup: (() => void) | undefined;
@@ -61,6 +62,36 @@ describe('component folders', () => {
       'Forms/Inputs/Text',
       'Formsy/Other',
     ]);
+  });
+
+  it('queues a folder rename behind an already submitted workspace action', async () => {
+    const { doc, names } = await docWith(['Forms/Input', 'Forms/Inputs/Text']);
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const earlier = runWorkspaceAction(
+      doc,
+      'Earlier workspace action',
+      () => hold,
+    );
+    const rename = renameComponentFolder(
+      doc,
+      listDocumentComponents(doc),
+      'Forms',
+      'Fields',
+    );
+
+    await Promise.resolve();
+    const namesWhilePending = names();
+    release();
+    await earlier;
+
+    expect(namesWhilePending).toEqual(['Forms/Input', 'Forms/Inputs/Text']);
+    await expect(rename).resolves.toEqual({ ok: true });
+    expect(names()).toEqual(['Fields/Input', 'Fields/Inputs/Text']);
+    await doc.undo.undo();
+    expect(names()).toEqual(['Forms/Input', 'Forms/Inputs/Text']);
   });
 
   it('removes a folder by moving its contents up', async () => {

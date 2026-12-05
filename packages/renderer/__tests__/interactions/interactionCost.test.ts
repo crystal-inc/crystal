@@ -36,14 +36,11 @@ describe('interaction cost counters', () => {
     expect(drainInteractionOps()).toEqual({});
   });
 
-  it('counts nothing until asked', () => {
+  it('records only when enabled and drains distinct operation counts per event', () => {
     noteInteractionOp('effectiveSceneGraph');
 
     expect(isInteractionCostRecording()).toBe(false);
     expect(drainInteractionOps()).toEqual({});
-  });
-
-  it('counts each operation while recording', () => {
     setInteractionCostRecording(true);
     beginInteractionOps();
 
@@ -55,10 +52,6 @@ describe('interaction cost counters', () => {
       effectiveSceneGraph: 2,
       hitTestGrab: 1,
     });
-  });
-
-  it('drains, so one event never inherits the previous event’s count', () => {
-    setInteractionCostRecording(true);
     beginInteractionOps();
     noteInteractionOp('resolveSceneTarget');
     drainInteractionOps();
@@ -69,17 +62,21 @@ describe('interaction cost counters', () => {
     // 1, not 2 — otherwise a drag would report a rising count that is really
     // just the sum of every move before it.
     expect(drainInteractionOps()).toEqual({ resolveSceneTarget: 1 });
-  });
-
-  it('omits an operation that did not run rather than reporting a zero', () => {
-    setInteractionCostRecording(true);
     beginInteractionOps();
     noteInteractionOp('hitTestGrab');
 
     expect(drainInteractionOps()).not.toHaveProperty('effectiveSceneGraph');
   });
 
-  it('keeps recorded events until drained, then forgets them', () => {
+  it('retains enabled events until drain and drops pending events when disabled', () => {
+    recordInteractionEventCost({
+      type: 'pointermove',
+      handler: null,
+      routeMs: 9,
+      ops: {},
+    });
+
+    expect(drainInteractionEventCosts()).toHaveLength(0);
     setInteractionCostRecording(true);
     recordInteractionEventCost({
       type: 'pointermove',
@@ -92,21 +89,6 @@ describe('interaction cost counters', () => {
     expect(drained).toHaveLength(1);
     expect(drained[0]!.ops.effectiveSceneGraph).toBe(3);
     expect(drainInteractionEventCosts()).toHaveLength(0);
-  });
-
-  it('records no event while off', () => {
-    recordInteractionEventCost({
-      type: 'pointermove',
-      handler: null,
-      routeMs: 9,
-      ops: {},
-    });
-
-    expect(drainInteractionEventCosts()).toHaveLength(0);
-  });
-
-  it('drops the buffer when recording stops, so reopening starts clean', () => {
-    setInteractionCostRecording(true);
     recordInteractionEventCost({
       type: 'pointerdown',
       handler: null,

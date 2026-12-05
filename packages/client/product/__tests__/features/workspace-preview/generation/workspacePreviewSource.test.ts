@@ -39,7 +39,7 @@ describe('workspace preview source', () => {
     expect(settled).toBe(false);
     release();
     const opened = await pending;
-    expect(opened.doc.getPages()[0]?.name).toBe('Ready for preview');
+    expect(opened.doc.getUserPages()[0]?.name).toBe('Ready for preview');
     await opened.close();
     lib.journal.append = original;
     await editor.close();

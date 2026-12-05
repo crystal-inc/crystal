@@ -1,5 +1,6 @@
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
+import { takeRawResponseBody } from '@/shared/api/rawResponseBody';
 import type { ContractRouterClient } from '@orpc/contract';
 import type { agentContract } from '@repo/api-contracts';
 import type { LocalAgentHost } from '@/platform';
@@ -28,9 +29,9 @@ export function createLocalAgentClient(
   return createORPCClient(
     new RPCLink({
       url: LOCAL_AGENT_RPC_URL,
-      fetch: async (request) => {
+      fetch: async (request, _init, options) => {
         await beforeSend(request);
-        return host.fetch(request);
+        return takeRawResponseBody(await host.fetch(request), options);
       },
     }),
   );

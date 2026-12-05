@@ -3,7 +3,6 @@ import {
   childrenOf,
   documentEquals,
   emptyDocument,
-  parentKey,
   withNode,
   withoutNode,
 } from '../../src/model/document';
@@ -20,11 +19,6 @@ const node = (id: string, parentId: string | null): CrystalNode => ({
 });
 
 describe('document helpers', () => {
-  it('keys page roots by page and children by parent', () => {
-    expect(parentKey('p1', null)).toBe('page:p1');
-    expect(parentKey('p1', 'frame')).toBe('node:frame');
-  });
-
   it('withNode appends to sibling order and childrenOf reads it back', () => {
     let doc = emptyDocument();
     doc = { ...doc, pages: [{ id: 'p1', name: 'Home' }] };

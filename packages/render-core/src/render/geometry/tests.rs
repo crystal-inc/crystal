@@ -548,7 +548,7 @@ fn rounded_radial_preview_matches_committed_contour_after_live_box_and_corner_ov
                 h: 100.0,
                 corner_radius: [4.0; 4],
                 corner_smoothing: smoothing,
-                radial: Some(radial.clone()),
+                radial: Some(radial),
                 ..Shape::default()
             };
             let mut modifiers = Modifiers::new();
@@ -886,7 +886,8 @@ fn registry_lod_capability_controls_path_builders() {
         fill_rule: FillRule::NonZero,
         sub_paths: vec![ripple_subpath(150)],
     };
-    for kind in [Kind::Path] {
+    {
+        let kind = Kind::Path;
         let shape = Shape {
             id: 1,
             kind: kind.clone(),

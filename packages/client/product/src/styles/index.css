@@ -973,6 +973,24 @@
     0 0 1px rgb(255 255 255 / 0.1), 0 1px 3px rgb(0 0 0 / 0.4);
 }
 
+/* The app-corner toast, drawn as the dashboard's floating cards are (Crystal UI `bg.raised`,
+   `shadow.raised`, `text.primary`); it renders in a portal, outside any surface's scope. */
+:root {
+  --toast-bg: #ffffff;
+  --toast-text: #111111;
+  --toast-shadow:
+    0 0 1px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.08),
+    0 6px 16px -2px rgb(0 0 0 / 0.06);
+}
+
+.dark {
+  --toast-bg: #303030;
+  --toast-text: #e8e8e8;
+  --toast-shadow:
+    0 0 1px rgb(255 255 255 / 0.1), 0 2px 6px rgb(0 0 0 / 0.5),
+    0 6px 16px -2px rgb(0 0 0 / 0.4);
+}
+
 /* The workspace dashboard, built to its design: the Crystal UI tokens it is drawn with (Light /
    Dark), named after their token. The prompt's tray and the shared contour shadow are mapped onto
    the same values so the composer reads as part of this surface. */
@@ -982,6 +1000,9 @@
   --dashboard-surface: #ffffff; /* color.bg.surface */
   --dashboard-control: #e8e8e8; /* color.bg.control */
   --dashboard-well: var(--app-control-well-bg);
+  /* Notices on the dashboard take the quick actions' well, so an error reads as one of them. */
+  --notice-surface: var(--dashboard-well);
+  --notice-surface-hover: var(--dashboard-control);
   --dashboard-raised: var(--app-control-raised-bg);
   --dashboard-mark: #f2f3f5;
   --dashboard-raised-hover: #f4f4f4;

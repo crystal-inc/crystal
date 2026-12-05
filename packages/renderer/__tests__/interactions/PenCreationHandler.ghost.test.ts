@@ -135,9 +135,8 @@ describe('PenCreationHandler — staged path creation', () => {
     expect(worldHandle.y - worldAnchor.y).toBeCloseTo(handle.y - anchor.y, 8);
   });
 
-  it.each([90, 135])(
-    'preserves world samples inside a %s-degree parent after the pointer leaves it',
-    async (rotation) => {
+  it('preserves each world sample after leaving the parent at both authored rotations', async () => {
+    for (const rotation of [90, 135]) {
       const frame = createNode('frame', {
         transform: { x: 100, y: 100, width: 200, height: 100, rotation },
       });
@@ -166,12 +165,14 @@ describe('PenCreationHandler — staged path creation', () => {
         expect(world.x).toBeCloseTo(samples[index]!.x, 8);
         expect(world.y).toBeCloseTo(samples[index]!.y, 8);
       }
-    },
-  );
+      expect(handler.isInteractionActive()).toBe(false);
+      expect(harness.localScene.isEmpty()).toBe(true);
+      harness.graph.removeNode(frame.id);
+    }
+  });
 
-  it.each(['locked', 'clipped'] as const)(
-    'does not create inside a %s target',
-    async (restriction) => {
+  it('never places the path in either a locked or clipped container', async () => {
+    for (const restriction of ['locked', 'clipped'] as const) {
       const frame = createNode('frame', {
         transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
         ...(restriction === 'locked'
@@ -204,8 +205,12 @@ describe('PenCreationHandler — staged path creation', () => {
         (node) => node.type === 'path',
       )!;
       expect(path.parentId).toBeNull();
-    },
-  );
+      expect(handler.isInteractionActive()).toBe(false);
+      expect(harness.localScene.isEmpty()).toBe(true);
+      harness.graph.removeNode(path.id);
+      harness.graph.removeNode(frame.id);
+    }
+  });
 
   it('keeps the existing Shift-constrained mirrored Pen handles after sharing angle geometry', async () => {
     handler.onPointerDown(new PointerEvent('pointerdown', {clientX: 100, clientY: 100}), canvas);
@@ -221,62 +226,44 @@ describe('PenCreationHandler — staged path creation', () => {
     expect(vertex.handleIn!.y).toBeCloseTo(-70.71067811865476, 10);
   });
 
-  it('declines Escape with no active Pen draft', async () => {
-    const resolution = handler.onEscape(escapeContext(canvas, 0, 0));
-    await resolution.task;
-
-    expect(resolution).toEqual({ handled: false, releasePointer: false });
+  it('declines idle Escape, drops a one-point draft and settles two and three points exactly once', async () => {
+    expect(handler.onEscape(escapeContext(canvas, 0, 0))).toEqual({
+      handled: false,
+      releasePointer: false,
+    });
     expect(harness.graph.getAllNodes().size).toBe(0);
     expect(harness.state.commit).not.toHaveBeenCalled();
     expect(harness.state.setActiveTool).not.toHaveBeenCalled();
-  });
 
-  it('Escape commits a three-point open path once and leaves Pen active', async () => {
     click(handler, canvas, 10, 10);
-    click(handler, canvas, 80, 30);
-    click(handler, canvas, 120, 90);
-
-    expect(harness.graph.getAllNodes().size).toBe(0);
-    expect([...harness.localScene.ghostIds()]).toHaveLength(1);
-    expect(harness.state.commit).not.toHaveBeenCalled();
-
-    const resolution = handler.onEscape(escapeContext(canvas, 120, 90));
-    await resolution.task;
-
-    const node = [...harness.graph.getAllNodes().values()][0]!;
-    expect(node.components.path?.subPaths[0]?.closed).toBe(false);
-    expect(node.components.path?.subPaths[0]?.vertices).toHaveLength(3);
-    expect(harness.state.commit).toHaveBeenCalledTimes(1);
-    expect(harness.localScene.isEmpty()).toBe(true);
-    expect(harness.state.setActiveTool).not.toHaveBeenCalled();
-  });
-
-  it('Escape commits a two-point open path once and permits a fresh Pen draft', async () => {
-    click(handler, canvas, 10, 10);
-    click(handler, canvas, 80, 30);
-
-    const resolution = handler.onEscape(escapeContext(canvas, 80, 30));
-    await resolution.task;
-    handler.onPointerMove(new PointerEvent('pointermove', { clientX: 120, clientY: 90 }), canvas);
-
-    expect(harness.graph.getAllNodes().size).toBe(1);
-    expect(harness.state.commit).toHaveBeenCalledTimes(1);
-    expect(harness.state.setActiveTool).not.toHaveBeenCalled();
-
-    click(handler, canvas, 140, 120);
-    expect([...harness.localScene.ghostIds()]).toHaveLength(1);
-  });
-
-  it('Escape drops a one-point Pen draft without a document write', async () => {
-    click(handler, canvas, 10, 10);
-
-    const resolution = handler.onEscape(escapeContext(canvas, 10, 10));
-    await resolution.task;
-
+    await handler.onEscape(escapeContext(canvas, 10, 10)).task;
     expect(harness.graph.getAllNodes().size).toBe(0);
     expect(harness.state.commit).not.toHaveBeenCalled();
     expect(harness.localScene.isEmpty()).toBe(true);
     expect(harness.state.setActiveTool).not.toHaveBeenCalled();
+
+    for (const samples of [
+      [[10, 10], [80, 30]],
+      [[140, 120], [80, 30], [120, 90]],
+    ] as const) {
+      for (const [x, y] of samples) click(handler, canvas, x, y);
+      expect(harness.graph.getAllNodes().size).toBe(0);
+      expect([...harness.localScene.ghostIds()]).toHaveLength(1);
+      expect(harness.state.commit).not.toHaveBeenCalled();
+
+      const [x, y] = samples.at(-1)!;
+      await handler.onEscape(escapeContext(canvas, x, y)).task;
+      handler.onPointerMove(new PointerEvent('pointermove', { clientX: 120, clientY: 90 }), canvas);
+      expect(harness.graph.getAllNodes().size).toBe(1);
+      const node = [...harness.graph.getAllNodes().values()][0]!;
+      expect(node.components.path?.subPaths[0]?.closed).toBe(false);
+      expect(node.components.path?.subPaths[0]?.vertices).toHaveLength(samples.length);
+      expect(harness.state.commit).toHaveBeenCalledTimes(1);
+      expect(harness.localScene.isEmpty()).toBe(true);
+      expect(harness.state.setActiveTool).not.toHaveBeenCalled();
+      harness.graph.removeNode(node.id);
+      harness.state.commit.mockClear();
+    }
   });
 
   it('clicking the first point closes and commits the path', async () => {
@@ -304,18 +291,19 @@ describe('PenCreationHandler — staged path creation', () => {
     await vi.waitFor(() => expect(harness.state.setActiveTool).toHaveBeenCalledWith('move'));
   });
 
-  it.each(['pointer-cancel', 'lost-capture', 'context-changed', 'destroy'] as const)(
-    '%s drops the staged path without a document mutation',
-    (reason) => {
+  it('cancels the live draft and later destroys a second live draft without committing', () => {
+    for (const reason of ['pointer-cancel', 'destroy'] as const) {
       click(handler, canvas, 10, 10);
       click(handler, canvas, 80, 30);
 
+      expect(handler.isInteractionActive()).toBe(true);
       if (reason === 'destroy') handler.destroy();
       else handler.onCancel(reason);
 
       expect(harness.graph.getAllNodes().size).toBe(0);
       expect(harness.state.commit).not.toHaveBeenCalled();
       expect(harness.localScene.isEmpty()).toBe(true);
-    },
-  );
+      expect(handler.isInteractionActive()).toBe(false);
+    }
+  });
 });

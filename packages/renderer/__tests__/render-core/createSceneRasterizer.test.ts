@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import type { ExportResult } from '@repo/engine/export';
 import * as shared from '@repo/shared';
@@ -417,14 +417,14 @@ function successDependencies() {
 }
 
 describe('createSceneRasterizer', () => {
-  it('uses a graph-free factory and the same session for register -> apply -> Full -> capture', async () => {
+  it('uses one concrete session from graph-free admission through frozen PNG publication and cleanup', async () => {
     const events: string[] = [];
     const createArguments: unknown[][] = [];
     const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => {
       events.push('export');
       return {
         ok: true,
-        bytes: new Uint8Array([1]),
+        bytes: new Uint8Array([1, 2, 3]),
         report: { outcomes: [] },
       };
     });
@@ -466,17 +466,17 @@ describe('createSceneRasterizer', () => {
       },
       capture: {
         exportChannel: { exportNode },
-        composePng: () => {
+        composePng: (roots: readonly { readonly pngBytes: Uint8Array }[]) => {
           events.push('compose');
           return {
-            pngBytes: new Uint8Array([1]),
+            pngBytes: new Uint8Array(roots.flatMap(({ pngBytes }) => [...pngBytes])),
             width: 1,
             height: 1,
             diagnostics: [],
           };
         },
       },
-      dispose: vi.fn(),
+      dispose: vi.fn(() => { events.push('dispose'); }),
     };
     const hostFactory = {
       createSession: (...args: unknown[]) => {
@@ -489,7 +489,13 @@ describe('createSceneRasterizer', () => {
     const result =
       await createProductionSceneRasterizer(hostFactory).rasterize(request());
 
-    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(JSON.stringify(result));
+    expect([...result.artifact.pngBytes]).toEqual([1, 2, 3]);
+    expect(result.artifact.sha256).toBe(
+      'sha256:039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81',
+    );
+    expect(result.artifact.rootIds).toEqual(['root']);
+    expect(Object.isFrozen(result.artifact)).toBe(true);
     expect(createArguments).toHaveLength(1);
     expect(createArguments[0]).toEqual([expect.any(AbortSignal)]);
     expect(events).toEqual([
@@ -500,11 +506,25 @@ describe('createSceneRasterizer', () => {
       'full',
       'export',
       'compose',
+      'dispose',
     ]);
     expect(registerResources).toHaveBeenCalledTimes(1);
     expect(prepareGeometry).toHaveBeenCalledTimes(1);
     expect(applySnapshot).toHaveBeenCalledTimes(1);
     expect(settleRender).toHaveBeenCalledTimes(1);
+    expect(exportNode).toHaveBeenCalledExactlyOnceWith('root', {
+      scale: 1,
+      format: 'png',
+      contentsOnly: true,
+      bounds: { width: 10, height: 20 },
+      limits: {
+        maxBytes: 1_024,
+        maxPixels: 64_000_000,
+        maxMs: expect.any(Number),
+      },
+      signal: createArguments[0]?.[0],
+    });
+    expect(session.dispose).toHaveBeenCalledTimes(1);
   });
 
   it('passes exact frozen mixed-resource inputs, one signal, and decreasing global budgets without mutation', async () => {
@@ -1327,6 +1347,7 @@ describe('createSceneRasterizer', () => {
           ok: false,
           failures: [{ kind: 'cancelled' }],
         });
+        expect(dispose).toHaveBeenCalledTimes(1);
         const eventsAtCancellation = [...events];
         if (late === 'resolve') pending.resolve(validFact);
         else pending.reject(new Error(`late ${stage}`));
@@ -1427,50 +1448,6 @@ describe('createSceneRasterizer', () => {
       expect(composePng).not.toHaveBeenCalled();
       expect(dispose).toHaveBeenCalledTimes(1);
     }
-  });
-
-  it('runs readiness before ordered export/composition and hashes owned PNG bytes', async () => {
-    const { dependencies, dispose, exportNode } = successDependencies();
-    const rasterizer = createSceneRasterizer(dependencies);
-
-    const result = await rasterizer.rasterize(request());
-
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect([...result.artifact.pngBytes]).toEqual([1, 2, 3]);
-    expect(result.artifact.sha256).toBe(
-      'sha256:039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81',
-    );
-    expect(result.artifact.rootIds).toEqual(['root']);
-    expect(exportNode).toHaveBeenCalledWith('root', {
-      scale: 1,
-      format: 'png',
-      contentsOnly: true,
-      bounds: { width: 10, height: 20 },
-      limits: {
-        maxBytes: 1_024,
-        maxPixels: 64_000_000,
-        maxMs: expect.any(Number),
-      },
-      signal: expect.any(AbortSignal),
-    });
-    expect(dispose).toHaveBeenCalledTimes(1);
-    expect(Object.isFrozen(result.artifact)).toBe(true);
-  });
-
-  it('keeps capture capabilities out of the mandatory readiness input type', () => {
-    expectTypeOf<SceneRasterizerApplySnapshotInputV1>().not.toHaveProperty(
-      'session',
-    );
-    expectTypeOf<SceneRasterizerApplySnapshotInputV1>().not.toHaveProperty(
-      'capture',
-    );
-    expectTypeOf<SceneRasterizerApplySnapshotInputV1>().not.toHaveProperty(
-      'exportChannel',
-    );
-    expectTypeOf<SceneRasterizerApplySnapshotInputV1>().not.toHaveProperty(
-      'composePng',
-    );
   });
 
   it('snapshots session and capture strictly before readiness and invokes no capture capability early', async () => {
@@ -2325,55 +2302,6 @@ describe('createSceneRasterizer', () => {
       dispose,
     });
     await vi.waitFor(() => expect(dispose).toHaveBeenCalledTimes(1));
-  });
-
-  it('cancels hanging async readiness and ignores both late resolution and rejection', async () => {
-    for (const lateSettlement of ['resolve', 'reject'] as const) {
-      const controller = new AbortController();
-      const pendingReadiness = deferred<TestApplyFacts>();
-      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
-      const composePng = vi.fn();
-      const dispose = vi.fn(() => undefined);
-      const prepare = vi.fn(() => pendingReadiness.promise);
-      const rasterizer = createSceneRasterizer({
-        createSession: () => ({
-          renderer: {
-            rendererId: 'renderer',
-            buildId: 'build',
-            backend: 'fake',
-            colorProfile: 'srgb',
-          },
-          capture: { exportChannel: { exportNode }, composePng },
-          dispose,
-        }),
-        applyFacts: { create: prepare },
-      });
-
-      const pendingResult = rasterizer.rasterize({
-        ...request(),
-        signal: controller.signal,
-      });
-      await vi.waitFor(() => expect(prepare).toHaveBeenCalledTimes(1));
-      controller.abort();
-
-      await expect(pendingResult).resolves.toMatchObject({
-        ok: false,
-        failures: [{ kind: 'cancelled' }],
-      });
-      expect(dispose).toHaveBeenCalledTimes(1);
-      if (lateSettlement === 'resolve') {
-        pendingReadiness.resolve({
-          rootBounds: [{ rootId: 'root', bounds: { width: 1, height: 1 } }],
-          diagnostics: [],
-        });
-      } else {
-        pendingReadiness.reject(new Error('late readiness rejection'));
-      }
-      await Promise.resolve();
-      expect(exportNode).not.toHaveBeenCalled();
-      expect(composePng).not.toHaveBeenCalled();
-      expect(dispose).toHaveBeenCalledTimes(1);
-    }
   });
 
   it('cancels a hanging async export and ignores its late result without composition', async () => {

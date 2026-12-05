@@ -36,9 +36,9 @@ use std::sync::Arc;
 /// `last_used` is the frame the asset's GPU texture was last referenced by a
 /// VISIBLE node — the LRU key for cold-asset eviction.
 ///
-/// CONSCIOUS DEVIATION (matrix §7, C.9): decode runs on the RENDER THREAD at
-/// first paint (the `render()` post-pass), not off-thread — off-thread decode is
-/// a phase-8 optimization.
+/// Decoding and resampling run on `RasterPrep`'s workers where the host has
+/// threads (native); the render thread only uploads finished rasters. Without
+/// threads (wasm) they run inline at first paint (the `render()` post-pass).
 pub(crate) struct AssetEntry {
     pub(super) registration: Arc<AssetRegistration>,
     /// The decoded raster (non-texture / CPU-backed), kept across GPU eviction
@@ -70,6 +70,10 @@ pub(crate) struct AssetEntry {
     /// Frame index this asset's GPU texture was last referenced by a visible
     /// node (the cold-asset LRU key).
     pub(super) last_used: u64,
+    /// The source's native pixel size, set only on an EXPORT-local entry whose
+    /// `cpu_source` was downsampled to the size the export draws it at. `None`
+    /// means `cpu_source` is the native raster.
+    pub(super) export_native_px: Option<(u32, u32)>,
 }
 
 impl AssetEntry {
@@ -82,6 +86,7 @@ impl AssetEntry {
             upload_px: (0, 0),
             target_px: (0, 0),
             last_used: 0,
+            export_native_px: None,
         }
     }
 
@@ -99,12 +104,6 @@ impl AssetEntry {
 /// `AssetFootprint`'s doc for why this carries BOTH a MAX (upload sizing) and a
 /// MIN (mipmap gate — FIX #6) rollup, not a single `(w, h)` pair.
 type AssetFootprints = std::collections::HashMap<u32, AssetFootprint>;
-
-/// FIX #17 — CPU-SIDE ASSET BUDGET: the byte cap on the RE-DERIVABLE decoded
-/// rasters (`cpu_source` of ENCODED-path entries). 128 MiB ≈ 32 full-HD RGBA
-/// rasters — roomy for a heavy editing session, small next to the wasm heap
-/// ceiling the unbounded growth was marching toward. (Flutter's `ImageCache`
-/// ships 100 MB for the same role; we round to a power of two.)
 
 /// Estimated CPU bytes a resident `cpu_source` holds: `w × h × 4`. For the RGBA
 /// path this is exact (a real raster); for the encoded path `cpu_source` is a
@@ -191,9 +190,9 @@ pub(super) fn enforce_cpu_asset_budget(
 /// footprint aggregate captured this frame so the post-paint decode can apply
 /// the sizing + mipmap gate against the just-learned native size.
 pub(super) struct DeferredDecode {
-    asset_id: u32,
+    pub(super) asset_id: u32,
     footprint: AssetFootprint,
-    animation_only: bool,
+    pub(super) animation_only: bool,
 }
 
 /// DECODE/UPLOAD PRE-PASS (C.5 + 8e.1). Walk the pool for VISIBLE `Kind::Image`
@@ -228,11 +227,13 @@ pub(super) fn decode_referenced_assets(
         frame_start_ms + decode_deadline_ms,
     );
     state.resource_needs.uploads_pending = false;
+    state.resource_needs.pending_uploads.clear();
     state.resource_needs.animation_uploads_pending = false;
     state.resource_needs.animation_images = state.animation_player.image_needs(
         &state.animation_clips,
         &state.viewport,
         state.lod_flags.show_labels,
+        state.animation_frame_ms,
     );
     let factor = state.bake_viewport().factor();
     let mut footprints = AssetFootprints::new();
@@ -245,19 +246,17 @@ pub(super) fn decode_referenced_assets(
         if need.visible {
             visible_assets.insert(need.asset);
         }
-        let native = state
-            .assets
-            .get(&need.asset)
-            .and_then(|entry| entry.cpu_source.as_ref());
-        let (dw, dh) = if let Some(native) = native {
-            fit_device_footprint(
-                need.fit,
-                need.width,
-                need.height,
-                native.width() as f32,
-                native.height() as f32,
-                factor,
-            )
+        // The native size: the decoded source's, else the encoded header's, so
+        // a first decode is prepared for the fit-aware footprint too.
+        let native = state.assets.get(&need.asset).and_then(|entry| match &entry.cpu_source {
+            Some(src) => Some((src.width() as f32, src.height() as f32)),
+            None => entry
+                .registration
+                .pixel_dimensions()
+                .map(|(w, h)| (w as f32, h as f32)),
+        });
+        let (dw, dh) = if let Some((native_w, native_h)) = native {
+            fit_device_footprint(need.fit, need.width, need.height, native_w, native_h, factor)
         } else {
             (need.width * factor, need.height * factor)
         };
@@ -289,7 +288,27 @@ pub(super) fn decode_referenced_assets(
     // post-paint upgrade shares the SAME frame budget (read live via the metric),
     // so a frame with N first-decodes + M re-uploads never exceeds the cap total.
     {
-        let RenderState { assets, ctx, .. } = state;
+        let RenderState {
+            assets,
+            ctx,
+            raster_prep,
+            admission,
+            ..
+        } = state;
+        let upload_start_count = crate::metrics::image_uploads_this_frame();
+        // An upload is one atomic GPU copy: admit it only while it is predicted
+        // to end inside the slice, and not at all on a frame that owes tiles.
+        let upload_allowance = |clock_ms: f64,
+                                admission: &super::frame_admission::FrameAdmission,
+                                bytes: f64| {
+            let uploads = crate::metrics::image_uploads_this_frame();
+            let started = uploads.saturating_sub(upload_start_count);
+            if admission.admit_upload(started, clock_ms - frame_start_ms, decode_deadline_ms, bytes) {
+                MAX_IMAGE_UPLOADS_PER_FRAME.saturating_sub(uploads)
+            } else {
+                0
+            }
+        };
         // UPLOAD ORDER — VISIBLE FIRST, then DETERMINISTIC (asset id). The
         // footprints map iterates in arbitrary HashMap order, so under the
         // per-frame upload budget (`MAX_IMAGE_UPLOADS_PER_FRAME`) an ON-SCREEN
@@ -316,6 +335,7 @@ pub(super) fn decode_referenced_assets(
                     state.resource_needs.animation_uploads_pending = true;
                 } else {
                     state.resource_needs.uploads_pending = true;
+                    state.resource_needs.pending_uploads.insert(asset_id);
                 }
                 continue;
             }
@@ -329,13 +349,24 @@ pub(super) fn decode_referenced_assets(
             // Already-decoded paths (hot or evicted-with-source) → resolve now: the
             // gate decision is known (native size in hand) and any re-upload is cheap.
             if entry.cpu_source.is_some() || entry.gpu_texture.is_some() {
-                let remaining = MAX_IMAGE_UPLOADS_PER_FRAME
-                    .saturating_sub(crate::metrics::image_uploads_this_frame());
                 // Over budget → leave this asset's texture as-is for this frame (stale
                 // blit or placeholder); it's still referenced next frame, so it retries
                 // then. The timeslice spreads a big batch across frames (no 2.5s freeze).
-                match ensure_asset_uploaded(entry, ctx, footprint, remaining) {
-                    UploadOutcome::Uploaded => newly_uploaded.push(asset_id),
+                let upload_started = std::cell::Cell::new(None);
+                let budget = |bytes| {
+                    let now = clock.now_ms();
+                    upload_started.set(Some(now));
+                    upload_allowance(now, admission, bytes)
+                };
+                match ensure_asset_uploaded(entry, ctx, raster_prep, asset_id, footprint, budget) {
+                    UploadOutcome::Uploaded => {
+                        if let Some(start) = upload_started.get() {
+                            admission
+                                .upload
+                                .observe(clock.now_ms() - start, uploaded_bytes(entry));
+                        }
+                        newly_uploaded.push(asset_id)
+                    }
                     // A resident old texture supplies coverage, but its required
                     // replacement must still keep the render loop awake.
                     UploadOutcome::Deferred => {
@@ -343,13 +374,38 @@ pub(super) fn decode_referenced_assets(
                             state.resource_needs.animation_uploads_pending = true;
                         } else {
                             state.resource_needs.uploads_pending = true;
+                            state.resource_needs.pending_uploads.insert(asset_id);
                         }
                     }
                     UploadOutcome::Skipped => {}
                 }
                 continue;
             }
-            // First-decode path → DEFER past paint (placeholder this frame, pop next).
+            // A first decode the preparation pool has finished lands now: taking
+            // it is an upload, not a decode, so its users repaint this frame.
+            if raster_prep.finished(asset_id, &entry.registration) {
+                let upload_started = std::cell::Cell::new(None);
+                let budget = |bytes| {
+                    let now = clock.now_ms();
+                    upload_started.set(Some(now));
+                    upload_allowance(now, admission, bytes)
+                };
+                match ensure_asset_uploaded(entry, ctx, raster_prep, asset_id, footprint, budget) {
+                    UploadOutcome::Uploaded => {
+                        if let Some(start) = upload_started.get() {
+                            admission
+                                .upload
+                                .observe(clock.now_ms() - start, uploaded_bytes(entry));
+                        }
+                        newly_uploaded.push(asset_id);
+                        continue;
+                    }
+                    UploadOutcome::Skipped => continue,
+                    UploadOutcome::Deferred => {}
+                }
+            }
+            // First-decode path → DEFER past paint (placeholder this frame, pop
+            // once prepared).
             deferred.push(DeferredDecode {
                 asset_id,
                 footprint,
@@ -362,6 +418,14 @@ pub(super) fn decode_referenced_assets(
         super::resource_needs::invalidate_resource_users(state, asset_id);
     }
     deferred
+}
+
+/// What the resident texture of `entry` copied to the GPU.
+fn uploaded_bytes(entry: &AssetEntry) -> f64 {
+    super::raster::texture_bytes(
+        (entry.upload_px.0.max(0) as u32, entry.upload_px.1.max(0) as u32),
+        entry.mipmapped,
+    )
 }
 
 /// FIX #22 — S1 BUDGET for the post-paint upgrade loop. Whether the loop should
@@ -443,9 +507,17 @@ pub(super) fn upgrade_deferred_assets(
         // LEVER 3: share the frame's upload budget with the pre-paint pass — once
         // exhausted, the upload is deferred (placeholder persists, retried next
         // frame), spreading a big first-paint batch across frames.
-        let remaining =
-            MAX_IMAGE_UPLOADS_PER_FRAME.saturating_sub(crate::metrics::image_uploads_this_frame());
-        match ensure_asset_uploaded(entry, &mut state.ctx, d.footprint, remaining) {
+        let remaining = |_| {
+            MAX_IMAGE_UPLOADS_PER_FRAME.saturating_sub(crate::metrics::image_uploads_this_frame())
+        };
+        match ensure_asset_uploaded(
+            entry,
+            &mut state.ctx,
+            &mut state.raster_prep,
+            d.asset_id,
+            d.footprint,
+            remaining,
+        ) {
             UploadOutcome::Uploaded => {
                 super::resource_needs::invalidate_resource_users(state, d.asset_id);
                 if d.animation_only {
@@ -512,6 +584,7 @@ impl RenderState {
     pub fn register_asset(&mut self, id: u32, bytes: Vec<u8>) {
         let registration = Arc::new(AssetRegistration::encoded(bytes));
         super::resource_needs::invalidate_resource_users(self, id);
+        self.raster_prep.forget(id);
         self.assets.register(id, registration, None);
     }
 
@@ -537,7 +610,13 @@ impl RenderState {
         let cpu_source = raster_from_rgba(&rgba, w, h);
         let registration = Arc::new(AssetRegistration::rgba(rgba, w, h));
         super::resource_needs::invalidate_resource_users(self, id);
+        self.raster_prep.forget(id);
         self.assets.register(id, registration, cpu_source);
+    }
+
+    /// Block until no image preparation is running (bounded by `timeout`).
+    pub(crate) fn wait_for_image_preparation(&mut self, timeout: std::time::Duration) -> bool {
+        self.raster_prep.wait_idle(timeout)
     }
 
     /// Drop a registered image asset (frees its bytes + any cached decode). A
@@ -545,6 +624,7 @@ impl RenderState {
     /// No-op for an unknown id.
     pub fn unregister_asset(&mut self, id: u32) {
         super::resource_needs::invalidate_resource_users(self, id);
+        self.raster_prep.forget(id);
         self.assets.remove(id);
     }
 
@@ -740,6 +820,7 @@ mod rgba_asset_tests {
             upload_px: (0, 0),
             target_px: (0, 0),
             last_used: 0,
+            export_native_px: None,
         };
         // cpu_source present → the `from_encoded` decode branch is unreachable.
         assert!(
@@ -770,29 +851,7 @@ mod upgrade_budget_tests {
     //! per-frame deadline is spent, leaving the rest for the next call.
 
     use super::upgrade_budget_exhausted;
-    use crate::render::Clock;
-
-    /// Advances by a fixed `step` on every `now_ms()` call — deterministic,
-    /// mirrors the `FakeClock` used by `run_frame`'s own tests.
-    struct FakeClock {
-        t: std::cell::Cell<f64>,
-        step: f64,
-    }
-    impl FakeClock {
-        fn new(step: f64) -> Self {
-            Self {
-                t: std::cell::Cell::new(0.0),
-                step,
-            }
-        }
-    }
-    impl Clock for FakeClock {
-        fn now_ms(&self) -> f64 {
-            let v = self.t.get();
-            self.t.set(v + self.step);
-            v
-        }
-    }
+    use crate::render::{test_fixtures::FakeClock, Clock};
 
     #[test]
     fn first_item_always_proceeds_even_with_zero_budget() {
@@ -874,6 +933,7 @@ mod cpu_budget_tests {
             upload_px: (0, 0),
             target_px: (0, 0),
             last_used,
+            export_native_px: None,
         }
     }
 
@@ -887,6 +947,7 @@ mod cpu_budget_tests {
             upload_px: (0, 0),
             target_px: (0, 0),
             last_used,
+            export_native_px: None,
         }
     }
 
@@ -990,6 +1051,7 @@ mod cpu_budget_tests {
             upload_px: (0, 0),
             target_px: (0, 0),
             last_used: 1,
+            export_native_px: None,
         };
         // Materialize once (the "first decode"), then budget-drop it.
         assert!(ensure_cpu_source(&mut entry), "valid PNG decodes");

@@ -80,6 +80,7 @@ use super::super::apply_delta_v2::{Cursor, DeltaError};
 use super::types::*;
 use crate::delta::generated_layout_v2::*;
 use crate::render::animations::player::{AnimationInstance, Placement};
+use crate::render::animations::transition::{FadeCurve, TintFade, WorldPlacementTransition};
 
 /// Read a world box at fixed offsets relative to `base`. The offsets for
 /// x/y/w/h/rotation are identical across the selection / hover / label records
@@ -618,7 +619,14 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
         if id == 0
             || clip_id == 0
             || !ids.insert(id)
-            || flags & !7 != 0
+            || flags
+                & !(ANIMATION_INSTANCE_FLAG_SCREEN
+                    | ANIMATION_INSTANCE_FLAG_REDUCED_MOTION
+                    | ANIMATION_INSTANCE_FLAG_LABELS
+                    | ANIMATION_INSTANCE_FLAG_PLACEMENT_TRANSITION
+                    | ANIMATION_INSTANCE_FLAG_TINT_FADE
+                    | ANIMATION_INSTANCE_FLAG_FOLLOW_NODE)
+                != 0
             || !elapsed.is_finite()
             || elapsed < 0.
             || n > ANIMATION_MAX_TINTS
@@ -643,8 +651,69 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
             .chunks_exact(4)
             .map(|r| u32_at(r, 0))
             .collect();
+        let placement_transition = if flags & ANIMATION_INSTANCE_FLAG_PLACEMENT_TRANSITION != 0 {
+            let bytes = c.take(ANIMATION_PLACEMENT_TRANSITION_SIZE)?;
+            let start_ms = f32_at(bytes, ANIMATION_PLACEMENT_TRANSITION_OFFSET_START_MS);
+            let duration_ms = f32_at(bytes, ANIMATION_PLACEMENT_TRANSITION_OFFSET_DURATION_MS);
+            let from: [f32; 8] = std::array::from_fn(|n| {
+                f32_at(
+                    bytes,
+                    if n < 4 {
+                        ANIMATION_PLACEMENT_TRANSITION_OFFSET_FROM0 + n * 4
+                    } else {
+                        ANIMATION_PLACEMENT_TRANSITION_OFFSET_FROM1 + (n - 4) * 4
+                    },
+                )
+            });
+            if flags & ANIMATION_INSTANCE_FLAG_SCREEN != 0
+                || !valid_transition_time(start_ms, duration_ms)
+                || !from.iter().all(|v| v.is_finite())
+            {
+                return Err(DeltaError::Truncated);
+            }
+            Some(WorldPlacementTransition {
+                start_ms: start_ms.into(),
+                duration_ms: duration_ms.into(),
+                from,
+            })
+        } else {
+            None
+        };
+        let tint_fade = if flags & ANIMATION_INSTANCE_FLAG_TINT_FADE != 0 {
+            let bytes = c.take(ANIMATION_TINT_FADE_SIZE)?;
+            let start_ms = f32_at(bytes, ANIMATION_TINT_FADE_OFFSET_START_MS);
+            let duration_ms = f32_at(bytes, ANIMATION_TINT_FADE_OFFSET_DURATION_MS);
+            let opacity = f32_at(bytes, ANIMATION_TINT_FADE_OFFSET_OPACITY);
+            if !valid_transition_time(start_ms, duration_ms) || !(0. ..=1.).contains(&opacity) {
+                return Err(DeltaError::Truncated);
+            }
+            let curve = match u32_at(bytes, ANIMATION_TINT_FADE_OFFSET_EASING) {
+                ANIMATION_EASING_LINEAR => FadeCurve::Linear,
+                ANIMATION_EASING_EASE_OUT_CUBIC => FadeCurve::CubicOut,
+                _ => return Err(DeltaError::Truncated),
+            };
+            Some(TintFade {
+                start_ms: start_ms.into(),
+                duration_ms: duration_ms.into(),
+                opacity: opacity.into(),
+                curve,
+            })
+        } else {
+            None
+        };
+        // A followed node anchors a WORLD quad; a screen placement has no box to follow.
+        let follow_node = if flags & ANIMATION_INSTANCE_FLAG_FOLLOW_NODE != 0 {
+            let node = u32_at(c.take(ANIMATION_FOLLOW_NODE_SIZE)?, ANIMATION_FOLLOW_NODE_OFFSET_NODE_ID);
+            if flags & ANIMATION_INSTANCE_FLAG_SCREEN != 0 {
+                return Err(DeltaError::Truncated);
+            }
+            Some(node)
+        } else {
+            None
+        };
         state.animations.push(AnimationInstance {
             id,
+            follow_node,
             clip_id,
             generation: u32_at(r, ANIMATION_INSTANCE_OFFSET_GENERATION),
             elapsed_ms: elapsed as f64,
@@ -660,10 +729,15 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
             },
             reduced_motion: flags & 2 != 0,
             labels: flags & 4 != 0,
+            placement_transition,
             tints,
+            tint_fade,
         });
     }
 
+    if flags & crate::delta::generated_layout_v2::CHROME_HEADER_FLAG_HAS_FRAME_GROWTH != 0 {
+        decode_frame_growth(&mut c, &mut state)?;
+    }
     // -- trailing UTF-8 blob: label texts then cursor names, in record order
     // EVERY label record's slice is taken, kept or not — the blob is positional,
     // so skipping one would hand the next label the wrong name.
@@ -689,4 +763,76 @@ fn take_blob_str(c: &mut Cursor, len: usize) -> Result<String, DeltaError> {
     std::str::from_utf8(slice)
         .map(str::to_owned)
         .map_err(|_| DeltaError::Truncated)
+}
+
+fn decode_frame_growth(c: &mut Cursor, state: &mut ChromeState) -> Result<(), DeltaError> {
+    use crate::delta::generated_layout_v2::*;
+    use crate::render::animations::frame_growth::{FrameGrowthPlacement, FrameHeightTransition};
+    use crate::render::animations::player::Placement;
+    let header = c.take(ANIMATION_FRAME_GROWTH_HEADER_SIZE)?;
+    let count = u16_at(header, ANIMATION_FRAME_GROWTH_HEADER_OFFSET_TRACKS) as usize;
+    let links = u16_at(header, ANIMATION_FRAME_GROWTH_HEADER_OFFSET_PLACEMENTS) as usize;
+    if count > ANIMATION_MAX_FRAME_GROWTH_TRACKS || links > state.animations.len() {
+        return Err(DeltaError::Truncated);
+    }
+    let f64_at = |r: &[u8], n: usize| f64::from_le_bytes(r[n..n + 8].try_into().unwrap());
+    let mut nodes = std::collections::HashSet::new();
+    for _ in 0..count {
+        let r = c.take(ANIMATION_FRAME_GROWTH_TRACK_SIZE)?;
+        let t = FrameHeightTransition {
+            id: u32_at(r, ANIMATION_FRAME_GROWTH_TRACK_OFFSET_NODE_ID),
+            generation: u32_at(r, ANIMATION_FRAME_GROWTH_TRACK_OFFSET_GENERATION),
+            previous_generation: u32_at(r, ANIMATION_FRAME_GROWTH_TRACK_OFFSET_PREVIOUS_GENERATION),
+            from: f64_at(r, ANIMATION_FRAME_GROWTH_TRACK_OFFSET_FROM_HEIGHT),
+            to: f64_at(r, ANIMATION_FRAME_GROWTH_TRACK_OFFSET_TO_HEIGHT),
+            elapsed: f64_at(r, ANIMATION_FRAME_GROWTH_TRACK_OFFSET_ELAPSED_MS),
+            duration: f64_at(r, ANIMATION_FRAME_GROWTH_TRACK_OFFSET_DURATION_MS),
+        };
+        if !nodes.insert(t.id)
+            || t.generation == 0
+            || t.previous_generation == t.generation
+            || ![t.from, t.to, t.elapsed, t.duration]
+                .iter()
+                .all(|v| v.is_finite())
+            || t.from < 0.
+            || t.to <= 0.
+            || t.elapsed < 0.
+            || t.duration <= 0.
+            || !state.scene_reveals.iter().any(|row| row.id == t.id)
+        {
+            return Err(DeltaError::Truncated);
+        }
+        state.frame_growth.tracks.push(t);
+    }
+    if links > 0 {
+        let instances: std::collections::HashMap<_, _> =
+            state.animations.iter().map(|i| (i.id, i)).collect();
+        for _ in 0..links {
+            let r = c.take(ANIMATION_FRAME_GROWTH_PLACEMENT_SIZE)?;
+            let instance = u32_at(r, ANIMATION_FRAME_GROWTH_PLACEMENT_OFFSET_INSTANCE_ID);
+            let node = u32_at(r, ANIMATION_FRAME_GROWTH_PLACEMENT_OFFSET_NODE_ID);
+            let quad = std::array::from_fn(|i| {
+                f64_at(r, ANIMATION_FRAME_GROWTH_PLACEMENT_OFFSET_QUAD + i * 8)
+            });
+            let valid = instances.get(&instance).is_some_and(|i| {
+                i.placement_transition.is_none()
+                    && matches!(i.placement,Placement::World(q) if q==quad.map(|v|v as f32))
+            });
+            if !valid
+                || !quad.iter().all(|v| (*v as f32).is_finite())
+                || state
+                    .frame_growth
+                    .placements
+                    .insert(instance, FrameGrowthPlacement { node, quad })
+                    .is_some()
+            {
+                return Err(DeltaError::Truncated);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn valid_transition_time(start: f32, duration: f32) -> bool {
+    start.is_finite() && start >= 0. && duration.is_finite() && duration > 0.
 }

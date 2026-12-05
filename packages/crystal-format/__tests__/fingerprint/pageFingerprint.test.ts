@@ -49,46 +49,32 @@ async function seed(): Promise<{ a: string; b: string; c: string }> {
 }
 
 describe('workspacePageFingerprint', () => {
-  it('is versioned and null for a missing page', async () => {
-    const { a } = await seed();
-    expect(workspacePageFingerprint(doc, a)).toMatch(/^pf1:[0-9a-f]{64}$/);
+  it('reads versioned fingerprints in page order and omits unknown pages', async () => {
+    const { a, b, c } = await seed();
+    const all = workspacePageFingerprints(doc);
+    expect([...all.keys()]).toEqual([a, b, c]);
+    expect(all.get(a)).toMatch(/^pf1:[0-9a-f]{64}$/);
+    for (const id of [a, b, c]) expect(all.get(id)).toBe(workspacePageFingerprint(doc, id));
     expect(workspacePageFingerprint(doc, 'nope')).toBeNull();
+    expect([...workspacePageFingerprints(doc, [c, 'nope']).keys()]).toEqual([c]);
   });
 
-  it('edit on another page leaves the fingerprint unchanged', async () => {
+  it('moves the fingerprint only on the page containing an ordinary edit', async () => {
     const { a, c } = await seed();
-    const before = workspacePageFingerprint(doc, a);
+    const beforeA = workspacePageFingerprint(doc, a);
+    const beforeC = workspacePageFingerprint(doc, c);
     await doc.atomic('move', () => doc.getPage(c)!.sceneGraph.updateComponent('box', 'transform', { x: 1 }));
-    expect(workspacePageFingerprint(doc, a)).toBe(before);
+    expect(workspacePageFingerprint(doc, a)).toBe(beforeA);
+    expect(workspacePageFingerprint(doc, c)).not.toBe(beforeC);
   });
 
-  it('edit on the page changes it', async () => {
-    const { c } = await seed();
-    const before = workspacePageFingerprint(doc, c);
-    await doc.atomic('move', () => doc.getPage(c)!.sceneGraph.updateComponent('box', 'transform', { x: 1 }));
-    expect(workspacePageFingerprint(doc, c)).not.toBe(before);
-  });
-
-  it('rename does not change it', async () => {
-    const { c } = await seed();
-    const before = workspacePageFingerprint(doc, c);
-    await doc.atomic('rename', () => doc.renamePage(c, 'Renamed'));
-    expect(doc.getPage(c)!.name).toBe('Renamed');
-    expect(workspacePageFingerprint(doc, c)).toBe(before);
-  });
-
-  it('editing a component set on page B changes page A that instances it', async () => {
-    const { a, b } = await seed();
-    const before = workspacePageFingerprint(doc, a);
+  it('changes the fingerprint of an instancing page after its source is edited', async () => {
+    const { a, b, c } = await seed();
+    const beforeA = workspacePageFingerprint(doc, a);
+    const beforeC = workspacePageFingerprint(doc, c);
     await doc.atomic('edit set', () => doc.getPage(b)!.sceneGraph.updateComponent('label', 'transform', { x: 5 }));
-    expect(workspacePageFingerprint(doc, a)).not.toBe(before);
-  });
-
-  it('editing a component set on page B does not change page C without instances', async () => {
-    const { b, c } = await seed();
-    const before = workspacePageFingerprint(doc, c);
-    await doc.atomic('edit set', () => doc.getPage(b)!.sceneGraph.updateComponent('label', 'transform', { x: 5 }));
-    expect(workspacePageFingerprint(doc, c)).toBe(before);
+    expect(workspacePageFingerprint(doc, a)).not.toBe(beforeA);
+    expect(workspacePageFingerprint(doc, c)).toBe(beforeC);
   });
 
   it('token edit changes only pages with bindings', async () => {
@@ -121,19 +107,14 @@ describe('workspacePageFingerprint', () => {
     expect(workspacePageFingerprint(doc, c)).not.toBe(beforeC);
   });
 
-  it('canvas background change changes it', async () => {
+  it('excludes the name but includes the background of a page', async () => {
     const { c } = await seed();
     const before = workspacePageFingerprint(doc, c);
+    await doc.atomic('rename', () => doc.renamePage(c, 'Renamed'));
+    expect(doc.getPage(c)!.name).toBe('Renamed');
+    expect(workspacePageFingerprint(doc, c)).toBe(before);
     await doc.atomic('background', () => doc.setPageCanvasBackground(c, { color: '#101010', pattern: 'plain' }));
     expect(workspacePageFingerprint(doc, c)).not.toBe(before);
-  });
-
-  it('fingerprints every page in one call, equal to one page at a time', async () => {
-    const { a, b, c } = await seed();
-    const all = workspacePageFingerprints(doc);
-    expect([...all.keys()]).toEqual([a, b, c]);
-    for (const id of [a, b, c]) expect(all.get(id)).toBe(workspacePageFingerprint(doc, id));
-    expect([...workspacePageFingerprints(doc, [c, 'nope']).keys()]).toEqual([c]);
   });
 });
 
@@ -185,24 +166,13 @@ describe('workspacePageFingerprint — token reach', () => {
     expect(workspacePageFingerprint(doc, c)).toBe(beforeC);
   });
 
-  it('theme overrides make a page depend on tokens', async () => {
+  it('tracks theme overrides and text-mark references without including a plain instance', async () => {
     const { a, c } = await seed();
+    const textPage = doc.addPage('Text only');
     const writeToken = await addTokens();
-    await doc.atomic('themes', () =>
-      doc.getPage(c)!.sceneGraph.updateComponent('box', 'themeOverrides', { overrides: { scheme: 'dark' } }),
-    );
-    const beforeA = workspacePageFingerprint(doc, a);
-    const beforeC = workspacePageFingerprint(doc, c);
-    await writeToken('48');
-    expect(workspacePageFingerprint(doc, c)).not.toBe(beforeC);
-    expect(workspacePageFingerprint(doc, a)).toBe(beforeA);
-  });
-
-  it("a text mark's tokenRef makes a page depend on tokens", async () => {
-    const { a, c } = await seed();
-    const writeToken = await addTokens();
-    await doc.atomic('text', () => {
-      const graph = doc.getPage(c)!.sceneGraph;
+    await doc.atomic('bind distinct pages', () => {
+      doc.getPage(c)!.sceneGraph.updateComponent('box', 'themeOverrides', { overrides: { scheme: 'dark' } });
+      const graph = doc.getPage(textPage)!.sceneGraph;
       const text = createNode('text', { transform: { x: 0, y: 100, width: 120, height: 24 } });
       text.id = 'text';
       graph.addNode(text, null);
@@ -213,9 +183,11 @@ describe('workspacePageFingerprint — token reach', () => {
     });
     const beforeA = workspacePageFingerprint(doc, a);
     const beforeC = workspacePageFingerprint(doc, c);
+    const beforeText = workspacePageFingerprint(doc, textPage);
     await writeToken('48');
-    expect(workspacePageFingerprint(doc, c)).not.toBe(beforeC);
     expect(workspacePageFingerprint(doc, a)).toBe(beforeA);
+    expect(workspacePageFingerprint(doc, c)).not.toBe(beforeC);
+    expect(workspacePageFingerprint(doc, textPage)).not.toBe(beforeText);
   });
 });
 

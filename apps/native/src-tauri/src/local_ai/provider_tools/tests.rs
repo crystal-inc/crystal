@@ -70,8 +70,7 @@ pub(super) fn serve(
     let count = requests.clone();
     let server = std::thread::spawn(move || {
         let (mut socket, _) = listener.accept().unwrap();
-        let mut request = [0; 4096];
-        socket.read(&mut request).unwrap();
+        crate::test_support::http::read_request_head(&mut socket).expect("request head");
         count.fetch_add(1, Ordering::SeqCst);
         if let Some(release) = release {
             release.recv().unwrap();
@@ -356,9 +355,8 @@ fn shutdown_preserves_partial_and_next_launch_resumes_exact_range() {
     let server = std::thread::spawn(move || {
         for resumed in [false, true] {
             let (mut socket, _) = listener.accept().unwrap();
-            let mut request = [0; 4096];
-            let count = socket.read(&mut request).unwrap();
-            let request = String::from_utf8_lossy(&request[..count]);
+            let request = crate::test_support::http::read_request_head(&mut socket).expect("request head");
+            let request = String::from_utf8_lossy(&request);
             if resumed {
                 assert!(request.contains(&format!("range: bytes={prefix}-")));
                 assert!(request.contains("if-range: \"fixture\""));
@@ -428,13 +426,13 @@ fn limited_startup_defers_both_until_a_connector_is_selected() {
     codex.url = "http://127.0.0.1:1/not-requested".into();
     let (url, requests, server) = serve(bytes, false, None);
     claude.url = url;
-    let available = storage::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
+    let available = disk::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
     let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
     for tool in manager.tools.values_mut() {
         Arc::get_mut(tool).unwrap().capacity = Some(Arc::new(AtomicU64::new(available)));
     }
     tauri::async_runtime::block_on(async {
-        manager.prefetch(Arc::new(|_| {})).await;
+        manager.prefetch(Arc::new(|_, _| {})).await;
         assert_eq!(requests.load(Ordering::SeqCst), 0);
         assert!(
             !manager.tools[&Provider::Codex].partial_directory().exists(),
@@ -452,6 +450,65 @@ fn limited_startup_defers_both_until_a_connector_is_selected() {
 }
 
 #[test]
+fn startup_prepares_the_provider_the_user_works_with_when_both_do_not_fit() {
+    let (root, mut codex, _) = fixture();
+    let bytes = b"#!/bin/sh\nprintf 'fixture (Claude Code)\\n'\n".to_vec();
+    let mut claude = raw_claude_fixture(&bytes);
+    codex.url = "http://127.0.0.1:1/not-requested".into();
+    let (url, requests, server) = serve(bytes, false, None);
+    claude.url = url;
+    let available =
+        disk::RESERVE_BYTES + claude.download_bytes + claude.installation_budget() + 1;
+    let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
+    manager.usage = || vec![Provider::Claude];
+    for tool in manager.tools.values_mut() {
+        Arc::get_mut(tool).unwrap().capacity = Some(Arc::new(AtomicU64::new(available)));
+    }
+    tauri::async_runtime::block_on(async {
+        let short = manager.prefetch(Arc::new(|_, _| {})).await;
+        assert_eq!(
+            short,
+            Vec::new(),
+            "the used provider fits and nothing is reported"
+        );
+        assert!(manager.executable(Provider::Claude).is_file());
+        assert!(
+            !manager.tools[&Provider::Codex].partial_directory().exists(),
+            "the unused provider stays speculative and does not fit beside it"
+        );
+    });
+    server.join().unwrap();
+    assert_eq!(requests.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn startup_reports_a_used_provider_that_does_not_fit_with_the_bytes_to_free() {
+    let (root, mut codex, _) = fixture();
+    codex.url = "http://127.0.0.1:1/not-requested".into();
+    let mut claude = raw_claude_fixture(b"#!/bin/sh\n");
+    claude.url = "http://127.0.0.1:1/not-requested".into();
+    let missing = 10 * 1024 * 1024;
+    let available =
+        disk::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() - missing;
+    let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
+    manager.usage = || vec![Provider::Codex];
+    for tool in manager.tools.values_mut() {
+        Arc::get_mut(tool).unwrap().capacity = Some(Arc::new(AtomicU64::new(available)));
+    }
+    let short = tauri::async_runtime::block_on(manager.prefetch(Arc::new(|_, _| {})));
+    assert_eq!(
+        short,
+        vec![(Provider::Codex, super::Shortage::Space(missing))],
+        "only the used provider is worth telling"
+    );
+    assert!(!manager.tools[&Provider::Codex].partial_directory().exists());
+    assert!(!manager.tools[&Provider::Claude]
+        .partial_directory()
+        .exists());
+    assert_eq!(manager.space_shortfall(Provider::Codex), missing);
+}
+
+#[test]
 fn selected_connector_interrupts_unselected_prefetch_when_capacity_drops() {
     let (root, mut codex, _) = fixture();
     let bytes = b"#!/bin/sh\nprintf 'fixture (Claude Code)\\n'\n".to_vec();
@@ -461,22 +518,21 @@ fn selected_connector_interrupts_unselected_prefetch_when_capacity_drops() {
     let (started, observed) = tokio::sync::oneshot::channel();
     let codex_server = std::thread::spawn(move || {
         let (mut socket, _) = listener.accept().unwrap();
-        let mut request = [0; 4096];
-        socket.read(&mut request).unwrap();
+        crate::test_support::http::read_request_head(&mut socket).expect("request head");
         started.send(()).unwrap();
-        let _ = socket.read(&mut request);
+        let _ = socket.read(&mut [0; 4096]);
     });
     let (release, receive) = std::sync::mpsc::channel();
     let (url, _, claude_server) = serve(bytes, false, Some(receive));
     claude.url = url;
-    let limited = storage::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
+    let limited = disk::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
     let capacity = Arc::new(AtomicU64::new(u64::MAX));
     let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
     for tool in manager.tools.values_mut() {
         Arc::get_mut(tool).unwrap().capacity = Some(capacity.clone());
     }
     tauri::async_runtime::block_on(async {
-        let background = manager.prefetch(Arc::new(|_| {}));
+        let background = manager.prefetch_all_in_background(Arc::new(|_| {}));
         let selected = async {
             observed.await.unwrap();
             capacity.store(limited, Ordering::Release);
@@ -519,9 +575,8 @@ fn full_or_changed_range_cache_identity_and_eviction_restart_without_appending()
             let mismatch = behavior == "etag" || behavior == "range";
             for attempt in 0..(if mismatch { 2 } else { 1 }) {
                 let (mut socket, _) = listener.accept().unwrap();
-                let mut request = [0; 4096];
-                let count = socket.read(&mut request).unwrap();
-                let request = String::from_utf8_lossy(&request[..count]);
+                let request = crate::test_support::http::read_request_head(&mut socket).expect("request head");
+                let request = String::from_utf8_lossy(&request);
                 let resuming = attempt == 0 && behavior != "identity" && behavior != "evicted";
                 assert_eq!(request.contains("range:"), resuming, "{behavior}");
                 if mismatch && attempt == 0 {
@@ -562,8 +617,7 @@ fn transient_server_failure_retries_but_stops_after_three_attempts() {
         let server = std::thread::spawn(move || {
             for attempt in 0..(if recover { 2 } else { 3 }) {
                 let (mut socket, _) = listener.accept().unwrap();
-                let mut request = [0; 4096];
-                socket.read(&mut request).unwrap();
+                crate::test_support::http::read_request_head(&mut socket).expect("request head");
                 if recover && attempt == 1 {
                     write!(
                         socket,
@@ -600,8 +654,7 @@ fn concurrent_explicit_requests_cannot_reserve_the_same_free_bytes_twice() {
     let (started, observed) = tokio::sync::oneshot::channel();
     let server = std::thread::spawn(move || {
         let (mut socket, _) = listener.accept().unwrap();
-        let mut request = [0; 4096];
-        socket.read(&mut request).unwrap();
+        crate::test_support::http::read_request_head(&mut socket).expect("request head");
         started.send(()).unwrap();
         receive.recv().unwrap();
         write!(
@@ -613,7 +666,7 @@ fn concurrent_explicit_requests_cannot_reserve_the_same_free_bytes_twice() {
         socket.write_all(&codex_bytes).unwrap();
     });
     claude.url = "http://127.0.0.1:1/not-requested".into();
-    let capacity = storage::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
+    let capacity = disk::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
     let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
     for tool in manager.tools.values_mut() {
         Arc::get_mut(tool).unwrap().capacity = Some(Arc::new(AtomicU64::new(capacity)));
@@ -671,8 +724,7 @@ fn joined_requests_keep_both_tools_preparing_and_promote_their_reservations() {
             releases.push(release);
             servers.push(std::thread::spawn(move || {
                 let (mut socket, _) = listener.accept().unwrap();
-                let mut request = [0; 4096];
-                socket.read(&mut request).unwrap();
+                crate::test_support::http::read_request_head(&mut socket).expect("request head");
                 signal.send(()).unwrap();
                 wait.recv().unwrap();
                 write!(
@@ -685,7 +737,7 @@ fn joined_requests_keep_both_tools_preparing_and_promote_their_reservations() {
             }));
         }
         let limited =
-            storage::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
+            disk::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
         let capacity = Arc::new(AtomicU64::new(u64::MAX));
         let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
         for tool in manager.tools.values_mut() {
@@ -713,7 +765,7 @@ fn joined_requests_keep_both_tools_preparing_and_promote_their_reservations() {
                 assert!(codex.unwrap().is_file());
                 assert!(claude.unwrap().is_file());
             };
-            tokio::time::timeout(std::time::Duration::from_secs(3), futures_util::future::join(manager.prefetch(Arc::new(|_| {})), selected)).await.expect("joining a prefetch promotes the user request, and spare capacity keeps both downloads running");
+            tokio::time::timeout(std::time::Duration::from_secs(3), futures_util::future::join(manager.prefetch_all_in_background(Arc::new(|_| {})), selected)).await.expect("joining a prefetch promotes the user request, and spare capacity keeps both downloads running");
         });
         for server in servers {
             server.join().unwrap();
@@ -728,15 +780,14 @@ fn a_valid_partial_resumes_with_space_for_only_the_remaining_bytes_and_staging()
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     artifact.url = format!("http://{}/artifact", listener.local_addr().unwrap());
     let capacity =
-        storage::RESERVE_BYTES + artifact.installation_budget() + (bytes.len() - prefix) as u64 + 1;
+        disk::RESERVE_BYTES + artifact.installation_budget() + (bytes.len() - prefix) as u64 + 1;
     let manager = Installation::for_test(root.path(), artifact.clone(), capacity);
     private_directory(&manager.partial_directory()).unwrap();
     fs::write(manager.partial_path(), &bytes[..prefix]).unwrap();
     fs::write(manager.partial_path().with_extension("json"), serde_json::to_vec(&serde_json::json!({"url": artifact.url, "version": artifact.version, "architecture": artifact.architecture, "sha256": artifact.download_sha256, "total_bytes": artifact.download_bytes, "received_bytes": prefix, "etag": "\"fixture\""})).unwrap()).unwrap();
     let server = std::thread::spawn(move || {
         let (mut socket, _) = listener.accept().unwrap();
-        let mut request = [0; 4096];
-        socket.read(&mut request).unwrap();
+        crate::test_support::http::read_request_head(&mut socket).expect("request head");
         write!(socket, "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nETag: \"fixture\"\r\nConnection: close\r\n\r\n", bytes.len()-prefix, prefix, bytes.len()-1, bytes.len()).unwrap();
         socket.write_all(&bytes[prefix..]).unwrap();
     });
@@ -755,7 +806,7 @@ fn selecting_a_connector_during_staged_verification_counts_only_future_writes() 
     let release_version = root.path().join("release-version");
     let bytes = format!("#!/bin/sh\n/usr/bin/touch '{}'\nwhile [ ! -f '{}' ]; do /bin/sleep 0.01; done\nprintf 'fixture (Claude Code)\\n'\n", entered.display(), release_version.display()).into_bytes();
     let mut claude = raw_claude_fixture(&bytes);
-    let initial_capacity = storage::RESERVE_BYTES
+    let initial_capacity = disk::RESERVE_BYTES
         + codex.download_bytes
         + codex.installation_budget()
         + claude.download_bytes
@@ -788,7 +839,10 @@ fn selecting_a_connector_during_staged_verification_counts_only_future_writes() 
         };
         tokio::time::timeout(
             std::time::Duration::from_secs(3),
-            futures_util::future::join(manager.prefetch(Arc::new(|_| {})), selected),
+            futures_util::future::join(
+                manager.prefetch_all_in_background(Arc::new(|_| {})),
+                selected,
+            ),
         )
         .await
         .expect(
@@ -868,6 +922,32 @@ fn update_prefetch_keeps_current_selection_until_matching_app_restart_and_reject
 }
 
 #[test]
+fn an_update_that_does_not_fit_is_not_an_issue_while_a_working_copy_exists() {
+    let (root, base, _) = fixture();
+    let (mut current, bytes) = codex_version_fixture(base, "0.160.0");
+    let claude = raw_claude_fixture(b"unused");
+    let (url, _, server) = serve(bytes, false, None);
+    current.url = url;
+    let mut manager = ProviderTools::for_test_artifacts(root.path(), [current.clone(), claude]);
+    manager.usage = || vec![Provider::Codex];
+    let capacity = Arc::new(AtomicU64::new(u64::MAX));
+    for tool in manager.tools.values_mut() {
+        Arc::get_mut(tool).unwrap().capacity = Some(capacity.clone());
+    }
+    tauri::async_runtime::block_on(manager.prepare(Provider::Codex, Arc::new(|_| {}))).unwrap();
+    server.join().unwrap();
+    let working = manager.executable(Provider::Codex);
+    let (mut newer, _) = codex_version_fixture(current, "0.161.0");
+    newer.url = "http://127.0.0.1:1/not-requested".into();
+    manager.select_startup_update(newer).unwrap();
+    capacity.store(disk::RESERVE_BYTES, Ordering::Release);
+    let short = tauri::async_runtime::block_on(manager.prefetch(Arc::new(|_, _| {})));
+    assert_eq!(short, Vec::new(), "the user can work: nothing to report");
+    assert!(manager.used_installed());
+    assert_eq!(manager.executable(Provider::Codex), working);
+}
+
+#[test]
 fn startup_update_activates_only_after_verification_and_survives_restart_and_failure() {
     let (root, base, _) = fixture();
     let (mut current, bytes) = codex_version_fixture(base, "0.160.0");
@@ -894,7 +974,7 @@ fn startup_update_activates_only_after_verification_and_survives_restart_and_fai
         .join(&newer.executable_name);
     tauri::async_runtime::block_on(async {
         futures_util::future::join(
-            manager.prefetch(Arc::new(move |event| {
+            manager.prefetch_all_in_background(Arc::new(move |event| {
                 if matches!(event, Progress::Ready) {
                     assert_eq!(ready_manager.executable(Provider::Codex), expected);
                 }
@@ -915,7 +995,7 @@ fn startup_update_activates_only_after_verification_and_survives_restart_and_fai
     let (mut failed, _) = codex_version_fixture(newer, "0.162.0");
     failed.url = "http://127.0.0.1:1/unavailable".into();
     restarted.select_startup_update(failed).unwrap();
-    tauri::async_runtime::block_on(restarted.prefetch(Arc::new(|_| {})));
+    tauri::async_runtime::block_on(restarted.prefetch_all_in_background(Arc::new(|_| {})));
     assert_eq!(
         tauri::async_runtime::block_on(restarted.prepare(Provider::Codex, Arc::new(|_| {})))
             .unwrap(),
@@ -960,7 +1040,7 @@ fn restored_session_copies_survive_both_startup_updates_and_future_catalog_clean
     for (artifact, bytes) in [claude("2.3.0"), codex_version_fixture(base, "0.162.0")] {
         let (artifact, _) = install(artifact, bytes);
         manager.select_startup_update(artifact).unwrap();
-        tauri::async_runtime::block_on(manager.prefetch(Arc::new(|_| {})));
+        tauri::async_runtime::block_on(manager.prefetch_all_in_background(Arc::new(|_| {})));
     }
     tauri::async_runtime::block_on(
         manager.prefetch_artifacts(vec![codex_selected], Arc::new(|_| {})),
@@ -1054,11 +1134,11 @@ fn upcoming_catalog_also_prepares_unchanged_missing_current_tools() {
     artifact.url = url;
     let claude = raw_claude_fixture(b"#!/bin/sh\nprintf 'fixture (Claude Code)\\n'\n");
     let mut manager = ProviderTools::for_test_artifacts(root.path(), [artifact.clone(), claude]);
-    let capacity = Arc::new(AtomicU64::new(storage::RESERVE_BYTES));
+    let capacity = Arc::new(AtomicU64::new(disk::RESERVE_BYTES));
     for tool in manager.tools.values_mut() {
         Arc::get_mut(tool).unwrap().capacity = Some(capacity.clone());
     }
-    tauri::async_runtime::block_on(manager.prefetch(Arc::new(|_| {})));
+    tauri::async_runtime::block_on(manager.prefetch_all_in_background(Arc::new(|_| {})));
     assert!(!manager.executable(Provider::Codex).exists());
     capacity.store(u64::MAX, Ordering::Release);
     let ready = Arc::new(AtomicUsize::new(0));
@@ -1087,15 +1167,14 @@ fn selected_current_tool_interrupts_same_provider_future_reservation_without_res
     let (started, observed) = tokio::sync::oneshot::channel();
     let future_server = std::thread::spawn(move || {
         let (mut socket, _) = listener.accept().unwrap();
-        let mut request = [0; 4096];
-        socket.read(&mut request).unwrap();
+        crate::test_support::http::read_request_head(&mut socket).expect("request head");
         started.send(()).unwrap();
-        let _ = socket.read(&mut request);
+        let _ = socket.read(&mut [0; 4096]);
     });
     let (url, _, current_server) = serve(bytes, false, None);
     current.url = url;
     let limited =
-        storage::RESERVE_BYTES + current.download_bytes + current.installation_budget() + 1;
+        disk::RESERVE_BYTES + current.download_bytes + current.installation_budget() + 1;
     let capacity = Arc::new(AtomicU64::new(u64::MAX));
     let mut manager =
         ProviderTools::for_test_artifacts(root.path(), [current, raw_claude_fixture(b"unused")]);
@@ -1163,8 +1242,7 @@ fn a_superseded_future_preparation_keeps_its_cache_until_its_last_waiter_finishe
     let (release, wait) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
         let (mut socket, _) = listener.accept().unwrap();
-        let mut request = [0; 4096];
-        socket.read(&mut request).unwrap();
+        crate::test_support::http::read_request_head(&mut socket).expect("request head");
         started.send(()).unwrap();
         wait.recv().unwrap();
         write!(

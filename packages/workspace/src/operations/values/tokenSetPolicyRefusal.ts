@@ -4,7 +4,7 @@ import {
   type PropertySourceError,
   type TokenSetStatus,
 } from '@repo/engine/tokens';
-import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
+import type { ValueSourceWorkspace } from '../../design-document/WorkspaceSceneView';
 import { getNodeAwareResolutionSnapshot } from './effectiveTokenSnapshot';
 
 /** The Set whose status keeps a referenced Token off layer Properties. */
@@ -40,7 +40,7 @@ export interface TokenSetPolicyRefusal {
  * back, so the caller's retain-and-diagnose path stays the default.
  */
 export function tokenSetPolicyRefusal(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   pageId: string,
   sceneTarget: SceneTarget,
   authoredSource: string,

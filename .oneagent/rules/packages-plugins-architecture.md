@@ -3,6 +3,8 @@ name: "plugins architecture"
 description: "Architecture and API docs for plugins"
 globs: "packages/plugins/**"
 applyTo: "packages/plugins/**"
+paths:
+  - "packages/plugins/**"
 ---
 
 # packages/plugins

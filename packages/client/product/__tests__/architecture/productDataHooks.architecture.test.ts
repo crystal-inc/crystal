@@ -16,8 +16,15 @@ const WORKSPACE_CATALOG_ROOT = join(
 );
 const TANSTACK_TECHNICAL_EXCEPTIONS = new Set([
   join(SOURCE_ROOT, 'shared', 'api', 'ApiProvider.tsx'),
+  join(SOURCE_ROOT, 'shared', 'api', 'invalidateQueries.ts'),
   join(SOURCE_ROOT, 'shared', 'api', 'queryClient.ts'),
 ]);
+const BACKGROUND_TASK_REGISTRY = join(
+  SOURCE_ROOT,
+  'shared',
+  'background',
+  'backgroundTaskRegistry.ts',
+);
 
 interface SourceTestViolation {
   readonly sourceFile: string;
@@ -295,10 +302,17 @@ function featureDataBoundaryViolations(featureName: string): readonly string[] {
       if (!isInside(featureRoot, sourceFile)) {
         for (const specifier of moduleSpecifiers(sourceFile)) {
           const target = resolveModuleTarget(sourceFile, specifier);
+          // The worker's task registry may not load a feature root (it
+          // carries UI), so it lists a feature's background task directly.
+          const isBackgroundTask =
+            sourceFile === BACKGROUND_TASK_REGISTRY &&
+            target !== null &&
+            isInside(join(featureRoot, 'background'), target);
           if (
             target !== null &&
             target !== featureRoot &&
-            isInside(featureRoot, target)
+            isInside(featureRoot, target) &&
+            !isBackgroundTask
           ) {
             violations.push(`${fromSourceRoot} imports ${specifier}`);
           }

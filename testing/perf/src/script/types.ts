@@ -46,6 +46,7 @@ export type Step = (
       tool: string;
       subTool?: string;
     }
+  | { kind: 'resize-node'; phase: string; nodeId: string; width: number }
   | { kind: 'idle'; phase: string; frames: number }
   | { kind: 'settle'; phase: string; maxFrames: number }
 ) & {
@@ -58,6 +59,8 @@ export interface Script {
   /** A `SCENE_MANIFEST` id — the runner loads it, and the interpreter uses it
    *  only to scope `expectSelectionCount` to this script's declared scene. */
   scene: string;
+  /** Seed the same source and consumers before opening the measured window. */
+  fixture?: 'variant';
   steps: Step[];
 }
 

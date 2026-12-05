@@ -12,9 +12,34 @@ use skia_safe::{Image, Rect};
 pub(super) fn crop_src_rect(image: &Image, crop: Option<[f32; 6]>) -> Rect {
     let iw = image.width() as f32;
     let ih = image.height() as f32;
+    let Some((min_x, min_y, max_x, max_y)) = crop_unit_rect(crop) else {
+        return Rect::from_wh(iw, ih);
+    };
+    let mut l = min_x * iw;
+    let mut t = min_y * ih;
+    let mut r = max_x * iw;
+    let mut btm = max_y * ih;
+    // Guard against a degenerate (zero-area) crop — fall back to at least a
+    // 1px-wide/high sampled rect so Skia has a valid source region.
+    if r <= l {
+        l = l.min((iw - 1.0).max(0.0));
+        r = (l + 1.0).min(iw.max(1.0));
+    }
+    if btm <= t {
+        t = t.min((ih - 1.0).max(0.0));
+        btm = (t + 1.0).min(ih.max(1.0));
+    }
+    Rect::from_ltrb(l, t, r, btm)
+}
+
+/// The region a crop samples in NORMALIZED source space, `(left, top, right,
+/// bottom)` within `0..=1`: the bounding box of the box's unit square mapped
+/// through the crop transform, clamped to the source. `None` for a non-finite
+/// transform, which samples the whole source.
+pub(super) fn crop_unit_rect(crop: Option<[f32; 6]>) -> Option<(f32, f32, f32, f32)> {
     let transform = crop.unwrap_or([1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
     if !transform.iter().all(|v| v.is_finite()) {
-        return Rect::from_wh(iw, ih);
+        return None;
     }
     let [a, b, tx, c, d, ty] = transform;
     // Map the unit-square corners (0,0),(1,0),(0,1),(1,1) into source space.
@@ -37,21 +62,7 @@ pub(super) fn crop_src_rect(image: &Image, crop: Option<[f32; 6]>) -> Rect {
         max_y = max_y.max(y);
     }
     let clamp01 = |v: f32| v.clamp(0.0, 1.0);
-    let mut l = clamp01(min_x) * iw;
-    let mut t = clamp01(min_y) * ih;
-    let mut r = clamp01(max_x) * iw;
-    let mut btm = clamp01(max_y) * ih;
-    // Guard against a degenerate (zero-area) crop — fall back to at least a
-    // 1px-wide/high sampled rect so Skia has a valid source region.
-    if r <= l {
-        l = l.min((iw - 1.0).max(0.0));
-        r = (l + 1.0).min(iw.max(1.0));
-    }
-    if btm <= t {
-        t = t.min((ih - 1.0).max(0.0));
-        btm = (t + 1.0).min(ih.max(1.0));
-    }
-    Rect::from_ltrb(l, t, r, btm)
+    Some((clamp01(min_x), clamp01(min_y), clamp01(max_x), clamp01(max_y)))
 }
 
 #[cfg(test)]

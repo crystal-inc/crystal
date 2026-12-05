@@ -42,6 +42,8 @@ mod plugin_artifact_store;
 mod plugin_network;
 #[cfg(target_os = "macos")]
 mod startup;
+#[cfg(test)]
+mod test_support;
 
 use std::collections::HashMap;
 #[cfg(any(test, all(target_os = "macos", feature = "e2e-runtime")))]
@@ -356,7 +358,14 @@ pub fn run() {
         window.incognito = true;
     }
 
-    let builder = tauri::Builder::default();
+    // Advertise the decoder in this binary before a dev WebView loads newer JS.
+    let builder = tauri::Builder::default().append_invoke_initialization_script(
+        "Object.defineProperties(window, {
+            __CRYSTAL_ANIMATION_INSTANCE_TRANSITIONS__: { value: true },
+            __CRYSTAL_FRAME_GROWTH__: { value: true },
+            __CRYSTAL_ANIMATION_FOLLOW__: { value: true }
+        });",
+    );
     #[cfg(target_os = "macos")]
     let builder = local_ai::file_previews::register(builder);
     // macOS window movement belongs to the shell, including before the product
@@ -471,16 +480,34 @@ pub fn run() {
                     provider_cache,
                 );
                 app.manage(provider_tools.clone());
+                // The helpers' Node runtime is installed on demand, not shipped in the bundle.
+                // It shares disk admission with the provider CLIs it downloads beside.
+                let (node_data, node_cache) = local_ai::node_runtime::roots(
+                    app.path().data_dir()?,
+                    app.path().cache_dir()?,
+                );
+                let node_runtime = local_ai::node_runtime::NodeRuntime::new(
+                    node_data,
+                    node_cache,
+                    provider_tools.admission(),
+                    local_ai::downloads::retention::AppKind::of(&app.config().identifier),
+                );
+                app.manage(node_runtime.clone());
+                app.manage(local_ai::setup::SetupIssues::default());
+                // Prepare Node and the provider CLIs at launch, before anyone signs in.
+                local_ai::setup::start(app.handle());
                 app.manage(local_ai::LocalAiProcessState::new(
                     resource_dir.join("local-ai"),
                     app_data_dir.join("local-ai"),
                     provider_tools,
+                    node_runtime.clone(),
                 ));
                 app.manage(local_mcp::LocalMcpState::new(
                     resource_dir.join("local-ai"),
                     app_data_dir.join("mcp"),
                     app.config().identifier.clone(),
                     app.config().main_binary_name.clone(),
+                    node_runtime,
                 ));
                 app.manage(startup::DeviceStartupState::default());
             }
@@ -665,7 +692,9 @@ pub fn run() {
             browser::browser_close,
             browser::browser_set_picking,
             browser::browser_clear_selection,
+            browser::browser_element_at,
             browser::browser_set_picker_busy,
+            browser::browser_resolve_host,
             browser::capture_session_open,
             browser::capture_session_evaluate,
             browser::capture_session_snapshot,
@@ -711,6 +740,8 @@ pub fn run() {
             commands::app_update_restart,
             commands::frame_commit,
             commands::frame_presentation,
+            #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
+            commands::sample_display_clock,
             commands::read_presentation_state,
             commands::resize_surface,
             canvas_outputs::claim_canvas_resource_budget,
@@ -779,6 +810,12 @@ pub fn run() {
             local_ai::local_ai_connect_provider,
             #[cfg(target_os = "macos")]
             local_ai::provider_tools::local_ai_prepare_provider,
+            #[cfg(target_os = "macos")]
+            local_ai::setup::local_ai_setup_issues,
+            #[cfg(target_os = "macos")]
+            local_ai::setup::local_ai_retry_setup,
+            #[cfg(target_os = "macos")]
+            local_ai::setup::local_ai_resume_setup,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_execute,
             #[cfg(target_os = "macos")]
@@ -890,6 +927,8 @@ pub fn run() {
                 app_handle.state::<local_mcp::LocalMcpState>().shutdown();
                 #[cfg(target_os = "macos")]
                 app_handle.state::<local_ai::provider_tools::ProviderTools>().shutdown();
+                #[cfg(target_os = "macos")]
+                app_handle.state::<local_ai::node_runtime::NodeRuntime>().shutdown();
                 #[cfg(target_os = "macos")]
                 app_handle.state::<local_ai::LocalAiProcessState>().shutdown();
                 let state = app_handle.state::<AppState>();

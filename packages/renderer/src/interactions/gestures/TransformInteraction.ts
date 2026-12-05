@@ -1,3 +1,4 @@
+import { withStagedRoots } from '../../core/arrivalStaging/snapExclusions';
 import { drawnSceneRead } from '../helpers/drawnSceneRead';
 import { LinearSegmentEndpointInteraction } from './LinearSegmentEndpointInteraction';
 import type { CursorManager } from '../../systems/CursorManager';
@@ -60,6 +61,7 @@ import {
   clearValueSourceEntries,
 } from '@repo/engine/tokens';
 import {
+  visitSceneHierarchy,
   nodeSceneTargets,
   type SceneGraphLike,
   type SceneChangeFact,
@@ -90,7 +92,7 @@ import {
 } from '../cursors';
 import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBoxes';
 import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
-import { normalizeCanvasModifiers } from '@repo/shared';
+import { measureDevWork, normalizeCanvasModifiers } from '@repo/shared';
 import { isModifierKeyEvent } from '../../shortcuts/matching';
 import { markConstraintSizesCommitted } from '../constraintCommitCoordinator';
 import { resizeSelectionScopes } from './resizeSelectionScopes';
@@ -114,6 +116,7 @@ import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import {
   SceneGeometryProjection,
   projectCommitGeometry,
+  type CommitGeometryReuse,
   materializeSceneGeometry,
   type GeometrySize,
   type SceneGeometryPlan,
@@ -238,6 +241,8 @@ interface TransformState {
   lastConstraintSizes: Map<string, { width: number; height: number }>;
   /** Ids the last frame previewed only because the layout reflow moved them. */
   reflowIds: ReadonlySet<string>;
+  /** This gesture's dependency graph, kept between its previews. */
+  geometryReuse: CommitGeometryReuse;
   /** Stable identity of a handle click that may begin a double-click. */
   sizingHandleClickKey: string | null;
   /** A lone auto-layout child's Fill extents, measured at resize start. */
@@ -261,7 +266,7 @@ function captureConstraintFrames(
 ): Map<string, ConstraintFrameSnapshot> {
   const frames = new Map<string, ConstraintFrameSnapshot>();
 
-  const visit = (frameId: string): void => {
+  visitSceneHierarchy([rootFrameId], (frameId) => {
     const node = graph.getNode(frameId);
     if (!node) return;
     const cfg = getParentingConfig(node);
@@ -281,7 +286,6 @@ function captureConstraintFrames(
         transform: { x: t.x, y: t.y, width: t.width, height: t.height },
         constraints: getNodeConstraints(child),
       });
-      visit(childId); // recurse — records nested constraining frames
     }
 
     frames.set(frameId, {
@@ -291,9 +295,8 @@ function captureConstraintFrames(
       },
       children,
     });
-  };
-
-  visit(rootFrameId);
+    return children.map((child) => child.id);
+  });
   return frames;
 }
 
@@ -998,6 +1001,7 @@ export class TransformInteraction implements CanvasInteraction {
       lastConstraintPatches: new Map(),
       lastConstraintSizes: new Map(),
       reflowIds: new Set(),
+      geometryReuse: { key: '' },
       sizingHandleClickKey,
       fillExtents:
         mode === 'resize' && startSelectedIds.size === 1
@@ -1081,20 +1085,24 @@ export class TransformInteraction implements CanvasInteraction {
       // Snapping is a correction composed onto the gesture's matrix. Under Shift
       // it stays proportional; the Control bypass and a scale skip it.
       const snapping = mode === 'resize' && !snapBypass;
-      const result = resizeSelectionScopes(
+      const result = measureDevWork('transform.resize-scopes', () => resizeSelectionScopes(
         scopeBoxes,
         handle,
         delta,
         { shift, alt, scale: mode === 'scale' },
         snapping
           ? {
-              targets: getSnapTargets(graph, [...selectedIds]),
+              targets: getSnapTargets(
+                graph,
+                [...selectedIds],
+                withStagedRoots(this.context, [...selectedIds]),
+              ),
               threshold: getObjectSnapThreshold(
                 this.context.state.getViewport(),
               ),
             }
           : null,
-      );
+      ));
       updates = result.updates;
       snapFeedback = result.guides;
     } else if (
@@ -1210,10 +1218,14 @@ export class TransformInteraction implements CanvasInteraction {
       }
     } else if (this.state.constraintFrames) {
       const frames = this.state.constraintFrames;
-      const cascade = (
-        frameId: string,
-        newSize: { width: number; height: number },
-      ): void => {
+      type Resize = {
+        frameId: string;
+        newSize: { width: number; height: number };
+      };
+      const resizedChildren = ({
+        frameId,
+        newSize,
+      }: Resize): Resize[] | void => {
         const snap = frames.get(frameId);
         if (!snap) return;
         constraintSizes.set(frameId, newSize);
@@ -1222,6 +1234,7 @@ export class TransformInteraction implements CanvasInteraction {
           newSize,
           snap.children,
         );
+        const children: Resize[] = [];
         for (const [childId, patch] of patches) {
           // A child the gesture is ALSO transforming owns its own box: it has a
           // scope patch of its own, and letting an ancestor's reflow land on it
@@ -1236,21 +1249,33 @@ export class TransformInteraction implements CanvasInteraction {
             childSnap &&
             (patch.width !== undefined || patch.height !== undefined)
           ) {
-            cascade(childId, {
-              width: patch.width ?? childSnap.oldSize.width,
-              height: patch.height ?? childSnap.oldSize.height,
+            children.push({
+              frameId: childId,
+              newSize: {
+                width: patch.width ?? childSnap.oldSize.width,
+                height: patch.height ?? childSnap.oldSize.height,
+              },
             });
           }
         }
+        return children;
       };
       for (const rootId of selectedIds) {
         const rootUpdate = normalizedUpdates.get(rootId);
         const rootSnap = frames.get(rootId);
         if (!rootUpdate || !rootSnap) continue;
-        cascade(rootId, {
-          width: rootUpdate.width ?? rootSnap.oldSize.width,
-          height: rootUpdate.height ?? rootSnap.oldSize.height,
-        });
+        visitSceneHierarchy(
+          [
+            {
+              frameId: rootId,
+              newSize: {
+                width: rootUpdate.width ?? rootSnap.oldSize.width,
+                height: rootUpdate.height ?? rootSnap.oldSize.height,
+              },
+            },
+          ],
+          resizedChildren,
+        );
       }
     }
     this.state.lastConstraintPatches = constraintPatches;
@@ -1309,14 +1334,14 @@ export class TransformInteraction implements CanvasInteraction {
           }),
         });
     }
-    const reflow = this.projectLayoutReflow(
+    const reflow = measureDevWork('transform.project-layout', () => this.projectLayoutReflow(
       graph,
       mode,
       normalizedUpdates,
       constraintPatches,
       constraintSizes,
       ownership,
-    );
+    ));
     const previewIds = new Set<string>(presenceSource.keys());
     const reflowIds = new Set<string>();
     for (const id of reflow?.keys() ?? []) {
@@ -1539,12 +1564,20 @@ export class TransformInteraction implements CanvasInteraction {
       if (!node || updates.has(id)) continue;
       add(node, normalizeTransformForWrite(node.type, patch));
     }
+    // The gesture previews over one structure: the dependency graph of what
+    // it resizes is built once and kept until that structure moves.
+    const reuse = this.state?.geometryReuse;
+    if (reuse) {
+      const committed = this.context.state.getGraph();
+      reuse.key = `${committed.getStructuralVersion?.() ?? committed.getVersion()}:${this.context.localScene.getRevision()}`;
+    }
     return projectCommitGeometry(
       this.geometry,
       this.context.state,
       source,
       previousSizes,
       graph,
+      reuse,
     );
   }
 
@@ -1627,7 +1660,9 @@ export class TransformInteraction implements CanvasInteraction {
             lastUpdates,
           );
         }
-        const writeUpdates = () => {
+        // A transform and its dependent children are one document edit.
+        // Publish the complete geometry once to scene and sync observers.
+        graph.batchUpdate(() => {
           const previousContainerSizes = new Map(lastConstraintSizes);
           const authoredFacts: SceneChangeFact[] = [];
           const recordTransform = (node: BaseNode) => {
@@ -1746,16 +1781,7 @@ export class TransformInteraction implements CanvasInteraction {
               committedConstraintSizes.set(id, { width, height });
             }
           }
-        };
-        if (rotationCommitReceipt) {
-          // WorkspaceActionRunner owns undo grouping but intentionally does not
-          // keep one Yjs transaction open around its callback. Collapse only
-          // this rotation's synchronous writes so the continuous observer sees
-          // the exact final receipt rather than impossible intermediate prefixes.
-          graph.batchUpdate(writeUpdates);
-        } else {
-          writeUpdates();
-        }
+        });
       });
       if (shouldCaptureCreationProperties) {
         creationPropertyCapture(nodeSceneTargets(selectedIds));

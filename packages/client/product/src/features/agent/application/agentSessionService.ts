@@ -42,6 +42,7 @@ import { orpcErrorCode } from '@/shared/api/orpcError';
 import { inspectStream } from './eventStreamIteration';
 import { activeAgentTurn } from '../domain/agentTimeline';
 import { waitForAgentTurnEnd } from './waitForAgentTurnEnd';
+import { countAgentUserMessages } from '../domain/agentOutgoing';
 import {
   AttachmentUploadError,
   uploadAgentAttachments,
@@ -68,6 +69,30 @@ export type AgentChatLaunch = Pick<
   AgentSessionService,
   'createSession' | 'sendMessage'
 >;
+
+/** Stop as the user asked for it; the server answers later, through the turn's events. */
+export interface AgentStopIntent {
+  readonly action: 'cancelTurn' | 'pauseTurn';
+  readonly requestedAtMs: number;
+}
+
+/**
+ * A message shown as sent from the moment it is submitted. It is retired once the
+ * server has answered: a new turn becomes a pending turn, a steering message is
+ * replaced by the `message.received` the stream folds (`deliveredCount` passes
+ * `baselineCount`), and a refused one disappears.
+ */
+export interface AgentOutgoingMessage {
+  readonly localId: string;
+  readonly text: string;
+  readonly attachmentCount: number;
+  /** How many user messages with this text the timeline held when it was sent. */
+  readonly baselineCount: number;
+  /** The turn the server answered with; set only for a message steering a live turn. */
+  readonly turnId?: string;
+  /** Stop was pressed before the server answered. */
+  readonly stopped?: boolean;
+}
 
 export interface AgentSessionService {
   readonly queries: ReturnType<typeof createAgentMetadataQueries>;
@@ -123,6 +148,12 @@ export interface AgentSessionService {
   resumeTurn?(turnId: string): Promise<'requested' | 'already-ended'>;
   canPauseTurn?(turnId: string): boolean;
   isStopping(turnId: string): boolean;
+  /** When and how Stop was asked for this turn, while the server has not ended it. */
+  stopIntent?(turnId: string): AgentStopIntent | undefined;
+  /** The message this session sent that the server has not answered yet. */
+  getOutgoing?(sessionId: string): AgentOutgoingMessage | undefined;
+  /** Stop a message the server has not answered: its turn is cancelled once it has an id. */
+  cancelOutgoing?(sessionId: string): void;
   subscribeStatus(listener: () => void): () => void;
   subscribeProjectChanges(documentId: string, listener: () => void): () => void;
   getConnectionStatus(
@@ -256,11 +287,24 @@ export function createAgentSessionService(
       request: Promise<AgentRequestCapture>;
       action: 'cancelTurn' | 'pauseTurn';
       accepted: boolean;
+      requestedAtMs: number;
       release?: () => void;
       work?: Promise<'requested' | 'already-ended'>;
     }
   >();
   const statusListeners = new Set<() => void>();
+  // At most one per session: the chat sends one message at a time.
+  const outgoing = new Map<string, AgentOutgoingMessage>();
+  const settleOutgoing = (
+    sessionId: string,
+    localId: string,
+    next: AgentOutgoingMessage | undefined,
+  ) => {
+    if (outgoing.get(sessionId)?.localId !== localId) return;
+    if (next) outgoing.set(sessionId, next);
+    else outgoing.delete(sessionId);
+    changedStatus();
+  };
   const projectListeners = new Set<{
     request: AgentRequestCapture;
     listener(): void;
@@ -491,6 +535,7 @@ export function createAgentSessionService(
         request,
         action,
         accepted: false,
+        requestedAtMs: Date.now(),
       };
       stopRequests.set(turnId, stop);
       const retired = () => {
@@ -878,6 +923,7 @@ export function createAgentSessionService(
       fileMentions: existingFileMentions = [],
     }: Parameters<AgentSessionService['sendMessage']>[0],
     request: AgentRequestCapture,
+    localId?: string,
   ) => {
     assertMutation(request);
     if (!hasAtMostCodePoints(text.trim(), AGENT_MESSAGE_MAX_CHARS))
@@ -899,6 +945,28 @@ export function createAgentSessionService(
       readerRequests.set(sessionId, () => request);
       await retryPendingStops(sessionId);
       assertMutation(request);
+      let replaceTurnId = replacePausedTurnId;
+      const stopped = activeAgentTurn(timelines.getSnapshot(sessionId).timeline);
+      if (!replaceTurnId && stopped && stopRequests.has(stopped.turnId)) {
+        // The chat already reads this turn as stopped. A message sent into it
+        // before the server ends it would steer a turn that is about to go.
+        const end = await waitForAgentTurnEnd(
+          timelines,
+          sessionId,
+          stopped.turnId,
+          {
+            signal: request.signal
+              ? AbortSignal.any([request.signal, serviceLifetime.signal])
+              : serviceLifetime.signal,
+            stopOnConnectionLost: true,
+            orPaused: true,
+          },
+        );
+        assertMutation(request);
+        if (end.kind === 'stream-closed')
+          throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
+        if (end.kind === 'paused') replaceTurnId = end.turn.turnId;
+      }
       const current = timelines.getSnapshot(sessionId);
       // A live or locally accepted turn keeps its stream and accumulated deltas.
       // Idle sends still renew the reader's captured origin for a new turn.
@@ -1047,25 +1115,25 @@ export function createAgentSessionService(
           : [...existingFileMentions];
       const choice = model ? await modelChoice(model, request) : undefined;
       assertMutation(request);
-      if (replacePausedTurnId) {
+      if (replaceTurnId) {
         const current = timelines.getSnapshot(sessionId);
         if (current.connection === 'lost' || current.connection === 'closed')
           throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
         const paused = activeAgentTurn(current.timeline);
-        if (paused?.turnId !== replacePausedTurnId || paused.phase !== 'paused')
+        if (paused?.turnId !== replaceTurnId || paused.phase !== 'paused')
           throw new Error('AGENT_TURN_ACTIVE');
         const signal = request.signal
           ? AbortSignal.any([request.signal, serviceLifetime.signal])
           : serviceLifetime.signal;
         const result = await request.api.agent.cancelTurn({
-          turnId: replacePausedTurnId,
+          turnId: replaceTurnId,
         });
         assertMutation(request);
         if (result.result !== 'requested') throw new Error('AGENT_TURN_ACTIVE');
         const end = await waitForAgentTurnEnd(
           timelines,
           sessionId,
-          replacePausedTurnId,
+          replaceTurnId,
           { signal, stopOnConnectionLost: true },
         );
         if (end.kind !== 'ended')
@@ -1117,6 +1185,17 @@ export function createAgentSessionService(
           editorContext.pageId,
         );
       }
+      const sent = localId ? outgoing.get(sessionId) : undefined;
+      if (localId && sent && sent.localId === localId) {
+        // A new turn is now pending; a steering message waits for its echo.
+        settleOutgoing(
+          sessionId,
+          localId,
+          knownTurn ? { ...sent, turnId } : undefined,
+        );
+        if (sent.stopped)
+          void requestStop(turnId, 'cancelTurn').catch(() => undefined);
+      }
       void queries.invalidateSessions(
         documentId,
         requestLibraries.get(request),
@@ -1125,6 +1204,7 @@ export function createAgentSessionService(
     } finally {
       if (!successful && !request.signal?.aborted)
         unresolvedSessions.add(sessionId);
+      if (!successful && localId) settleOutgoing(sessionId, localId, undefined);
       group.delete(settled);
       if (!group.size && pendingSends.get(sessionId) === group)
         pendingSends.delete(sessionId);
@@ -1444,13 +1524,43 @@ export function createAgentSessionService(
       );
     },
     async sendMessage(input) {
-      const sources = captureSources(input.documentId);
-      const request = await resolveSessionSource(
-        sources,
-        input.documentId,
-        input.sessionId,
-      );
-      return sendMessage(input, request);
+      // Shown as sent at once; everything below may wait on the network.
+      const localId = crypto.randomUUID();
+      outgoing.set(input.sessionId, {
+        localId,
+        text: input.text,
+        attachmentCount:
+          (input.attachments?.length ?? 0) ||
+          (input.attachmentIds?.length ?? 0),
+        baselineCount: countAgentUserMessages(
+          timelines.getSnapshot(input.sessionId).timeline,
+          input.text,
+        ),
+      });
+      changedStatus();
+      try {
+        const sources = captureSources(input.documentId);
+        const request = await resolveSessionSource(
+          sources,
+          input.documentId,
+          input.sessionId,
+        );
+        return await sendMessage(input, request, localId);
+      } catch (error) {
+        settleOutgoing(input.sessionId, localId, undefined);
+        throw error;
+      }
+    },
+    getOutgoing: (sessionId) => outgoing.get(sessionId),
+    cancelOutgoing(sessionId) {
+      const sent = outgoing.get(sessionId);
+      if (!sent || sent.stopped) return;
+      outgoing.set(sessionId, { ...sent, stopped: true });
+      changedStatus();
+    },
+    stopIntent(turnId) {
+      const stop = stopRequests.get(turnId);
+      return stop && { action: stop.action, requestedAtMs: stop.requestedAtMs };
     },
     registerPickedFile: ({ documentId, path }) =>
       accessLocalFile({ documentId, reference: { path } }, 'register'),

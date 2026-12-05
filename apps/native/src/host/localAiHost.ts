@@ -8,6 +8,7 @@ import {
   LocalFilePreviewSchema,
   LocalFileRequestSchema,
   AgentModelDiscoverySchema,
+  BROWSER_PLACE_ON_CANVAS_TIMEOUT_MS,
   BrowserExecutionSchema,
   BrowserWorkspaceInputSchema,
   type BrowserExecute,
@@ -26,11 +27,26 @@ import {
 } from '@repo/api-contracts';
 import type {
   LocalAiHost,
+  LocalAiSetupState,
   ProviderPreparationProgress,
 } from '@repo/product/platform';
+import { z } from 'zod';
 
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { isProviderAuthUrl } from './connectors/browser/isProviderAuthUrl';
+
+/** The native setup state (`local_ai::setup::SetupState`). */
+const LocalAiSetupStateSchema = z.object({
+  issues: z.array(
+    z.object({
+      component: z.enum(['node', 'codex', 'claude']),
+      kind: z.string(),
+      shortfallBytes: z.number().int().nonnegative(),
+    }),
+  ),
+  spaceShortfallBytes: z.number().int().nonnegative(),
+  installingPercent: z.number().int().min(0).max(100).nullable(),
+}) satisfies z.ZodType<LocalAiSetupState>;
 
 type NativeInvoke = (
   command: string,
@@ -105,6 +121,9 @@ export function createNativeLocalAiHost(
     throw nativeError('AUTH_BROWSER_UNAVAILABLE');
   },
   subscribeProviderToolsReady?: (listener: () => void) => Promise<() => void>,
+  subscribeSetupIssues?: (
+    listener: (issues: unknown) => void,
+  ) => Promise<() => void>,
 ): LocalAiHost {
   let disposed = false;
   let principal: string | null = null;
@@ -161,7 +180,11 @@ export function createNativeLocalAiHost(
     const active = AbortSignal.any([
       identityLifetime.signal,
       entry.lifetime.signal,
-      AbortSignal.timeout(30_000),
+      AbortSignal.timeout(
+        checked.action === 'place_on_canvas'
+          ? BROWSER_PLACE_ON_CANVAS_TIMEOUT_MS
+          : 30_000,
+      ),
       ...(signal ? [signal] : []),
     ]);
     active.throwIfAborted();
@@ -328,6 +351,46 @@ export function createNativeLocalAiHost(
               throw nativeError('DISPOSED');
             }
             return stop;
+          },
+        }
+      : {}),
+    ...(subscribeSetupIssues
+      ? {
+          async onSetupIssues(listener: (state: LocalAiSetupState) => void) {
+            available();
+            let latest: LocalAiSetupState | null = null;
+            const deliver = (issues: unknown) => {
+              if (disposed) return;
+              latest = LocalAiSetupStateSchema.parse(issues);
+              listener(latest);
+            };
+            // Listen before reading, so a change between the two is not lost.
+            const stop = await subscribeSetupIssues(deliver);
+            if (disposed) {
+              stop();
+              throw nativeError('DISPOSED');
+            }
+            const current = await invoke('local_ai_setup_issues', {});
+            if (latest === null) deliver(current);
+            return stop;
+          },
+          async retrySetup() {
+            if (disposed) return null;
+            try {
+              const state = await invoke('local_ai_retry_setup', {});
+              return disposed ? null : LocalAiSetupStateSchema.parse(state);
+            } catch (error: unknown) {
+              console.warn('[local-ai] setup retry unavailable', error);
+              return null;
+            }
+          },
+          resumeSetup(cause) {
+            if (disposed) return;
+            invoke('local_ai_resume_setup', { cause }).catch(
+              (error: unknown) => {
+                console.warn('[local-ai] setup resume unavailable', error);
+              },
+            );
           },
         }
       : {}),

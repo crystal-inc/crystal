@@ -3,6 +3,7 @@ import {
   useEditorMode,
 } from '@/features/editor/core/code-mode/CodeModeContext';
 import { isCodeDesignTab } from '@/features/editor/core/code-mode/useCodeModeDockActions';
+import { SPACES_ENABLED } from '@/features/editor/core/editor-tabs/spacesEnabled';
 import { APP_SHELL_FOREGROUND_Z_INDEX } from '@/shared/app-shell/metrics';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
@@ -23,6 +24,7 @@ import {
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { isPanelSpacePane } from '@/features/editor/core/editor-space/panelSpacePanes';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useWorkspaceEditable } from '@/features/editor/core/hooks/useWorkspaceEditable';
 import {
   editorTabAnchor,
   editorTabWorkspaceKey,
@@ -59,6 +61,7 @@ export function TopBarPages() {
   const { pages: documentPages } = usePages();
   const editor = useEditorSpace();
   const doc = useWorkspaceDoc();
+  const canEdit = useWorkspaceEditable(doc);
   const agentRuns = useAgentCanvasRuns(doc);
   const workingPageIds = new Set(agentRuns.flatMap((run) => run.pageIds));
   const {
@@ -211,7 +214,7 @@ export function TopBarPages() {
     const ownPage = editable && resource.kind === 'canvas' ? resource : null;
     const deletePage = ownPage
       ? () => {
-          if (doc.getPages().length <= 1) return;
+          if (doc.getUserPages().length <= 1) return;
           pageActions.removePage(ownPage.pageId);
           actions.close([tab.id]);
         }
@@ -258,7 +261,7 @@ export function TopBarPages() {
                     {
                       label: 'Delete page',
                       onSelect: deletePage,
-                      disabled: doc.getPages().length <= 1,
+                      disabled: doc.getUserPages().length <= 1,
                     },
                   ],
                 }
@@ -280,7 +283,7 @@ export function TopBarPages() {
               Manage pages…
             </ContextMenu.Item>
           ) : null}
-          {resource.kind === 'canvas' ? (
+          {SPACES_ENABLED && resource.kind === 'canvas' ? (
             <ContextMenu.Item
               onSelect={() => editor?.openCanvasBeside(resource, tab.title)}
             >
@@ -318,7 +321,7 @@ export function TopBarPages() {
           ) : deletePage ? (
             <ContextMenu.Item
               onSelect={deletePage}
-              disabled={doc.getPages().length <= 1}
+              disabled={doc.getUserPages().length <= 1}
             >
               Delete page
             </ContextMenu.Item>
@@ -331,6 +334,7 @@ export function TopBarPages() {
       </ContextMenu>
     );
   };
+  const showSpaces = SPACES_ENABLED || spaces.length > 0;
   return (
     <div
       ref={stripRef}
@@ -341,13 +345,16 @@ export function TopBarPages() {
       className='editor-tab-strip pointer-events-auto relative h-full w-full min-w-0'
       style={{ zIndex: APP_SHELL_FOREGROUND_Z_INDEX + 1 }}
     >
-      <SpaceDockPreview
-        cards={dockCards}
-        pipHit={pipHit}
-        tab={detached}
-        scale={cardScale}
-        tabRef={tabRef}
-      />
+      {/* Code mode docks into its preview and PiP even while Spaces are off. */}
+      {SPACES_ENABLED || code ? (
+        <SpaceDockPreview
+          cards={dockCards}
+          pipHit={pipHit}
+          tab={detached}
+          scale={cardScale}
+          tabRef={tabRef}
+        />
+      ) : null}
       <DragProvider onDragStart={onDragStart} onDragEnd={onDragEnd}>
         <div className='editor-tab-lane editor-tab-lane--pages'>
           <div
@@ -361,15 +368,23 @@ export function TopBarPages() {
           </div>
           <AddTabButton
             label='New page'
+            // A hosted file is read only until the server grants edit.
+            disabled={!canEdit}
             onClick={() => void actions.createPage('main')}
           />
         </div>
+        {/* Spaces are off: the lane stays for the strip layout, hidden unless
+            another workspace's pages are open. */}
         <span
           role='separator'
           aria-orientation='vertical'
+          hidden={!showSpaces}
           className={`editor-tab-divider mx-4 ${TOP_BAR_SEPARATOR_CLASS_NAME}`}
         />
-        <div className='editor-tab-lane editor-tab-lane--spaces'>
+        <div
+          className='editor-tab-lane editor-tab-lane--spaces'
+          hidden={!showSpaces}
+        >
           <div
             role='group'
             aria-label='Spaces'
@@ -382,7 +397,9 @@ export function TopBarPages() {
           >
             <div className='editor-tab-row'>{spaces.map(renderTab)}</div>
           </div>
-          <AddTabButton label='Add new space' onClick={actions.openSpace} />
+          <span hidden={!SPACES_ENABLED}>
+            <AddTabButton label='Add new space' onClick={actions.openSpace} />
+          </span>
         </div>
       </DragProvider>
     </div>

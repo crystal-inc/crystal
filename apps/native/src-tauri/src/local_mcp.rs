@@ -6,7 +6,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::{Manager, State};
+use tauri::State;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -163,6 +163,7 @@ pub struct LocalMcpState {
     data: PathBuf,
     application_id: String,
     binary_name: Option<String>,
+    node: crate::local_ai::node_runtime::NodeRuntime,
     running: Arc<Mutex<Option<Running>>>,
 }
 
@@ -172,12 +173,14 @@ impl LocalMcpState {
         data: PathBuf,
         application_id: String,
         binary_name: Option<String>,
+        node: crate::local_ai::node_runtime::NodeRuntime,
     ) -> Self {
         Self {
             root,
             data,
             application_id,
             binary_name,
+            node,
             running: Arc::new(Mutex::new(None)),
         }
     }
@@ -189,6 +192,8 @@ impl LocalMcpState {
         web_origin: Option<String>,
     ) -> Result<McpConnection, String> {
         let client_name = client_name(&self.application_id, self.binary_name.as_deref())?;
+        // A first start waits for the Node runtime the startup prefetch is installing.
+        let node = self.node.ready().await?;
         let root = self.root.clone();
         let data = self.data.clone();
         let running = self.running.clone();
@@ -220,7 +225,7 @@ impl LocalMcpState {
                 return Err("MCP_ARTIFACT_MISSING".into());
             }
             let home = std::env::var_os("HOME").ok_or("MCP_HOME_MISSING")?;
-            let mut command = Command::new(root.join("bin/node"));
+            let mut command = Command::new(&node);
             command
                 .arg(root.join("mcp.mjs"))
                 .arg("--native")
@@ -396,6 +401,7 @@ mod tests {
         let state = super::LocalMcpState::new(
             directory.path().join("runtime"), directory.path().join("data"),
             crate::build_identity::CANONICAL_APP_BUNDLE_ID.into(), None,
+            crate::local_ai::node_runtime::NodeRuntime::installed_at(directory.path().join("node")),
         );
         let running = state.running.clone();
         let (locked, ready) = mpsc::channel();

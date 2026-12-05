@@ -7,7 +7,10 @@ import { createNode } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { LocalAgentEditorRequestError } from '@/platform';
-import { handleLocalAgentEditorRequest } from '@/features/agent/local/editor-requests/handleLocalAgentEditorRequest';
+import {
+  handleLocalAgentEditorRequest,
+  type LocalAgentEditorRequestDeps,
+} from '@/features/agent/local/editor-requests/handleLocalAgentEditorRequest';
 import {
   isReadyForDev,
   toggleReadyForDev,
@@ -56,6 +59,165 @@ it('routes a request for an open document by its op', async () => {
   );
   expect(result.op).toBe('geometry');
 });
+
+type HostGeometry = NonNullable<
+  LocalAgentEditorRequestDeps['measureAgentGeometry']
+>;
+
+it('passes the original design, canvas provider and on-demand font loader to the host', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'doc' });
+  const canvas = vi.fn();
+  const ensureResident = vi.fn(noFonts.ensureResident);
+  const observer = vi.fn();
+  const result = {
+    op: 'geometry' as const,
+    boxes: [],
+    textExtents: [],
+    substitutedFontIds: [],
+    diagnostics: ['host-result'],
+  };
+  const host = vi.fn<HostGeometry>(
+    async (request, provider, loadFonts, signal, observed) => {
+      expect(request).toBe(GEOMETRY);
+      expect(provider).toBe(fixedGlyphProvider);
+      expect(observed).toBe(observer);
+      expect(ensureResident).not.toHaveBeenCalled();
+      const usage = {
+        family: 'Missing',
+        weight: 700,
+        italic: true,
+        codepoints: [261],
+      };
+      const fonts = await loadFonts([usage], signal);
+      expect(ensureResident).toHaveBeenCalledWith([usage], signal);
+      expect(fonts.missing).toEqual([
+        { family: 'Missing', weight: 700, italic: true },
+      ]);
+      return result;
+    },
+  );
+  try {
+    expect(
+      await handleLocalAgentEditorRequest(
+        GEOMETRY,
+        new AbortController().signal,
+        {
+          ...deps(() => doc),
+          canvas,
+          fonts: { ...noFonts, ensureResident },
+          measureAgentGeometry: host,
+        },
+        observer,
+      ),
+    ).toBe(result);
+    expect(host).toHaveBeenCalledOnce();
+    expect(canvas).not.toHaveBeenCalled();
+  } finally {
+    await doc.destroy();
+  }
+});
+
+it('measures locally when the off-thread worker fails', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'doc' });
+  const host = vi.fn<HostGeometry>(async () => {
+    throw new Error('Geometry worker did not start');
+  });
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const result = await handleLocalAgentEditorRequest(
+      GEOMETRY,
+      new AbortController().signal,
+      { ...deps(() => doc), canvas: () => undefined, measureAgentGeometry: host },
+    );
+    expect(host).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({
+      op: 'geometry',
+      boxes: [['a', { width: 10, height: 10 }]],
+    });
+  } finally {
+    warn.mockRestore();
+    await doc.destroy();
+  }
+});
+
+it('measures the requested design locally when the host declines its metrics', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'doc' });
+  const host = vi.fn<HostGeometry>(async () => null);
+  const canvas = vi.fn(() => undefined);
+  try {
+    const result = await handleLocalAgentEditorRequest(
+      GEOMETRY,
+      new AbortController().signal,
+      {
+        ...deps(() => doc),
+        canvas,
+        measureAgentGeometry: host,
+      },
+    );
+    expect(host).toHaveBeenCalledOnce();
+    expect(canvas).toHaveBeenCalledWith(doc);
+    expect(result).toMatchObject({
+      op: 'geometry',
+      boxes: [['a', { width: 10, height: 10 }]],
+    });
+  } finally {
+    await doc.destroy();
+  }
+});
+
+it('propagates a host refusal with its error code and performs no second measurement', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'doc' });
+  const error = new LocalAgentEditorRequestError(
+    'too-large',
+    'fixture exceeded',
+  );
+  const canvas = vi.fn();
+  try {
+    await expect(
+      handleLocalAgentEditorRequest(GEOMETRY, new AbortController().signal, {
+        ...deps(() => doc),
+        canvas,
+        measureAgentGeometry: async () => {
+          throw error;
+        },
+      }),
+    ).rejects.toBe(error);
+    expect(canvas).not.toHaveBeenCalled();
+  } finally {
+    await doc.destroy();
+  }
+});
+
+it.each(['before', 'during'] as const)(
+  'honors subscription cancellation %s host measurement',
+  async (when) => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'doc' });
+    const subscription = new AbortController();
+    const error = new DOMException('subscription closed', 'AbortError');
+    const canvas = vi.fn();
+    const host = vi.fn<HostGeometry>(
+      async (_request, _provider, _loadFonts, signal) => {
+        subscription.abort(error);
+        expect(signal.reason).toBe(error);
+        return null;
+      },
+    );
+    try {
+      if (when === 'before') subscription.abort(error);
+      await expect(
+        handleLocalAgentEditorRequest(GEOMETRY, subscription.signal, {
+          ...deps(() => doc),
+          canvas,
+          measureAgentGeometry: host,
+        }),
+      ).rejects.toBe(error);
+      expect(host).toHaveBeenCalledTimes(when === 'before' ? 0 : 1);
+      expect(canvas).not.toHaveBeenCalled();
+    } finally {
+      await doc.destroy();
+    }
+  },
+);
 
 const RENDER = {
   op: 'render' as const,

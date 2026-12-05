@@ -1,3 +1,4 @@
+import { SPACES_ENABLED } from '../editor-tabs/spacesEnabled';
 import { useRef, useState } from 'react';
 import { useWindowEvent } from '@repo/shared/react';
 import {
@@ -80,7 +81,7 @@ export function useEditorTabDrag() {
   const tabOf = (id: string) =>
     controller.getSnapshot().tabs.find((tab) => tab.id === id);
   const dockCardsAt = (x: number, y: number, armed = true) =>
-    editor
+    SPACES_ENABLED && editor
       ? spaceDockCards(
           editor.workArea,
           editor.panelSpace,
@@ -240,7 +241,7 @@ export function useEditorTabDrag() {
     ) {
       const pageId = tab.resource.pageId;
       const ids = doc
-        .getPages()
+        .getUserPages()
         .map((page) => page.id)
         .filter((value) => value !== pageId);
       const before =

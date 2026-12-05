@@ -13,7 +13,6 @@ import {
   FRAME_METRICS_PROGRAM_DENSITY_BYTES,
   PAINT_BREAKDOWN_ZERO,
   type FrameMetricsSnapshot,
-  type PaintBreakdown,
 } from '../../../src/render-core/readback/FrameMetricsSnapshot';
 
 /**
@@ -106,10 +105,12 @@ describe('parseFrameMetrics', () => {
   });
 
   it('decodes a known buffer into every field in order', () => {
-    // Distinct values per slot so a transposed pair would be caught.
+    // Distinct values catch transposed fields. The 5 GiB resource counter
+    // also catches accidental truncation to an integer narrower than f64.
+    const fiveGiB = 5 * 1024 * 1024 * 1024;
     const buf = buildBuffer(
       [1, 12, 3, 40, 5, 5, 2, 7, 4, 11, 9000, 1, 6, 1234, 88],
-      [134_217_728, 67_108_864, 1_048_576, 524_288, 262_144, 130_000],
+      [fiveGiB, 67_108_864, 1_048_576, 524_288, 262_144, 130_000],
       // 9 distinct timing µs so a transposed pair is caught.
       [21, 22, 23, 24, 26, 27, 29, 30, 310],
       // imageUploads (8e.2) + blankVisibleTiles + blitStretchMilli — distinct trailing values.
@@ -154,7 +155,7 @@ describe('parseFrameMetrics', () => {
       imageDecodes: 6,
       deltaApplyUs: 1234,
       vramResourceCount: 88,
-      vramResourceBytes: 134_217_728,
+      vramResourceBytes: fiveGiB,
       vramPurgeableBytes: 67_108_864,
       vramTileEst: 1_048_576,
       vramInstanceEst: 524_288,
@@ -225,32 +226,50 @@ describe('parseFrameMetrics', () => {
     expect(snap).toEqual(expected);
   });
 
-  it('reads VRAM byte figures beyond u32 range without truncation', () => {
-    // 5 GiB resource bytes — would overflow a u32; f64 carries it exactly.
-    const fiveGiB = 5 * 1024 * 1024 * 1024;
-    const buf = buildBuffer(
-      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-      [fiveGiB, 0, 0, 0, 0, 0],
-      [0, 0, 0, 0, 0, 0, 0, 0, 0],
-      [0, 0, 0],
-      [0, 0],
-      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-      [0, 0],
-      [0],
-      [0, 0, 0, 0, 0, 0],
-      [0, 0, 0, 0, 0],
-    );
-    expect(parseFrameMetrics(buf).vramResourceBytes).toBe(fiveGiB);
-  });
-
-  it('decodes an all-zero buffer (pre-first-frame / uninitialized core)', () => {
+  it('decodes uninitialized and independently stamped Full-frame counters', () => {
     const buf = new ArrayBuffer(FRAME_METRICS_BYTES);
     const snap = parseFrameMetrics(buf);
     const { paint, ...scalars } = snap;
     expect(Object.values(scalars).every((v) => v === 0)).toBe(true);
     expect(paint).toEqual(PAINT_BREAKDOWN_ZERO);
     expect(Object.values(paint).every((v) => v === 0)).toBe(true);
+
+    // Full can publish either block while the rest of the counters remain zero.
+    const view = new DataView(buf);
+    view.setUint32(204, 5, true); // first per-kind counter
+    view.setUint32(244, 9, true); // last per-kind counter
+    view.setUint32(248, 12, true); // first per-operation counter
+    view.setUint32(280, 3, true); // last per-operation counter
+    const paintOnly = parseFrameMetrics(buf);
+    expect(paintOnly.frameType).toBe(0);
+    expect(paintOnly.paint).toEqual({
+      ...PAINT_BREAKDOWN_ZERO,
+      rect: 5,
+      text: 9,
+      solidFills: 12,
+      blurLayers: 3,
+    });
+    expect(paintOnly.unattributedFrameUs).toBe(0);
+
+    new Uint8Array(buf).fill(0);
+    view.setUint32(304, 11, true);
+    view.setUint32(308, 22, true);
+    view.setUint32(312, 33, true);
+    view.setUint32(316, 44, true);
+    view.setUint32(320, 55, true);
+    view.setUint32(324, 66, true);
+    const residualOnly = parseFrameMetrics(buf);
+    expect(residualOnly).toMatchObject({
+      frameType: 0,
+      retainedTiles: 0,
+      paint: PAINT_BREAKDOWN_ZERO,
+      overrideTextUs: 11,
+      assetUpgradeUs: 22,
+      evictionUs: 33,
+      housekeepingUs: 44,
+      stalenessUs: 55,
+      unattributedFrameUs: 66,
+    });
   });
 
   it('throws on a buffer shorter than the base layout (real drift)', () => {
@@ -309,48 +328,6 @@ describe('parseFrameMetrics', () => {
     expect(snap.paint).toEqual(PAINT_BREAKDOWN_ZERO);
   });
 
-  it('parses the paint-breakdown block when present (full-length wasm)', () => {
-    // A full-length buffer with ONLY the paint block stamped — proves the 20 u32
-    // at offset 204 decode in order (rect first, blurLayers last).
-    const view = new DataView(new ArrayBuffer(FRAME_METRICS_BYTES));
-    view.setUint32(204, 5, true); // paint.rect — first paint counter
-    view.setUint32(244, 9, true); // paint.text — 11th (last per-kind) @ 204 + 10*4
-    view.setUint32(248, 12, true); // paint.solidFills — first per-op
-    view.setUint32(280, 3, true); // paint.blurLayers — last counter @ 204 + 19*4
-    const snap = parseFrameMetrics(view.buffer);
-    const expected: PaintBreakdown = {
-      ...PAINT_BREAKDOWN_ZERO,
-      rect: 5,
-      text: 9,
-      solidFills: 12,
-      blurLayers: 3,
-    };
-    expect(snap.paint).toEqual(expected);
-  });
-
-  it('parses the frame-timing residual-closure block at its own offsets', () => {
-    // A full-length buffer with ONLY the residual block stamped — proves the six
-    // u32 after the retained-VRAM f64 decode at the offsets the Rust packer writes.
-    const view = new DataView(new ArrayBuffer(FRAME_METRICS_BYTES));
-    view.setUint32(304, 11, true); // overrideTextUs
-    view.setUint32(308, 22, true); // assetUpgradeUs
-    view.setUint32(312, 33, true); // evictionUs
-    view.setUint32(316, 44, true); // housekeepingUs
-    view.setUint32(320, 55, true); // stalenessUs
-    view.setUint32(324, 66, true); // unattributedFrameUs
-    const snap = parseFrameMetrics(view.buffer);
-    expect(snap.overrideTextUs).toBe(11);
-    expect(snap.assetUpgradeUs).toBe(22);
-    expect(snap.evictionUs).toBe(33);
-    expect(snap.housekeepingUs).toBe(44);
-    expect(snap.stalenessUs).toBe(55);
-    expect(snap.unattributedFrameUs).toBe(66);
-    // The block sits AFTER every pre-existing field, so nothing that came before it
-    // moved — spot-check the two ends of the older layout.
-    expect(snap.frameType).toBe(0);
-    expect(snap.retainedTiles).toBe(0);
-  });
-
   it('tolerates a pre-program buffer (older wasm), defaulting the program counters to 0', () => {
     const view = new DataView(new ArrayBuffer(FRAME_METRICS_RESIDUAL_BYTES));
     view.setUint32(324, 66, true); // unattributedFrameUs — the older tail still reads
@@ -383,7 +360,7 @@ describe('parseFrameMetrics', () => {
 
   it('tolerates a pre-residual buffer (older wasm), defaulting the new timers to 0', () => {
     // A buffer that carries everything through the retained-VRAM f64 but NOT the
-    // residual-closure block — the layout as it shipped before CRY-132.
+    // residual-closure block — the layout as it shipped before that block existed.
     const view = new DataView(
       new ArrayBuffer(FRAME_METRICS_PRE_RESIDUAL_BYTES),
     );

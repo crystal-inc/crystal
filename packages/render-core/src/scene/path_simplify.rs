@@ -36,13 +36,33 @@
 // the weights live in a SIBLING `effective_areas` vec. Hit-testing / editing in
 // TS read the full path off the engine; this is a render-time draw filter only.
 
-use crate::scene::paint_data::PathVertex;
+use crate::scene::paint_data::{PathVertex, SubPath};
 
 /// The minimum total vertex count (summed across a path's sub-paths) below which
 /// simplification is SKIPPED entirely — the per-vertex weight overhead isn't
 /// worth it for small paths, and analytic kinds (rect/ellipse) never reach this
 /// code at all. Mirrors the plan's "> ~100 vertices" gate.
 pub const SIMPLIFY_MIN_VERTICES: usize = 100;
+
+/// A sub-path with fewer vertices keeps them all, whatever the path's total. Each
+/// of its few anchors carries the shape (a small square loses one and becomes a
+/// line, a dot loses its area), and dropping them saves next to nothing.
+pub const SIMPLIFY_MIN_SUB_PATH_VERTICES: usize = 16;
+
+/// Give each sub-path of a path its simplification weights, or none: a path at or
+/// under `SIMPLIFY_MIN_VERTICES` in total, and every sub-path under
+/// `SIMPLIFY_MIN_SUB_PATH_VERTICES`, keeps its full vertex list.
+pub fn populate_effective_areas(sub_paths: &mut [SubPath]) {
+    let total: usize = sub_paths.iter().map(|sp| sp.vertices.len()).sum();
+    for sp in sub_paths {
+        sp.effective_areas =
+            if total > SIMPLIFY_MIN_VERTICES && sp.vertices.len() >= SIMPLIFY_MIN_SUB_PATH_VERTICES {
+                compute_effective_areas(&sp.vertices, sp.closed)
+            } else {
+                Vec::new()
+            };
+    }
+}
 
 /// Twice the signed area of triangle (a, b, c) — the cross product of (b−a) and
 /// (c−a). The effective AREA is half its absolute value; we keep the doubled
@@ -216,11 +236,24 @@ pub fn compute_effective_areas(vertices: &[PathVertex], closed: bool) -> Vec<f32
 /// normal-zoom / golden guarantee). When `weights` is empty (the path was below
 /// the simplify gate, so no weights were computed) the caller skips this and
 /// uses the full vertex list.
-pub fn simplified_indices(weights: &[f32], threshold: f32) -> Vec<usize> {
-    (0..weights.len())
+pub fn simplified_indices(weights: &[f32], threshold: f32, closed: bool) -> Vec<usize> {
+    let kept: Vec<usize> = (0..weights.len())
         .filter(|&i| weights[i] >= threshold)
-        .collect()
+        .collect();
+    if !closed || kept.len() >= CLOSED_MIN_KEPT || weights.len() <= CLOSED_MIN_KEPT {
+        return kept;
+    }
+    // A closed contour under three anchors has no area and paints nothing; keep
+    // its heaviest three so a far-zoomed shape still covers its pixels.
+    let mut heaviest: Vec<usize> = (0..weights.len()).collect();
+    heaviest.sort_by(|&a, &b| weights[b].total_cmp(&weights[a]));
+    heaviest.truncate(CLOSED_MIN_KEPT);
+    heaviest.sort_unstable();
+    heaviest
 }
+
+/// The fewest anchors a simplified closed sub-path keeps: a triangle still has area.
+const CLOSED_MIN_KEPT: usize = 3;
 
 #[cfg(test)]
 mod tests {
@@ -283,7 +316,7 @@ mod tests {
         assert!(w[1].abs() < 1e-3, "collinear weight ≈ 0, got {}", w[1]);
 
         // A tiny positive threshold drops exactly the collinear vertex.
-        let kept = simplified_indices(&w, 1e-3);
+        let kept = simplified_indices(&w, 1e-3, false);
         assert!(!kept.contains(&1), "collinear vertex dropped first");
         assert!(kept.contains(&0) && kept.contains(&4), "endpoints kept");
     }
@@ -306,7 +339,7 @@ mod tests {
         let mut prev_kept: Option<Vec<usize>> = None;
         let mut t = 0.0_f32;
         while t < 2000.0 {
-            let kept = simplified_indices(&w, t);
+            let kept = simplified_indices(&w, t, false);
             if let Some(prev) = &prev_kept {
                 for &i in &kept {
                     assert!(
@@ -324,16 +357,15 @@ mod tests {
     fn zero_threshold_keeps_every_vertex() {
         let verts = vec![v(0.0, 0.0), v(10.0, 5.0), v(20.0, 0.0), v(30.0, 5.0)];
         let w = compute_effective_areas(&verts, false);
-        let kept = simplified_indices(&w, 0.0);
+        let kept = simplified_indices(&w, 0.0, false);
         assert_eq!(kept, vec![0, 1, 2, 3], "zero threshold = identity filter");
     }
 
     #[test]
     fn closed_path_pins_first_and_stays_a_ring() {
         // A closed pentagon: first vertex pinned, the rest interior with cyclic
-        // neighbors. Even an aggressive threshold keeps the first vertex + at
-        // least a triangle's worth (>= 3 survivors for a non-degenerate ring is
-        // not guaranteed by this filter alone, but the pinned first always stays).
+        // neighbors. Even an aggressive threshold keeps a triangle, the pinned
+        // first vertex among it, so the ring keeps an area.
         let verts = vec![
             v(0.0, 0.0),
             v(10.0, 0.0),
@@ -347,9 +379,10 @@ mod tests {
         for &wi in &w[1..] {
             assert!(wi.is_finite());
         }
-        // A huge threshold still keeps the pinned first vertex.
-        let kept = simplified_indices(&w, 1e9);
+        let kept = simplified_indices(&w, 1e9, true);
+        assert_eq!(kept.len(), 3);
         assert!(kept.contains(&0));
+        assert!(kept.windows(2).all(|pair| pair[0] < pair[1]), "kept in ring order");
     }
 
     #[test]

@@ -22,9 +22,7 @@ import {
 import { getAllRegistered } from '@repo/renderer';
 import {
   fromWorkspace,
-  collectAssets,
-  pack,
-  print,
+  packWorkspaceDocument,
   unpack,
   parse,
 } from '@repo/crystal-format';
@@ -612,13 +610,7 @@ export function E2EDistributionBridge({
       try {
         await documents.assertCanExport(opened.ref);
         await doc.flushPersistence();
-        const model = fromWorkspace(doc),
-          assets = await collectAssets(doc, model),
-          bytes = pack({
-            text: print(model),
-            images: assets.images,
-            fonts: assets.fonts,
-          });
+        const bytes = await packWorkspaceDocument(doc, fromWorkspace(doc));
         const container = unpack(bytes);
         if (!container.ok) throw Error('Invalid exported container');
         const parsed = parse(container.bundle.text, { mode: 'strict' });

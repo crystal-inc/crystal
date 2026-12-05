@@ -6,6 +6,9 @@ import type {
 import type { LocalLibraryIdentityStore } from './localLibraryIdentity';
 import type { LocalLibraryHost } from './localLibrary';
 export type { LocalLibraryHost, LocalLibraryHandle } from './localLibrary';
+import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
+import type { UsedFontUsage } from '@repo/engine/nodes';
+import type { SceneFonts } from '../features/agent/local/editor-requests/sceneFonts';
 import type { BrowserHost } from './BrowserHost';
 import type {
   FrameMetricsSnapshot,
@@ -22,6 +25,7 @@ import type {
   LocalAgentEditorRequest,
   LocalAgentEditorWorkObserver,
   LocalAgentEditorResult,
+  LocalAgentGeometryResult,
 } from '@repo/api-contracts/local-ai/helper';
 import type {
   AgentModelDiscovery,
@@ -40,6 +44,23 @@ export type ProviderPreparationProgress =
   | { phase: 'downloading'; receivedBytes: number; totalBytes: number }
   | { phase: 'verifying' }
   | { phase: 'ready' };
+
+/** A startup preparation step the user can unblock. Unknown kinds are ignored. */
+export interface LocalAiSetupIssue {
+  component: 'node' | 'codex' | 'claude';
+  kind: 'insufficient-space' | (string & {});
+  /** Bytes to free before the step fits; `0` when the platform could not measure it. */
+  shortfallBytes: number;
+}
+
+/** Every setup issue, and the space to free for all those short of it together. */
+export interface LocalAiSetupState {
+  issues: readonly LocalAiSetupIssue[];
+  /** `0` when no step lacks space, or the platform could not measure it. */
+  spaceShortfallBytes: number;
+  /** How far the user's retry has got (0–100), while it runs; `null` otherwise. */
+  installingPercent: number | null;
+}
 
 export interface LocalAiHost {
   /** Platform file access; web must transfer selected Files rather than expose native paths. */
@@ -97,6 +118,20 @@ export interface LocalAiHost {
   onCodeProjectsChanged?(listener: (ownerId: string) => void): () => void;
   /** Verified provider installations are ready; refresh account/model readiness. */
   onProviderToolsReady?(listener: () => void): Promise<() => void>;
+  /** The current setup issues at once, then every change; resolves to the unsubscribe. */
+  onSetupIssues?(
+    listener: (state: LocalAiSetupState) => void,
+  ): Promise<() => void>;
+  /**
+   * Try every step with an issue again, as a user request. Resolves to the state once the attempt
+   * ends (an attempt that fails the same way emits no change), or `null` when it could not run.
+   */
+  retrySetup?(): Promise<LocalAiSetupState | null>;
+  /**
+   * Setup might succeed now: the window gained focus (throttled) or the network came back (at
+   * once). The platform skips it when nothing is missing; fire-and-forget.
+   */
+  resumeSetup?(cause: 'focus' | 'online'): void;
 
   connectProvider?(
     provider: ManagedProvider,
@@ -353,6 +388,7 @@ export interface ProfileRecordingHost {
 
 /** Development-only timing for one command crossing the native IPC queue. */
 export interface NativeInvokeTimingSample {
+  readonly outputId?: string;
   readonly command: string;
   readonly invocationSeq: number;
   readonly phase: 'dispatch' | 'fulfilled' | 'rejected' | 'closed';
@@ -365,7 +401,20 @@ export interface NativeInvokeTimingSample {
   readonly coalescedTotal: number;
 }
 
+export interface NativeQueueAdmission {
+  readonly command: string;
+  /** All outstanding ordered commands, including the active one. */
+  readonly depth: number;
+  readonly replaced: boolean;
+  readonly hasCamera: boolean;
+  readonly replacedCamera: boolean;
+}
+
 export interface PerformanceDiagnosticsHost {
+  /** Milliseconds on the clock used by the native drawable's display timestamp. */
+  sampleDisplayClock?(): Promise<number>;
+  /** Main canvas only. Delivers counts even while the active request is stalled. */
+  subscribeNativeQueueAdmission?(listener: (sample: NativeQueueAdmission) => void): () => void;
   subscribeNativeInvokeTiming(
     listener: (sample: NativeInvokeTimingSample) => void,
   ): () => void;
@@ -659,6 +708,19 @@ export interface ClientHost {
   files: FileHost;
   renderer: RendererHost;
   detachedRenderer: SceneRasterizerHostFactoryV1;
+  /** Measure the supplied design off the interaction thread when the host can reproduce its metrics. */
+  measureAgentGeometry?(
+    request: Extract<LocalAgentEditorRequest, { op: 'geometry' }>,
+    provider: TextLayoutMetricsProvider,
+    loadFonts: (
+      usages: readonly UsedFontUsage[],
+      signal: AbortSignal,
+    ) => Promise<SceneFonts>,
+    signal: AbortSignal,
+    observer?: LocalAgentEditorWorkObserver,
+  ): Promise<LocalAgentGeometryResult | null>;
+  /** Keep {@link measureAgentGeometry} warm (and prime it with `provider`'s fonts) until released. */
+  retainAgentGeometry?(provider: TextLayoutMetricsProvider | null): () => void;
   configureViewport(document: Document): () => void;
   sessionCarrier: SessionCarrier;
   /** Present when the host can sample colors outside the application. */

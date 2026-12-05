@@ -17,11 +17,8 @@ import { it, fc } from '@fast-check/vitest';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { DeltaSerializerV2 } from '../../../../src/render-core/delta/DeltaSerializerV2';
-import {
-  DecodedPoolV2,
-  applyDeltaV2ToPool,
-  dumpPoolJsonV2,
-} from '../_deltaDecodeV2';
+import { DecodedPoolV2, applyDeltaV2ToPool } from '../_deltaDecodeV2';
+import { canonicalDump, fullBulkDump } from '../_poolDump';
 import { buildGraphFromForestV2, nodeForestV2Arb } from './_arbitraries';
 
 const forestArb = fc
@@ -102,74 +99,6 @@ function applyEdit(graph: SceneGraph, edit: Edit): void {
   }
 }
 
-/** Rewrite a pool dump's interned ids to node ids (`0` stays the root). */
-function canonicalDump(
-  pool: DecodedPoolV2,
-  serializer: DeltaSerializerV2,
-  graph: SceneGraph,
-): unknown {
-  const nodeIdOf = new Map<number, string>([[0, 'root']]);
-  for (const id of graph.getAllNodes().keys()) {
-    const interned = serializer.internedId(id);
-    if (interned !== undefined) nodeIdOf.set(interned, id);
-  }
-  const name = (id: number | null): string | null =>
-    id === null ? null : (nodeIdOf.get(id) ?? `unknown:${id}`);
-  const dump = JSON.parse(dumpPoolJsonV2(pool)) as {
-    roots: number[];
-    shapes: (Record<string, unknown> & {
-      id: number;
-      parent: number;
-      children: number[];
-      instance_variant: number | null;
-    })[];
-  };
-  const shapes = dump.shapes
-    .map((shape) => ({
-      ...shape,
-      id: name(shape.id),
-      parent: name(shape.parent),
-      children: shape.children.map(name),
-      instance_variant: name(shape.instance_variant),
-    }))
-    .sort((a, b) => String(a.id).localeCompare(String(b.id)));
-  return renumberResourceIds({ roots: dump.roots.map(name), shapes });
-}
-
-/**
- * Asset and font ids are interned on first sight and never reset, so the two
- * serializers number them in different orders. Renumber both dumps by first
- * appearance in the same (node-id sorted) traversal: equal dumps then mean the
- * same resources referenced in the same places.
- */
-function renumberResourceIds(dump: unknown): unknown {
-  const numbering = new Map<string, Map<unknown, number>>();
-  const visit = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(visit);
-    if (value === null || typeof value !== 'object') return value;
-    const out: Record<string, unknown> = {};
-    for (const [key, inner] of Object.entries(value)) {
-      if (key === 'asset_id' || key === 'font_id') {
-        let ids = numbering.get(key);
-        if (!ids) numbering.set(key, (ids = new Map()));
-        if (!ids.has(inner)) ids.set(inner, ids.size + 1);
-        out[key] = ids.get(inner);
-      } else out[key] = visit(inner);
-    }
-    return out;
-  };
-  return visit(dump);
-}
-
-function fullBulkDump(graph: SceneGraph): unknown {
-  const serializer = new DeltaSerializerV2(graph, new LocalScene(graph));
-  const pool = new DecodedPoolV2();
-  applyDeltaV2ToPool(pool, serializer.serializeBulk());
-  const dump = canonicalDump(pool, serializer, graph);
-  serializer.dispose();
-  return dump;
-}
-
 describe('scene streaming', () => {
   it.prop(
     [
@@ -208,6 +137,49 @@ describe('scene streaming', () => {
     },
     // ~1 s alone; a whole-package parallel run can stretch it past 5 s.
     30_000,
+  );
+
+  it.prop(
+    [forestArb, fc.nat(), fc.nat(), fc.integer({ min: 1, max: 4 })],
+    { numRuns: 100 },
+  )(
+    'the first bulk holds every component set, whole, and the way to it',
+    (forest, hostPick, focusPick, nodesPerFrame) => {
+      const graph = buildGraphFromForestV2(forest);
+      const hosts = [...graph.getAllNodes().values()]
+        .filter((node) => node.components.children !== undefined)
+        .map((node) => node.id);
+      fc.pre(hosts.length > 0);
+      const set = createNode('frame', {
+        transform: { x: 0, y: 0, width: 10, height: 10 },
+        children: { clipContent: false },
+        componentSet: { defaultVariantId: 'none', variantAxes: [] },
+      });
+      const variant = createNode('rect', {
+        transform: { x: 0, y: 0, width: 10, height: 10 },
+      });
+      graph.addNode(set, hosts[hostPick % hosts.length]!);
+      graph.addNode(variant, set.id);
+      const ids = [...graph.getAllNodes().keys()];
+      const serializer = new DeltaSerializerV2(graph, new LocalScene(graph));
+      serializer.setSceneStreamFocus(
+        () => [ids[focusPick % ids.length]!],
+        nodesPerFrame,
+      );
+      const pool = new DecodedPoolV2();
+      applyDeltaV2ToPool(pool, serializer.serializeBulk());
+      const inPool = (id: string) => {
+        const interned = serializer.internedId(id);
+        return interned !== undefined && pool.get(interned) !== undefined;
+      };
+      for (const id of [
+        set.id,
+        variant.id,
+        ...graph.getAncestors(set.id).map((node) => node.id),
+      ])
+        expect(inPool(id)).toBe(true);
+      serializer.dispose();
+    },
   );
 
   it.prop([forestArb, fc.integer({ min: 1, max: 4 })], { numRuns: 60 })(

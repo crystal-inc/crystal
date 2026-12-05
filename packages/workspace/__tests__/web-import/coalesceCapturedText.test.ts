@@ -257,3 +257,62 @@ it('preserves a larger whitespace strut when only painted runs look uniform', ()
     lineHeight: { unit: 'px', value: 48 },
   });
 });
+
+function linkedParagraph(interaction: Frame['interaction']): Frame {
+  const paragraph = frame();
+  paragraph.layout!.display = 'block';
+  paragraph.rect = { x: 0, y: 0, width: 180, height: 26 };
+  const plain = paragraph.children[0]!;
+  if (plain.kind !== 'text') throw new Error('text fixture');
+  plain.text.sourceId = 1;
+  const linked: WebImportLayerNode = {
+    ...plain,
+    name: 'link text',
+    text: { ...plain.text, sourceId: 2 },
+  };
+  paragraph.children = [
+    plain,
+    {
+      ...paragraph,
+      name: 'a',
+      interaction,
+      children: [linked],
+      textFlow: undefined,
+    },
+  ];
+  paragraph.textFlow = {
+    characters: 'Read the docs',
+    wrap: true,
+    textAlign: 'left',
+    segments: [
+      { sourceId: 1, characters: 'Read the ' },
+      { sourceId: 2, characters: 'docs' },
+    ],
+  };
+  return paragraph;
+}
+
+it('reflows a paragraph with an inline link or hover span into one text', () => {
+  const merged = coalesceCapturedText(
+    linkedParagraph({
+      domId: 'docs',
+      href: 'https://example.com/docs',
+      states: [
+        { hover: true, active: false, focusVisible: false, opacity: 0.8 },
+      ],
+      position: { kind: 'sticky', top: 0 },
+    }),
+  );
+  expect(merged).toHaveLength(1);
+  expect(merged[0]!.kind).toBe('text');
+});
+
+it('keeps an inline opaque control or unsupported source as measured nodes', () => {
+  for (const interaction of [
+    { opaqueControl: true },
+    { unsupported: ['onclick'] },
+  ]) {
+    const paragraph = linkedParagraph(interaction);
+    expect(coalesceCapturedText(paragraph)).toBe(paragraph.children);
+  }
+});

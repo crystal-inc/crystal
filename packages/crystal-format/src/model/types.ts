@@ -28,9 +28,13 @@ export interface CrystalNode {
   readonly text: CrystalTextDoc | null;
 }
 
+/** What a page is for; absent on an ordinary page (see `@repo/workspace` `PageRole`). */
+export type CrystalPageRole = 'library';
+
 export interface CrystalPage {
   readonly id: string;
   readonly name: string;
+  readonly role?: CrystalPageRole;
 }
 
 /** `{ type, source, modifier? }` or `{ type, parts }` — the engine's TokenValue minus nothing. */

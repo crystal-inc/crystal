@@ -1,19 +1,25 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import {
   createNode,
+  createInstanceNode,
+  fontTupleKey,
   DEFAULT_TEXT_CREATION_PROPERTIES,
   textFragmentToPmJson,
 } from '@repo/engine/nodes';
-import { deepCloneSubtree } from '@repo/engine/scene';
+import { componentLayerId, deepCloneForest, deepCloneSubtree } from '@repo/engine/scene';
+import { parseTokenId } from '@repo/engine/tokens';
+import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import { WorkspaceDoc } from '@repo/workspace';
 import {
   getAllRegistered,
   registerFont,
+  onFontRegistered,
   calculateActiveFontCap,
   setCurrentDocFontCount,
 } from '@repo/renderer';
+import type { TextLayoutMetricsProvider } from '@repo/renderer/geometry-projection';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
 import { createWorkspaceClipboardTransfer } from '@/features/editor/core/clipboard/createWorkspaceClipboardTransfer';
@@ -170,6 +176,120 @@ it('keeps an existing target font tuple and its live face intact when foreign pa
       ),
   ).toBe(true);
 });
+
+it.each(['target conflict', 'live consumer'] as const)(
+  'validates before restoring a measured clipboard face and retries after a %s',
+  async (reason) => {
+    const family = `Measured clipboard ${reason}`;
+    const source = await bound(`${family} source`);
+    const target = await bound(`${family} target`);
+    const copied = new Uint8Array(
+      await readFile(
+        resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
+      ),
+    );
+    const other = new Uint8Array(
+      await readFile(
+        resolve(process.cwd(), 'src/assets/fonts/InterVariable-Bold.ttf'),
+      ),
+    );
+    await registerFont(family, copied.slice().buffer);
+    const text = createNode(
+      'text',
+      {},
+      {
+        creationProperties: {
+          ...DEFAULT_TEXT_CREATION_PROPERTIES,
+          fontFamily: family,
+        },
+        content: { textContent: 'Copy with its face' },
+      },
+    );
+    text.components.text!.autoResize = 'auto-height';
+    await source.doc.atomic('Copy source', () =>
+      source.page.sceneGraph.addNode(text),
+    );
+    const nodes = deepCloneSubtree(
+      source.page.sceneGraph,
+      text.id,
+      'independent',
+    );
+    const snapshot = source.port.capture(
+      source.state,
+      [
+        {
+          kind: 'subtree',
+          rootId: nodes[0]!.id,
+          nodes,
+          destinationParentId: null,
+        },
+      ],
+      new Map([[nodes[0]!.id, text.id]]),
+    );
+    await source.doc.destroy();
+    await registerFont(family, other.slice().buffer);
+    const before = registered(family);
+    const metrics: TextLayoutMetricsProvider = {
+      internFont: () => 1,
+      measureText: ({ revision, boxWidth }) => ({
+        revision,
+        logicalSize: { width: boxWidth, height: 25 },
+        firstLine: { blockSize: 25, baselineFromTop: 18 },
+      }),
+    };
+    const port = createWorkspaceClipboardTransfer(
+      () => target.doc,
+      () => metrics,
+    );
+    if (reason === 'target conflict')
+      await target.doc.atomic('Conflicting font', () =>
+        target.doc.addFont({
+          id: 'owned',
+          family,
+          bytes: other,
+          weight: 400,
+          italic: false,
+        }),
+      );
+    const release = onFontRegistered(
+      () => {},
+      (face) => reason === 'live consumer' && face === before,
+    );
+    try {
+      await expect(port.preparePaste(target.state, snapshot)).rejects.toThrow(
+        reason === 'target conflict'
+          ? 'Conflicting target font tuple'
+          : 'is in use',
+      );
+      expect(registered(family) === before).toBe(true);
+    } finally {
+      release();
+    }
+    const destination =
+      reason === 'target conflict' ? await bound('Compatible target') : target;
+    // The same renderer may be rebound to another file. Its in-flight result
+    // must honor both documents independently.
+    const stillConflicting =
+      reason === 'target conflict'
+        ? expect(port.preparePaste(target.state, snapshot)).rejects.toThrow(
+            'Conflicting target font tuple',
+          )
+        : Promise.resolve();
+    const destinationPort = createWorkspaceClipboardTransfer(
+      () => destination.doc,
+      () => metrics,
+    );
+    const [result] = await Promise.all([
+      destinationPort.preparePaste(destination.state, snapshot),
+      stillConflicting,
+    ]);
+    await destination.state.commit('Retry', () => result.stageResources());
+    expect(destination.doc.getFonts().map((font) => font.family)).toEqual([
+      family,
+    ]);
+    expect(registered(family)?.hash).not.toEqual(before?.hash);
+  },
+);
 
 it('refuses a prepared foreign font after a real intervening registration before atomic staging', async () => {
   const family = 'Clipboard prepared face';
@@ -999,4 +1119,215 @@ it('keeps a current runtime subset independent of its shared stored canonical bo
   source.doc.undo.undo();
   expect(source.page.sceneGraph.getRootIds()).toEqual([text.id]);
   expect(getAllRegistered().some((font) => font === current)).toBe(true);
+});
+
+
+it.each([false, true])(
+  'reads only the preview and occurrence font bodies before source close (master copied: %s)',
+  async (withMaster) => {
+    const source = await bound('computed-font-source');
+    const target = await bound('computed-font-target');
+    const family = 'Clipboard computed family';
+    const other = 'Clipboard unrelated registered face';
+    const bytes = new Uint8Array(
+      await readFile(
+        resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
+      ),
+    );
+    await registerFont(other, new Uint8Array(bytes).buffer);
+    const inactiveBytes = vi.spyOn(registered(other)!.buffer, 'slice');
+    try {
+      const variant = createNode('frame');
+      const set = wrapVariantInComponentSet(variant);
+      const layer = componentLayerId('label');
+      const label = createNode(
+        'text',
+        {
+          componentLayer: { id: layer },
+          valueSources: {
+            sources: { 'text:fontFamily': { source: '{family}' } },
+          },
+        },
+        {
+          creationProperties: {
+            ...DEFAULT_TEXT_CREATION_PROPERTIES,
+            fontWeight: 400,
+          },
+          content: { textContent: 'Selected face' },
+        },
+      );
+      const instance = createInstanceNode({
+        componentSetId: set.id,
+        variantId: variant.id,
+        transform: variant.components.transform,
+      });
+      instance.components.instanceOverrides = {
+        properties: [
+          {
+            layerPath: [layer],
+            property: { kind: 'text-field', field: 'fontWeight' },
+            value: { kind: 'value', value: 700 },
+          },
+        ],
+      };
+      const id = parseTokenId('font-family');
+      await source.doc.atomic('Fonts', () => {
+        source.doc.tokenStore.addSet(
+          {
+            id: 's',
+            name: 'Fonts',
+            tokens: {
+              [id]: {
+                id,
+                name: 'Family',
+                path: 'family',
+                type: 'fontFamily',
+                value: { type: 'fontFamily', source: other },
+              },
+            },
+          },
+          { status: 'enabled' },
+        );
+        for (const weight of [400, 700])
+          source.doc.addFont({
+            id: 'computed-' + weight,
+            family,
+            weight,
+            italic: false,
+            bytes,
+          });
+        for (let i = 0; i < 12; i++)
+          source.doc.addFont({
+            id: 'unused-' + i,
+            family: 'Unused ' + i,
+            weight: 400,
+            italic: false,
+            bytes,
+          });
+        const graph = source.page.sceneGraph;
+        graph.addNode(set);
+        graph.addNode(variant, set.id);
+        graph.addNode(label, variant.id);
+        graph.addNode(instance);
+      });
+      const preview = source.doc.tokenStore
+        .getPreviewStore()
+        .forOwner(Symbol('font-preview'));
+      const token = source.doc.tokenStore.getSet('s')!.tokens.get(id)!;
+      preview.set({ ...token, value: { type: 'fontFamily', source: family } });
+      const graph = source.page.sceneGraph;
+      const ids = withMaster ? [set.id, instance.id] : [instance.id];
+      const originals = new Map<string, string>();
+      const items = deepCloneForest(graph, ids, 'independent').map(
+        (nodes, index) => {
+          const root = ids[index]!;
+          const sourceNodes = [
+            graph.getNode(root)!,
+            ...graph.getDescendants(root),
+          ];
+          nodes.forEach((node, at) =>
+            originals.set(node.id, sourceNodes[at]!.id),
+          );
+          return {
+            kind: 'subtree' as const,
+            rootId: nodes[0]!.id,
+            nodes,
+            destinationParentId: null,
+          };
+        },
+      );
+      const reads = vi.spyOn(source.doc, 'getFont');
+      const snapshot = source.port.capture(source.state, items, originals);
+      expect(reads.mock.calls.map(([id]) => id).sort()).toEqual(
+        withMaster ? ['computed-400', 'computed-700'] : ['computed-700'],
+      );
+      expect(inactiveBytes).not.toHaveBeenCalled();
+      preview.clear();
+      await source.doc.destroy();
+      const paste = await target.port.preparePaste(target.state, snapshot);
+      await target.state.commit('Paste', () => paste.stageResources());
+      expect(target.doc.hasFontResource('computed-700')).toBe(true);
+      expect(target.doc.hasFontResource('computed-400')).toBe(withMaster);
+    } finally {
+      inactiveBytes.mockRestore();
+    }
+  },
+);
+
+it.each([false, true])(
+  'ignores a dormant saved fallback body when copying text (another body registered: %s)',
+  async (live) => {
+    const source = await bound('dormant-fallback-source');
+    const target = await bound('dormant-fallback-target');
+    const family = 'Clipboard dormant fallback ' + live;
+    const fallback = { family, weight: 400, italic: false, isFallback: true };
+    const active = new Uint8Array(await readFile(
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
+    ));
+    const text = createNode('text', {}, {
+      creationProperties: { ...DEFAULT_TEXT_CREATION_PROPERTIES, fontFamily: 'Copied text face' },
+      content: { textContent: 'Ordinary text' },
+    });
+    await source.doc.atomic('Source', () => {
+      source.doc.addFont({ ...fallback, id: 'dormant', bytes: Uint8Array.of(1, 2, 3) });
+      source.page.sceneGraph.addNode(text);
+    });
+    await target.doc.atomic('Target', () => {
+      target.doc.addFont({ ...fallback, id: 'target-face', bytes: active });
+    });
+    if (live) await registerFont(family, active.slice().buffer, fallback);
+    try {
+      const nodes = deepCloneSubtree(source.page.sceneGraph, text.id, 'independent');
+      const rootId = nodes[0]!.id;
+      const reads = vi.spyOn(source.doc, 'getFont');
+      const snapshot = source.port.capture(
+        source.state,
+        [{ kind: 'subtree', nodes, rootId, destinationParentId: null }],
+        new Map([[rootId, text.id]]),
+      );
+      expect(reads).not.toHaveBeenCalledWith('dormant');
+      const paste = await target.port.preparePaste(target.state, snapshot);
+      await target.state.commit('Paste', () => paste.stageResources());
+      expect(target.doc.hasFontResource('dormant')).toBe(false);
+      if (live) {
+        const id = 'clipboard-font:' + registered(family)!.hash + ':' +
+          fontTupleKey(family, 400, false);
+        expect(target.doc.hasFontResource(id)).toBe(true);
+      }
+    } finally {
+      if (live) await registerFont(family, active.slice().buffer);
+    }
+  },
+);
+
+it('keeps an unresolved font binding on an authored paste', async () => {
+  const source = await bound('unresolved-font-source');
+  const target = await bound('unresolved-font-target');
+  const text = createNode(
+    'text',
+    {
+      valueSources: {
+        sources: { 'text:fontFamily': { source: '{missing.family}' } },
+      },
+    },
+    { content: { textContent: 'Editable locally' } },
+  );
+  const graph = source.page.sceneGraph;
+  await source.doc.atomic('Text', () => graph.addNode(text));
+  const nodes = deepCloneSubtree(graph, text.id, 'independent');
+  const rootId = nodes[0]!.id;
+  const items = [
+    { kind: 'subtree' as const, nodes, rootId, destinationParentId: null },
+  ];
+  const snapshot = source.port.capture(
+    source.state,
+    items,
+    new Map([[rootId, text.id]]),
+  );
+  expect(
+    (await source.port.preparePaste(source.state, snapshot)).items,
+  ).toEqual(items);
+  await expect(
+    target.port.preparePaste(target.state, snapshot),
+  ).rejects.toThrow();
 });

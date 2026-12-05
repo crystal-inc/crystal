@@ -1,7 +1,9 @@
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import {
+  VariantLayerIndex,
   componentNodeAddressKey,
+  visitSceneHierarchy,
   isComponentSourcePlacementChange,
   componentIndexChangeInstances,
 } from '@repo/engine/scene';
@@ -41,13 +43,13 @@ interface IndexedNode {
 interface PageComponentIndex {
   graph: Pick<
     SceneGraphLike,
-    'getNode' | 'getChildIds' | 'getChildren' | 'getDescendants' | 'getAllNodes'
+    'getNode' | 'getChildIds' | 'getChildren' | 'getDescendants' | 'getAllNodes' | 'captureSettledChildOrder'
   >;
   complete: boolean;
   readonly componentSetIds: Set<string>;
   readonly componentSetIdByVariantId: Map<string, string>;
   readonly variantIdsByComponentSetId: Map<string, Set<string>>;
-  readonly layerNodeIdByVariantIdAndPath: Map<string, Map<string, string>>;
+  readonly layerNodeIdByVariantIdAndPath: Map<string, VariantLayerIndex<string>>;
   readonly indexedByNodeId: Map<string, IndexedNode>;
   readonly instanceComponentSetIdByNodeId: Map<string, string>;
 }
@@ -55,6 +57,12 @@ interface PageComponentIndex {
 export interface WorkspaceComponentSetEntry {
   readonly address: ComponentNodeAddress;
   readonly node: BaseNode;
+}
+
+/** A reference whose original foreign source page was removed. */
+export interface RemovedComponentSource {
+  readonly reference: ComponentNodeAddress;
+  readonly sourcePageId: string;
 }
 
 const EMPTY_IDS: ReadonlySet<string> = new Set();
@@ -84,7 +92,7 @@ export class ComponentRegistry
   /** Qualification retained only while a removed foreign source is missing. */
   private readonly removedSourceByReference = new Map<
     string,
-    ComponentNodeAddress
+    RemovedComponentSource
   >();
   private readonly listeners = new Set<
     (change: ComponentIndexChange) => void
@@ -112,42 +120,48 @@ export class ComponentRegistry
       : undefined;
   }
 
-  /** Direct and nested consumers, bounded and qualified by their owning page. */
+  /**
+   * All direct and transitive consumers, qualified by page. Invalidation needs
+   * the full closure. A decorative observer may explicitly request a sample.
+   */
   affectedInstances(
     change: ComponentIndexChange,
+    sample?: { maxInstances: number; maxAncestorVisits: number },
   ): readonly ComponentNodeAddress[] {
     const queue: ComponentNodeAddress[] = [];
     const queued = new Set<string>();
     const walked = new Set<string>();
     const enqueue = (address: ComponentNodeAddress) => {
       const key = componentNodeAddressKey(address);
-      if (queued.size < 4096 && !queued.has(key)) {
+      if (!queued.has(key)) {
         queued.add(key);
         queue.push(address);
       }
     };
-    for (const address of componentIndexChangeInstances(this, change))
+    const maxInstances = sample?.maxInstances ?? Infinity;
+    const maxAncestorVisits = sample?.maxAncestorVisits ?? Infinity;
+    if (maxInstances <= 0) return queue;
+    for (const address of componentIndexChangeInstances(this, change)) {
       enqueue(address);
-    let work = 0;
-    for (let i = 0; i < queue.length && work < 32768; i++) {
+      if (queue.length >= maxInstances) return queue;
+    }
+    for (let i = 0; i < queue.length; i++) {
       const address = queue[i]!;
       const graph = this.pages.get(address.pageId)?.graph;
-      let node = graph?.getNode(address.nodeId);
-      while (node && graph && work++ < 32768) {
-        const key = componentNodeAddressKey({
-          pageId: address.pageId,
-          nodeId: node.id,
-        });
+      if (!graph) continue;
+      let node = graph.getNode(address.nodeId);
+      while (node) {
+        if (walked.size >= maxAncestorVisits) return queue;
+        const key = componentNodeAddressKey({ pageId: address.pageId, nodeId: node.id });
         if (walked.has(key)) break;
         walked.add(key);
-        if (hasComponent(node, 'componentSet'))
-          for (const consumer of this.getInstances({
-            pageId: address.pageId,
-            nodeId: node.id,
-          }))
+        if (hasComponent(node, 'componentSet')) {
+          for (const consumer of this.getInstances({ pageId: address.pageId, nodeId: node.id })) {
             enqueue(consumer);
-        node =
-          node.parentId === null ? undefined : graph.getNode(node.parentId);
+            if (queue.length >= maxInstances) return queue;
+          }
+        }
+        node = node.parentId === null ? undefined : graph.getNode(node.parentId);
       }
     }
     return queue;
@@ -161,10 +175,13 @@ export class ComponentRegistry
     const captured = new ComponentRegistry();
     for (const [pageId, page] of this.pages) {
       const nodes = page.graph.getAllNodes();
-      const children = new Map<string, readonly string[]>();
-      for (const node of nodes.values())
-        if (node.parentId !== null && !children.has(node.parentId))
-          children.set(node.parentId, page.graph.getChildIds(node.parentId));
+      const children = page.graph.captureSettledChildOrder?.() ?? (() => {
+        const order = new Map<string, readonly string[]>();
+        for (const node of nodes.values())
+          if (node.parentId !== null && !order.has(node.parentId))
+            order.set(node.parentId, page.graph.getChildIds(node.parentId));
+        return order;
+      })();
       const childIds = (id: string | null) =>
         id === null ? [] : (children.get(id) ?? []);
       const childNodes = (id: string) =>
@@ -174,13 +191,12 @@ export class ComponentRegistry
         });
       const descendants = (id: string): BaseNode[] => {
         const result: BaseNode[] = [];
-        const visit = (parent: string) => {
-          for (const node of childNodes(parent)) {
-            result.push(node);
-            visit(node.id);
-          }
-        };
-        visit(id);
+        visitSceneHierarchy(childIds(id), childId => {
+          const node = nodes.get(childId);
+          if (!node) return;
+          result.push(node);
+          return childIds(node.id);
+        });
         return result;
       };
       captured.pages.set(pageId, {
@@ -203,7 +219,7 @@ export class ComponentRegistry
         layerNodeIdByVariantIdAndPath: new Map(
           [...page.layerNodeIdByVariantIdAndPath].map(([id, layers]) => [
             id,
-            new Map(layers),
+            layers.copy(),
           ]),
         ),
         indexedByNodeId: new Map(),
@@ -212,10 +228,21 @@ export class ComponentRegistry
         ),
       });
     }
-    for (const [key, address] of this.removedSourceByReference)
-      captured.removedSourceByReference.set(key, address);
+    captured.restoreRemovedSources(this.removedSourceByReference.values());
     captured.reverseInstancesDirty = true;
     return captured;
+  }
+
+  /** Removed-source qualifications are transient registry state, separate from the page graphs. */
+  *removedSourcesOnPages(pageIds: ReadonlySet<string>): Iterable<RemovedComponentSource> {
+    for (const removed of this.removedSourceByReference.values())
+      if (pageIds.has(removed.reference.pageId)) yield removed;
+  }
+
+  /** Restore a detached reader's qualifications after its page graphs have been populated. */
+  restoreRemovedSources(removed: Iterable<RemovedComponentSource>): void {
+    for (const entry of removed)
+      this.removedSourceByReference.set(componentNodeAddressKey(entry.reference), entry);
   }
 
   resolveComponentSet(
@@ -224,7 +251,7 @@ export class ComponentRegistry
     const referenceKey = componentNodeAddressKey(reference);
     const removed = this.removedSourceByReference.get(referenceKey);
     const sourcePageId =
-      removed?.pageId ??
+      removed?.sourcePageId ??
       resolvedPageId(
         reference.pageId,
         this.componentSetPages(reference.nodeId),
@@ -291,6 +318,23 @@ export class ComponentRegistry
       .get(address.variantId)
       ?.get(layerPathKey(address.layerPath));
     return nodeId === undefined ? undefined : page.graph.getNode(nodeId);
+  }
+
+  alternateVariantLayers(address: ComponentVariantAddress) {
+    const page = this.pages.get(address.pageId);
+    if (
+      page?.componentSetIdByVariantId.get(address.variantId) !==
+      address.componentSetId
+    )
+      return;
+    const layers = page.layerNodeIdByVariantIdAndPath.get(address.variantId);
+    if (!layers?.hasSharedPaths) return;
+    return function* (path: readonly string[]) {
+      for (const id of layers.alternates(layerPathKey(path))) {
+        const node = page.graph.getNode(id);
+        if (node) yield node;
+      }
+    };
   }
 
   getInstances(
@@ -450,13 +494,11 @@ export class ComponentRegistry
       })) {
         dependentInstances.push(dependent);
         if (dependent.pageId !== pageId) {
-          this.removedSourceByReference.set(
-            componentNodeAddressKey({
-              pageId: dependent.pageId,
-              nodeId: componentSetId,
-            }),
-            { pageId, nodeId: componentSetId },
-          );
+          const reference = { pageId: dependent.pageId, nodeId: componentSetId };
+          this.removedSourceByReference.set(componentNodeAddressKey(reference), {
+            reference,
+            sourcePageId: pageId,
+          });
         }
       }
     }
@@ -644,9 +686,9 @@ export class ComponentRegistry
       const byPath = getOrCreate(
         page.layerNodeIdByVariantIdAndPath,
         layer.variantId,
-        () => new Map(),
+        () => new VariantLayerIndex<string>(),
       );
-      byPath.set(layer.pathKey, node.id);
+      byPath.add(layer.pathKey, node.id);
     }
 
     const instanceComponentSetId = node.components.instance?.componentSetId;
@@ -694,12 +736,9 @@ export class ComponentRegistry
       const byPath = page.layerNodeIdByVariantIdAndPath.get(
         indexed.layer.variantId,
       );
-      if (byPath?.get(indexed.layer.pathKey) === nodeId) {
-        byPath.delete(indexed.layer.pathKey);
-        if (byPath.size === 0) {
-          page.layerNodeIdByVariantIdAndPath.delete(indexed.layer.variantId);
-        }
-      }
+      byPath?.remove(indexed.layer.pathKey, nodeId);
+      if (byPath?.size === 0)
+        page.layerNodeIdByVariantIdAndPath.delete(indexed.layer.variantId);
     }
     if (indexed.instanceComponentSetId) {
       page.instanceComponentSetIdByNodeId.delete(nodeId);

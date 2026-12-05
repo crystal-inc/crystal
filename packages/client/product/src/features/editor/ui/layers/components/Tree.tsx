@@ -14,13 +14,13 @@ import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useLayersContext } from '../context/LayersContext';
 import { useLayerDrag } from '../hooks/useLayerDrag';
+import { useStagedLayers } from '../hooks/useStagedLayers';
 import { useRevealSelection } from '../hooks/useRevealSelection';
-import { useLayerMetadataRevision } from '../hooks/useLayerMetadataRevision';
+import { useLayerTreeProjector } from '../hooks/useLayerTreeProjector';
 import { LayersDragRow } from './DragRow';
 import { LayersRow } from './Row';
 import { SelectionReveal } from './SelectionReveal';
 import {
-  buildLayerTreeProjection,
   buildMatchingLayerTreeProjection,
   type LayerTreeBranchFilter,
 } from '../layerTreeProjection';
@@ -92,13 +92,13 @@ function LayersTreeContent({
   } = useLayersContext();
   const selectionReveal = useRevealSelection(matchingNodeIds === undefined);
   const doc = useWorkspaceDoc();
-  const { getRootIds, structuralVersion } = useSceneWithStructure();
+  const { getRootIds } = useSceneWithStructure();
   const ports = useCanvasPorts();
   const activePageId = useCanvasPageStore((s) => s.activePageId);
 
   const rootIds = getRootIds();
   const pageId = activePageId ?? findScenePage(doc, graph)?.id ?? '';
-  const version = useLayerMetadataRevision(doc, graph, pageId);
+  const { projector, revision } = useLayerTreeProjector(doc, graph, pageId);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const getRowRoot = useCallback(() => scrollRef.current, []);
@@ -107,9 +107,10 @@ function LayersTreeContent({
     getRowRoot,
   );
 
+  const staged = useStagedLayers();
   const flatItems = useMemo(
-    () =>
-      matchingNodeIds
+    () => {
+      const items = matchingNodeIds
         ? buildMatchingLayerTreeProjection({
             pageId,
             graph,
@@ -117,22 +118,23 @@ function LayersTreeContent({
             rootIds,
             matches: matchingNodeIds,
           })
-        : buildLayerTreeProjection({
-            pageId,
-            graph,
-            components: doc.componentIndex,
-            rootIds,
-            collapsedKeys,
-            branchFilter,
-          }),
+        : projector.project(rootIds, collapsedKeys, branchFilter);
+      // A landing's new rows appear with it on the canvas; its containers
+      // arrive collapsed, so their own rows are the only ones to leave out.
+      return items.some((item) => staged.isStaged(item.node.id))
+        ? items.filter((item) => !staged.isStaged(item.node.id))
+        : items;
+    },
+    // `revision` names the projector's invalidations (graph batches and
+    // component changes, which the matching projection follows too);
+    // rootIds is reference-stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
-      structuralVersion,
-      version,
+      projector,
+      revision,
+      rootIds,
       collapsedKeys,
-      doc,
-      graph,
-      pageId,
+      staged.version,
       matchingNodeIds,
       branchFilter,
     ],

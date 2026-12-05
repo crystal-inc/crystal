@@ -60,11 +60,17 @@ function runAsNative(args: Record<string, unknown>): unknown {
 }
 
 describe('WebViewCaptureHost', () => {
-  it('serializes a closure with the __name shim and parses its JSON result', async () => {
+  it('routes evaluation to the webview and font normalization to the local normalizer', async () => {
     const invoke = fakeInvoke((_command, args) =>
       JSON.stringify(runAsNative(args)),
     );
-    const host = createWebViewCaptureHost(invoke, 's1', noFonts);
+    const font = {
+      bytes: new Uint8Array([1]),
+      format: 'ttf' as const,
+      family: 'Inter',
+    };
+    const normalize = vi.fn(async () => font);
+    const host = createWebViewCaptureHost(invoke, 's1', normalize);
     // A nested named function is what esbuild's keepNames wraps in __name(...).
     const result = await host.evaluate(
       ({ a, b }: { a: number; b: number }) => {
@@ -81,6 +87,12 @@ describe('WebViewCaptureHost', () => {
     expect(args).toMatchObject({ sessionId: 's1', argJson: '{"a":2,"b":3}' });
     expect(args!.source).toContain('__name');
     expect(args!.timeoutMs).toEqual(expect.any(Number));
+
+    const input = new Uint8Array([9]);
+    const request = { family: 'Inter', variations: {}, maxBytes: 10 };
+    await expect(host.normalizeFont(input, request)).resolves.toEqual(font);
+    expect(normalize).toHaveBeenCalledExactlyOnceWith(input, request);
+    expect(invoke).toHaveBeenCalledOnce();
   });
 
   it('passes an undefined argument as JSON null and an undefined result back as null', async () => {
@@ -423,6 +435,7 @@ describe('WebViewCaptureHost', () => {
       },
       { x: 0, y: 1000 },
     );
+    expect(native.host.newStateKey()).not.toBe(native.host.newStateKey());
     const request = region(
       { x: 10, y: 20, width: 30, height: 40 },
       { x: 0, y: 1000 },
@@ -831,18 +844,5 @@ describe('WebViewCaptureHost', () => {
     } finally {
       vi.unstubAllGlobals();
     }
-  });
-
-  it('issues distinct state keys and delegates font normalization', async () => {
-    const normalize = vi.fn(async () => ({
-      bytes: new Uint8Array([1]),
-      format: 'ttf' as const,
-      family: 'Inter',
-    }));
-    const host = createWebViewCaptureHost(vi.fn<Invoke>(), 's1', normalize);
-    expect(host.newStateKey()).not.toBe(host.newStateKey());
-    const request = { family: 'Inter', variations: {}, maxBytes: 10 };
-    await host.normalizeFont(new Uint8Array([9]), request);
-    expect(normalize).toHaveBeenCalledWith(new Uint8Array([9]), request);
   });
 });

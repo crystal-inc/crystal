@@ -8,8 +8,7 @@
  * must fail here and be routed through the existing owner
  * (`WorkspaceActionRunner` / the owner-bound `LocalScene` / `SceneGeometryProjection`).
  *
- * The canonical model lives in `packages/workspace/ARCHITECTURE.md`
- * ("Writer inventory and cutover" + "Enforcement"). The single public labeled
+ * The single public labeled
  * logical-action boundary is `WorkspaceActionRunner`; the low-level atomic
  * mechanism (`src/atomic/`) and the runner (`src/mutations/`) are the only
  * production homes of `WorkspaceDoc.atomic` / `attachAtomic`. Every UI, renderer,

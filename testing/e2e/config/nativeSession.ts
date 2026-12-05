@@ -106,7 +106,15 @@ export function nativeAccountLifecycle(): NativeAccountLifecycle {
           }
         },
       }),
-    provision: provisionTestAccount,
+    // `CRYSTAL_E2E_ACCOUNT_EDITION=free` signs the run in as a Free account,
+    // whose files live in the native local library instead of the server.
+    provision: (stack) =>
+      process.env.CRYSTAL_E2E_ACCOUNT_EDITION === 'free'
+        ? provisionTestAccount(stack, {
+            edition: 'free',
+            completeOnboarding: true,
+          })
+        : provisionTestAccount(stack),
     forgetKeychainSession: async () => {
       const outcome = await forgetNativeRefreshToken(
         NATIVE_E2E_PROFILE.identifier,

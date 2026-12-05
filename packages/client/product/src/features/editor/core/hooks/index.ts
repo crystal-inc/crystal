@@ -17,7 +17,6 @@ export {
 export {
   useSceneActions,
   useSceneWithStructure,
-  useSceneWithVersion,
 } from './useScene';
 export { useViewport, useViewportActions } from './useViewport';
 export { useTheme } from './useTheme';
@@ -52,10 +51,6 @@ export {
   useCanvasTokensActions,
   useCanvasTokensRequested,
 } from './useCanvasTokens';
-export {
-  useWorkspaceSyncStatus,
-  type WorkspaceSyncStatus,
-} from './useWorkspaceSyncStatus';
 export {
   useBehaviorEntries,
   isBehaviorEditable,

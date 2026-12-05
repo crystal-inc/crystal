@@ -13,6 +13,9 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// A recorded `register_font`: family id, face id, TTF bytes, weight, style, flags.
+type FontRegistration = (u32, u32, Vec<u8>, u32, u8, u8);
+
 const WIRE_FIXTURE: &str = include_str!("../../../fixtures/detached-renderer-wire-v2.json");
 
 fn wire_fixture() -> serde_json::Value {
@@ -98,7 +101,7 @@ struct FakeHost {
     cancellation: FakeCancellation,
     calls: Arc<AtomicUsize>,
     registrations: Arc<AtomicUsize>,
-    font_registrations: Arc<Mutex<Vec<(u32, u32, Vec<u8>, u32, u8, u8)>>>,
+    font_registrations: Arc<Mutex<Vec<FontRegistration>>>,
     program_registrations: Arc<Mutex<Vec<Vec<u8>>>>,
     refuse_programs: Arc<Mutex<Option<String>>>,
     registration_gate: Option<Arc<Gate>>,
@@ -255,14 +258,14 @@ impl DetachedHost for FakeHost {
         _contents_only: bool,
     ) -> Result<render_core::render::engine::RasterExportArtifact, String> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        Ok(render_core::render::engine::RasterExportArtifact { bytes: vec![137, 80, 78, 71], node_geometry: Some([0, 0, 1, 1]), effects_omitted: Vec::new() })
+        Ok(render_core::render::engine::RasterExportArtifact { bytes: vec![137, 80, 78, 71], node_geometry: Some([0, 0, 1, 1]), effects_omitted: Vec::new(), images_omitted: Vec::new() })
     }
 
     fn export_selection(
         &self, _node_ids: Vec<u32>, _scale: f32, _format: u32, _quality: u32, _contents_only: bool,
     ) -> Result<render_core::render::engine::RasterExportArtifact, String> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        Ok(render_core::render::engine::RasterExportArtifact { bytes: vec![137, 80, 78, 71], node_geometry: Some([0, 0, 1, 1]), effects_omitted: Vec::new() })
+        Ok(render_core::render::engine::RasterExportArtifact { bytes: vec![137, 80, 78, 71], node_geometry: Some([0, 0, 1, 1]), effects_omitted: Vec::new(), images_omitted: Vec::new() })
     }
 
     fn shutdown(&mut self) {
@@ -280,7 +283,7 @@ struct FakeFacts {
     next_host: AtomicUsize,
     calls: Arc<AtomicUsize>,
     registrations: Arc<AtomicUsize>,
-    font_registrations: Arc<Mutex<Vec<(u32, u32, Vec<u8>, u32, u8, u8)>>>,
+    font_registrations: Arc<Mutex<Vec<FontRegistration>>>,
     program_registrations: Arc<Mutex<Vec<Vec<u8>>>>,
     refuse_programs: Arc<Mutex<Option<String>>>,
     shutdowns: Arc<AtomicUsize>,
@@ -1597,7 +1600,7 @@ mod metal {
 
     fn metal_available() -> bool {
         match spawn_offscreen_render_host() {
-            Ok(mut host) => {
+            Ok(host) => {
                 host.shutdown();
                 true
             }

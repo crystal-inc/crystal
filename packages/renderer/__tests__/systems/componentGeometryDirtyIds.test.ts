@@ -3,7 +3,7 @@ import {
   createStandaloneSceneGraph,
   createTestComponentIndex,
 } from '@repo/engine/testing';
-import { createNode } from '@repo/engine/nodes';
+import { createInstanceNode, createNode } from '@repo/engine/nodes';
 import { expandComponentGeometryDirtyIds } from '../../src/systems/SpatialIndexSystem';
 
 const componentSet = () =>
@@ -12,9 +12,21 @@ const componentSet = () =>
   });
 
 describe('component geometry dirtiness', () => {
-  it('walks shared ancestor chains in linear work', () => {
+  it('checks the full-rebuild sentinel without reads and walks shared ancestor chains in linear work', () => {
     const graph = createStandaloneSceneGraph();
+    const reads = vi.spyOn(graph, 'getNode');
     try {
+      const full = new Set(['__all__']);
+      expect(
+        expandComponentGeometryDirtyIds(
+          graph,
+          'page',
+          createTestComponentIndex(graph),
+          full,
+        ),
+      ).toBe(full);
+      expect(reads).not.toHaveBeenCalled();
+
       graph.batchUpdate(() => {
         for (let i = 0; i < 500; i++) {
           const node = createNode('frame');
@@ -23,36 +35,14 @@ describe('component geometry dirtiness', () => {
         }
       });
       const dirty = new Set(graph.getAllNodes().keys());
-      const reads = vi.spyOn(graph, 'getNode');
+      const components = createTestComponentIndex(graph);
+      reads.mockClear();
       expect(
-        expandComponentGeometryDirtyIds(
-          graph,
-          'page',
-          createTestComponentIndex(graph),
-          dirty,
-        ),
+        expandComponentGeometryDirtyIds(graph, 'page', components, dirty),
       ).toEqual(dirty);
       expect(reads.mock.calls.length).toBeLessThanOrEqual(3 * dirty.size);
     } finally {
-      graph.destroy();
-    }
-  });
-
-  it('keeps full-rebuild sentinel identity without reading the scene', () => {
-    const graph = createStandaloneSceneGraph();
-    try {
-      const reads = vi.spyOn(graph, 'getNode');
-      const dirty = new Set(['__all__']);
-      expect(
-        expandComponentGeometryDirtyIds(
-          graph,
-          'page',
-          createTestComponentIndex(graph),
-          dirty,
-        ),
-      ).toBe(dirty);
-      expect(reads).not.toHaveBeenCalled();
-    } finally {
+      reads.mockRestore();
       graph.destroy();
     }
   });
@@ -63,7 +53,11 @@ describe('component geometry dirtiness', () => {
       const outer = componentSet(),
         inner = componentSet(),
         child = createNode('rect'),
-        local = createNode('rect');
+        local = createInstanceNode({
+          transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+          componentSetId: outer.id,
+          variantId: 'missing',
+        });
       graph.addNode(outer);
       graph.addNode(inner, outer.id);
       graph.addNode(child, inner.id);

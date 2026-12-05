@@ -10,10 +10,8 @@ import {
   createBrowserCaptureSource,
   type BrowserPaneView,
 } from '@/features/editor/core/browser/browserCaptureSource';
-import {
-  browserCaptureRequest,
-  INSERT_PAGE_VIEWPORT,
-} from '@/features/editor/core/browser/captureFromBrowser';
+import { browserCaptureRequest } from '@/features/editor/core/browser/captureFromBrowser';
+import { INSERT_PAGE_VIEWPORT } from '@/shared/web-capture/pageCaptureViewport';
 import { PAGE_PREWARM_DELAY_MS } from '@/features/editor/core/browser/pageCapturePrewarm';
 import {
   ELEMENT_PREPARE_DELAY_MS,

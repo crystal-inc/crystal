@@ -57,6 +57,22 @@ describe('installTextLayoutMetricsProvider', () => {
     expect(resolveFontId).toHaveBeenCalledWith('Inter', 700, true);
   });
 
+  it('binds a native replay to its own output even when a different output is published', () => {
+    const readFontIds = () => new Map([['Inter|400|normal', 3]]);
+    const bindTextLayoutMetricsProvider = vi.fn();
+    const first = installTextLayoutMetricsProvider(
+      { textLayoutMetrics: () => record(4), bindTextLayoutMetricsProvider } as unknown as RenderCoreHost,
+      { resolveFontId: () => 3, readFontIds },
+      false,
+    );
+    const second = installTextLayoutMetricsProvider(
+      { textLayoutMetrics: () => record(4) } as unknown as RenderCoreHost,
+      { resolveFontId: () => 9 },
+    );
+    expect(bindTextLayoutMetricsProvider).toHaveBeenCalledWith(first, readFontIds);
+    expect(getActiveTextLayoutMetricsProvider()).toBe(second);
+  });
+
   it('measures through the host transport and echoes the revision', () => {
     const transport = vi.fn(() => record(3));
     installTextLayoutMetricsProvider(

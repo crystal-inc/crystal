@@ -58,6 +58,7 @@ describe('write scope', () => {
   it('recognizes the root and descendants, including unknown and cyclic chains', () => {
     expect(isWithinScope('frame', 'frame', parentOf)).toBe(true);
     expect(isWithinScope('title', 'frame', parentOf)).toBe(true);
+    expect(isWithinScope('12000', '0', id => String(Number(id) - 1))).toBe(true);
     expect(isWithinScope('sibling', 'frame', parentOf)).toBe(false);
     expect(isWithinScope('unknown', 'frame', parentOf)).toBe(false);
     expect(isWithinScope('a', 'frame', (id) => id === 'a' ? 'b' : 'a')).toBe(false);

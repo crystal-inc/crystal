@@ -278,7 +278,7 @@ fn render_settled(state: &mut RenderState, scale: f32) {
 }
 
 #[test]
-fn instance_snapshot_bakes_once_shared_and_rebakes_on_content_change() {
+fn shared_snapshot_matches_live_pixels_and_rebakes_only_on_content_change() {
     let Some((ctx, screen)) = make_metal() else {
         eprintln!("instance_snapshot: no system-default Metal device — skipping");
         return;
@@ -311,6 +311,19 @@ fn instance_snapshot_bakes_once_shared_and_rebakes_on_content_change() {
     assert!(est_step1 > 0, "the shared variant snapshot occupies VRAM");
     // SHARING: instance_est is ONE variant's snapshot (100×100×4 = 40000), not two.
     assert_eq!(est_step1, 100 * 100 * 4, "exactly one shared snapshot, not per-instance");
+
+    let full = state.read_screen_rgba_for_test();
+    assert!(!full.is_empty(), "screen read-back succeeded");
+
+    // The variant subtree is drawn directly at device (0,0); instance 20 blits the
+    // snapshot at device (200,200). Both are 100×100 boxes over the clear color.
+    let live_variant = sub_region(&full, 0, 0, 100);
+    let blit_instance = sub_region(&full, 200, 200, 100);
+
+    // Tight tolerance: the snapshot is baked at device factor 1.0 (one snapshot pixel
+    // per local unit), so the blit is a 1:1 copy of the live variant draw; the soft
+    // edges of the magenta child may differ by ≤2 in a few channels (GPU resample).
+    assert_rgba_close(&blit_instance, &live_variant, 2, 0.01);
 
     // (b) WARM IDLE: identical render → the variant is a cache HIT, nothing re-bakes.
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -454,54 +467,6 @@ fn assert_rgba_close(actual: &[u8], expected: &[u8], tol: u8, max_frac: f64) {
         frac <= max_frac,
         "instance snapshot blit vs live variant differ: {frac:.5} of channels exceed tol {tol} (max {max_frac:.5})"
     );
-}
-
-#[test]
-fn instance_snapshot_blit_is_pixel_equal_to_the_live_variant() {
-    // GPU PIXEL EQUALITY (8d.3, #1 I1). The `variant_with_two_instances` scene paints
-    // the VARIANT subtree (frame 10 + child 11) DIRECTLY at world (0,0), AND two
-    // INSTANCES of it that BLIT the variant's baked snapshot (through the real
-    // `gpu::surfaces::render_target` + `image_snapshot` round-trip) at (200,200) /
-    // (400,400). At scale 1.0 dpr 1.0 world == device, so the variant's 100×100 box
-    // lands at device (0,0) and instance 20's at device (200,200). The two 100×100
-    // screen regions must be pixel-equal at a tight tolerance — proving the snapshot
-    // blit's premultiply + sampling reproduce the live variant draw.
-    let Some((ctx, screen)) = make_metal() else {
-        eprintln!("instance_snapshot_pixel_equality: no system-default Metal device — skipping");
-        return;
-    };
-    let viewport = Viewport {
-        scale: 1.0,
-        dpr: 1.0,
-        surface_w: SURFACE as f32,
-        surface_h: SURFACE as f32,
-        ..Viewport::default()
-    };
-    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
-    render_core::testing::configure_test_background(&mut state);
-    state.apply_deltas(&variant_with_two_instances());
-
-    // One cold frame bakes the variant snapshot once and blits it into both instances.
-    let clock = InstantClock { start: Instant::now() };
-    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
-    state.render(1000.0, &clock);
-    assert_eq!(
-        frame_metrics().instance_rebakes, 1,
-        "the variant snapshot baked once (so the instances show a blit, not a live draw)"
-    );
-
-    let full = state.read_screen_rgba_for_test();
-    assert!(!full.is_empty(), "screen read-back succeeded");
-
-    // The variant subtree is drawn directly at device (0,0); instance 20 blits the
-    // snapshot at device (200,200). Both are 100×100 boxes over the clear color.
-    let live_variant = sub_region(&full, 0, 0, 100);
-    let blit_instance = sub_region(&full, 200, 200, 100);
-
-    // Tight tolerance: the snapshot is baked at device factor 1.0 (one snapshot pixel
-    // per local unit), so the blit is a 1:1 copy of the live variant draw; the soft
-    // edges of the magenta child may differ by ≤2 in a few channels (GPU resample).
-    assert_rgba_close(&blit_instance, &live_variant, 2, 0.01);
 }
 
 #[test]

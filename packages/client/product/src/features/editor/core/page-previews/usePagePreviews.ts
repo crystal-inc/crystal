@@ -55,7 +55,7 @@ export function usePagePreviews(
   );
   const pages = useSyncExternalStore(
     (listener) => doc.subscribePages(listener),
-    () => doc.getPages(),
+    () => doc.getUserPages(),
   );
   return useMemo(() => {
     const live = new Set(pages.map((page) => page.id));

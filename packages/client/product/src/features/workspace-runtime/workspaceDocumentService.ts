@@ -80,6 +80,8 @@ interface Options {
   /** The on-device agent's host (leased to the account); present only on shells that run one. */
   localAgent?: LocalAgentHost;
   assertHosted?: () => void;
+  /** Ends with the account the service is made for. */
+  lifetime?: AbortSignal;
   getDefaultOrigin?: () => WorkspaceOrigin;
   session?: BrowserAuthSession;
   apiUrl?: string;
@@ -344,6 +346,7 @@ export function createWorkspaceDocumentService(
   }
   const service: WorkspaceDocumentService = {
     hostedLifecycle,
+    lifetime: options.lifetime,
     captureHosted,
     reference(workspaceId, origin) {
       if (origin) return parseWorkspaceRef({ workspaceId, origin });

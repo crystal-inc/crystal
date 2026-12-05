@@ -35,6 +35,7 @@ import { useOptionalWorkspaceDocumentBinding } from './WorkspaceDocContext';
 import { useState } from 'react';
 import { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import { claimImportHandoff } from '@repo/workspace/operations';
+import { claimDocumentHandoff } from '@/features/workspace-runtime/documentHandoff';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 import { useMountEffect } from '@repo/shared/react';
 import { publishCurrentDoc, isCurrentDocScope } from '../engine/currentDoc';
@@ -46,7 +47,7 @@ import { attachSelectionPruning } from './selectionPruning';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import type { WorkspaceSurface } from '@repo/workspace/surface';
 import {
-  loadDocumentFonts,
+  startDocumentFontLoad,
   createDocObserverHandle,
   type DocObserverHandle,
 } from '../fonts/bootstrapWebFonts';
@@ -155,10 +156,11 @@ export function useBootstrapWorkspace(
         // its own held handle (refcount stays >= 1 → the warm imported doc is
         // never torn down between import and editor). No-op for a normal open.
         claimImportHandoff(workspaceId, boot.doc.cacheKey, binding?.storage);
+        claimDocumentHandoff(boot.doc);
         // Publish the first page id ONLY from the winning bootstrap. See the
         // matching comment in `bootstrapWorkspace` for the StrictMode-race
         // rationale.
-        const firstPageId = boot.doc.getPages()[0]?.id;
+        const firstPageId = boot.doc.getUserPages()[0]?.id;
         if (firstPageId !== undefined) {
           useActivePageStore.getState().setActivePageId(firstPageId);
         }
@@ -255,7 +257,7 @@ async function bootstrapWorkspace(
       surface: devTraceObjectId(surface, 'surface'),
     }));
 
-    const firstPage = doc.getPages()[0];
+    const firstPage = doc.getUserPages()[0];
     if (!firstPage) throw new Error('WorkspaceDoc bootstrap produced no pages');
     devTrace('bootstrap.first-page', () => ({
       bootAttemptId,
@@ -302,23 +304,28 @@ async function bootstrapWorkspace(
     );
     setupCleanups.push(() => docObserverHandle.dispose());
 
-    // Document pre-scan: fan out parallel fetches for every (family,
-    // weight, italic) tuple the doc references. Fire-and-forget — bundled
-    // Inter is already painting, and the loader's `onFontLoaded` callback
-    // triggers a re-render once each doc-specific binary lands.
+    // Document pre-scan: fan out parallel loads for every (family, weight,
+    // italic) tuple the doc references. The faces the document carries or
+    // this device cached are awaited: the canvas then measures its text once,
+    // against them. Arriving after its first projection, each face sent every
+    // text using it through measurement and layout again. Faces fetched from
+    // the network stay fire-and-forget — bundled Inter paints until they land.
     //
     // Pass the handle so the prescan can gate its shared module writes
     // (`setCurrentDocFontCount`) on still being the current owner. A StrictMode
     // loser that resolves after the winner exits before changing that slot.
-    loadDocumentFonts(
+    const documentFonts = startDocumentFontLoad(
       firstPage,
       undefined,
       docObserverHandle,
       doc.getFonts(),
       fontUsages,
-    ).catch((err: unknown) => {
+    );
+    documentFonts.done.catch((err: unknown) => {
       console.warn('[useBootstrapWorkspace] document font prescan failed', err);
     });
+    await documentFonts.local;
+    signal.throwIfAborted();
 
     const activate = (): void => {
       signal.throwIfAborted();
@@ -434,7 +441,7 @@ declare global {
 function installDevSeed(doc: WorkspaceDoc): () => void {
   const seed = (n: number) => {
     const activePageId = useActivePageStore.getState().activePageId;
-    const page = activePageId ? doc.getPage(activePageId) : doc.getPages()[0];
+    const page = activePageId ? doc.getPage(activePageId) : doc.getUserPages()[0];
     if (!page) {
       console.warn('[devSeed] no active page to seed into');
       return;
@@ -495,7 +502,7 @@ function installDevTokenLibrary(doc: WorkspaceDoc): () => void {
   ) => {
     const withScene = options.scene ?? true;
     const activePageId = useActivePageStore.getState().activePageId;
-    const page = activePageId ? doc.getPage(activePageId) : doc.getPages()[0];
+    const page = activePageId ? doc.getPage(activePageId) : doc.getUserPages()[0];
     if (withScene && !page) {
       console.warn('[devTokens] no active page to seed a scene into');
     }
@@ -633,7 +640,7 @@ function attachActivePageGuard(
 ): () => void {
   return doc.subscribePages(() => {
     if (!isCurrent()) return;
-    const pages = doc.getPages();
+    const pages = doc.getUserPages();
     const { activePageId, setActivePageId } = useActivePageStore.getState();
     const isValid =
       activePageId !== null && pages.some((p) => p.id === activePageId);

@@ -1,9 +1,9 @@
 # Local MCP
 
 The macOS app includes `dist/mcp.mjs` beside its local AI executor and uses the
-same bundled Node executable. Clients launch `mcp.mjs --stdio --connection
-<connection.json>` as a local subprocess. Only MCP messages are written to
-stdout. No separate Node installation is required.
+same Node runtime, which the app installs on first launch. Clients launch
+`mcp.mjs --stdio --connection <connection.json>` as a local subprocess. Only MCP
+messages are written to stdout. No separate Node installation is required.
 
 The desktop or a stdio helper owns a loopback relay, starting at
 `http://127.0.0.1:23589/mcp`. An occupied port is reused only after authenticating
@@ -31,7 +31,11 @@ installation's connection. Installed local clients are:
 - Claude Code: `~/.claude.json`, respecting `CLAUDE_CONFIG_DIR`.
 - Cursor: `~/.cursor/mcp.json`.
 
-Each entry contains the bundled Node command and the stdio arguments. The
+Each entry contains the app's Node runtime command and the stdio arguments. An
+entry is recognized by its arguments, so starting the server rewrites the
+command when the runtime moved (an app that still shipped Node pointed it into
+its bundle). That bundle path, `local-ai/bin/node`, now launches the installed
+runtime, so such an entry keeps working until it is rewritten. The
 installation key stays in the app's private `mcp/client-token` file and is never
 sent as a bearer. Clients verify a fresh challenge and derive a bearer scoped to
 one relay lifetime. The guarded transport covers normal requests, background
@@ -40,6 +44,9 @@ SSE reconnects and session termination, and refuses redirects.
 installed application path. Other servers and settings are retained. A conflicting `crystal` entry
 or an invalid configuration is left unchanged and reported in the app console.
 Existing client sessions may need to reload their MCP configuration.
+A `crystal` / `crystal-*` entry in Crystal's own shape whose Node command,
+launcher or connection file is definitely gone (a deleted app or dev slot) is
+removed; an unreadable path counts as present, and every other entry is kept.
 
 While the editor is connected, the helper fetches current tools/instructions
 from the shared implementation. A private `catalog.json` snapshot permits
@@ -50,6 +57,18 @@ An actual tool call waits for an existing web tab to reconnect. If no editor
 connects, it opens the recorded Crystal installation and waits for a workspace.
 Writes are sent once; transport failures never cause a replay. Closing stdin or
 terminating the client closes its stdio session and any relay it owns.
+
+One call has one budget, wider at each layer outwards (`src/callBudget.ts`):
+the relay waits 60 s for the editor, the stdio worker 70 s for the relay and
+the reloadable bridge 80 s for its worker. The relay's own answer, which tells
+the agent to inspect the document before repeating a write, therefore always
+arrives first; an outer timeout says the same rather than a bare transport error.
+
+The relay serves at most 64 MCP sessions. A session with no request in flight
+and no open event stream for 15 minutes is closed, and at capacity a new client
+takes the slot of the longest-abandoned one; a session with a call in flight is
+never closed. A stdio process ends the sessions it opened instead of dropping
+them, and a full relay is reported to the agent as such.
 
 The web host connects to its configured relay origin; automatic discovery of
 fallback ports in a browser is not yet supported. Native development
@@ -68,7 +87,7 @@ endpoint is deployed by this setup.
 
 The built-in AI panel uses a separate private stdio shim bundled with the Local
 AI helper. Each native Claude Code or Codex agent turn launches it with the
-bundled Node executable. A short-lived capability in environment variables
+app's Node runtime. A short-lived capability in environment variables
 connects it to that turn's Crystal tool host; the token is never put in argv.
 Local documents use the helper's loopback endpoint. Hosted device turns relay
 tools to the server's scoped turn endpoint, retaining server document authority,

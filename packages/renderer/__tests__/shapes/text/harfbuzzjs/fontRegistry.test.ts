@@ -522,20 +522,10 @@ describe('harfbuzzjs Font registry', () => {
     },
   );
 
-  it('registers a font binary and returns deterministic hash', async () => {
-    const { registerFont, getRegistered } = await importRegistry();
-    const buf = new Uint8Array([0, 1, 2, 3]).buffer;
-    const h1 = await registerFont('Inter', buf);
-    const h2 = await registerFont('Inter', buf);
-    expect(h1).toBe(h2);
-    expect(getRegistered('Inter', 400, false)?.hash).toBe(h1);
-    // SHA-256 hex is 64 chars.
-    expect(h1).toMatch(/^[0-9a-f]{64}$/);
-  });
-
   it('owns one immutable resource leaf from the exact bytes admitted before registration awaits', async () => {
     const { sha256, isCanonicalByteArray } = await import('@repo/shared');
-    const { registerFont, getRegistered, clearFontRegistry } = await importRegistry();
+    const { registerFont, getRegistered, getAllRegistered, clearFontRegistry } =
+      await importRegistry();
     const source = new Uint8Array([1, 2, 255]);
     const registration = registerFont('Owned binary', source.buffer);
     source.fill(17);
@@ -551,7 +541,11 @@ describe('harfbuzzjs Font registry', () => {
     expect(Object.isFrozen(bytes)).toBe(true);
     expect(entry.resourceBytes).toBe(bytes);
 
-    await registerFont('Owned binary', new Uint8Array([1, 2, 255]).buffer);
+    const repeated = await registerFont(
+      'Owned binary',
+      new Uint8Array([1, 2, 255]).buffer,
+    );
+    expect(repeated).toBe(hash);
     expect(getRegistered('Owned binary')!.resourceBytes).toBe(bytes);
     await registerFont('Owned binary', new Uint8Array([4, 5, 6]).buffer);
     const replacement = getRegistered('Owned binary')!;
@@ -559,10 +553,18 @@ describe('harfbuzzjs Font registry', () => {
     expect(replacement.resourceBytes).not.toBe(bytes);
     expect(bytes).toEqual([1, 2, 255]);
     const replacementBytes = replacement.resourceBytes;
+    await registerFont('Another slot', new Uint8Array([2]).buffer);
+    expect(getAllRegistered()).toHaveLength(2);
+    documentFontsDelete.mockClear();
     clearFontRegistry();
+    expect(documentFontsDelete).toHaveBeenCalledTimes(2);
     expect(getRegistered('Owned binary')).toBeNull();
+    expect(getRegistered('Another slot')).toBeNull();
+    expect(getAllRegistered()).toEqual([]);
     await registerFont('Owned binary', new Uint8Array([4, 5, 6]).buffer);
-    expect(getRegistered('Owned binary')!.resourceBytes).not.toBe(replacementBytes);
+    expect(getRegistered('Owned binary')!.resourceBytes).not.toBe(
+      replacementBytes,
+    );
   });
 
   it('enforces the render resource byte limit before expanding a registered binary into JSON bytes', async () => {
@@ -578,8 +580,23 @@ describe('harfbuzzjs Font registry', () => {
     ).toThrow('exceed limit');
   });
 
-  it('getRegistered returns the stored entry with face + font handles', async () => {
-    const { registerFont, getRegistered } = await importRegistry();
+  it('reads actual font coverage and memoizes both lookup forms after a cold registry', async () => {
+    const { registerFont, getRegistered, isCodepointCoveredByCmap } =
+      await importRegistry();
+    const { checkCodepointsCovered, glyphIdCovers, isCodepointCoveredByFont } =
+      await import('../../../../src/shapes/text/harfbuzzjs/coverageCheck');
+    const { getHarfBuzz } =
+      await import('../../../../src/shapes/text/harfbuzzjs/loader');
+    expect(getHarfBuzz()).toBeNull();
+    const coldFont = {} as Parameters<typeof isCodepointCoveredByFont>[0];
+    expect(isCodepointCoveredByFont(coldFont, 0x41)).toBeNull();
+    expect(checkCodepointsCovered(coldFont, [0x41, 0x42, 0x43])).toEqual([
+      null,
+      null,
+      null,
+    ]);
+    expect(getRegistered('Nonexistent')).toBeNull();
+    expect(isCodepointCoveredByCmap('Nope', 400, false, 0x41)).toBeNull();
     const buf = loadInterTtf();
     const hash = await registerFont('Inter', buf, { weight: 400 });
     const entry = getRegistered('Inter', 400, false);
@@ -594,18 +611,62 @@ describe('harfbuzzjs Font registry', () => {
     const glyphA = entry!.font.glyph(0x41);
     expect(typeof glyphA).toBe('number');
     expect(glyphA!).toBeGreaterThan(0);
+    expect(isCodepointCoveredByFont(coldFont, 0x41)).toBe(false);
+    expect(glyphIdCovers(5)).toBe(true);
+    expect(glyphIdCovers(1)).toBe(true);
+    expect(glyphIdCovers(0)).toBe(false);
+    expect(glyphIdCovers(undefined)).toBe(false);
+
+    const cmap = vi.spyOn(entry!.font, 'nominalGlyph');
+    try {
+      expect(isCodepointCoveredByFont(entry!.font, 0x48)).toBe(true);
+      expect(cmap).toHaveBeenCalledExactlyOnceWith(0x48);
+      expect(isCodepointCoveredByFont(entry!.font, 0x48)).toBe(true);
+      expect(cmap).toHaveBeenCalledExactlyOnceWith(0x48);
+
+      expect(checkCodepointsCovered(entry!.font, [0x48, 0x41, 0x4e2d])).toEqual(
+        [true, true, false],
+      );
+      const clusters = [0x48, 0x65, 0x6c, 0x6f];
+      expect(checkCodepointsCovered(entry!.font, clusters)).toEqual([
+        true,
+        true,
+        true,
+        true,
+      ]);
+      cmap.mockClear();
+      expect(checkCodepointsCovered(entry!.font, clusters)).toEqual([
+        true,
+        true,
+        true,
+        true,
+      ]);
+      expect(cmap).not.toHaveBeenCalled();
+      cmap.mockImplementationOnce(() => {
+        throw new Error('unreadable cmap');
+      });
+      expect(isCodepointCoveredByFont(entry!.font, 0x10ffff)).toBe(false);
+      expect(isCodepointCoveredByFont(entry!.font, 0x10ffff)).toBe(false);
+      expect(cmap).toHaveBeenCalledExactlyOnceWith(0x10ffff);
+    } finally {
+      cmap.mockRestore();
+    }
+
+    // The registry can answer from a real cmap instead of declared ranges.
+    await registerFont('Stub', new Uint8Array([0, 1, 2, 3]).buffer, {
+      weight: 400,
+    });
+    expect(isCodepointCoveredByCmap('Stub', 400, false, 0x41)).toBe(false);
   });
 
-  it('getRegistered returns null for unregistered family', async () => {
-    const { getRegistered } = await importRegistry();
-    expect(getRegistered('Nonexistent')).toBeNull();
-  });
-
-  it('getRegistered returns canonical entry when both canonical and subsets are present', async () => {
-    const { registerFont, getRegistered } = await importRegistry();
-    // Canonical (no subsetTag).
+  it('separates canonical and subset entries and passes exact browser ranges', async () => {
+    const {
+      registerFont,
+      getRegistered,
+      getRegisteredAllSubsets,
+      isCodepointCovered,
+    } = await importRegistry();
     await registerFont('Inter', new Uint8Array([1]).buffer, { weight: 400 });
-    // Lazy-fetched latin-ext subset.
     await registerFont('Inter', new Uint8Array([2]).buffer, {
       weight: 400,
       subsetTag: 'latin-ext',
@@ -614,16 +675,10 @@ describe('harfbuzzjs Font registry', () => {
     const canonical = getRegistered('Inter', 400, false);
     expect(canonical).not.toBeNull();
     expect(canonical!.subsetTag).toBeUndefined();
-  });
+    expect(isCodepointCovered('Inter', 400, false, 0x0105)).toBe(true);
+    expect(isCodepointCovered('Inter', 400, false, 0x0041)).toBe(false);
+    expect(isCodepointCovered('Roboto', 400, false, 0x0105)).toBe(false);
 
-  it('getRegisteredAllSubsets returns all entries in a slot', async () => {
-    const { registerFont, getRegisteredAllSubsets } = await importRegistry();
-    await registerFont('Inter', new Uint8Array([1]).buffer, { weight: 400 });
-    await registerFont('Inter', new Uint8Array([2]).buffer, {
-      weight: 400,
-      subsetTag: 'latin-ext',
-      unicodeRange: 'U+0100-017F',
-    });
     await registerFont('Inter', new Uint8Array([3]).buffer, {
       weight: 400,
       subsetTag: 'cyrillic',
@@ -633,38 +688,10 @@ describe('harfbuzzjs Font registry', () => {
     expect(all).toHaveLength(3);
     const tags = all.map((e) => e.subsetTag ?? '<canonical>').sort();
     expect(tags).toEqual(['<canonical>', 'cyrillic', 'latin-ext']);
-  });
-
-  it('isCodepointCovered returns true for a codepoint in a registered subset', async () => {
-    const { registerFont, isCodepointCovered } = await importRegistry();
-    await registerFont('Inter', new Uint8Array([1]).buffer, { weight: 400 });
-    await registerFont('Inter', new Uint8Array([2]).buffer, {
-      weight: 400,
-      subsetTag: 'latin-ext',
-      unicodeRange: 'U+0100-017F',
-    });
-    // 'ą' = U+0105 — inside latin-ext range.
-    expect(isCodepointCovered('Inter', 400, false, 0x0105)).toBe(true);
-    // 'A' = U+0041 — outside latin-ext; canonical has no unicodeRanges so
-    // returns false (canonical is treated as "unknown coverage" by design).
-    expect(isCodepointCovered('Inter', 400, false, 0x0041)).toBe(false);
-    // Unknown family — false.
-    expect(isCodepointCovered('Roboto', 400, false, 0x0105)).toBe(false);
-  });
-
-  it('clearFontRegistry empties the registry', async () => {
-    const { registerFont, clearFontRegistry, getRegistered, getAllRegistered } =
-      await importRegistry();
-    await registerFont('A', new Uint8Array([1]).buffer);
-    await registerFont('B', new Uint8Array([2]).buffer);
-    expect(getAllRegistered()).toHaveLength(2);
-
-    clearFontRegistry();
-
-    expect(documentFontsDelete).toHaveBeenCalledTimes(2);
-    expect(getRegistered('A', 400, false)).toBeNull();
-    expect(getRegistered('B', 400, false)).toBeNull();
-    expect(getAllRegistered()).toEqual([]);
+    const descriptors = fontFaceCtor.mock.calls.at(
+      -1,
+    )?.[2] as FakeFontFace['descriptors'];
+    expect(descriptors?.unicodeRange).toBe('U+0400-04FF');
   });
 
   it('does not let an in-flight font from a cleared workspace repopulate the registry', async () => {
@@ -741,20 +768,7 @@ describe('harfbuzzjs Font registry', () => {
     expect(fontFaceCtor).toHaveBeenCalledTimes(2);
   });
 
-  it('FontFace receives unicodeRange descriptor when subsetTag provided', async () => {
-    const { registerFont } = await importRegistry();
-    await registerFont('Inter', new Uint8Array([9]).buffer, {
-      weight: 400,
-      subsetTag: 'cyrillic',
-      unicodeRange: 'U+0400-04FF',
-    });
-    const lastCall =
-      fontFaceCtor.mock.calls[fontFaceCtor.mock.calls.length - 1]!;
-    const descriptors = lastCall[2] as { unicodeRange?: string };
-    expect(descriptors.unicodeRange).toBe('U+0400-04FF');
-  });
-
-  it('LRU evicts the oldest slot once the cap is exceeded + deletes the FontFace from document.fonts', async () => {
+  it('evicts the oldest face and promotes an explicitly read slot to MRU', async () => {
     const { registerFont, getRegistered, getCurrentCap } =
       await importRegistry();
 
@@ -780,33 +794,26 @@ describe('harfbuzzjs Font registry', () => {
     expect(documentFontsDelete).toHaveBeenCalledTimes(1);
     const deletedFace = documentFontsDelete.mock.calls[0]![0] as FakeFontFace;
     expect(deletedFace.family).toBe('Family0');
+
+    // Explicitly looking up the oldest survivor moves it behind all others.
+    expect(getRegistered('Family1', 400, false)).not.toBeNull();
+    await registerFont('FamilyNew', new Uint8Array([0xff]).buffer, {
+      weight: 400,
+    });
+    expect(getRegistered('Family1', 400, false)).not.toBeNull();
+    expect(getRegistered('Family2', 400, false)).toBeNull();
+    expect(
+      documentFontsDelete.mock.calls.map(
+        ([face]) => (face as FakeFontFace).family,
+      ),
+    ).toEqual(['Family0', 'Family2']);
     // Re-admission owns a new leaf; a consumer's old immutable value stays valid.
     await registerFont('Family0', new Uint8Array([0]).buffer);
     expect(getRegistered('Family0')!.resourceBytes).not.toBe(evictedBytes);
     expect(evictedBytes).toEqual([0]);
   });
 
-  it('LRU promotes a slot to MRU on read so a touched slot survives further inserts', async () => {
-    const { registerFont, getRegistered, getCurrentCap } =
-      await importRegistry();
-    const cap = getCurrentCap();
-    // Insert exactly cap slots so the next insert would normally evict slot 0.
-    for (let i = 0; i < cap; i++) {
-      await registerFont(`Family${i}`, new Uint8Array([i & 0xff]).buffer, {
-        weight: 400,
-      });
-    }
-    // Touch slot 0 — it should now be MRU.
-    expect(getRegistered('Family0', 400, false)).not.toBeNull();
-    // Insert one more — slot 1 (the new oldest) is evicted, NOT slot 0.
-    await registerFont('FamilyNew', new Uint8Array([0xff]).buffer, {
-      weight: 400,
-    });
-    expect(getRegistered('Family0', 400, false)).not.toBeNull();
-    expect(getRegistered('Family1', 400, false)).toBeNull();
-  });
-
-  it('dynamic cap respects current doc count so the active doc is never evicted by its own fan-out', async () => {
+  it('holds an active working set and returns to the base eviction cap on dispose', async () => {
     const {
       registerFont,
       getRegistered,
@@ -835,6 +842,20 @@ describe('harfbuzzjs Font registry', () => {
     for (let i = 0; i < docCount + 10; i++) {
       expect(getRegistered(`Family${i}`, 400, false)).not.toBeNull();
     }
+
+    // Leave room for another insert under the active cap. With a stale cap,
+    // the same first insert after dispose would now leave Family0 untouched.
+    setCurrentDocFontCount(docCount + 10);
+    expect(getCurrentCap()).toBe(docCount + 20);
+    expect(documentFontsDelete).not.toHaveBeenCalled();
+
+    setCurrentDocFontCount(0);
+    expect(getCurrentCap()).toBe(baseCap);
+    expect(getCurrentCap()).toBeLessThan(docCount);
+    expect(documentFontsDelete).not.toHaveBeenCalled();
+    await registerFont('NewFont', new Uint8Array([0xfe]).buffer);
+    expect(documentFontsDelete).toHaveBeenCalled();
+    expect(getRegistered('Family0', 400, false)).toBeNull();
   });
 
   it('dynamic cap respects HARD_CAP — pathological docs hit the ceiling', async () => {
@@ -869,13 +890,46 @@ describe('harfbuzzjs Font registry', () => {
     warnSpy.mockRestore();
   });
 
-  it('cross-doc accumulation is bounded by the BASE cap when no doc has a large working set', async () => {
+  it('derives the base cap from device memory and bounds accumulation across small documents', async () => {
     const {
       registerFont,
       getRegistered,
       setCurrentDocFontCount,
       getCurrentCap,
     } = await importRegistry();
+    const { calculateActiveFontCap } =
+      await import('../../../../src/shapes/text/harfbuzzjs/calculateActiveFontCap');
+    const navigatorDescriptor = Object.getOwnPropertyDescriptor(
+      globalThis,
+      'navigator',
+    )!;
+    try {
+      for (const [deviceMemory, expected] of [
+        [2, 8],
+        [4, 16],
+        [8, 25],
+        [32, 25],
+        [undefined, 16],
+        [Number.NaN, 16],
+        [0, 16],
+        [-1, 16],
+      ] as const) {
+        Object.defineProperty(globalThis, 'navigator', {
+          value: { ...globalThis.navigator, deviceMemory },
+          configurable: true,
+        });
+        expect(calculateActiveFontCap(), `deviceMemory=${deviceMemory}`).toBe(
+          expected,
+        );
+        expect(
+          getCurrentCap(),
+          `registry cap with deviceMemory=${deviceMemory}`,
+        ).toBe(expected * 2);
+      }
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', navigatorDescriptor);
+    }
+
     // Each doc references just 5 fonts; with buffer (10) added that's
     // well under the BASE cap, so the cap stays at BASE.
     const baseCap = getCurrentCap();
@@ -913,57 +967,72 @@ describe('harfbuzzjs Font registry', () => {
     // The oldest doc's first font is the oldest entry → evicted first.
     expect(getRegistered('Doc0-Font0', 400, false)).toBeNull();
   });
+});
 
-  it('reset on dispose drops the cap back to baseline', async () => {
-    const {
-      registerFont,
-      getRegistered,
-      setCurrentDocFontCount,
-      getCurrentCap,
-    } = await importRegistry();
-    // Open a doc with `baseCap + 20` fonts so the cap grows past baseline.
-    const baseCap = getCurrentCap();
-    const docCount = baseCap + 20;
-    setCurrentDocFontCount(docCount);
-    const inflatedCap = getCurrentCap();
-    expect(inflatedCap).toBe(docCount + 10);
+it('invalidates authored text only for the exact face and its subset coverage', async () => {
+  vi.resetModules();
+  const { textNodeIdsUsingFont } =
+    await import('../../../../src/shapes/text/fontReadyInvalidation');
+  const { createStandaloneSceneGraph, createTestNode } =
+    await import('@repo/engine/testing');
+  const { textSchema } = await import('@repo/engine/nodes');
+  const { prosemirrorJSONToYXmlFragment } = await import('y-prosemirror');
+  const graph = createStandaloneSceneGraph();
 
-    for (let i = 0; i < docCount; i++) {
-      await registerFont(`Family${i}`, new Uint8Array([i & 0xff]).buffer, {
+  function addText(
+    id: string,
+    family: string,
+    weight: number,
+    italic: boolean,
+    text = id,
+  ): void {
+    const node = createTestNode('text');
+    node.id = id;
+    const marks = [
+      textSchema.marks.fontFamily!.create({ value: family }),
+      textSchema.marks.fontWeight!.create({ value: weight }),
+      textSchema.marks.fontStyle!.create({
+        value: italic ? 'italic' : 'normal',
+      }),
+    ];
+    const doc = textSchema.nodes.doc!.create(null, [
+      textSchema.nodes.paragraph!.create(null, [textSchema.text(text, marks)]),
+    ]);
+    prosemirrorJSONToYXmlFragment(
+      textSchema,
+      doc.toJSON(),
+      node.components.text!.doc,
+    );
+    graph.addNode(node);
+  }
+
+  try {
+    addText('match', 'Inter', 700, true);
+    addText('wrong-weight', 'Inter', 400, true);
+    addText('wrong-style', 'Inter', 700, false);
+    addText('wrong-family', 'Roboto', 700, true);
+    const rect = createTestNode('rect');
+    rect.id = 'not-text';
+    graph.addNode(rect);
+    addText('latin', 'Remote', 400, false, 'Hello');
+    addText('cyrillic', 'Remote', 400, false, 'Привет');
+
+    expect(
+      textNodeIdsUsingFont(graph, {
+        family: 'Inter',
+        weight: 700,
+        italic: true,
+      }),
+    ).toEqual(['match']);
+    expect(
+      textNodeIdsUsingFont(graph, {
+        family: 'Remote',
         weight: 400,
-      });
-    }
-    expect(documentFontsDelete).not.toHaveBeenCalled();
-
-    // Simulate dispose: drop the doc count back to 0.
-    setCurrentDocFontCount(0);
-    // Cap returns to baseline — below the count of entries currently
-    // registered, so the very next insert triggers eviction.
-    expect(getCurrentCap()).toBe(baseCap);
-    expect(getCurrentCap()).toBeLessThan(docCount);
-
-    await registerFont('NewFont', new Uint8Array([0xfe]).buffer, {
-      weight: 400,
-    });
-    expect(documentFontsDelete).toHaveBeenCalled();
-    // The oldest doc-fonts are the ones that got evicted.
-    expect(getRegistered('Family0', 400, false)).toBeNull();
-  });
-
-  it('isCodepointCoveredByCmap: null for an unregistered slot, cmap-probed once registered', async () => {
-    const { registerFont, isCodepointCoveredByCmap } = await importRegistry();
-    // No face registered → coverage UNKNOWN (null). The bake-trigger
-    // (resolveRenderFonts) treats null as "keep on the marked tuple" so a
-    // codepoint isn't redistributed before its font loads — the same
-    // cold-start rule coverageSplit uses, which is what keeps the bake set in
-    // lockstep with the render set (BUG-D guard).
-    expect(isCodepointCoveredByCmap('Nope', 400, false, 0x41)).toBeNull();
-    // A registered face resolves to a definitive answer probed from the actual
-    // cmap (not declared unicode-range metadata). The stub buffer has no real
-    // cmap, so 'A' is not covered.
-    await registerFont('Stub', new Uint8Array([0, 1, 2, 3]).buffer, {
-      weight: 400,
-    });
-    expect(isCodepointCoveredByCmap('Stub', 400, false, 0x41)).toBe(false);
-  });
+        italic: false,
+        unicodeRanges: [[0x0000, 0x00ff]],
+      }),
+    ).toEqual(['latin']);
+  } finally {
+    graph.destroy();
+  }
 });

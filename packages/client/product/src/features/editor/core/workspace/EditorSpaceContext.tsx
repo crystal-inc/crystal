@@ -3,6 +3,7 @@ import {
   type CodeModePresentation,
   type CodeModeTab,
 } from '../code-mode/codeModePresentation';
+import { SPACES_ENABLED } from '../editor-tabs/spacesEnabled';
 import {
   browserMatchesAddress,
   isSavedBrowserPreview,
@@ -260,6 +261,8 @@ function useOwnedEditorSpace(
   const [panes, setPanesState] = useState<readonly EditorPane[]>(
     () =>
       initial?.panes.flatMap((pane) => {
+        // With Spaces off, only Main's own pane is restored.
+        if (!SPACES_ENABLED && pane.id !== 'main') return [];
         const tabs = pane.tabs.flatMap((tab) => {
           const kind = tab.descriptor.resource.kind;
           const restore =
@@ -800,6 +803,11 @@ function useOwnedEditorSpace(
   ) => {
     const placement = drop?.kind === 'split' ? drop.placement : undefined;
     const { viewId, paneId, resource } = content.adapter.descriptor;
+    // Spaces are off: nothing opens beside Main.
+    if (!SPACES_ENABLED && paneId !== 'main') {
+      content.close();
+      return;
+    }
     if (isPanelSpacePane(paneId) && !isPanelSpace(currentTab()?.resource)) {
       content.close();
       return;
@@ -973,7 +981,7 @@ function useOwnedEditorSpace(
     ) => readonly EditorPaneContent[] | null,
     title?: string,
   ) => {
-    if (!tabsOwner) return false;
+    if (!SPACES_ENABLED || !tabsOwner) return false;
     const snapshot = tabsOwner.controller.getSnapshot();
     const workspaceKey =
       snapshot.contextWorkspaceKey ?? snapshot.contextWorkspaceId;
@@ -1049,8 +1057,13 @@ function useOwnedEditorSpace(
     else for (const content of views) open(content);
     return true;
   };
-  const openBrowserSpace = (content: EditorPaneContent) =>
-    openSpaceViews(() => [content], content.title || 'Browser');
+  const openBrowserSpace = (content: EditorPaneContent) => {
+    if (!SPACES_ENABLED) {
+      content.close();
+      return false;
+    }
+    return openSpaceViews(() => [content], content.title || 'Browser');
+  };
   const getBrowserOpenTarget = (placement: BrowserOpenPlacement = 'right') => {
     if (isCodePresentationActive())
       return { paneId: 'presentation', open: openCodeBrowser };
@@ -1432,7 +1445,12 @@ function useOwnedEditorSpace(
       const besideMain = panesRef.current.some(
         (pane) => pane.anchor === null && pane.id !== 'main',
       );
-      if (besideMain && restoring && restoring.resource.kind !== 'split')
+      if (
+        SPACES_ENABLED &&
+        besideMain &&
+        restoring &&
+        restoring.resource.kind !== 'split'
+      )
         tabsOwner?.controller.openSplit(
           mainViewResource(restoring),
           'left',

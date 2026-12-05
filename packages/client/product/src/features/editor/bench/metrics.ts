@@ -1,7 +1,8 @@
+import { sortedQuantile } from '@repo/shared';
+
+/** Type-7 quantile (see `sortedQuantile`) with `p` in percent, 0..100. */
 export function percentile(sorted: readonly number[], p: number): number {
-  if (sorted.length === 0) return NaN;
-  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
-  return sorted[idx];
+  return sortedQuantile(sorted, p / 100);
 }
 
 export interface FrameSummary {

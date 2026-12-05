@@ -6,20 +6,21 @@ import {
 import type { WorkspacePreviewCheckpointScheduler } from '@/features/workspace-preview/lifecycle/WorkspacePreviewCheckpointScheduler';
 
 function fixture(visibilityState: DocumentVisibilityState = 'visible') {
-  let publishRevision: ((revision: string) => void) | undefined;
+  let publishRevision: (() => void) | undefined;
+  let revision = 'r1';
   const unsubscribe = vi.fn();
   const workspace = {
-    subscribeRevision: vi.fn((listener: (revision: string) => void) => {
+    subscribeRevision: vi.fn((listener: () => void) => {
       publishRevision = listener;
       return unsubscribe;
     }),
-    getRevision: vi.fn(() => 'r1'),
+    getRevision: vi.fn(() => revision),
     captureSnapshot: vi.fn(() => ({
       workspaceId: 'workspace-1',
       update: new Uint8Array([1, 2, 3]),
       revision: 'r1',
     })),
-    getPages: vi.fn(() => [{ id: 'page-1' }, { id: 'page-2' }]),
+    getUserPages: vi.fn(() => [{ id: 'page-1' }, { id: 'page-2' }]),
   };
   const scheduler = {
     documentChanged: vi.fn(),
@@ -41,7 +42,10 @@ function fixture(visibilityState: DocumentVisibilityState = 'visible') {
     document,
     window,
     unsubscribe,
-    publish: (revision: string) => publishRevision?.(revision),
+    publish: (next: string) => {
+      revision = next;
+      publishRevision?.();
+    },
     setVisibility(next: DocumentVisibilityState) {
       Object.defineProperty(document, 'visibilityState', {
         value: next,
@@ -76,7 +80,7 @@ describe('workspacePreviewCheckpoint', () => {
 
   it('reports a page-less document rather than inventing a first page', () => {
     const f = fixture();
-    f.workspace.getPages.mockReturnValue([]);
+    f.workspace.getUserPages.mockReturnValue([]);
 
     expect(workspacePreviewCheckpoint(f.workspace as never).firstPageId).toBeNull();
   });
@@ -93,15 +97,20 @@ describe('connectWorkspacePreviewLifecycle', () => {
     expect(f.scheduler.documentChanged).toHaveBeenCalledWith('r1');
   });
 
-  it('forwards each document revision without materializing the document', () => {
+  it('forwards the settled revision once per task without materializing the document', async () => {
     const f = fixture();
     f.connect();
 
     f.publish('r2');
     f.publish('r3');
+    expect(f.workspace.getRevision).toHaveBeenCalledOnce();
+    await Promise.resolve();
+    f.publish('r4');
+    await Promise.resolve();
 
-    expect(f.scheduler.documentChanged).toHaveBeenNthCalledWith(2, 'r2');
-    expect(f.scheduler.documentChanged).toHaveBeenNthCalledWith(3, 'r3');
+    expect(f.scheduler.documentChanged).toHaveBeenNthCalledWith(2, 'r3');
+    expect(f.scheduler.documentChanged).toHaveBeenNthCalledWith(3, 'r4');
+    expect(f.scheduler.documentChanged).toHaveBeenCalledTimes(3);
     // Observation runs per keystroke and per layout frame; serializing the
     // document there is what the scheduler's capture step is for.
     expect(f.workspace.captureSnapshot).not.toHaveBeenCalled();
@@ -135,11 +144,14 @@ describe('connectWorkspacePreviewLifecycle', () => {
     expect(f.scheduler.dispose).not.toHaveBeenCalled();
   });
 
-  it('detaches every listener once and disposes the scheduler', () => {
+  it('detaches every listener once and disposes the scheduler', async () => {
     const f = fixture();
     const disconnect = f.connect();
 
+    f.publish('r2');
     disconnect();
+    await Promise.resolve();
+    expect(f.scheduler.documentChanged).toHaveBeenCalledOnce();
     disconnect();
 
     expect(f.unsubscribe).toHaveBeenCalledOnce();

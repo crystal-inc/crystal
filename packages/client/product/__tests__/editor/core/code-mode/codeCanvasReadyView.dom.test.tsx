@@ -17,7 +17,7 @@ import { EMPTY_CANVAS_MARK_ID } from '@/features/editor/core/empty-canvas/emptyC
 import { CanvasSessionProvider } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { CodeCanvasReadyView } from '@/features/editor/ui/editor/components/CodeCanvasReadyView';
-import { buildLayerTreeProjection } from '@/features/editor/ui/layers/layerTreeProjection';
+import { LayerTreeProjector } from '@/features/editor/ui/layers/layerTreeProjection';
 
 function ReadyView({ code }: { code: boolean }) {
   const scope = useReadyForDevScope(code);
@@ -109,14 +109,15 @@ it('projects only ready content in Code and restores the same canvas in Design',
     expect(visibleChildren(frame.id)).toEqual([child.id]);
     expect(readAgentCanvasGeometry(view.session, child.id)).not.toBeNull();
     expect(setExcludedLabels).toHaveBeenLastCalledWith(new Set([section.id]));
-    const layers = buildLayerTreeProjection({
-      pageId: page.id,
+    const layers = new LayerTreeProjector(
+      page.id,
       graph,
-      components: doc.componentIndex,
-      rootIds: graph.getRootIds(),
-      branchFilter: readyForDevScope(graph, [frame.id]),
-      collapsedKeys: new Set([sceneTargetKey(nodeSceneTarget(frame.id))]),
-    });
+      doc.componentIndex,
+    ).project(
+      graph.getRootIds(),
+      new Set([sceneTargetKey(nodeSceneTarget(frame.id))]),
+      readyForDevScope(graph, [frame.id]),
+    );
     expect(
       layers.map(({ node, depth, hasChildren }) => [
         node.id,

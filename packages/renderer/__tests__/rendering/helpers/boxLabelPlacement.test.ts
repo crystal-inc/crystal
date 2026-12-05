@@ -150,7 +150,7 @@ describe('resolveBoxLabelPlacement — the rotation matrix', () => {
   ];
 
   for (const { rotation, edgeIndex, startCorner } of MATRIX) {
-    it(`at ${rotation}° the name sits outside the visual top edge, upright`, () => {
+    it(`at ${rotation}° the name and badge read upright on opposite edges`, () => {
       const box = turned(rotation);
       const placement = resolveBoxLabelPlacement(box, TOP_START)!;
 
@@ -162,10 +162,7 @@ describe('resolveBoxLabelPlacement — the rotation matrix', () => {
       // Never upside down.
       expect(placement.angleRad).toBeGreaterThan(-HALF_PI);
       expect(placement.angleRad).toBeLessThanOrEqual(HALF_PI);
-    });
 
-    it(`at ${rotation}° the badge takes the edge opposite the name's`, () => {
-      const box = turned(rotation);
       const badge = resolveOppositeBoxLabelPlacement(box, TOP_CENTER)!;
 
       expect(badge).not.toBeNull();
@@ -249,83 +246,144 @@ describe('resolveBoxLabelPlacement — edge-selection and readability boundaries
     subscribe: () => () => {},
   } as unknown as PresenceProvider;
 
-  /** One turned frame, through the production layout pass. */
-  function laidOutFrame(rotation: number) {
-    const graph = createStandaloneSceneGraph();
-    const node = createTestNode('frame', {
-      transform: { x: 40, y: 25, width: 300, height: 150, rotation, skew: 0 },
-    });
-    node.name = 'Boundary frame';
-    graph.addNode(node);
-    const [label] = layoutContainerLabels({
-      graph,
-      presence: NO_PRESENCE,
-      worldTransformCache: new WorldTransformCache(),
-      viewport: BOUNDARY_VIEWPORT,
-      selectedIds: new Set<string>(),
-      hoveredId: null,
-      colors: LABEL_COLORS,
-      pill: { background: 0, border: 0, ink: 0 },
-      measure: labelMeasure,
-    });
-    return { nodeId: node.id, label: label! };
-  }
+  const boundaryEdges = [
+    { boundary: 45, edges: [0, 0, 3] },
+    { boundary: 135, edges: [3, 2, 2] },
+    { boundary: -45, edges: [1, 0, 0] },
+    { boundary: -135, edges: [2, 1, 1] },
+  ] as const;
 
-  for (const boundary of [45, 135, -45, -135]) {
-    for (const offset of [-EPSILON_DEG, 0, EPSILON_DEG]) {
-      const rotation = boundary + offset;
-      it(`at ${rotation}° the painted quad, the collision box and the click target are one rectangle`, () => {
-        const { nodeId, label } = laidOutFrame(rotation);
-        expect(label).toBeDefined();
+  for (const { boundary, edges } of boundaryEdges) {
+    it(`keeps paint, collision and hit testing together across the ${boundary}° tie`, () => {
+      const graph = createStandaloneSceneGraph();
+      try {
+        const node = createTestNode('frame', {
+          transform: {
+            x: 40,
+            y: 25,
+            width: 300,
+            height: 150,
+            rotation: 0,
+            skew: 0,
+          },
+        });
+        node.name = 'Boundary frame';
+        graph.addNode(node);
+        const { id: nodeId } = node;
+        for (const [index, offset] of [
+          -EPSILON_DEG,
+          0,
+          EPSILON_DEG,
+        ].entries()) {
+          const rotation = boundary + offset;
+          graph.updateComponent(nodeId, 'transform', { rotation });
+          const labels = layoutContainerLabels({
+            graph,
+            presence: NO_PRESENCE,
+            worldTransformCache: new WorldTransformCache(),
+            viewport: BOUNDARY_VIEWPORT,
+            selectedIds: new Set<string>(),
+            hoveredId: null,
+            colors: LABEL_COLORS,
+            pill: { background: 0, border: 0, ink: 0 },
+            measure: labelMeasure,
+          });
+          expect(
+            labels.map((label) => label.nodeId),
+            `at ${rotation}°`,
+          ).toEqual([nodeId]);
+          const label = labels[0]!;
+          const edge = edges[index]!;
+          expect(label.placement.edgeIndex, `at ${rotation}°`).toBe(edge);
+          // Local edges differ by 90°. Fold the authored angle onto the
+          // readable half-turn so a stale placement fails even on the same edge.
+          const angle = ((rotation + edge * 90 + 270) % 180) - 90;
+          expect(label.placement.angleRad, `at ${rotation}°`).toBeCloseTo(
+            (angle * Math.PI) / 180,
+            9,
+          );
 
-        // What render-core paints: the wire record, carried to screen the way
-        // the renderer carries it, and filled with the text that was measured.
-        const painted = boxLabelBounds(
-          projectBoxLabelPlacement(label.placement, BOUNDARY_VIEWPORT),
-          labelMeasure(label.text, label.fontSize),
-        );
+          // What render-core paints: the wire record, carried to screen the way
+          // the renderer carries it, and filled with the text that was measured.
+          const painted = boxLabelBounds(
+            projectBoxLabelPlacement(label.placement, BOUNDARY_VIEWPORT),
+            labelMeasure(label.text, label.fontSize),
+          );
 
-        // 1 — the click target IS the painted rectangle, corner for corner.
-        for (let corner = 0; corner < 4; corner++) {
-          expectPointClose(label.bounds.quad[corner]!, painted.quad[corner]!, 9);
+          // 1 — the click target IS the painted rectangle, corner for corner.
+          for (let corner = 0; corner < 4; corner++) {
+            expectPointClose(
+              label.bounds.quad[corner]!,
+              painted.quad[corner]!,
+              9,
+            );
+          }
+
+          // 2 — the collision box is exactly that rectangle's extent, no more.
+          const xs = painted.quad.map((p) => p.x);
+          const ys = painted.quad.map((p) => p.y);
+          expect(label.bounds.aabb.x).toBeCloseTo(Math.min(...xs), 9);
+          expect(label.bounds.aabb.y).toBeCloseTo(Math.min(...ys), 9);
+          expect(label.bounds.aabb.width).toBeCloseTo(
+            Math.max(...xs) - Math.min(...xs),
+            9,
+          );
+          expect(label.bounds.aabb.height).toBeCloseTo(
+            Math.max(...ys) - Math.min(...ys),
+            9,
+          );
+
+          // 3 — and the hit test agrees with it: the middle of what is painted
+          // selects the frame.
+          const hitTargets = [{ nodeId, quad: label.bounds.quad }];
+          const centre = {
+            x: xs.reduce((sum, x) => sum + x, 0) / 4,
+            y: ys.reduce((sum, y) => sum + y, 0) / 4,
+          };
+          expect(hitTestLabel(centre.x, centre.y, hitTargets)).toBe(nodeId);
+
+          // Paint is the slanted quad. Its click target additionally forgives
+          // ten screen pixels, so nearby AABB corners can legitimately hit it.
+          const { x, y, width, height } = label.bounds.aabb;
+          const boxCorners = [
+            { x, y },
+            { x: x + width, y },
+            { x: x + width, y: y + height },
+            { x, y: y + height },
+          ];
+          for (const corner of boxCorners)
+            expect(labelQuadContains(label.bounds.quad, corner, 0)).toBe(false);
+          // Probe just inside/outside the padded top edge in its own frame.
+          const [topLeft, topRight, , bottomLeft] = label.bounds.quad;
+          const edgeHeight = Math.hypot(
+            bottomLeft.x - topLeft.x,
+            bottomLeft.y - topLeft.y,
+          );
+          const normal = {
+            x: (bottomLeft.x - topLeft.x) / edgeHeight,
+            y: (bottomLeft.y - topLeft.y) / edgeHeight,
+          };
+          const midpoint = {
+            x: (topLeft.x + topRight.x) / 2,
+            y: (topLeft.y + topRight.y) / 2,
+          };
+          for (const [padding, expected] of [
+            [GRAB_HIT_PADDING - 1, nodeId],
+            [GRAB_HIT_PADDING + 1, null],
+          ] as const) {
+            expect(
+              hitTestLabel(
+                midpoint.x - normal.x * padding,
+                midpoint.y - normal.y * padding,
+                hitTargets,
+              ),
+            ).toBe(expected);
+          }
         }
-
-        // 2 — the collision box is exactly that rectangle's extent, no more.
-        const xs = painted.quad.map((p) => p.x);
-        const ys = painted.quad.map((p) => p.y);
-        expect(label.bounds.aabb.x).toBeCloseTo(Math.min(...xs), 9);
-        expect(label.bounds.aabb.y).toBeCloseTo(Math.min(...ys), 9);
-        expect(label.bounds.aabb.width).toBeCloseTo(Math.max(...xs) - Math.min(...xs), 9);
-        expect(label.bounds.aabb.height).toBeCloseTo(Math.max(...ys) - Math.min(...ys), 9);
-
-        // 3 — and the hit test agrees with it: the middle of what is painted
-        // selects the frame.
-        const hitTargets = [{ nodeId, quad: label.bounds.quad }];
-        const centre = {
-          x: xs.reduce((sum, x) => sum + x, 0) / 4,
-          y: ys.reduce((sum, y) => sum + y, 0) / 4,
-        };
-        expect(hitTestLabel(centre.x, centre.y, hitTargets)).toBe(nodeId);
-
-        // Paint is the slanted quad. Its click target additionally forgives
-        // ten screen pixels, so nearby AABB corners can legitimately hit it.
-        const { x, y, width, height } = label.bounds.aabb;
-        const boxCorners = [
-          { x, y }, { x: x + width, y },
-          { x: x + width, y: y + height }, { x, y: y + height },
-        ];
-        for (const corner of boxCorners)
-          expect(labelQuadContains(label.bounds.quad, corner, 0)).toBe(false);
-        // Probe just inside/outside the padded top edge in its own frame.
-        const [topLeft, topRight, , bottomLeft] = label.bounds.quad;
-        const edgeHeight = Math.hypot(bottomLeft.x - topLeft.x, bottomLeft.y - topLeft.y);
-        const normal = { x: (bottomLeft.x - topLeft.x) / edgeHeight, y: (bottomLeft.y - topLeft.y) / edgeHeight };
-        const midpoint = { x: (topLeft.x + topRight.x) / 2, y: (topLeft.y + topRight.y) / 2 };
-        for (const [padding, expected] of [[GRAB_HIT_PADDING - 1, nodeId], [GRAB_HIT_PADDING + 1, null]] as const) {
-          expect(hitTestLabel(midpoint.x - normal.x * padding, midpoint.y - normal.y * padding, hitTargets)).toBe(expected);
-        }
-      });
-    }
+      } finally {
+        graph.destroy();
+      }
+    });
   }
 
   it('keeps a vertical edge reading downward at exactly +90°, and flips it at -90°', () => {

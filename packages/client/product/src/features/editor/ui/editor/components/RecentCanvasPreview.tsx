@@ -11,7 +11,6 @@ import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPref
 import { effectivePageCanvasBackground } from '@/features/editor/core/pages/pageCanvasBackground';
 import { usePagePreviews } from '@/features/editor/core/page-previews/usePagePreviews';
 import { createPagePreviewFallbackRenderer } from '@/features/editor/core/page-previews/pagePreviewFallbackRenderer';
-import { PAGE_PREVIEW_FRAMING } from '@/features/editor/core/page-previews/pagePreviewRendering';
 import { PAGE_PREVIEW_QUIET_MS } from '@/features/editor/core/page-previews/localPagePreviewBaker';
 import { getWorkspaceDocumentImageReader } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -70,14 +69,11 @@ export function RecentCanvasPreview({
       const renderer = createPagePreviewFallbackRenderer();
       const readImage = getWorkspaceDocumentImageReader(doc);
       try {
-        const result = await renderer.render({
-          ...PAGE_PREVIEW_FRAMING,
-          snapshot: doc.captureSnapshot(),
-          imageReader: readImage ?? ((image) => doc.loadImage(image)),
-          background: color,
-          format,
-          pageId,
-        });
+        const copy = await renderer.open(
+          doc.captureSnapshot(),
+          readImage ?? ((image) => doc.loadImage(image)),
+        );
+        const result = await copy.render({ pageId, background: color, format });
         return new Blob([new Uint8Array(result.bytes)], {
           type: result.mimeType,
         });
@@ -134,10 +130,10 @@ function previewRevisionSource(doc: WorkspaceDoc, quietMs: number) {
     subscribe(listener: () => void) {
       if (!quietMs) return doc.subscribeRevision(listener);
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const unsubscribe = doc.subscribeRevision((next) => {
+      const unsubscribe = doc.subscribeRevision(() => {
         clearTimeout(timer);
         timer = setTimeout(() => {
-          revision = next;
+          revision = doc.getRevision();
           listener();
         }, quietMs);
       });

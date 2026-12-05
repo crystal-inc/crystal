@@ -70,10 +70,6 @@ describe('BindingTarget round-trip', () => {
     const t = { kind: 'transform' as const, field: 'rotation' as const };
     expect(parseBindingTargetKey(bindingTargetKey(t))).toEqual(t);
   });
-  it('transform.minWidth scaffold', () => {
-    const t = { kind: 'transform' as const, field: 'minWidth' as const };
-    expect(parseBindingTargetKey(bindingTargetKey(t))).toEqual(t);
-  });
   it('transform min/max all 4 round-trip', () => {
     for (const field of [
       'minWidth',

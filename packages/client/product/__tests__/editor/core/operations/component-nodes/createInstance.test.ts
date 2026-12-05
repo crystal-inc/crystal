@@ -138,7 +138,7 @@ describe('createInstance', () => {
   it('duplicates the authored instance label after a semantic rename without changing its raw name', async () => {
     const { doc, graph, instanceId } = await componentWithInstance('Card');
     const rawName = graph.getNode(instanceId)!.name;
-    expect(rawName).toBe('Card 2');
+    expect(rawName).toBe('Card 1');
     await commitEditIntents('Rename instance', [
       createSetPropertyIntent(
         { kind: 'node', nodeId: instanceId },
@@ -194,12 +194,12 @@ describe('createInstance', () => {
     });
     expect(graph.getNode(instanceId)?.name).toBe('Card 7');
     expect(resolved?.node.name).toBe('Card 7');
-    expect(graph.getNode(setId)?.name).toBe('Card 1');
-    expect(graph.getNode(sourceId)?.name).toBe('Card 2');
+    expect(graph.getNode(setId)?.name).toBe('Card');
+    expect(graph.getNode(sourceId)?.name).toBe('Card 1');
     expect(doc.undo.undoStackLength).toBe(historyBefore + 1);
     doc.undo.undo();
     expect(graph.getNode(instanceId)).toBeUndefined();
-    expect(graph.getNode(sourceId)?.name).toBe('Card 2');
+    expect(graph.getNode(sourceId)?.name).toBe('Card 1');
   });
 
   it('produces only the allocated name override and inherits appearance', async () => {
@@ -224,8 +224,8 @@ describe('createInstance', () => {
     const { graph, setId, instanceId } = await componentWithInstance('Card');
     const variantId = graph.getNode(instanceId)!.components.instance!.variantId;
 
-    expect(graph.getNode(setId)!.name).toBe('Card 1');
-    expect(graph.getNode(instanceId)!.name).toBe('Card 2');
+    expect(graph.getNode(setId)!.name).toBe('Card');
+    expect(graph.getNode(instanceId)!.name).toBe('Card 1');
     expect(graph.getNode(variantId)!.name).not.toBe(graph.getNode(setId)!.name);
   });
 

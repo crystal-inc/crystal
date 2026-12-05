@@ -1,8 +1,8 @@
 import { useWorkspaceOperation } from '@/features/editor/core/hooks/useWorkspaceOperation';
-import {
-  useSceneGraph,
-  useSceneWithVersion,
-} from '@/features/editor/core/hooks';
+import { useMemo } from 'react';
+import { useSceneGraph } from '@/features/editor/core/hooks';
+import { collectSceneTargetDependencies } from '@/features/editor/core/engine/sceneDependencies';
+import { useSceneDependencyRevision } from '@/features/editor/core/hooks/sceneDependencies';
 import type { BaseNode, ComponentPropertyDef } from '@repo/engine/nodes';
 import { devTrace } from '@repo/shared';
 import { hasComponent } from '@repo/engine/nodes';
@@ -26,11 +26,17 @@ import { switchInstanceVariant as switchInstanceVariantRaw } from '@/features/ed
 import { createVariantProperties as createVariantPropertiesRaw } from '@/features/editor/core/operations/component-nodes/createVariantProperties';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
+import type { WorkspaceDoc } from '@repo/workspace';
 import { useEditSelection } from './useEditSelection';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { PROPERTY_TARGET } from '../propertyTargets';
 
 /** All typed property defs on a set (empty if none / not a set). */
+/** A component kept on an internal page (a library) has no main component to open. */
+function isInternalPageId(doc: WorkspaceDoc, pageId: string): boolean {
+  return !doc.getUserPages().some((page) => page.id === pageId);
+}
+
 function defsOf(setNode: BaseNode | null): ComponentPropertyDef[] {
   return setNode && hasComponent(setNode, 'componentPropertyDefs')
     ? setNode.components.componentPropertyDefs.definitions
@@ -101,10 +107,41 @@ export function useComponentSection(selection: PropertyPanelSelection) {
   );
   const doc = useWorkspaceDoc();
   const graph = useSceneGraph();
-  const { getParent } = useSceneWithVersion();
   const edit = useEditSelection(selection.targets);
   const resolved =
     selection.targets.length === 1 ? selection.targets[0] : undefined;
+  const address = resolved?.target;
+  // The target's chain and source, every set's own record (an instance's swap
+  // options) and the variants a set or variant lists beside it.
+  const revision = useSceneDependencyRevision(
+    doc,
+    graph,
+    selection.key,
+    (dependencies, current) => {
+      if (!address) return;
+      collectSceneTargetDependencies(current, [address], dependencies);
+      const node =
+        address.kind === 'node' ? current.getNode(address.nodeId) : resolved?.node;
+      // Only an instance lists every set (its swap options).
+      if (node?.components.instance) dependencies.componentSetList = true;
+      if (address.kind !== 'node') return;
+      const setId = node?.components.componentSet
+        ? node.id
+        : node?.components.componentVariant
+          ? node.parentId
+          : null;
+      if (setId === null || setId === undefined) return;
+      dependencies.childLists.add(setId);
+      for (const id of current.getChildIds(setId)) dependencies.nodes.add(id);
+    },
+    true,
+  );
+  // Reads bound to the revision, so a memoized read cannot outlive its scene.
+  const getParent = useMemo(
+    () => (id: string) => graph?.getParent(id) ?? null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [graph, revision],
+  );
   const node = resolved?.node;
 
   if (!node || !resolved || !graph) return null;
@@ -330,7 +367,10 @@ export function useComponentSection(selection: PropertyPanelSelection) {
               defId,
             }),
       switchVariant,
-      goToComponent: source?.address ?? null,
+      goToComponent:
+        source && !isInternalPageId(doc, source.address.pageId)
+          ? source.address
+          : null,
     };
   }
 

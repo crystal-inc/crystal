@@ -5,15 +5,13 @@ import {
   type PagePreviewReader,
   type PagePreviewWriter,
   type WorkspaceDoc,
-  type WorkspaceDocumentSnapshot,
   type WorkspaceId,
   type WorkspaceRef,
 } from '@repo/workspace';
 import type {
-  PreviewRenderResult,
-  WorkspacePreviewRenderInput,
-} from '../../../workspace-preview/generation/types';
-import { PAGE_PREVIEW_FRAMING } from './pagePreviewRendering';
+  PagePreviewFallbackDocument,
+  PagePreviewFallbackRenderer,
+} from './pagePreviewFallbackRenderer';
 import type {
   PagePreviewFontFace,
   PagePreviewFontTuple,
@@ -42,10 +40,14 @@ export interface PagePreviewMainResources {
   image(key: string): Promise<Uint8Array | null>;
 }
 
-/** The main-thread renderer a host without a WebGL2 worker falls back to. */
-export interface PagePreviewFallbackRenderer {
-  render(input: WorkspacePreviewRenderInput): Promise<PreviewRenderResult>;
-  destroy(): Promise<void>;
+/**
+ * Whether the editor is off screen. Rendering on the editor's own thread is
+ * allowed only then: it blocks the thread for as long as it takes.
+ */
+export interface PagePreviewVisibility {
+  hidden(): boolean;
+  /** Called on every change; answers an unsubscribe. */
+  subscribe(listener: () => void): () => void;
 }
 
 export interface LocalPagePreviewBakerOptions {
@@ -59,6 +61,8 @@ export interface LocalPagePreviewBakerOptions {
   scheduleIdle?: (task: () => void) => () => void;
   /** Runs `task` before the next frame; answers a cancel. */
   scheduleFrame?: (task: () => void) => () => void;
+  /** The page's visibility by default; with no page, always hidden. */
+  visibility?: PagePreviewVisibility;
   now?: () => number;
 }
 
@@ -87,9 +91,12 @@ interface StoredPreview {
  * instances a component set on another page changes with it, and the worker's
  * fingerprints say which pages did. Where the worker cannot render (no WebGL2
  * `OffscreenCanvas`), or cannot follow the document (a compact one), the same
- * pages are fingerprinted and rendered on this thread instead, one page per
- * idle slice. An empty page is never rendered: its picture, if any, is
- * dropped, so the picker shows "Empty page".
+ * pages are fingerprinted and rendered on this thread instead — but only while
+ * the editor is hidden, as a file card is: one copy of a 12k-node document
+ * takes a second to rebuild, in one block no idle slice can bound. Pages
+ * queued while the editor is on screen wait for it to be hidden. An empty page
+ * is never rendered: its picture, if any, is dropped, so the picker shows
+ * "Empty page".
  */
 export function localPagePreviewBaker(
   options: LocalPagePreviewBakerOptions,
@@ -99,12 +106,12 @@ export function localPagePreviewBaker(
   const scheduleIdle = options.scheduleIdle ?? scheduleWhenIdle;
   const scheduleFrame = options.scheduleFrame ?? scheduleBeforeFrame;
   const now = options.now ?? Date.now;
+  const visibility = options.visibility ?? pageVisibility();
 
   const stored = new Map<string, StoredPreview>();
   const cleanups: (() => void)[] = [];
   /** Commits run one at a time, in the order their pictures arrived. */
   let commits: Promise<void> = Promise.resolve();
-  let detachUpdates = (): void => {};
   /** Pages asked for again after a refused commit; asked at most once in a row. */
   const refused = new Set<string>();
   /** Incomplete renders of each page's current fingerprint, this session. */
@@ -112,8 +119,6 @@ export function localPagePreviewBaker(
     string,
     { fingerprint: string; count: number }
   >();
-  /** The fallback's snapshot, reused while the document has not moved. */
-  let fallbackSnapshot: WorkspaceDocumentSnapshot | null = null;
   let pendingUpdates: Uint8Array[] = [];
   let cancelFrame: (() => void) | null = null;
   let quietTimer: ReturnType<typeof setTimeout> | null = null;
@@ -121,10 +126,9 @@ export function localPagePreviewBaker(
   let fallback: PagePreviewFallbackRenderer | null = null;
   let fallbackQueue: string[] = [];
   let cancelFallbackSlice: (() => void) | null = null;
+  let fallbackRunning = false;
   let livePages = new Set<string>();
   let stopped = false;
-  /** Sends `init` once the worker has said it started (WebKit drops earlier posts). */
-  let init = (): void => {};
 
   const known = (pageIds: readonly string[]): Record<string, string> => {
     const record: Record<string, string> = {};
@@ -238,7 +242,7 @@ export function localPagePreviewBaker(
     if (stopped) return;
     // Pages may disappear while the store is read. Publish only records of
     // pages still present, including during the initial read before watching.
-    const currentPages = new Set(doc.getPages().map((page) => page.id));
+    const currentPages = new Set(doc.getUserPages().map((page) => page.id));
     stored.clear();
     for (const record of records) {
       if (!currentPages.has(record.pageId)) continue;
@@ -284,11 +288,21 @@ export function localPagePreviewBaker(
 
   const onReply = async (message: PagePreviewWorkerReply): Promise<void> => {
     switch (message.type) {
-      case 'started':
-        return init();
-      case 'ready':
-        if (!message.webgl2) startFallback();
+      case 'ready': {
+        const target = worker;
+        if (!target || stopped) return;
+        if (!message.webgl2) {
+          target.terminate();
+          worker = null;
+          return startOnThisThread();
+        }
+        const [wasm, bundledFonts] = await Promise.all([
+          resources.loadWasm(),
+          resources.bundledFonts(),
+        ]);
+        if (!stopped && worker === target) initialize(target, wasm, bundledFonts);
         return;
+      }
       case 'needFonts': {
         let faces: readonly PagePreviewFontFace[] = [];
         try {
@@ -337,68 +351,85 @@ export function localPagePreviewBaker(
     }
   };
 
-  const startFallback = (): void => {
-    worker?.terminate();
-    worker = null;
-    // The fallback reads the document itself: nothing is forwarded any more.
-    detachUpdates();
-    cancelFrame?.();
-    cancelFrame = null;
-    pendingUpdates = [];
-    const create = options.createFallbackRenderer;
-    if (!create) return;
-    fallback = create();
-    requestBake(doc.getPages().map((page) => page.id));
-  };
-
   const scheduleFallbackSlice = (): void => {
-    if (cancelFallbackSlice || fallbackQueue.length === 0) return;
+    if (
+      cancelFallbackSlice ||
+      fallbackRunning ||
+      fallbackQueue.length === 0 ||
+      !visibility.hidden()
+    )
+      return;
     cancelFallbackSlice = scheduleIdle(() => {
       cancelFallbackSlice = null;
+      fallbackRunning = true;
       void bakeOnThisThread().finally(() => {
-        if (fallbackQueue.length === 0) fallbackSnapshot = null;
+        fallbackRunning = false;
         scheduleFallbackSlice();
       });
     });
   };
 
-  /** One snapshot per drain of the queue, captured again only if the document moved. */
-  const currentSnapshot = (): WorkspaceDocumentSnapshot => {
-    if (fallbackSnapshot?.revision !== doc.getRevision())
-      fallbackSnapshot = doc.captureSnapshot();
-    return fallbackSnapshot;
+  /** Back on screen: what is queued waits; a page being rendered finishes. */
+  const visibilityChanged = (): void => {
+    if (visibility.hidden()) return scheduleFallbackSlice();
+    cancelFallbackSlice?.();
+    cancelFallbackSlice = null;
   };
 
-  /** One page, rendered here: the fallback does what the worker would. */
+  /**
+   * The queued pages, rendered here from ONE copy of the document — while the
+   * editor stays hidden and the document holds still. A page that moved since
+   * is left queued for a copy of its own.
+   */
   const bakeOnThisThread = async (): Promise<void> => {
     const renderer = fallback;
-    const pageId = fallbackQueue.shift();
-    if (!renderer || pageId === undefined || stopped) return;
-    const page = doc.getPage(pageId);
-    const fingerprint = workspacePageFingerprint(doc, pageId);
-    if (!page || fingerprint === null) return;
-    if (getPrimaryContent(page.sceneGraph) === null) return pageEmpty(pageId);
-    if (known([pageId])[pageId] === fingerprint) {
-      refused.delete(pageId);
-      return;
-    }
+    if (!renderer) return;
+    const revision = doc.getRevision();
+    let copy: PagePreviewFallbackDocument | null = null;
     try {
-      const result = await renderer.render({
-        snapshot: currentSnapshot(),
-        imageReader: (key) => resources.image(key),
-        ...PAGE_PREVIEW_FRAMING,
-        background: pagePreviewBackground(page),
-        pageId,
-      });
-      if (!stopped)
-        await commit(
-          pageId,
-          fingerprint,
-          result.incomplete ?? false,
-          result.bytes,
-        );
-    } catch (error) {
-      console.warn(`[page-previews] page ${pageId} was not rendered`, error);
+      while (
+        fallbackQueue.length > 0 &&
+        !stopped &&
+        visibility.hidden() &&
+        doc.getRevision() === revision
+      ) {
+        const pageId = fallbackQueue.shift()!;
+        const page = doc.getPage(pageId);
+        const fingerprint = workspacePageFingerprint(doc, pageId);
+        if (!page || fingerprint === null) continue;
+        if (getPrimaryContent(page.sceneGraph) === null) {
+          await pageEmpty(pageId);
+          continue;
+        }
+        if (known([pageId])[pageId] === fingerprint) {
+          refused.delete(pageId);
+          continue;
+        }
+        try {
+          // Captured in the same task as the revision check above.
+          copy ??= await renderer.open(doc.captureSnapshot(), (key) =>
+            resources.image(key),
+          );
+          const result = await copy.render({
+            pageId,
+            background: pagePreviewBackground(page),
+          });
+          if (!stopped)
+            await commit(
+              pageId,
+              fingerprint,
+              result.incomplete ?? false,
+              result.bytes,
+            );
+        } catch (error) {
+          console.warn(
+            `[page-previews] page ${pageId} was not rendered`,
+            error,
+          );
+        }
+      }
+    } finally {
+      await copy?.close();
     }
   };
 
@@ -406,17 +437,23 @@ export function localPagePreviewBaker(
   const watchPages = (): void => {
     const graphs = new Map<string, () => void>();
     const sync = (): void => {
+      // Every page is watched (a component kept on the library page draws on
+      // user pages); only user pages get pictures.
       const pages = doc.getPages();
-      const next = new Set(pages.map((page) => page.id));
+      const watched = new Set(pages.map((page) => page.id));
+      const next = new Set(doc.getUserPages().map((page) => page.id));
       const removed = [...livePages].some((pageId) => !next.has(pageId));
       for (const page of pages) {
         if (graphs.has(page.id)) continue;
         graphs.set(page.id, page.sceneGraph.subscribeAll(documentChanged));
       }
       for (const [pageId, unsubscribe] of graphs) {
-        if (next.has(pageId)) continue;
+        if (watched.has(pageId)) continue;
         unsubscribe();
         graphs.delete(pageId);
+      }
+      for (const pageId of livePages) {
+        if (next.has(pageId)) continue;
         stored.delete(pageId);
         refused.delete(pageId);
         incompleteAttempts.delete(pageId);
@@ -452,23 +489,17 @@ export function localPagePreviewBaker(
    * only resources), so its pages are fingerprinted and rendered here.
    */
   const startOnThisThread = (): void => {
-    const create = options.createFallbackRenderer;
-    if (!create) return;
-    fallback = create();
+    fallback = options.createFallbackRenderer?.() ?? null;
+    if (fallback) cleanups.push(visibility.subscribe(visibilityChanged));
     watchPages();
     void retain();
-    requestBake([...livePages]);
+    if (fallback) requestBake([...livePages]);
   };
 
   const start = async (): Promise<void> => {
     await readStored();
     if (stopped) return;
     if (doc.backend === 'compact') return startOnThisThread();
-    const [wasm, bundledFonts] = await Promise.all([
-      resources.loadWasm(),
-      resources.bundledFonts(),
-    ]);
-    if (stopped) return;
     worker = options.createWorker();
     worker.onmessage = ({ data }) => {
       void onReply(data).catch((error: unknown) =>
@@ -477,10 +508,6 @@ export function localPagePreviewBaker(
     };
     worker.onerror = (event) => {
       console.error('[page-previews] the worker failed', event.message);
-    };
-    init = () => {
-      init = () => {};
-      if (!stopped && worker) initialize(worker, wasm, bundledFonts);
     };
   };
 
@@ -497,15 +524,11 @@ export function localPagePreviewBaker(
       cancelFrame ??= scheduleFrame(flushUpdates);
     };
     doc.ydoc.on('update', onUpdate);
-    detachUpdates = () => {
-      detachUpdates = () => {};
-      doc.ydoc.off('update', onUpdate);
-    };
-    cleanups.push(() => detachUpdates());
-    // `loadWasm` answers a buffer of this call's own, so it can move.
+    cleanups.push(() => doc.ydoc.off('update', onUpdate));
+    // Both buffers are private to this message. The editor keeps its live Y.Doc.
     worker.postMessage(
       { type: 'init', wasm, bundledFonts, snapshot },
-      { transfer: [wasm] },
+      { transfer: [wasm, snapshot.update.buffer as ArrayBuffer] },
     );
     watchPages();
     void retain();
@@ -533,10 +556,21 @@ export function localPagePreviewBaker(
         worker = null;
       }
       fallbackQueue = [];
-      fallbackSnapshot = null;
       await commits;
       await fallback?.destroy();
       fallback = null;
+    },
+  };
+}
+
+function pageVisibility(): PagePreviewVisibility {
+  const page = globalThis.document as Document | undefined;
+  if (!page) return { hidden: () => true, subscribe: () => () => {} };
+  return {
+    hidden: () => page.visibilityState === 'hidden',
+    subscribe(listener) {
+      page.addEventListener('visibilitychange', listener);
+      return () => page.removeEventListener('visibilitychange', listener);
     },
   };
 }

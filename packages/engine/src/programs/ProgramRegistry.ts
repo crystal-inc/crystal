@@ -27,6 +27,10 @@ export interface ProgramRegistry {
   remove(id: string): void;
   /** The first definition (by id) whose {@link programSourceHash} is `hash`. */
   findBySourceHash(hash: string): ProgramDefinition | undefined;
+  /** Increases with every change to the definitions — a local write as soon as
+   * it is made, any other before a listener hears of it — so a cache keyed on it
+   * is never stale, not even while listeners are being notified. */
+  readonly version: number;
   /** Called once per committed change with the ids it touched. */
   subscribe(listener: (changedIds: readonly string[]) => void): () => void;
 }
@@ -113,17 +117,31 @@ export class YjsProgramRegistry implements ProgramRegistry {
   private readonly ydoc: Y.Doc;
   private readonly root: Y.Map<Y.Map<unknown>>;
   private readonly origin: unknown;
+  private changeCount = 0;
 
-  constructor(
-    ydoc: Y.Doc,
-    root: Y.Map<Y.Map<unknown>>,
-    origin: unknown,
-  ) {
+  constructor(ydoc: Y.Doc, root: Y.Map<Y.Map<unknown>>, origin: unknown) {
     this.ydoc = ydoc;
     this.root = root;
     this.origin = origin;
+    ydoc.on('beforeObserverCalls', this.noteTransaction);
     root.observeDeep(this.observe);
   }
+
+  get version(): number {
+    return this.changeCount;
+  }
+
+  /** Runs before ANY observer of the transaction, so none reads a stale version. */
+  private readonly noteTransaction = (transaction: Y.Transaction): void => {
+    for (const type of transaction.changed.keys())
+      if (
+        Object.is(type, this.root) ||
+        Object.is(type._item?.parent, this.root)
+      ) {
+        this.changeCount++;
+        return;
+      }
+  };
 
   private readonly observe = (
     events: Y.YEvent<Y.AbstractType<unknown>>[],
@@ -179,12 +197,16 @@ export class YjsProgramRegistry implements ProgramRegistry {
       for (const field of PROGRAM_FIELDS)
         if (fields[field] !== undefined) record.set(field, fields[field]);
       this.root.set(def.id, record);
+      this.changeCount++;
     });
   }
 
   remove(id: string): void {
     if (!this.root.has(id)) return;
-    transact(this.ydoc, this.origin, () => this.root.delete(id));
+    transact(this.ydoc, this.origin, () => {
+      this.root.delete(id);
+      this.changeCount++;
+    });
   }
 
   findBySourceHash(hash: string): ProgramDefinition | undefined {
@@ -197,6 +219,7 @@ export class YjsProgramRegistry implements ProgramRegistry {
   }
 
   destroy(): void {
+    this.ydoc.off('beforeObserverCalls', this.noteTransaction);
     this.root.unobserveDeep(this.observe);
     this.listeners.clear();
   }

@@ -93,49 +93,49 @@ describe('LocalPagePreviewRepository', () => {
     }
   });
 
-  it('does not report a file-preview change to page-preview subscribers', async () => {
+  it('keeps catalog, file-preview and page-preview subscribers isolated', async () => {
     const { catalog, repository, close } = await openLocal('isolation');
     try {
       const seen: WorkspaceId[] = [];
-      const stop = repository.subscribe((changed) => seen.push(changed));
-      await catalog.previews.markStale({
-        workspaceId: 'file-only' as WorkspaceId,
-        sourceRevision: 'r1',
-        firstPageId: null,
-        rendererVersion: 'v',
-        preset: 'workspace-card-v1',
-        width: 10,
-        height: 10,
-        at: 0,
-      });
-      stop();
-      expect(seen).toEqual([]);
-    } finally {
-      await close();
-    }
-  });
+      const stopPages = repository.subscribe((changed) => seen.push(changed));
+      try {
+        await catalog.previews.markStale({
+          workspaceId: 'file-only' as WorkspaceId,
+          sourceRevision: 'r1',
+          firstPageId: null,
+          rendererVersion: 'v',
+          preset: 'workspace-card-v1',
+          width: 10,
+          height: 10,
+          at: 0,
+        });
+        expect(seen).toEqual([]);
+      } finally {
+        stopPages();
+      }
 
-  it('a page-preview commit wakes neither catalog nor file-preview listeners', async () => {
-    const { catalog, repository, close } = await openLocal('quiet');
-    try {
       const catalogChanges = vi.fn();
       const fileChanges = vi.fn();
       const stopCatalog = catalog.subscribe(catalogChanges);
       const stopFiles = catalog.previews.subscribe(fileChanges);
-      await repository.commit({
-        workspaceId: 'quiet-workspace' as WorkspaceId,
-        pageId: 'page-1',
-        expected: null,
-        fingerprint: 'fp-1',
-        incomplete: false,
-        asset: { bytes: new Uint8Array([1]), mimeType: 'image/jpeg' },
-        at: 1,
-      });
-      await repository.retain('quiet-workspace' as WorkspaceId, []);
-      stopCatalog();
-      stopFiles();
-      expect(catalogChanges).not.toHaveBeenCalled();
-      expect(fileChanges).not.toHaveBeenCalled();
+      try {
+        const id = 'quiet-workspace' as WorkspaceId;
+        await repository.commit({
+          workspaceId: id,
+          pageId: 'page-1',
+          expected: null,
+          fingerprint: 'fp-1',
+          incomplete: false,
+          asset: { bytes: new Uint8Array([1]), mimeType: 'image/jpeg' },
+          at: 1,
+        });
+        await repository.retain(id, []);
+        expect(catalogChanges).not.toHaveBeenCalled();
+        expect(fileChanges).not.toHaveBeenCalled();
+      } finally {
+        stopCatalog();
+        stopFiles();
+      }
     } finally {
       await close();
     }

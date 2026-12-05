@@ -1,7 +1,11 @@
-import type { TransformComponent } from '@repo/engine/nodes';
+import {
+  isAutoFittingContainer,
+  isTextLayoutFormat,
+  type BaseNode,
+  type TransformComponent,
+} from '@repo/engine/nodes';
 import { createCacheScope } from '@repo/shared';
 import { resolveCurrentLayoutBox } from '@repo/engine/layout';
-import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneChangeFact, SceneGraphLike } from '@repo/engine/scene';
 import type { GeometryQuantity, GeometryQuantityRef } from './dependencyGraph';
 import type {
@@ -51,7 +55,12 @@ interface InputRevision {
   readonly key: string;
   readonly quantity: GeometryQuantity;
   permit: (() => boolean) | null;
-  readonly completed: Map<string, object | undefined>;
+  /**
+   * Output fields this revision has already produced, with the resource each
+   * was produced from. Absent until the first one: nearly every input on a
+   * page is never evaluated, and an empty map each was most of the ledger.
+   */
+  completed?: Map<string, object | undefined>;
   readonly permits?: readonly (() => boolean)[];
 }
 
@@ -63,13 +72,14 @@ const UNATTRIBUTED: InputRevision = {
   completed: new Map(),
 };
 const MAX_CONTRIBUTORS = 256;
+const NO_PERMITS: readonly (() => boolean)[] = [];
 
 function hasFreshInput(
   causes: ReadonlySet<InputRevision>,
   key: string,
 ): boolean {
   for (const cause of causes)
-    if (cause !== UNATTRIBUTED && !cause.completed.has(key)) return true;
+    if (cause !== UNATTRIBUTED && !cause.completed?.has(key)) return true;
   return false;
 }
 
@@ -88,22 +98,6 @@ const ALL: readonly GeometryQuantity[] = [
   'reservation-block',
   'final-transform',
 ];
-// Geometry-bearing marks and paragraph/list attributes consumed by flattenTextDoc.
-// Paint/decorations and schema-only listSpacing do not change measured extents.
-const TEXT_GEOMETRY_KEYS = new Set([
-  'fontSize',
-  'fontFamily',
-  'fontWeight',
-  'fontStyle',
-  'lineHeight',
-  'letterSpacing',
-  'textCase',
-  'paragraphIndent',
-  'listStyle',
-  'bulletStyle',
-  'paragraphSpacing',
-  'textAlign',
-]);
 
 /*
  * Ledger input labels. One label per named property a fact reports; a later
@@ -159,13 +153,22 @@ const ALL_QUANTITY_INPUTS = new Set([
   'constraints.vertical',
 ]);
 
+const WIDTH_QUANTITIES: readonly GeometryQuantity[] = [
+  'allocated-inline',
+  'reservation-inline',
+];
+const HEIGHT_QUANTITIES: readonly GeometryQuantity[] = [
+  'allocated-block',
+  'reservation-block',
+];
+const X_QUANTITIES: readonly GeometryQuantity[] = ['position-inline'];
+const Y_QUANTITIES: readonly GeometryQuantity[] = ['position-block'];
+
 function quantities(label: string): readonly GeometryQuantity[] {
-  if (label === 'transform.width')
-    return ['allocated-inline', 'reservation-inline'];
-  if (label === 'transform.height')
-    return ['allocated-block', 'reservation-block'];
-  if (label === 'transform.x') return ['position-inline'];
-  if (label === 'transform.y') return ['position-block'];
+  if (label === 'transform.width') return WIDTH_QUANTITIES;
+  if (label === 'transform.height') return HEIGHT_QUANTITIES;
+  if (label === 'transform.x') return X_QUANTITIES;
+  if (label === 'transform.y') return Y_QUANTITIES;
   if (label === 'transform.basis')
     return [
       'reservation-inline',
@@ -175,7 +178,7 @@ function quantities(label: string): readonly GeometryQuantity[] {
     ];
   if (
     (label.startsWith(TEXT_FORMAT) &&
-      TEXT_GEOMETRY_KEYS.has(label.slice(TEXT_FORMAT.length))) ||
+      isTextLayoutFormat(label.slice(TEXT_FORMAT.length))) ||
     TEXT_INTRINSIC_INPUTS.has(label)
   )
     return INTRINSIC;
@@ -246,7 +249,7 @@ function factLabels(
       if (fact.content) return { labels: [TEXT_CONTENT], partial: true };
       return {
         labels: fact.formats
-          .filter((key) => TEXT_GEOMETRY_KEYS.has(key))
+          .filter(isTextLayoutFormat)
           .map((key) => `${TEXT_FORMAT}${key}`),
         partial: true,
       };
@@ -296,6 +299,14 @@ export function fieldQuantity(field: GeometryTransformField): GeometryQuantity {
 
 const NO_LAYOUT_STROKE = JSON.stringify(null);
 
+function layoutDependsOnChildren(node: BaseNode | undefined): boolean {
+  return (
+    node === undefined ||
+    node.components.children?.flexLayout !== undefined ||
+    isAutoFittingContainer(node)
+  );
+}
+
 /** The layout stroke a node reserves, as a comparable key. */
 function layoutStrokeKey(node: BaseNode): string {
   const box = resolveCurrentLayoutBox(node);
@@ -338,7 +349,7 @@ export class GeometryInputLedger {
         (TEXT_MEASUREMENT_INPUTS.has(input.key) ||
           input.key.startsWith(TEXT_FORMAT)) &&
         input.permit?.() === true &&
-        input.completed.size === 0,
+        (input.completed?.size ?? 0) === 0,
     );
     if (pendingMeasurement) {
       // A fresh semantic request may consume the current resource, including
@@ -364,22 +375,32 @@ export class GeometryInputLedger {
     }
     for (const quantity of kinds) {
       const inputKey = `${key}\0${quantity}`;
-      const previous = inputs.get(inputKey);
-      const permits = [
-        ...new Set([
-          ...(partial && previous ? (previous.permits ?? []) : []),
-          ...(permit ? [permit] : []),
-        ]),
-      ];
-      const mixed = partial && previous?.permit === null;
+      // Only a partial edit joins the permits of the input it supersedes. A
+      // whole replacement — every write of a committed gesture — carries its
+      // own permit alone, and a commit of many nodes records one of these per
+      // written field, so that case builds no intermediate collections.
+      const previous = partial ? inputs.get(inputKey) : undefined;
+      const inherited = previous?.permits ?? NO_PERMITS;
+      const permits: readonly (() => boolean)[] =
+        inherited.length === 0
+          ? permit
+            ? [permit]
+            : NO_PERMITS
+          : permit && !inherited.includes(permit)
+            ? [...inherited, permit]
+            : inherited;
+      const mixed = previous !== undefined && previous.permit === null;
       const admitted = permit !== null && !mixed && permits.length <= 16;
       inputs.set(inputKey, {
         nodeId,
         key,
         quantity,
-        permit: admitted ? () => permits.every((check) => check()) : null,
-        permits: admitted ? permits : [],
-        completed: new Map(),
+        permit: !admitted
+          ? null
+          : permits.length === 1
+            ? permits[0]!
+            : () => permits.every((check) => check()),
+        permits: admitted ? permits : NO_PERMITS,
       });
     }
   }
@@ -461,6 +482,49 @@ export class GeometryInputLedger {
       if (inputs?.get(key) === input) inputs.delete(key);
       if (inputs?.size === 0) this.nodes.delete(input.nodeId);
     }
+  }
+  /**
+   * Whether every input still pending for these nodes holds a live permit:
+   * then any output read from them alone is owned. With `requireInput`, a
+   * node with no pending input proves nothing and answers false.
+   */
+  ownsPending(
+    nodeIds: Iterable<string>,
+    requireInput: boolean,
+    graph: Pick<SceneGraphLike, 'getNode'>,
+    answers = new Map<() => boolean, boolean>(),
+  ): boolean {
+    // Inputs of one source share one permit: ask each permit once.
+    const permitted = (input: InputRevision): boolean => {
+      const permit = input.permit;
+      if (permit === null) return false;
+      let answer = answers.get(permit);
+      if (answer === undefined) answers.set(permit, (answer = permit()));
+      return answer;
+    };
+    for (const id of nodeIds) {
+      const inputs = this.nodes.get(id);
+      if (inputs === undefined || inputs.size === 0) {
+        if (requireInput) return false;
+        continue;
+      }
+      let laysOut: boolean | undefined;
+      for (const input of inputs.values()) {
+        if (permitted(input)) continue;
+        // Which children a container holds moves no output of a container
+        // that neither lays them out nor fits them.
+        if (input.key === 'membership') {
+          laysOut ??= layoutDependsOnChildren(graph.getNode(id));
+          if (!laysOut) continue;
+        }
+        return false;
+      }
+    }
+    return true;
+  }
+  /** These nodes' outputs were all evaluated and settled: drop their inputs. */
+  consume(nodeIds: Iterable<string>): void {
+    for (const id of nodeIds) this.nodes.delete(id);
   }
   acknowledge(nodeId: string, field: GeometryTransformField): void {
     const inputs = this.nodes.get(nodeId);
@@ -545,7 +609,7 @@ export class GeometryOutputCollector implements GeometryOutputTracking {
       scope.resourceVersion !== undefined &&
       [...causes].some(
         (cause) =>
-          cause.completed.has(key) &&
+          cause.completed?.has(key) === true &&
           cause.completed.get(key) !== scope.resourceVersion,
       );
     if (
@@ -622,14 +686,14 @@ export class GeometryOutputCollector implements GeometryOutputTracking {
           // Keep the generation consumed by this semantic revision. Repeated
           // zero-diff evaluation must not absorb a newer unowned resource and
           // let a retained parent acquire it on the following frame.
-          if (cause.completed.has(key)) continue;
+          const completed = (cause.completed ??= new Map());
+          if (completed.has(key)) continue;
           // Fan-out completion is bounded per pending input. Overflow revokes
           // publication while private effective projection remains available.
-          if (cause.completed.size < 16)
-            cause.completed.set(key, this.resources.get(key));
+          if (completed.size < 16) completed.set(key, this.resources.get(key));
           else {
             cause.permit = null;
-            cause.completed.clear();
+            completed.clear();
           }
         }
       }

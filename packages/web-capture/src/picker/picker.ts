@@ -1,5 +1,5 @@
 import { CAPTURE_IGNORE_ATTRIBUTE } from '../dom-snapshot';
-import type { PickerMessage } from '../bridge/protocol';
+import type { PickedElement, PickerMessage } from '../bridge/protocol';
 import { describeElement } from './describe';
 import { createOverlay, type Overlay, type OverlayAction } from './overlay';
 
@@ -17,6 +17,25 @@ export interface Picker {
    * or copy on the editor side). Same effect as {@link markBusy}; idempotent.
    */
   setBusy(on: boolean): void;
+}
+
+/** What the picker would pick for this event target: an element outside Crystal's own overlay. */
+function pickable(el: unknown): Element | null {
+  return el instanceof Element && !el.closest(`[${CAPTURE_IGNORE_ATTRIBUTE}]`) ? el : null;
+}
+
+/**
+ * The element the picker would pick under a pointer at viewport CSS px `(x, y)`, at the page's
+ * current scroll — the deepest one, through open shadow roots as an event's path reaches it.
+ */
+export function elementAtPoint(x: number, y: number): PickedElement | null {
+  let el = document.elementFromPoint(x, y);
+  for (let inner = el?.shadowRoot?.elementFromPoint(x, y); inner && inner !== el; ) {
+    el = inner;
+    inner = el.shadowRoot?.elementFromPoint(x, y);
+  }
+  const picked = pickable(el);
+  return picked ? describeElement(picked) : null;
 }
 
 /** How long a posted action holds the pill when the editor never answers. */
@@ -78,10 +97,7 @@ export function createPicker(post: (message: PickerMessage) => void): Picker {
     sync();
     post({ type: 'selection', selection: el ? describeElement(el) : null });
   };
-  const target = (event: Event): Element | null => {
-    const el = event.composedPath()[0];
-    return el instanceof Element && !el.closest(`[${CAPTURE_IGNORE_ATTRIBUTE}]`) ? el : null;
-  };
+  const target = (event: Event): Element | null => pickable(event.composedPath()[0]);
   const onMove = (event: Event) => overlay?.show('hover', target(event));
   const onClick = (event: Event) => {
     const el = target(event);

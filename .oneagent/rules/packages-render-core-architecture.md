@@ -3,6 +3,8 @@ name: "@repo/render-core architecture"
 description: "Architecture and API docs for @repo/render-core"
 globs: "packages/render-core/**"
 applyTo: "packages/render-core/**"
+paths:
+  - "packages/render-core/**"
 ---
 
 # @repo/render-core
@@ -41,6 +43,8 @@ The scene channel is one-way. Renderer-to-TypeScript results are explicit readba
 - **Cached tiles.** Dirty tiles are scheduled, painted, and retained under a byte-budgeted LRU. Scene traversal is culled to relevant tiles.
 - **Render on demand.** A clean renderer sleeps. Work budgets return `Full` or `Partial`; partial work resumes from continuation state.
 - **Incremental updates.** Ordinary deltas process changed nodes and authoritative reorders. Bulk deltas seed or recover the complete mirror.
+- **Hidden subtrees cost no tile work.** A node whose own `visible` flag or an ancestor's is off is not indexed into the tile grid: adding, editing or removing it schedules and invalidates no tiles. Hiding indexed content dirties the tiles it leaves; showing it indexes it again. Hidden text that an incremental delta adds is laid out in the background (at most 16 paragraphs a frame, only when no visible text is owed, and only on frames rendered for other work — it never keeps the loop awake) into the retained paragraph cache, so its reveal finds it ready. Images, instance snapshots and program bakes of hidden content are still prepared only once it is visible.
+- **A reveal appears at once.** A delta that turns a hidden node visible (with no hidden ancestor) holds the tiles on screen that the revealed subtree's indexed paint reaches at the pixels they showed — copy-on-write snapshots, a tile still stretched from an older zoom held at that stretched picture, a blank tile held blank — until those tiles are baked at the current factor and nothing they paint is still owed (deferred text on screen, snapshots, uploads, decodes, effects). Then all of them change in one presented frame. Tiles the reveal does not reach keep updating while it is held. The hold keeps the loop rendering `Partial`, respects the per-frame work budget, and ends after 30 frames, on a bake-factor change or on a bulk, whatever is ready by then. The 30 frames count from the first reveal of a hold: a reveal arriving while one is held joins it and gets only what is left of that allowance — possibly a frame or two — so back-to-back reveals cannot keep old pixels on screen indefinitely, but the later one may still appear in tile waves. The sender stages a large subtree by streaming it under a root whose `visible` flag is off, then flips that flag in one small delta.
 - **Explicit resources.** Font and image bytes travel on registration channels rather than inside scene records and must be re-registered after context recreation.
 - **Text is covered by where it paints, not by its box.** A text node draws outside its logical box in every direction — a swash past the right edge, a synthesized oblique's slant, a negative left side bearing, ink above the origin at a small line height, an authored underline below the block. `render/text/ink` measures that once, at layout time, into `CachedText::paint_ink`, and `text_paint_extent` unions it with the box and the laid-out block. The tile index, the per-tile cull, the PDF island plan and export framing all read that one rect — as a LOCAL rect each caller maps through the node's own affine, so rotation and skew are exact rather than a skipped case. The logical box never grows to contain the overhang, and selection chrome stays the logical box.
 - **Screen-space chrome.** Selection, handles, labels, guides, marquee, and other editor chrome use device-pixel coordinates; document content uses world coordinates.
@@ -136,6 +140,26 @@ hard scene/projection limits and the byte ceiling fail atomically instead of
 returning partial bytes. The public terminal status distinguishes the byte ceiling
 from scene-work exhaustion.
 
+## Images in raster exports
+
+A raster export (node, selection, region) retains each image at the size it
+DRAWS it, not at the source's resolution. The resource walk records, per
+asset, the largest device size any occurrence paints the whole source at
+(honouring fill/contain/cover, the cropped fraction and the tile period), and
+snapshotting decodes the source and brings it down to that size, never above
+native, by successive 2×2 halvings, so a photo drawn at 160 × 120 in a page
+preview costs 75 KiB rather than its full decode. A region export prepares only
+images whose painted reach, including ancestor effect support, meets the
+exported rect.
+
+Each preparation is admitted from the registration's metadata before any
+decode: its peak must fit what is left of the 128 MiB raster resource budget,
+and only the retained raster is charged. An image that cannot fit is painted as
+the placeholder and its node is listed in `RasterExportArtifact::images_omitted`
+(`image-budget-rejected` in the report), instead of failing the whole export.
+The detached renderer, whose wire carries no report, refuses such pixels.
+PDF export keeps its own full-resolution image budget.
+
 ## Programs in exports
 
 Agent-written program fills and effects (`render/programs`) render in raster and PDF
@@ -182,7 +206,11 @@ With the `metal` feature, `native_api::RenderHost` owns `RenderState` on a dedic
 
 The per-frame channel is a single message. Scene deltas, viewport, chrome, background, and gesture modifiers are buffered by the caller and shipped as one request/reply `frame_commit`, applied indivisibly so the loop can never paint a half-applied frame. The reply answers once the frame is APPLIED; when the commit carries a profiler visual identity, whether that frame reached the display is claimed separately through a presentation ticket, so the caller's next frame never waits for this one to be shown. The browser host needs no equivalent because its calls already land inside one synchronous tick. Out-of-band state pushes — surface resize, resource registration, debug toggles — stay fire-and-forget.
 
+Canvas animations are sampled for the moment a frame reaches the screen, not the moment it starts rendering. `native_api/present_clock` learns the display's refresh grid from the `presentedTime` of shown drawables. It tolerates missed refreshes, stray or late timestamps and a changed refresh rate. For each frame it predicts the first refresh the frame can still make that no earlier frame has taken, and corrects for frames shown later than predicted. Clip poses, placement transitions, tint fades, frame growth and the acceptance of new instances all use that one time, so an instance's first pose is still the elapsed time it was sent with. Without a trustworthy prediction — no display, the first frames, a display idle for 500 ms, irregular presents — a frame samples at its render start. A frame that loses the prediction holds the last pose rather than moving back in time. The browser host always samples at render start.
+
 Calls that return values use request/reply channels. If a readback arrives while content is dirty, the host drains rendering to `Full` before reading the surface. An export is the one request/reply whose reply is deferred: the loop holds it, steps the job between frames, and answers when the job completes, so a long export does not stop the canvas. An idle host blocks on its message channel and issues no frames.
+
+The first time a canvas draws a family it has not drawn before — a drop shadow at a new blur size, a background blur, a clipped or mipmapped image, a glyph run — Metal compiles the pipelines for it inside that frame. With an empty shader cache (a fresh install or update) that cost several hundred milliseconds in the first frame after a large import was revealed. A `LayerTarget` host therefore runs an idle pipeline warm-up once per process (`render/pipeline_warmup`): a private `RenderState` on its own `DirectContext` over the same device renders a probe scene through the real paint code — every effect over a range of radii, loose and inside clipping frames, gradients, images, strokes, group compositing, text, at several zooms and in interaction fast mode — on a utility-priority thread. Metal keeps what it compiled for the whole process and, on disk, for the application. The canvas thread never waits for it: the loop opens a `WarmupGate` only after its first presented frame and only while no frame is owed (no fresh state, animation or continuation), no export is stepping and no read is parked; every warm-up frame asks the gate first. MEASURED on `tests/reveal_stall_metal.rs` with a cold shader cache: the first frame after the reveal fell from 330–650 ms to ~17 ms, the slowest frame of the reveal-zoom-pan script from 330–650 ms to 45–80 ms, and the reveal settles in 0.26–0.4 s instead of 1.2–2.4 s. The warm-up itself takes 6–13 s of idle time and a ~100 MiB transient resource cache when nothing is cached, ~1–2.5 s when the disk cache is warm, and releases everything when it ends. Pipelines it does not probe — program fills and effects, image adjustments, colour glyphs, other blend modes — still compile on first use.
 
 `FrameTarget` is the per-frame surface seam:
 
@@ -216,7 +244,7 @@ Metal tests cover native-host parity, surface resizing, effects, text budgets, i
 ## Known limitations
 
 - A component instance nested inside a baked snapshot paints inline within that bake rather than getting a cached snapshot of its own, so the content is correct but the amortization is one level deep.
-- Encoded-image registration may decode on the render thread; the web host normally avoids this by registering decoded RGBA bytes.
+- Image decoding and resampling run on a small worker pool on native; the render thread only uploads finished rasters. The wasm build has no threads and still prepares them inline, so the web host registers decoded RGBA bytes.
 - A background blur samples only the tile plus its bleed margin, so a radius wide enough to reach beyond that margin blurs against the clamped edge rather than the true neighbouring content — the same bound the layer-blur path accepts.
 - The wire representation does not currently distinguish a normal-blend container that explicitly requests isolation from pass-through behavior.
 

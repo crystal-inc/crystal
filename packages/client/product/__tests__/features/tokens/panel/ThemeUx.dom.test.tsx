@@ -123,7 +123,7 @@ describe('Theme UX', () => {
         screen.queryByRole('button', { name: 'Close token search' }),
       ).toBeNull();
       const field = screen.getByRole('searchbox', { name: 'Search tokens' });
-      await user.click(screen.getByRole('button', { name: 'Search tokens' }));
+      await user.click(field);
       expect(document.activeElement).toBe(field);
       await user.type(field, 'nonexistent');
       expect(screen.getByText('No tokens match “nonexistent”')).toBeTruthy();

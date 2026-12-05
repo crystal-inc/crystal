@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
+import { buildTextDocFragment, createNode, scanDocFontUsages } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { registerFont } from '@repo/renderer';
 
@@ -50,7 +50,7 @@ describe('editorPreviewFontSource', () => {
       } as never),
     );
 
-    await editorPreviewFontSource.ensureResident({ sceneGraph });
+    await editorPreviewFontSource.ensureResident(scanDocFontUsages(sceneGraph));
 
     expect(fontBootstrap.ensureFontsResident).toHaveBeenCalledOnce();
     expect(fontBootstrap.ensureSubsetForCodepoint).toHaveBeenCalledWith(
@@ -94,7 +94,7 @@ describe('editorPreviewFontSource', () => {
     );
     const controller = new AbortController();
     const pending = editorPreviewFontSource.ensureResident(
-      { sceneGraph },
+      scanDocFontUsages(sceneGraph),
       { signal: controller.signal },
     );
 
@@ -126,6 +126,13 @@ describe('editorPreviewFontSource', () => {
     expect(
       editorPreviewFontSource.findCanonicalDigest('Identity Inter', 400, false),
     ).toBe(`sha256:${firstHash}`);
+
+    // Geometry and preview requests must reuse this exact face on every edit.
+    // A missing glyph can still require a deferred Unicode subset.
+    const usage = { family: 'Identity Inter', weight: 400, italic: false, codepoints: [0x627] };
+    await editorPreviewFontSource.ensureResident([usage]);
+    expect(fontBootstrap.ensureFontsResident).not.toHaveBeenCalled();
+    expect(fontBootstrap.ensureSubsetForCodepoint).toHaveBeenCalledWith('Identity Inter', 400, false, 0x627);
 
     const registered = vi.fn();
     const unsubscribe =

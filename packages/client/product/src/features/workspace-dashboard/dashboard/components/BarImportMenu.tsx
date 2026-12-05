@@ -40,12 +40,8 @@ export interface ImportTarget {
 export function DashboardImportMenu({ target }: { target?: ImportTarget }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  // Closing HIDES the menu rather than unmounting it: each importer owns its
-  // run — the picker, the web dialog, the warnings, a committed file's
-  // recovery — and those outlive the menu, which a press in any of their
-  // dialogs closes.
-  // An importer's outcome — warnings to accept, a created file to recover —
-  // lives inline in the menu, so the menu stays open while one is showing.
+  // Closing hides the menu, never unmounts it: an importer's picker or dialog outlives it.
+  // An importer's inline outcome (`data-import-outcome`) keeps it open; .fig, .crystal and web show theirs elsewhere.
   const holdsOutcome = () =>
     root.current?.querySelector('[data-import-outcome]') != null;
   useWindowEvent(
@@ -147,7 +143,12 @@ function TargetImports({ target }: { target: ImportTarget }) {
       workspaceId,
       ...(origin?.linkId ? { linkId: origin.linkId } : {}),
     });
-  const crystalImport = useCrystalImport(location, openEditor, origin);
+  const crystalImport = useCrystalImport(
+    location,
+    openEditor,
+    origin,
+    target.disabled,
+  );
   // A menu in the dashboard's design (it renders in a portal, so it carries the
   // dashboard's token scope itself): `bg.raised`, `radius.xl`, the raised
   // shadow, 4px padding; rows 32px, `radius.lg` (the Import button's), 13/400, transparent until

@@ -27,6 +27,8 @@ export interface DocumentComponentEntry {
   readonly usageCount: number;
   /** The holding page's graph version, so a preview can tell it is stale. */
   readonly revision: number;
+  /** Whether its main component can be opened: only on a page a user works on. */
+  readonly revealable: boolean;
 }
 
 /** One folder of the Components tree: its subfolders, then its components. */
@@ -63,6 +65,7 @@ export function listDocumentComponents(
 ): DocumentComponentEntry[] {
   const registry = doc.componentRegistry;
   const entries: DocumentComponentEntry[] = [];
+  const userPages = new Set(doc.getUserPages().map((page) => page.id));
   for (const { address, node } of registry.getAllComponentSets()) {
     if (!hasComponent(node, 'componentSet')) continue;
     const page = doc.getPage(address.pageId);
@@ -71,6 +74,7 @@ export function listDocumentComponents(
     entries.push({
       pageId: address.pageId,
       pageName: page.name,
+      revealable: userPages.has(page.id),
       componentSetId: address.nodeId,
       name: node.name,
       folder,

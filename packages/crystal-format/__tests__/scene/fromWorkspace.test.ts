@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNode, setPlainTextOnYFragment } from '@repo/engine/nodes';
 import { solidFill } from '@repo/paint';
+import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import type { WorkspaceDoc } from '@repo/workspace';
-import { childrenOf, emptyDocument } from '../../src/model/document';
-import { fromSceneGraph, fromWorkspace } from '../../src/scene/fromWorkspace';
+import { WorkspaceDoc } from '@repo/workspace';
+import { decodeCompactWorkspaceCapture } from '@repo/workspace/migrations';
+import { childrenOf, emptyDocument, restrictToRenderScope } from '../../src/model/document';
+import { fromSceneGraph, fromWorkspace, fromWorkspaceRenderScope } from '../../src/scene/fromWorkspace';
 import { baseNodeFromCrystalNode, crystalNodeFromBaseNode } from '../../src/scene/nodeConversion';
 import { print } from '../../src/text/print';
+import { preservesPrintedNode } from '../../src/scene/preservesPrintedNode';
 
 let doc: WorkspaceDoc;
 afterEach(async () => {
@@ -14,6 +17,141 @@ afterEach(async () => {
 });
 
 describe('fromWorkspace', () => {
+  it('reports rounding only for the canonical copy of a colliding legacy ID', async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: 'colliding-precision', backend: 'yjs' });
+    const first = doc.getPages()[0]!;
+    const second = doc.getPage(doc.addPage('Second'))!;
+    const scoped = (id: string) => {
+      let rounded = false;
+      fromWorkspaceRenderScope(doc, { rootIds: [id] }, () => { rounded = true; });
+      return rounded;
+    };
+    await doc.atomic('seed', () => {
+      for (const [id, precisePage] of [['rounded', first], ['exact', second]] as const) {
+        for (const page of [first, second]) {
+          page.sceneGraph.addNode({ ...createTestNode('rect'), id }, null);
+          if (page === precisePage) {
+            page.sceneGraph.updateComponent(id, 'transform', { width: 10.1234567 }, { preserveFractionalTransform: true });
+          }
+        }
+      }
+    });
+    expect(scoped('rounded')).toBe(true);
+    expect(scoped('exact')).toBe(false);
+  });
+
+  it('judges rounding for geometry by what the attribute table says reaches geometry', async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: 'geometry-precision' });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    graph.addNode({ ...createTestNode('rect'), id: 'paint' }, null);
+    graph.addNode({ ...createTestNode('rect'), id: 'box' }, null);
+    graph.updateComponent('paint', 'appearance', { opacity: 0.123456 });
+    graph.updateComponent('paint', 'cornerRadius', { cornerRadius: { kind: 'uniform', value: 2.123456 } });
+    graph.updateComponent('box', 'transform', { width: 10.1234567 }, { preserveFractionalTransform: true });
+    const rounded = (id: string, precision: 'exact' | 'geometry') => {
+      let loss = false;
+      fromWorkspaceRenderScope(doc, { rootIds: [id] }, () => { loss = true; }, precision);
+      return loss;
+    };
+    expect(rounded('paint', 'exact')).toBe(true);
+    expect(rounded('paint', 'geometry')).toBe(false);
+    expect(rounded('box', 'geometry')).toBe(true);
+  });
+
+  it('invalidates a live precision check when a text body is edited in place', async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: 'text-precision', backend: 'yjs' });
+    const page = doc.getPages()[0]!;
+    const graph = page.sceneGraph;
+    graph.addNode({ ...createNode('text'), id: 'label' }, null);
+    const node = graph.getNode('label')!;
+    setPlainTextOnYFragment(node.components.text!.doc, 'Hello');
+    expect(preservesPrintedNode(node, page.id, 'geometry')).toBe(true);
+    graph.editTextBody('label', body => body.applyMark('fontSize', 17.123456));
+    expect(preservesPrintedNode(node, page.id, 'geometry')).toBe(false);
+    graph.editTextBody('label', body => body.applyMark('fontSize', 17));
+    expect(preservesPrintedNode(node, page.id, 'geometry')).toBe(true);
+  });
+
+  it('reuses the Token projection and preserves the ordered selection after an edit', async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: 'scoped-projection' });
+    const firstProjection = fromWorkspaceRenderScope(doc, { rootIds: [] });
+    expect(fromWorkspaceRenderScope(doc, { rootIds: [] }).tokenSets).toBe(firstProjection.tokenSets);
+    doc.tokenStore.addSet({ id: 'set', name: 'Set', tokens: {} });
+    const changed = fromWorkspaceRenderScope(doc, { rootIds: [] });
+    expect(changed.tokenSets).not.toBe(firstProjection.tokenSets);
+    expect(changed.tokenSets).toEqual(fromWorkspace(doc).tokenSets);
+
+    const first = doc.getPages()[0]!;
+    const second = doc.getPage(doc.addPage('Second'))!;
+    await doc.atomic('seed', () => {
+      for (const page of [first, second]) {
+        page.sceneGraph.addNode({ ...createNode('frame'), id: 'shared', name: page.name }, null);
+        page.sceneGraph.addNode({ ...createNode('rect'), id: page.id + '-child' }, 'shared');
+      }
+      second.sceneGraph.addNode({ ...createNode('frame'), id: 'unique' }, null);
+    });
+    const full = fromWorkspace(doc);
+    for (const scope of [
+      { rootIds: ['unique'] }, { rootIds: ['shared'] }, { rootIds: [first.id + '-child'] },
+      { rootIds: [], pageId: second.id }, { rootIds: ['missing'] },
+    ]) {
+      expect(fromWorkspaceRenderScope(doc, scope)).toEqual(restrictToRenderScope(full, scope));
+    }
+  });
+
+  it('reads only the requested Compact pages and their component dependencies after a lazy reopen', async () => {
+    const seed = await WorkspaceTesting.openCompact({ workspaceId: 'lazy-source' });
+    const active = seed.getPages()[0]!.id;
+    const other = seed.addPage('Unrelated');
+    const library = seed.addPage('Components');
+    const scope = { rootIds: ['instance'] };
+    try {
+      await seed.atomic('seed', () => {
+        const scene = seed.getPage(active)!.sceneGraph;
+        scene.addNode({ ...createNode('rect'), id: 'plain' }, null);
+        scene.addNode({ ...createNode('frame', { instance: { componentSetId: 'set', variantId: 'v' } }), id: 'instance' }, null);
+        // An instance on this cold page names both source rows without owning either.
+        seed.getPage(other)!.sceneGraph.addNode({ ...createNode('frame', { instance: { componentSetId: 'set', variantId: 'v' } }), id: 'unrelated' }, null);
+        const components = seed.getPage(library)!.sceneGraph;
+        components.addNode({ ...createNode('frame', { componentSet: { defaultVariantId: 'v', variantAxes: [] } }), id: 'set' }, null);
+        components.addNode({ ...createNode('frame', { componentVariant: { coordinates: {} } }), id: 'v' }, 'set');
+      });
+      const expected = restrictToRenderScope(fromWorkspace(seed), scope);
+      const { committed } = decodeCompactWorkspaceCapture(seed.captureSnapshot().update);
+      doc = await WorkspaceDoc.createEphemeral({ workspaceId: seed.id, backend: 'compact',
+        compact: { snapshot: committed, eagerPages: false, firstPageId: active } });
+      const isCold = (pageId: string) => !doc.getPage(pageId)!.isSceneGraphLoaded && !doc.compactDocument!.isPageLoaded(pageId);
+      expect(isCold(other) && isCold(library)).toBe(true);
+      expect([...fromWorkspaceRenderScope(doc, { rootIds: ['plain'] }).nodes.keys()]).toEqual(['plain']);
+      expect(fromWorkspaceRenderScope(doc, { rootIds: ['absent'] }).nodes.size).toBe(0);
+      expect(isCold(other) && isCold(library)).toBe(true);
+      expect(fromWorkspaceRenderScope(doc, scope)).toEqual(expected);
+      expect(doc.getPage(library)!.isSceneGraphLoaded).toBe(true);
+      expect(isCold(other)).toBe(true);
+    } finally {
+      await seed.destroy();
+    }
+  });
+
+  it('projects and prints a deeply nested frame without losing its innermost content', () => {
+    const graph = createStandaloneSceneGraph();
+    const pageId = 'deep';
+    const depth = 6000;
+    graph.batchUpdate(() => {
+      for (let i = 0; i < depth; i++) {
+        const node = createTestNode('frame');
+        node.id = String(i);
+        graph.addNode(node, i ? String(i - 1) : null);
+      }
+    });
+    const source = fromSceneGraph(graph, pageId, { ...emptyDocument(), pages: [{ id: pageId, name: pageId }] });
+    expect(source.nodes.size).toBe(depth);
+    const text = print(source);
+    expect(text).toContain(`id="${depth - 1}"`);
+    expect(text.match(/<\/Frame>/g)).toHaveLength(depth - 1);
+    graph.destroy();
+  });
+
   it('projects pages, ordered nodes, text and tokens', async () => {
     doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;

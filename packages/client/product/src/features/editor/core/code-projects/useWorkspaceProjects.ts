@@ -192,8 +192,10 @@ export function useWorkspaceProjects(documentId: string): {
     pending:
       available &&
       (projectScope.pending || query.isFetching || pendingActions > 0),
+    // Only what the user just did is theirs to read here: a list that cannot be read means local
+    // AI is unreachable, which the chat already says once.
     error:
-      (mutationError ?? query.error)?.message ??
+      (mutationError ? projectActionMessage(mutationError) : null) ??
       projectScope.error ??
       (projects.some((project) => project.connected && project.unavailable)
         ? 'The main project folder is missing or inaccessible.'
@@ -209,4 +211,14 @@ export function useWorkspaceProjects(documentId: string): {
     },
     refresh,
   };
+}
+
+/**
+ * A failed project action as a sentence: the ones this hook throws already are; a host failure
+ * arrives as a bare code (`PROVIDER_STORAGE_FAILED`), which means nothing to the reader.
+ */
+function projectActionMessage(error: Error): string {
+  return /^[A-Z0-9_:.-]+$/.test(error.message.trim())
+    ? 'Couldn’t update the project. Try again.'
+    : error.message;
 }

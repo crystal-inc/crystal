@@ -140,7 +140,8 @@ function createFixture(
     dispose: vi.fn(),
   };
   const clone = {
-    getPages: vi.fn(() => [{ sceneGraph: {} }]),
+    getPages: vi.fn(() => [{ sceneGraph: { getAllNodes: () => new Map() } }]),
+    getUserPages: vi.fn(() => [{ sceneGraph: { getAllNodes: () => new Map() } }]),
     destroy: vi.fn(() => Promise.resolve()),
   };
   const dependencies: WebWorkspacePreviewRendererDependencies = {
@@ -171,6 +172,9 @@ function createFixture(
   };
   return { host, serializer, clone, dependencies, takeLen, completeQueued };
 }
+
+/** render-core's own default (`render/engine/export/request.rs`). */
+const DEFAULT_EXPORT_TEXT_WORKING_BYTES = 32 * 1024 * 1024;
 
 afterEach(() => {
   vi.useRealTimers();
@@ -574,7 +578,7 @@ describe('WebWorkspacePreviewRenderer', () => {
       mimeType: 'image/jpeg',
     });
 
-    expect(fixture.clone.getPages).toHaveBeenCalledOnce();
+    expect(fixture.clone.getUserPages).toHaveBeenCalledOnce();
     expect(fixture.serializer.serializeBulk).toHaveBeenCalledOnce();
     expect(fixture.host.registerAsset).toHaveBeenCalledWith(
       17,
@@ -684,7 +688,33 @@ describe('WebWorkspacePreviewRenderer', () => {
       WORKSPACE_PREVIEW_HEIGHT,
       1,
       cssToRgb24(BACKGROUND),
+      DEFAULT_EXPORT_TEXT_WORKING_BYTES,
     );
+  });
+
+  it('asks the region export for the text budget a text-heavy page needs', async () => {
+    // Past the default budget's ~500 paragraphs, the export refuses the whole page.
+    const doc = await WorkspaceDoc.createEphemeral({
+      workspaceId: 'preview-text-heavy',
+      backend: 'yjs',
+    });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    for (let i = 0; i < 600; i++)
+      graph.addNode(
+        createNode('text', { transform: { x: 0, y: i * 20, width: 100, height: 16 } }),
+      );
+    const snapshot = doc.captureSnapshot();
+    await doc.destroy();
+    const fixture = nativeFixture();
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+    try {
+      await renderer.render({ ...request, snapshot });
+    } finally {
+      await renderer.destroy();
+    }
+    const textWorkingBytes =
+      fixture.host.rasterExport._export_region.mock.calls[0]!.at(-1);
+    expect(textWorkingBytes).toBeGreaterThan(DEFAULT_EXPORT_TEXT_WORKING_BYTES);
   });
 
   it('opts into a transparent PNG without changing the default JPEG bake', async () => {
@@ -703,6 +733,7 @@ describe('WebWorkspacePreviewRenderer', () => {
         WORKSPACE_PREVIEW_WIDTH,
         WORKSPACE_PREVIEW_HEIGHT,
         1,
+        DEFAULT_EXPORT_TEXT_WORKING_BYTES,
       );
       expect(fixture.host.rasterExport._export_region).not.toHaveBeenCalled();
 

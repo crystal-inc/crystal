@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 import { SceneGraph } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import {
+  createPatchedGeometryViews,
   orderedGeometryIds,
   writeGeometryPlan,
 } from '../../../src/systems/sceneGeometry/readPlan';
@@ -47,11 +48,33 @@ describe('orderedGeometryIds', () => {
   });
 
   it('reads each ancestor link once rather than once per comparison', () => {
-    // Glaze-sized deep trees: the comparator used to walk to the root on every
+    // Large imported deep trees: the comparator used to walk to the root on every
     // comparison, O(n log n × depth) parent reads per stage and pass.
     const { read, ids, reads } = chainForest(40, 50);
     orderedGeometryIds(read, ids, 'bottom-up');
     expect(reads()).toBeLessThanOrEqual(ids.size);
+  });
+});
+
+describe('geometry stage views', () => {
+  it('reuses an unchanged merge and keeps each view bound to its own patch and current base', () => {
+    let node = createTestNode('rect');
+    const { id } = node;
+    const views = createPatchedGeometryViews({
+      getNode: () => node,
+      getParentId: () => null,
+      getChildIds: () => [],
+      getRootIds: () => [id],
+    });
+    const firstPatch = { transform: { x: 12 } };
+    const first = views(new Map([[id, firstPatch]]));
+    const same = views(new Map([[id, firstPatch]]));
+    const next = views(new Map([[id, { transform: { x: 24 } }]]));
+    expect(same.getNode(id)).toBe(first.getNode(id));
+    expect(next.getNode(id)?.components.transform.x).toBe(24);
+    expect(first.getNode(id)?.components.transform.x).toBe(12);
+    node = { ...node, name: 'updated base' };
+    expect(same.getNode(id)?.name).toBe('updated base');
   });
 });
 

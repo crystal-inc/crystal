@@ -4,7 +4,10 @@ import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment';
-import { serializeNodeToSvg } from '../../src/svg-export/serialize';
+import {
+  serializeNodeToSvg,
+  serializeNodeToSvgWithImages,
+} from '../../src/svg-export/serialize';
 import type { TextGeometryProvider } from '../../src/svg-export/types';
 import { uniformValue } from '@repo/shared';
 
@@ -234,3 +237,55 @@ describe('serializeNodeToSvg — text without a provider (headless fallback)', (
     ).toBe(true);
   });
 });
+
+it.each([true, false])(
+  'keeps text at the exported revision while loading a sibling image (positioned=%s)',
+  async (positioned) => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame');
+    graph.addNode(frame);
+    const text = createNode('text');
+    text.components.text!.doc = buildTextDocFragment([
+      { runs: [{ text: 'First revision', marks: [] }] },
+    ]);
+    graph.addNode(text, frame.id);
+    const image = createNode('image');
+    image.components.image!.src = 'a'.repeat(64);
+    graph.addNode(image, frame.id);
+    let label = 'First revision';
+    const provider: TextGeometryProvider = {
+      getPositionedText: () =>
+        positioned
+          ? [
+              {
+                x: 0,
+                baseline: 16,
+                runs: [
+                  {
+                    text: label,
+                    xOffset: 0,
+                    fontFamily: 'Inter',
+                    fontSize: 16,
+                    fontStyle: 'normal',
+                    fontWeight: 400,
+                    fills: [],
+                  },
+                ],
+              },
+            ]
+          : null,
+    };
+    const job = serializeNodeToSvgWithImages(
+      graph,
+      frame.id,
+      { text: provider },
+      () => {
+        label = 'Later revision';
+        const doc = graph.getNode(text.id)!.components.text!.doc;
+        doc.delete(0, doc.length);
+        return null;
+      },
+    );
+    expect((await job).svg).toContain('First revision');
+  },
+);

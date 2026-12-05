@@ -52,37 +52,42 @@ function setup() {
 }
 
 describe('CursorManager creation cursor', () => {
-  it.each([
-    ['frame', 'frame'],
-    ['frame', 'section'],
-    ['shapes', 'rect'],
-    ['shapes', 'ellipse'],
-    ['shapes', 'line'],
-    ['pen', 'pen'],
-    ['pen', 'pencil'],
-    ['text', 'text'],
-  ])(
-    'shows a plus for %s/%s despite an existing resize cursor',
-    (tool, subTool) => {
-      const { canvas, manager, selectTool } = setup();
-      manager.setTemporary('nwse-resize');
-      selectTool(tool, subTool);
-      expect(canvas.style.cursor).toMatch(/^image-set\(/);
-      expect(canvas.style.cursor).toMatch(/, crosshair$/);
-      const creationCursor = canvas.style.cursor;
-      for (const hoverCursor of ['ew-resize', 'alias', 'default']) {
-        manager.setTemporary(hoverCursor);
-        expect(canvas.style.cursor).toBe(creationCursor);
-        manager.update();
-        expect(canvas.style.cursor).toBe(creationCursor);
+  it('shows a plus for each creation tool despite stale hover cursors', () => {
+    const { canvas, manager, selectTool } = setup();
+    try {
+      for (const [tool, subTool] of [
+        ['frame', 'frame'],
+        ['frame', 'section'],
+        ['shapes', 'rect'],
+        ['shapes', 'ellipse'],
+        ['shapes', 'line'],
+        ['pen', 'pen'],
+        ['pen', 'pencil'],
+        ['text', 'text'],
+      ] as const) {
+        const name = `${tool}/${subTool}`;
+        manager.setTemporary('nwse-resize');
+        expect(canvas.style.cursor, name).toBe('nwse-resize');
+        selectTool(tool, subTool);
+        expect(canvas.style.cursor, name).toMatch(/^image-set\(/);
+        expect(canvas.style.cursor, name).toMatch(/, crosshair$/);
+        const creationCursor = canvas.style.cursor;
+        for (const hoverCursor of ['ew-resize', 'alias', 'default']) {
+          manager.setTemporary(hoverCursor);
+          expect(canvas.style.cursor, name).toBe(creationCursor);
+          manager.update();
+          expect(canvas.style.cursor, name).toBe(creationCursor);
+        }
+        // Returning to selection cannot resurrect a stale handle cursor.
+        selectTool('move', 'move');
+        expect(canvas.style.cursor, name).toBe(MAIN_CURSOR);
+        manager.setTemporary('ew-resize');
+        expect(canvas.style.cursor, name).toBe('ew-resize');
       }
-      // Returning to selection cannot resurrect a stale handle cursor.
-      selectTool('move', 'move');
-      expect(canvas.style.cursor).toBe(MAIN_CURSOR);
-      manager.setTemporary('ew-resize');
-      expect(canvas.style.cursor).toBe('ew-resize');
-    },
-  );
+    } finally {
+      manager.destroy();
+    }
+  });
 
   it('temporarily shows the navigation hand and restores the plus afterwards', () => {
     const { canvas, manager, selectTool } = setup();

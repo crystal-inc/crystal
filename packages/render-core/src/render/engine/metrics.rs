@@ -127,7 +127,7 @@ pub fn pack_frame_metrics(
     put_u32(out, o, m.retained_tiles);
     // RETAINED-GENERATION VRAM ATTRIBUTION (FIX #18), appended at END. From `v`.
     put_f64(out, o, v.retained_est as f64);
-    // FRAME-TIMING RESIDUAL CLOSURE (CRY-132), appended at END. The five passes the
+    // FRAME-TIMING RESIDUAL CLOSURE, appended at END. The five passes the
     // renderer audit flagged as untimed, then the leftover made explicit.
     put_u32(out, o, m.override_text_us);
     put_u32(out, o, m.asset_upgrade_us);
@@ -245,14 +245,14 @@ impl RenderState {
     /// pools. Read by the native bench once per frame after `render`.
     ///
     /// The attributed split is diagnostic — the GATE caps on `resource_bytes`.
-    /// The tile pool is EXACT (`len × TILE_BYTES`); the instance + image pools
+    /// The tile pool counts resident texture bytes; the instance + image pools
     /// are size-derived estimates; `text_atlas_residual` is the leftover.
     pub fn vram_report(&self) -> crate::metrics::VramReport {
         let (resource_count, resource_bytes, purgeable_bytes) =
             crate::metrics::read_vram(&self.ctx);
 
-        // TILE: exact — every cached slot is a 512² RGBA8 (TILE_BYTES) texture.
-        let tile_est = self.textures.len() * crate::tiles::pool::TILE_BYTES;
+        // TILE: exact — a resident texture costs TILE_BYTES; known-empty slots cost no GPU bytes.
+        let tile_est = self.textures.byte_usage();
 
         // INSTANCE (8d.3): the variant snapshots now live in the unified
         // SnapshotPool — their attributed share is the pool's `Variant`-keyed
@@ -289,7 +289,8 @@ impl RenderState {
         let retained_est: usize = self
             .retained_prev
             .entries()
-            .map(|(_, _, image)| (image.width() as usize) * (image.height() as usize) * 4)
+            .filter_map(|(_, _, image)| image.as_ref())
+            .map(|image| (image.width() as usize) * (image.height() as usize) * 4)
             .sum();
 
         // TEXT-ATLAS RESIDUAL (diagnostic): whatever Skia holds beyond the known
@@ -387,7 +388,7 @@ mod tests {
             image_decodes: 7,     // off 48
             tile_paint_us: 1234,  // off 124 (mid-buffer u32)
             total_frame_us: 9999, // off 140
-            // The CRY-132 residual-closure block, appended after the final f64.
+            // The residual-closure block, appended after the final f64.
             override_text_us: 11,                 // off 304
             asset_upgrade_us: 22,                 // off 308
             eviction_us: 33,                      // off 312

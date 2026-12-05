@@ -39,8 +39,7 @@ describe('web Vite runtime dependency boundary', () => {
     },
   );
 
-  it('deduplicates React singletons across linked workspace packages', () => {
-    expect(webViteConfig).not.toBeTypeOf('function');
+  it('deduplicates React across linked packages and serves on the fixed dev stack port', () => {
     if (typeof webViteConfig === 'function') {
       throw new Error('Expected a static Vite configuration');
     }
@@ -48,12 +47,6 @@ describe('web Vite runtime dependency boundary', () => {
     expect(webViteConfig.resolve?.dedupe).toEqual(
       expect.arrayContaining(['react', 'react-dom']),
     );
-  });
-
-  it('serves on the dev stack port and refuses to drift to another one', () => {
-    if (typeof webViteConfig === 'function') {
-      throw new Error('Expected a static Vite configuration');
-    }
     expect(webViteConfig.server).toMatchObject({
       port: 5173,
       strictPort: true,

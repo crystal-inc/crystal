@@ -11,16 +11,34 @@ beforeEach(() => {
 });
 
 describe('getUnionWorldBounds', () => {
-  it('returns null for empty id list', () => {
-    const g = createStandaloneSceneGraph();
-    expect(getUnionWorldBounds(g, [])).toBeNull();
-  });
-
-  it('returns the single node bounds when given one id', () => {
-    const g = createStandaloneSceneGraph();
-    const r = createNode('rect', { transform: { x: 10, y: 20, width: 30, height: 40, rotation: 0 } });
-    g.addNode(r);
-    expect(getUnionWorldBounds(g, [r.id])).toEqual({ x: 10, y: 20, width: 30, height: 40 });
+  it('distinguishes empty and unknown selections from an existing singleton', () => {
+    const graph = createStandaloneSceneGraph();
+    try {
+      expect(getUnionWorldBounds(graph, [])).toBeNull();
+      expect(getUnionWorldBounds(graph, ['missing-1', 'missing-2'])).toBeNull();
+      const single = createNode('rect', {
+        transform: { x: 10, y: 20, width: 30, height: 40, rotation: 0 },
+      });
+      graph.addNode(single);
+      expect(getUnionWorldBounds(graph, [single.id])).toEqual({
+        x: 10,
+        y: 20,
+        width: 30,
+        height: 40,
+      });
+      const small = createNode('rect', {
+        transform: { x: 10, y: 20, width: 5, height: 5, rotation: 0 },
+      });
+      graph.addNode(small);
+      expect(getUnionWorldBounds(graph, ['does-not-exist', small.id])).toEqual({
+        x: 10,
+        y: 20,
+        width: 5,
+        height: 5,
+      });
+    } finally {
+      graph.destroy();
+    }
   });
 
   it('returns the enclosing bbox for multiple disjoint nodes', () => {
@@ -32,19 +50,5 @@ describe('getUnionWorldBounds', () => {
     expect(getUnionWorldBounds(g, [a.id, b.id])).toEqual({
       x: 0, y: 0, width: 250, height: 250,
     });
-  });
-
-  it('skips missing nodes but unions present ones', () => {
-    const g = createStandaloneSceneGraph();
-    const a = createNode('rect', { transform: { x: 10, y: 20, width: 5, height: 5, rotation: 0 } });
-    g.addNode(a);
-    expect(getUnionWorldBounds(g, ['does-not-exist', a.id])).toEqual({
-      x: 10, y: 20, width: 5, height: 5,
-    });
-  });
-
-  it('returns null when no ids resolve to nodes', () => {
-    const g = createStandaloneSceneGraph();
-    expect(getUnionWorldBounds(g, ['missing-1', 'missing-2'])).toBeNull();
   });
 });

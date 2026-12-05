@@ -213,6 +213,7 @@ it.each([
     const root = document.createElement('div');
     document.body.append(root);
     let paint: readonly SceneReveal[] = [];
+    let paintSamples = 0;
     let instances: readonly CanvasAnimationInstance[] = [];
     const animationPort = {
       acquire: () => ({
@@ -255,6 +256,7 @@ it.each([
         );
       }
     }, 'after-presentation');
+    const registryCapture = vi.spyOn(doc.componentRegistry, 'captureReader');
     const readPresentation = vi.fn();
     const dispose = mountAgentCanvasPresentation(root, {
       getAnimationPort: () => animationPort,
@@ -264,8 +266,8 @@ it.each([
       store,
       getGeometry: (id) => readAgentCanvasGeometry(view.session, id),
       captureGeometry: () => captureAgentCanvasGeometry(view.session),
-      captureChanges: (isGrowing) => {
-        const read = captureScenePresentation(view.session, isGrowing);
+      captureChanges: (isGrowing, oldGeometry) => {
+        const read = captureScenePresentation(view.session, isGrowing, oldGeometry);
         return (ids) => {
           readPresentation(ids);
           return read(ids);
@@ -274,6 +276,7 @@ it.each([
       getAncestorIds: (id) =>
         page.sceneGraph.getAncestors(id).map((node) => node.id),
       setReveals: (value) => {
+        paintSamples++;
         paint = value;
       },
       getRootIds: () => readAgentCanvasRootIds(view.session),
@@ -342,6 +345,7 @@ it.each([
       );
       expect(paint.find((item) => item.nodeId === 'content')!.opacity).toBe(0);
       expect(paint.some((item) => item.nodeId === 'hero')).toBe(false);
+      expect(registryCapture).toHaveBeenCalledTimes(1);
       expect(readPresentation).toHaveBeenCalledTimes(1);
       vi.advanceTimersByTime(150);
       expect(readPresentation).toHaveBeenCalledTimes(1);
@@ -371,7 +375,11 @@ it.each([
         expect(paint.find((item) => item.nodeId === 'content-2')!.opacity).toBe(
           0,
         );
-        vi.advanceTimersByTime(1900);
+        vi.advanceTimersByTime(800);
+        const samplesDuringHold = paintSamples;
+        vi.advanceTimersByTime(800);
+        expect(paintSamples).toBe(samplesDuringHold);
+        vi.advanceTimersByTime(300);
         expect(
           paint.find((item) => item.nodeId === 'content-1')!.opacity,
         ).toBeGreaterThan(0);
@@ -394,6 +402,7 @@ it.each([
       // Simultaneous chrome retains the existing six-outline capacity.
       expect(outlines()).toHaveLength(sequential ? 1 : Math.min(6, 2 + count));
     } finally {
+      registryCapture.mockRestore();
       dispose();
       off();
       store.dispose();

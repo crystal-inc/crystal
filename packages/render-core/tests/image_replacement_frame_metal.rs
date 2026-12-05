@@ -112,6 +112,15 @@ fn settle(state: &mut RenderState) -> u32 {
     panic!("image scene did not settle");
 }
 
+/// The frame that takes the image work the previous frame queued: a resample
+/// for a new footprint is prepared off the render thread, so the frame after
+/// the change queues it and the next one, once it finished, uploads it.
+fn render_prepared(state: &mut RenderState) -> FrameType {
+    state.render(1000.0, &InstantClock::new());
+    render_core::testing::await_image_preparation(state);
+    state.render(1000.0, &InstantClock::new())
+}
+
 fn changed_pixels(a: &[u8], b: &[u8]) -> usize {
     assert_eq!(a.len(), b.len());
     a.chunks_exact(4)
@@ -289,7 +298,7 @@ fn a_deferred_resident_image_replacement_keeps_the_frame_partial() {
     let old: Vec<_> = (1..=count).map(|id| state.asset_upload_px(id)).collect();
     assert!(old.iter().all(|&size| size == old[0] && size != (0, 0)));
     assert_eq!(state.apply_deltas(&delta(false, &resized)), 0);
-    let kind = state.render(1000.0, &InstantClock::new());
+    let kind = render_prepared(&mut state);
     let replacements: Vec<_> = (1..=count).map(|id| state.asset_upload_px(id)).collect();
     assert!(
         replacements.iter().zip(&old).any(|(new, old)| new != old),
@@ -327,10 +336,12 @@ fn assert_incremental_resource_plan(interrupt: bool) {
         0
     );
     let final_size = if interrupt {
-        assert_eq!(
-            state.render(1000.0, &InstantClock::new()),
-            FrameType::Partial
-        );
+        // The frame after the change is still owed work (the resample is
+        // prepared off the render thread); the next one uploads the
+        // replacement, and only then does a new change replace the plan.
+        assert_eq!(state.render(1000.0, &InstantClock::new()), FrameType::Partial);
+        render_core::testing::await_image_preparation(&mut state);
+        state.render(1000.0, &InstantClock::new());
         assert_eq!(state.asset_upload_px(1), (512, 512));
         assert_eq!(
             state.apply_deltas(&delta(false, &[image_record(1, 600.0, 200.0)])),
@@ -463,7 +474,7 @@ fn completed_resource_plan_retires_the_previous_user_of_an_image() {
         state.apply_deltas(&delta(false, &[image_record(20, 600.0, 300.0)])),
         0
     );
-    assert_eq!(state.render(1000.0, &InstantClock::new()), FrameType::Full);
+    assert_eq!(render_prepared(&mut state), FrameType::Full);
     assert_eq!(state.asset_upload_px(1), (512, 512));
     assert_eq!(state.sample_pixels(20, 20, 93, 93), before);
     assert_eq!(

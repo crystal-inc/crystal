@@ -129,9 +129,10 @@ describe('applyOps', () => {
     expect(state.isDeleted('node', 'n3')).toBe(true);
   });
 
-  it('relocates a deleted entity so a restore can land under a live owner', () => {
+  it('restores a deleted child only after relocation to a live owner', () => {
     const state = seeded();
     apply(state, [{ op: 'tombstone', kind: 'node', id: 'r1' }, { op: 'tombstone', kind: 'node', id: 'f1' }]);
+    expect(rejection(apply(state, [{ op: 'set', kind: 'node', id: 'r1', key: 'sys:tombstone', absent: true }])).code).toBe('deleted-parent');
     // Anything but the owner reference stays refused on the deleted entity.
     expect(rejection(apply(state, [{ op: 'set', kind: 'node', id: 'r1', key: 'transform:x', value: 1 }])).code).toBe('deleted-entity');
     expect(
@@ -148,12 +149,6 @@ describe('applyOps', () => {
     expect(
       rejection(apply(state, [{ op: 'set', kind: 'node', id: 'r1', key: 'sys:placement', value: { parentId: 'f1', index: 'a0' } }])).code,
     ).toBe('deleted-parent');
-  });
-
-  it('refuses restoring a child whose owner is still deleted', () => {
-    const state = seeded();
-    apply(state, [{ op: 'tombstone', kind: 'node', id: 'r1' }, { op: 'tombstone', kind: 'node', id: 'f1' }]);
-    expect(rejection(apply(state, [{ op: 'set', kind: 'node', id: 'r1', key: 'sys:tombstone', absent: true }])).code).toBe('deleted-parent');
   });
 
   it('sees earlier ops of the same batch', () => {

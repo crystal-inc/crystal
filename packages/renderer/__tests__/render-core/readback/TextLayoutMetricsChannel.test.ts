@@ -97,21 +97,19 @@ function request(
 }
 
 describe('decodeTextLayoutMetrics', () => {
-  it('decodes a record captured from render-core byte for byte', () => {
-    const metrics = decodeTextLayoutMetrics(RUST_RECORD_A);
+  it('decodes the captured Rust record inside a larger buffer', () => {
+    const heap = new Uint8Array(TEXT_LAYOUT_METRICS_BYTES + 16);
+    heap.fill(0xff);
+    heap.set(RUST_RECORD_A, 8);
+    const bytes = heap.subarray(8, 8 + TEXT_LAYOUT_METRICS_BYTES);
+
+    const metrics = decodeTextLayoutMetrics(bytes);
     expect(metrics.revision).toBe(7);
     expect(metrics.logicalSize.width).toBeCloseTo(68.99, 2);
     expect(metrics.logicalSize.height).toBe(121);
     expect(metrics.firstLine).not.toBeNull();
     expect(metrics.firstLine?.blockSize).toBe(121);
     expect(metrics.firstLine?.baselineFromTop).toBeCloseTo(96.88, 2);
-  });
-
-  it('reads the absent-value flag rather than the zero-filled slots', () => {
-    const metrics = decodeTextLayoutMetrics(record({ firstLine: null }));
-    expect(metrics.firstLine).toBeNull();
-    // The logical box is still a real measurement.
-    expect(metrics.logicalSize).toEqual({ width: 10, height: 20 });
   });
 
   it('rejects a wire version it does not know instead of reading it anyway', () => {
@@ -184,19 +182,10 @@ describe('decodeTextLayoutMetrics', () => {
 
     const metrics = decodeTextLayoutMetrics(bytes);
     expect(metrics.firstLine).toBeNull();
-  });
-
-  it('decodes a view into a larger buffer without reading past its window', () => {
-    // `HEAPU8.slice` returns a fresh array, but a caller could hand a subarray
-    // of the wasm heap; a decoder that ignored byteOffset would read garbage.
-    const heap = new Uint8Array(TEXT_LAYOUT_METRICS_BYTES + 16);
-    heap.fill(0xff);
-    heap.set(RUST_RECORD_A, 8);
-    const metrics = decodeTextLayoutMetrics(
-      heap.subarray(8, 8 + TEXT_LAYOUT_METRICS_BYTES),
-    );
-    expect(metrics.revision).toBe(7);
-    expect(metrics.logicalSize.height).toBe(121);
+    expect(metrics.logicalSize).toEqual({ width: 10, height: 20 });
+    view.setFloat32(20, 0, true);
+    view.setFloat32(24, 0, true);
+    expect(decodeTextLayoutMetrics(bytes)).toEqual(metrics);
   });
 });
 
@@ -252,38 +241,23 @@ function fakeModule(
 }
 
 describe('createRenderCoreTextLayoutMetricsTransport', () => {
-  it('copies the document onto the heap, measures, and reads the length AFTER', () => {
+  it('copies the document and detaches the reply after reading its post-call length', () => {
     const calls: string[] = [];
     const mod = fakeModule(RUST_RECORD_A, calls);
     const transport = createRenderCoreTextLayoutMetricsTransport(mod);
 
     const out = transport(new Uint8Array([9, 8, 7]), 120, 40, 7);
-
-    expect(out).not.toBeNull();
-    expect(Array.from(out!)).toEqual(Array.from(RUST_RECORD_A));
     expect(mod.HEAPU8.subarray(1024, 1027)).toEqual(new Uint8Array([9, 8, 7]));
-    // The length getter reports the length of the LAST measure, so reading it
-    // first would return the PREVIOUS call's length.
+    // Length belongs to the last measurement, and the next call may reuse the heap.
     expect(calls).toEqual([
       'malloc:3',
       'measure:1024:3:120:40:7',
       'len',
       'free:1024',
     ]);
-  });
-
-  it('returns the bytes as a COPY, not a view onto the heap', () => {
-    const mod = fakeModule(RUST_RECORD_A);
-    const out = createRenderCoreTextLayoutMetricsTransport(mod)(
-      new Uint8Array([1]),
-      0,
-      0,
-      7,
-    )!;
-    // The static result buffer is overwritten by the next measurement, and the
-    // heap itself can be detached by memory growth on any later wasm call.
     mod.HEAPU8.fill(0);
-    expect(decodeTextLayoutMetrics(out).revision).toBe(7);
+    expect(out).toEqual(RUST_RECORD_A);
+    expect(decodeTextLayoutMetrics(out!).revision).toBe(7);
   });
 
   it('frees the document even when the renderer could not measure', () => {
@@ -337,9 +311,13 @@ describe('createRenderCoreTextLayoutSnapshotTransport', () => {
 describe('createTextLayoutMetricsChannel', () => {
   const noFonts = () => 0;
 
-  it('measures through the transport and returns the decoded metrics', () => {
+  it('uses the measuring provider’s font ids and decodes the transport response', () => {
     const transport = vi.fn<TextLayoutMetricsTransport>(() => RUST_RECORD_A);
-    const provider = createTextLayoutMetricsChannel(transport, noFonts);
+    const resolveFontId = vi.fn(() => 12);
+    const provider = createTextLayoutMetricsChannel(transport, resolveFontId);
+
+    expect(provider.internFont('Inter', 700, true)).toBe(12);
+    expect(resolveFontId).toHaveBeenCalledWith('Inter', 700, true);
 
     const document = new Uint8Array([4, 5, 6]);
     const metrics = provider.measureText(
@@ -351,18 +329,6 @@ describe('createTextLayoutMetricsChannel', () => {
     expect(metrics.revision).toBe(7);
   });
 
-  it('interns fonts through the provider that will resolve them', () => {
-    // The fontId space belongs to the provider — a request built with any other
-    // numbering is not this provider's to measure.
-    const resolveFontId = vi.fn(() => 12);
-    const provider = createTextLayoutMetricsChannel(
-      () => RUST_RECORD_A,
-      resolveFontId,
-    );
-    expect(provider.internFont('Inter', 700, true)).toBe(12);
-    expect(resolveFontId).toHaveBeenCalledWith('Inter', 700, true);
-  });
-
   it('throws rather than estimating when the renderer could not measure', () => {
     const provider = createTextLayoutMetricsChannel(() => null, noFonts);
     expect(() => provider.measureText(request({ nodeId: 'text-9' }))).toThrow(
@@ -370,7 +336,7 @@ describe('createTextLayoutMetricsChannel', () => {
     );
   });
 
-  it('admits documents below and at the synchronous byte limit', () => {
+  it('measures exactly through the synchronous byte limit and rejects one byte more', () => {
     const transport = vi.fn<TextLayoutMetricsTransport>(() => RUST_RECORD_A);
     const provider = createTextLayoutMetricsChannel(transport, noFonts);
 
@@ -378,20 +344,18 @@ describe('createTextLayoutMetricsChannel', () => {
       MAX_SYNC_TEXT_MEASUREMENT_BYTES - 1,
       MAX_SYNC_TEXT_MEASUREMENT_BYTES,
     ]) {
-      provider.measureText(
-        request({ revision: 7, document: new Uint8Array(byteLength) }),
-      );
+      const document = new Uint8Array(byteLength);
+      const measured = provider.measureText(request({ revision: 7, document }));
+      expect(measured.revision).toBe(7);
+      expect(transport).toHaveBeenLastCalledWith(document, 0, 0, 7);
     }
     expect(transport).toHaveBeenCalledTimes(2);
-  });
 
-  it('reports a typed limit failure without calling the synchronous transport', () => {
-    const transport = vi.fn<TextLayoutMetricsTransport>(() => RUST_RECORD_A);
-    const provider = createTextLayoutMetricsChannel(transport, noFonts);
     let failure: unknown;
     try {
       provider.measureText(
         request({
+          revision: 7,
           document: new Uint8Array(MAX_SYNC_TEXT_MEASUREMENT_BYTES + 1),
         }),
       );
@@ -403,7 +367,7 @@ describe('createTextLayoutMetricsChannel', () => {
     expect(failure).toMatchObject({ kind: 'measurement-limit-exceeded' });
     expect(String(failure)).toContain(`${MAX_SYNC_TEXT_MEASUREMENT_BYTES + 1}`);
     expect(String(failure)).toContain(`${MAX_SYNC_TEXT_MEASUREMENT_BYTES}`);
-    expect(transport).not.toHaveBeenCalled();
+    expect(transport).toHaveBeenCalledTimes(2);
   });
 
   it('refuses metrics whose revision is not the one it asked about', () => {

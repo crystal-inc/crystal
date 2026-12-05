@@ -15,8 +15,6 @@ import {
   AGENT_SUBAGENT_STATUS_LABELS,
   agentChildCardLabel,
   agentSessionNotice,
-  agentToolCardDetail,
-  agentToolCardDetailSeverity,
   agentToolCardLabel,
   agentTurnFailureNotice,
   agentServerUndoNotice,
@@ -24,12 +22,13 @@ import {
   type AiNotice,
   type AiNoticeSeverity,
 } from '@/features/ai-agent/domain/aiNotices';
-import type {
-  AgentTimeline,
-  AgentTimelineItem,
-  AgentTimelineTurn,
-  AgentTurnPhase,
-  AgentSubagentStatus,
+import {
+  isTerminalPhase,
+  type AgentTimeline,
+  type AgentTimelineItem,
+  type AgentTimelineTurn,
+  type AgentTurnPhase,
+  type AgentSubagentStatus,
 } from './agentTimeline';
 import type { AgentActivityTrace } from './agentActivity';
 import { agentTimelineItemKey } from './agentTimelineItemKey';
@@ -113,6 +112,8 @@ export interface AgentChatTurnView {
   readonly pendingMessages?: readonly AgentChatItemView[];
   readonly activity?: AgentActivityTrace;
   readonly outcome: AiNotice | null;
+  /** Every layer the turn's tools changed, its subagents' included, in first-change order. */
+  readonly changedIds?: readonly string[];
 }
 
 export interface AgentChatState {
@@ -138,6 +139,14 @@ export interface AgentChatState {
 }
 export interface AgentChatActions {
   setDraft(text: string): void;
+  /**
+   * ArrowUp / ArrowDown recall of a sent prompt. Answers whether it took the key;
+   * the caret's line decides whether a recalled prompt may be left.
+   */
+  recallPrompt?(
+    direction: 'backward' | 'forward',
+    caret: Readonly<{ onFirstLine: boolean; onLastLine: boolean }>,
+  ): boolean;
   addAttachments(
     onAdded?: (attachments: readonly AiAttachmentRef[]) => void,
   ): Promise<void>;
@@ -230,16 +239,22 @@ function codeProjectChatTool(
   };
 }
 
+/**
+ * A failed tool is usually one the agent recovers from on its own, so a live
+ * turn keeps it out of view; an ended turn shows it in its archived work.
+ */
 function itemViews(
   items: readonly AgentTimelineItem[],
   turnId: string,
   prefix: string,
+  showFailedTools: boolean,
   fileDeviceId?: string,
 ): readonly AgentChatItemView[] {
   const visibleItems = items.filter(
     (item) =>
       item.kind !== 'tool' ||
-      (item.status !== 'failed' && !HIDDEN_AGENT_CHAT_TOOLS.has(item.name)),
+      ((showFailedTools || item.status !== 'failed') &&
+        !HIDDEN_AGENT_CHAT_TOOLS.has(item.name)),
   );
   const previewOutcomes = projectPreviewOutcomes(visibleItems);
   const childPositions = new Map(
@@ -288,6 +303,7 @@ function itemViews(
       item.items,
       turnId,
       `${prefix}${item.childSessionId}/`,
+      showFailedTools,
       fileDeviceId,
     ),
   });
@@ -334,7 +350,6 @@ function itemViews(
           },
         ];
       case 'tool': {
-        const detailSeverity = agentToolCardDetailSeverity(item);
         const project =
           item.name === 'code_project'
             ? codeProjectChatTool(item, previewOutcomes)
@@ -355,8 +370,8 @@ function itemViews(
             }),
             statusLabel: AGENT_TOOL_STATUS_LABELS[item.status],
             status: item.status,
-            detail: agentToolCardDetail(item),
-            ...(detailSeverity === 'info' ? {} : { detailSeverity }),
+            // A failure reads from the status label; there is no detail to add to it.
+            detail: null,
             changedIds: item.changedIds,
             lookAssetRefs: item.lookAssetRefs,
             name: item.name,
@@ -396,6 +411,23 @@ function itemViews(
   });
 }
 
+function changedLayerIds(
+  items: readonly AgentChatItemView[],
+): readonly string[] {
+  const ids = new Set<string>();
+  const visit = (scope: readonly AgentChatItemView[]) => {
+    for (const item of scope) {
+      if (item.kind === 'tool') {
+        if (item.status === 'completed')
+          for (const id of item.changedIds) ids.add(id);
+        visit(item.subagents);
+      } else if (item.kind === 'child') visit(item.items);
+    }
+  };
+  visit(items);
+  return [...ids];
+}
+
 function outcome(turn: AgentTimelineTurn): AiNotice | null {
   if (turn.undone) return agentServerUndoNotice(turn.undone);
   if (turn.phase === 'failed')
@@ -407,6 +439,51 @@ function outcome(turn: AgentTimelineTurn): AiNotice | null {
 // turn object invalidates it; pending text is checked separately on every read.
 // Retired turns and their views are released together, without a process cache.
 const turnViews = new WeakMap<AgentTimelineTurn, AgentChatTurnView>();
+
+/** A message shown as sent before the server answered (see `AgentOutgoingMessage`). */
+export interface AgentChatOutgoingInput {
+  readonly key: string;
+  readonly text: string;
+  readonly attachmentCount: number;
+  /** It joins the live turn it steers instead of starting one. */
+  readonly steering: boolean;
+  readonly stopped?: boolean;
+}
+
+/** Stop pressed on a live turn the server has not ended yet. */
+export interface AgentChatStopInput {
+  readonly turnId: string;
+  readonly phase: 'cancelled' | 'paused';
+  readonly atMs: number;
+}
+
+// The stopped presentation of a cached turn view, keyed by that view, so the
+// chat keeps one object per Stop instead of rebuilding it every read.
+const stoppedViews = new WeakMap<
+  AgentChatTurnView,
+  { stop: AgentChatStopInput; view: AgentChatTurnView }
+>();
+
+function presentStopped(
+  view: AgentChatTurnView,
+  stop: AgentChatStopInput,
+): AgentChatTurnView {
+  const cached = stoppedViews.get(view);
+  if (
+    cached &&
+    cached.stop.phase === stop.phase &&
+    cached.stop.atMs === stop.atMs
+  )
+    return cached.view;
+  const stopped: AgentChatTurnView = {
+    ...view,
+    pending: false,
+    phase: stop.phase,
+    timing: view.timing ? { ...view.timing, endedAtMs: stop.atMs } : null,
+  };
+  stoppedViews.set(view, { stop, view: stopped });
+  return stopped;
+}
 
 /** The timeline in the words the chat shows; messages accepted but not yet logged come last. */
 export function buildAgentChatView(
@@ -420,6 +497,8 @@ export function buildAgentChatView(
       fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
       localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
     }>[];
+    outgoing?: AgentChatOutgoingInput;
+    stopped?: AgentChatStopInput;
   }>,
 ): readonly AgentChatTurnView[] {
   const pendingTurns = new Map(
@@ -449,6 +528,13 @@ export function buildAgentChatView(
     )
       return cached;
     const stoppedAtMs = turn.pausedAtMs ?? turn.endedAtMs;
+    const items = itemViews(
+      turn.items,
+      turn.turnId,
+      '',
+      isTerminalPhase(turn.phase),
+      turn.fileDeviceId,
+    );
     const view: AgentChatTurnView = {
       turnId: turn.turnId,
       queuedAtMs: turn.queuedAtMs,
@@ -468,12 +554,21 @@ export function buildAgentChatView(
               endedAtMs: stoppedAtMs,
             }
           : null,
-      items: itemViews(turn.items, turn.turnId, '', turn.fileDeviceId),
+      items,
       ...(turn.pendingMessages?.length
-        ? { pendingMessages: itemViews(turn.pendingMessages, turn.turnId, '', turn.fileDeviceId) }
+        ? {
+            pendingMessages: itemViews(
+              turn.pendingMessages,
+              turn.turnId,
+              '',
+              false,
+              turn.fileDeviceId,
+            ),
+          }
         : {}),
       ...(turn.activity ? { activity: turn.activity } : {}),
       outcome: outcome(turn),
+      changedIds: changedLayerIds(items),
     };
     turnViews.set(turn, view);
     return view;
@@ -497,5 +592,41 @@ export function buildAgentChatView(
         outcome: null,
       }),
     );
-  return [...logged, ...waiting];
+  const turns = [...logged, ...waiting].map((view) =>
+    input.stopped &&
+    view.turnId === input.stopped.turnId &&
+    (view.phase === 'running' || view.phase === 'queued')
+      ? presentStopped(view, input.stopped)
+      : view,
+  );
+  const outgoing = input.outgoing;
+  if (!outgoing) return turns;
+  const message: AgentChatItemView = {
+    kind: 'user-message',
+    key: outgoing.key,
+    text: outgoing.text,
+    attachmentCount: outgoing.attachmentCount,
+  };
+  const live = turns.at(-1);
+  if (outgoing.steering && live)
+    return [
+      ...turns.slice(0, -1),
+      {
+        ...live,
+        pendingMessages: [...(live.pendingMessages ?? []), message],
+      },
+    ];
+  return [
+    ...turns,
+    {
+      turnId: outgoing.key,
+      userText: outgoing.text,
+      attachmentCount: outgoing.attachmentCount,
+      pending: !outgoing.stopped,
+      phase: outgoing.stopped ? 'cancelled' : 'queued',
+      timing: null,
+      items: [],
+      outcome: null,
+    },
+  ];
 }

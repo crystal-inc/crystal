@@ -1,3 +1,4 @@
+import { SPACES_ENABLED } from '@/features/editor/core/editor-tabs/spacesEnabled';
 import { afterEach, expect, it } from 'vitest';
 import {
   createEditorTabs,
@@ -54,50 +55,53 @@ it('restores mixed recent views in visit order for the same file', () => {
   tabs.rememberView(key, page);
   expect(storage.read()).toMatchObject({ recentViews: { [key]: [page, web] } });
 });
-it('keeps a browser tab attached to its exact workspace origin across activation and reopen', () => {
-  const storage = createEditorTabsStorage('reader');
-  const tabs = createEditorTabs(storage.read(), storage.write);
-  const canvas = tabs.open(
-    {
-      kind: 'canvas',
-      workspaceId: 'same-id',
-      pageId: 'same-page',
-      reference: references[0],
-    },
-    'Local file',
-  );
-  const browser = tabs.open(
-    {
-      kind: 'browser',
-      contentViewId: 'browser-view',
-      workspaceId: 'same-id',
-      reference: references[2],
-    },
-    'Project preview',
-  );
-  expect(tabs.getSnapshot().contextWorkspaceKey).toBe(
-    storedWorkspaceRefKey(references[2]!),
-  );
-  tabs.activate(canvas.id);
-  tabs.activate(browser.id);
-  expect(tabs.getSnapshot().contextWorkspaceKey).toBe(
-    storedWorkspaceRefKey(references[2]!),
-  );
-  expect(
-    storage.read().tabs.find((tab) => tab.id === browser.id)?.resource,
-  ).toEqual(browser.resource);
-  expect(() =>
-    tabs.open(
+it.skipIf(!SPACES_ENABLED)(
+  'keeps a browser tab attached to its exact workspace origin across activation and reopen',
+  () => {
+    const storage = createEditorTabsStorage('reader');
+    const tabs = createEditorTabs(storage.read(), storage.write);
+    const canvas = tabs.open(
+      {
+        kind: 'canvas',
+        workspaceId: 'same-id',
+        pageId: 'same-page',
+        reference: references[0],
+      },
+      'Local file',
+    );
+    const browser = tabs.open(
       {
         kind: 'browser',
-        contentViewId: 'wrong-owner',
-        workspaceId: 'other-id',
+        contentViewId: 'browser-view',
+        workspaceId: 'same-id',
         reference: references[2],
       },
-      'Invalid preview',
-    ),
-  ).toThrow();
-});
+      'Project preview',
+    );
+    expect(tabs.getSnapshot().contextWorkspaceKey).toBe(
+      storedWorkspaceRefKey(references[2]!),
+    );
+    tabs.activate(canvas.id);
+    tabs.activate(browser.id);
+    expect(tabs.getSnapshot().contextWorkspaceKey).toBe(
+      storedWorkspaceRefKey(references[2]!),
+    );
+    expect(
+      storage.read().tabs.find((tab) => tab.id === browser.id)?.resource,
+    ).toEqual(browser.resource);
+    expect(() =>
+      tabs.open(
+        {
+          kind: 'browser',
+          contentViewId: 'wrong-owner',
+          workspaceId: 'other-id',
+          reference: references[2],
+        },
+        'Invalid preview',
+      ),
+    ).toThrow();
+  },
+);
 it('adopts a confirmed legacy Full tab without changing its id and never claims it for a local library', () => {
   const tabs = createEditorTabs(
     { tabs: [], activeTabId: null, contextWorkspaceId: null },

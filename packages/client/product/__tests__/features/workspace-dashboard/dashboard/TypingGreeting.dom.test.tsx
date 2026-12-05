@@ -31,9 +31,9 @@ describe('TypingGreeting', () => {
 
   it('rests, erases, then types the next phrase under one accessible name', () => {
     mockReducedMotion(false);
-    const { container } = render(<TypingGreeting lead='Hi Filip,' />);
+    const { container } = render(<TypingGreeting lead='Hi Maya,' />);
     const heading = screen.getByRole('heading', { level: 1 });
-    expect(heading.getAttribute('aria-label')).toBe(`Hi Filip, ${FIRST}`);
+    expect(heading.getAttribute('aria-label')).toBe(`Hi Maya, ${FIRST}`);
 
     // Still resting just before the hold ends.
     act(() => vi.advanceTimersByTime(GREETING_TIMING.holdMs - 1));
@@ -53,7 +53,7 @@ describe('TypingGreeting', () => {
     );
     act(() => vi.advanceTimersByTime(GREETING_TIMING.gapMs + type));
     expect(visiblePhrase(container)).toBe(SECOND);
-    expect(heading.getAttribute('aria-label')).toBe(`Hi Filip, ${FIRST}`);
+    expect(heading.getAttribute('aria-label')).toBe(`Hi Maya, ${FIRST}`);
   });
 
   it('types with a varied, word-aware rhythm and erases ever faster', () => {

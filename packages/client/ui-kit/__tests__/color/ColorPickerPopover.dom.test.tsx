@@ -148,14 +148,15 @@ function selectGradientStop(stopId: string): void {
 describe('<ColorPickerPopover> floating surface', () => {
   it('uses paint categories at the top and shows the subtype select only for gradients', async () => {
     const user = userEvent.setup();
+    const onChange = vi.fn();
     render(
       <ColorPickerPopover
         anchorElement={createAnchor()}
-        paint={{ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }}
+        paint={{ type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } }}
         opacity={1}
         capabilities={FULL_CAPABILITIES}
         surface={SURFACE}
-        onChange={noop}
+        onChange={onChange}
         onClose={noop}
       />,
     );
@@ -181,6 +182,12 @@ describe('<ColorPickerPopover> floating surface', () => {
     expect(
       screen.getByRole('combobox', { name: 'Gradient type' }),
     ).toBeTruthy();
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ type: 'linear-gradient' }),
+      1,
+    );
+    const [paint] = onChange.mock.calls[0]! as [GradientPaint, number];
+    expect(paint.stops).toHaveLength(2);
   });
 
   it('uses the shared compact surface and renders enabled solid capabilities', () => {
@@ -281,32 +288,7 @@ describe('<ColorPickerPopover> floating surface', () => {
     expect(screen.getByRole('listbox').style.zIndex).toBe('1002');
   });
 
-  it('opens the image branch without emitting an invalid image paint', async () => {
-    const user = userEvent.setup();
-    const onChange = vi.fn();
-    render(
-      <ColorPickerPopover
-        anchorElement={createAnchor()}
-        paint={{ type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } }}
-        opacity={0.6}
-        capabilities={FULL_CAPABILITIES}
-        surface={SURFACE}
-        onImagePick={vi.fn()}
-        onChange={onChange}
-        onClose={noop}
-      />,
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Image' }));
-
-    expect(screen.getByRole('button', { name: 'Upload' })).toBeTruthy();
-    expect(
-      screen.queryByRole('combobox', { name: 'Gradient type' }),
-    ).toBeNull();
-    expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it('emits the uploaded image paint and keeps the existing opacity', async () => {
+  it('opens Image without a paint write, then uploads with the existing opacity', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     const uploaded: ImagePaint = {
@@ -329,11 +311,17 @@ describe('<ColorPickerPopover> floating surface', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Image' }));
+    expect(
+      screen.queryByRole('combobox', { name: 'Gradient type' }),
+    ).toBeNull();
+    expect(onImagePick).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+
     await user.click(screen.getByRole('button', { name: 'Upload' }));
 
     expect(onImagePick).toHaveBeenCalledOnce();
     expect(document.querySelector('input[type="file"]')).toBeNull();
-    expect(onChange).toHaveBeenLastCalledWith(uploaded, 0.6);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(uploaded, 0.6);
   });
 
   it('shows the image branch for an existing image paint', () => {
@@ -473,7 +461,7 @@ describe('<ColorPickerPopover> floating surface', () => {
     expect(hue.getAttribute('aria-valuenow')).toBe('0');
   });
 
-  it('supports keyboard hue adjustments', async () => {
+  it('edits hue, saturation and opacity through focusable keyboard controls', async () => {
     const user = userEvent.setup();
     const onUpdate = vi.fn();
     render(
@@ -495,22 +483,7 @@ describe('<ColorPickerPopover> floating surface', () => {
     expect(hue.tabIndex).toBe(0);
     expect(hue.getAttribute('aria-valuenow')).toBe('1');
     expect(onUpdate).toHaveBeenCalledOnce();
-  });
-
-  it('supports keyboard saturation and brightness adjustments', async () => {
-    const user = userEvent.setup();
-    const onUpdate = vi.fn();
-    render(
-      <ControlledPopover
-        anchorElement={createAnchor()}
-        initialPaint={{
-          type: 'solid',
-          color: { r: 1, g: 0, b: 0, a: 1 },
-        }}
-        initialOpacity={1}
-        onUpdate={onUpdate}
-      />,
-    );
+    onUpdate.mockClear();
 
     const area = screen.getByRole('application', {
       name: 'Color saturation and brightness',
@@ -519,6 +492,15 @@ describe('<ColorPickerPopover> floating surface', () => {
     await user.keyboard('{ArrowLeft}');
 
     expect(area.tabIndex).toBe(0);
+    expect(onUpdate).toHaveBeenCalledOnce();
+    onUpdate.mockClear();
+
+    const opacity = screen.getByRole('slider', { name: 'Opacity' });
+    opacity.focus();
+    await user.keyboard('{ArrowLeft}');
+
+    expect(opacity.tabIndex).toBe(0);
+    expect(opacity.getAttribute('aria-valuenow')).toBe('99');
     expect(onUpdate).toHaveBeenCalledOnce();
   });
 
@@ -557,51 +539,7 @@ describe('<ColorPickerPopover> floating surface', () => {
 });
 
 describe('<ColorPickerPopover> solid opacity dispatch', () => {
-  it('supports keyboard opacity adjustments', async () => {
-    const user = userEvent.setup();
-    const onUpdate = vi.fn();
-    render(
-      <ControlledPopover
-        anchorElement={createAnchor()}
-        initialPaint={{
-          type: 'solid',
-          color: { r: 1, g: 0, b: 0, a: 1 },
-        }}
-        initialOpacity={1}
-        onUpdate={onUpdate}
-      />,
-    );
-
-    const opacity = screen.getByRole('slider', { name: 'Opacity' });
-    opacity.focus();
-    await user.keyboard('{ArrowLeft}');
-
-    expect(opacity.tabIndex).toBe(0);
-    expect(opacity.getAttribute('aria-valuenow')).toBe('99');
-    expect(onUpdate).toHaveBeenCalledOnce();
-  });
-
-  it('displays effective color-alpha × row opacity', () => {
-    render(
-      <ColorPickerPopover
-        anchorElement={createAnchor()}
-        paint={{ type: 'solid', color: { r: 1, g: 0, b: 0, a: 0.5 } }}
-        opacity={0.8}
-        capabilities={SOLID_CAPABILITIES}
-        surface={SURFACE}
-        onChange={noop}
-        onClose={noop}
-      />,
-    );
-
-    expect(
-      screen
-        .getByRole('slider', { name: 'Opacity' })
-        .getAttribute('aria-valuenow'),
-    ).toBe('40');
-  });
-
-  it('normalizes color alpha when paint-opacity is edited', () => {
+  it('shows effective opacity and normalizes color alpha when paint-opacity is edited', () => {
     const onChange = vi.fn();
     render(
       <ColorPickerPopover
@@ -614,6 +552,14 @@ describe('<ColorPickerPopover> solid opacity dispatch', () => {
         onClose={noop}
       />,
     );
+
+    const slider = screen.getByRole('slider', { name: 'Opacity' });
+    expect(slider.getAttribute('aria-valuenow')).toBe('40');
+    const checkerboard = slider.parentElement?.firstElementChild as HTMLElement;
+    const style = checkerboard.getAttribute('style') ?? '';
+    expect(checkerboard.style.backgroundColor).toBe('rgb(255, 255, 255)');
+    expect(style).toContain('rgb(217, 217, 217)');
+    expect(style).not.toContain('rgb(255, 0, 0)');
 
     editOpacity(0.6);
 
@@ -721,12 +667,16 @@ describe('<ColorPickerPopover> single type selector preserves stops', () => {
         initialPaint={latestPaint}
         initialOpacity={latestOpacity}
         documentColors={[chosen]}
+        advanced={<div>Advanced</div>}
         onUpdate={(paint, opacity) => {
           latestPaint = paint;
           latestOpacity = opacity;
         }}
       />,
     );
+
+    expect(screen.getAllByText('Document colors')).toHaveLength(1);
+    expect(screen.queryByText('Advanced')).toBeNull();
 
     selectGradientStop('green');
     await userEvent.click(screen.getByRole('button', { name: 'Use #33CC66' }));
@@ -784,54 +734,6 @@ describe('<ColorPickerPopover> single type selector preserves stops', () => {
         ?.color,
     ).toEqual(THREE_STOPS[0]!.color);
     expect(latestOpacity).toBe(0.72);
-  });
-
-  it('omits Advanced modifiers while editing a gradient', () => {
-    render(
-      <ColorPickerPopover
-        anchorElement={createAnchor()}
-        paint={{
-          type: 'linear-gradient',
-          stops: THREE_STOPS,
-          angle: 45,
-        }}
-        opacity={1}
-        capabilities={FULL_CAPABILITIES}
-        documentColors={[{ r: 1, g: 0, b: 0, a: 1 }]}
-        advanced={<div>Advanced</div>}
-        surface={SURFACE}
-        onChange={noop}
-        onClose={noop}
-      />,
-    );
-
-    expect(screen.getAllByText('Document colors')).toHaveLength(1);
-    expect(screen.queryByText('Advanced')).toBeNull();
-  });
-
-  it('switching FROM solid synthesizes default stops (no stops to preserve)', async () => {
-    const onChange = vi.fn();
-    const solid: Paint = { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } };
-
-    render(
-      <ColorPickerPopover
-        anchorElement={createAnchor()}
-        paint={solid}
-        opacity={1}
-        capabilities={FULL_CAPABILITIES}
-        surface={SURFACE}
-        onChange={onChange}
-        onClose={noop}
-      />,
-    );
-
-    await choosePaintType('Linear');
-
-    const [nextPaint] = onChange.mock.calls.at(-1)! as [Paint, number];
-    expect(nextPaint.type).toBe('linear-gradient');
-    // Coming from a solid there are no stops to carry — a default 2-stop
-    // gradient is synthesized from the representative color.
-    expect((nextPaint as GradientPaint).stops).toHaveLength(2);
   });
 });
 

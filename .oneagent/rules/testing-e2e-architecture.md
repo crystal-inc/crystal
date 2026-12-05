@@ -3,6 +3,8 @@ name: "e2e architecture"
 description: "Architecture and API docs for e2e"
 globs: "testing/e2e/**"
 applyTo: "testing/e2e/**"
+paths:
+  - "testing/e2e/**"
 ---
 
 # Crystal E2E
@@ -484,14 +486,11 @@ or the proxy stops. Foreign/default requests retain ordinary behavior. The real
 Open Crystal anchor is never clicked in Chrome; future native dispatch must target
 only the independently verified worktree E2E bundle and current native attempt.
 
-Runtime acceptance is currently deferred by explicit user instruction. The native
-picker/plugin and provider-return scenario bodies are also deferred; implemented
-native capture/transport seams and Node tests do not establish those UI journeys.
-The latest web milestone covers complete readonly gesture/Undo/plugin/agent
-canonical invariance and same-profile new-SID publication. Target-link publication,
-exact transfer/trash history preservation and both physical native profiles remain
-unverified. See the task handoff for evidence; no full Teams/runtime pass is claimed.
+Web runs cover read-only invariance (gestures, Undo, plugins, agent) and
+same-profile publication under a new session. Not covered yet: target-link
+publication, exact history preservation across transfer and trash, both native
+profiles, and the native picker/plugin and provider-return scenarios. Native
+capture and transport have Node tests, which do not exercise those UI journeys.
 
-While runtime work is paused, safe framework verification uses
+To check the framework without Docker or launching an app, run
 `CRYSTAL_E2E_STACK_TEST=0 pnpm e2e:check`: TypeScript and Node unit tests only.
-The explicit Docker stack opt-in and all actual runner/driver/app launches stay off.

@@ -133,18 +133,13 @@ fn main() {
 
 #[cfg(all(target_os = "macos", feature = "metal"))]
 mod window {
-    use objc2::runtime::ProtocolObject;
     use objc2_app_kit::NSView;
     use objc2_core_foundation::CGSize;
-    use objc2_metal::{MTLCommandQueue, MTLPixelFormat};
+    use objc2_metal::MTLPixelFormat;
     use objc2_quartz_core::CAMetalLayer;
 
-    use render_core::native_api::{
-        BuiltTarget, HostConfig, RenderDrivePolicy, RenderHost, ResizeFn,
-    };
-    use render_core::platform::metal::{
-        layer_surface_resize, make_context, offscreen_surface, LayerTarget, SendLayer,
-    };
+    use render_core::native_api::{HostConfig, RenderDrivePolicy, RenderHost};
+    use render_core::platform::metal::{LayerTarget, SendLayer};
     use render_core::render::Viewport;
     use render_core::testing::tiny_scene_delta_v2;
 
@@ -204,45 +199,9 @@ mod window {
         let send_layer = unsafe { SendLayer::new_unchecked(layer) };
 
         let host = RenderHost::spawn(
-            move || {
-                // Capture the WHOLE wrapper so only the audited boundary crosses
-                // into this render-thread builder.
-                let send_layer = send_layer;
-                // Build the GPU context ON the render thread (DirectContext !Send).
-                let metal = make_context()?;
-                // SAFETY: this builder is the promised render-thread role and
-                // uses the layer only for Metal device/drawable operations.
-                let layer = unsafe { send_layer.into_raw_unchecked() };
-                // Unify devices: the layer draws with the SAME device Skia renders
-                // with (and the queue presents on).
-                layer.setDevice(Some(&metal.device));
-                let mut skia = metal.skia;
-
-                // Initial screen = a device-size offscreen placeholder; the first
-                // `begin_frame` swaps a real drawable in over it.
-                let screen = offscreen_surface(&mut skia, dev_w, dev_h)?;
-
-                // The `resize` closure runs ON the render thread inside
-                // `resize_screen`, so it owns `setDrawableSize` — keeping the CA
-                // drawable size in lockstep with the rebuilt screen surface.
-                // Main-thread window geometry can still update layer bounds;
-                // `LayerTarget` restores the committed screen dimensions.
-                let resize: ResizeFn =
-                    layer_surface_resize(layer.clone(), Box::new(offscreen_surface));
-
-                let queue: objc2::rc::Retained<ProtocolObject<dyn MTLCommandQueue>> = metal.queue;
-                // SAFETY: this retained handle remains on the same render thread
-                // and `LayerTarget` limits it to drawable/device operations.
-                let target_layer = unsafe { SendLayer::new_unchecked(layer) };
-                let target = Box::new(LayerTarget::new(target_layer, queue));
-
-                Some(BuiltTarget {
-                    ctx: skia,
-                    screen,
-                    target,
-                    resize,
-                })
-            },
+            // Capture the WHOLE wrapper so only the audited boundary crosses into
+            // this render-thread builder (DirectContext is !Send).
+            move || LayerTarget::build(send_layer, dev_w, dev_h),
             HostConfig {
                 viewport: Viewport {
                     scale: 1.0,

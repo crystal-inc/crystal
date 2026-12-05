@@ -34,7 +34,7 @@ function ring(count: number): SubPath {
 }
 
 describe('hoverContourVertices', () => {
-  it('carries the shape a node draws, in the space its affine puts it', () => {
+  it('projects a painted outline and returns null for singular geometry', () => {
     const node = createTestNode('rect', {
       transform: { x: 0, y: 0, width: 40, height: 20 },
     });
@@ -55,6 +55,11 @@ describe('hoverContourVertices', () => {
       [140, 70],
       [100, 70],
     ]);
+
+    // A singular affine collapses the shape to nothing anyone could point at.
+    expect(
+      hoverContourVertices(node, { a: 0, b: 0, c: 0, d: 0, tx: NaN, ty: 0 }),
+    ).toBeNull();
   });
 
   /**
@@ -62,11 +67,10 @@ describe('hoverContourVertices', () => {
    * nothing: still an outline, on the element the click will take, and still a
    * count the u16 on the wire can hold.
    */
-  it('falls back to the box when a path is longer than the wire allows', () => {
+  it('limits vertices and measured wire bytes while degrading long paths to a box', () => {
     const huge = pathNode([ring(HOVER_CONTOUR_MAX_VERTICES + 1)], 80, 60);
-    expect(
-      hoverContourVertices(huge, IDENTITY_AFFINE)!.map((v) => [v.ax, v.ay]),
-    ).toEqual([
+    const fallback = hoverContourVertices(huge, IDENTITY_AFFINE)!;
+    expect(fallback.map((v) => [v.ax, v.ay])).toEqual([
       [0, 0],
       [80, 0],
       [80, 60],
@@ -75,20 +79,9 @@ describe('hoverContourVertices', () => {
 
     // One vertex under the ceiling still ships its own shape.
     const large = pathNode([ring(HOVER_CONTOUR_MAX_VERTICES)], 80, 60);
-    expect(hoverContourVertices(large, IDENTITY_AFFINE)).toHaveLength(
-      HOVER_CONTOUR_MAX_VERTICES,
-    );
-  });
+    const largest = hoverContourVertices(large, IDENTITY_AFFINE)!;
+    expect(largest).toHaveLength(HOVER_CONTOUR_MAX_VERTICES);
 
-  /**
-   * What a hover COSTS is bounded, and by a number rather than by a hope. The
-   * outline is re-encoded whenever the pointer moves onto something new, so the
-   * ceiling on its vertices is also the ceiling on the bytes that move — and
-   * this reads it off the wire's own record size rather than restating it.
-   */
-  it('bounds what one hover can cost, in bytes off the wire', () => {
-    const huge = pathNode([ring(HOVER_CONTOUR_MAX_VERTICES + 1)], 80, 60);
-    const worst = pathNode([ring(HOVER_CONTOUR_MAX_VERTICES)], 80, 60);
     const budget = HOVER_CONTOUR_MAX_VERTICES * CHROME_HOVER_VERTEX_RECORD_SIZE;
     const empty: FlatChromeState = {
       selection: [],
@@ -109,30 +102,20 @@ describe('hoverContourVertices', () => {
       componentSelectionColor: 0,
       theme: 'light',
     };
-    const cost = (node: BaseNode): number =>
+    const cost = (contour: typeof largest): number =>
       measureChrome({
         ...empty,
         hover: {
-          contour: hoverContourVertices(node, IDENTITY_AFFINE)!,
+          contour,
           usesComponentAccent: false,
         },
       }) - measureChrome(empty);
 
     // 114 KiB is the worst a hover can put on the wire…
     expect(budget).toBe(114688);
-    expect(cost(worst)).toBe(budget);
+    expect(cost(largest)).toBe(budget);
     // …and a path past the ceiling costs a box, not more.
-    expect(cost(huge)).toBe(4 * CHROME_HOVER_VERTEX_RECORD_SIZE);
-  });
-
-  it('answers null when the geometry cannot be measured', () => {
-    const broken = createTestNode('rect', {
-      transform: { x: 0, y: 0, width: 40, height: 20 },
-    });
-    // A singular affine collapses the shape to nothing anyone could point at.
-    expect(
-      hoverContourVertices(broken, { a: 0, b: 0, c: 0, d: 0, tx: NaN, ty: 0 }),
-    ).toBeNull();
+    expect(cost(fallback)).toBe(4 * CHROME_HOVER_VERTEX_RECORD_SIZE);
   });
 });
 

@@ -281,6 +281,7 @@ impl RenderHost {
         F: FnOnce() -> Option<BuiltTarget> + Send + 'static,
     {
         let (tx, rx) = mpsc::channel::<Msg>();
+        let display_wake = tx.clone();
         let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), SpawnError>>(1);
         let control = Arc::new(RenderHostControl {
             state: Mutex::new(RenderHostControlState {
@@ -300,6 +301,9 @@ impl RenderHost {
                     let _ = ready_tx.send(Err(SpawnError));
                     return;
                 };
+                if built.target.observes_display() {
+                    super::thread_priority::mark_render_thread();
+                }
                 let BuiltTarget {
                     ctx,
                     screen,
@@ -330,6 +334,7 @@ impl RenderHost {
                     config.render_drive,
                     registration_ack,
                     rx,
+                    Some(display_wake),
                     Arc::clone(&thread_control),
                     #[cfg(debug_assertions)]
                     trace,
@@ -445,9 +450,9 @@ impl RenderHost {
                 .to_vec())
             }
         };
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "input-presentation-probe"))]
         let context = _decoded.context;
-        #[cfg(not(debug_assertions))]
+        #[cfg(not(any(debug_assertions, feature = "input-presentation-probe")))]
         let context = None;
         let (presented, presentation) = mpsc::sync_channel(1);
         let super::messages::FrameCommitAck {

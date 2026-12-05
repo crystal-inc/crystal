@@ -106,7 +106,7 @@ describe('canonical TokenStore persistence', () => {
     const prepared = prepareTokenStoreImport(
       store,
       {
-        kind: 'glaze-variable-store',
+        kind: 'legacy-variable-store',
         schemaVersion: 1,
         sets: {},
         modes: {},

@@ -141,14 +141,9 @@ export function AuthBoundary({
         </InlineNotice>
       </main>
     );
-  if (suspended)
-    return (
-      <main className='auth-screen min-h-dvh bg-app-shell flex items-center justify-center'>
-        <InlineNotice appearance='plain' severity='info'>
-          Restoring your session…
-        </InlineNotice>
-      </main>
-    );
+  // Restoring a session is part of opening Crystal: it wears the same loading
+  // screen as the steps after it, so the window shows one continuous load.
+  if (suspended) return <LoadingScreen label='Restoring your session…' />;
 
   switch (snapshot.status) {
     case 'authenticated':
@@ -185,13 +180,7 @@ export function AuthBoundary({
       return unavailable ? unavailable(snapshot.error, fallback) : fallback;
     }
     case 'bootstrapping':
-      return (
-        <main className='auth-screen min-h-dvh bg-app-shell flex items-center justify-center'>
-          <InlineNotice appearance='plain' severity='info'>
-            Restoring your session…
-          </InlineNotice>
-        </main>
-      );
+      return <LoadingScreen label='Restoring your session…' />;
   }
 }
 

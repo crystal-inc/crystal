@@ -24,6 +24,7 @@
  * Results land on `window.__INTEGRATION__` for the Playwright driver to read.
  */
 import { useRef, useState } from 'react';
+import { sortedQuantile } from '@repo/shared';
 import { useMountEffect } from '@repo/shared/react';
 import { WorkspaceDoc } from '@repo/workspace';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
@@ -99,9 +100,7 @@ declare global {
 }
 
 function percentile(sorted: readonly number[], p: number): number {
-  if (sorted.length === 0) return 0;
-  const idx = Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length));
-  return sorted[idx];
+  return sorted.length === 0 ? 0 : sortedQuantile(sorted, p / 100);
 }
 
 function summarize(name: string, ms: readonly number[], note: string, applyUs?: readonly number[]): ScenarioResult {

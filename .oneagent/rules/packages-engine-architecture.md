@@ -3,6 +3,8 @@ name: "@repo/engine architecture"
 description: "Architecture and API docs for @repo/engine"
 globs: "packages/engine/**"
 applyTo: "packages/engine/**"
+paths:
+  - "packages/engine/**"
 ---
 
 # @repo/engine
@@ -584,6 +586,7 @@ Plus:
 - `subscribe(cb)` — emit revisioned owner/kind/affected-id changes; projectors can ignore their own output and invalidate narrowly.
 - `handleRealNodeRemoved(realId)` — cleanup cascade when a real node disappears from `SceneGraph` (drops any claim/override/hide/reorder on it; cascade-removes ghosts parented under it).
 - Root predicates + iterators (`hasGhost`, `isReparented`, `ghostIds`, `reparentedIds`, …) expose the merged projection for renderer introspection.
+- `getEffectiveNodeMap()` — every effective node keyed by id, in `getEffectiveNodes()` order. It is a read-only layered view over the committed map (no copy) and reads only the nodes an owner hides, overrides or ghosts, so a whole-page read over a non-empty overlay does not pass every node through it.
 
 `forOwner(owner, { role: 'derived-background' })` registers a lower-precedence
 layer for private derived geometry. Registration survives empty-state pruning
@@ -705,7 +708,7 @@ Direct executable Property sources use `tokens/preparePropertySource.ts` as the 
 
 **Tagged-unit text fields.** `lineHeight` and `letterSpacing` marks store `{ unit, value? }` tagged unions (`LineHeightValue = { unit: 'auto' } | { unit: 'px', value } | { unit: 'percent', value }`, same shape for `LetterSpacingValue`). The text-mark write path checks `TEXT_FIELD_SCHEMA[field].units` — if present, the literal goes through `narrowToTaggedDimension(literal, baseFontSize, units)` which builds the union from the literal's unit tag and the field's supported units; otherwise the scalar narrowing path runs (`narrowNumber`, string/boolean pass-through). The schema is the single source of truth — letterSpacing's `units: ['px', 'percent']` means a bound token can never produce `{ unit: 'auto' }` for it, even when the source string is the literal `'auto'`.
 
-Known value-fidelity gap: the apply path (`apps/web/.../tokens/apply.ts`) roundtrips through `resolveFromContext → resolvedValueToParsedLiteral`, and `literalToResolvedValue` runs `narrowDimension` which collapses `'120%'` to a `1.2` px-normalized number BEFORE writeBack sees the literal. The mark therefore lands with the correct SHAPE (renderer reads `value.unit` and doesn't fall through to NaN math) but the unit tag is always `'px'` and the value is the px-normalized number. Full fidelity requires bypassing the roundtrip for tagged-unit fields — see the TODO on `ResolvedTypographyValue.lineHeight` in `tokens/types.ts` for the fix sketch.
+Known value-fidelity gap: the apply path (`packages/engine/src/tokens/apply.ts`) roundtrips through `resolveFromContext → resolvedValueToParsedLiteral`, and `literalToResolvedValue` runs `narrowDimension` which collapses `'120%'` to a `1.2` px-normalized number BEFORE writeBack sees the literal. The mark therefore lands with the correct SHAPE (renderer reads `value.unit` and doesn't fall through to NaN math) but the unit tag is always `'px'` and the value is the px-normalized number. Full fidelity requires bypassing the roundtrip for tagged-unit fields — see the TODO on `ResolvedTypographyValue.lineHeight` in `tokens/types.ts` for the fix sketch.
 
 ## Per-type behavior (`nodes/typeConfig/`)
 
@@ -1040,6 +1043,7 @@ index.insert(id, bounds)              // add (replaces if id exists)
 index.update(id, bounds)              // remove-by-ref + reinsert (no equals scan)
 index.remove(id)                      // no-op if untracked
 index.bulkLoad(entries)               // clear + RBush bulk-load (better-balanced tree)
+index.insertMany(entries)             // add/replace a batch: one bulk-built subtree, others kept
 index.search(rect): string[]          // ids whose AABB intersects rect
 index.has(id): boolean
 index.clear()
@@ -1416,6 +1420,22 @@ variants), units within `1.5 × √area` of the larger one cluster transitively,
 and the cluster with the largest summed area wins — its `bounds` and its
 `rootIds` in page order, or `null` for an empty page — so a page preview frames
 the main screens rather than a far-off sketch or a stray marker.
+
+### Shared instance resolutions
+
+`resolveInstanceTreeResult` takes an optional `memo: InstanceTreeMemo`, so the
+readers of one canvas resolve an instance once instead of once each. An entry
+keeps the resolved tree with every read its walk made — graph and
+component-index calls, the parent placement it derived, each layout projection
+— and is reused only where replaying those reads against the asking view gets
+the same answers back (identity, or the same values a node, component and field
+deep). Views that differ never share a tree, there is no revision to keep in
+step, and the work a walk would charge is charged to the caller's budget all
+the same. A walk reads only a set node's name, property definitions and default
+variant, and of the instance's parent only its Flex layout and world affine, so
+moving a set or renaming an ancestor keeps the tree. A projected switch
+(`projection`) is never remembered. Two trees per instance, 512 instances,
+cleared by the owner when it rebinds its graph.
 
 ## Operations (`@repo/engine/operations`)
 

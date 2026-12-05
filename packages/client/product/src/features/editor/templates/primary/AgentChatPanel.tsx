@@ -132,9 +132,9 @@ export function AgentChatPanel({
   const drop = useChatFileDrop(
     panelRef,
     chat.state.attachmentsAvailable !== false,
-    (files, position) => {
+    (files) => {
       const attached = chat.actions.addPickedFiles(files);
-      composerRef.current?.insertAttachments(attached, position);
+      composerRef.current?.insertAttachments(attached);
     },
   );
 

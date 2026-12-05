@@ -94,7 +94,9 @@ fn actual_resource_admission_late_arrival_and_composition_do_not_dirty_scene_til
     state.register_asset_rgba(7, atlas, 32, 32);
     assert_eq!(state.render(16., &Clock(1100.)), FrameType::Full);
     assert!(state.asset_texture_resident(7));
-    assert!(state.needs_animation_frame(1100.));
+    // This mask has one transform sample and one atlas cell. Late admission
+    // paints the texture once; the loop has no new pixels to present.
+    assert!(!state.needs_animation_frame(1100.));
     assert_eq!(state.sample_pixels(24, 24, 1, 1), vec![255, 0, 0, 255]);
     assert_eq!(render_core::metrics::frame_metrics().tiles_rerastered, 0);
     state.set_chrome(&chrome(900., 1)); // same generation cannot reset phase
@@ -148,9 +150,12 @@ fn rotated_screen_animation_keeps_css_offset_and_size_through_camera_zoom() {
                         size: [8., 8.],
                         rotation,
                     },
+                    placement_transition: None,
+                    tint_fade: None,
                     tints: vec![0x2563ebff],
                     reduced_motion: false,
                     labels: false,
+                    follow_node: None,
                 }],
                 0.,
             );

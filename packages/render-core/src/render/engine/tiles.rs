@@ -1,7 +1,7 @@
-use super::paint_bounds::{PaintBoundsWalk, ProjectedNode};
+use super::paint_bounds::{world_paint_bounds, PaintBoundsWalk, ProjectedNode};
 use super::tile_space::{clamped_bake_scale, mark_bake_tile_dirty, tile_on_screen};
 use super::RenderState;
-use crate::render::instances::resolved_painted_outset_per_side;
+use crate::render::instances::subtree_painted_outset_per_side;
 use crate::render::text::text_paint_extent;
 use crate::scene::shape::Kind;
 use crate::tiles::grid::{bounds_overlap, tile_baked_world_rect, world_to_tiles, Bounds, Tile};
@@ -55,7 +55,7 @@ pub(super) fn update_subtrees_tiles_and_invalidate(state: &mut RenderState, root
         let _scope = crate::diagnostics::functions::Scope::enter(
             crate::diagnostics::functions::Function::DeltaGridUpdate,
         );
-        project_subtrees_tiles(state, roots, !state.bake_factors.is_empty())
+        project_subtrees_tiles(state, roots, !state.bake_factors.is_empty(), true)
     };
     #[cfg(debug_assertions)]
     let _scope = crate::diagnostics::functions::Scope::enter(
@@ -132,18 +132,15 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
         .bake_factors
         .iter()
         .filter(|(&tile, &bf)| {
-            (bf - outgoing_factor).abs() <= 1e-3 && tile_on_screen(tile, bf, &vp)
+            (bf - outgoing_factor).abs() <= 1e-3
+                && tile_on_screen(tile, bf, &vp)
+                && state.textures.contains(tile)
         })
         .map(|(&tile, _)| tile)
         .collect();
-    let snapshots: Vec<(Tile, skia_safe::Image)> = outgoing
+    let snapshots: Vec<_> = outgoing
         .into_iter()
-        .filter_map(|tile| {
-            state
-                .textures
-                .get_mut(tile)
-                .map(|surface| (tile, surface.image_snapshot()))
-        })
+        .map(|tile| (tile, state.textures.get_mut(tile).map(|surface| surface.image_snapshot())))
         .collect();
     state
         .retained_prev
@@ -153,6 +150,9 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
     // tiles (the blit stretches them down) instead of scene-spanning monsters.
     state.bake_scale = clamped_bake_scale(state.viewport.scale, state.viewport.dpr);
     state.baked_step = state.zoom_step;
+    // Held reveal pixels belong to the outgoing band; the settle shows the
+    // new one as it bakes.
+    state.reveal_hold.release();
     state.pending = None; // the carried schedule was built in the OLD bake space
 }
 
@@ -180,13 +180,17 @@ pub(super) fn update_subtree_tiles(state: &mut RenderState, root: u32) {
 }
 
 pub(super) fn update_subtrees_tiles(state: &mut RenderState, roots: &[u32]) {
-    project_subtrees_tiles(state, roots, false);
+    project_subtrees_tiles(state, roots, false, false);
 }
 
+/// `stage_hidden_text`: queue hidden text that has no layout yet, so it is laid
+/// out ahead of its reveal. Only scene edits stage; a bulk reindex does not, or
+/// every hidden layer of an opened document would be laid out in the background.
 fn project_subtrees_tiles(
     state: &mut RenderState,
     roots: &[u32],
     collect_regions: bool,
+    stage_hidden_text: bool,
 ) -> Vec<Bounds> {
     let mut regions = Vec::new();
     #[cfg(debug_assertions)]
@@ -202,11 +206,11 @@ fn project_subtrees_tiles(
     let scale = crate::tiles::grid::CANONICAL_INDEX_FACTOR;
     let dpr = 1.0;
 
-    // Composited group translation is applied after canonical tiles are drawn.
-    // Resource arrivals must reindex the same unshifted geometry those tiles
-    // contain, rather than moving the canonical grid a second time.
+    // Screen-only translations never enter cached tile pixels. Keep scene
+    // edits and resource arrivals on their committed coordinates even when the
+    // direct painter currently shows a translated subset of the scene.
     let committed_modifiers = crate::scene::modifiers::Modifiers::default();
-    let raster_modifiers = if state.compositor_translation.is_some() {
+    let raster_modifiers = if state.tiles_use_committed_geometry() {
         &committed_modifiers
     } else {
         &state.modifiers
@@ -222,8 +226,30 @@ fn project_subtrees_tiles(
         std::borrow::Cow::Owned(roots.iter().copied().chain(effect_ancestors).collect())
     };
     let mut projected_hosts = Vec::new();
-    for node in PaintBoundsWalk::new(&state.pool, raster_modifiers, &seeds) {
-        let bounds = projected_paint_bounds(state, &node);
+    let mut walk = PaintBoundsWalk::new(&state.pool, raster_modifiers, &seeds);
+    while let Some((node, hidden)) = walk.next_with_visibility() {
+        if hidden {
+            // A hidden subtree paints nothing, so no tile holds it: adding or
+            // editing it schedules no bake. A node indexed while it was visible
+            // leaves its tiles, which repaint without it. It is indexed again,
+            // and its tiles dirtied, when it becomes visible.
+            if state.tracked_ids.remove(&node.id) {
+                if collect_regions {
+                    if let Some(range) = state.grid.tiles_of(node.id) {
+                        regions.push(super::resource_needs::range_world(range, scale));
+                    }
+                }
+                state.grid.remove(node.id);
+            }
+            if stage_hidden_text
+                && state.pool.get(node.id).is_some_and(|shape| shape.text.is_some())
+                && state.valid_cached_text(node.id).is_none()
+            {
+                state.staged_text.push_back(node.id);
+            }
+            continue;
+        }
+        let bounds = projected_paint_bounds(state, &node, raster_modifiers);
         state
             .grid
             .update(node.id, world_to_tiles(&bounds, scale, dpr));
@@ -245,12 +271,12 @@ fn project_subtrees_tiles(
 /// The index and invalidation use this exact projection, including cached text
 /// ink and rotation of displaced shadows. Ancestor clips are not subtracted:
 /// the spatial index is a conservative superset of the final painted output.
-pub(super) fn projected_paint_bounds(state: &RenderState, node: &ProjectedNode) -> Bounds {
+pub(super) fn projected_paint_bounds(state: &RenderState, node: &ProjectedNode, modifiers: &crate::scene::modifiers::Modifiers) -> Bounds {
     let shape = state
         .pool
         .get(node.id)
         .expect("a projected node belongs to its source");
-    let [body_l, body_t, body_r, body_b] = if matches!(shape.kind, Kind::Text) {
+    let local_body = if matches!(shape.kind, Kind::Text) {
         text_paint_extent(
             shape.text.as_ref(),
             node.local.w,
@@ -260,10 +286,8 @@ pub(super) fn projected_paint_bounds(state: &RenderState, node: &ProjectedNode) 
     } else {
         [0.0, 0.0, node.local.w, node.local.h]
     };
-    let [l, t, r, b] = resolved_painted_outset_per_side(&state.pool, shape);
-    let aabb = node
-        .world
-        .map_rect_aabb_ltrb(body_l - l, body_t - t, body_r + r, body_b + b);
+    let reach = subtree_painted_outset_per_side(&state.pool, shape, modifiers, &state.text_layouts());
+    let aabb = world_paint_bounds(&node.world, local_body, reach);
     let [x, y] = node.ancestor_filter_support;
     Bounds {
         x: aabb.x - x,

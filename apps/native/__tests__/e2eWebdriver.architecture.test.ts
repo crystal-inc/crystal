@@ -30,7 +30,7 @@ describe('test-only embedded WebDriver', () => {
       /tauri-plugin-wdio\s*=\s*\{[^}]*version\s*=\s*"1"[^}]*optional\s*=\s*true[^}]*\}/,
     );
     expect(cargo).toMatch(
-      /e2e-runtime\s*=\s*\[\s*"dep:objc2-screen-capture-kit",\s*"dep:tauri-plugin-wdio",\s*"dep:tauri-plugin-wdio-webdriver",\s*"dep:tauri-plugin-crystal-e2e-runtime",?\s*\]/,
+      /e2e-runtime\s*=\s*\[\s*"render-core\/input-presentation-probe",\s*"objc2-quartz-core\/CABase",\s*"dep:objc2-screen-capture-kit",\s*"dep:tauri-plugin-wdio",\s*"dep:tauri-plugin-wdio-webdriver",\s*"dep:tauri-plugin-crystal-e2e-runtime",?\s*\]/,
     );
     expect(cargo).toMatch(
       /tauri-plugin-wdio-webdriver\s*=\s*\{[^}]*version\s*=\s*"1"[^}]*optional\s*=\s*true[^}]*\}/,

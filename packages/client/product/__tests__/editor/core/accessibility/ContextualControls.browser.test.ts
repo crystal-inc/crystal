@@ -10,6 +10,7 @@ import {
 import type { Point, ViewportState } from '@repo/engine/geometry';
 import {
   SELECTION_HANDLE_SIZE,
+  SELECTION_RESIZE_HIT_RADIUS,
   SELECTION_ROTATE_ZONE,
 } from '@repo/renderer/config';
 import { uniformValue } from '@repo/shared';
@@ -142,9 +143,8 @@ function rotationAnchor(corner: Point, center: Point): Point {
   const dx = corner.x - center.x;
   const dy = corner.y - center.y;
   const length = Math.hypot(dx, dy) || 1;
-  const resizeRadius = SELECTION_HANDLE_SIZE / 2 + 2;
   const rotateRadius = SELECTION_HANDLE_SIZE / 2 + SELECTION_ROTATE_ZONE;
-  const radius = (resizeRadius + rotateRadius) / 2;
+  const radius = (SELECTION_RESIZE_HIT_RADIUS + rotateRadius) / 2;
   return {
     x: corner.x + (dx / length) * radius,
     y: corner.y + (dy / length) * radius,

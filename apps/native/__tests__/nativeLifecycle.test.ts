@@ -57,16 +57,12 @@ describe('native lifecycle', () => {
     );
   });
 
-  it('registers the hosted server callback on a separate dev app with local AI and MCP bundled', async () => {
+  it('registers the hosted server callback on a separate dev app with local AI and MCP bundled, without a Node runtime', async () => {
     const steps: NativeProcessStep[] = [];
     const files: string[] = [];
-    const refreshed: string[] = [];
     await runNativeLifecycle('dev', {
       repoRoot: '/workspace/crystal',
       credentialSigning,
-      refreshLocalAiManifest: async (app) => {
-        refreshed.push(app);
-      },
       readFile: readNativeFile,
       env: {
         ...devStackEnv(devStack(0)),
@@ -108,12 +104,12 @@ describe('native lifecycle', () => {
           step.args.includes('@crystal/mcp') && step.args.includes('build'),
       ),
     ).toBe(true);
+    // The helpers' Node runtime is installed by the app, never signed into the bundle.
     expect(
       steps.some((step) =>
-        step.args.some((arg) => arg.endsWith('/local-ai/bin/node')),
+        step.args.some((arg) => arg.includes('/local-ai/bin/')),
       ),
-    ).toBe(true);
-    expect(refreshed).toHaveLength(1);
+    ).toBe(false);
     expect(
       files.some(
         (file) =>
@@ -135,7 +131,6 @@ describe('native lifecycle', () => {
     await runNativeLifecycle('dev', {
       repoRoot: '/workspace/crystal',
       credentialSigning,
-      refreshLocalAiManifest: async () => {},
       readFile: (path) =>
         path.endsWith('/index.html')
           ? nativeIndexHtml
@@ -299,7 +294,6 @@ describe('native lifecycle', () => {
     await runNativeLifecycle('dev', {
       repoRoot: '/workspace/crystal',
       credentialSigning,
-      refreshLocalAiManifest: async () => {},
       readFile: readNativeFile,
       waitForDevServer,
       env: {},
@@ -338,7 +332,6 @@ describe('native lifecycle', () => {
       runNativeLifecycle('dev', {
         repoRoot: '/workspace/crystal',
         credentialSigning,
-        refreshLocalAiManifest: async () => {},
         readFile: readNativeFile,
         waitForDevServer: () => Promise.resolve(),
         realpath: () => '/canonical/worktree',
@@ -375,7 +368,6 @@ describe('native lifecycle', () => {
       runNativeLifecycle('dev', {
         repoRoot: '/workspace/crystal',
         credentialSigning,
-        refreshLocalAiManifest: async () => {},
         readFile: readNativeFile,
         waitForDevServer: () => Promise.resolve(),
         realpath: () => '/canonical/worktree',
@@ -405,7 +397,6 @@ describe('native lifecycle', () => {
     await expect(
       runNativeLifecycle('dev', {
         repoRoot: '/workspace/crystal',
-        refreshLocalAiManifest: async () => {},
         readFile: () => JSON.stringify({ identifier: 'com.crystal.design' }),
         realpath: () => '/canonical/worktree',
         credentialSigning: () => {
@@ -430,7 +421,6 @@ describe('native lifecycle', () => {
     await runNativeLifecycle('release', {
       repoRoot: '/workspace/crystal',
       credentialSigning,
-      refreshLocalAiManifest: async () => {},
       env: { VITE_API_URL: 'https://api.example.test' },
       readFile: (path) =>
         path.endsWith('/Info.plist')
@@ -529,16 +519,6 @@ describe('native lifecycle', () => {
           '--force',
           '--sign',
           'Apple Development: Crystal',
-          '/tmp/crystal-release-app-bundles/898c3b4ab794/Crystal.app/Contents/Resources/local-ai/bin/node',
-        ],
-        cwd: '/workspace/crystal/apps/native/src-tauri',
-      },
-      {
-        command: 'codesign',
-        args: [
-          '--force',
-          '--sign',
-          'Apple Development: Crystal',
           '--entitlements',
           expect.stringContaining('/credentials.plist'),
           '/tmp/crystal-release-app-bundles/898c3b4ab794/Crystal.app',
@@ -574,7 +554,6 @@ describe('native lifecycle', () => {
     await runNativeLifecycle('release', {
       repoRoot: '/workspace/crystal',
       credentialSigning,
-      refreshLocalAiManifest: async () => {},
       env: devStackEnv(devStack(2)),
       readFile: (path) =>
         path.endsWith('/Info.plist')
@@ -633,7 +612,6 @@ describe('native lifecycle', () => {
     await runNativeLifecycle('e2e', {
       repoRoot: '/workspace/crystal',
       credentialSigning,
-      refreshLocalAiManifest: async () => {},
       readFile: (path) => {
         if (path.endsWith('tauri.e2e.conf.json')) {
           return JSON.stringify({ app: { withGlobalTauri: true } });
@@ -720,7 +698,6 @@ describe('native lifecycle', () => {
       'codesign',
       'codesign',
       'codesign',
-      'codesign',
     ]);
   });
 
@@ -786,7 +763,6 @@ it('binds the code-owned provider catalog to the actual release bundle before si
       events.push(path);
       resource = JSON.parse(content);
     },
-    refreshLocalAiManifest: async () => {},
     run: async (step) => {
       if (step.command === 'codesign') events.push('signed');
     },
@@ -837,7 +813,6 @@ it.each([undefined, 5])(
         expect(messages.at(-1)).toBe('Release step: copy-app started');
         copied = true;
       },
-      refreshLocalAiManifest: async () => {},
       run: async () => {
         if (count < phases.length) {
           expect(messages.at(-1)).toBe(

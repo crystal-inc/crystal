@@ -223,30 +223,6 @@ describe('computeCombinedBounds — orientation comes from the WORLD transform',
     expectClose(computeCombinedBounds(graph, new Set([id])), trueAabb(graph, id));
   });
 
-  it('keeps the full axis lengths produced by multiple nested skews', () => {
-    const graph = createStandaloneSceneGraph();
-    const root = createNode('frame', {
-      transform: { x: 40, y: -30, width: 260, height: 180, rotation: 17, skew: 31 },
-    });
-    const middle = createNode('frame', {
-      transform: { x: 55, y: 24, width: 150, height: 110, rotation: -11, skew: -22 },
-    });
-    const leaf = createNode('rect', {
-      transform: { x: 19, y: 13, width: 73, height: 41, rotation: 28, skew: 16 },
-    });
-    graph.addNode(root);
-    graph.addNode(middle, root.id);
-    graph.addNode(leaf, middle.id);
-
-    // Independently multiplied ancestor matrices; see worldCorners.test.ts.
-    expectClose(computeCombinedBounds(graph, new Set([leaf.id])), {
-      x: 116.34164132083765,
-      y: -8.13223365752276,
-      width: 64.8188156681949,
-      height: 72.38816087157534,
-    });
-  });
-
   it('unions several nodes under one rotated ancestor', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {

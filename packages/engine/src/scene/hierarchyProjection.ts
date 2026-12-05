@@ -8,28 +8,46 @@ export function affectsHierarchy(key: string): boolean {
   return key === SYS_PARENT_ID || key === SYS_PLACEMENT;
 }
 
-/** Adding below an existing parent or removing a leaf preserves a complete,
- * canonical forest. Other changes must use the full parent projection. */
+/** A removal keeps a canonical forest canonical when it orphans nobody: every
+ * child the node had is removed by the same batch (a whole subtree goes). */
+export function removalOrphansNone(
+  changes: ReadonlyMap<string, { readonly op: NodeOp }>,
+  children: Iterable<string>,
+): boolean {
+  for (const child of children)
+    if (changes.get(child)?.op !== 'removed') return false;
+  return true;
+}
+
+/** Added subtrees can attach to a canonical forest without reprojecting the
+ * page. Follow each new link once, accepting a chain only when it reaches a
+ * root, a surviving old node, or a previously checked chain. */
 export function preservesCanonicalForest(
   changes: ReadonlyMap<string, { readonly op: NodeOp }>,
   nodes: ReadonlyMap<string, unknown>,
   readParent: (id: string) => unknown,
-  hasChildren: (id: string) => boolean,
+  childrenOf: (id: string) => Iterable<string>,
+  canMaterialize: (id: string) => boolean,
 ): boolean {
-  for (const [id, { op }] of changes) {
+  const visited = new Map<string, string>();
+  for (const [start, { op }] of changes) {
     if (op === 'removed') {
-      if (hasChildren(id)) return false;
+      if (!removalOrphansNone(changes, childrenOf(start))) return false;
       continue;
     }
     if (op !== 'added') return false;
-    const parentId = readParent(id);
-    if (parentId === null) continue;
-    if (
-      typeof parentId !== 'string' ||
-      parentId === id ||
-      !nodes.has(parentId) ||
-      changes.get(parentId)?.op === 'removed'
-    ) return false;
+    let id = start;
+    while (!visited.has(id)) {
+      visited.set(id, start);
+      const parent = readParent(id);
+      if (parent === null) break;
+      if (typeof parent !== 'string' || parent === id) return false;
+      const parentOp = changes.get(parent)?.op;
+      if (nodes.has(parent) && parentOp !== 'removed') break;
+      if (parentOp !== 'added' || visited.get(parent) === start || !canMaterialize(parent))
+        return false;
+      id = parent;
+    }
   }
   return true;
 }

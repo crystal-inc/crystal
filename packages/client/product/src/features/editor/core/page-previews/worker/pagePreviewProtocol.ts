@@ -58,7 +58,6 @@ export type PagePreviewWorkerRequest =
 
 export type PagePreviewWorkerReply =
   /** The worker's module has run; nothing posted before this is guaranteed to arrive. */
-  | { readonly type: 'started' }
   | { readonly type: 'ready'; readonly webgl2: boolean }
   | {
       readonly type: 'needFonts';

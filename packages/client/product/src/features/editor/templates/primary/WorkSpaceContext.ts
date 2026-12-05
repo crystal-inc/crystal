@@ -40,7 +40,10 @@ import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { WorkspaceEditDeniedError } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { useAgentQueryCache } from '@/features/agent/queries/useAgentQueryCache';
-import { useAgentModels } from '@/features/agent/queries/useAgentModels';
+import {
+  modelCatalogStatus,
+  useAgentModels,
+} from '@/features/agent/queries/useAgentModels';
 import { useAgentSessions } from '@/features/agent/queries/useAgentSessions';
 import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { agentMessageText } from '@/features/agent/domain/agentDraft';
@@ -53,6 +56,8 @@ export interface WorkSpaceSessionItem {
   readonly id: string;
   readonly title: string;
   readonly running: boolean;
+  /** The last turn was stopped and can be resumed. */
+  readonly paused: boolean;
 }
 
 /** What the left work-space panel shows. */
@@ -233,7 +238,7 @@ export function useWorkSpaceValue({
     [setPresentation],
   );
   const catalog = service ? modelsQuery.data : undefined;
-  const catalogFailed = modelsQuery.isError;
+  const settledStatus = modelCatalogStatus(modelsQuery);
   const refetchModels = modelsQuery.refetch;
   const listed = service ? sessionsQuery.data : undefined;
   const [leftView, setLeftView] = useState<LeftWorkSpaceView>('tokens');
@@ -243,9 +248,7 @@ export function useWorkSpaceValue({
     const models = catalog?.models ?? [];
     const catalogStatus: AgentModelCatalogStatus = catalog
       ? 'ready'
-      : catalogFailed
-        ? 'error'
-        : 'loading';
+      : settledStatus;
     const available = modelPickerChoices(models);
     const deviceChoices = available.filter(
       (candidate) => candidate.executionLocation === 'device',
@@ -259,6 +262,7 @@ export function useWorkSpaceValue({
       running:
         session.lastTurn !== null &&
         ACTIVE_STATUSES.has(session.lastTurn.status),
+      paused: session.lastTurn?.status === 'paused',
     }));
     const launchChat = (
       content: string,
@@ -517,7 +521,7 @@ export function useWorkSpaceValue({
     view,
     documentId,
     catalog,
-    catalogFailed,
+    settledStatus,
     refetchModels,
     listed,
     service,

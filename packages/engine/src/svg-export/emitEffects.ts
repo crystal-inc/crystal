@@ -58,7 +58,7 @@ export function emitEffectsFilter(
       ctx.addDegradation('program-unsupported', 'program effect has no SVG equivalent');
       continue;
     }
-    // CRY-88's never-silent tightening is scoped to document-region export.
+    // The never-silent tightening is scoped to document-region export.
     // Ordinary subtree SVG reporting is an established public behavior and the
     // ticket explicitly requires it to remain unchanged.
     if (bounds && (e.spread ?? 0) !== 0) {

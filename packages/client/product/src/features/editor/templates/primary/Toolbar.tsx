@@ -13,13 +13,18 @@ import {
 } from '@/features/editor/core/hooks';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { TokenEditorPopover } from '@/features/tokens/panel/editor/TokenEditorPopover';
-import { AiChatInput, AiNotices, aiNoticeDomId } from '@/features/editor/ui/ai';
+import {
+  AiChatInput,
+  AiNotices,
+  aiNoticesDescriptionId,
+} from '@/features/editor/ui/ai';
 import {
   composerNotices,
   type AgentModelCatalogStatus,
 } from '@/features/ai-agent/domain/aiNotices';
 import { Toolbar } from '@/features/editor/ui/toolbar';
 import { EditorToolBars } from './EditorToolBars';
+import { useOpenSettings } from '@/features/settings/useOpenSettings';
 
 function ToolbarAiChatInput({
   autoFocus,
@@ -40,6 +45,7 @@ function ToolbarAiChatInput({
   onSelectModel(modelId: string): void;
   onSubmit(content: string, modelId?: string): boolean;
 }) {
+  const openAgentSettings = useOpenSettings('agents');
   const [value, setValue] = useState('');
   const notices = composerNotices({
     catalog: {
@@ -54,19 +60,17 @@ function ToolbarAiChatInput({
       <AiNotices
         scope='editor-ai-prompt-notice'
         notices={notices}
-        handlers={{ 'reload-models': onReloadModels }}
+        handlers={{
+          'reload-models': onReloadModels,
+          'set-up-agents': openAgentSettings,
+        }}
       />
       <AiChatInput
         id='editor-ai-prompt'
-        descriptionId={
-          notices.length > 0
-            ? notices
-                .map((notice) =>
-                  aiNoticeDomId('editor-ai-prompt-notice', notice.id),
-                )
-                .join(' ')
-            : undefined
-        }
+        descriptionId={aiNoticesDescriptionId(
+          'editor-ai-prompt-notice',
+          notices,
+        )}
         actionLeading={
           <AiModelSelect
             value={modelId}

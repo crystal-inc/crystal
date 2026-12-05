@@ -70,4 +70,38 @@ describe('insertionPointsAfter', () => {
   it('has no point for a missing anchor', () => {
     expect(insertionPointAfter(seed(), 'missing')).toBeNull();
   });
+
+  it("reads each parent's child order once, however many copies it plans", () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createTestNode('frame'), id: 'p' });
+    const ids = Array.from({ length: 300 }, (_, i) => `n${i}`);
+    graph.batchUpdate(() => {
+      for (const id of ids)
+        graph.addNode({ ...createTestNode('rect'), id }, 'p');
+    });
+    let childReads = 0;
+    const counted = {
+      getNodeLive: (id: string) => graph.getNodeLive(id),
+      getChildIds: (parentId: string | null) => {
+        childReads += 1;
+        return graph.getChildIds(parentId);
+      },
+    };
+    // Planned in reverse: every copy still lands right after its own anchor.
+    const anchors = [...ids].reverse();
+    const points = insertionPointsAfter(counted, anchors);
+    expect(childReads).toBe(1);
+    graph.batchUpdate(() => {
+      points.forEach((point, i) => {
+        graph.addNode(
+          { ...createTestNode('rect'), id: `copy-${anchors[i]}` },
+          point!.parentId,
+          point!.index,
+        );
+      });
+    });
+    expect([...graph.getChildIds('p')]).toEqual(
+      ids.flatMap((id) => [id, `copy-${id}`]),
+    );
+  });
 });

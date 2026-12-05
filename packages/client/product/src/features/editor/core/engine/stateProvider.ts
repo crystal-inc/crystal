@@ -165,7 +165,7 @@ export function createStateProvider(
             let graph = owner.getGraph
               ? undefined
               : (mainCanvasViewState.scene.getState().graph ??
-                document.getPages()[0]?.sceneGraph);
+                document.getUserPages()[0]?.sceneGraph);
             const getGraph = () => {
               if (owner.getGraph) graph = owner.getGraph();
               else {
@@ -398,7 +398,7 @@ export function createStateProvider(
     getPages: () => {
       const doc = getDocument();
       if (!doc) return [];
-      return doc.getPages().map((p) => ({ id: p.id, name: p.name }));
+      return doc.getUserPages().map((p) => ({ id: p.id, name: p.name }));
     },
     getActivePageId: () => {
       const selected = state.page.getState().activePageId;

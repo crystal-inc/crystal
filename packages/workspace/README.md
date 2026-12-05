@@ -37,6 +37,7 @@ src/
 │   ├── types.ts              — Operation discriminated union, OperationResult<T>, 16 *Input shapes (InsertNodeInput, MoveNodeInput, WrapInContainerInput, …)
 │   ├── applyOpToLocalScene.ts — isolated preview interpreter (Operation → LocalScene ghosts)
 │   ├── insertNodeForest.ts   — insertNodeForest(doc, pageId, nodes, { label, parentId? }): one doc.atomic → batchUpdate → parents-first addNode → maybeCleanupNode sweep = a forest of pre-built nodes inserted as ONE undo. The shared "bulk import" insert step; both importers (web-import + .fig) route through it (callers sort to parents-first first).
+│   ├── addNodesOutsideHistory.ts — addNodesOutsideHistory(doc, pageId, nodes): page roots that are real content but never in undo history (add, the user's own edits and deletion, removal; removal finds them on whichever page they moved to and keeps anything else put inside them) — a stand-in a background job owns, e.g. an import's placeholder frame
 │   ├── createImportedWorkspace.ts — createImportedWorkspace({ workspaceId, workspaceName, register }, populate): the shared "import → NEW workspace" document orchestration. The product application supplies the canonical ID and metadata callback; this helper owns the pooled WorkspaceDoc open, populate-before-register transaction boundary, failure cleanup, and warm handoff lifecycle. Successful imports hold their document until editor bootstrap claims the handoff (or the safety net expires), so the pool refcount never drops to zero during navigation.
 │   ├── values/                — direct atomic Property-source prepare+edit, indexed propagation, and consumer routing
 │   └── candidate/            — retained document compatibility helpers
@@ -181,7 +182,16 @@ wrappers stamp the right origin:
   of `await`s inside). The method always returns `Promise<T>`. Every Y.Doc write inside
   becomes:
   - one entry on the undo stack, labeled
-  - one outbound update bundle for collaboration peers
+  - one outbound update bundle for collaboration peers: on Yjs the action
+    holds the document (`outboundHeld` / `onOutboundRelease`) and the realtime
+    client sends every local update written meanwhile — chunks across `await`s
+    and the rollback compensation included — as one `Y.mergeUpdates` record on
+    release (a lone update unchanged; split at 64 MiB, or the inline frame size
+    without a staged transport). Local persistence still writes per transaction,
+    and a hosted document's durable outbox keeps each update of a hold that
+    outlives the task that wrote it until its merged record is durable, so a
+    closed tab loses nothing. The hold ends with
+    the action on every path (commit, rollback, a failed commit step).
   - one IndexedDB flush
   - one selection sidecar snapshot
 
@@ -271,13 +281,42 @@ through it. Memory is therefore bounded by what the at most 100 + 100 entries re
 **Atomic rollback.** A failed atomic is rolled back by `HistoryManager.rollbackScope`
 from the steps the action recorded — one compensation transaction, newest first, theirs
 wins — then the action's entries are dropped (each emits `stack-item-popped`, with
-`activeHistoryAction === 'rollback'`) and the detached redo branch is restored. While an
-action is open, other writers' transactions are observed: a key a peer wrote during the
-action re-bases the action's step on the peer's value (rollback stops there, it never
+`activeHistoryAction === 'rollback'`) and the detached redo branch is restored, unless
+another tracked writer's entries (typing) remain from the action's time, which invalidate
+it as a commit would. While an action is open, other writers' transactions — including a held
+action's (below) — are observed: a key a peer wrote during the action re-bases the action's step on the peer's value (rollback stops there, it never
 writes past it), and an entity the action created is NOT removed while content a peer
 wrote into it during the action survives (a remote node on a page the action added, text
 typed into a body it created) — the action's own writes inside still go. This replaces
 the earlier `Y.UndoManager.deleteFilter` / remote-dependency / metadata-journal machinery.
+
+**Held actions and nodes outside history.** `doc.holdAction(label)` writes one action
+over time in the background (authored, outside the action queue) without touching
+either stack; `commit()` lands everything it wrote as one labelled entry on top, as if
+made at that moment (redo is dropped, as by any new action), and `discard()` leaves the
+writes outside history. `doc.keepNodesOutOfHistory(ids)` (by node id, on any page)
+drops the steps on those nodes, whoever writes them, so undo and redo can neither take
+them back nor bring them back. Their appearing and disappearing never enters history;
+their other changes do only when the same transaction changed other nodes, so that
+action undoes whole (a wrap that took one in). A held action's own writes are never
+dropped. `doc.writeOutsideHistory(fn)` writes as the user without an entry;
+`doc.writeFollowingUp(fn)` completes an edit already made (content moved back
+out of where it was put): its property changes join the newest entry that wrote
+a value they replace, so undoing that edit undoes both, and anything no entry
+wrote stays outside history.
+`addNodesOutsideHistory` (operations) composes the two; its removal moves anything not
+its own out first, keeping its place on the canvas.
+
+**Other tracked writers during an action.** A long action (sliced Duplicate page,
+imports, a sliced `applyPatch`) stays one entry holding only its own writes (its origin
+and the document's). Another tracked writer — typing through the ProseMirror binding —
+keeps entries of its own, coalescing only with its own writes in the 500 ms window. A
+rollback takes only the action's entries: the typing entries stay, and the action's
+steps over keys the user typed roll back to the typed value. When the action writes a
+key after typing whose entry sits above the action's, undoing the typing finds its
+value gone, so undoing the action restores the key past the typing, to what it was
+before either. These rules cover properties; interleaved entity lifecycle and text-body
+steps keep plain stack order.
 
 Intended differences from `Y.UndoManager` (pinned by `__tests__/history/history-semantics.test.ts`,
 everything else by the differential property test in `__tests__/history/invariants/`,
@@ -352,7 +391,23 @@ Both are wired in `WorkspaceDoc.bootstrapPage`: each page gets merged hooks from
 
 The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynced()` before handing the doc out — hooks and seeding run on a hydrated document, never a half-loaded one.
 
-## Captured web behaviors
+## Imports that hold their place
+
+`beginPlaceholderImport` (`@repo/workspace/operations`) adds an empty frame where the
+content will land, outside undo history, so undo while the import loads works on the
+user's own actions and never takes the frame away or brings one back (deleting it
+cancels the import). While it loads, a frame holds nobody else's content (whatever is
+put in it moves out at once, in place, as part of the edit that put it there) and the content stays out of the user's history.
+The content is a held action written hidden in slices (or visible
+while a canvas keeps it off screen; `hide` hides it from then on); `reveal`
+puts each root in its frame's place as that action's one undo entry, and removes the
+frames outside history. From the first content write to the reveal or cancel the
+document's outbound updates are held (this device's other edits too), so peers never
+see the content, hidden or staged, before it shows. One undo then takes the page back, one redo restores it, and
+neither ever shows a frame again. A reveal that cannot show the content takes
+it back as a cancel does, so hidden content never lands in history.
+
+## Captured web pages
 
 Captured layout is verified against native geometry before being applied.
 `capturedVerticalFlow` represents unequal block/column margins and per-child
@@ -373,39 +428,27 @@ The captured SVG view is preserved; responsive aspect-fit coupling after a chang
 of aspect ratio remains a diagnosed native constraint limitation.
 
 `web-import/convertWebLayers.ts` converts captured layers to `SourceImportIR`
-for both dashboard and Insert imports. After assigning every node its final id,
-`applyCapturedBehaviors` resolves source identities into normal behavior entries:
-same-document anchors, conservative fixed/sticky header scroll behavior, and
-captured own-layer CSS hover/active/focus-visible endpoints. These travel with
-the document into the HTML preview runtime. Measured text fragments do
-not duplicate their source element's interaction, and text coalescing preserves
-interaction-bearing elements and referenced targets.
+for both dashboard and Insert imports. An import creates no behavior entries:
+links, hover states, sticky headers, local scroll areas and their controls
+arrive as plain layers, and the HTML preview shows the page as captured.
 
-Native scroll owners retain their measured content space, nonzero/RTL offset,
-loop endpoints and observed controls. Pinned stories lower to one placed instance
-and editable component variants beside the website; only the website is a
-placement root. The HTML runtime switches the active variant, preserves the
-document's normal continuation and releases listeners on patch/disposal. Control lookup is
-scoped to the active occurrence, so inactive alternatives do not log missing
-controls and nested native arrows do not operate the containing story.
-
-Viewport pinning uses browser-native sticky positioning for fixed/sticky
-headers and pinned stories. The shared `capturedScrollPin` controller owns a
-transient sticky travel extent, preserving the layout writer's authored box;
-scroll handlers select variants and controls without translating the pinned
-body. Bounded ancestor geometry subscriptions keep both the pin and active
-scene current across live edits and reparenting. Disposal restores owned styles
-and releases those subscriptions. Generated scripts are document content, so
-converter updates apply to new imports rather than rewriting persisted scripts.
-
-Generated scripts resolve declared `nodeRefs` through frozen `crystal.refs`.
-Copy/Insert remaps those structural references with the complete forest,
-including sibling component definitions; opaque JS is never string-rewritten.
-Anchor targets follow source DOM order even when paint ordering differs.
-Activation scrolls the preview window to the document target. Imported scripts
-come from validated metadata; source handlers are never copied. Cross-page
-navigation, opaque controls, incomplete states and unsafe positioning retain
-located `Interaction` diagnostics.
+A scroll-pinned story lowers to one placed instance showing its first screen,
+with every screen it had as an editable variant in a component set beside the
+website (only the website is a placement root). Its screens stand level with
+the story; sets of stories close together stack without overlapping. A set is
+written as its auto-fit leaves it (`autoFitInset` around its variants, sizes in
+whole pixels), after the variants' layout is inferred, so the first geometry
+pass after the import finds nothing to refit. A capture takes
+the scroll distance out at the source (see `@repo/web-capture`) and reports
+none left; for what a capture still reports (an older capture, a track the
+browser could not shorten) the distance is taken out of the page before auto
+layout is inferred: at every level from the story up to the page, what starts
+below that band moves up, and the parent and plain frames spanning the band get
+shorter, the same rule applied to what each of those frames holds (a
+`min-height` that held the band open is lowered with them). It is
+all or nothing: content inside the band, a box that cannot be shortened (an
+image, an instance) or a turned level keeps the page as captured, with an
+`Interaction` warning.
 
 ## Comments
 
@@ -434,6 +477,28 @@ thrown on. Older clients reject a document carrying this root
 `doc.addImage(hash, bytes)` / `getImage(hash)` and `doc.addFont({ id, family, weight, italic, bytes })` / `getFont(id)` / `getFonts()` are document resource registries. Font resources retain their exact text tuple, letting isolated renderers match cloned document bytes to serialized text runs without guessing from an opaque resource id. Both registries copy on write and read so callers cannot mutate CRDT-owned byte arrays through shared references. The registries stay outside history: immutable, content-addressed resources may outlive the node that currently references them.
 
 **Images outside the document.** An image key is its bytes' SHA-256 (`computeImageHash`, 64 hex). When the host installs a store with `installWorkspaceImageStoreProvider(provider)`, `addImage` hands bytes under such a key to that document's `WorkspaceImageStore` instead of the `images` map, so they are never part of a snapshot, a bootstrap or the document's IndexedDB copy; images staged by an atomic action go the same way and need no rollback, an orphan under its own digest being harmless. `getImage` answers from the map, then from the store's memory; `loadImage(key)` also lets the store fetch. Keys minted before SHA-256 (40-hex FNV) stay in the map and are read from there. An entry of the map may instead hold a marker (`encodeStoredImageRef`) naming the SHA-256 its bytes moved to; `getImage` / `loadImage` resolve it through the store, so references to the old key keep working without rewriting any node. `hasImage` answers whether a key is referenced at all, held or moved, and is what producers dedup on. `loadWorkspaceImage(workspaceId, key)` reads a store without an open document. Without a provider every image stays in the document, as before.
+
+## Page roles and the library page
+
+A page may carry a `role` (`PageRole`, page key `role`); absent, or any value but
+`library`, is an ordinary page. A **library page** holds component definitions
+the document uses but nobody works on — the copies a `.fig` file keeps on its
+internal canvas, and later the copies of components used from a library. A
+document has at most one: `ensureLibraryPage()` answers it, adding it as
+`Library components` (after every page, in no group) when there is none, and
+every writer adds to it; `getLibraryPage()` is the first in page order if a merge
+ever left two. `addPage(name, { id, role })` writes the role with the page, and
+duplicating a page copies it.
+
+`getPages()` stays every page: indexes, export, persistence and the format read
+it. `getUserPages()` is the pages a user works on, without the internal ones
+(`isInternalPage`: a library page, or the legacy `__samples__` page a removed
+feature kept hidden by name). `finalizeSourceImport` writes an IR page whose
+`meta.role` is `library` to the library page (created outside history, so undoing
+the import is one step and leaves only the empty hidden page), never renamed, and
+maps the other
+IR pages onto user pages only. The role is an open page property: no schema
+change, and a client older than it shows the page as an ordinary one.
 
 ## Page canvas background
 

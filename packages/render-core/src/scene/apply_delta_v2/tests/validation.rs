@@ -461,3 +461,34 @@ fn recursive_removal_discards_descendant_readback_revisions() {
     assert_eq!(pool.text_readback_revision(2), 1);
     assert!(pool.version_of(2) > old_stamp);
 }
+
+#[test]
+fn every_record_reports_what_it_changed_merged_per_id() {
+    use crate::scene::shape::NodeChange as C;
+    let mut pool = ShapesPool::new();
+    apply_delta_v2(&mut pool, &buffer_frame_three_children()).unwrap();
+    let mut buf = Vec::new();
+    write_header(&mut buf, 6, false);
+    let mut moved = CoreSpec::new(2, 1, KIND_RECT);
+    moved.x = 4.;
+    write_upsert(&mut buf, &moved, &[]);
+    let mut painted = CoreSpec::new(3, 1, KIND_RECT);
+    painted.section_mask = SECTION_BIT_FILLS;
+    let fills = fills_section(&[fill_solid_bytes(true, BLEND_NORMAL, 1., 0x336699ff)]);
+    write_upsert(&mut buf, &painted, &fills);
+    painted.opacity = 0.5;
+    write_upsert(&mut buf, &painted, &fills);
+    write_upsert(&mut buf, &CoreSpec::new(5, 4, KIND_RECT), &[]);
+    write_reorder(&mut buf, 1, &[4, 2, 3]);
+    write_remove(&mut buf, 4);
+    let applied = apply_delta_v2(&mut pool, &buf).unwrap();
+    let expected = [
+        (2, C::PLACEMENT),
+        (3, C::BODY | C::SCOPE),
+        (4, C::ORDER | C::HIERARCHY),
+        (5, C::HIERARCHY | C::BODY),
+    ];
+    assert_eq!(applied.changes, expected.into_iter().collect());
+    let bulk = apply_delta_v2(&mut pool, &buffer_frame_three_children()).unwrap();
+    assert!(bulk.changes.is_empty(), "a bulk replaces everything and reports nothing");
+}

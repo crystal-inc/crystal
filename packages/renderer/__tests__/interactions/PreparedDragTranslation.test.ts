@@ -14,39 +14,40 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { parentPlacement } from '../../src/interactions/helpers/parentPlacement';
 import { PreparedDragTranslation } from '../../src/interactions/gestures/NodeDragInteraction/PreparedDragTranslation';
 
-it.each([
-  'rect',
-  'ellipse',
-  'path',
-  'polygon',
-  'star',
-  'line',
-  'arrow',
-  'frame',
-  'text',
-  'image',
-] satisfies NodeType[])(
-  '%s: matches the existing placement rule under root, plain and affine parents',
-  (type) => {
-    const graph = createStandaloneSceneGraph();
-    const affine: Affine2D = {
-      a: 0.8,
-      b: 0.3,
-      c: -0.2,
-      d: 1.1,
-      tx: 123.75,
-      ty: -46.2,
-    };
-    graph.addNode({
-      ...createNode('frame', { transform: { x: 50, y: -20 } }),
-      id: 'plain',
-    });
-    graph.addNode({
-      ...createNode('frame', {
-        children: { clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT },
-      }),
-      id: 'flex',
-    });
+it('uses the same placement rules for every draggable node type under root, plain and affine parents', () => {
+  const types = [
+    'rect',
+    'ellipse',
+    'path',
+    'polygon',
+    'star',
+    'line',
+    'arrow',
+    'frame',
+    'text',
+    'image',
+  ] satisfies NodeType[];
+  const graph = createStandaloneSceneGraph();
+  const affine: Affine2D = {
+    a: 0.8,
+    b: 0.3,
+    c: -0.2,
+    d: 1.1,
+    tx: 123.75,
+    ty: -46.2,
+  };
+  graph.addNode({
+    ...createNode('frame', { transform: { x: 50, y: -20 } }),
+    id: 'plain',
+  });
+  graph.addNode({
+    ...createNode('frame', {
+      children: { clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT },
+    }),
+    id: 'flex',
+  });
+  const idsByType = new Map<NodeType, string[]>();
+  for (const type of types) {
     const ids: string[] = [];
     for (const parentId of [null, 'plain', 'flex'])
       for (const absolute of [false, true]) {
@@ -61,108 +62,119 @@ it.each([
               }
             : {}),
         });
-        node.id = `${parentId}-${absolute}`;
+        node.id = `${type}:${parentId}-${absolute}`;
         graph.addNode(node, parentId, undefined, {
           preserveFractionalPosition: true,
         });
         ids.push(node.id);
       }
-    const starts = new Map(ids.map((id) => [id, getWorldTransform(graph, id)]));
-    const primary = ids[0]!;
-    const start = starts.get(primary)!;
-    const others = new Map(starts);
-    others.delete(primary);
-    const read = vi.spyOn(graph, 'getNode');
-    const prepared = PreparedDragTranslation.prepare({
-      graph,
-      sourceGraph: graph,
-      sourceVersion: graph.getVersion(),
-      primaryId: primary,
-      primaryStart: start,
-      otherStarts: others,
-      carriedIds: new Set(ids),
-      autoLayoutAffine: () => affine,
-    })!;
-    const before = graph.getAllNodes();
-    for (const delta of [
-      { x: 0.137, y: -0.211 },
-      { x: 30, y: -40 },
-      { x: -20.501, y: 15.499 },
-    ]) {
+    idsByType.set(type, ids);
+  }
+  const read = vi.spyOn(graph, 'getNode');
+  try {
+    for (const [type, ids] of idsByType) {
+      const starts = new Map(
+        ids.map((id) => [id, getWorldTransform(graph, id)]),
+      );
+      const primary = ids[0]!;
+      const start = starts.get(primary)!;
+      const others = new Map(starts);
+      others.delete(primary);
       read.mockClear();
-      const frame = prepared.project({
-        x: start.x + delta.x,
-        y: start.y + delta.y,
-      });
-      expect(read).not.toHaveBeenCalled();
-      const overrides = new Map<string, unknown>();
-      let minX = Infinity,
-        minY = Infinity,
-        maxX = -Infinity,
-        maxY = -Infinity;
-      const dx = start.x + delta.x - start.x,
-        dy = start.y + delta.y - start.y;
-      for (const id of ids) {
-        const node = graph.getNode(id)!;
-        const point = starts.get(id)!;
-        let target =
-          id === primary
-            ? { x: start.x + delta.x, y: start.y + delta.y }
-            : { x: point.x + dx, y: point.y + dy };
-        if (!isCurrentFlexFlowChild(node)) {
-          if (node.parentId === null)
-            target = normalizeTransformForWrite(type, target);
-          else {
-            const placement = parentPlacement(
-              graph,
-              node.parentId,
-              () => affine,
-            );
-            target = placement.toWorld(
-              normalizeTransformForWrite(
-                type,
-                placement.toLocal(target, node.components.transform),
-              ),
-              node.components.transform,
-            );
-          }
-        }
-        overrides.set(id, {
-          transform: { ...node.components.transform, ...target },
+      const prepared = PreparedDragTranslation.prepare({
+        graph,
+        sourceGraph: graph,
+        sourceVersion: graph.getVersion(),
+        primaryId: primary,
+        primaryStart: start,
+        otherStarts: others,
+        carriedIds: new Set(ids),
+        autoLayoutAffine: () => affine,
+      })!;
+      const before = graph.getAllNodes();
+      for (const delta of [
+        { x: 0.137, y: -0.211 },
+        { x: 30, y: -40 },
+        { x: -20.501, y: 15.499 },
+      ]) {
+        read.mockClear();
+        const frame = prepared.project({
+          x: start.x + delta.x,
+          y: start.y + delta.y,
         });
-        minX = Math.min(
-          minX,
-          target.x,
-          target.x + node.components.transform.width,
-        );
-        minY = Math.min(
-          minY,
-          target.y,
-          target.y + node.components.transform.height,
-        );
-        maxX = Math.max(
-          maxX,
-          target.x,
-          target.x + node.components.transform.width,
-        );
-        maxY = Math.max(
-          maxY,
-          target.y,
-          target.y + node.components.transform.height,
-        );
+        expect(read).not.toHaveBeenCalled();
+        const overrides = new Map<string, unknown>();
+        let minX = Infinity,
+          minY = Infinity,
+          maxX = -Infinity,
+          maxY = -Infinity;
+        const dx = start.x + delta.x - start.x,
+          dy = start.y + delta.y - start.y;
+        for (const id of ids) {
+          const node = graph.getNode(id)!;
+          const point = starts.get(id)!;
+          let target =
+            id === primary
+              ? { x: start.x + delta.x, y: start.y + delta.y }
+              : { x: point.x + dx, y: point.y + dy };
+          if (!isCurrentFlexFlowChild(node)) {
+            if (node.parentId === null)
+              target = normalizeTransformForWrite(type, target);
+            else {
+              const placement = parentPlacement(
+                graph,
+                node.parentId,
+                () => affine,
+              );
+              target = placement.toWorld(
+                normalizeTransformForWrite(
+                  type,
+                  placement.toLocal(target, node.components.transform),
+                ),
+                node.components.transform,
+              );
+            }
+          }
+          overrides.set(id, {
+            transform: { ...node.components.transform, ...target },
+          });
+          minX = Math.min(
+            minX,
+            target.x,
+            target.x + node.components.transform.width,
+          );
+          minY = Math.min(
+            minY,
+            target.y,
+            target.y + node.components.transform.height,
+          );
+          maxX = Math.max(
+            maxX,
+            target.x,
+            target.x + node.components.transform.width,
+          );
+          maxY = Math.max(
+            maxY,
+            target.y,
+            target.y + node.components.transform.height,
+          );
+        }
+        expect(frame.presence.overrides).toEqual(overrides);
+        expect(frame.bounds).toEqual({
+          x: minX,
+          y: minY,
+          width: maxX - minX,
+          height: maxY - minY,
+        });
       }
-      expect(frame.presence.overrides).toEqual(overrides);
-      expect(frame.bounds).toEqual({
-        x: minX,
-        y: minY,
-        width: maxX - minX,
-        height: maxY - minY,
-      });
+      expect(graph.getAllNodes()).toBe(before);
+      prepared.dispose();
     }
-    expect(graph.getAllNodes()).toBe(before);
+  } finally {
+    read.mockRestore();
     graph.destroy();
-  },
-);
+  }
+});
 
 it('owns stable membership and keeps earlier snapshots unchanged after later moves and source cleanup', () => {
   const graph = createStandaloneSceneGraph();

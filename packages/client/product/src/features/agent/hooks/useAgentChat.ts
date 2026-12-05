@@ -8,6 +8,7 @@ import {
   type AiNotice,
 } from '@/features/ai-agent/domain/aiNotices';
 import { zoomToNodes } from '@/features/editor/core/operations/viewport/zoomToNodes';
+import { selectAndFrameNodes } from '@/features/editor/core/operations/viewport/selectAndFrameNodes';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useAgentSessionService } from '../context/AgentSessionContext';
 import type { AgentChatValue } from '../domain/agentChatView';
@@ -66,7 +67,7 @@ export function useAgentChat(input: UseAgentChatInput): AgentChatValue {
 
   const zoomToFrame = (frameId: string): void => {
     if (canvas && !canvas.binding.isCurrent()) return;
-    if (!zoomToNodes(doc, [frameId], ports)) {
+    if (!zoomToNodes(doc, [frameId], ports, canvas)) {
       if (input.sessionId !== null)
         setActionNotice({
           sessionId: input.sessionId,
@@ -75,6 +76,12 @@ export function useAgentChat(input: UseAgentChatInput): AgentChatValue {
       return;
     }
     setActionNotice(null);
+  };
+
+  // Changed layers are selected and framed together, on whichever page holds them.
+  const selectLayers = (ids: readonly string[]): void => {
+    if (canvas && !canvas.binding.isCurrent()) return;
+    selectAndFrameNodes(doc, ids, ports, canvas);
   };
 
   return {
@@ -89,6 +96,7 @@ export function useAgentChat(input: UseAgentChatInput): AgentChatValue {
       ...core.actions,
       undoTurn,
       zoomToFrame,
+      selectLayers,
       dismissNotice() {
         setActionNotice(null);
         core.actions.dismissNotice();

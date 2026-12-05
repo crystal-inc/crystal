@@ -25,7 +25,7 @@ use skia_safe::{
 };
 
 use crate::render::effects::{content_outset_per_side, reads_node_image};
-use crate::render::instances::resolved_painted_outset_per_side;
+use crate::render::instances::subtree_painted_outset_per_side;
 use crate::render::programs::{
     EffectBakeKey, EffectContent, EffectOccurrence, ProgramEffectUse, FALLBACK_MAX_TEXTURE_SIDE,
     MAX_EFFECT_BAKE_PIXELS,
@@ -81,9 +81,9 @@ pub(crate) fn linear_scale(m: &Matrix) -> f32 {
 
 /// The local box a node draws its body in: its box, or for text the laid-out
 /// block and its ink.
-fn body_rect(shape: &Shape, w: f32, h: f32, text: &dyn TextLayoutProvider) -> Rect {
+fn body_rect(pool: &dyn ShapeSource, text: &dyn TextLayoutProvider, overrides: Option<&OverrideContext>, shape: &Shape, w: f32, h: f32) -> Rect {
     if matches!(shape.kind, Kind::Text) {
-        let [l, t, r, b] = text_paint_extent(shape.text.as_ref(), w, h, text.layout(shape.id));
+        let [l, t, r, b] = text_paint_extent(shape.text.as_ref(), w, h, super::occurrence_paragraph(pool, text, overrides, shape, (w, h)));
         Rect::new(l, t, r, b)
     } else {
         Rect::new(0.0, 0.0, w, h)
@@ -106,9 +106,15 @@ pub(crate) fn effect_content_extent(
     eff: &EffectiveLocal,
 ) -> (Rect, bool) {
     let [l, t, r, b] = content_outset_per_side(shape);
-    let body = body_rect(shape, eff.w, eff.h, text);
+    let body = body_rect(pool, text, overrides, shape, eff.w, eff.h);
     let mut extent = Rect::new(body.left - l, body.top - t, body.right + r, body.bottom + b);
     if matches!(shape.kind, Kind::Frame) && shape.clip_content {
+        // An animated background can be shorter than the clip its children
+        // still paint through. Include that canonical clip in the shader input.
+        if !pool.children_of(shape.id).is_empty() {
+            let clip = modifiers.effective_local(shape);
+            extent.join(Rect::from_wh(clip.w, clip.h));
+        }
         return (extent, false);
     }
     let mut stack: Vec<(u32, Matrix)> = pool
@@ -133,8 +139,8 @@ pub(crate) fn effect_content_extent(
         }
         let local = modifiers.effective_local(child);
         let m = parent * local_matrix(&local);
-        let [l, t, r, b] = resolved_painted_outset_per_side(pool, child);
-        let body = body_rect(child, local.w, local.h, text);
+        let [l, t, r, b] = subtree_painted_outset_per_side(pool, child, modifiers, text);
+        let body = body_rect(pool, text, overrides, child, local.w, local.h);
         let bounds = Rect::new(body.left - l, body.top - t, body.right + r, body.bottom + b);
         extent.join(m.map_rect(bounds).0);
         if !(matches!(child.kind, Kind::Frame) && child.clip_content) {
@@ -210,7 +216,7 @@ pub(super) fn paint_effect_content(
     canvas: &Canvas,
     pass: &PaintPass,
     id: u32,
-    eff: &EffectiveLocal,
+    local: &Matrix,
     world: &Matrix,
     extent: Rect,
     density: f32,
@@ -218,7 +224,7 @@ pub(super) fn paint_effect_content(
     active: &mut ActivePath,
 ) -> Result<(), PaintWalkError> {
     canvas.clear(Color::TRANSPARENT);
-    let Some(to_local) = local_matrix(eff).invert() else {
+    let Some(to_local) = local.invert() else {
         return Ok(());
     };
     // The walk reads `factor × world scale` as a node's raster density; the
@@ -230,7 +236,6 @@ pub(super) fn paint_effect_content(
         density
     };
     let content_pass = PaintPass {
-        scene_reveals: &[],
         tile_world: Rect::new(f32::MIN, f32::MIN, f32::MAX, f32::MAX),
         factor,
         blur_sigma_cap: f32::INFINITY,
@@ -258,6 +263,7 @@ pub(super) fn paint_through_program_effects(
     pass: &PaintPass,
     shape: &Shape,
     eff: &EffectiveLocal,
+    local: &Matrix,
     world: &Matrix,
     scope: &NodeScope,
     depth: usize,
@@ -283,9 +289,8 @@ pub(super) fn paint_through_program_effects(
     }
     let first_wire = uses.first().map_or(0, |p| p.wire_id);
 
-    let local = local_matrix(eff);
     canvas.save();
-    canvas.concat(&local);
+    canvas.concat(local);
     // The output's raster density: what `pixelScale` reports and what an
     // on-demand bake aims for, so its image is as sharp as the pixels it feeds.
     let pixel_scale = linear_scale(&canvas.local_to_device_as_3x3());
@@ -293,6 +298,7 @@ pub(super) fn paint_through_program_effects(
         id: shape.id,
         shape,
         eff,
+        local,
         world,
         pixel_scale,
         first_wire,
@@ -365,6 +371,7 @@ struct ContentRequest<'a> {
     id: u32,
     shape: &'a Shape,
     eff: &'a EffectiveLocal,
+    local: &'a Matrix,
     world: &'a Matrix,
     pixel_scale: f32,
     first_wire: u32,
@@ -410,7 +417,8 @@ fn effect_content(
     depth: usize,
     active: &mut ActivePath,
 ) -> Result<Content, PaintWalkError> {
-    if pass.overrides.is_none() {
+    let transient = pass.scene_reveals.is_some_and(|plan| plan.changed_inputs.contains(&request.id));
+    if !transient && pass.overrides.is_none() {
         if let Some(content) = pass.programs.baked_effect_content(request.id) {
             return Ok(
                 if culled(pass, request.world, content_extent(&content), bleed) {
@@ -421,11 +429,12 @@ fn effect_content(
             );
         }
     }
-    let occurrence = EffectOccurrence::new(
+    let mut occurrence = EffectOccurrence::new(
         request.id,
         pass.overrides.map_or(0, |o| o.occurrence_key()),
         request.world,
     );
+    occurrence.revealed = transient;
     let override_wires = pass
         .overrides
         .map(|o| o.program_wire_ids())
@@ -492,7 +501,16 @@ fn effect_content(
             "on-demand effect bake budget of one render exhausted; \
              the rest bake on later renders",
         );
-        return Ok(match pass.programs.latest_effect_content(&occurrence) {
+        let stand_in = pass.programs.latest_effect_content(&occurrence).or_else(|| {
+            if !transient { return None; }
+            if pass.overrides.is_none() {
+                if let Some(content) = pass.programs.baked_effect_content(request.id) {
+                    return Some(content);
+                }
+            }
+            pass.programs.latest_effect_content(&EffectOccurrence { revealed: false, ..occurrence })
+        });
+        return Ok(match stand_in {
             Some(content) => Content::Ready(content),
             None => Content::Deferred,
         });
@@ -506,7 +524,7 @@ fn effect_content(
         surface.canvas(),
         pass,
         request.id,
-        request.eff,
+        request.local,
         request.world,
         extent,
         size.density,

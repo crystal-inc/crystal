@@ -1,7 +1,10 @@
 pub mod file_previews;
 mod file_opening;
 mod video_poster;
+pub mod downloads;
+pub mod node_runtime;
 pub mod provider_tools;
+pub mod setup;
 mod process;
 mod protocol;
 mod editor_diagnostics;

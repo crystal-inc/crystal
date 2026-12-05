@@ -24,7 +24,7 @@ function distanceAt(node: BaseNode, x: number, y: number): number | null {
 const SQUARE = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
 
 describe('nodeShapeDistance — the shape, not the box around it', () => {
-  it('refuses the empty corner beside a rotated rectangle', () => {
+  it('uses a rotated rectangle’s drawn edges for hits, distances, and finite reach', () => {
     const rect = createNode('rect', {
       transform: { ...SQUARE, rotation: 45 },
     });
@@ -37,12 +37,7 @@ describe('nodeShapeDistance — the shape, not the box around it', () => {
     // The turned corners ARE on it, and they lie outside the unturned box.
     expect(hitAt(rect, 50, -18)?.hit).toBe(true);
     expect(hitAt(rect, 50, 118)?.hit).toBe(true);
-  });
 
-  it('measures how far a point is from a rotated rectangle, not from its box', () => {
-    const rect = createNode('rect', {
-      transform: { ...SQUARE, rotation: 45 },
-    });
     // A 100×100 square turned 45° about (50,50) is a diamond whose upper-left
     // edge lies on x + y = 100 − 50·√2. The corner of the box it occupies is
     // that far from the edge, along the diagonal.
@@ -52,6 +47,19 @@ describe('nodeShapeDistance — the shape, not the box around it', () => {
     // Two units out along that edge's own normal is two units away.
     const off = edge / 2 - 2 * Math.SQRT1_2;
     expect(distanceAt(rect, off, off)).toBeCloseTo(2, 6);
+
+    const affine = nodeLocalAffine(rect);
+    const at = (away: number) => {
+      const c = edge / 2 - away * Math.SQRT1_2;
+      return { x: c, y: c };
+    };
+    expect(nodeShapeDistance(rect, affine, at(4), 5)).toBeLessThanOrEqual(5);
+    expect(nodeShapeDistance(rect, affine, at(6), 5)).toBeGreaterThan(5);
+    // The empty corner of the box it occupies is well beyond that reach, even
+    // though it is well inside the box.
+    expect(nodeShapeDistance(rect, affine, { x: 5, y: 5 }, 5)).toBeGreaterThan(
+      5,
+    );
   });
 
   it('follows a translated and skewed frame rather than an axis-aligned box', () => {
@@ -98,7 +106,7 @@ describe('nodeShapeDistance — the shape, not the box around it', () => {
     expect(hitAt(invisible, 50, 50)?.hit).toBe(true);
   });
 
-  it('is clickable along a hairline’s stroke and not beyond it', () => {
+  it('measures hairline clicks and distance relative to the drawn stroke', () => {
     const line = createNode('line', {
       transform: { x: 0, y: 50, width: 200, height: 1, rotation: 0 },
     });
@@ -108,11 +116,18 @@ describe('nodeShapeDistance — the shape, not the box around it', () => {
     expect(hitAt(line, 100, 50.9)?.hit).toBe(true);
     expect(hitAt(line, 100, 52)?.hit).toBe(false);
     expect(hitAt(line, 205, 50.5)?.hit).toBe(false);
+
+    // The 1-unit centred stroke paints half a unit either side of the segment
+    // down the line's middle, so four units below that band is four away.
+    expect(distanceAt(line, 100, 55)).toBeCloseTo(4, 6);
   });
 });
 
 describe('nodeShapeDistance — stroke widens it, effects do not', () => {
-  function withStroke(position: 'inside' | 'center' | 'outside', weight: number): BaseNode {
+  function withStroke(
+    position: 'inside' | 'center' | 'outside',
+    weight: number,
+  ): BaseNode {
     const rect = createNode('rect', { transform: SQUARE });
     return {
       ...rect,
@@ -133,7 +148,7 @@ describe('nodeShapeDistance — stroke widens it, effects do not', () => {
     };
   }
 
-  it('is clickable where a thick stroke is drawn', () => {
+  it('uses the placement of a thick stroke only while it is visible', () => {
     const outside = withStroke('outside', 10);
     expect(hitAt(outside, 108, 50)?.hit).toBe(true);
     expect(hitAt(outside, 112, 50)?.hit).toBe(false);
@@ -144,6 +159,19 @@ describe('nodeShapeDistance — stroke widens it, effects do not', () => {
 
     const inside = withStroke('inside', 10);
     expect(hitAt(inside, 101, 50)?.hit).toBe(false);
+
+    const hidden: BaseNode = {
+      ...outside,
+      components: {
+        ...outside.components,
+        strokes: {
+          strokes: [
+            { ...outside.components.strokes!.strokes[0]!, visible: false },
+          ],
+        },
+      },
+    };
+    expect(hitAt(hidden, 108, 50)?.hit).toBe(false);
   });
 
   function topBorderOnly(rotation: number): BaseNode {
@@ -187,7 +215,7 @@ describe('nodeShapeDistance — stroke widens it, effects do not', () => {
     expect(nodeShapeDistance(turned, affine, below)).toBeCloseTo(10, 6);
   });
 
-  it('keeps a per-side stroke’s reach asymmetric', () => {
+  it('uses the asymmetric border band for both point hits and measured distance', () => {
     const topOnly = topBorderOnly(0);
     // Drawn above, so clickable above.
     expect(hitAt(topOnly, 50, -15)?.hit).toBe(true);
@@ -199,10 +227,7 @@ describe('nodeShapeDistance — stroke widens it, effects do not', () => {
     expect(hitAt(topOnly, -15, 50)?.hit).toBe(false);
     // Nor diagonally off a corner, where only the top edge is near.
     expect(hitAt(topOnly, -10, -10)?.hit).toBe(false);
-  });
 
-  it('measures from the border on the side that has one, and from the outline elsewhere', () => {
-    const topOnly = topBorderOnly(0);
     // 25 above the top edge with a 20-unit border under it: 5 to go.
     expect(distanceAt(topOnly, 50, -25)).toBeCloseTo(5, 6);
     // 15 below the bottom edge, where no border is drawn: 15 — the widest
@@ -212,18 +237,6 @@ describe('nodeShapeDistance — stroke widens it, effects do not', () => {
     // Diagonally off the border's own corner, it is the straight line to that
     // corner — 9 to the left of it and 12 above it is 15 away, not 12.
     expect(distanceAt(topOnly, -9, -32)).toBeCloseTo(15, 6);
-  });
-
-  it('ignores an invisible stroke', () => {
-    const node = withStroke('outside', 10);
-    const hidden: BaseNode = {
-      ...node,
-      components: {
-        ...node.components,
-        strokes: { strokes: [{ ...node.components.strokes!.strokes[0]!, visible: false }] },
-      },
-    };
-    expect(hitAt(hidden, 108, 50)?.hit).toBe(false);
   });
 
   it('is not enlarged one unit by a drop shadow or a blur', () => {
@@ -254,63 +267,11 @@ describe('nodeShapeDistance — stroke widens it, effects do not', () => {
 });
 
 describe('nodeShapeDistance — a reach the caller forgives', () => {
-  it('follows a turned element round its own drawn edges', () => {
-    const rect = createNode('rect', { transform: { ...SQUARE, rotation: 45 } });
-    const affine = nodeLocalAffine(rect);
-    // The diamond's upper-left edge lies on x + y = 100 − 50·√2; stepping along
-    // the diagonal moves a point off it by cos45 of the step.
-    const edge = 100 - 50 * Math.SQRT2;
-    const at = (away: number) => {
-      const c = edge / 2 - away * Math.SQRT1_2;
-      return { x: c, y: c };
-    };
-    expect(nodeShapeDistance(rect, affine, at(4), 5)).toBeLessThanOrEqual(5);
-    expect(nodeShapeDistance(rect, affine, at(6), 5)).toBeGreaterThan(5);
-    // The empty corner of the box it occupies is well beyond that reach, even
-    // though it is well inside the box.
-    expect(nodeShapeDistance(rect, affine, { x: 5, y: 5 }, 5)).toBeGreaterThan(5);
-  });
-
-  it('measures a hairline from the stroke it draws', () => {
-    const line = createNode('line', {
-      transform: { x: 0, y: 50, width: 200, height: 1, rotation: 0 },
-    });
-    // The 1-unit centred stroke paints half a unit either side of the segment
-    // down the line's middle, so four units below that band is four away.
-    expect(distanceAt(line, 100, 55)).toBeCloseTo(4, 6);
-  });
-
   it('reports Infinity rather than a number past the reach it was asked about', () => {
     const rect = createNode('rect', { transform: SQUARE });
     const affine = nodeLocalAffine(rect);
     expect(nodeShapeDistance(rect, affine, { x: 108, y: 50 }, 10)).toBeCloseTo(8, 6);
     expect(nodeShapeDistance(rect, affine, { x: 108, y: 50 }, 5)).toBe(Infinity);
-  });
-});
-
-describe('nodeShapeDistance — nodes that draw no contour of their own', () => {
-  it('has nothing to say about text, which keeps its box', () => {
-    const text = createNode('text', { transform: SQUARE });
-    expect(hitAt(text, 50, 50)).toBeNull();
-    expect(hitAt(text, 500, 500)).toBeNull();
-  });
-
-  it('has nothing to say about a slice or a group', () => {
-    expect(hitAt(createNode('slice', { transform: SQUARE }), 50, 50)).toBeNull();
-    expect(hitAt(createNode('group', { transform: SQUARE }), 50, 50)).toBeNull();
-  });
-
-  it('has nothing to say about an instance, which draws its resolved subtree', () => {
-    const frame = createNode('frame', { transform: SQUARE });
-    const instance: BaseNode = {
-      ...frame,
-      components: {
-        ...frame.components,
-        instance: { componentSetId: 'set-1', variantId: 'variant-1' },
-      },
-    };
-    expect(hitAt(frame, 50, 50)?.hit).toBe(true);
-    expect(hitAt(instance, 50, 50)).toBeNull();
   });
 });
 
@@ -385,13 +346,16 @@ describe('nodeHitContour — the one gate both the click and the outline read', 
         instance: { componentSetId: 'set-1', variantId: 'variant-1' },
       },
     };
+    const text = createNode('text', { transform: SQUARE });
+    const slice = createNode('slice', { transform: SQUARE });
+    const group = createNode('group', { transform: SQUARE });
     const nodes: BaseNode[] = [
       createNode('rect', { transform: SQUARE }),
       createNode('ellipse', { transform: SQUARE }),
       createNode('star', { transform: SQUARE }),
-      createNode('text', { transform: SQUARE }),
-      createNode('slice', { transform: SQUARE }),
-      createNode('group', { transform: SQUARE }),
+      text,
+      slice,
+      group,
       frame,
       instance,
     ];
@@ -401,6 +365,13 @@ describe('nodeHitContour — the one gate both the click and the outline read', 
         distanceAt(node, 50, 50) === null,
       ]);
     }
+
+    expect(hitAt(text, 50, 50)).toBeNull();
+    expect(hitAt(text, 500, 500)).toBeNull();
+    expect(hitAt(slice, 50, 50)).toBeNull();
+    expect(hitAt(group, 50, 50)).toBeNull();
+    expect(hitAt(frame, 50, 50)?.hit).toBe(true);
+    expect(hitAt(instance, 50, 50)).toBeNull();
   });
 });
 
@@ -424,25 +395,33 @@ describe('nodeShapeDistance — a path node brings its own fill rule', () => {
       path: {
         fillRule,
         subPaths: [
-          ring([[0, 0], [100, 0], [100, 100], [0, 100]]),
-          ring([[30, 30], [70, 30], [70, 70], [30, 70]]),
+          ring([
+            [0, 0],
+            [100, 0],
+            [100, 100],
+            [0, 100],
+          ]),
+          ring([
+            [30, 30],
+            [70, 30],
+            [70, 70],
+            [30, 70],
+          ]),
         ],
       },
     });
   }
 
-  it('passes a click through its hole under evenodd and holds it under nonzero', () => {
+  it('uses each fill rule inside the hole while both stay solid between the rings', () => {
     // ONE probe, ONE geometry, TWO rules, TWO answers — which is what makes the
     // node's own `fillRule` the thing being read, rather than the maths that
     // consumes it.
-    expect(hitAt(ringedPath('evenodd'), 50, 50)?.hit).toBe(false);
-    expect(hitAt(ringedPath('nonzero'), 50, 50)?.hit).toBe(true);
-  });
-
-  it('is solid between the rings whichever rule it carries', () => {
-    // Guards the reading above against a node that simply stopped being hittable.
-    expect(hitAt(ringedPath('evenodd'), 10, 50)?.hit).toBe(true);
-    expect(hitAt(ringedPath('nonzero'), 10, 50)?.hit).toBe(true);
+    const evenOdd = ringedPath('evenodd');
+    const nonZero = ringedPath('nonzero');
+    expect(hitAt(evenOdd, 50, 50)?.hit).toBe(false);
+    expect(hitAt(nonZero, 50, 50)?.hit).toBe(true);
+    expect(hitAt(evenOdd, 10, 50)?.hit).toBe(true);
+    expect(hitAt(nonZero, 10, 50)?.hit).toBe(true);
   });
 });
 

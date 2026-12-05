@@ -11,7 +11,6 @@ import type { InstanceOverrideResolutionContext } from './delta/instanceOverride
 import { mergedEntries } from './preview/mergeLocalScene';
 import {
   projectWireAutoLayout,
-  MAX_WIRE_LAYOUT_PASSES,
 } from './delta/projectWireAutoLayout';
 import { createInstanceTextLayoutProjection } from '../systems/sceneGeometry/instanceTextLayoutProjection';
 import {
@@ -267,7 +266,7 @@ function prepareRenderGeometry({
       ok: false,
       failure: {
         kind: 'layout-unsettled',
-        passes: MAX_WIRE_LAYOUT_PASSES,
+        passes: wire.passes,
         stages: ['wire-auto-layout'],
       },
     };

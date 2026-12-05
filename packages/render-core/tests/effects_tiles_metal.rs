@@ -252,7 +252,7 @@ fn render_once(state: &mut RenderState) {
 }
 
 #[test]
-fn warm_idle_frame_rebuilds_no_effect_chains() {
+fn warm_idle_reuses_effect_pixels_and_fingerprints_until_content_changes() {
     // BAKE-TOGETHER (audit BLOK 4 / P4): effects paint INTO tiles, so the tile
     // cache holds the FINAL pixels. The cold frame builds the live filter chains
     // (effect_rebakes > 0, once per touched tile); a warm IDLE frame re-rasters
@@ -274,9 +274,28 @@ fn warm_idle_frame_rebuilds_no_effect_chains() {
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&effects_scene());
 
-    // Cold frames: drain to Full — the shadowed leaves' chains are built here.
-    let mut cold_chains = 0u32;
-    for _ in 0..8 {
+    // The cold frame records the hash while painting, so finalization reuses it.
+    render_once(&mut state);
+    let first = frame_metrics();
+    assert!(first.tiles_painted > 0);
+    assert_eq!(
+        state.content_hash_recomputes_for_test(),
+        0,
+        "the first scan reuses freshly baked fingerprints"
+    );
+    let mut cold_chains = first.effect_rebakes;
+    for _ in 0..4 {
+        render_once(&mut state);
+        cold_chains += frame_metrics().effect_rebakes;
+    }
+    assert_eq!(
+        state.content_hash_recomputes_for_test(),
+        0,
+        "a no-content-change frame must not re-hash any tile"
+    );
+
+    // Finish the original eight-frame cold drain before checking warm idle.
+    for _ in 0..3 {
         render_once(&mut state);
         cold_chains += frame_metrics().effect_rebakes;
     }
@@ -302,8 +321,15 @@ fn warm_idle_frame_rebuilds_no_effect_chains() {
     // An edit that touches a shadowed leaf re-bakes ONLY its tiles — the chains
     // come back for exactly that work, proving the counter tracks re-filter volume.
     state.apply_deltas(&touch_leaf_1());
-    let mut edit_chains = 0u32;
-    for _ in 0..4 {
+    render_once(&mut state);
+    let first_edit = frame_metrics();
+    assert!(
+        first_edit.tiles_painted > 0,
+        "a content change must repaint affected tiles and record fresh hashes"
+    );
+    assert_eq!(first_edit.stale_content_tiles, 0);
+    let mut edit_chains = first_edit.effect_rebakes;
+    for _ in 0..3 {
         render_once(&mut state);
         edit_chains += frame_metrics().effect_rebakes;
     }
@@ -311,6 +337,44 @@ fn warm_idle_frame_rebuilds_no_effect_chains() {
         edit_chains > 0,
         "an edit touching a shadowed leaf must rebuild its chains in the re-baked tiles"
     );
+}
+
+#[test]
+fn resizing_an_instance_keeps_its_variant_shadow_across_tiles() {
+    use render_core::delta::generated_layout_v2::{KIND_INSTANCE, OFFSET__RESERVED};
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("instance resize shadow: no system-default Metal device — skipping");
+        return;
+    };
+    let mut state = RenderState::new(ctx, screen, Viewport::default());
+    render_core::testing::configure_test_background(&mut state);
+    let scene = |width| {
+        let mut delta = bulk_header(2);
+        let mut appearance = fills_section(RED);
+        appearance.extend(effects_section(0x00ff00ff, (270., 0.), 0., 0.));
+        let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
+        let variant = core_bytes(1, 0, KIND_FRAME, 2000., 0., 300., 100., mask);
+        write_upsert(&mut delta, &variant, &appearance);
+        let mut instance = core_bytes(2, 0, KIND_INSTANCE, 0., 0., width, 100., 0);
+        instance[OFFSET__RESERVED..OFFSET__RESERVED + 4].copy_from_slice(&1u32.to_le_bytes());
+        write_upsert(&mut delta, &instance, &[]);
+        delta
+    };
+    let shadow_pixel = |state: &mut RenderState| {
+        for _ in 0..8 {
+            render_once(state);
+        }
+        state.sample_pixels(544, 30, 1, 1)
+    };
+
+    assert_eq!(state.apply_deltas(&scene(800.)), 0);
+    assert_eq!(shadow_pixel(&mut state), [0, 255, 0, 255]);
+    state.set_modifier_box(2, 0., 0., 300., 100., 0., 0., false);
+    assert_eq!(shadow_pixel(&mut state), [0, 255, 0, 255]);
+    state.clean_modifiers();
+    assert_eq!(shadow_pixel(&mut state), [0, 255, 0, 255]);
+    assert_eq!(state.apply_deltas(&scene(300.)), 0);
+    assert_eq!(shadow_pixel(&mut state), [0, 255, 0, 255]);
 }
 
 #[test]
@@ -708,57 +772,6 @@ fn per_pass_timing_attributes_work_to_the_right_pass() {
         "Σ per-pass µs ({sum}) should account for the bulk of the total ({}) — too much unattributed time",
         cold.total_frame_us
     );
-}
-
-/// BLOK 3.3: the per-frame content-staleness scan memoizes tile fingerprints
-/// per CONTENT EPOCH. A rendered frame with NO content change (same epoch —
-/// pure re-render / pan) must recompute ZERO hashes for already-visible tiles;
-/// a delta repaints and records fresh hashes; unchanged memo inputs are reused.
-#[test]
-fn content_staleness_scan_memoizes_within_an_epoch() {
-    let Some((ctx, screen)) = make_metal() else {
-        eprintln!("staleness_memo: no system-default Metal device — skipping");
-        return;
-    };
-    let viewport = Viewport {
-        scale: 1.0,
-        dpr: 1.0,
-        surface_w: SURFACE as f32,
-        surface_h: SURFACE as f32,
-        ..Viewport::default()
-    };
-    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
-    render_core::testing::configure_test_background(&mut state);
-    state.apply_deltas(&effects_scene());
-
-    // Cold: painting records the hash; finalization must reuse it.
-    render_once(&mut state);
-    assert!(render_core::metrics::frame_metrics().tiles_painted > 0);
-    assert_eq!(
-        state.content_hash_recomputes_for_test(),
-        0,
-        "the first scan reuses freshly baked fingerprints"
-    );
-    for _ in 0..3 {
-        render_once(&mut state);
-    }
-
-    // Same epoch, same view: the memo must serve every tile (zero recomputes).
-    render_once(&mut state);
-    assert_eq!(
-        state.content_hash_recomputes_for_test(),
-        0,
-        "a no-content-change frame must not re-hash any tile"
-    );
-
-    // A delta bumps the epoch → the next scan re-hashes.
-    state.apply_deltas(&touch_leaf_1());
-    render_once(&mut state);
-    assert!(
-        render_core::metrics::frame_metrics().tiles_painted > 0,
-        "a content change must repaint affected tiles and record fresh hashes"
-    );
-    assert_eq!(render_core::metrics::frame_metrics().stale_content_tiles, 0);
 }
 
 /// BLOK-4 precondition (Penpot's `EFFECT_BLEED_PX` model): a layer blur whose

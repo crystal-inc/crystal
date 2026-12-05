@@ -1,3 +1,5 @@
+export { base64ToBytes } from './utils/base64ToBytes';
+export { bytesToBase64 } from './utils/bytesToBase64';
 export { generateId, setIdGenerator } from './utils/id';
 export { deepFreeze } from './utils/deepFreeze';
 export {
@@ -86,6 +88,7 @@ export {
   metricRatePerSecond,
   type MetricDurationAggregate,
 } from './utils/metricAggregates';
+export { sortedQuantile } from './utils/quantile.mjs';
 export {
   CANONICAL_JSON_LIMITS,
   type CanonicalJsonStringBudget,

@@ -8,7 +8,50 @@ use std::collections::{HashMap, HashSet};
 use crate::render::effects::{subtree_effect_outset_per_side, subtree_sample_outset_per_side};
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::shape::Shape;
-use crate::scene::shapes_pool::{local_affine, Affine, ShapeSource, ROOT_PARENT};
+use crate::scratch::{scratch_pool, Recycled};
+use crate::scene::shapes_pool::{local_affine, Aabb, Affine, ShapeSource, ROOT_PARENT};
+
+/// Paint extends in the body's local axes. Its full envelope must rotate and
+/// shear with the body before becoming a world-space axis-aligned rectangle.
+pub(super) fn world_paint_bounds(
+    world: &Affine,
+    [left, top, right, bottom]: [f32; 4],
+    [out_left, out_top, out_right, out_bottom]: [f32; 4],
+) -> Aabb {
+    world.map_rect_aabb_ltrb(
+        left - out_left,
+        top - out_top,
+        right + out_right,
+        bottom + out_bottom,
+    )
+}
+
+/// Project a single resource owner's painted body, including its current text
+/// ink or instance content. Only its own ancestor chain is read for placement.
+pub(super) fn resource_paint_bounds(
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    shape: &Shape,
+    layouts: &dyn crate::render::text::TextLayoutProvider,
+) -> Option<Aabb> {
+    let local = modifiers.effective_local(shape);
+    let world = pool
+        .parent_world_affine(shape.id, modifiers)?
+        .concat(&local_affine(&local));
+    let body = if matches!(shape.kind, crate::scene::shape::Kind::Text) {
+        crate::render::text::text_paint_extent(
+            shape.text.as_ref(),
+            local.w,
+            local.h,
+            layouts.layout(shape.id),
+        )
+    } else {
+        [0., 0., local.w, local.h]
+    };
+    let reach =
+        crate::render::instances::subtree_painted_outset_per_side(pool, shape, modifiers, layouts);
+    Some(world_paint_bounds(&world, body, reach))
+}
 
 #[derive(Clone, Copy)]
 struct Context {
@@ -20,6 +63,8 @@ struct Context {
     /// bounds. Includes a program effect's bleed, which samples its own
     /// node image and so claims no margin.
     bounds_support: [f32; 2],
+    /// This node or an ancestor is not visible: the paint walk skips it.
+    hidden: bool,
 }
 
 impl Context {
@@ -27,6 +72,7 @@ impl Context {
         world: Affine::IDENTITY,
         filter_support: [0.0; 2],
         bounds_support: [0.0; 2],
+        hidden: false,
     };
 
     fn descend(self, shape: &Shape, local: &EffectiveLocal) -> Self {
@@ -49,6 +95,7 @@ impl Context {
                 self.bounds_support,
                 subtree_effect_outset_per_side(shape)[0],
             ),
+            hidden: self.hidden || !shape.visible,
         }
     }
 }
@@ -127,18 +174,9 @@ impl<'a> PaintBoundsWalk<'a> {
     }
 
     fn parent_context(&self, id: u32) -> Option<Context> {
-        let mut current = self.pool.get(id)?;
-        let mut ancestors = Vec::new();
-        while current.parent != ROOT_PARENT {
-            let Some(parent) = self.pool.get(current.parent) else {
-                break;
-            };
-            if ancestors.len() >= 10_000 {
-                return None;
-            }
-            ancestors.push(parent);
-            current = parent;
-        }
+        let mut chain = crate::scene::shapes_pool::parent_chain(self.pool, self.pool.get(id)?.parent);
+        let ancestors: Vec<_> = chain.by_ref().collect();
+        if chain.cyclic { return None; }
         let mut context = Context::ROOT;
         for shape in ancestors.into_iter().rev() {
             context = context.descend(shape, &self.modifiers.effective_local(shape));
@@ -151,6 +189,14 @@ impl Iterator for PaintBoundsWalk<'_> {
     type Item = ProjectedNode;
 
     fn next(&mut self) -> Option<Self::Item> {
+        self.next_with_visibility().map(|(node, _)| node)
+    }
+}
+
+impl PaintBoundsWalk<'_> {
+    /// The next projected node and whether it is hidden — its own `visible`
+    /// flag or an ancestor's is off, so the tile paint walk never draws it.
+    pub fn next_with_visibility(&mut self) -> Option<(ProjectedNode, bool)> {
         while let Some(frame) = self.stack.pop() {
             let id = match &frame {
                 Frame::Root(id) | Frame::Child(id, _) => *id,
@@ -177,12 +223,15 @@ impl Iterator for PaintBoundsWalk<'_> {
             for &child in children {
                 self.stack.push(Frame::Child(child, context));
             }
-            return Some(ProjectedNode {
-                id,
-                local,
-                world: context.world,
-                ancestor_filter_support: parent.bounds_support,
-            });
+            return Some((
+                ProjectedNode {
+                    id,
+                    local,
+                    world: context.world,
+                    ancestor_filter_support: parent.bounds_support,
+                },
+                context.hidden,
+            ));
         }
         None
     }
@@ -198,6 +247,9 @@ pub(super) struct NodeContext {
     pub parent_bounds_support: [f32; 2],
 }
 
+scratch_pool!(CONTEXTS: HashMap<u32, Option<Context>>);
+scratch_pool!(CONTEXT_CHAIN: Vec<u32>);
+
 /// Paint contexts for chosen nodes, composing each shared ancestor chain once.
 /// A query that only needs the nodes carrying effects asks for those, instead
 /// of projecting every node of a region the way [`PaintBoundsWalk`] does. Lives
@@ -206,7 +258,8 @@ pub(super) struct NodeContext {
 pub(super) struct ContextMemo<'a> {
     pool: &'a dyn ShapeSource,
     modifiers: &'a Modifiers,
-    after: HashMap<u32, Option<Context>>,
+    after: Recycled<HashMap<u32, Option<Context>>>,
+    chain: Recycled<Vec<u32>>,
 }
 
 impl<'a> ContextMemo<'a> {
@@ -214,7 +267,8 @@ impl<'a> ContextMemo<'a> {
         Self {
             pool,
             modifiers,
-            after: HashMap::new(),
+            after: CONTEXTS.acquire(),
+            chain: CONTEXT_CHAIN.acquire(),
         }
     }
 
@@ -253,29 +307,21 @@ impl<'a> ContextMemo<'a> {
         if let Some(&memo) = self.after.get(&id) {
             return memo;
         }
-        let mut chain = Vec::new();
-        let mut current = self.pool.get(id)?;
+        self.chain.clear();
+        self.pool.get(id)?;
+        let mut parents = crate::scene::shapes_pool::parent_chain(self.pool, id);
         let mut base = Some(Context::ROOT);
-        loop {
-            chain.push(current);
-            if chain.len() > 10_000 {
-                base = None;
-                break;
-            }
-            if current.parent == ROOT_PARENT {
-                break;
-            }
+        for current in parents.by_ref() {
+            self.chain.push(current.id);
             if let Some(&memo) = self.after.get(&current.parent) {
                 base = memo;
                 break;
             }
-            match self.pool.get(current.parent) {
-                Some(parent) => current = parent,
-                None => break,
-            }
         }
+        if parents.cyclic { base = None; }
         let mut context = base;
-        for shape in chain.into_iter().rev() {
+        for &id in self.chain.iter().rev() {
+            let shape = self.pool.get(id).expect("ancestor belongs to the borrowed source");
             context = context.map(|c| c.descend(shape, &self.modifiers.effective_local(shape)));
             self.after.insert(shape.id, context);
         }
@@ -552,7 +598,7 @@ mod tests {
     #[ignore = "manual paired native production indexing cost; no frame rendering"]
     fn reports_native_production_index_cost() {
         use crate::render::engine::RenderState;
-        use crate::render::instances::resolved_painted_outset_per_side;
+        use crate::render::instances::subtree_painted_outset_per_side;
         use crate::tiles::grid::{world_to_tiles, Bounds, TileGrid};
         use std::time::Instant;
         // Frozen pre-change indexer: parent transforms are threaded, but
@@ -584,7 +630,7 @@ mod tests {
                     let shape = state.pool.get(id).unwrap();
                     let local = state.modifiers.effective_local(shape);
                     let world = parent.concat(&local_affine(&local));
-                    let [l, t, r, b] = resolved_painted_outset_per_side(&state.pool, shape);
+                    let [l, t, r, b] = subtree_painted_outset_per_side(&state.pool, shape, &state.modifiers, &state.text_layouts());
                     let aabb = world.map_rect_aabb_ltrb(-l, -t, local.w + r, local.h + b);
                     for &child in state.pool.children_of(id) {
                         stack.push((child, world));

@@ -1098,6 +1098,49 @@ pub(super) fn set_picker_busy(id: &str, busy: bool) -> Result<(), String> {
 }
 const SET_PICKER_BUSY_ON: &str = "globalThis.__crystalWebCapture?.setBusy(true)";
 const SET_PICKER_BUSY_OFF: &str = "globalThis.__crystalWebCapture?.setBusy(false)";
+/// What the picker would pick at viewport CSS px `(x, y)` of the guest's current document, as
+/// its JSON (`null` when nothing is pickable there or the bridge is not loaded).
+pub(super) fn element_at(
+    id: &str,
+    x: f64,
+    y: f64,
+    done: tokio::sync::oneshot::Sender<Result<String, String>>,
+) -> Result<(), String> {
+    if !x.is_finite() || !y.is_finite() {
+        return Err("Point must be finite".into());
+    }
+    let mtm = MainThreadMarker::new().ok_or("Browser control requires the main thread")?;
+    SESSIONS.with(|sessions| {
+        let sessions = sessions.borrow();
+        let guest = sessions.get(id).ok_or("Browser session is closed")?;
+        let done = std::cell::RefCell::new(Some(done));
+        let completed = block2::RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
+            let Some(done) = done.borrow_mut().take() else {
+                return;
+            };
+            let answer = if error.is_null() {
+                Ok(unsafe { value.as_ref() }
+                    .and_then(|value| value.downcast_ref::<NSString>())
+                    .map_or_else(|| "null".to_string(), |value| value.to_string()))
+            } else {
+                Err("Element lookup failed".to_string())
+            };
+            let _ = done.send(answer);
+        });
+        let script = format!(
+            "JSON.stringify(globalThis.__crystalWebCapture?.elementAt({x}, {y}) ?? null)"
+        );
+        unsafe {
+            guest.view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+                &NSString::from_str(&script),
+                None,
+                &capture::world(mtm),
+                Some(&completed),
+            );
+        }
+        Ok(())
+    })
+}
 /// Drops the picked element in the guest's current document.
 pub(super) fn clear_selection(id: &str) -> Result<(), String> {
     run_in_capture_world(id, "globalThis.__crystalWebCapture?.clearSelection()")

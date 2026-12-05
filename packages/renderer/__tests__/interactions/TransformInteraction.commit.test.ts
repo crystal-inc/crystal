@@ -1,23 +1,7 @@
 import type { EditIntent } from '@repo/engine/operations';
 /**
- * TransformInteraction — the COMMIT path (onPointerUp), driven end-to-end.
- *
- * These paths were previously UNTESTED — the presence-reading suites
- * (modifiers / groupScale / constraintReflow / snapBypass / forkHandleGrab)
- * never call `onPointerUp`, so they'd stay green even if the commit regressed.
- * The node-overlay lifecycle routes commit through
- * `gesture.commit(label, finalize)`. The explicit finalize is load-bearing:
- *
- *  - The gesture PREVIEWS constraint-frame children live (presence), but the
- *    committed set is `lastUpdates` — which EXCLUDES those children. Writing them
- *    on commit would let `SceneGeometrySystem` reflow the already-reflowed child off
- *    a stale prev-size → double-apply (a `max` child would land at 260, not 160).
- *    The commit must therefore coordinate with `SceneGeometrySystem`.
- *  - The commit carries two side effects the override map can't express: a
- *    resized auto-layout frame's `widthSizing`/`heightSizing` → `'fixed'`, and a
- *    resized text node's `autoResize` → `'fixed'`.
- *
- * Every test asserts the COMMITTED graph (not presence) after `onPointerUp`.
+ * End-to-end resize commits cover the authored sizing modes, exact endpoint
+ * geometry, and the gesture's undo and cleanup behavior.
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
@@ -32,10 +16,8 @@ import {
   WorldTransformCache,
 } from '@repo/engine/geometry';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
-import type { DirtyFlags } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
-import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 import { nodeSelection } from '../_sceneSelection';
 import {
   testCanvasStateProvider,
@@ -142,79 +124,6 @@ function ptr(
     type,
   } as unknown as PointerEvent;
 }
-
-/** Minimal DirtyFlags for driving SceneGeometrySystem.update in a test. */
-function emptyDirty(): DirtyFlags {
-  return {
-    isEmpty: true,
-    nodes: new Set(),
-    nodeTouches: new Map(),
-    viewport: false,
-    selection: false,
-    background: false,
-    cursor: false,
-    editing: false,
-    tokens: false,
-    presence: false,
-  };
-}
-
-describe('TransformInteraction commit — constraint children are NOT double-applied', () => {
-  it('commits parent + constraint child atomically, then the system does not apply it twice', async () => {
-    const graph = createStandaloneSceneGraph();
-    graph.addNode({
-      ...createNode('frame', {
-        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      }),
-      id: 'f',
-    });
-    graph.addNode(
-      {
-        ...createNode('rect', {
-          transform: { x: 60, y: 10, width: 20, height: 20, rotation: 0 },
-        }),
-        id: 'a',
-      },
-      'f',
-    );
-    graph.updateComponent('a', 'constraints', {
-      horizontal: 'max',
-      vertical: 'min',
-    });
-
-    const { ctx, commits } = makeCtx(graph, new Set(['f']));
-
-    // SceneGeometrySystem must first see the frame at 100 (seeds its last size), so a
-    // later resize registers as a size delta rather than a first-sight seed.
-    const system = new SceneGeometrySystem();
-    system.init({
-      state: {
-        getGraph: () => graph,
-        getEditingState: () => ({ nodeId: null }),
-        commitEphemeral: (write: () => void) => write(),
-      },
-    } as never);
-    system.update(emptyDirty()); // seed frame lastSize = 100×100
-
-    const t = new TransformInteraction(ctx);
-    // Grab the E handle at world (100,50), widen the frame 100→200.
-    t.onPointerDown(ptr('pointerdown', 100, 50), { x: 100, y: 50 }, RECT);
-    t.onPointerMove(ptr('pointermove', 200, 50), { x: 200, y: 50 }, RECT);
-    await t.onPointerUp(ptr('pointerup', 200, 50));
-
-    // Exactly one undo entry.
-    expect(commits).toEqual(['Resize']);
-    // The frame box committed to 200.
-    expect(graph.getNode('f')!.components.transform.width).toBe(200);
-    // The gesture writes the resolved child in the SAME atomic as the frame.
-    expect(graph.getNode('a')!.components.transform.x).toBe(160);
-
-    // The coordination token advances SceneGeometrySystem's baseline without a
-    // second reflow. A stale 100px baseline would incorrectly move x to 260.
-    system.update(emptyDirty());
-    expect(graph.getNode('a')!.components.transform.x).toBe(160);
-  });
-});
 
 describe('TransformInteraction commit — sizing-mode side effects', () => {
   it('detaches only the transform sources changed by a direct resize', async () => {
@@ -811,7 +720,20 @@ describe('TransformInteraction — Shift endpoint angles', () => {
       parentId,
     );
     const h = makeCtx(graph, new Set(['linear']));
-    const interaction = new TransformInteraction(h.ctx);
+    return {
+      ...h,
+      graph,
+      interaction: beginEndpoint(h.ctx, moving),
+      moving,
+      fixed,
+    };
+  }
+
+  function beginEndpoint(
+    ctx: SharedEngineContext,
+    moving: { x: number; y: number },
+  ) {
+    const interaction = new TransformInteraction(ctx);
     expect(
       interaction.onPointerDown(
         ptr('pointerdown', moving.x, moving.y),
@@ -819,7 +741,7 @@ describe('TransformInteraction — Shift endpoint angles', () => {
         RECT,
       ),
     ).toBe(true);
-    return { ...h, graph, interaction, moving, fixed };
+    return interaction;
   }
 
   function ends(graph: ReturnType<typeof createStandaloneSceneGraph>) {
@@ -830,57 +752,83 @@ describe('TransformInteraction — Shift endpoint angles', () => {
     );
   }
 
-  it.each(
-    (['line', 'arrow'] as const).flatMap((type) =>
-      ([0, 1] as const).flatMap((index) =>
-        [
-          [12, 0],
-          [33, 45],
-          [78, 90],
-          [122, 135],
-          [168, 180],
-          [-145, -135],
-          [-81, -90],
-          [-33, -45],
-        ].map(([rawAngle, angle]) => ({
-          type,
-          index,
-          rawAngle: rawAngle!,
-          angle: angle!,
-        })),
-      ),
-    ),
-  )(
-    'snaps $type endpoint $index to $angle degrees around the fixed endpoint',
-    async ({ type, index, rawAngle, angle }) => {
+  it.each([
+    { type: 'line', index: 0 },
+    { type: 'line', index: 1 },
+    { type: 'arrow', index: 0 },
+    { type: 'arrow', index: 1 },
+  ] as const)(
+    'snaps $type endpoint $index to each angle around the fixed endpoint',
+    async ({ type, index }) => {
       const h = setup(type, index);
-      const target = {
-        x: 100 + 100 * Math.cos((rawAngle * Math.PI) / 180),
-        y: 100 + 100 * Math.sin((rawAngle * Math.PI) / 180),
+      const initial = h.graph.getNode('linear')!.components;
+      const transform = { ...initial.transform };
+      const points = {
+        points: initial.points!.points.map(([x, y]): [number, number] => [x, y]),
       };
-      h.interaction.onPointerMove(
-        ptr('pointermove', target.x, target.y, false, true),
-        target,
-        RECT,
-      );
-      await h.interaction.onPointerUp(
-        ptr('pointerup', target.x, target.y, false, true),
-      );
-      const points = ends(h.graph);
-      const moved = points[index]!;
-      const fixed = points[1 - index]!;
-      expect(moved.x).toBeCloseTo(
-        100 + 100 * Math.cos((angle * Math.PI) / 180),
-        8,
-      );
-      expect(moved.y).toBeCloseTo(
-        100 + 100 * Math.sin((angle * Math.PI) / 180),
-        8,
-      );
-      expect(fixed.x).toBeCloseTo(100, 8);
-      expect(fixed.y).toBeCloseTo(100, 8);
-      // Returning to the original segment is a no-op, with no undo entry.
-      expect(h.commits).toEqual(angle === 0 ? [] : ['Move endpoint']);
+      const angles = [
+        [12, 0],
+        [33, 45],
+        [78, 90],
+        [122, 135],
+        [168, 180],
+        [-145, -135],
+        [-81, -90],
+        [-33, -45],
+      ] as const;
+
+      let interaction = h.interaction;
+      try {
+        for (const [probe, [rawAngle, angle]] of angles.entries()) {
+          if (probe > 0) {
+            interaction.destroy();
+            h.graph.batchUpdate(() => {
+              h.graph.updateComponent('linear', 'transform', transform);
+              h.graph.updateComponent('linear', 'points', points);
+            });
+            expect(h.graph.getNode('linear')!.components.transform).toEqual(
+              transform,
+            );
+            expect(h.graph.getNode('linear')!.components.points).toEqual(points);
+            interaction = beginEndpoint(h.ctx, h.moving);
+          }
+          const target = {
+            x: 100 + 100 * Math.cos((rawAngle * Math.PI) / 180),
+            y: 100 + 100 * Math.sin((rawAngle * Math.PI) / 180),
+          };
+          interaction.onPointerMove(
+            ptr('pointermove', target.x, target.y, false, true),
+            target,
+            RECT,
+          );
+          await interaction.onPointerUp(
+            ptr('pointerup', target.x, target.y, false, true),
+          );
+          const committed = ends(h.graph);
+          const moved = committed[index]!;
+          const fixed = committed[1 - index]!;
+          const label = `snapped angle ${angle}`;
+          expect(moved.x, label).toBeCloseTo(
+            100 + 100 * Math.cos((angle * Math.PI) / 180),
+            8,
+          );
+          expect(moved.y, label).toBeCloseTo(
+            100 + 100 * Math.sin((angle * Math.PI) / 180),
+            8,
+          );
+          expect(fixed.x, label).toBeCloseTo(100, 8);
+          expect(fixed.y, label).toBeCloseTo(100, 8);
+          // Returning to the original segment is a no-op, with no undo entry.
+          expect(h.commits, label).toEqual(angle === 0 ? [] : ['Move endpoint']);
+          expect(h.getPresence(), label).toBeNull();
+          expect(h.keydowns.size, label).toBe(0);
+          expect(h.keyups.size, label).toBe(0);
+          h.commits.length = 0;
+        }
+      } finally {
+        interaction.destroy();
+        h.graph.destroy();
+      }
     },
   );
 

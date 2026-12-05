@@ -10,125 +10,78 @@ import {
 } from '../../src/serialization';
 
 describe('native scene snapshot — radial shapes', () => {
-  it('encodes a polygon node', () => {
+  it('encodes polygon and star roots with distinct radial fields and hydrates them after a JSON round trip', () => {
     const graph = createStandaloneSceneGraph();
     const polygon = createNode('polygon', {
-      transform: { x: 0, y: 0, width: 100, height: 100 },
+      transform: { x: 0, y: 0, width: 50, height: 50 },
     });
-    graph.addNode(polygon, null);
-
-    const snapshot = encodeNativeSceneSnapshot(graph, [polygon.id]);
-    const node = snapshot.nodes.find((n) => n.id === polygon.id);
-    expect(node?.type).toBe('polygon');
-  });
-
-  it('encodes a star node and preserves its radialShape component', () => {
-    const graph = createStandaloneSceneGraph();
     const star = createNode('star', {
       transform: { x: 0, y: 0, width: 100, height: 100 },
     });
-    graph.addNode(star, null);
-    graph.updateComponent(star.id, 'radialShape', {
-      pointCount: 5,
-      innerRatio: 0.4,
-    });
-
-    const snapshot = encodeNativeSceneSnapshot(graph, [star.id]);
-    const node = snapshot.nodes.find((n) => n.id === star.id);
-    expect(node?.type).toBe('star');
-    expect(node?.components.radialShape).toEqual({
-      pointCount: 5,
-      innerRatio: 0.4,
-    });
-  });
-
-  it('round-trips a star through encode → parse → decode', () => {
-    const graph = createStandaloneSceneGraph();
-    const star = createNode('star', {
+    const movedStar = createNode('star', {
       transform: { x: 10, y: 20, width: 80, height: 80 },
     });
-    graph.addNode(star, null);
-    graph.updateComponent(star.id, 'radialShape', {
-      pointCount: 7,
-      innerRatio: 0.35,
-    });
-
-    const snapshot = encodeNativeSceneSnapshot(graph, [star.id]);
-    const parsed = parseNativeSceneSnapshot(JSON.parse(JSON.stringify(snapshot)));
-    const decoded = decodeNativeSceneSnapshot(parsed);
-
-    const node = decoded.getNode(star.id);
-    expect(node?.type).toBe('star');
-    expect(node?.components.radialShape).toEqual({
-      pointCount: 7,
-      innerRatio: 0.35,
-    });
-  });
-
-  it('encodes a polygon whose radialShape omits innerRatio', () => {
-    const graph = createStandaloneSceneGraph();
-    const polygon = createNode('polygon', {
-      transform: { x: 0, y: 0, width: 50, height: 50 },
-    });
-    graph.addNode(polygon, null);
+    graph.addNode(polygon);
+    graph.addNode(star);
+    graph.addNode(movedStar);
     graph.updateComponent(polygon.id, 'radialShape', { pointCount: 6 });
-
-    const snapshot = encodeNativeSceneSnapshot(graph, [polygon.id]);
-    const node = snapshot.nodes.find((n) => n.id === polygon.id);
-    expect(node?.components.radialShape).toEqual({ pointCount: 6 });
-  });
-
-  it('rejects an unknown field inside radialShape', () => {
-    const graph = createStandaloneSceneGraph();
-    const star = createNode('star', {
-      transform: { x: 0, y: 0, width: 50, height: 50 },
+    graph.updateComponent(star.id, 'radialShape', {
+      pointCount: 5,
+      innerRatio: 0.4,
     });
-    graph.addNode(star, null);
-    graph.updateComponent(star.id, 'radialShape', { pointCount: 5 });
+    graph.updateComponent(movedStar.id, 'radialShape', {
+      pointCount: 7,
+      innerRatio: 0.35,
+    });
 
-    const snapshot = encodeNativeSceneSnapshot(graph, [star.id]);
-    const tampered = JSON.parse(JSON.stringify(snapshot));
-    const target = tampered.nodes.find((n: { id: string }) => n.id === star.id);
-    target.components.radialShape.bogus = 1;
-
-    expect(() => parseNativeSceneSnapshot(tampered)).toThrow(
-      /unknown field "bogus"/,
+    const snapshot = encodeNativeSceneSnapshot(graph, [
+      polygon.id,
+      star.id,
+      movedStar.id,
+    ]);
+    const parsed = parseNativeSceneSnapshot(
+      JSON.parse(JSON.stringify(snapshot)),
     );
+    const decoded = decodeNativeSceneSnapshot(parsed);
+    const cases = [
+      [polygon.id, 'polygon', { pointCount: 6 }],
+      [star.id, 'star', { pointCount: 5, innerRatio: 0.4 }],
+      [movedStar.id, 'star', { pointCount: 7, innerRatio: 0.35 }],
+    ] as const;
+    for (const [id, type, shape] of cases) {
+      for (const current of [
+        snapshot.nodes.find((entry) => entry.id === id),
+        decoded.getNode(id),
+      ]) {
+        expect(current?.type).toBe(type);
+        expect(current?.components.radialShape).toEqual(shape);
+      }
+    }
   });
 
-  it('rejects a point count outside the persisted range', () => {
+  it('rejects an unknown field, point count or inner ratio on separate native inputs', () => {
     const graph = createStandaloneSceneGraph();
     const polygon = createNode('polygon', {
       transform: { x: 0, y: 0, width: 50, height: 50 },
     });
-    graph.addNode(polygon, null);
-
-    const snapshot = encodeNativeSceneSnapshot(graph, [polygon.id]);
-    const tampered = JSON.parse(JSON.stringify(snapshot));
-    const target = tampered.nodes.find(
-      (n: { id: string }) => n.id === polygon.id,
-    );
-    target.components.radialShape.pointCount = 2;
-
-    expect(() => parseNativeSceneSnapshot(tampered)).toThrow(
-      /radialShape\.pointCount/,
-    );
-  });
-
-  it('rejects an inner ratio outside [0, 1]', () => {
-    const graph = createStandaloneSceneGraph();
     const star = createNode('star', {
       transform: { x: 0, y: 0, width: 50, height: 50 },
     });
-    graph.addNode(star, null);
-
-    const snapshot = encodeNativeSceneSnapshot(graph, [star.id]);
-    const tampered = JSON.parse(JSON.stringify(snapshot));
-    const target = tampered.nodes.find((n: { id: string }) => n.id === star.id);
-    target.components.radialShape.innerRatio = 1.5;
-
-    expect(() => parseNativeSceneSnapshot(tampered)).toThrow(
-      /radialShape\.innerRatio/,
-    );
+    graph.addNode(polygon);
+    graph.addNode(star);
+    graph.updateComponent(star.id, 'radialShape', { pointCount: 5 });
+    const bases = {
+      star: JSON.stringify(encodeNativeSceneSnapshot(graph, [star.id])),
+      polygon: JSON.stringify(encodeNativeSceneSnapshot(graph, [polygon.id])),
+    };
+    for (const [type, field, value, message] of [
+      ['star', 'bogus', 1, /unknown field "bogus"/],
+      ['polygon', 'pointCount', 2, /radialShape\.pointCount/],
+      ['star', 'innerRatio', 1.5, /radialShape\.innerRatio/],
+    ] as const) {
+      const copy = JSON.parse(bases[type]);
+      copy.nodes[0].components.radialShape[field] = value;
+      expect(() => parseNativeSceneSnapshot(copy), field).toThrow(message);
+    }
   });
 });

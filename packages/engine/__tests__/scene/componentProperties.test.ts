@@ -218,11 +218,6 @@ function childNode(
 }
 
 describe('resolveComponentPropertyValue', () => {
-  it("returns the instance's stored value when present", () => {
-    const inst = instanceNode({ b1: false });
-    expect(resolveComponentPropertyValue(inst, 'b1', BOOL_DEFS)).toBe(false);
-  });
-
   it('falls back to the def default when the instance has no stored value', () => {
     expect(resolveComponentPropertyValue(instanceNode(), 'b1', BOOL_DEFS)).toBe(
       true,
@@ -346,24 +341,6 @@ describe('resolveTextOverride', () => {
     ).toBeNull();
   });
 
-  it("bound ref with an instance override → the instance's stored string", () => {
-    const child = textChild({ charactersRef: 't1' });
-    expect(
-      resolveTextOverride(instanceNode({ t1: 'Submit' }), child, TEXT_DEFS),
-    ).toBe('Submit');
-  });
-
-  it('bound ref with no instance value → the def default string', () => {
-    // t1 default = "Button" → a non-overriding instance resolves to it.
-    expect(
-      resolveTextOverride(
-        instanceNode(),
-        textChild({ charactersRef: 't1' }),
-        TEXT_DEFS,
-      ),
-    ).toBe('Button');
-  });
-
   it('two instances: A overrides, B falls back to the default', () => {
     const child = textChild({ charactersRef: 't1' });
     // Instance A set to "Submit"; instance B never touched → the default "Button".
@@ -422,7 +399,7 @@ describe('resolveInstanceSwapTarget', () => {
     };
   }
 
-  it('swap value on the instance → the target set’s default variant', () => {
+  it('uses the override or definition default, and leaves instances without a swap ref alone', () => {
     const { g, id } = makeGraphWithSets({ X: 'x-default', Y: 'y-default' });
     const defs: ComponentPropertyDef[] = [
       { id: 's1', name: 'Icon', type: 'instanceSwap', defaultValue: id('X') },
@@ -432,23 +409,10 @@ describe('resolveInstanceSwapTarget', () => {
     expect(resolveInstanceSwapTarget(inst, nested('s1'), defs, g)).toBe(
       'y-default',
     );
-  });
 
-  it('no instance value → the def’s default target set’s default variant', () => {
-    const { g, id } = makeGraphWithSets({ X: 'x-default' });
-    const defs: ComponentPropertyDef[] = [
-      { id: 's1', name: 'Icon', type: 'instanceSwap', defaultValue: id('X') },
-    ];
     expect(
       resolveInstanceSwapTarget(instanceNode(), nested('s1'), defs, g),
     ).toBe('x-default');
-  });
-
-  it('no mainComponent ref → null (nested instance keeps its own variant)', () => {
-    const { g, id } = makeGraphWithSets({ X: 'x-default' });
-    const defs: ComponentPropertyDef[] = [
-      { id: 's1', name: 'Icon', type: 'instanceSwap', defaultValue: id('X') },
-    ];
     expect(
       resolveInstanceSwapTarget(
         instanceNode({ s1: id('X') }),

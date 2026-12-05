@@ -10,21 +10,41 @@
  */
 
 import * as Y from 'yjs';
+import { visitSceneHierarchy } from './visitSceneHierarchy';
+import { PersistentOrderedMap } from '../collections/PersistentOrderedMap';
 import { createCacheScope } from '@repo/shared';
 import type { BaseNode } from '../nodes/types';
 import { readHierarchyIndex } from './hierarchyPlacement';
-import { compareIndices } from '../crdt/FractionalIndex';
 import { getOrCreateSet } from '../utils/collection';
+import { LayeredMap } from '../collections/LayeredMap';
+import type { SceneShadow } from './SceneShadow';
+import {
+  mergeChildEntries,
+  sortChildEntries,
+  type ChildOrderEntry,
+} from './childOrder';
 
-/** One child in its parent's sorted order, with the `sys:index` it sorted by. */
-export interface ChildIndexEntry {
-  readonly id: string;
-  readonly index: string;
+/** One child in its parent's sorted order, with the `sys:index` it sorted by
+ *  (`''` when the node stores none; it then sorts last). */
+export type ChildIndexEntry = ChildOrderEntry;
+
+/** What one published batch changed, as both graphs' observers collect it. */
+export interface NodeIndexBatch {
+  readonly parentsAffected: ReadonlySet<string | null>;
+  readonly parentsWithReorder: ReadonlySet<string | null>;
+  /** Nodes whose parent link or sibling index was written. */
+  readonly parentChanges: ReadonlySet<string>;
 }
+
+/** A layered snapshot is copied whole once its changes exceed the larger of
+ *  these: a small floor, and one sixteenth of the scene. */
+const MIN_LAYERED_CHANGES = 1024;
+const LAYERED_CHANGES_DIVISOR = 16;
+const EMPTY_CHILDREN: readonly string[] = [];
 
 export class NodeIndex {
   private readonly yNodes: Y.Map<Y.Map<unknown>>;
-  private readonly shadow: ReadonlyMap<string, BaseNode>;
+  private readonly shadow: SceneShadow;
 
   private readonly byParent = new Map<string | null, Set<string>>();
   private readonly cacheScope = createCacheScope();
@@ -32,24 +52,55 @@ export class NodeIndex {
     string,
     BaseNode
   > | null>(null);
+  /** The last snapshot handed out; the base the next one is layered on. Same
+   *  owner and lifetime as `allNodesCache`, one entry. */
+  private readonly publishedNodes = this.cacheScope.slot<ReadonlyMap<
+    string,
+    BaseNode
+  > | null>(null);
   private readonly sortedChildrenCache = this.cacheScope.map<
     string | null,
     readonly string[]
   >();
-  /** Same owner, invalidation and capacity as `sortedChildrenCache`: one
-   *  entry per parent with children, dropped by `invalidateSortedChildren`
-   *  (structural or `sys:index` change) and on `dispose`. Holds the
-   *  `sys:index` read while sorting, so ordered child entries need no second
-   *  Y.Map read per child. */
+  /** Same owner and capacity as `sortedChildrenCache`: one entry per parent
+   *  read, dropped when the parent loses its last child and on `dispose`.
+   *  Holds the `sys:index` each child sorted by, and stays the base the next
+   *  order is merged from, so unchanged children are never read or re-sorted. */
   private readonly sortedEntriesCache = this.cacheScope.map<
     string | null,
     readonly ChildIndexEntry[]
   >();
+  /** Children of a cached parent whose membership or index changed since its
+   *  entries were derived; recorded only while the parent has entries. */
+  private readonly changedChildren = this.cacheScope.map<
+    string | null,
+    Set<string>
+  >();
 
-  constructor(
-    yNodes: Y.Map<Y.Map<unknown>>,
-    shadow: ReadonlyMap<string, BaseNode>,
-  ) {
+  // Point-in-time sibling order for consumers retaining pre-edit geometry.
+  // Only requested snapshots activate tracking. At most one pending entry
+  // per live parent, and all previous versions belong solely to their readers.
+  private readonly capturedOrder = this.cacheScope.slot<PersistentOrderedMap<
+    string | null, readonly string[]
+  > | null>(null);
+  private readonly changedParents = this.cacheScope.set<string | null>();
+
+  captureChildOrder(): ReadonlyMap<string | null, readonly string[]> {
+    let order = this.capturedOrder.current;
+    if (order === null) {
+      order = PersistentOrderedMap.from(
+        Array.from(this.byParent.keys(), (id) => [id, this.sortedChildIdsOf(id)] as const),
+      );
+    } else {
+      for (const id of this.changedParents)
+        order = order.withEntry(id, this.sortedChildIdsOf(id));
+    }
+    this.changedParents.clear();
+    this.capturedOrder.current = order;
+    return order;
+  }
+
+  constructor(yNodes: Y.Map<Y.Map<unknown>>, shadow: SceneShadow) {
     this.yNodes = yNodes;
     this.shadow = shadow;
     this.byParent.set(null, new Set());
@@ -59,12 +110,14 @@ export class NodeIndex {
 
   indexAdd(nodeId: string, parentId: string | null): void {
     getOrCreateSet(this.byParent, parentId).add(nodeId);
+    this.markChildChanged(nodeId, parentId);
   }
 
   indexRemove(nodeId: string, parentId: string | null): void {
     const set = this.byParent.get(parentId);
     if (!set) return;
     set.delete(nodeId);
+    this.markChildChanged(nodeId, parentId);
     // Keep the root (null) set allocated — it's re-used on every new root
     // node; drop empty per-parent sets to avoid unbounded Map growth.
     if (set.size === 0 && parentId !== null) this.byParent.delete(parentId);
@@ -81,19 +134,51 @@ export class NodeIndex {
     return this.byParent.get(parentId)?.size ?? 0;
   }
 
+  /** The DIRECT children tracked under `parentId`, unsorted. */
+  childSetOf(parentId: string | null): Iterable<string> {
+    return this.byParent.get(parentId) ?? EMPTY_CHILDREN;
+  }
+
   // --- Reads ---
 
+  /**
+   * Immutable snapshot of the shadow, reference-stable until the next batch.
+   * After a batch it is the previous snapshot plus the ids the shadow wrote,
+   * so an edit costs its own nodes; it is copied whole only once the layered
+   * changes outgrow a fraction of the scene.
+   */
   getAllNodes(): ReadonlyMap<string, BaseNode> {
-    if (!this.allNodesCache.current) {
-      this.allNodesCache.current = new Map(this.shadow);
+    const cached = this.allNodesCache.current;
+    if (cached) return cached;
+    const writes = this.shadow.takeWrites();
+    const previous = this.publishedNodes.current;
+    const limit = Math.max(
+      MIN_LAYERED_CHANGES,
+      Math.floor(this.shadow.size / LAYERED_CHANGES_DIVISOR),
+    );
+    let next: ReadonlyMap<string, BaseNode> | null = null;
+    if (previous && writes?.size === 0) next = previous;
+    else if (previous && writes) {
+      const layered = LayeredMap.over(previous);
+      for (const [id, moved] of writes) {
+        const node = this.shadow.get(id);
+        if (moved) layered.delete(id);
+        if (node) layered.set(id, node);
+      }
+      if (layered.changeCount <= limit) next = layered;
     }
-    return this.allNodesCache.current;
+    next ??= new Map(this.shadow);
+    this.publishedNodes.current = next;
+    this.allNodesCache.current = next;
+    this.shadow.track(limit);
+    return next;
   }
 
   sortedChildIdsOf(parentId: string | null): readonly string[] {
+    const entries = this.sortedChildEntriesOf(parentId);
     const cached = this.sortedChildrenCache.get(parentId);
     if (cached) return cached;
-    const sorted = this.sortedChildEntriesOf(parentId).map(({ id }) => id);
+    const sorted = entries.map(({ id }) => id);
     this.sortedChildrenCache.set(parentId, sorted);
     return sorted;
   }
@@ -101,37 +186,45 @@ export class NodeIndex {
   /**
    * Children of `parentId` in `(fractional index, id)` order, each with the
    * `sys:index` it was sorted by. Reference-stable until the parent's child
-   * set or ordering changes, exactly like {@link sortedChildIdsOf}.
+   * set or ordering changes, exactly like {@link sortedChildIdsOf}. After a
+   * change only the changed children are read and placed.
    */
   sortedChildEntriesOf(parentId: string | null): readonly ChildIndexEntry[] {
     const cached = this.sortedEntriesCache.get(parentId);
-    if (cached) return cached;
+    if (cached) {
+      const changed = this.changedChildren.get(parentId);
+      if (!changed) return cached;
+      this.changedChildren.delete(parentId);
+      const members = this.byParent.get(parentId);
+      const additions: ChildIndexEntry[] = [];
+      if (members) {
+        for (const id of changed) {
+          if (members.has(id)) additions.push(this.entryOf(id));
+        }
+      }
+      const next = mergeChildEntries(cached, changed, additions);
+      if (next !== cached) {
+        this.sortedEntriesCache.set(parentId, next);
+        this.sortedChildrenCache.delete(parentId);
+      }
+      return next;
+    }
     const set = this.byParent.get(parentId);
-    if (!set || set.size === 0) {
-      const empty: readonly ChildIndexEntry[] = [];
-      this.sortedEntriesCache.set(parentId, empty);
-      return empty;
-    }
-    // Pre-extract `sys:index` so the comparator doesn't re-read from Y.Map on
-    // every pair — O(N) reads instead of O(N log N).
-    const entries: Array<{ id: string; raw: string | undefined }> = [];
-    for (const id of set) {
-      entries.push({
-        id,
-        raw: readHierarchyIndex(this.yNodes.get(id)),
-      });
-    }
-    entries.sort((a, b) => {
-      const cmp = compareIndices(a.raw, b.raw);
-      if (cmp !== 0) return cmp;
-      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-    });
-    const sorted: readonly ChildIndexEntry[] = entries.map(({ id, raw }) => ({
-      id,
-      index: raw ?? '',
-    }));
+    const entries: ChildIndexEntry[] = [];
+    if (set) for (const id of set) entries.push(this.entryOf(id));
+    const sorted = sortChildEntries(entries);
     this.sortedEntriesCache.set(parentId, sorted);
+    this.sortedChildrenCache.delete(parentId);
     return sorted;
+  }
+
+  private entryOf(id: string): ChildIndexEntry {
+    return { id, index: readHierarchyIndex(this.yNodes.get(id)) ?? '' };
+  }
+
+  private markChildChanged(nodeId: string, parentId: string | null): void {
+    if (this.sortedEntriesCache.has(parentId))
+      getOrCreateSet(this.changedChildren, parentId).add(nodeId);
   }
 
   /** How many indexed nodes hang from the root set. Equals the node count
@@ -150,27 +243,47 @@ export class NodeIndex {
 
   collectDescendants(id: string): string[] {
     const out: string[] = [];
-    const walk = (nid: string) => {
-      const kids = this.byParent.get(nid);
-      if (!kids) return;
-      for (const kid of kids) {
-        out.push(kid);
-        walk(kid);
-      }
-    };
-    walk(id);
+    visitSceneHierarchy(this.byParent.get(id) ?? [], childId => {
+      out.push(childId);
+      return this.byParent.get(childId);
+    });
     return out;
   }
 
   // --- Cache invalidation (observer phase 1b) ---
 
+  /** Publish one observer batch: membership changes were recorded as they
+   *  were indexed; a sibling-index write is recorded here, under the node's
+   *  effective parent. */
+  invalidateBatch(batch: NodeIndexBatch): void {
+    this.invalidateAllNodes();
+    for (const id of batch.parentChanges) {
+      const node = this.shadow.get(id);
+      if (node) this.markChildChanged(id, node.parentId ?? null);
+    }
+    for (const pid of batch.parentsAffected) this.invalidateSortedChildren(pid);
+    for (const pid of batch.parentsWithReorder)
+      this.invalidateSortedChildren(pid);
+  }
+
   invalidateAllNodes(): void {
     this.allNodesCache.current = null;
   }
 
-  invalidateSortedChildren(parentId: string | null): void {
-    this.sortedChildrenCache.delete(parentId);
-    this.sortedEntriesCache.delete(parentId);
+  private invalidateSortedChildren(parentId: string | null): void {
+    const live = this.byParent.has(parentId);
+    if (!live) {
+      this.sortedChildrenCache.delete(parentId);
+      this.sortedEntriesCache.delete(parentId);
+      this.changedChildren.delete(parentId);
+    }
+    if (this.capturedOrder.current !== null) {
+      if (live) this.changedParents.add(parentId);
+      else {
+        this.changedParents.delete(parentId);
+        this.capturedOrder.current = this.capturedOrder.current.without(parentId);
+      }
+    }
   }
 
   dispose(): void {

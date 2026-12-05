@@ -14,7 +14,7 @@ export function createSceneReads(doc: WorkspaceDoc) {
   // Falls back to the first page before the active-page store is populated.
   const getPage = () => {
     const activeId = useActivePageStore.getState().activePageId;
-    return (activeId ? doc.getPage(activeId) : undefined) ?? doc.getPages()[0]!;
+    return (activeId ? doc.getPage(activeId) : undefined) ?? doc.getUserPages()[0]!;
   };
 
   return {

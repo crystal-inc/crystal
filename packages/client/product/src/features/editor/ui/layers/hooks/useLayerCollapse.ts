@@ -1,9 +1,11 @@
-import { useState, useCallback } from 'react';
-import type { BaseNode } from '@repo/engine/nodes';
+import { useState, useCallback, useEffect, useRef } from 'react';
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import {
   nodeSceneTarget,
   sceneTargetKey,
   type SceneGraph,
+  type SceneGraphCausalBatchInfo,
+  type SceneGraphLike,
   type SceneTargetKey,
 } from '@repo/engine/scene';
 import { useCanvasSceneStore } from '@/features/editor/core/hooks/useCanvasState';
@@ -23,6 +25,44 @@ export function computeInitialCollapsedKeys(
   }
   return parents;
 }
+
+/** What a batch does to a row: a node gone (`false`), a new container
+ * (`true`), a new leaf (`'new'`), or one Undo brought back with the state it had. */
+type CollapseChange = boolean | 'new' | 'restore';
+
+/**
+ * Snapshot membership changes while the batch still describes the live graph.
+ * A container starts collapsed whoever made it: rows open only to reveal what
+ * is selected (`useRevealSelection` expands the ancestors, never the children).
+ */
+function collapseChanges(
+  graph: Pick<SceneGraphLike, 'getNode'>,
+  batch: Pick<SceneGraphCausalBatchInfo, 'source' | 'facts'>,
+): Map<SceneTargetKey, CollapseChange> {
+  const changes = new Map<SceneTargetKey, CollapseChange>();
+  for (const fact of batch.facts) {
+    if (fact.kind !== 'node') continue;
+    const key = sceneTargetKey(nodeSceneTarget(fact.nodeId));
+    if (fact.change !== 'added') {
+      changes.set(key, false);
+      continue;
+    }
+    if (batch.source.kind === 'local-undo') {
+      changes.set(key, 'restore');
+      continue;
+    }
+    const node = graph.getNode(fact.nodeId);
+    changes.set(
+      key,
+      node && (hasComponent(node, 'children') || hasComponent(node, 'instance'))
+        ? true
+        : 'new',
+    );
+  }
+  return changes;
+}
+
+const MAX_REMEMBERED_REMOVALS = 4096;
 
 /** Manages the set of collapsed layer node IDs. Seeds "only roots visible"
  *  once per page (when the graph first has nodes). */
@@ -53,6 +93,9 @@ export function useLayerCollapse() {
   // on page switch — the value itself is unused.
   useCanvasSceneStore((s) => s.structuralVersion);
   const [seededGraph, setSeededGraph] = useState<SceneGraph | null>(null);
+  // Rows collapsed when their node was removed, so Undo restores them as they
+  // were. A node that comes back any other way is new.
+  const removedCollapsed = useRef(new Set<SceneTargetKey>());
   if (graph && graph !== seededGraph) {
     const nodes = graph.getAllNodes();
     if (nodes.size > 0) {
@@ -60,6 +103,44 @@ export function useLayerCollapse() {
       setCollapsedKeys(computeInitialCollapsedKeys(nodes));
     }
   }
+
+  // Track node lifetimes and agent creations from external graph batches.
+  useEffect(
+    () =>
+      graph?.subscribeAll(
+        (_dirtyIds, batch) => {
+          const changes = collapseChanges(graph, batch);
+          if (changes.size === 0) return;
+          setCollapsedKeys((prev) => {
+            let next = prev;
+            const removed = removedCollapsed.current;
+            // Idempotent: React may run an updater twice.
+            for (const [key, change] of changes) {
+              let collapsed: boolean;
+              if (change === 'restore') {
+                collapsed = removed.has(key);
+              } else if (change === false && prev.has(key)) {
+                removed.add(key);
+                // Bounded: Undo reaches back a limited number of actions.
+                if (removed.size > MAX_REMEMBERED_REMOVALS)
+                  removed.delete(removed.values().next().value!);
+                collapsed = false;
+              } else {
+                removed.delete(key);
+                collapsed = change === true;
+              }
+              if (next.has(key) === collapsed) continue;
+              if (next === prev) next = new Set(prev);
+              if (collapsed) next.add(key);
+              else next.delete(key);
+            }
+            return next;
+          });
+        },
+        { causal: true },
+      ),
+    [graph],
+  );
 
   return { collapsedKeys, setCollapsedKeys, toggleCollapse };
 }

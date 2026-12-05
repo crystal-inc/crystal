@@ -11,9 +11,11 @@ import type { LocalScene } from '@repo/engine/scene';
 import type { BaseNode, NodeId } from '@repo/engine/nodes';
 import {
   getEffectiveSceneNodeFrom,
+  subscribeEffectiveSceneChangesFrom,
   subscribeEffectiveSceneNodeFrom,
   subscribeEffectiveSceneNodesFrom,
   type EffectiveSceneNodeSource,
+  type EffectiveSceneChangeListener,
 } from '../engine/currentLocalScene';
 import type { PresenceProvider, RenderCoreHost } from '@repo/renderer';
 import type { CanvasEngineResetPort } from '../engine/currentCanvasEngine';
@@ -55,7 +57,7 @@ export interface CanvasSessionOptions {
 
 /** Canonical document is borrowed; camera/selection/input/renderer ownership is supplied per view. */
 export function createCanvasSession(options: CanvasSessionOptions) {
-  const firstPage = options.document.getPages()[0];
+  const firstPage = options.document.getUserPages()[0];
   if (!firstPage) throw new Error('Canvas session requires a workspace page');
   localAgentDocuments.retainEditor(options.document, options.signal);
   let registeredMain = false;
@@ -178,6 +180,10 @@ export function createCanvasSession(options: CanvasSessionOptions) {
       isCurrent()
         ? getEffectiveSceneNodeFrom(effectiveSource, nodeId)
         : undefined,
+    subscribeEffectiveScene: (listener: EffectiveSceneChangeListener) =>
+      options.signal.aborted
+        ? () => {}
+        : subscribeEffectiveSceneChangesFrom(effectiveSource, listener),
     subscribeEffectiveNode: (nodeId: NodeId, listener: () => void) =>
       options.signal.aborted
         ? () => {}
@@ -252,6 +258,7 @@ export interface CanvasSession {
   getEngine(): CanvasEngineResetPort | null;
   getLocalScene(): LocalScene | null;
   getEffectiveNode(nodeId: NodeId): BaseNode | undefined;
+  subscribeEffectiveScene(listener: EffectiveSceneChangeListener): () => void;
   subscribeEffectiveNode(nodeId: NodeId, listener: () => void): () => void;
   subscribeEffectiveNodes(
     nodeIds: Iterable<NodeId>,

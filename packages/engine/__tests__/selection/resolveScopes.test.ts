@@ -62,115 +62,77 @@ function graphOfNodes(nodes: readonly BaseNode[]): SceneGraphLike {
 }
 
 describe('resolveScopes', () => {
-  it('groups members sharing a parent into one scope', () => {
+  it('groups a mixed selection in input order and measures each parent space', () => {
     const graph = sceneWith([
       { id: 'a', parent: 'f1', x: 100, y: 100 },
       { id: 'b', parent: 'f1', x: 400, y: 100 },
-    ]);
-    const scopes = resolveScopes(['a', 'b'], graph);
-    expect(scopes).toHaveLength(1);
-    expect(scopes[0]!.parentId).toBe('f1');
-    expect(scopes[0]!.members.map((m) => m.id)).toEqual(['a', 'b']);
-  });
-
-  it('splits members with different parents into one scope each', () => {
-    const graph = sceneWith([
-      { id: 'a', parent: 'f1', x: 100, y: 100 },
       { id: 'd', parent: 'f2', x: 150, y: 150 },
+      { id: 'root', parent: null, x: 50, y: 75 },
     ]);
-    const scopes = resolveScopes(['a', 'd'], graph);
-    expect(scopes).toHaveLength(2);
-    expect(scopes.map((s) => s.parentId)).toEqual(['f1', 'f2']);
+    const scopes = resolveScopes(['d', 'missing', 'b', 'root', 'a'], graph);
+    expect(
+      scopes.map((scope) => ({
+        parent: scope.parentId,
+        members: scope.members.map(({ id }) => id),
+        bounds: scope.bounds,
+        parentWorld: scope.parentWorld,
+      })),
+    ).toEqual([
+      {
+        parent: 'f2',
+        members: ['d'],
+        bounds: { x: 150, y: 150, width: 100, height: 100 },
+        parentWorld: { ...IDENTITY_AFFINE, tx: 600, ty: 0 },
+      },
+      {
+        parent: 'f1',
+        members: ['b', 'a'],
+        bounds: { x: 100, y: 100, width: 400, height: 100 },
+        parentWorld: IDENTITY_AFFINE,
+      },
+      {
+        parent: null,
+        members: ['root'],
+        bounds: { x: 50, y: 75, width: 100, height: 100 },
+        parentWorld: IDENTITY_AFFINE,
+      },
+    ]);
+    expect(resolveScopes([], graph)).toEqual([]);
+    graph.destroy();
   });
 
-  it('orders scopes by the parent first seen in the selection', () => {
+  it('snapshots a rotated single member and measures its full corner placement', () => {
     const graph = sceneWith([
-      { id: 'a', parent: 'f1', x: 100, y: 100 },
-      { id: 'd', parent: 'f2', x: 150, y: 150 },
+      { id: 'a', parent: 'f1', x: 100, y: 100, rotation: 45 },
     ]);
-    expect(resolveScopes(['d', 'a'], graph).map((s) => s.parentId)).toEqual([
-      'f2',
-      'f1',
-    ]);
-  });
-
-  it('measures bounds as the union of members, in parent space', () => {
-    const graph = sceneWith([
-      { id: 'a', parent: 'f1', x: 100, y: 100 },
-      { id: 'b', parent: 'f1', x: 400, y: 100 },
-    ]);
-    const [scope] = resolveScopes(['a', 'b'], graph);
-    expect(scope!.bounds).toEqual({ x: 100, y: 100, width: 400, height: 100 });
-  });
-
-  it('measures a rotated member by its corners, not by its unrotated box', () => {
-    const graph = sceneWith([{ id: 'a', parent: 'f1', x: 100, y: 100, rotation: 45 }]);
     const [scope] = resolveScopes(['a'], graph);
-    // A 100×100 square turned 45° about its centre (150,150) spans its own
-    // diagonal, 100·√2 ≈ 141.421, centred there: 150 ± 70.711.
+    // A 100px square turned 45° about (150, 150) spans its diagonal.
     const half = (100 * Math.SQRT2) / 2;
     expect(scope!.bounds.x).toBeCloseTo(150 - half, 6);
     expect(scope!.bounds.y).toBeCloseTo(150 - half, 6);
     expect(scope!.bounds.width).toBeCloseTo(2 * half, 6);
     expect(scope!.bounds.height).toBeCloseTo(2 * half, 6);
+    expect(scope!.orientation).toBe(45);
+
+    graph.updateComponent('a', 'transform', { x: 999 });
+    expect(scope!.members[0]!.transform.x).toBe(100);
+    expect(resolveScopes(['a'], graph)[0]!.members[0]!.transform.x).toBe(999);
+    graph.destroy();
   });
 
-  it('carries the parent world affine — the bridge out of scope space', () => {
-    const graph = sceneWith([{ id: 'd', parent: 'f2', x: 150, y: 150 }]);
-    const [scope] = resolveScopes(['d'], graph);
-    // 'f2' sits at x=600 unrotated, so its world affine is that translation.
-    expect(scope!.parentWorld).toEqual({ ...IDENTITY_AFFINE, tx: 600, ty: 0 });
-  });
-
-  it('gives a root-level selection a null parent and the identity affine', () => {
-    const graph = sceneWith([{ id: 'a', parent: null, x: 100, y: 100 }]);
-    const [scope] = resolveScopes(['a'], graph);
-    expect(scope!.parentId).toBeNull();
-    expect(scope!.parentWorld).toEqual(IDENTITY_AFFINE);
-  });
-
-  it('reports the shared rotation as the scope orientation', () => {
+  it('uses the first shared angle inside the tolerance and zero for mixed angles', () => {
     const graph = sceneWith([
       { id: 'a', parent: 'f1', x: 100, y: 100, rotation: 30 },
       { id: 'b', parent: 'f1', x: 400, y: 100, rotation: 30 },
     ]);
-    const [scope] = resolveScopes(['a', 'b'], graph);
-    expect(scope!.orientation).toBe(30);
-  });
-
-  it('reports orientation zero when members disagree', () => {
-    const graph = sceneWith([
-      { id: 'a', parent: 'f1', x: 100, y: 100, rotation: 22 },
-      { id: 'b', parent: 'f1', x: 400, y: 100, rotation: 23 },
-    ]);
-    const [scope] = resolveScopes(['a', 'b'], graph);
-    expect(scope!.orientation).toBe(0);
-  });
-
-  it('treats rotations within the epsilon as the same orientation', () => {
-    // Rotations come out of floating-point maths, so identically turned members
-    // can differ in the last bits. The gap is derived from the tolerance rather
-    // than hardcoded, so retuning it cannot make this vacuous.
-    const gap = SELECTION_ORIENTATION_EPSILON_DEG / 1000;
-    const graph = sceneWith([
-      { id: 'a', parent: 'f1', x: 100, y: 100, rotation: 30 },
-      { id: 'b', parent: 'f1', x: 400, y: 100, rotation: 30 + gap },
-    ]);
-    const [scope] = resolveScopes(['a', 'b'], graph);
-    expect(scope!.orientation).toBe(30);
-  });
-
-  it('gives a single member scope its own rotation as orientation', () => {
-    const graph = sceneWith([{ id: 'a', parent: 'f1', x: 100, y: 100, rotation: 7 }]);
-    const [scope] = resolveScopes(['a'], graph);
-    expect(scope!.orientation).toBe(7);
-  });
-
-  it('snapshots member transforms — later graph edits do not change the scope', () => {
-    const graph = sceneWith([{ id: 'a', parent: 'f1', x: 100, y: 100 }]);
-    const [scope] = resolveScopes(['a'], graph);
-    graph.updateComponent('a', 'transform', { x: 999 });
-    expect(scope!.members[0]!.transform.x).toBe(100);
+    expect(resolveScopes(['a', 'b'], graph)[0]!.orientation).toBe(30);
+    graph.updateComponent('b', 'transform', {
+      rotation: 30 + SELECTION_ORIENTATION_EPSILON_DEG / 1000,
+    });
+    expect(resolveScopes(['a', 'b'], graph)[0]!.orientation).toBe(30);
+    graph.updateComponent('b', 'transform', { rotation: 31 });
+    expect(resolveScopes(['a', 'b'], graph)[0]!.orientation).toBe(0);
+    graph.destroy();
   });
 
   it('copies each member transform, so a graph editing one in place cannot reach it', () => {
@@ -178,16 +140,5 @@ describe('resolveScopes', () => {
     const [scope] = resolveScopes(['a'], graphOfNodes([node]));
     node.components.transform.x = 999;
     expect(scope!.members[0]!.transform.x).toBe(100);
-  });
-
-  it('skips ids missing from the graph', () => {
-    const graph = sceneWith([{ id: 'a', parent: 'f1', x: 100, y: 100 }]);
-    const scopes = resolveScopes(['a', 'ghost'], graph);
-    expect(scopes).toHaveLength(1);
-    expect(scopes[0]!.members).toHaveLength(1);
-  });
-
-  it('resolves an empty selection to no scopes', () => {
-    expect(resolveScopes([], sceneWith([]))).toEqual([]);
   });
 });

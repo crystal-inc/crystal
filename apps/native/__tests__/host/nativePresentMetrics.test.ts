@@ -4,6 +4,7 @@ import {
   NATIVE_PRESENT_METRICS_BYTES,
   NATIVE_PRESENT_METRICS_MAGIC,
   parseNativePresentMetrics,
+  readDisplayHistory,
 } from '../../src/host/render-core/nativePresentMetrics';
 
 /**
@@ -43,6 +44,32 @@ function reply(
 }
 
 describe('parseNativePresentMetrics', () => {
+  it('reads Metal confirmations independently from submissions, including partial drawables', () => {
+    const original = new Uint8Array(reply({ presentedFrames: 17 }));
+    const out = new Uint8Array(original.length + 24);
+    out.set(original.subarray(FRAME_METRICS_BYTES), FRAME_METRICS_BYTES + 24);
+    const display = new DataView(out.buffer, FRAME_METRICS_BYTES, 24);
+    [0x314d444e, 9, 7, 3].forEach((v, i) => display.setUint32(i * 4, v, true));
+    display.setFloat64(16, 1234.567, true);
+    const parsed = parseNativePresentMetrics(out.buffer, FRAME_METRICS_BYTES);
+    expect(parsed?.presentedFrames).toBe(17);
+    expect(parsed?.display).toEqual({ observed: 9, displayed: 7, displayedFull: 3, latestTimeSeconds: 1234.567 });
+  });
+
+  it('decodes cumulative render bands without changing the previous display and submission layouts', () => {
+    const original = new Uint8Array(reply({ presentedFrames: 23 }));
+    const out = new Uint8Array(original.length + 132 + 24);
+    const view = new DataView(out.buffer);
+    view.setUint32(FRAME_METRICS_BYTES, 0x3148524e, true);
+    view.setUint32(FRAME_METRICS_BYTES + 4 + 15 * 4, 17, true);
+    view.setUint32(FRAME_METRICS_BYTES + 4 + 16 * 4, 6, true);
+    view.setUint32(FRAME_METRICS_BYTES + 132, 0x314d444e, true);
+    out.set(original.subarray(FRAME_METRICS_BYTES), FRAME_METRICS_BYTES + 132 + 24);
+    const result = parseNativePresentMetrics(out.buffer, FRAME_METRICS_BYTES);
+    expect(result?.presentedFrames).toBe(23);
+    expect(result?.renderTimeBands?.slice(15, 17)).toEqual([17, 6]);
+  });
+
   it('decodes the appended block into milliseconds', () => {
     const present = parseNativePresentMetrics(
       reply({
@@ -123,4 +150,17 @@ describe('parseNativePresentMetrics', () => {
       parseFrameMetrics(withPresent.slice(0, FRAME_METRICS_BYTES)),
     );
   });
+});
+
+it('recovers actual Metal timestamps in callback order and recognizes older replies', () => {
+  expect(readDisplayHistory(reply(), FRAME_METRICS_BYTES)).toBeNull();
+  const buffer = new ArrayBuffer(32);
+  const view = new DataView(buffer, 4);
+  view.setUint32(0, 0x3148444e, true);
+  view.setUint32(4, 140, true);
+  view.setUint32(8, 2, true);
+  view.setFloat64(12, 1.5, true);
+  view.setFloat64(20, 1.25, true);
+  expect(readDisplayHistory(buffer, 4)).toEqual({ total: 140, times: [1500, 1250] });
+  expect(readDisplayHistory(buffer.slice(0, -1), 4)).toBeNull();
 });

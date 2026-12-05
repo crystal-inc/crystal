@@ -45,16 +45,18 @@ export function parseErrorMessage(diagnostics: readonly ParseDiagnostic[]): stri
 
 /** A `.crystal` file the importer refused before any workspace was created. */
 export class CrystalImportError extends Error {
-  readonly code: 'container' | 'parse';
+  readonly code: 'container' | 'parse' | 'too-large';
   readonly diagnostics: readonly ParseDiagnostic[];
   readonly userMessage: string;
 
-  constructor(code: 'container' | 'parse', message: string, diagnostics: readonly ParseDiagnostic[] = []) {
+  constructor(code: CrystalImportError['code'], message: string, diagnostics: readonly ParseDiagnostic[] = []) {
     super(message);
     this.name = 'CrystalImportError';
     this.code = code;
     this.userMessage = messageForCode({
       container: 'This is not a valid .crystal file. Try exporting it again.',
+      // The same copy a refused container always had.
+      'too-large': 'This is not a valid .crystal file. Try exporting it again.',
       parse: 'This .crystal file contains invalid design data.',
     }, code, 'Could not import this .crystal file. Please try again.');
     this.diagnostics = diagnostics;

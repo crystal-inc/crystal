@@ -6,6 +6,7 @@ import type { GeometryProjectionEnvironment } from '@repo/renderer/geometry-proj
 import type { ProjectId } from '@repo/workspace';
 import { workspaceDbName } from '@repo/workspace';
 import { importPenpotFile } from '@/features/penpot-import/importPenpotFile';
+import { fakeDocuments } from '../import-jobs/_fakeDocuments';
 import {
   createFakeWorkspaceCatalog,
   fakeTeamId,
@@ -26,6 +27,7 @@ const ir: SourceImportIR = {
 };
 
 vi.mock('@/features/penpot-import/parsePenpotFile', () => ({
+  assertPenpotInputSize: vi.fn(),
   parsePenpotFile: vi.fn(async () => ({
     files: [{ id: 'file-id', name: 'Penpot Library', features: [], pages: [] }],
   })),
@@ -59,13 +61,18 @@ describe('importPenpotFile catalog registration', () => {
     const fake = createFakeWorkspaceCatalog();
     const projectId = 'project-1' as ProjectId;
     const environment = {} as GeometryProjectionEnvironment;
-    const result = await importPenpotFile(new File([], 'fallback.penpot'), {
-      catalog: fake.catalog,
-      location: { kind: 'project', teamId: fakeTeamId, projectId },
-      environment,
-      generateId: () => 'penpot-canonical-id',
-      now: () => 75,
-    });
+    const result = await importPenpotFile(
+      new File([], 'Penpot Library.penpot'),
+      {
+        catalog: fake.catalog,
+        documents: fakeDocuments,
+        reference: fakeDocuments.reference,
+        location: { kind: 'project', teamId: fakeTeamId, projectId },
+        environment,
+        generateId: () => 'penpot-canonical-id',
+        now: () => 75,
+      },
+    );
     workspaceIds.add(result.workspaceId);
     result.dispose();
 
@@ -96,6 +103,8 @@ it('preserves the actual captured V2 parent and committed scoped child for penpo
   try {
     const result = await importPenpotFile(new File([], 'Hosted.penpot'), {
       catalog: fake.catalog,
+      documents: fakeDocuments,
+      reference: fakeDocuments.reference,
       location,
       environment: {} as GeometryProjectionEnvironment,
       hosted: {
@@ -122,7 +131,7 @@ it('preserves the actual captured V2 parent and committed scoped child for penpo
   }
 });
 
-it('runs the original pre-register admission after penpot conversion and before any metadata or local producer exists', async () => {
+it('runs the original pre-register admission before any metadata or local producer exists for penpot', async () => {
   const fake = createFakeWorkspaceCatalog();
   const pause = new Error('Paused before metadata');
   const beforeRegister = vi.fn(async () => {
@@ -131,6 +140,8 @@ it('runs the original pre-register admission after penpot conversion and before 
   await expect(
     importPenpotFile(new File([], 'Paused.penpot'), {
       catalog: fake.catalog,
+      documents: fakeDocuments,
+      reference: fakeDocuments.reference,
       location: {
         kind: 'project',
         teamId: fakeTeamId,

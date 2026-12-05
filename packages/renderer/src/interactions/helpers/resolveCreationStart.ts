@@ -1,3 +1,4 @@
+import { withStagedRoots } from '../../core/arrivalStaging/snapExclusions';
 import type { Point } from '@repo/engine/geometry';
 import { canAcceptChildInGraph, type BaseNode } from '@repo/engine/nodes';
 import {
@@ -34,7 +35,11 @@ export function resolveCreationStart(
       accepts,
     });
   if (bypass) return { anchor: rawStart, parentId, guides: [] };
-  const targets = getSnapTargetsForParent(graph, parentId);
+  const targets = getSnapTargetsForParent(
+    graph,
+    parentId,
+    withStagedRoots(context, []),
+  );
   // Outside adoption requires contact with this parent's actual boundary.
   // Freeze each outside axis there before considering sibling alignments.
   const parent =

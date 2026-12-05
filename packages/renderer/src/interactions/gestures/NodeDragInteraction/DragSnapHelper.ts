@@ -1,3 +1,4 @@
+import { withStagedRoots } from '../../../core/arrivalStaging/snapExclusions';
 import { createCacheScope, measureDevWork } from '@repo/shared';
 import {
   getSnapTargets,
@@ -123,7 +124,11 @@ export class DragSnapSession {
       'drag.snap-index',
       () => {
         return new SnapTargetIndex(
-          getSnapTargets(graph, [...this.anchorIds], this.excludeIds),
+          getSnapTargets(
+            graph,
+            [...this.anchorIds],
+            withStagedRoots(this.context, this.excludeIds),
+          ),
         );
       },
       () => ({

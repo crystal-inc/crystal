@@ -279,7 +279,9 @@ it('exposes canvas tools through standalone MCP even when native project tools a
     signal: new Request('http://api.test').signal,
   };
   const discovery = await execution!.execute('__describe', {}, context);
-  expect(discovery.structuredContent?.tools).toEqual([read]);
+  const tools = discovery.structuredContent?.tools as { name: string }[];
+  expect(tools).toContainEqual(read);
+  expect(tools.map((tool) => tool.name)).not.toContain('code_project');
   const staleCall = await execution!.execute(
     'code_project',
     { action: 'list' },

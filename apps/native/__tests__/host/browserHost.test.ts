@@ -581,6 +581,37 @@ function captureTransport(open?: () => Promise<unknown>) {
   return { host, invoke, normalizeFont, closed };
 }
 
+describe('native page host lookup', () => {
+  it('answers what native says of the name, and unknown for anything else', async () => {
+    for (const [answer, expected] of [
+      ['resolves', 'resolves'],
+      ['unresolvable', 'unresolvable'],
+      ['unknown', 'unknown'],
+      ['maybe', 'unknown'],
+      [undefined, 'unknown'],
+    ] as const) {
+      const native = transport(vi.fn(async () => answer));
+      await expect(
+        native.host.resolvePageHost!('https://missing.example'),
+      ).resolves.toBe(expected);
+      expect(native.invoke).toHaveBeenCalledWith('browser_resolve_host', {
+        url: 'https://missing.example',
+      });
+    }
+  });
+
+  it('never rejects when the command fails', async () => {
+    const native = transport(
+      vi.fn(async () => {
+        throw 'not allowed';
+      }),
+    );
+    await expect(
+      native.host.resolvePageHost!('https://example.com'),
+    ).resolves.toBe('unknown');
+  });
+});
+
 describe('native page capture', () => {
   const capture = vi.mocked(capturePage);
   beforeEach(() => {
@@ -784,6 +815,7 @@ describe('native page capture', () => {
     expect(capture).toHaveBeenCalledWith(expect.any(Object), {
       viewport: { width: 1440, height: 900, pixelRatio: 2, fullHeight: true },
       limits: DEFAULT_CAPTURE_LIMITS,
+      probeControls: false,
       root: { path: 'main > button', tag: 'button' },
     });
     expect(native.closed()).toEqual(['s1']);
@@ -1025,6 +1057,7 @@ describe('native prepared page', () => {
     expect(prepare).toHaveBeenCalledWith(expect.any(Object), {
       viewport: { width: 812, height: 641, pixelRatio: 2, fullHeight: true },
       limits: DEFAULT_CAPTURE_LIMITS,
+      probeControls: false,
     });
     captureRoot.mockResolvedValueOnce({
       layerTree: { a: 1 },

@@ -1,47 +1,66 @@
 /**
  * Import a live URL into a brand-new workspace.
  *
- * Orchestrates the v1 web-import flow: capture the URL → convert the layer tree
- * to engine nodes → drop them into a fresh `WorkspaceDoc`. Like the existing
- * import flow, each import spawns one new workspace (named after the URL host);
- * the caller navigates to the returned `workspaceId`.
+ * The file is created empty (named after the URL host) and opened at once
+ * through the shared import path (`startImportJob`); capturing the page takes
+ * the longest, so it runs in the import's job, and the page lands on the
+ * canvas in a frame that holds its place rather than behind the file's
+ * loading surface.
  *
  * The capture step is injectable (`deps.render`) so tests run without a network
  * round-trip; production defaults to the typed oRPC capture client.
  */
+import { holdImportPlace } from '@/features/editor/core/operations/landing/holdImportPlace';
+import { abortableWriteSlices } from '@/shared/mainThreadWriteSlices';
+import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import type { CaptureResult } from '@repo/api-contracts';
-import type { WorkspaceCatalog, WorkspaceLocation } from '@repo/workspace';
-import { finalizeSourceImport } from '@repo/workspace/operations';
-import { convertWebLayersToSourceIR } from '@repo/workspace/web-import';
-import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
+import type { PageHostLookup } from '@/platform';
+import { placeRightOfContent } from '@/features/editor/core/operations/placement/placeRightOfContent';
 import {
+  startImportJob,
+  type FillAttempt,
+  type ImportJobDeps,
+} from '@/features/import-jobs/core/startImportJob';
+import { finalizeSourceImport } from '@repo/workspace/operations';
+import { LANDING_WRITE_SLICES } from '@/features/editor/core/operations/landing/landingWriteSlices';
+import {
+  callForRawResponseBody,
+  type RawRpcAnswer,
+} from '@/shared/api/rawResponseBody';
+import type { CapturedPageSource } from '../background/convertCapturedPage';
+import {
+  convertCapturedPageInBackground,
+  type CapturedPageImport,
+} from '../background/convertCapturedPageInBackground';
+import {
+  captureFailureCode,
   createWebLayersCaptureRequest,
   renderWebLayers,
 } from '@/features/web-import/api/captureClient';
 import {
-  registerImportedWorkspace,
-  type RegisterImportedWorkspaceOptions,
   type CommittedWorkspace,
   createHostedCatalogApi,
 } from '@/features/workspace-catalog';
 
-export interface ImportWebPageDeps {
-  beforeRegister?: () => void | Promise<void>;
-  hosted?: RegisterImportedWorkspaceOptions['hosted'];
-  assertCurrent?: () => void;
-  catalog: WorkspaceCatalog;
-  /** The project the import lands in — every workspace belongs to one. */
-  location: WorkspaceLocation;
-  generateId?: () => string;
-  now?: () => number;
+export interface ImportWebPageDeps extends ImportJobDeps {
   /** Capture a URL. Defaults to the oRPC capture client; a device that captures pages itself
-   *  passes its own (`nativeWebLayersRender`). */
-  render?: (url: string) => Promise<WebLayersCapture>;
+   *  passes its own (`nativeWebLayersRender`), whose tree is checked in the background. */
+  render?: (url: string, signal?: AbortSignal) => Promise<CapturedPageSource>;
+  /**
+   * Ask this device whether the page's host name exists, before the file is
+   * made (`BrowserHost.resolvePageHost`). Only for a capture this device makes
+   * itself: a name it cannot resolve can never load here.
+   */
+  lookupHost?: (url: string) => Promise<PageHostLookup>;
 }
 
 /** What an import needs from a capture: the layer tree and what the capture warns about. */
 export type WebLayersCapture = Pick<CaptureResult, 'layerTree'> & {
-  readonly warnings: readonly { readonly message: string }[];
+  readonly warnings: readonly {
+    /** The capture's diagnostic code, when it has one. */
+    readonly code?: string;
+    readonly message: string;
+  }[];
 };
 
 export interface ImportWebPageResult {
@@ -49,19 +68,36 @@ export interface ImportWebPageResult {
   /** The new workspace to navigate to. Its doc is held WARM until the editor
    *  opens it (see `createImportedWorkspace` — the handoff is deterministic). */
   workspaceId: string;
-  /** Human-readable notes about anything imperfect about the import — the
-   *  server's capture diagnostics merged with the client-side conversion
-   *  fidelity warnings. Empty when the import was clean. */
-  warnings: string[];
+  /** Always empty: the page arrives later, and its warnings go to analytics. */
+  warnings: readonly never[];
+  /** The page lands in its import job, which counts the success. */
+  filledByJob: true;
   /** Release the held warm doc if the user ABANDONS the import (cancel/close
    *  without opening the workspace). Skip it when navigating — the editor's open
    *  releases via the handoff claim. Idempotent. */
   dispose: () => void;
 }
 
-function workspaceNameFromUrl(url: string): string {
+/**
+ * The file's name: the URL's host without its last label (and a leading
+ * `www.`), so `analytics.sentry.com` → `analytics.sentry`, `e2e.com` → `e2e`.
+ */
+export function fileNameFromUrl(url: string): string {
+  let host: string;
   try {
-    return new URL(url).hostname;
+    host = new URL(url).hostname;
+  } catch {
+    return url;
+  }
+  if (/^[\d.]+$/.test(host) || host.includes(':')) return host;
+  const labels = host.replace(/^www\./, '').split('.');
+  return labels.length > 1 ? labels.slice(0, -1).join('.') : labels[0]!;
+}
+
+/** The frame's name while the page is on its way: its host, without `www.`. */
+function pageHost(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
   } catch {
     return url;
   }
@@ -84,63 +120,192 @@ export async function importWebPage(
 ): Promise<ImportWebPageResult> {
   deps.assertCurrent?.();
   deps.hosted?.runtime.scope.assertActive();
-  const render =
+  const render: (
+    url: string,
+    signal: AbortSignal,
+  ) => Promise<CapturedPageSource> =
     deps.render ??
     (deps.hosted
-      ? (url: string) => {
+      ? (url, signal) => {
           deps.hosted!.runtime.scope.assertActive();
-          return createHostedCatalogApi(
+          const api = createHostedCatalogApi(
             deps.hosted!.runtime.scope,
             deps.hosted!.origin,
-          ).capture.renderWebLayers(createWebLayersCaptureRequest(url), {
-            signal: deps.hosted!.runtime.scope.signal,
-          });
+          );
+          return capturedPageSource(
+            callForRawResponseBody((context) =>
+              api.capture.renderWebLayers(createWebLayersCaptureRequest(url), {
+                signal,
+                context,
+              }),
+            ),
+          );
         }
-      : renderWebLayers);
+      : (url, signal) =>
+          capturedPageSource(
+            callForRawResponseBody((context) =>
+              renderWebLayers(url, undefined, undefined, undefined, {
+                context,
+                signal,
+              }),
+            ),
+          ));
+  // The capture's answer is large: it is taken undecoded (or, from a device,
+  // unchecked) and parsed with the conversion, off this thread.
   const target = normalizeImportUrl(url);
-
-  const result = await render(target);
-  deps.assertCurrent?.();
-  deps.hosted?.runtime.scope.assertActive();
-  deps.hosted?.runtime.scope.assertActive();
-  // Lower the captured tree into the shared source-IR: content-addressed image
-  // assets + a validated, parents-first node graph + unified warnings.
-  const ir = await convertWebLayersToSourceIR(result.layerTree, {
-    resolveFontFamily: resolveAvailableFontFamily,
-  });
-
-  // Fonts are not loaded here: the imported text's families live on the doc's
-  // text nodes, and the workspace-open boot (`bootstrapDocumentFonts`) scans +
-  // loads them — same flow as any other workspace open.
-
-  // Open a fresh workspace and finalize the IR into it as one atomic action
-  // (validate → stage assets → insert nodes). The shared helper owns the
-  // new-workspace lifecycle (canonical id + pooled open + catalog registration + warm
-  // handoff to the editor's open).
-  deps.assertCurrent?.();
-  deps.hosted?.runtime.scope.assertActive();
-  await deps.beforeRegister?.();
-  deps.assertCurrent?.();
-  deps.hosted?.runtime.scope.assertActive();
-  const { workspaceId, dispose, committed } = await registerImportedWorkspace({
-    hosted: deps.hosted,
-    assertCurrent: deps.assertCurrent,
-    catalog: deps.catalog,
-    location: deps.location,
-    generateId: deps.generateId,
-    now: deps.now,
-    workspaceName: workspaceNameFromUrl(target),
-    populate: async (doc) => {
-      await finalizeSourceImport(doc, ir, { label: 'Import web page' });
+  // A page whose name does not exist fails before any file is made.
+  // The host bounds the lookup and answers `unknown` when it cannot tell.
+  const lookup = deps.lookupHost?.(target).catch(() => 'unknown' as const);
+  const started = await startImportJob(
+    {
+      source: 'web',
+      // A device that captures pages itself brings its own `render`.
+      engine: deps.render ? 'device' : 'crystal',
+      workspaceName: fileNameFromUrl(target),
+      admit: async () => {
+        if ((await lookup) === 'unresolvable')
+          throw new UnresolvablePageError();
+      },
+      // The page lands on the canvas, in a frame holding its place.
+      holdsFile: false,
+      fill: (attempt) =>
+        // Closing the file was all that followed the content landing.
+        attempt.hasLanded
+          ? Promise.resolve()
+          : fillFromWebPage(target, render, attempt),
     },
+    deps,
+  );
+  // Warnings are not shown for a web import; they go to analytics only.
+  return { ...started, warnings: [], filledByJob: true };
+}
+
+/**
+ * The place a page holds while it is captured: the capture width
+ * (`createWebLayersCaptureRequest`) and the height of a typical long page,
+ * since its real height is known only once the capture is done.
+ */
+const HELD_PAGE_SIZE = { width: 1440, height: 3600 } as const;
+
+/**
+ * Holds the page's place in the created file with a frame at once, captures
+ * the page, and fills the frame; the page enters undo history as one step
+ * once it shows. The frame, never undoable itself, can be moved or deleted
+ * meanwhile; deleting it abandons the import.
+ */
+async function fillFromWebPage(
+  target: string,
+  render: (url: string, signal: AbortSignal) => Promise<CapturedPageSource>,
+  { documents, ref, signal, assertAuthority, reached, landed }: FillAttempt,
+): Promise<void | 'abandoned'> {
+  reached(() => 'open-failed');
+  const opened = await documents.open(ref, signal);
+  reached(() => 'write-failed');
+  let converted: Extract<CapturedPageImport, { ok: true }>;
+  try {
+    const page = opened.doc.getUserPages()[0];
+    // The file may already hold work: the frame goes beside it.
+    const place = page
+      ? placeRightOfContent(page.sceneGraph, HELD_PAGE_SIZE)
+      : null;
+    const held =
+      page && place
+        ? await holdImportPlace({
+            doc: opened.doc,
+            pageId: page.id,
+            label: 'Import web page',
+            frame: { ...place, ...HELD_PAGE_SIZE, name: pageHost(target) },
+          })
+        : null;
+    // Until the content lands, aborting gives the held place up and stops
+    // whatever is still being written.
+    const giveUp = () => held?.cancel();
+    signal.addEventListener('abort', giveUp, { once: true });
+    try {
+      try {
+        signal.throwIfAborted();
+        reached(captureFailureCode);
+        const source = await untilAborted(render(target, signal), signal);
+        reached((error) =>
+          error instanceof InvalidCapturedPageError
+            ? 'invalid-page'
+            : 'conversion-failed',
+        );
+        // Lower the captured tree into the shared source-IR (content-addressed
+        // image assets + a validated, parents-first node graph + warnings) in
+        // the background, then rebuild its text bodies here a slice at a time,
+        // so the canvas keeps its frames throughout.
+        const outcome = await convertCapturedPageInBackground(
+          { source },
+          { slices: LANDING_WRITE_SLICES, signal },
+        );
+        if (!outcome.ok) throw new InvalidCapturedPageError();
+        converted = outcome;
+        reached(() => 'write-failed');
+        // The capture took a while: write only for an owner still allowed to.
+        signal.throwIfAborted();
+        assertAuthority();
+      } catch (error) {
+        held?.cancel();
+        throw error;
+      }
+      const { ir } = converted;
+      if (held) {
+        // Deleting the held frame abandons the import.
+        if ((await held.fill(ir)) === null) return 'abandoned';
+      } else
+        await finalizeSourceImport(opened.doc, ir, {
+          label: 'Import web page',
+          renamePages: false,
+          slices: abortableWriteSlices(signal),
+        });
+      landed();
+      signal.throwIfAborted();
+    } finally {
+      signal.removeEventListener('abort', giveUp);
+    }
+  } finally {
+    await opened.close();
+  }
+  observeImportWarnings('web', [
+    ...converted.warnings.map((w) => ({ kind: w.code ?? 'capture' })),
+    ...converted.ir.warnings.map((w) => ({ kind: w.feature })),
+  ]);
+}
+
+/** `work`, or the signal's reason once it aborts, whichever comes first. */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    work
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener('abort', abort));
   });
+}
 
-  // Server diagnostics first (they describe the capture), then the client-side
-  // conversion fidelity warnings (the IR's normalized reasons).
-  const warnings = [
-    ...result.warnings.map((w) => w.message),
-    ...ir.warnings.map((w) => w.reason),
-  ];
+/** A page whose host name does not exist, so no capture of it can load. */
+export class UnresolvablePageError extends Error {
+  override name = 'UnresolvablePageError';
+  constructor() {
+    super("The page's host name does not resolve");
+  }
+}
 
-  return { workspaceId, warnings, dispose, committed };
+/** A page this device captured that is not a layer tree the import reads. */
+export class InvalidCapturedPageError extends Error {
+  override name = 'InvalidCapturedPageError';
+  constructor() {
+    super('The captured page is not a valid layer tree');
+  }
+}
+
+/** The capture call's answer, undecoded when the transport could keep it so. */
+async function capturedPageSource(
+  answer: Promise<RawRpcAnswer<WebLayersCapture>>,
+): Promise<CapturedPageSource> {
+  const taken = await answer;
+  return taken.kind === 'body'
+    ? { kind: 'rpc-body', bytes: taken.bytes }
+    : { kind: 'capture', capture: taken.value };
 }

@@ -27,39 +27,26 @@ function makeSource(): Y.XmlFragment {
 }
 
 describe('textFragmentToPmJson + createStandaloneTextFragment', () => {
-  it('round-trips a fragment through PM-JSON back to an equivalent fragment', () => {
-    const json = textFragmentToPmJson(makeSource());
+  it('round-trips a fragment through PM-JSON into its own standalone Y.Doc', () => {
+    const source = makeSource();
+    const json = textFragmentToPmJson(source);
     const rebuilt = createStandaloneTextFragment(json);
     expect(textFragmentToPmJson(rebuilt)).toEqual(json);
-  });
-
-  it('returns a fragment integrated into its own standalone Y.Doc', () => {
-    const fragment = createStandaloneTextFragment(
-      textFragmentToPmJson(makeSource()),
-    );
-    expect(fragment.doc).toBeInstanceOf(Y.Doc);
+    expect(rebuilt.doc).toBeInstanceOf(Y.Doc);
+    expect(rebuilt.doc).not.toBe(source.doc);
   });
 });
 
 describe('cloneTextDocFragment', () => {
-  it('produces a content-equal but distinct fragment', () => {
+  it('copies content into a distinct Y.Doc without mutating the source fragment', () => {
     const source = makeSource();
+    const original = textFragmentToPmJson(source);
     const clone = cloneTextDocFragment(source);
     expect(clone).not.toBe(source);
-    expect(textFragmentToPmJson(clone)).toEqual(textFragmentToPmJson(source));
-  });
-
-  it('detaches the clone — it lives in a different Y.Doc than the source (Yjs forbids one type, two parents)', () => {
-    const source = makeSource();
-    const clone = cloneTextDocFragment(source);
+    expect(clone.doc).toBeInstanceOf(Y.Doc);
     expect(clone.doc).not.toBe(source.doc);
-  });
-
-  it('leaves the source fragment unchanged', () => {
-    const source = makeSource();
-    const before = textFragmentToPmJson(source);
-    cloneTextDocFragment(source);
-    expect(textFragmentToPmJson(source)).toEqual(before);
+    expect(textFragmentToPmJson(clone)).toEqual(original);
+    expect(textFragmentToPmJson(source)).toEqual(original);
   });
 });
 

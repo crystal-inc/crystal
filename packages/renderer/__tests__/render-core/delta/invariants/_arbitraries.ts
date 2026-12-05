@@ -399,11 +399,21 @@ function specToNodeV2(spec: NodeSpecV2): BaseNode {
 /** Build a populated SceneGraph from a forest of v2 specs (parents-first). */
 export function buildGraphFromForestV2(forest: readonly NodeSpecV2[]): SceneGraph {
   const graph = createStandaloneSceneGraph();
-  const addSpec = (spec: NodeSpecV2, parentId: string | null): void => {
-    const node = specToNodeV2(spec);
-    graph.addNode(node, parentId);
-    for (const child of spec.children) addSpec(child, node.id);
-  };
-  for (const root of forest) addSpec(root, null);
+  addForestV2(graph, forest, null);
   return graph;
+}
+
+/** Add a forest of specs under `parentId` (parents first); the new root ids. */
+export function addForestV2(
+  graph: SceneGraph,
+  forest: readonly NodeSpecV2[],
+  parentId: string | null,
+): string[] {
+  const addSpec = (spec: NodeSpecV2, parent: string | null): string => {
+    const node = specToNodeV2(spec);
+    graph.addNode(node, parent);
+    for (const child of spec.children) addSpec(child, node.id);
+    return node.id;
+  };
+  return forest.map((root) => addSpec(root, parentId));
 }

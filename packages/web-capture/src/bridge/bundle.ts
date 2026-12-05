@@ -4,7 +4,7 @@
  * session, never in the visible page). Its only global is `__crystalWebCapture`; without
  * `window.webkit` every post is a no-op.
  */
-import { createPicker } from '../picker/picker';
+import { createPicker, elementAtPoint } from '../picker/picker';
 import {
   BRIDGE_HANDLER,
   type PickerMessage,
@@ -32,6 +32,7 @@ const api: WebCaptureApi = {
   setPicking: (on) => picker.setPicking(on),
   clearSelection: () => picker.clearSelection(),
   setBusy: (on) => picker.setBusy(on),
+  elementAt: (x, y) => elementAtPoint(x, y),
 };
 
 (

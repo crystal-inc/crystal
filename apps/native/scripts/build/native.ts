@@ -111,7 +111,6 @@ interface NativeLifecycleDeps
     outputDirectory: string;
     signing?: MacosAppSigning;
   }>;
-  readonly refreshLocalAiManifest?: (app: string) => Promise<void>;
   readonly worktreeLabel?: () => string;
   readonly waitForDevServer?: (origin: string) => Promise<void>;
   readonly run: (step: NativeProcessStep) => Promise<void>;
@@ -342,7 +341,6 @@ export async function runNativeLifecycle(
       repoRoot,
       run: deps.run,
       signing,
-      refreshManifest: deps.refreshLocalAiManifest,
       reportProgress: mode === 'release' ? reportProgress : undefined,
     });
   };
@@ -615,7 +613,6 @@ export async function runNativeLifecycle(
       repoRoot,
       run: deps.run,
       signing,
-      refreshManifest: deps.refreshLocalAiManifest,
     });
     await deps.run({
       command: 'swift',
@@ -651,9 +648,23 @@ export async function runNativeLifecycle(
   // LaunchServices otherwise connects the app's stderr to /dev/null.
   const stderrPath = join(stagingDirectory, 'native.stderr.log');
   writeFile(stderrPath, '');
+  // `open` starts the app without this environment; development switches (CRYSTAL_DEV_*) are
+  // forwarded explicitly. The app honours them only in debug builds.
+  const developmentEnvironment = Object.entries(process.env).flatMap(
+    ([name, value]) =>
+      name.startsWith('CRYSTAL_DEV_') && value !== undefined
+        ? ['--env', `${name}=${value}`]
+        : [],
+  );
   await deps.run({
     command: 'open',
-    args: ['-W', '--stderr', stderrPath, appBundlePath],
+    args: [
+      '-W',
+      ...developmentEnvironment,
+      '--stderr',
+      stderrPath,
+      appBundlePath,
+    ],
     cwd: tauriRoot,
   });
 }

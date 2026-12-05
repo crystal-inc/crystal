@@ -3,26 +3,13 @@ import { useMountEffect } from '@repo/shared/react';
 import { PluginRegistry, type PluginBatchRegistrations } from '@embedpdf/core';
 import { PDFContext, type PDFContextState } from '@embedpdf/core/react';
 import { createPdfiumEngine } from '@embedpdf/engines/pdfium-worker-engine';
-import { cdnFontConfig, type FontEntry } from '@embedpdf/engines/pdfium';
 import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
 import {
   DocumentSurface,
   FailedPreview,
   type DocumentRendererProps,
 } from '../../DocumentSurface';
-
-/** Keep Extend's font fallback coverage while replacing its CDN with bundled files. */
-function localFont(entry: FontEntry): FontEntry {
-  const url = (value: string) =>
-    value.replace(
-      /^https:\/\/cdn\.jsdelivr\.net\/npm\/@embedpdf\/fonts-([^@/]+)@[^/]+\/fonts\//,
-      new URL('/preview-assets/pdf-fonts/$1/', window.location.href).href,
-    );
-  if (typeof entry === 'string') return url(entry);
-  if (Array.isArray(entry))
-    return entry.map((font) => ({ ...font, url: url(font.url) }));
-  return { ...entry, url: url(entry.url) };
-}
+import { PDF_FALLBACK_FONTS } from './pdfFallbackFonts';
 
 export function LoadingPdf({ onClose }: DocumentRendererProps) {
   return (
@@ -48,16 +35,7 @@ export function PdfRuntime({
   useMountEffect(() => {
     const engine = createPdfiumEngine(
       new URL(wasmUrl, window.location.href).href,
-      {
-        fontFallback: {
-          fonts: Object.fromEntries(
-            Object.entries(cdnFontConfig.fonts).map(([charset, entry]) => [
-              charset,
-              localFont(entry),
-            ]),
-          ),
-        },
-      },
+      { fontFallback: PDF_FALLBACK_FONTS },
     );
     const registry = new PluginRegistry(engine);
     registry.registerPluginBatch(plugins);

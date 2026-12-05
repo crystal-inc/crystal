@@ -6,8 +6,8 @@
 use std::collections::{HashMap, HashSet};
 
 use super::modifiers::Modifiers;
-use super::paint_data::{BlendMode, EffectKind, Paint};
-use super::shape::{Kind, Shape};
+use super::paint_data::{BlendMode, Paint};
+use super::shape::{Kind, NodeChange, Shape};
 use super::versioned::{PinRegistry, ScenePin, VersionHistory};
 
 mod affine;
@@ -20,6 +20,7 @@ mod walk;
 
 pub(crate) use affine::instance_source_pose_base;
 pub use affine::{local_affine, Aabb, Affine};
+pub(crate) use indexes::dependent_variant_roots;
 pub use pinned::PinnedShapes;
 pub(crate) use walk::{
     SceneWalk, SceneWalkBudget, SceneWalkError, SceneWalkEvent, SceneWalkOptions,
@@ -29,6 +30,44 @@ pub(crate) use walk::{
 /// Sentinel parent id meaning "root" (matches the TS interner, which reserves 0
 /// for root/null parent).
 pub const ROOT_PARENT: u32 = 0;
+
+/// Physical parents are a singly linked list. Brent's cycle detector checks
+/// that list alongside its reader in constant space, with one lookup per step.
+pub(crate) struct ParentChain<'a, S: ShapeSource + ?Sized> {
+    source: &'a S,
+    next_id: u32,
+    checkpoint: u32,
+    window: usize,
+    distance: usize,
+    pub(crate) cyclic: bool,
+}
+
+pub(crate) fn parent_chain<S: ShapeSource + ?Sized>(source: &S, start: u32) -> ParentChain<'_, S> {
+    ParentChain { source, next_id: start, checkpoint: ROOT_PARENT, window: 1, distance: 0, cyclic: false }
+}
+
+impl<'a, S: ShapeSource + ?Sized> Iterator for ParentChain<'a, S> {
+    type Item = &'a Shape;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let id = self.next_id;
+        if id == ROOT_PARENT { return None; }
+        if id == self.checkpoint {
+            self.cyclic = true;
+            self.next_id = ROOT_PARENT;
+            return None;
+        }
+        if self.distance == 0 { self.checkpoint = id; }
+        let shape = self.source.get(id)?;
+        self.next_id = shape.parent;
+        self.distance += 1;
+        if self.distance == self.window {
+            self.window = self.window.saturating_mul(2);
+            self.distance = 0;
+        }
+        Some(shape)
+    }
+}
 
 /// Narrow logical shape and hierarchy reads shared by live frames and retained exports.
 pub trait ShapeSource {
@@ -42,25 +81,23 @@ pub trait ShapeSource {
     fn scene_revision(&self) -> u64 {
         0
     }
+    /// Revision of the inputs of this node's own recorded body, on the scene
+    /// clock. A source without per-node stamps answers its scene revision.
+    fn paint_stamp(&self, _id: u32) -> u64 {
+        self.scene_revision()
+    }
 
     fn roots(&self) -> &[u32] {
         self.children_of(ROOT_PARENT)
     }
 
     fn parent_world_affine(&self, id: u32, modifiers: &Modifiers) -> Option<Affine> {
-        let mut current = self.get(id)?;
+        let mut chain = parent_chain(self, self.get(id)?.parent);
         let mut acc = Affine::IDENTITY;
-        let mut hops = 0usize;
-        while current.parent != ROOT_PARENT && hops < 10_000 {
-            let Some(parent) = self.get(current.parent) else {
-                break;
-            };
-            let eff = modifiers.effective_local(parent);
-            acc = local_affine(&eff).concat(&acc);
-            current = parent;
-            hops += 1;
+        for parent in chain.by_ref() {
+            acc = local_affine(&modifiers.effective_local(parent)).concat(&acc);
         }
-        Some(acc)
+        (!chain.cyclic).then_some(acc)
     }
 
     fn world_aabb(&self, id: u32, modifiers: &Modifiers) -> Option<Aabb> {
@@ -84,6 +121,7 @@ pub struct ShapesPool {
     // parent id (0 = root) → ordered child ids. A parent's entry can exist
     // before the parent shape itself is inserted (forward references).
     by_parent: HashMap<u32, Vec<u32>>,
+    child_membership_revision: u64,
     // Parent and position in the authoritative sibling list, for sparse traversal.
     child_orders: HashMap<u32, (u32, usize)>,
     // Revisions of authored text inputs (base style, property values and normalized
@@ -93,6 +131,9 @@ pub struct ShapesPool {
     text_versions: HashMap<u32, u64>,
     // Writer-visible revision counts wire UPSERTs, independently of cache inputs.
     text_readback_revisions: HashMap<u32, u64>,
+    // Scene-clock stamp of each node's last body-input change (`NodeChange::BODY`
+    // or insertion), aligned with dense shape storage like `position_reflexive`.
+    paint_stamps: Vec<u64>,
     // PER-KIND/PER-FEATURE LIVE COUNTS (8 perf: O(changed) idle frame). Maintained
     // incrementally on `upsert` / `remove` / `clear` so a per-frame render pre-pass
     // for a node category the scene LACKS short-circuits in O(1) instead of scanning
@@ -125,6 +166,7 @@ pub struct ShapesPool {
     text_ids: HashSet<u32>,
     image_ids: HashSet<u32>,
     image_fill_ids: HashSet<u32>,
+    authored_image_users: HashMap<u32, HashSet<u32>>,
     instance_ids: HashSet<u32>,
     effect_node_ids: HashSet<u32>,
     // REVERSE VARIANT→INSTANCES INDEX (#2/#3: editing a variant must repaint its
@@ -152,24 +194,57 @@ fn has_visible_effect(shape: &Shape) -> bool {
 }
 
 fn has_backdrop_or_spatial_filter(shape: &Shape) -> bool {
-    let reads_backdrop = |mode| !matches!(mode, BlendMode::Normal | BlendMode::PassThrough);
-    let span_fills = shape
-        .text
+    use super::paint_data::{Effect, Fill, Stroke};
+    use crate::text::doc::TextData;
+
+    fn reads_backdrop(mode: BlendMode) -> bool {
+        !matches!(mode, BlendMode::Normal | BlendMode::PassThrough)
+    }
+    fn needs_context(
+        blend: BlendMode,
+        fills: &[Fill],
+        strokes: &[Stroke],
+        effects: &[Effect],
+        text: Option<&TextData>,
+    ) -> bool {
+        let spans = text
+            .into_iter()
+            .flat_map(|text| &text.paragraphs)
+            .flat_map(|paragraph| &paragraph.spans)
+            .flat_map(|span| &span.fills);
+        reads_backdrop(blend)
+            || fills
+                .iter()
+                .chain(spans)
+                .any(|fill| fill.visible && reads_backdrop(fill.blend_mode))
+            || strokes
+                .iter()
+                .any(|stroke| stroke.visible && reads_backdrop(stroke.blend_mode))
+            || effects.iter().any(|effect| {
+                effect.visible
+                    && (reads_backdrop(effect.blend_mode)
+                        || crate::render::effects::claims_bleed_margin(effect)
+                        || crate::render::effects::reads_node_image(effect))
+            })
+    }
+    needs_context(
+        shape.blend_mode,
+        &shape.fills,
+        &shape.strokes,
+        &shape.effects,
+        shape.text.as_ref(),
+    ) || shape
+        .instance_overrides
         .iter()
-        .flat_map(|text| &text.paragraphs)
-        .flat_map(|paragraph| &paragraph.spans)
-        .flat_map(|span| &span.fills);
-    reads_backdrop(shape.blend_mode)
-        || shape
-            .fills
-            .iter()
-            .chain(span_fills)
-            .any(|fill| fill.visible && reads_backdrop(fill.blend_mode))
-        || shape.strokes.iter().any(|stroke| stroke.visible && reads_backdrop(stroke.blend_mode))
-        || shape.effects.iter().any(|effect| {
-            effect.visible
-                && (reads_backdrop(effect.blend_mode)
-                    || matches!(effect.kind, EffectKind::Blur | EffectKind::BackgroundBlur | EffectKind::Program))
+        .flat_map(|overrides| &overrides.records)
+        .any(|record| {
+            needs_context(
+                record.blend_mode,
+                &record.fills,
+                &record.strokes,
+                &record.effects,
+                record.text.as_ref(),
+            )
         })
 }
 
@@ -192,9 +267,11 @@ impl ShapesPool {
             id_to_idx: HashMap::new(),
             position_reflexive: Vec::new(),
             by_parent: HashMap::new(),
+            child_membership_revision: 0,
             child_orders: HashMap::new(),
             text_versions: HashMap::new(),
             text_readback_revisions: HashMap::new(),
+            paint_stamps: Vec::new(),
             text_count: 0,
             image_count: 0,
             instance_count: 0,
@@ -204,6 +281,7 @@ impl ShapesPool {
             text_ids: HashSet::new(),
             image_ids: HashSet::new(),
             image_fill_ids: HashSet::new(),
+            authored_image_users: HashMap::new(),
             instance_ids: HashSet::new(),
             effect_node_ids: HashSet::new(),
             instances_by_variant: HashMap::new(),
@@ -215,6 +293,7 @@ impl ShapesPool {
 
     pub fn clear(&mut self) {
         let change_revision = self.begin_change();
+        self.child_membership_revision = self.child_membership_revision.wrapping_add(1);
         if let Some(revision) = change_revision {
             let shapes: Vec<(u32, Shape)> = self
                 .shapes
@@ -242,6 +321,7 @@ impl ShapesPool {
         self.child_orders.clear();
         self.text_versions.clear();
         self.text_readback_revisions.clear();
+        self.paint_stamps = Vec::new();
         self.text_count = 0;
         self.image_count = 0;
         self.instance_count = 0;
@@ -251,6 +331,7 @@ impl ShapesPool {
         self.text_ids.clear();
         self.image_ids.clear();
         self.image_fill_ids.clear();
+        self.authored_image_users.clear();
         self.instance_ids.clear();
         self.effect_node_ids.clear();
         self.instances_by_variant.clear();
@@ -264,8 +345,13 @@ impl ShapesPool {
         self.shapes.is_empty()
     }
 
+    /// Dense storage position, valid until the next mutation of the pool.
+    pub(crate) fn slot_of(&self, id: u32) -> Option<usize> {
+        self.id_to_idx.get(&id).copied()
+    }
+
     pub fn get(&self, id: u32) -> Option<&Shape> {
-        self.id_to_idx.get(&id).map(|&idx| &self.shapes[idx])
+        self.slot_of(id).map(|idx| &self.shapes[idx])
     }
 
     /// Iterator over every live shape id in the pool (unordered — callers that
@@ -290,6 +376,11 @@ impl ShapesPool {
         }
     }
 
+    /// See `ShapeSource::paint_stamp`. Zero for an unknown id.
+    pub(crate) fn paint_stamp(&self, id: u32) -> u64 {
+        self.slot_of(id).map_or(0, |slot| self.paint_stamps[slot])
+    }
+
     pub(crate) fn text_readback_revision(&self, id: u32) -> u64 {
         self.text_readback_revisions.get(&id).copied().unwrap_or(0)
     }
@@ -307,7 +398,13 @@ impl ShapesPool {
         self.child_orders.get(&id).copied()
     }
 
+    /// The last insertion, removal, reparent or clear. Sibling order is immaterial to membership.
+    pub(crate) fn child_membership_revision(&self) -> u64 {
+        self.child_membership_revision
+    }
+
     fn append_child(&mut self, parent: u32, id: u32) {
+        self.child_membership_revision = self.child_membership_revision.wrapping_add(1);
         let children = self.by_parent.entry(parent).or_default();
         self.child_orders.insert(id, (parent, children.len()));
         children.push(id);
@@ -365,27 +462,9 @@ impl ShapesPool {
     /// overlay (folded in via `effective_local`).
     /// Public so the tile re-indexer can seed a subtree DFS with the subtree
     /// root's parent matrix and compose ONE local matrix per descendant.
-    /// An unknown ancestor (forward reference) is treated as root; the hop cap
-    /// guards malformed parent cycles (only constructible from a corrupt
-    /// delta) from wedging the render thread. `None` when `id` itself isn't in
-    /// the pool.
+    /// An unknown ancestor is treated as a root. Cycles have no world transform.
     pub fn parent_world_affine(&self, id: u32, modifiers: &Modifiers) -> Option<Affine> {
-        let mut current = self.get(id)?;
-        let mut acc = Affine::IDENTITY;
-        let mut hops = 0usize;
-        while current.parent != ROOT_PARENT && hops < 10_000 {
-            let Some(parent) = self.get(current.parent) else {
-                break;
-            };
-            let eff = modifiers.effective_local(parent);
-            // Left-multiply: the nearer ancestor was applied LAST, so each
-            // farther ancestor wraps the accumulated product from the left —
-            // yielding local(root) · … · local(nearest parent).
-            acc = local_affine(&eff).concat(&acc);
-            current = parent;
-            hops += 1;
-        }
-        Some(acc)
+        ShapeSource::parent_world_affine(self, id, modifiers)
     }
 
     /// Change only canonical placement, retaining payload storage and unchanged
@@ -425,6 +504,12 @@ impl ShapesPool {
     /// append under the new one). A not-yet-present parent is fine — its child
     /// list is created eagerly, so a child can arrive before its parent.
     pub fn upsert(&mut self, shape: Shape) {
+        self.replace_shape(shape);
+    }
+
+    /// `upsert`, answering what the replacement changed (an insertion is
+    /// `HIERARCHY`). The classification is the shape's own; the pool stamps it.
+    pub(crate) fn replace_shape(&mut self, shape: Shape) -> NodeChange {
         let id = shape.id;
         let new_parent = shape.parent;
         let position_reflexive = shape.eq(&shape);
@@ -459,48 +544,35 @@ impl ShapesPool {
             self.text_versions.insert(id, self.pin_registry.revision());
         }
 
+        let change = self
+            .get(id)
+            .map_or(NodeChange::HIERARCHY | NodeChange::BODY, |old| shape.change_from(old));
+        let stamp = self.pin_registry.revision();
+
         if let Some(&idx) = self.id_to_idx.get(&id) {
             self.position_reflexive[idx] = position_reflexive;
+            if change.contains(NodeChange::BODY) {
+                self.paint_stamps[idx] = stamp;
+            }
             let old_parent = self.shapes[idx].parent;
             if old_parent != new_parent {
                 self.unlink_from_parent(old_parent, id);
                 self.append_child(new_parent, id);
             }
-            // In-place update: drop the OLD shape's count contribution before the
-            // overwrite, then add the NEW one's — so a kind / effect change is
-            // reflected exactly (the kind/effects may differ between versions).
-            let new_kind = shape.kind.clone();
-            let new_has_effect = has_visible_effect(&shape);
-            let new_filter = has_backdrop_or_spatial_filter(&shape);
-            let new_variants = shape.drawn_variants();
-            let new_has_image_fill = has_visible_image_fill(&shape);
-            let old = std::mem::replace(&mut self.shapes[idx], shape);
-            let old_kind = old.kind.clone();
-            let old_has_effect = has_visible_effect(&old);
-            let old_has_image_fill = has_visible_image_fill(&old);
-            self.adjust_counts(&old_kind, old_has_effect, has_backdrop_or_spatial_filter(&old), -1);
-            self.adjust_counts(&new_kind, new_has_effect, new_filter, 1);
-            self.adjust_buckets(id, &old_kind, old_has_effect, -1);
-            self.adjust_buckets(id, &new_kind, new_has_effect, 1);
-            self.adjust_image_fill_bucket(id, old_has_image_fill, -1);
-            self.adjust_image_fill_bucket(id, new_has_image_fill, 1);
-            self.adjust_variant_index(id, &old.drawn_variants(), -1);
-            self.adjust_variant_index(id, &new_variants, 1);
+            let old = std::mem::take(&mut self.shapes[idx]);
+            self.index_shape(&old, -1);
+            self.index_shape(&shape, 1);
+            self.shapes[idx] = shape;
         } else {
-            let ins_kind = shape.kind.clone();
-            let ins_has_effect = has_visible_effect(&shape);
-            let ins_variants = shape.drawn_variants();
-            let ins_has_image_fill = has_visible_image_fill(&shape);
-            self.adjust_counts(&ins_kind, ins_has_effect, has_backdrop_or_spatial_filter(&shape), 1);
-            self.adjust_buckets(id, &ins_kind, ins_has_effect, 1);
-            self.adjust_image_fill_bucket(id, ins_has_image_fill, 1);
-            self.adjust_variant_index(id, &ins_variants, 1);
+            self.index_shape(&shape, 1);
             let idx = self.shapes.len();
             self.position_reflexive.push(position_reflexive);
+            self.paint_stamps.push(stamp);
             self.shapes.push(shape);
             self.id_to_idx.insert(id, idx);
             self.append_child(new_parent, id);
         }
+        change
     }
 
     /// Recursively remove a shape and all its descendants (matches the engine's
@@ -576,21 +648,11 @@ impl ShapesPool {
         };
         // Drop this shape's contribution to the per-kind / per-feature counts +
         // buckets (both in lockstep — the bucket must never retain a removed id).
-        let victim = &self.shapes[idx];
-        let (vkind, vhas_effect, vhas_image_fill, vfilter, vvariants) = (
-            victim.kind.clone(),
-            has_visible_effect(victim),
-            has_visible_image_fill(victim),
-            has_backdrop_or_spatial_filter(victim),
-            victim.drawn_variants(),
-        );
-        self.adjust_counts(&vkind, vhas_effect, vfilter, -1);
-        self.adjust_buckets(id, &vkind, vhas_effect, -1);
-        self.adjust_image_fill_bucket(id, vhas_image_fill, -1);
-        self.adjust_variant_index(id, &vvariants, -1);
         let last = self.shapes.len() - 1;
         self.position_reflexive.swap_remove(idx);
-        self.shapes.swap_remove(idx);
+        self.paint_stamps.swap_remove(idx);
+        let victim = self.shapes.swap_remove(idx);
+        self.index_shape(&victim, -1);
         if idx != last {
             // The element that was at `last` now lives at `idx`.
             let moved_id = self.shapes[idx].id;
@@ -600,6 +662,7 @@ impl ShapesPool {
 
     /// Remove `id` from `parent`'s ordered child list, preserving order.
     fn unlink_from_parent(&mut self, parent: u32, id: u32) {
+        self.child_membership_revision = self.child_membership_revision.wrapping_add(1);
         if let Some(children) = self.by_parent.get_mut(&parent) {
             if let Some(pos) = children.iter().position(|&c| c == id) {
                 children.remove(pos);
@@ -673,6 +736,10 @@ impl ShapeSource for ShapesPool {
 
     fn text_version(&self, id: u32) -> u64 {
         self.version_of(id)
+    }
+
+    fn paint_stamp(&self, id: u32) -> u64 {
+        ShapesPool::paint_stamp(self, id)
     }
 
     fn scene_revision(&self) -> u64 {

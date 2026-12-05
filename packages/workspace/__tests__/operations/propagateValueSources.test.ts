@@ -20,6 +20,7 @@ import {
   createNode,
   textSchema,
   type BaseNode,
+  type ValueSource,
 } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import { parseTokenId, type Token } from '@repo/engine/tokens';
@@ -112,236 +113,119 @@ function readTextMarkValue(
 }
 
 describe('propagateValueSources', () => {
-  it('re-resolves a source referencing a changed token', async () => {
+  it('propagates direct and transitive edits past malformed targets without touching unrelated bindings', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'prop-1' });
-    const page = doc.getPages()[0]!;
-    const graph = page.sceneGraph;
+    try {
+      const graph = doc.getPages()[0]!.sceneGraph;
+      doc.tokenStore.addSet({ id: 's', name: 'S', tokens: {} });
+      const setNumber = (path: string, value: string) =>
+        setToken(doc, 's', path, {
+          name: path,
+          type: 'number',
+          value: { type: 'number', source: value },
+        });
+      setNumber('spacing.base', '8');
+      setNumber('primitive', '4');
+      setNumber('semantic', '{primitive} * 2');
 
-    doc.tokenStore.addSet({ id: 's', name: 'S', tokens: {} });
-    setToken(doc, 's', 'spacing.base', {
-      name: 'base',
-      type: 'number',
-      value: { type: 'number', source: '8' },
-    });
-
-    graph.addNode(rect('n1'));
-    await doc.atomic('Bind', () => {
-      graph.updateComponent('n1', 'valueSources', {
-        sources: { 'transform:width': { source: '{spacing.base} * 2' } },
-      });
-    });
-
-    // Initial resolution: 8 * 2 = 16.
-    await propagate(doc, new Set(['spacing.base']));
-    expect(graph.getNode('n1')?.components.transform.width).toBe(16);
-
-    // Change the token → propagate → 10 * 2 = 20.
-    setToken(doc, 's', 'spacing.base', {
-      name: 'base',
-      type: 'number',
-      value: { type: 'number', source: '10' },
-    });
-    await propagate(doc, new Set(['spacing.base']));
-    expect(graph.getNode('n1')?.components.transform.width).toBe(20);
-
-    await doc.destroy();
-  });
-
-  it('updates nodes through the reverse transitive token dependency closure', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'prop-transitive' });
-    const graph = doc.getPages()[0]!.sceneGraph;
-    doc.tokenStore.addSet({ id: 's', name: 'S', tokens: {} });
-    setToken(doc, 's', 'primitive', {
-      name: 'primitive',
-      type: 'number',
-      value: { type: 'number', source: '4' },
-    });
-    setToken(doc, 's', 'semantic', {
-      name: 'semantic',
-      type: 'number',
-      value: { type: 'number', source: '{primitive} * 2' },
-    });
-    graph.addNode(rect('n1'));
-    graph.updateComponent('n1', 'valueSources', {
-      sources: { 'transform:width': { source: '{semantic}' } },
-    });
-    await propagate(doc, new Set(['primitive']));
-    expect(graph.getNode('n1')?.components.transform.width).toBe(8);
-
-    setToken(doc, 's', 'primitive', {
-      name: 'primitive',
-      type: 'number',
-      value: { type: 'number', source: '6' },
-    });
-    await propagate(doc, new Set(['primitive']));
-    expect(graph.getNode('n1')?.components.transform.width).toBe(12);
-    await doc.destroy();
-  });
-
-  it('skips a malformed valueSources entry instead of aborting the page batch', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'prop-resilient' });
-    const page = doc.getPages()[0]!;
-    const graph = page.sceneGraph;
-
-    doc.tokenStore.addSet({ id: 's', name: 'S', tokens: {} });
-    setToken(doc, 's', 'spacing.base', {
-      name: 'base',
-      type: 'number',
-      value: { type: 'number', source: '8' },
-    });
-
-    graph.addNode(rect('n1'));
-    // A bad targetKey (parseBindingTargetKey throws on it) ordered BEFORE a valid
-    // one. Pre-fix the throw aborted the whole page re-resolution; now the bad
-    // entry is skipped and the valid sibling still applies.
-    await doc.atomic('Bind', () => {
-      graph.updateComponent('n1', 'valueSources', {
-        sources: {
-          'bogus-target-key': { source: '8' },
+      const bindings: Record<string, Record<string, ValueSource>> = {
+        direct: { 'transform:width': { source: '{spacing.base} * 2' } },
+        transitive: { 'transform:width': { source: '{semantic}' } },
+        malformed: {
+          'bogus-target-key': { source: '{spacing.base}' },
           'transform:width': { source: '{spacing.base}' },
         },
+        literal: { 'transform:width': { source: '25 + 3' } },
+      };
+      await doc.atomic('Bind', () => {
+        for (const [id, sources] of Object.entries(bindings)) {
+          graph.addNode(rect(id));
+          graph.updateComponent(id, 'valueSources', { sources });
+        }
       });
-    });
+      const width = (id: string) =>
+        graph.getNode(id)?.components.transform.width;
+      const version = graph.getVersion();
+      await propagate(doc, new Set(['anything']));
+      expect(width('literal')).toBe(100);
+      expect(graph.getVersion()).toBe(version);
 
-    await expect(
-      propagate(doc, new Set(['spacing.base'])),
-    ).resolves.toBeUndefined();
-    expect(graph.getNode('n1')?.components.transform.width).toBe(8);
-
-    await doc.destroy();
+      const changed = new Set(['spacing.base', 'primitive']);
+      await propagate(doc, changed);
+      expect(width('direct')).toBe(16);
+      expect(width('transitive')).toBe(8);
+      expect(width('malformed')).toBe(8);
+      expect(width('literal')).toBe(100);
+      setNumber('spacing.base', '10');
+      setNumber('primitive', '6');
+      await propagate(doc, changed);
+      expect(width('direct')).toBe(20);
+      expect(width('transitive')).toBe(12);
+      expect(width('malformed')).toBe(10);
+      expect(width('literal')).toBe(100);
+    } finally {
+      await doc.destroy();
+    }
   });
 
-  it('preserves percent fidelity on a tagged-unit text field through propagation', async () => {
+  it('propagates tagged line height and composite Typography on separate text nodes', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'prop-2' });
-    const page = doc.getPages()[0]!;
-    const graph = page.sceneGraph;
-
-    doc.tokenStore.addSet({ id: 's', name: 'S', tokens: {} });
-    setToken(doc, 's', 'lh.tight', {
-      name: 'tight',
-      type: 'dimension',
-      value: { type: 'dimension', source: '120%' },
-    });
-
-    const text: BaseNode = {
-      id: 't1',
-      type: 'text',
-      name: 'Text',
-      parentId: null,
-      components: {
-        transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-        appearance: {
-          opacity: 1,
-          visible: true,
-          locked: false,
-          blendMode: 'normal',
-        },
-      },
-    };
-    graph.addNode(text);
-    seedTextRun(graph, 't1');
-
-    await doc.atomic('Bind', () => {
-      graph.updateComponent('t1', 'valueSources', {
-        sources: { 'text:lineHeight': { source: '{lh.tight}' } },
-      });
-    });
-
-    await propagate(doc, new Set(['lh.tight']));
-
-    // The mark stays { unit: 'percent', value: 120 } — NOT the lossy 1.2px the
-    // old resolved-value roundtrip produced.
-    expect(readTextMarkValue(graph, 't1', 'lineHeight')).toEqual({
-      unit: 'percent',
-      value: 120,
-    });
-
-    await doc.destroy();
-  });
-
-  it('skips nodes whose sources do not reference the changed path', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'prop-3' });
-    const page = doc.getPages()[0]!;
-    const graph = page.sceneGraph;
-
-    graph.addNode(rect('n1'));
-    await doc.atomic('Bind', () => {
-      graph.updateComponent('n1', 'valueSources', {
-        sources: { 'transform:width': { source: '25 + 3' } },
-      });
-    });
-
-    const before = graph.getNode('n1')?.components.transform.width;
-    const version = graph.getVersion();
-
-    // The node's source references no token path, so a propagation for an
-    // unrelated path must leave it untouched (and emit no write).
-    await propagate(doc, new Set(['anything']));
-
-    expect(graph.getNode('n1')?.components.transform.width).toBe(before);
-    expect(graph.getVersion()).toBe(version);
-
-    await doc.destroy();
-  });
-
-  it('re-resolves a composite (typography) binding via subField', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'prop-4' });
-    const page = doc.getPages()[0]!;
-    const graph = page.sceneGraph;
-
-    const bodyVar = (fontSize: string): Token => ({
-      name: 'Body',
-      type: 'typography',
-      value: {
+    try {
+      const graph = doc.getPages()[0]!.sceneGraph;
+      const bodyVar = (fontSize: string): Token => ({
+        name: 'Body',
         type: 'typography',
-        parts: {
-          fontFamily: 'Inter',
-          fontSize,
-          fontWeight: '400',
-          lineHeight: '24',
-          letterSpacing: '0',
-        },
-      },
-    });
-
-    doc.tokenStore.addSet({ id: 's', name: 'S', tokens: {} });
-    setToken(doc, 's', 'type.body', bodyVar('16'));
-
-    const text: BaseNode = {
-      id: 't1',
-      type: 'text',
-      name: 'Text',
-      parentId: null,
-      components: {
-        transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-        appearance: {
-          opacity: 1,
-          visible: true,
-          locked: false,
-          blendMode: 'normal',
-        },
-      },
-    };
-    graph.addNode(text);
-    seedTextRun(graph, 't1');
-
-    await doc.atomic('Bind', () => {
-      graph.updateComponent('t1', 'valueSources', {
-        sources: {
-          'text:fontSize': { source: '{type.body}', subField: 'fontSize' },
+        value: {
+          type: 'typography',
+          parts: {
+            fontFamily: 'Inter',
+            fontSize,
+            fontWeight: '400',
+            lineHeight: '24',
+            letterSpacing: '0',
+          },
         },
       });
-    });
+      doc.tokenStore.addSet({ id: 's', name: 'S', tokens: {} });
+      setToken(doc, 's', 'lh.tight', {
+        name: 'tight',
+        type: 'dimension',
+        value: { type: 'dimension', source: '120%' },
+      });
+      setToken(doc, 's', 'type.body', bodyVar('16'));
+      const lineHeightNode = 'line-height';
+      const typographyNode = 'typography';
+      for (const id of [lineHeightNode, typographyNode]) {
+        graph.addNode({ ...rect(id), type: 'text', name: 'Text' });
+        seedTextRun(graph, id);
+      }
+      await doc.atomic('Bind', () => {
+        graph.updateComponent(lineHeightNode, 'valueSources', {
+          sources: { 'text:lineHeight': { source: '{lh.tight}' } },
+        });
+        graph.updateComponent(typographyNode, 'valueSources', {
+          sources: {
+            'text:fontSize': { source: '{type.body}', subField: 'fontSize' },
+          },
+        });
+      });
 
-    await propagate(doc, new Set(['type.body']));
-    expect(readTextMarkValue(graph, 't1', 'fontSize')).toBe(16);
-
-    // Change the composite's fontSize part → propagate → mark follows.
-    setToken(doc, 's', 'type.body', bodyVar('24'));
-    await propagate(doc, new Set(['type.body']));
-    expect(readTextMarkValue(graph, 't1', 'fontSize')).toBe(24);
-
-    await doc.destroy();
+      await propagate(doc, new Set(['lh.tight']));
+      const lineHeight = { unit: 'percent', value: 120 };
+      expect(readTextMarkValue(graph, lineHeightNode, 'lineHeight')).toEqual(
+        lineHeight,
+      );
+      await propagate(doc, new Set(['type.body']));
+      expect(readTextMarkValue(graph, typographyNode, 'fontSize')).toBe(16);
+      setToken(doc, 's', 'type.body', bodyVar('24'));
+      await propagate(doc, new Set(['type.body']));
+      expect(readTextMarkValue(graph, typographyNode, 'fontSize')).toBe(24);
+      expect(readTextMarkValue(graph, lineHeightNode, 'lineHeight')).toEqual(
+        lineHeight,
+      );
+    } finally {
+      await doc.destroy();
+    }
   });
 
   it('[AL-PROBE-054] preserves a copied gap binding across same, missing, and swapped token libraries', async () => {

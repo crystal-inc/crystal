@@ -55,4 +55,6 @@ export interface WebCaptureApi {
   clearSelection(): void;
   /** The editor is busy with a capture: the pill shows a spinner and posts nothing. */
   setBusy(on: boolean): void;
+  /** What the picker would pick under a pointer at viewport CSS px `(x, y)`, or `null`. */
+  elementAt(x: number, y: number): PickedElement | null;
 }

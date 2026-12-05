@@ -147,12 +147,6 @@ function measureBulk(cards: number) {
 }
 
 describe('bulk serialization work', () => {
-  it('reads child order from the scene index, not Yjs', () => {
-    const { work, first, second } = measureBulk(8);
-    expect(work.yMapReads).toBe(0);
-    expect(new Uint8Array(second)).toEqual(new Uint8Array(first));
-  });
-
   it('walks each effective parent a bounded number of times, whatever the instance count', () => {
     const small = measureBulk(4).work;
     const large = measureBulk(24).work;
@@ -164,14 +158,13 @@ describe('bulk serialization work', () => {
     expect(large.childReads - small.childReads).toBe(extraCards * 4);
   });
 
-  it('digests each distinct instance-override value once per batch', () => {
-    const { work } = measureBulk(12);
-    // Twelve identical instances in identical cards: one canonical value.
-    expect(work.digests).toBe(1);
-  });
+  it('reuses scene order and one override digest without changing the bulk bytes', () => {
+    const { work, first, second } = measureBulk(12);
+    expect(work.yMapReads).toBe(0);
+    expect(new Uint8Array(second)).toEqual(new Uint8Array(first));
 
-  it("hashes each instance's overrides once per bulk, not once per read", () => {
-    const { work } = measureBulk(12);
+    // Twelve identical instances in identical cards share one canonical value.
+    expect(work.digests).toBe(1);
     expect(work.overrideHashes).toBe(12);
   });
 });

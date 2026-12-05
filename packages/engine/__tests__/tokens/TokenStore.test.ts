@@ -45,22 +45,18 @@ function putToken(
 
 describe('TokenStore', () => {
   describe('sets CRUD', () => {
-    it('addSet → getSet round-trip', () => {
-      const { store } = freshStore();
+    it('publishes an added set, renames it and removes its explicit status', () => {
+      const { store, ySetStatuses } = freshStore();
+      const listener = vi.fn();
+      store.subscribe(listener);
+
       store.addSet({ id: 's1', name: 'Base', tokens: {} });
       expect(store.getSet('s1')?.name).toBe('Base');
-    });
+      expect(listener).toHaveBeenCalled();
 
-    it('updateSet renames', () => {
-      const { store } = freshStore();
-      store.addSet({ id: 's1', name: 'Base', tokens: {} });
       store.updateSet('s1', { name: 'Renamed' });
       expect(store.getSet('s1')?.name).toBe('Renamed');
-    });
 
-    it('removeSet drops from shadow and clears its status', () => {
-      const { store, ySetStatuses } = freshStore();
-      store.addSet({ id: 's1', name: 'Base', tokens: {} });
       store.setTokenSetStatus('s1', 'reference-only');
       expect(ySetStatuses.get('s1')).toBe('reference-only');
       store.removeSet('s1');
@@ -68,17 +64,22 @@ describe('TokenStore', () => {
       expect(ySetStatuses.get('s1')).toBeUndefined();
     });
 
-    it('getSetOrder returns fractional-sorted ids', () => {
+    it('returns its fractional-sorted set IDs in a frozen array', () => {
       const { store } = freshStore();
       store.addSet({ id: 'a', name: 'A', tokens: {} });
       store.addSet({ id: 'b', name: 'B', tokens: {} });
       store.addSet({ id: 'c', name: 'C', tokens: {} });
+
+      const order = store.getSetOrder();
+      expect(order).toEqual(['a', 'b', 'c']);
+      expect(Object.isFrozen(order)).toBe(true);
+      expect(() => (order as string[]).splice(0, 1)).toThrow();
       expect(store.getSetOrder()).toEqual(['a', 'b', 'c']);
     });
   });
 
   describe('tokens CRUD', () => {
-    it('setToken → getToken round-trip', () => {
+    it('publishes the stored color in a set with implicit enabled status', () => {
       const { store } = freshStore();
       store.addSet({ id: 's', name: 'S', tokens: {} });
       const tokenId = putToken(store, 's', 'var-primary', 'color.primary', {
@@ -86,11 +87,18 @@ describe('TokenStore', () => {
         type: 'color',
         value: { type: 'color', source: '#ff0000' },
       });
-      const v = store.getToken(tokenId);
-      expect(v?.type).toBe('color');
+      const token = store.getToken(tokenId);
+      expect(token).toMatchObject({
+        type: 'color',
+        value: { type: 'color', source: '#ff0000' },
+      });
+      expect(store.getFlatContext().get('color.primary')).toMatchObject({
+        id: tokenId,
+        type: 'color',
+      });
     });
 
-    it('renameToken moves the entry', () => {
+    it('rejects a stale expected path before renaming the same token', () => {
       const { store } = freshStore();
       store.addSet({ id: 's', name: 'S', tokens: {} });
       const tokenId = putToken(store, 's', 'var-number', 'old.path', {
@@ -98,24 +106,15 @@ describe('TokenStore', () => {
         type: 'number',
         value: { type: 'number', source: '10' },
       });
-      const r = store.renameToken(tokenId, 'old.path', 'new.path');
-      expect(r).toEqual({ ok: true });
+      expect(store.renameToken(tokenId, 'stale', 'new.path')).toEqual({
+        ok: false,
+        reason: 'StaleSource',
+      });
+      expect(store.getToken(tokenId)?.path).toBe('old.path');
+
+      expect(store.renameToken(tokenId, 'old.path', 'new.path')).toEqual({ ok: true });
       expect(store.getToken(tokenId)?.path).toBe('new.path');
       expect(store.getToken(tokenId)?.type).toBe('number');
-    });
-
-    it('renameToken rejects a stale expected path', () => {
-      const { store } = freshStore();
-      store.addSet({ id: 's', name: 'S', tokens: {} });
-      const v = {
-        name: 'x',
-        type: 'number' as const,
-        value: { type: 'number' as const, source: '1' },
-      };
-      const tokenId = putToken(store, 's', 'var-a', 'a', v);
-      const r = store.renameToken(tokenId, 'stale', 'b');
-      expect(r).toEqual({ ok: false, reason: 'StaleSource' });
-      expect(store.getToken(tokenId)?.path).toBe('a');
     });
 
     it('batch rename preflights every destination and changes nothing on conflict', () => {
@@ -163,8 +162,13 @@ describe('TokenStore', () => {
   });
 
   describe('modes + collections', () => {
-    it('addTheme + getTheme', () => {
-      const { store } = freshStore();
+    it('reads the new mode and collection, publishes activation and removes its active mode entry', () => {
+      const { store, yActiveTokenThemes } = freshStore();
+      const listener = vi.fn();
+      store.subscribe(listener);
+
+      store.addTokenThemeGroup({ id: 'c1', name: 'Color', themeIds: ['m1'] });
+      expect(store.getTokenThemeGroup('c1')?.themeIds).toEqual(['m1']);
       store.addTokenTheme({
         id: 'm1',
         name: 'Dark',
@@ -172,32 +176,19 @@ describe('TokenStore', () => {
         sets: [],
       });
       expect(store.getTokenTheme('m1')?.name).toBe('Dark');
-    });
 
-    it('addThemeGroup + getThemeGroup', () => {
-      const { store } = freshStore();
-      store.addTokenThemeGroup({ id: 'c1', name: 'Color', themeIds: ['m1'] });
-      expect(store.getTokenThemeGroup('c1')?.themeIds).toEqual(['m1']);
-    });
-
-    it('removeThemeGroup also clears its active mode entry', () => {
-      const { store, yActiveTokenThemes } = freshStore();
-      store.addTokenThemeGroup({ id: 'c1', name: 'Color', themeIds: ['m1'] });
-      store.addTokenTheme({
-        id: 'm1',
-        name: 'Dark',
-        groupId: 'Color',
-        sets: [],
-      });
+      listener.mockClear();
       store.setActiveTokenTheme('c1', 'm1');
       expect(yActiveTokenThemes.get('c1')).toBe('m1');
+      expect(listener).toHaveBeenCalled();
+
       store.removeTokenThemeGroup('c1');
       expect(yActiveTokenThemes.get('c1')).toBeUndefined();
     });
   });
 
   describe('active modes + derived statuses', () => {
-    it('setActiveTheme writes to Y.Doc and derives statuses without replacing manual fallback', () => {
+    it('derives statuses from persisted activation and restores the manual fallback on clearing', () => {
       const { store, yActiveTokenThemes, ySetStatuses } = freshStore();
       store.addSet({ id: 'base', name: 'Base', tokens: {} });
       store.addSet({ id: 'dark', name: 'Dark', tokens: {} });
@@ -220,23 +211,14 @@ describe('TokenStore', () => {
       expect(store.getTokenSetStatus('base')).toBe('enabled');
       expect(store.getTokenSetStatus('dark')).toBe('disabled');
       expect(ySetStatuses.size).toBe(0);
-    });
 
-    it('clearAllActiveThemes restores manual statuses', () => {
-      const { store, yActiveTokenThemes } = freshStore();
-      store.addSet({ id: 'base', name: 'Base', tokens: {} });
-      store.addTokenTheme({
-        id: 'm',
-        name: 'M',
-        groupId: 'Color',
-        sets: [{ setId: 'base', status: 'enabled' }],
-      });
-      store.addTokenThemeGroup({ id: 'c', name: 'Color', themeIds: ['m'] });
-      store.setActiveTokenTheme('c', 'm');
       store.clearAllActiveTokenThemes();
       expect(yActiveTokenThemes.size).toBe(0);
-      // The implicit manual status for a Set with no row is enabled.
+      // The implicit manual status for a Set with no row is enabled, even
+      // when the Theme that was just cleared had disabled that Set.
       expect(store.getTokenSetStatus('base')).toBe('enabled');
+      expect(store.getTokenSetStatus('dark')).toBe('enabled');
+      expect(ySetStatuses.size).toBe(0);
     });
 
     it('setTokenSetStatus (manual override) clears active modes', () => {
@@ -256,55 +238,12 @@ describe('TokenStore', () => {
       expect(store.getTokenSetStatus('s')).toBe('reference-only');
     });
 
-    /**
-     * Seeding a NEW Set's status is not the same act as overriding an existing
-     * one, and only the second means "stop deriving statuses from a Token
-     * Theme". A Set being created has no status to override and is in no mode,
-     * so its fallback can be established without disturbing the active
-     * selection — which is what lets a Set be duplicated without wiping the
-     * user's Token Themes.
-     */
-    it('addSet seeds a status WITHOUT clearing active modes', () => {
+    it('only seeds manual status on new sets without disturbing the active mode', () => {
       const { store, yActiveTokenThemes, ySetStatuses } = freshStore();
       store.addSet({ id: 's', name: 'S', tokens: {} });
-      store.addTokenTheme({
-        id: 'm',
-        name: 'M',
-        groupId: 'G',
-        sets: [{ setId: 's', status: 'enabled' }],
-      });
-      store.addTokenThemeGroup({ id: 'c', name: 'C', themeIds: ['m'] });
-      store.setActiveTokenTheme('c', 'm');
-      expect(yActiveTokenThemes.size).toBe(1);
-
-      store.addSet({ id: 'copy', name: 'Copy', tokens: {} }, { status: 'reference-only' });
-
-      expect(yActiveTokenThemes.size).toBe(1);
-      expect(ySetStatuses.get('copy')).toBeDefined();
-      expect(store.getManualTokenSetStatus('copy')).toBe('reference-only');
-      // The active mode still decides the EFFECTIVE status, and it never
-      // mentioned the new Set — so the seeded fallback stays inert under it.
-      expect(store.getTokenSetStatus('copy')).toBe('disabled');
-    });
-
-    it('addSet without a status writes no status row at all', () => {
-      const { store, ySetStatuses } = freshStore();
-      store.addSet({ id: 's', name: 'S', tokens: {} });
-
       expect(ySetStatuses.get('s')).toBeUndefined();
       expect(store.getManualTokenSetStatus('s')).toBe('enabled');
-    });
 
-    /**
-     * The option is CREATION-only, and that is enforced structurally rather
-     * than stated: `addSet` returns before the status write when the Set is
-     * already live. Without this, the option would be a second way to assert a
-     * manual status — the one thing it must never become, because that write
-     * is what clears the active Token Themes.
-     */
-    it('addSet ignores a status option for a Set that already exists', () => {
-      const { store, yActiveTokenThemes, ySetStatuses } = freshStore();
-      store.addSet({ id: 's', name: 'S', tokens: {} });
       store.addTokenTheme({
         id: 'm',
         name: 'M',
@@ -313,17 +252,29 @@ describe('TokenStore', () => {
       });
       store.addTokenThemeGroup({ id: 'c', name: 'C', themeIds: ['m'] });
       store.setActiveTokenTheme('c', 'm');
+      expect(yActiveTokenThemes.get('c')).toBe('m');
 
-      const result = store.addSet(
+      // Re-adding an existing Set cannot turn its creation option into a
+      // manual override, which would clear the active mode.
+      const existing = store.addSet(
         { id: 's', name: 'Renamed', tokens: {} },
         { status: 'disabled' },
       );
-
-      expect(result).toEqual({ ok: true, setId: 's' });
+      expect(existing).toEqual({ ok: true, setId: 's' });
       expect(ySetStatuses.get('s')).toBeUndefined();
       expect(store.getManualTokenSetStatus('s')).toBe('enabled');
       expect(store.getSet('s')?.name).toBe('S');
+      expect(yActiveTokenThemes.get('c')).toBe('m');
       expect(yActiveTokenThemes.size).toBe(1);
+
+      store.addSet({ id: 'copy', name: 'Copy', tokens: {} }, { status: 'reference-only' });
+      expect(yActiveTokenThemes.get('c')).toBe('m');
+      expect(yActiveTokenThemes.size).toBe(1);
+      expect(ySetStatuses.get('copy')).toBeDefined();
+      expect(store.getManualTokenSetStatus('copy')).toBe('reference-only');
+      // The mode never mentioned the new Set, so its seeded manual status
+      // remains inactive until the mode is cleared.
+      expect(store.getTokenSetStatus('copy')).toBe('disabled');
     });
 
     it('getContextWithOverrides substitutes per-collection mode for status derivation', () => {
@@ -378,51 +329,14 @@ describe('TokenStore', () => {
       expect((v!.value as any).source).toBe('#000000');
       expect(scoped.enabledPaths.has('bg')).toBe(true);
     });
-
-    it('flatContext reflects enabled sets', () => {
-      const { store } = freshStore();
-      store.addSet({ id: 's', name: 'S', tokens: {} });
-      putToken(store, 's', 'var-a', 'a', {
-        name: 'a',
-        type: 'number',
-        value: { type: 'number', source: '5' },
-      });
-      // New sets default to status 'enabled' (no status row written yet).
-      const ctx = store.getFlatContext();
-      expect(ctx.get('a')?.type).toBe('number');
-    });
-  });
-
-  describe('subscribe', () => {
-    it('fires on mutations', () => {
-      const { store } = freshStore();
-      const cb = vi.fn();
-      store.subscribe(cb);
-      store.addSet({ id: 's', name: 'S', tokens: {} });
-      expect(cb).toHaveBeenCalled();
-    });
-
-    it('fires on activeModes write via Y observer', () => {
-      const { store } = freshStore();
-      const cb = vi.fn();
-      store.subscribe(cb);
-      store.addTokenThemeGroup({ id: 'c', name: 'C', themeIds: ['m'] });
-      store.addTokenTheme({
-        id: 'm',
-        name: 'M',
-        groupId: 'G',
-        sets: [],
-      });
-      cb.mockClear();
-      store.setActiveTokenTheme('c', 'm');
-      expect(cb).toHaveBeenCalled();
-    });
   });
 
   describe('base font size', () => {
-    it('round-trips and rejects invalid', () => {
+    it('round-trips into the cold resolution contexts and rejects invalid sizes', () => {
       const { store } = freshStore();
       store.setBaseFontSize(20);
+      expect(store.getResolutionContext().baseFontSize).toBe(20);
+      expect(store.getFlatResolutionContext().baseFontSize).toBe(20);
       expect(store.getBaseFontSize()).toBe(20);
       store.setBaseFontSize(-5);
       expect(store.getBaseFontSize()).toBe(20);
@@ -434,31 +348,36 @@ describe('TokenStore', () => {
      * wrote and left `resolve()` measuring every `rem` against 16, so the
      * Tokens panel and the canvas disagreed about the same Token.
      */
-    it.each([
-      ['a literal rem', '1rem', 20],
-      ['a rem behind a reference', '{base.rem}', 20],
-      ['a rem inside arithmetic', '1rem * 2', 40],
-      ['a referenced rem inside arithmetic', '{base.rem} * 2', 40],
-      ['a px, which the setting does not move', '16px', 16],
-    ])('resolves %s against the document setting', (_label, source, expected) => {
+    it('resolves literal, referenced and arithmetic values at the document base size', () => {
       const { store } = freshStore();
       store.addSet({ id: 's1', name: 'Base', tokens: {} });
       store.setBaseFontSize(20);
+
+      const probes = [
+        ['literal', '1rem', 20],
+        ['reference', '{base.rem}', 20],
+        ['arithmetic', '1rem * 2', 40],
+        ['reference-arithmetic', '{base.rem} * 2', 40],
+        ['absolute', '16px', 16],
+      ] as const;
       putToken(store, 's1', 'tok_rem', 'base.rem', {
         name: 'rem',
         type: 'dimension',
         value: { type: 'dimension', source: '1rem' },
       });
-      putToken(store, 's1', 'tok_probe', 'probe', {
-        name: 'probe',
-        type: 'dimension',
-        value: { type: 'dimension', source },
-      });
-
-      expect(store.resolve('probe')).toMatchObject({
-        kind: 'Resolved',
-        value: expected,
-      });
+      for (const [path, source] of probes) {
+        putToken(store, 's1', `tok_${path}`, path, {
+          name: path,
+          type: 'dimension',
+          value: { type: 'dimension', source },
+        });
+      }
+      for (const [path, , expected] of probes) {
+        expect(store.resolve(path), path).toMatchObject({
+          kind: 'Resolved',
+          value: expected,
+        });
+      }
     });
 
     it('carries the setting into a composite part', () => {
@@ -484,17 +403,6 @@ describe('TokenStore', () => {
         kind: 'Resolved',
         value: { fontSize: 20 },
       });
-    });
-
-    it('exposes the setting on the resolution contexts it hands out', () => {
-      // The two contexts are the seam the fix hangs off: anything resolving
-      // through one of them gets the document's setting without the caller
-      // having to remember a trailing argument.
-      const { store } = freshStore();
-      store.setBaseFontSize(20);
-
-      expect(store.getResolutionContext().baseFontSize).toBe(20);
-      expect(store.getFlatResolutionContext().baseFontSize).toBe(20);
     });
   });
 });

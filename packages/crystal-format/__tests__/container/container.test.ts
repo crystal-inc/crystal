@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { createNode, buildTextDocFragment } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { pack, unpack } from '../../src/container/container';
+import { MAX_ENTRY_BYTES, pack, unpack } from '../../src/container/container';
 import { collectAssets, restoreAssets } from '../../src/scene/assets';
 import { fromWorkspace } from '../../src/scene/fromWorkspace';
 
@@ -161,7 +161,10 @@ describe('container', () => {
       ok: false,
       error: expect.stringContaining('evil'),
     });
-    expect(unpack(new Uint8Array([0, 1, 2]))).toMatchObject({ ok: false });
+    expect(unpack(new Uint8Array([0, 1, 2]))).toMatchObject({
+      ok: false,
+      reason: 'invalid',
+    });
     expect(strFromU8(unzipSync(good)['design.crystal']!)).toBe('x');
   });
 
@@ -245,6 +248,13 @@ describe('container', () => {
     expect(unpack(zipOf(wrongVersion))).toMatchObject({ ok: false });
   });
 
+  it('fails the export before saving an image that exceeds the v1 reader limit', () => {
+    const bytes = new Uint8Array(MAX_ENTRY_BYTES + 1);
+    expect(() =>
+      pack({ text: 'x', images: new Map([['photo', bytes]]), fonts: [] }),
+    ).toThrow(/assets\/images\/photo.*size/i);
+  });
+
   it('rejects a container entry over the decompressed-size cap without inflating it', () => {
     const bytes = pack({
       text: 'x'.repeat(5000),
@@ -256,6 +266,7 @@ describe('container', () => {
     const result = unpack(bytes, { maxEntryBytes: 1000 });
     expect(result).toMatchObject({
       ok: false,
+      reason: 'too-large',
       error: expect.stringContaining('design.crystal'),
     });
   });

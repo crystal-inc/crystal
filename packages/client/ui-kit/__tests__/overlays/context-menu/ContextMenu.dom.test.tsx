@@ -48,32 +48,29 @@ function openRoot() {
 }
 
 describe('ContextMenu — root menu', () => {
-  it('right-click opens the root menu and shows its items', () => {
+  it('opens the root on right-click and portals the submenu on hover', async () => {
+    const user = userEvent.setup();
     render(<MenuFixture />);
 
-    // Closed initially.
-    expect(screen.queryByText('Top item')).toBeNull();
-    expect(screen.queryByText('Sizing')).toBeNull();
-
+    expect(screen.queryByRole('menu')).toBeNull();
     openRoot();
 
-    // Root menu open with its top-level items + the submenu trigger.
-    expect(screen.getByText('Top item')).toBeDefined();
-    expect(screen.getByText('Sizing')).toBeDefined();
-  });
-
-  it('keeps the SubContent closed until the SubTrigger is opened', () => {
-    render(<MenuFixture />);
-    openRoot();
-
-    // SubTrigger present…
-    expect(screen.getByRole('menuitem', { name: 'Sizing' })).toBeDefined();
-    // …but its SubContent items are NOT mounted yet.
+    const subTrigger = screen.getByRole('menuitem', { name: 'Sizing' });
+    expect(screen.getByRole('menuitem', { name: 'Top item' })).toBeInstanceOf(HTMLElement);
     expect(screen.queryByText('Width')).toBeNull();
     expect(screen.queryByText('Height')).toBeNull();
+    const rootMenu = screen.getByRole('menu');
+
+    await user.hover(subTrigger);
+
+    const width = await screen.findByRole('menuitem', { name: 'Width' });
+    const submenu = width.closest('[role="menu"]');
+    expect(submenu).not.toBeNull();
+    expect(rootMenu.contains(submenu)).toBe(false);
+    expect(screen.getByRole('menuitem', { name: 'Height' })).toBeInstanceOf(HTMLElement);
   });
 
-  it('can focus its first item for a keyboard-triggered action surface and restores trigger focus', async () => {
+  it('focuses the first enabled action and restores trigger focus on Escape', async () => {
     const user = userEvent.setup();
     render(
       <ContextMenu>
@@ -81,6 +78,7 @@ describe('ContextMenu — root menu', () => {
           <button type='button'>Actions</button>
         </ContextMenu.Trigger>
         <ContextMenu.Content initialFocus='first-item'>
+          <ContextMenu.Item onSelect={() => {}} disabled>Unavailable</ContextMenu.Item>
           <ContextMenu.Item onSelect={() => {}}>Rename</ContextMenu.Item>
           <ContextMenu.Item onSelect={() => {}}>Move</ContextMenu.Item>
         </ContextMenu.Content>
@@ -100,56 +98,45 @@ describe('ContextMenu — root menu', () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
-  it('skips a disabled first leaf when focusing the first available item', async () => {
-    render(
-      <ContextMenu>
-        <ContextMenu.Trigger>
-          <button type='button'>Workspace actions</button>
-        </ContextMenu.Trigger>
-        <ContextMenu.Content initialFocus='first-item'>
-          <ContextMenu.Item onSelect={() => {}} disabled>
-            Unavailable
-          </ContextMenu.Item>
-          <ContextMenu.Item onSelect={() => {}}>Rename</ContextMenu.Item>
-        </ContextMenu.Content>
-      </ContextMenu>,
-    );
-
-    const trigger = screen.getByRole('button', {
-      name: 'Workspace actions',
-    });
-    trigger.focus();
-    fireEvent.contextMenu(trigger);
-
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        screen.getByRole('menuitem', { name: 'Rename' }),
-      ),
-    );
-  });
-
-  it('focuses a leading SubTrigger and keeps arrow navigation in compound order', async () => {
+  it('skips a cold disabled submenu and navigates its place in compound order after enabling it', async () => {
     const user = userEvent.setup();
-    render(
+    const menu = (disabled: boolean) => (
       <ContextMenu>
         <ContextMenu.Trigger>
           <button type='button'>Compound actions</button>
         </ContextMenu.Trigger>
         <ContextMenu.Content initialFocus='first-item'>
           <ContextMenu.Sub>
-            <ContextMenu.SubTrigger>Organize</ContextMenu.SubTrigger>
+            <ContextMenu.SubTrigger disabled={disabled}>Organize</ContextMenu.SubTrigger>
             <ContextMenu.SubContent>
               <ContextMenu.Item onSelect={() => {}}>Archive</ContextMenu.Item>
             </ContextMenu.SubContent>
           </ContextMenu.Sub>
           <ContextMenu.Item onSelect={() => {}}>Rename</ContextMenu.Item>
         </ContextMenu.Content>
-      </ContextMenu>,
+      </ContextMenu>
     );
+    const { rerender } = render(menu(true));
 
     const trigger = screen.getByRole('button', {
       name: 'Compound actions',
     });
+    trigger.focus();
+    fireEvent.contextMenu(trigger);
+
+    const organize = screen.getByRole('menuitem', {
+      name: 'Organize',
+    });
+    expect(organize).toHaveProperty('disabled', true);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('menuitem', { name: 'Rename' }),
+      ),
+    );
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    rerender(menu(false));
     trigger.focus();
     fireEvent.contextMenu(trigger);
 
@@ -190,75 +177,10 @@ describe('ContextMenu — root menu', () => {
   });
 });
 
-describe('ContextMenu — submenu open', () => {
-  it('reveals SubContent items when the SubTrigger is hovered', async () => {
-    const user = userEvent.setup();
-    render(<MenuFixture />);
-    openRoot();
-
-    const subTrigger = screen.getByRole('menuitem', { name: 'Sizing' });
-    expect(subTrigger).not.toBeNull();
-
-    await user.hover(subTrigger);
-
-    // safePolygon hover (75ms open delay) — assert on eventual appearance.
-    await waitFor(() => {
-      expect(screen.getByText('Width')).toBeDefined();
-      expect(screen.getByText('Height')).toBeDefined();
-    });
-  });
-
-  it('reveals SubContent items when the SubTrigger is activated by click', async () => {
-    const user = userEvent.setup();
-    render(<MenuFixture />);
-    openRoot();
-
-    const subTrigger = screen.getByRole('menuitem', { name: 'Sizing' });
-    await user.click(subTrigger);
-
-    await waitFor(() => {
-      expect(screen.getByText('Width')).toBeDefined();
-    });
-  });
-
-  it('portals SubContent to document.body, outside the SubTrigger subtree', async () => {
-    const user = userEvent.setup();
-    render(<MenuFixture />);
-    openRoot();
-
-    const subTrigger = screen.getByRole('menuitem', { name: 'Sizing' });
-    await user.hover(subTrigger);
-
-    await waitFor(() => {
-      const subContent = screen.getByText('Width').closest('[role="menu"]') as HTMLElement | null;
-      expect(subContent).not.toBeNull();
-      // Portalled — it is NOT a descendant of the trigger button.
-      expect(subTrigger.contains(subContent)).toBe(false);
-    });
-  });
-});
-
 describe('ContextMenu — selection', () => {
-  it('fires onSelect and closes the whole menu when a top-level Item is clicked', async () => {
-    const user = userEvent.setup();
-    const onTop = vi.fn();
-    render(<MenuFixture onTop={onTop} />);
-    openRoot();
-
-    await user.click(screen.getByText('Top item'));
-
-    expect(onTop).toHaveBeenCalledTimes(1);
-    await waitFor(() => {
-      expect(screen.queryByText('Top item')).toBeNull();
-      expect(screen.queryByText('Sizing')).toBeNull();
-    });
-  });
-
-  it('fires onSelect and closes the whole menu when a SubContent Item is clicked', async () => {
-    // safePolygon parks `pointer-events: none` on <body> during the hover grace
-    // window; jsdom never fires the real pointer movement that clears it, so we
-    // open the submenu by CLICK and disable userEvent's pointer-events guard.
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
+  it('opens a submenu by click, selects its item and closes both menus', async () => {
+    // Skip userEvent's leading hover so the hover delay cannot satisfy this check.
+    const user = userEvent.setup({ skipHover: true });
     const onWidth = vi.fn();
     render(<MenuFixture onWidth={onWidth} />);
     openRoot();
@@ -277,9 +199,10 @@ describe('ContextMenu — selection', () => {
     });
   });
 
-  it('does not fire onSelect for a disabled Item', async () => {
+  it('ignores a disabled item and closes after an enabled action', async () => {
     const user = userEvent.setup();
     const onDelete = vi.fn();
+    const onRename = vi.fn();
     render(
       <ContextMenu>
         <ContextMenu.Trigger>
@@ -289,6 +212,14 @@ describe('ContextMenu — selection', () => {
           <ContextMenu.Item onSelect={onDelete} destructive disabled>
             Delete
           </ContextMenu.Item>
+          <ContextMenu.Item onSelect={onRename}>Rename</ContextMenu.Item>
+          <ContextMenu.Sub>
+            <ContextMenu.SubTrigger>Sizing</ContextMenu.SubTrigger>
+            <ContextMenu.SubContent>
+              <ContextMenu.Item onSelect={() => {}}>Width</ContextMenu.Item>
+              <ContextMenu.Item onSelect={() => {}}>Height</ContextMenu.Item>
+            </ContextMenu.SubContent>
+          </ContextMenu.Sub>
         </ContextMenu.Content>
       </ContextMenu>,
     );
@@ -296,6 +227,14 @@ describe('ContextMenu — selection', () => {
 
     await user.click(screen.getByText('Delete'));
     expect(onDelete).not.toHaveBeenCalled();
+    expect(screen.getByRole('menuitem', { name: 'Sizing' })).toBeDefined();
+
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    expect(onRename).toHaveBeenCalledOnce();
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(screen.queryByText('Sizing')).toBeNull();
+    });
   });
 });
 
@@ -313,7 +252,7 @@ describe('ContextMenu.ButtonTrigger', () => {
     );
   }
 
-  it('opens the menu on a left click and says so', async () => {
+  it('reports the expanded state across opening, toggle and outside dismissal', async () => {
     const user = userEvent.setup();
     render(<ButtonMenuFixture />);
 
@@ -321,39 +260,17 @@ describe('ContextMenu.ButtonTrigger', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
 
     await user.click(trigger);
-
-    expect(
-      await screen.findByRole('menuitem', { name: 'Detach instance' }),
-    ).toBeDefined();
-    expect(trigger.getAttribute('aria-expanded')).toBe('true');
-  });
-
-  it('closes again on a second click', async () => {
-    const user = userEvent.setup();
-    render(<ButtonMenuFixture />);
-    const trigger = screen.getByRole('button', { name: 'Instance options' });
-
-    await user.click(trigger);
-    // Assert the menu actually opened, so the close assertion below can't pass
-    // just because the first click never did anything.
     await screen.findByRole('menuitem', { name: 'Detach instance' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
 
     await user.click(trigger);
-
     await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
-  });
-
-  it('still closes on a press outside the button', async () => {
-    const user = userEvent.setup();
-    render(<ButtonMenuFixture />);
-    const trigger = screen.getByRole('button', { name: 'Instance options' });
 
     await user.click(trigger);
     await screen.findByRole('menuitem', { name: 'Detach instance' });
 
     await user.click(document.body);
-
     await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
@@ -377,44 +294,27 @@ describe('ContextMenu.ButtonTrigger — keyboard', () => {
   const firstItem = () => screen.getByRole('menuitem', { name: 'Reset overrides' });
   const lastItem = () => screen.getByRole('menuitem', { name: 'Detach instance' });
 
-  it('opens on Enter with focus on the first item', async () => {
+  it('opens from the keyboard, focuses the expected item and restores trigger focus on Escape', async () => {
     const user = userEvent.setup();
     render(<ButtonMenuPairFixture />);
-    screen.getByRole('button', { name: 'Instance options' }).focus();
+    const trigger = screen.getByRole('button', { name: 'Instance options' });
+    trigger.focus();
 
-    await user.keyboard('{Enter}');
+    for (const [label, key, expectedItem] of [
+      ['Enter', '{Enter}', firstItem],
+      ['Space', ' ', firstItem],
+      ['ArrowDown', '{ArrowDown}', firstItem],
+      ['ArrowUp', '{ArrowUp}', lastItem],
+    ] as const) {
+      await user.keyboard(key);
+      await waitFor(() =>
+        expect(document.activeElement, label).toBe(expectedItem()),
+      );
 
-    await waitFor(() => expect(document.activeElement).toBe(firstItem()));
-  });
-
-  it('opens on Space with focus on the first item', async () => {
-    const user = userEvent.setup();
-    render(<ButtonMenuPairFixture />);
-    screen.getByRole('button', { name: 'Instance options' }).focus();
-
-    await user.keyboard(' ');
-
-    await waitFor(() => expect(document.activeElement).toBe(firstItem()));
-  });
-
-  it('opens on ArrowDown with focus on the first item', async () => {
-    const user = userEvent.setup();
-    render(<ButtonMenuPairFixture />);
-    screen.getByRole('button', { name: 'Instance options' }).focus();
-
-    await user.keyboard('{ArrowDown}');
-
-    await waitFor(() => expect(document.activeElement).toBe(firstItem()));
-  });
-
-  it('opens on ArrowUp with focus on the last item', async () => {
-    const user = userEvent.setup();
-    render(<ButtonMenuPairFixture />);
-    screen.getByRole('button', { name: 'Instance options' }).focus();
-
-    await user.keyboard('{ArrowUp}');
-
-    await waitFor(() => expect(document.activeElement).toBe(lastItem()));
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(document.activeElement, label).toBe(trigger));
+      expect(screen.queryByRole('menu')).toBeNull();
+    }
   });
 
   it('keeps focus on the button when opened by mouse, then steps in on ArrowDown', async () => {
@@ -430,20 +330,6 @@ describe('ContextMenu.ButtonTrigger — keyboard', () => {
     await user.keyboard('{ArrowDown}');
 
     expect(document.activeElement).toBe(firstItem());
-  });
-
-  it('returns focus to the button on Escape', async () => {
-    const user = userEvent.setup();
-    render(<ButtonMenuPairFixture />);
-    const trigger = screen.getByRole('button', { name: 'Instance options' });
-    trigger.focus();
-
-    await user.keyboard('{Enter}');
-    await waitFor(() => expect(document.activeElement).toBe(firstItem()));
-
-    await user.keyboard('{Escape}');
-
-    await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 });
 
@@ -491,37 +377,7 @@ describe('ContextMenu.Item — icon', () => {
 });
 
 describe('ContextMenu.Item — shortcut hint', () => {
-  function ShortcutMenuFixture() {
-    return (
-      <ContextMenu>
-        <ContextMenu.ButtonTrigger label='Options'>…</ContextMenu.ButtonTrigger>
-        <ContextMenu.Content>
-          <ContextMenu.Item onSelect={() => {}} shortcut='⌥⌘B'>
-            Detach instance
-          </ContextMenu.Item>
-        </ContextMenu.Content>
-      </ContextMenu>
-    );
-  }
-
-  it('shows the hint beside the label without disturbing the name', async () => {
-    const user = userEvent.setup();
-    render(<ShortcutMenuFixture />);
-    await user.click(screen.getByRole('button', { name: 'Options' }));
-
-    // The hint is a decorative slot: it is painted…
-    const item = await screen.findByRole('menuitem', {
-      name: /Detach instance/,
-    });
-    expect(item.textContent).toContain('⌥⌘B');
-    // …but it is not part of what the row is called, so callers (and the
-    // typeahead label) keep addressing the command by its own name.
-    expect(screen.getByRole('menuitem', { name: 'Detach instance' })).toBe(
-      item,
-    );
-  });
-
-  it('still selects and closes when the row carrying a hint is clicked', async () => {
+  it('preserves the accessible command name and selects the row carrying a shortcut', async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
     render(
@@ -536,9 +392,18 @@ describe('ContextMenu.Item — shortcut hint', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Options' }));
 
-    await user.click(
-      await screen.findByRole('menuitem', { name: 'Detach instance' }),
+    // The hint is a decorative slot: it is painted…
+    const item = await screen.findByRole('menuitem', {
+      name: /Detach instance/,
+    });
+    expect(item.textContent).toContain('⌥⌘B');
+    // …but it is not part of what the row is called, so callers (and the
+    // typeahead label) keep addressing the command by its own name.
+    expect(screen.getByRole('menuitem', { name: 'Detach instance' })).toBe(
+      item,
     );
+
+    await user.click(item);
 
     expect(onSelect).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
@@ -567,38 +432,28 @@ describe('ContextMenu.SubTrigger — disabled', () => {
   const subTrigger = () =>
     screen.getByRole('menuitem', { name: 'Reset specific changes' });
 
-  it('does not open its submenu', async () => {
-    // safePolygon would park `pointer-events: none` on <body> if the submenu
-    // ever opened; dropping the guard means a regression shows up as an OPEN
-    // submenu rather than as a userEvent pointer-events error.
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    render(<DisabledSubFixture disabled />);
-    await user.click(screen.getByRole('button', { name: 'Options' }));
-
-    await screen.findByRole('menuitem', { name: 'Reset specific changes' });
-    expect((subTrigger() as HTMLButtonElement).disabled).toBe(true);
-
-    await user.hover(subTrigger());
-    await user.click(subTrigger());
-
-    await new Promise((resolve) =>
-      setTimeout(resolve, PAST_HOVER_OPEN_DELAY_MS),
-    );
-    expect(screen.queryByRole('menuitem', { name: 'Fill' })).toBeNull();
-  });
-
   // `disabled` flips at runtime — the row is greyed until the instance has
   // overrides to reset. That flip is the whole reason the reference is dropped
   // by passing `null` into `useMergeRefs` (a constant-length array) instead of
   // by shortening it, so it is the path that has to be pinned.
-  it('starts opening again when it is re-enabled, and stops when re-disabled', async () => {
+  it('blocks a disabled submenu on mount and after a runtime change', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    const { rerender } = render(<DisabledSubFixture disabled={false} />);
+    const { rerender } = render(<DisabledSubFixture disabled />);
     await user.click(screen.getByRole('button', { name: 'Options' }));
     await screen.findByRole('menuitem', { name: 'Reset specific changes' });
 
-    // Enabled → disabled: the reference detaches and takes useHover's element
-    // listeners with it, so the row that used to open no longer does.
+    expect((subTrigger() as HTMLButtonElement).disabled).toBe(true);
+    await user.hover(subTrigger());
+    await user.click(subTrigger());
+    await new Promise((resolve) =>
+      setTimeout(resolve, PAST_HOVER_OPEN_DELAY_MS),
+    );
+    expect(screen.queryByRole('menuitem', { name: 'Fill' })).toBeNull();
+
+    // Re-disabling detaches the existing hover listeners.
+    await user.unhover(subTrigger());
+    rerender(<DisabledSubFixture disabled={false} />);
+    expect((subTrigger() as HTMLButtonElement).disabled).toBe(false);
     rerender(<DisabledSubFixture disabled />);
     await user.hover(subTrigger());
     await new Promise((resolve) =>
@@ -611,37 +466,6 @@ describe('ContextMenu.SubTrigger — disabled', () => {
     rerender(<DisabledSubFixture disabled={false} />);
     await user.hover(subTrigger());
     expect(await screen.findByRole('menuitem', { name: 'Fill' })).toBeDefined();
-  });
-
-  it('is skipped when the panel focuses its first available item', async () => {
-    render(
-      <ContextMenu>
-        <ContextMenu.Trigger>
-          <button type='button'>Instance actions</button>
-        </ContextMenu.Trigger>
-        <ContextMenu.Content initialFocus='first-item'>
-          <ContextMenu.Sub>
-            <ContextMenu.SubTrigger disabled>
-              Reset specific changes
-            </ContextMenu.SubTrigger>
-            <ContextMenu.SubContent>
-              <ContextMenu.Item onSelect={() => {}}>Fill</ContextMenu.Item>
-            </ContextMenu.SubContent>
-          </ContextMenu.Sub>
-          <ContextMenu.Item onSelect={() => {}}>Detach instance</ContextMenu.Item>
-        </ContextMenu.Content>
-      </ContextMenu>,
-    );
-
-    const trigger = screen.getByRole('button', { name: 'Instance actions' });
-    trigger.focus();
-    fireEvent.contextMenu(trigger);
-
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        screen.getByRole('menuitem', { name: 'Detach instance' }),
-      ),
-    );
   });
 });
 
@@ -668,10 +492,10 @@ describe('ContextMenu — dismissal', () => {
   });
 
   // The root level narrows `useDismiss`'s `outsidePress` so a ButtonTrigger
-  // press is not treated as an outside press. These two pin the behaviour that
+  // press is not treated as an outside press. Keep the behaviour that
   // narrowing must NOT cost: an ordinary press anywhere else still dismisses,
   // at every level of the compound.
-  it('a press outside closes the root menu', async () => {
+  it('closes on an outside press with or without a submenu open', async () => {
     const user = userEvent.setup();
     render(<MenuFixture />);
     openRoot();
@@ -683,23 +507,40 @@ describe('ContextMenu — dismissal', () => {
       expect(screen.queryByText('Top item')).toBeNull();
       expect(screen.queryByText('Sizing')).toBeNull();
     });
-  });
 
-  it('a press outside closes an open submenu together with its parent', async () => {
-    // safePolygon parks `pointer-events: none` on <body> during the hover grace
-    // window, so open the submenu by CLICK and drop userEvent's guard — same
-    // reasoning as the SubContent selection test above.
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    render(<MenuFixture />);
+    // A child is portaled, so repeat the dismissal while both layers are open.
+    const submenuUser = userEvent.setup({ pointerEventsCheck: 0, skipHover: true });
     openRoot();
-    await user.click(screen.getByRole('menuitem', { name: 'Sizing' }));
+    await submenuUser.click(screen.getByRole('menuitem', { name: 'Sizing' }));
     await screen.findByText('Width');
 
-    await user.click(document.body);
+    await submenuUser.click(document.body);
 
     await waitFor(() => {
       expect(screen.queryByText('Width')).toBeNull();
       expect(screen.queryByText('Top item')).toBeNull();
     });
+  });
+});
+
+describe('ContextMenu.Content matchTriggerWidth', () => {
+  it('is as wide as the button that opened it', async () => {
+    const user = userEvent.setup();
+    render(
+      <ContextMenu>
+        <ContextMenu.ButtonTrigger label='Account menu'>Account</ContextMenu.ButtonTrigger>
+        <ContextMenu.Content matchTriggerWidth>
+          <ContextMenu.Item onSelect={() => {}}>Settings</ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Account menu' });
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 0, y: 0, width: 224, height: 40 }),
+    );
+    await user.click(trigger);
+    const menu = (await screen.findByRole('menu')) as HTMLElement;
+    const surface = menu.closest<HTMLElement>('[data-context-menu-content]') ?? menu;
+    expect(surface.style.width).toBe('224px');
   });
 });

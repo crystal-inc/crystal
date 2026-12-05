@@ -4,7 +4,7 @@
 // Its import graph is held to the engine, workspace, format and renderer
 // packages and render-core — nothing that touches `document` or
 // `localStorage` at module scope (`localPagePreviewBaker.test.ts`).
-import { createPagePreviewWorkerRuntime } from './pagePreviewWorkerRuntime';
+import { createPagePreviewWorkerRuntime, offscreenWebgl2Available } from './pagePreviewWorkerRuntime';
 import type {
   PagePreviewWorkerReply,
   PagePreviewWorkerRequest,
@@ -28,4 +28,4 @@ scope.onmessage = ({ data }) => {
 };
 // WebKit drops what is posted to a module worker before its module has run, so
 // the editor says nothing until it hears this.
-scope.postMessage({ type: 'started' }, []);
+scope.postMessage({ type: 'ready', webgl2: offscreenWebgl2Available() }, []);

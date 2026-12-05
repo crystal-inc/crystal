@@ -1,3 +1,4 @@
+import { createSameOriginModuleWorker } from '@/platform/createSameOriginModuleWorker';
 // The page preview worker in the app. It must never cross origins: in
 // `native:dev` the document is `tauri://localhost` while modules come from Vite
 // over `http://localhost`, and WebKit refuses a module worker script from
@@ -17,18 +18,8 @@ const DEV_WORKER_MODULE = './worker/pagePreview.worker.ts';
 export function startPagePreviewWorker(): PagePreviewWorkerLike {
   if (!import.meta.env.DEV)
     return new InlinePagePreviewWorker() as unknown as PagePreviewWorkerLike;
-  const module = new URL(DEV_WORKER_MODULE, import.meta.url).href;
-  // The Blob releases itself once its module has run, as Vite's inline workers do.
-  const source = URL.createObjectURL(
-    new Blob(
-      [
-        `import ${JSON.stringify(module)}; URL.revokeObjectURL(import.meta.url);`,
-      ],
-      { type: 'text/javascript' },
-    ),
-  );
-  return new Worker(source, {
-    type: 'module',
-    name: 'page-previews',
-  }) as unknown as PagePreviewWorkerLike;
+  return createSameOriginModuleWorker(
+    new URL(DEV_WORKER_MODULE, import.meta.url),
+    'page-previews',
+  ) as unknown as PagePreviewWorkerLike;
 }

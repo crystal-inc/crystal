@@ -16,6 +16,7 @@ import {
 } from './canvasSession';
 import { createEditorSpace } from '../editor-space/editorSpace';
 import { useEditorSpace } from './EditorSpaceContext';
+import { centerOriginInView } from '../operations/viewport/centerOriginInView';
 
 /** The ready main editor owns one content registration, without dormant split resources. */
 export function useMainCanvasSession() {
@@ -53,6 +54,7 @@ export function useMainCanvasSession() {
         ? active.pageId
         : undefined;
     const restoringBrowser = active?.kind === 'browser';
+    let releaseCenter = () => {};
     if (requestedPage)
       session.binding.state.page.getState().setActivePageId(requestedPage);
     if (
@@ -79,7 +81,7 @@ export function useMainCanvasSession() {
       });
     } else {
       // Compatibility Main ports may still hold another document's camera/selection.
-      session.binding.state.viewport.getState().resetViewport();
+      releaseCenter = centerOriginInView(session.binding.state);
       session.binding.state.selection.getState().clearSelection();
     }
     session.binding.state.selection.getState().setHovered(null);
@@ -96,6 +98,7 @@ export function useMainCanvasSession() {
     const releasePage = session.binding.state.page.subscribe(save);
     save();
     return () => {
+      releaseCenter();
       save();
       releaseViewport();
       releaseSelection();

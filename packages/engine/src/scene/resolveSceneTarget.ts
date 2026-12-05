@@ -32,12 +32,14 @@ export interface ResolveSceneTargetInput {
   readonly projection?: InstanceTreeProjection;
   /** Renderer-owned intrinsic geometry; omitted by headless domain callers. */
   readonly projectLayoutNode?: ResolveInstanceTreeInput['projectLayoutNode'];
+  /** Resolutions shared with the caller's other readers. */
+  readonly memo?: ResolveInstanceTreeInput['memo'];
 }
 
 export interface ResolvedSceneTarget {
   readonly target: SceneTarget;
   readonly node: BaseNode;
-  /** Actual source variant of a nested occurrence, including component swaps. */
+  /** Actual source variant of this instance occurrence, including nested swaps. */
   readonly activeVariant?: BaseNode;
   readonly sourceNode: BaseNode;
   readonly rootInstance: BaseNode | undefined;
@@ -58,18 +60,13 @@ export function resolveSceneTarget(
       graph: input.graph,
       components: input.components,
       projectLayoutNode: input.projectLayoutNode,
+      memo: input.memo,
       instanceId: target.instanceId,
       ...(input.projection === undefined
         ? {}
         : { projection: input.projection }),
     });
-    return tree?.layers.find(
-      ({ layerPath }) =>
-        layerPath.length === target.layerPath.length &&
-        layerPath.every(
-          (segment, index) => segment === target.layerPath[index],
-        ),
-    );
+    return tree?.hierarchy.find(target);
   }
   const node = input.graph.getNode(input.target.nodeId);
   if (node === undefined) return undefined;
@@ -79,6 +76,7 @@ export function resolveSceneTarget(
       graph: input.graph,
       components: input.components,
       projectLayoutNode: input.projectLayoutNode,
+      memo: input.memo,
       instanceId: node.id,
       ...(input.projection === undefined
         ? {}
@@ -112,28 +110,14 @@ export function resolveSceneTargets(
   const trees = new Map<string, ReturnType<typeof resolveInstanceTree>>();
   const treeFor = (instanceId: string) => {
     if (!trees.has(instanceId)) {
-      trees.set(
-        instanceId,
-        resolveInstanceTree({
-          pageId: input.pageId,
-          graph: input.graph,
-          components: input.components,
-          projectLayoutNode: input.projectLayoutNode,
-          instanceId,
-        }),
-      );
+      const tree = resolveInstanceTree({ ...input, instanceId });
+      trees.set(instanceId, tree);
     }
     return trees.get(instanceId);
   };
   return input.targets.flatMap((target) => {
     if (target.kind === 'instance-layer') {
-      const match = treeFor(target.instanceId)?.layers.find(
-        ({ layerPath }) =>
-          layerPath.length === target.layerPath.length &&
-          layerPath.every(
-            (segment, index) => segment === target.layerPath[index],
-          ),
-      );
+      const match = treeFor(target.instanceId)?.hierarchy.find(target);
       return match === undefined ? [] : [match];
     }
     const node = input.graph.getNode(target.nodeId);

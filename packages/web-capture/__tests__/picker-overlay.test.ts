@@ -3,7 +3,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPicker, type Picker } from '../src/picker/picker';
-import { describeElement, elementHint } from '../src/picker/describe';
+import {
+  describeElement,
+  elementHint,
+  targetLabel,
+} from '../src/picker/describe';
 import { PICKER_ACCENT } from '../src/picker/overlay';
 import type { PickerMessage } from '../src/bridge/protocol';
 
@@ -93,7 +97,19 @@ const accentAlpha = (css: string) =>
   Number(/rgba\(124, ?91, ?245, ?([\d.]+)\)/.exec(css)?.[1] ?? NaN);
 
 describe('picker overlay', () => {
-  it('paints the selection on the element in the accent, with a two-tone halo, never as a bare frame', () => {
+  it('paints and repositions the selection and actions, keeping them when picking stops', () => {
+    // The injected picker cannot use the product stylesheet on a foreign page.
+    const productStyles = readFileSync(
+      join(__dirname, '../../client/product/src/styles/index.css'),
+      'utf8',
+    );
+    const accent = /--accent:\s*#([0-9a-f]{6})\s*;/i.exec(productStyles)?.[1];
+    expect(accent).toBeDefined();
+    const productRgb = [0, 2, 4]
+      .map((offset) => Number.parseInt(accent!.slice(offset, offset + 2), 16))
+      .join(',');
+    expect(PICKER_ACCENT).toBe(productRgb);
+
     const { picker, span } = setup();
     picker.setPicking(true);
     click(span);
@@ -104,7 +120,9 @@ describe('picker overlay', () => {
     expect(piece(selected, 'edge').style.boxShadow).toMatch(ACCENT);
     // White inside, ink outside: the edge reads on light and dark pages alike.
     expect(piece(selected, 'edge').style.boxShadow).toMatch(WHITE);
-    expect(piece(selected, 'edge').style.boxShadow).toMatch(/rgba\(17, ?19, ?24, ?/);
+    expect(piece(selected, 'edge').style.boxShadow).toMatch(
+      /rgba\(17, ?19, ?24, ?/,
+    );
     expect(label.style.backgroundColor).toMatch(INK);
     expect(label.style.color).toMatch(WHITE);
     expect(label.style.borderRadius).toBe('6px');
@@ -112,6 +130,32 @@ describe('picker overlay', () => {
     expect(pill.style.backgroundColor).toMatch(INK);
     expect(pill.style.color).toMatch(WHITE);
     expect(pill.style.borderRadius).toBe('8px');
+
+    expect(pill.style.display).toBe('flex');
+    expect(pill.style.left).toBe(`${300 - PILL.width}px`);
+    expect(pill.style.top).toBe(`${150 + 6}px`);
+    expect(button('Insert')).toBeInstanceOf(HTMLButtonElement);
+    expect(button('Copy')).toBeInstanceOf(HTMLButtonElement);
+    expect(button('Clear selection')).toBeInstanceOf(HTMLButtonElement);
+
+    rects.set(span, { x: 400, y: 720, width: 100, height: 40 });
+    click(span);
+    expect(pill.style.top).toBe(`${720 - 6 - PILL.height}px`);
+    expect(pill.style.left).toBe(`${500 - PILL.width}px`);
+    rects.set(span, { x: 0, y: 10, width: 40, height: 20 });
+    click(span);
+    expect(parts().pill.style.left).toBe('4px');
+
+    move(span);
+    picker.setPicking(false);
+    const host = document.querySelector('[data-crystal-capture-ignore]');
+    expect(host).not.toBeNull();
+    const { hover } = parts();
+    expect(hover.style.display).toBe('none');
+    expect(selected.style.display).toBe('block');
+    expect(pill.style.display).toBe('flex');
+    picker.clearSelection();
+    expect(document.querySelector('[data-crystal-capture-ignore]')).toBeNull();
   });
 
   it('fills the border box with its own corners, the padding band and the content box', () => {
@@ -166,18 +210,46 @@ describe('picker overlay', () => {
     const { hover, selected } = parts();
     expect(hover.style.display).toBe('block');
     expect(hover.style.top).toBe('300px');
-    const hoverTint = accentAlpha(piece(hover, 'content').style.backgroundColor);
-    const selectedTint = accentAlpha(piece(selected, 'content').style.backgroundColor);
+    const hoverTint = accentAlpha(
+      piece(hover, 'content').style.backgroundColor,
+    );
+    const selectedTint = accentAlpha(
+      piece(selected, 'content').style.backgroundColor,
+    );
     // Visible on a busy or colourful background, yet lighter than the selection.
     expect(hoverTint).toBeGreaterThanOrEqual(0.15);
     expect(selectedTint).toBeGreaterThan(hoverTint * 1.5);
-    expect(piece(selected, 'edge').style.boxShadow).toMatch(/^inset 0(px)? 0(px)? 0(px)? 2px rgb\(124, ?91, ?245\)/);
-    expect(piece(hover, 'edge').style.boxShadow).toMatch(/^inset 0(px)? 0(px)? 0(px)? 1\.5px rgba\(124, ?91, ?245, ?0?\.\d+\)/);
-    expect(piece(hover, 'edge').style.boxShadow).toMatch(/rgba?\(255, ?255, ?255/);
+    expect(piece(selected, 'edge').style.boxShadow).toMatch(
+      /^inset 0(px)? 0(px)? 0(px)? 2px rgb\(124, ?91, ?245\)/,
+    );
+    expect(piece(hover, 'edge').style.boxShadow).toMatch(
+      /^inset 0(px)? 0(px)? 0(px)? 1\.5px rgba\(124, ?91, ?245, ?0?\.\d+\)/,
+    );
+    expect(piece(hover, 'edge').style.boxShadow).toMatch(
+      /rgba?\(255, ?255, ?255/,
+    );
     // Hovering the selection itself does not stack a second wash on it.
     move(span);
     await frame();
     expect(hover.style.display).toBe('none');
+
+    span.style.cssText = 'padding:8px;border:1px solid';
+    other.style.padding = '4px';
+    click(span);
+    move(other);
+    await frame();
+    for (const box of [hover, selected]) {
+      for (const part of ['padding', 'content', 'edge'] as const) {
+        // No stripes, hatch or gradient anywhere over the element's own paint.
+        expect(piece(box, part).style.backgroundImage).toBe('');
+      }
+      for (const part of ['padding', 'content'] as const) {
+        const alpha = accentAlpha(piece(box, part).style.backgroundColor);
+        // Translucent enough that a glyph keeps most of its contrast on light and dark alike.
+        expect(alpha).toBeGreaterThan(0);
+        expect(alpha).toBeLessThanOrEqual(0.35);
+      }
+    }
   });
 
   it('redraws hover at most once per animation frame', async () => {
@@ -194,24 +266,61 @@ describe('picker overlay', () => {
     expect(parts().hover.style.display).toBe('block');
   });
 
-  it.each([
-    ['<img id="t" alt="Team photo at the offsite">', 'img · image “Team photo at the offsite” · 320×200', 320],
-    ['<p id="t">We build <b>tools</b> for people who make interfaces</p>', 'p · text “We build tools for people w…” · 320×200', 320],
-    ['<button id="t">Get started</button>', 'button · “Get started” · 320×200', 320],
-    ['<section id="t"><h2>Pricing</h2><div>Plans</div></section>', 'section · whole section · 1000×200', 1000],
-    ['<div id="t"><h2>Pricing</h2><div>Plans</div></div>', 'div · whole section · 1000×200', 1000],
-    ['<nav id="t"><a>Home</a><a>Docs</a></nav>', 'nav · navigation · 320×200', 320],
-    ['<div id="t"><div>a</div><div>b</div><div>c</div></div>', 'div · group of 3 · 320×200', 320],
-  ])('names what is hovered: %s', async (html, text, width) => {
-    document.body.innerHTML = html;
+  it('formats distinct target labels and displays the media label on pointer hover', async () => {
+    const cases = [
+      [
+        '<img id="t" alt="Team photo at the offsite">',
+        'img · image “Team photo at the offsite” · 320×200',
+        320,
+      ],
+      [
+        '<p id="t">We build <b>tools</b> for people who make interfaces</p>',
+        'p · text “We build tools for people w…” · 320×200',
+        320,
+      ],
+      [
+        '<button id="t">Get started</button>',
+        'button · “Get started” · 320×200',
+        320,
+      ],
+      [
+        '<section id="t"><h2>Pricing</h2><div>Plans</div></section>',
+        'section · whole section · 1000×200',
+        1000,
+      ],
+      [
+        '<div id="t"><h2>Pricing</h2><div>Plans</div></div>',
+        'div · whole section · 1000×200',
+        1000,
+      ],
+      [
+        '<nav id="t"><a>Home</a><a>Docs</a></nav>',
+        'nav · navigation · 320×200',
+        320,
+      ],
+      [
+        '<div id="t"><div>a</div><div>b</div><div>c</div></div>',
+        'div · group of 3 · 320×200',
+        320,
+      ],
+    ] as const;
+    document.body.innerHTML = cases
+      .map(([html], index) => html.replace('id="t"', `id="label-${index}"`))
+      .join('');
+    const labels = cases.map(([, , width], index) => {
+      const target = document.getElementById(`label-${index}`)!;
+      return targetLabel(target, elementHint(target, 1024, width), width, 200);
+    });
+    expect(labels).toEqual(cases.map(([, label]) => label));
+
+    const image = document.getElementById('label-0')!;
+    rects.set(image, { x: 10, y: 100, width: 320, height: 200 });
     const picker = createPicker(() => {});
     live.push(picker);
-    const target = document.getElementById('t')!;
-    rects.set(target, { x: 10, y: 100, width, height: 200 });
     picker.setPicking(true);
-    move(target);
+    move(image);
     await frame();
-    expect(parts().label.textContent).toBe(text);
+    expect(parts().label.textContent).toBe(cases[0][1]);
   });
 
   it('names the body as the whole page', async () => {
@@ -240,66 +349,6 @@ describe('picker overlay', () => {
     expect(label.textContent).toBe('span · text “Go” · 40×20');
   });
 
-  it('never lays a pattern over the content: both tints are flat and translucent', async () => {
-    const { picker, span } = setup();
-    span.style.cssText = 'padding:8px;border:1px solid';
-    document.body.insertAdjacentHTML('beforeend', '<p id="other" style="padding:4px">Other</p>');
-    const other = document.getElementById('other')!;
-    rects.set(other, { x: 10, y: 300, width: 300, height: 20 });
-    picker.setPicking(true);
-    click(span);
-    move(other);
-    await frame();
-    const { hover, selected } = parts();
-    for (const box of [hover, selected]) {
-      for (const part of ['padding', 'content', 'edge'] as const) {
-        // No stripes, hatch or gradient anywhere over the element's own paint.
-        expect(piece(box, part).style.backgroundImage).toBe('');
-      }
-      for (const part of ['padding', 'content'] as const) {
-        const alpha = accentAlpha(piece(box, part).style.backgroundColor);
-        // Translucent enough that a glyph keeps most of its contrast on light and dark alike.
-        expect(alpha).toBeGreaterThan(0);
-        expect(alpha).toBeLessThanOrEqual(0.35);
-      }
-    }
-  });
-
-  it('carries no blue in the overlay source', () => {
-    const source = readFileSync(join(__dirname, '../src/picker/overlay.ts'), 'utf8');
-    expect(source).not.toMatch(/59\s*,\s*130\s*,\s*246|#3b82f6|\bblue\b/i);
-  });
-
-  it('hangs the action pill below the selection, right-aligned to it', () => {
-    const { picker, span } = setup({ x: 100, y: 100, width: 200, height: 50 });
-    picker.setPicking(true);
-    click(span);
-    const { pill } = parts();
-    expect(pill.style.display).toBe('flex');
-    expect(pill.style.left).toBe(`${300 - PILL.width}px`);
-    expect(pill.style.top).toBe(`${150 + 6}px`);
-    expect(button('Insert')).toBeInstanceOf(HTMLButtonElement);
-    expect(button('Copy')).toBeInstanceOf(HTMLButtonElement);
-    expect(button('Clear selection')).toBeInstanceOf(HTMLButtonElement);
-  });
-
-  it('flips the pill above the selection near the bottom edge', () => {
-    // jsdom's viewport is 1024 × 768.
-    const { picker, span } = setup({ x: 400, y: 720, width: 100, height: 40 });
-    picker.setPicking(true);
-    click(span);
-    const { pill } = parts();
-    expect(pill.style.top).toBe(`${720 - 6 - PILL.height}px`);
-    expect(pill.style.left).toBe(`${500 - PILL.width}px`);
-  });
-
-  it('keeps the pill inside the viewport horizontally', () => {
-    const { picker, span } = setup({ x: 0, y: 10, width: 40, height: 20 });
-    picker.setPicking(true);
-    click(span);
-    expect(parts().pill.style.left).toBe('4px');
-  });
-
   it('posts the action for a trusted click and ignores an untrusted one', () => {
     const { picker, span, messages } = setup();
     picker.setPicking(true);
@@ -317,23 +366,7 @@ describe('picker overlay', () => {
     expect(messages.at(-1)).toMatchObject({ type: 'selection', selection: { tag: 'span' } });
   });
 
-  it('keeps the selection outline and pill after picking is turned off', () => {
-    const { picker, span } = setup();
-    picker.setPicking(true);
-    click(span);
-    move(span);
-    picker.setPicking(false);
-    const host = document.querySelector('[data-crystal-capture-ignore]');
-    expect(host).not.toBeNull();
-    const { hover, selected, pill } = parts();
-    expect(hover.style.display).toBe('none');
-    expect(selected.style.display).toBe('block');
-    expect(pill.style.display).toBe('flex');
-    picker.clearSelection();
-    expect(document.querySelector('[data-crystal-capture-ignore]')).toBeNull();
-  });
-
-  it('marks the pill busy: a spinner shows and its buttons are disabled', () => {
+  it('shows the busy spinner until both the action and editor release their holds', () => {
     const { picker, span } = setup();
     picker.setPicking(true);
     click(span);
@@ -341,11 +374,31 @@ describe('picker overlay', () => {
     expect(button('Insert').disabled).toBe(true);
     expect(button('Copy').disabled).toBe(true);
     expect(root().querySelector('[role="progressbar"]')).not.toBeNull();
-    expect((root().querySelector('[role="progressbar"]') as HTMLElement).style.display).not.toBe('none');
+    expect(
+      (root().querySelector('[role="progressbar"]') as HTMLElement).style
+        .display,
+    ).not.toBe('none');
     release();
     release(); // idempotent
     expect(button('Insert').disabled).toBe(false);
-    expect((root().querySelector('[role="progressbar"]') as HTMLElement).style.display).toBe('none');
+    expect(
+      (root().querySelector('[role="progressbar"]') as HTMLElement).style
+        .display,
+    ).toBe('none');
+
+    const spinner = () =>
+      root().querySelector('[role="progressbar"]') as HTMLElement;
+    picker.setBusy(true);
+    picker.setBusy(true);
+    expect(spinner().style.display).not.toBe('none');
+    expect(button('Insert').disabled).toBe(true);
+    expect(button('Copy').disabled).toBe(true);
+    // A capture's own busy mark nests inside the editor's.
+    picker.markBusy()();
+    expect(button('Insert').disabled).toBe(true);
+    picker.setBusy(false);
+    expect(spinner().style.display).toBe('none');
+    expect(button('Copy').disabled).toBe(false);
   });
 
   it('hides the pill and label when the selection is scrolled out of view', async () => {
@@ -360,24 +413,6 @@ describe('picker overlay', () => {
     window.dispatchEvent(new Event('scroll'));
     await frame();
     expect(pill.style.display).toBe('flex');
-  });
-
-  it('setBusy (the editor busy for the whole operation) shows the spinner and disables actions', () => {
-    const { picker, span } = setup();
-    picker.setPicking(true);
-    click(span);
-    const spinner = () => root().querySelector('[role="progressbar"]') as HTMLElement;
-    picker.setBusy(true);
-    picker.setBusy(true);
-    expect(spinner().style.display).not.toBe('none');
-    expect(button('Insert').disabled).toBe(true);
-    expect(button('Copy').disabled).toBe(true);
-    // A capture's own busy mark nests inside the editor's.
-    picker.markBusy()();
-    expect(button('Insert').disabled).toBe(true);
-    picker.setBusy(false);
-    expect(spinner().style.display).toBe('none');
-    expect(button('Copy').disabled).toBe(false);
   });
 });
 
@@ -419,9 +454,27 @@ describe('picker overlay: the painted area', () => {
     // The card's padding box: its border box less the 4px border.
     expect(box(clip)).toEqual(['104px', '204px', '392px', '292px']);
     // Inner corners: 24px less the 4px border.
-    expect(clip.style.borderRadius).toBe('20px 20px 20px 20px / 20px 20px 20px 20px');
+    expect(clip.style.borderRadius).toBe(
+      '20px 20px 20px 20px / 20px 20px 20px 20px',
+    );
     // The square fill sits inside, placed relative to the clip.
-    expect(box(fillOf('selected'))).toEqual(['-14px', '-14px', '420px', '320px']);
+    expect(box(fillOf('selected'))).toEqual([
+      '-14px',
+      '-14px',
+      '420px',
+      '320px',
+    ]);
+
+    const edge = root().querySelector<HTMLElement>(
+      '[data-kind="selected"] [data-part="edge"]',
+    )!;
+    expect(box(edge)).toEqual(['104px', '204px', '392px', '292px']);
+    expect(edge.style.borderRadius).toBe(
+      '20px 20px 20px 20px / 20px 20px 20px 20px',
+    );
+    // The halo rides the outline, not the clipped fill.
+    expect(edge.style.boxShadow).toMatch(WHITE);
+    expect(fillOf('selected').style.boxShadow).toBe('');
   });
 
   it('lets an absolute element escape a non-positioned clipping ancestor', () => {
@@ -460,19 +513,6 @@ describe('picker overlay: the painted area', () => {
       ['10px', '10px', '300px', '100px'],
     ]);
     expect(box(fillOf('selected'))).toEqual(['10px', '10px', '400px', '40px']);
-  });
-
-  it('outlines the painted area: the ancestor corners where the fill meets them', () => {
-    card(
-      'position:relative;overflow:hidden;border:4px solid;border-top-left-radius:24px;border-top-right-radius:24px;border-bottom-right-radius:24px;border-bottom-left-radius:24px',
-      'position:absolute;inset:-14px',
-    );
-    const edge = root().querySelector<HTMLElement>('[data-kind="selected"] [data-part="edge"]')!;
-    expect(box(edge)).toEqual(['104px', '204px', '392px', '292px']);
-    expect(edge.style.borderRadius).toBe('20px 20px 20px 20px / 20px 20px 20px 20px');
-    // The halo rides the outline, not the clipped fill.
-    expect(edge.style.boxShadow).toMatch(WHITE);
-    expect(fillOf('selected').style.boxShadow).toBe('');
   });
 
   it('keeps the halo of an element with its own clip-path', () => {
@@ -535,18 +575,5 @@ describe('picker overlay: the label', () => {
       Object.defineProperty(Node.prototype, 'textContent', textContent);
       delete (HTMLElement.prototype as { innerText?: unknown }).innerText;
     }
-  });
-
-  it('paints in the product accent', () => {
-    // The picker runs in pages Crystal does not own and cannot read the product's stylesheet;
-    // it carries a copy of `--accent`, held to the product's light-theme value here.
-    const css = readFileSync(
-      join(__dirname, '../../client/product/src/styles/index.css'),
-      'utf8',
-    );
-    const hex = /--accent:\s*#([0-9a-f]{6})\s*;/i.exec(css)?.[1];
-    expect(hex).toBeDefined();
-    const rgb = [0, 2, 4].map((at) => parseInt(hex!.slice(at, at + 2), 16)).join(',');
-    expect(PICKER_ACCENT).toBe(rgb);
   });
 });

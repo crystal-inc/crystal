@@ -68,6 +68,8 @@ fn paint(state: &mut RenderState) -> Vec<u8> {
     let clock = InstantClock::new();
     for _ in 0..4 {
         state.render(1000., &clock);
+        // Image preparation runs off the render thread; let the next frame find it.
+        crate::testing::await_image_preparation(state);
     }
     state.ctx.flush_submit_and_sync_cpu();
     assert!(
@@ -98,11 +100,12 @@ fn oracle(state: &mut RenderState) -> Vec<u8> {
         &state.viewport,
         &super::providers::DecodedAssets(&state.assets),
         &EmptyInstanceProvider,
-        &super::providers::TextLayouts(&state.text_layout, &state.text_override_layout),
+        &state.text_layouts(),
         &crate::render::programs::NoPrograms,
         state.lod_flags,
         false,
         &plan,
+        None,
     );
     state.ctx.flush_submit_and_sync_cpu();
     let info = skia_safe::ImageInfo::new(

@@ -238,6 +238,7 @@ export function collectInstanceOverrideWire(
       graph,
       components: resolution.components,
       instanceId: instance.id,
+      memo: resolution.memo,
       projectLayoutNode: (node, occurrenceKey, sourceNode) =>
         projectInstanceLayoutNode(
           textProjection,
@@ -310,8 +311,7 @@ export function collectInstanceOverrideWire(
     if (parent === undefined) {
       throw new Error('Instance occurrence parent metadata is incomplete');
     }
-    const path = pathKey(layer.layerPath);
-    const direct = directByPath.get(path) ?? [];
+    const direct = layer.directOverrides;
     const scope =
       parent.source.components.instance === undefined
         ? parent.scope
@@ -328,7 +328,11 @@ export function collectInstanceOverrideWire(
       direct,
       scope,
     });
-    occurrenceKeyByPath.set(path, layer.occurrenceKey);
+    if (direct.length)
+      occurrenceKeyByPath.set(
+        pathKey(direct[0]!.layerPath),
+        layer.occurrenceKey,
+      );
     const before = effective.components.transform;
     const after = layer.node.components.transform;
     if (

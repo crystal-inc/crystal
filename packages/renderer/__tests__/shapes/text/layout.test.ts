@@ -33,16 +33,11 @@ function makeFragmentFromPMJson(json: unknown): Y.XmlFragment {
 }
 
 describe('layoutTextDoc', () => {
-  it('produces one line per paragraph for short single-line text', () => {
+  it('measures one line of short unwrapped text', () => {
     const fragment = makeFragment();
     const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
     expect(layout.lines).toHaveLength(1);
     expect(layout.lines[0]!.runs[0]!.text).toBe('Hello world');
-  });
-
-  it('reports total inline and block size', () => {
-    const fragment = makeFragment();
-    const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
     expect(layout.inlineSize).toBeGreaterThan(0);
     expect(layout.blockSize).toBeGreaterThan(0);
   });

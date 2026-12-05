@@ -43,6 +43,7 @@ import {
   useSidebarModuleHeight,
   type SidebarModule,
 } from './sidebar-modules/useSidebarModuleHeight';
+import { useOpenSettings } from '@/features/settings/useOpenSettings';
 
 /**
  * Layers takes the space its tree needs. The optional pinned Tokens module is
@@ -95,6 +96,7 @@ export function SidebarHomeView({
 }
 
 function SidebarHomeViewContent({ mode }: { mode: SidebarMode }) {
+  const openAgentSettings = useOpenSettings('agents');
   const workSpace = useWorkSpace();
   const layersWidth = useAppShellLeftPanelController({
     defaultSize: CANVAS_SIDEBAR_DEFAULT_WIDTH,
@@ -358,7 +360,10 @@ function SidebarHomeViewContent({ mode }: { mode: SidebarMode }) {
             scope='workspace-actions-notice'
             className='pointer-events-auto w-72 max-w-full shrink-0 rounded-[10px] bg-app-surface py-2 shadow-sm'
             notices={[workSpace.modelCatalogNotice]}
-            handlers={{ 'reload-models': workSpace.reloadModels }}
+            handlers={{
+              'reload-models': workSpace.reloadModels,
+              'set-up-agents': openAgentSettings,
+            }}
           />
         ) : null}
 

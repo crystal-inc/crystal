@@ -1,6 +1,6 @@
 import type { AccessibleSceneNode } from '@repo/engine/accessibility';
 import { transformAffine } from '@repo/engine/geometry';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { SpatialMirrorDom } from '@/features/editor/core/accessibility/SpatialMirrorDom';
 import {
   evaluateCssTransform,
@@ -301,9 +301,7 @@ describe('SpatialMirrorDom', () => {
     mirror.upsert(last);
     mirror.upsert(middle);
     const handles = [first.id, middle.id, last.id].map((id) => mirror.getElement(id));
-    expect(typeof mirror.placeBefore).toBe('function');
-
-    mirror.placeBefore(middle.id, last.id);
+    mirror.placeAfter(middle.id, first.id);
 
     const childGroup = mirror.getElement(parent.id)!.querySelector<HTMLElement>(':scope > [role="group"]')!;
     expect([...childGroup.children].map((child) => (child as HTMLElement).dataset.nodeId)).toEqual([
@@ -312,6 +310,36 @@ describe('SpatialMirrorDom', () => {
       'last',
     ]);
     expect([first.id, middle.id, last.id].map((id) => mirror.getElement(id))).toEqual(handles);
+  });
+
+  it('forgets order on detach, including the surviving parent, while sibling groups stay ordered', () => {
+    const mirror = new SpatialMirrorDom(document.createElement('div'));
+    const roots = ['frame', 'other'];
+    const children = ['child'];
+    const siblings = ['sibling'];
+    for (const id of roots) mirror.upsert({ ...rectangle, id, parentId: null });
+    mirror.upsert({ ...rectangle, id: 'child', parentId: 'frame' });
+    mirror.upsert({ ...rectangle, id: 'sibling', parentId: 'other' });
+    mirror.orderChildren(null, roots);
+    mirror.orderChildren('frame', children);
+    mirror.orderChildren('other', siblings);
+    const place = vi.spyOn(mirror, 'placeAfter');
+    mirror.orderChildren('frame', children);
+    mirror.orderChildren(null, roots);
+    expect(place).not.toHaveBeenCalled();
+
+    mirror.remove('frame');
+
+    mirror.orderChildren('other', siblings);
+    expect(place).not.toHaveBeenCalled();
+    mirror.orderChildren(null, roots);
+    expect(place.mock.calls).toEqual([['other', null]]);
+    mirror.upsert({ ...rectangle, id: 'frame', parentId: null });
+    mirror.upsert({ ...rectangle, id: 'child', parentId: 'frame' });
+    mirror.orderChildren('frame', children);
+    expect(place).toHaveBeenLastCalledWith('child', null);
+    mirror.orderChildren(null, roots);
+    expect(mirror.getElement('frame')?.nextElementSibling).toBe(mirror.getElement('other'));
   });
 
   it('omits hidden nodes and removes an existing hidden branch from the handle map', () => {

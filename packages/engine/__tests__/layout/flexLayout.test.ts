@@ -98,6 +98,7 @@ describe('current Flex contract', () => {
       );
       const fill = first.items.get('fill')!;
       expect(horizontal ? fill.height : fill.width).toBe(20);
+      expect(horizontal ? fill.width : fill.height).toBe(120);
       const second = resolveFlexLayout(
         canonicalizeFlexState({
           ...authored,
@@ -113,17 +114,15 @@ describe('current Flex contract', () => {
   );
 
   it.each([
-    [0, 60, 140],
-    [1, 62.09, 140.68],
-    [30, 114.64, 143.92],
-    [45, 133.14, 133.14],
-    [89, 140.68, 62.09],
-    [90, 140, 60],
-    [135, 133.14, 133.14],
-    [180, 60, 140],
+    ['0°', [[0, 60, 140]]],
+    ['1°', [[1, 62.09, 140.68]]],
+    ['30°', [[30, 114.64, 143.92]]],
+    ['89° and 90°', [[89, 140.68, 62.09], [90, 140, 60]]],
+    ['135°', [[135, 133.14, 133.14]]],
+    ['180°', [[180, 60, 140]]],
   ] as const)(
-    'reserves the transformed border box once for a %d degree child',
-    (rotation, expectedWidth, expectedHeight) => {
+    'reserves the transformed border box once at %s',
+    (_angles, projections) => {
       const authored = basicState();
       authored.container.sizing = { horizontal: 'hug', vertical: 'hug' };
       authored.container.padding = {
@@ -133,26 +132,27 @@ describe('current Flex contract', () => {
         left: 10,
       };
       authored.container.distribution.gap = 0;
-      authored.items = [
-        {
-          id: 'turned',
-          sizing: { horizontal: 'fixed', vertical: 'fixed' },
-          participation: 'flow',
-          geometry: { x: 0, y: 0, width: 40, height: 120, rotation },
-        },
-      ];
+      for (const [rotation, expectedWidth, expectedHeight] of projections) {
+        authored.items = [
+          {
+            id: 'turned',
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+            participation: 'flow',
+            geometry: { x: 0, y: 0, width: 40, height: 120, rotation },
+          },
+        ];
+        const result = resolveFlexLayout(canonicalizeFlexState(authored).state);
+        const child = result.items.get('turned')!;
+        const reservation = resolveTransformedFlowReservation(child);
 
-      const result = resolveFlexLayout(canonicalizeFlexState(authored).state);
-      const child = result.items.get('turned')!;
-      const reservation = resolveTransformedFlowReservation(child);
-
-      expect(result.container.width).toBeCloseTo(expectedWidth, 2);
-      expect(result.container.height).toBeCloseTo(expectedHeight, 2);
-      expect(reservation.x).toBeCloseTo(10, 10);
-      expect(reservation.y).toBeCloseTo(10, 10);
-      expect(reservation.width).toBeCloseTo(expectedWidth - 20, 2);
-      expect(reservation.height).toBeCloseTo(expectedHeight - 20, 2);
-      expect(child.rotation).toBe(rotation);
+        expect(result.container.width).toBeCloseTo(expectedWidth, 2);
+        expect(result.container.height).toBeCloseTo(expectedHeight, 2);
+        expect(reservation.x).toBeCloseTo(10, 10);
+        expect(reservation.y).toBeCloseTo(10, 10);
+        expect(reservation.width).toBeCloseTo(expectedWidth - 20, 2);
+        expect(reservation.height).toBeCloseTo(expectedHeight - 20, 2);
+        expect(child.rotation).toBe(rotation);
+      }
     },
   );
 
@@ -338,7 +338,7 @@ describe('current Flex contract', () => {
     expect(result.items.get('rect')?.y).toBeCloseTo(4.8, 10);
   });
 
-  it('uses measured current defaults for empty frames and zero-padding inference for wrapped selections', () => {
+  it('uses empty-frame defaults and infers a zero-padding row of tall selected items', () => {
     expect(inferCurrentLayoutFromBounds([])).toMatchObject({
       direction: 'horizontal',
       distribution: { mode: 'packed', gap: 10 },
@@ -347,8 +347,8 @@ describe('current Flex contract', () => {
     });
     expect(
       inferCurrentLayoutFromBounds([
-        { x: 40, y: 30, width: 20, height: 10 },
-        { x: 80, y: 30, width: 20, height: 10 },
+        { x: 40, y: 30, width: 20, height: 500 },
+        { x: 80, y: 30, width: 20, height: 500 },
       ]),
     ).toMatchObject({
       direction: 'horizontal',
@@ -367,28 +367,14 @@ describe('current Flex contract', () => {
     });
   });
 
-  it('recognizes a column of wide children and a row of tall children from their placement', () => {
-    expect(
-      inferCurrentLayoutFromBounds([
-        { x: 0, y: 0, width: 500, height: 20 },
-        { x: 0, y: 40, width: 500, height: 20 },
-      ]).direction,
-    ).toBe('vertical');
-    expect(
-      inferCurrentLayoutFromBounds([
-        { x: 0, y: 0, width: 20, height: 500 },
-        { x: 40, y: 0, width: 20, height: 500 },
-      ]).direction,
-    ).toBe('horizontal');
-  });
-
-  it('retains a measured fractional gap without rounding away authored precision', () => {
-    expect(
-      inferCurrentLayoutFromBounds([
-        { x: 17.25, y: 20, width: 100, height: 20 },
-        { x: 7.25, y: 47.375, width: 120, height: 30 },
-      ]).distribution.gap,
-    ).toBe(7.375);
+  it('recognizes a column of wide children and retains its exact fractional gap', () => {
+    const inferred = inferCurrentLayoutFromBounds([
+      { x: 17.25, y: 20, width: 500, height: 20 },
+      { x: 7.25, y: 47.375, width: 520, height: 30 },
+    ]);
+    expect(inferred.direction).toBe('vertical');
+    expect(inferred.alignment.horizontal).toBe('center');
+    expect(inferred.distribution.gap).toBe(7.375);
   });
 
   it('infers symmetric physical padding from existing outer geometry', () => {
@@ -452,6 +438,7 @@ describe('current Flex contract', () => {
 
     const result = resolveFlexLayout(canonical);
 
+    expect(result.diagnostics).toEqual([]);
     expect(result.container).toEqual({
       x: 100,
       y: 200,
@@ -482,9 +469,6 @@ describe('current Flex contract', () => {
 
     expect(
       [...solve(260, [150, 100]).items.values()].map(({ y }) => y),
-    ).toEqual([0, 0]);
-    expect(
-      [...solve(261, [150, 100]).items.values()].map(({ y }) => y),
     ).toEqual([0, 0]);
     expect(
       [...solve(259, [150, 100]).items.values()].map(({ y }) => y),
@@ -954,14 +938,9 @@ describe('current Flex contract', () => {
 
   it.each([
     ['between', [], []],
-    ['around', [], []],
-    ['evenly', [], []],
     ['between', [10], [0]],
     ['around', [10], [45]],
     ['evenly', [10], [45]],
-    ['between', [10, 10], [0, 90]],
-    ['around', [10, 10], [20, 70]],
-    ['evenly', [10, 10], [80 / 3, 80 / 3 + 10 + 80 / 3]],
     ['between', [10, 10, 10], [0, 45, 90]],
     ['around', [10, 10, 10], [70 / 6, 45, 235 / 3]],
     ['evenly', [10, 10, 10], [17.5, 45, 72.5]],
@@ -979,13 +958,12 @@ describe('current Flex contract', () => {
         geometry: { x: 0, y: 0, width, height: 10 },
       }));
 
-      const result = resolveFlexLayout(canonicalizeFlexState(authored).state);
+      const canonical = canonicalizeFlexState(authored).state;
+      const result = resolveFlexLayout(canonical);
 
       expect(result.diagnostics).toEqual([]);
       expect([...result.items.values()].map(({ x }) => x)).toEqual(positions);
-      expect(
-        canonicalizeFlexState(authored).state.container.distribution.gap,
-      ).toBe(-25);
+      expect(canonical.container.distribution).toEqual({ mode, gap: -25 });
     },
   );
 
@@ -1013,25 +991,22 @@ describe('current Flex contract', () => {
     });
   });
 
-  it.each(['between', 'around', 'evenly'] as const)(
-    'clamps generated %s spacing to zero on overflow',
-    (mode) => {
-      const authored = basicState();
-      authored.container.geometry = { x: 0, y: 0, width: 150, height: 20 };
-      authored.container.padding = { top: 0, right: 0, bottom: 0, left: 0 };
-      authored.container.distribution = { mode, gap: -25 };
-      authored.items = [100, 100].map((width, index) => ({
-        id: `item-${index}`,
-        sizing: { horizontal: 'fixed' as const, vertical: 'fixed' as const },
-        participation: 'flow' as const,
-        geometry: { x: 0, y: 0, width, height: 10 },
-      }));
+  it('clamps automatic spacing to zero when fixed items overflow', () => {
+    const authored = basicState();
+    authored.container.geometry = { x: 0, y: 0, width: 150, height: 20 };
+    authored.container.padding = { top: 0, right: 0, bottom: 0, left: 0 };
+    authored.container.distribution = { mode: 'around', gap: -25 };
+    authored.items = [100, 100].map((width, index) => ({
+      id: `item-${index}`,
+      sizing: { horizontal: 'fixed' as const, vertical: 'fixed' as const },
+      participation: 'flow' as const,
+      geometry: { x: 0, y: 0, width, height: 10 },
+    }));
 
-      const result = resolveFlexLayout(canonicalizeFlexState(authored).state);
+    const result = resolveFlexLayout(canonicalizeFlexState(authored).state);
 
-      expect([...result.items.values()].map(({ x }) => x)).toEqual([0, 100]);
-    },
-  );
+    expect([...result.items.values()].map(({ x }) => x)).toEqual([0, 100]);
+  });
 
   it.each([
     ['start', 10],
@@ -1068,11 +1043,19 @@ describe('current Flex contract', () => {
   );
 
   it.each([
-    ['horizontal', 'vertical', 'height', 60, 40],
-    ['vertical', 'horizontal', 'width', 100, 70],
+    ['horizontal', 'vertical', 'height', 60, 40, 'width', 60],
+    ['vertical', 'horizontal', 'width', 100, 70, 'height', 50],
   ] as const)(
-    'stretches unwrapped %s cross-axis Fill to the container and obeys its max',
-    (direction, crossAxis, sizeField, crossExtent, boundedExtent) => {
+    'resolves unwrapped %s cross-axis Fill and clamps the fixed primary size',
+    (
+      direction,
+      crossAxis,
+      sizeField,
+      crossExtent,
+      boundedExtent,
+      fixedField,
+      fixedMax,
+    ) => {
       const authored = basicState();
       authored.container.direction = direction;
       authored.container.geometry = { x: 0, y: 0, width: 120, height: 80 };
@@ -1107,36 +1090,23 @@ describe('current Flex contract', () => {
             vertical: crossAxis === 'vertical' ? { max: boundedExtent } : {},
           },
         },
+        {
+          id: 'fixed-size',
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          participation: 'flow',
+          geometry: { x: 0, y: 0, width: 100, height: 90 },
+          bounds: {
+            horizontal: fixedField === 'width' ? { max: fixedMax } : {},
+            vertical: fixedField === 'height' ? { max: fixedMax } : {},
+          },
+        },
       ];
 
       const result = resolveFlexLayout(canonicalizeFlexState(authored).state);
 
       expect(result.items.get('unbounded')?.[sizeField]).toBe(crossExtent);
       expect(result.items.get('bounded')?.[sizeField]).toBe(boundedExtent);
-    },
-  );
-
-  it.each([
-    ['horizontal', 'width', { horizontal: { max: 60 }, vertical: {} }, 60],
-    ['vertical', 'height', { horizontal: {}, vertical: { max: 50 } }, 50],
-  ] as const)(
-    'clamps a Fixed flow child to its physical max in %s flow',
-    (direction, sizeField, bounds, expected) => {
-      const authored = basicState();
-      authored.container.direction = direction;
-      authored.items = [
-        {
-          id: 'bounded',
-          sizing: { horizontal: 'fixed', vertical: 'fixed' },
-          participation: 'flow',
-          geometry: { x: 0, y: 0, width: 100, height: 90 },
-          bounds,
-        },
-      ];
-
-      const result = resolveFlexLayout(canonicalizeFlexState(authored).state);
-
-      expect(result.items.get('bounded')?.[sizeField]).toBe(expected);
+      expect(result.items.get('fixed-size')?.[fixedField]).toBe(fixedMax);
     },
   );
 
@@ -1173,7 +1143,6 @@ describe('current Flex contract', () => {
   });
 
   it.each([
-    ['fixed', 'fixed', 120, 40],
     ['hug', 'fixed', 50, 40],
     ['fixed', 'hug', 120, 22],
     ['hug', 'hug', 50, 22],

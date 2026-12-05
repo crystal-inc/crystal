@@ -1,5 +1,7 @@
 import { WorkspaceDoc } from '@repo/workspace';
 import type { ViewportState } from '@repo/engine/geometry';
+import type { LandingPort } from '@repo/renderer';
+import type { RenderCoreHost } from '@repo/renderer/render-core/RenderCoreHost';
 import type { SceneTarget } from '@repo/engine/scene';
 import {
   attachSceneGraph,
@@ -38,6 +40,8 @@ export interface BootedEditor {
   setTool(tool: string, subTool?: string): void;
   /** Zero every counter in place, so a later flush measures only what follows. */
   resetCounters(): void;
+  /** The engine's landing port: a writer opens a scope so a large write shows at once. */
+  landings: LandingPort;
   destroy(): Promise<void>;
 }
 
@@ -57,6 +61,16 @@ export async function bootEditor(opts: {
   width: number;
   height: number;
   dpr: number;
+  /**
+   * Open this captured document instead of a fresh one: the editor then meets
+   * the scene the way it meets a file being opened, not one built under it.
+   */
+  snapshot?: Parameters<typeof WorkspaceDoc.createEphemeralFromSnapshot>[0];
+  /**
+   * Give the counting host capabilities it lacks (a real text measurement
+   * core, say), so a profiling run measures work a stub would skip.
+   */
+  decorateHost?: (host: RenderCoreHost) => RenderCoreHost;
 }): Promise<BootedEditor> {
   const surface = installJsdomStubs({
     width: opts.width,
@@ -75,11 +89,13 @@ export async function bootEditor(opts: {
 
   let doc: WorkspaceDoc;
   try {
-    doc = await WorkspaceDoc.createEphemeral({
-      workspaceId: opts.workspaceId,
-      workspaceName: opts.workspaceId,
-      clientId: 1,
-    });
+    doc = opts.snapshot
+      ? await WorkspaceDoc.createEphemeralFromSnapshot(opts.snapshot)
+      : await WorkspaceDoc.createEphemeral({
+          workspaceId: opts.workspaceId,
+          workspaceName: opts.workspaceId,
+          clientId: 1,
+        });
   } catch (error) {
     frameQueue.restore();
     surface.restore();
@@ -100,7 +116,9 @@ export async function bootEditor(opts: {
   }
   const detachScene = attachSceneGraph(page.sceneGraph);
 
-  const { host, counts, reset } = createRecordingHost();
+  const recording = createRecordingHost();
+  const { counts, reset } = recording;
+  const host = opts.decorateHost?.(recording.host) ?? recording.host;
   const session = createMainCanvasSession(doc, sessionScope.signal);
   const releaseSession = registerMainCanvasSession(
     createEditorSpace(),
@@ -143,6 +161,7 @@ export async function bootEditor(opts: {
       if (subTool !== undefined) state.setActiveSubTool(tool, subTool);
     },
     resetCounters: reset,
+    landings: engine.landings,
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;

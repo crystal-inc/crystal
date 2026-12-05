@@ -71,22 +71,7 @@ function distance(
 }
 
 describe('rotateSelectionScopes', () => {
-  it('writes position and angle, and NOTHING else', () => {
-    for (const [id, patch] of quarterTurn()) {
-      // A rigid turn leaves a member's side lengths, the angle between its axes
-      // and the sign of its determinant alone, so re-emitting `width`,
-      // `height`, `skew` or `flipHorizontal` writes floating-point noise into
-      // fields nobody moved — and a width off by 1e-14 rescales a polyline's
-      // points, which is visible on screen.
-      expect([...Object.keys(patch)].sort(), `patch for '${id}'`).toEqual([
-        'rotation',
-        'x',
-        'y',
-      ]);
-    }
-  });
-
-  it('turns the whole scope as one rigid body about the union centre', () => {
+  it('turns a scope rigidly around the union centre while writing only position and angle', () => {
     const patches = quarterTurn();
 
     for (const member of MEMBERS) {
@@ -106,5 +91,18 @@ describe('rotateSelectionScopes', () => {
     // rather than pass a symmetry.
     expect(movedA.y).not.toBeCloseTo(150, 3);
     expect(movedB.y).not.toBeCloseTo(150, 3);
+
+    for (const [id, patch] of patches) {
+      // A rigid turn leaves a member's side lengths, the angle between its axes
+      // and the sign of its determinant alone, so re-emitting `width`,
+      // `height`, `skew` or `flipHorizontal` writes floating-point noise into
+      // fields nobody moved — and a width off by 1e-14 rescales a polyline's
+      // points, which is visible on screen.
+      expect([...Object.keys(patch)].sort(), `patch for '${id}'`).toEqual([
+        'rotation',
+        'x',
+        'y',
+      ]);
+    }
   });
 });

@@ -1,5 +1,6 @@
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -8,9 +9,10 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import {
@@ -54,24 +56,25 @@ interface GeneratorFixture {
   readonly generatedPaths: readonly [string, string];
 }
 
-function runGenerator(args: readonly string[]) {
-  const result = spawnSync(
-    'pnpm',
-    ['exec', 'tsx', 'scripts/generate-profiler-trace.ts', ...args],
-    { cwd: repoRoot, encoding: 'utf8' },
-  );
-  return { status: result.status, stderr: result.stderr };
-}
+const tsxLoader = process.allowedNodeEnvironmentFlags.has('--import')
+  ? pathToFileURL(createRequire(join(repoRoot, 'package.json')).resolve('tsx'))
+      .href
+  : null;
 
-function runGeneratorDetailed(
-  args: readonly string[],
-  root: string = repoRoot,
-) {
-  const result = spawnSync(
-    'pnpm',
-    ['exec', 'tsx', join(root, 'scripts/generate-profiler-trace.ts'), ...args],
-    { cwd: repoRoot, encoding: 'utf8' },
-  );
+function runGenerator(args: readonly string[], root = repoRoot) {
+  const script = join(root, 'scripts/generate-profiler-trace.ts');
+  // Exercise the shipped package command once. Fixture cases run the same
+  // entry in a clean Node process without pnpm and the tsx launcher.
+  const result =
+    root === repoRoot || tsxLoader === null
+      ? spawnSync('pnpm', ['exec', 'tsx', script, ...args], {
+          cwd: repoRoot,
+          encoding: 'utf8',
+        })
+      : spawnSync(process.execPath, ['--import', tsxLoader, script, ...args], {
+          cwd: repoRoot,
+          encoding: 'utf8',
+        });
   return {
     status: result.status,
     stderr: result.stderr,
@@ -157,15 +160,16 @@ function withDeletedOutputs(
 }
 
 function expectSchemaFailure(
+  fixture: GeneratorFixture,
   mutate: (schema: Record<string, unknown>) => void,
   expectedError: string,
+  flag: '--check' | '--write' = '--check',
 ): void {
-  withGeneratorFixture((fixture) => {
-    withMutatedSchema(fixture, mutate, () => {
-      const result = runGeneratorDetailed(['--check'], fixture.root);
-      expect(result.status).not.toBe(0);
-      expect(result.stderr).toContain(expectedError);
-    });
+  withMutatedSchema(fixture, mutate, () => {
+    const result = runGenerator([flag], fixture.root);
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain(expectedError);
   });
 }
 
@@ -304,22 +308,23 @@ describe('profiler trace v2 schema', () => {
     ).toThrow('commitRef.producerSeq');
   });
 
-  it('keeps generated outputs current and decodes the complete fixture', () => {
-    expect(runGenerator(['--check'])).toEqual({ status: 0, stderr: '' });
-
+  it('keeps both generated languages current with the exact fixture and producer membership', () => {
+    expect(runGenerator(['--check'])).toEqual({
+      status: 0,
+      stderr: '',
+      stdout: '',
+    });
     expect(decodeTraceFixture(TRACE_V2_ROUND_TRIP_FIXTURE)).toEqual(
       TRACE_V2_ROUND_TRIP_EXPECTED,
     );
-  });
 
-  it('generates exact Rust producer membership instead of a numeric range', () => {
     const rust = readFileSync(generatedPaths[1], 'utf8');
 
     expect(rust).toContain('matches!(id, TRACE_PRODUCER_TS');
     expect(rust).not.toMatch(/TRACE_PRODUCER_TS\.\.=TRACE_PRODUCER_/);
   });
 
-  it('documents exact mixed-lineage count samples and broken frame attribution', () => {
+  it('pins exact lineage attribution and additive loss sites in the catalog', () => {
     const nativeCommit = TRACE_SITE_CATALOG.get(5)!;
     const renderFrame = TRACE_SITE_CATALOG.get(6)!;
     const renderPresent = TRACE_SITE_CATALOG.get(7)!;
@@ -333,9 +338,7 @@ describe('profiler trace v2 schema', () => {
     );
     expect(renderFrame.allowedReasons).toContain('broken-causal-lineage');
     expect(renderPresent.allowedReasons).toContain('broken-causal-lineage');
-  });
 
-  it('pins additive native recorder and runtime loss sources', () => {
     expect(
       [14, 15, 16, 17].map((siteId) => TRACE_SITE_CATALOG.get(siteId)),
     ).toEqual([
@@ -385,7 +388,7 @@ describe('profiler trace v2 schema', () => {
         mtimeMs: statSync(path).mtimeMs,
       }));
 
-      const result = runGeneratorDetailed(['--check'], fixture.root);
+      const result = runGenerator(['--check'], fixture.root);
 
       expect(result).toEqual({
         status: 1,
@@ -403,80 +406,90 @@ describe('profiler trace v2 schema', () => {
     });
   });
 
-  it('rejects duplicate IDs', () => {
-    expectSchemaFailure((schema) => {
-      const producerIds = schema.producerIds as Record<string, number>;
-      producerIds['native-render'] = producerIds.ts!;
-    }, 'is duplicated');
-  });
-
-  it('rejects renumbered durable IDs even if generated outputs are absent', () => {
+  it('rejects duplicate IDs and blank source symbols', () => {
     withGeneratorFixture((fixture) => {
-      withMutatedSchema(
+      expectSchemaFailure(
         fixture,
         (schema) => {
-          (schema.producerIds as Record<string, number>).ts = 99;
+          const producerIds = schema.producerIds as Record<string, number>;
+          producerIds['native-render'] = producerIds.ts!;
         },
-        () => {
-          withDeletedOutputs(fixture, () => {
-            const result = runGeneratorDetailed(['--write'], fixture.root);
-            expect(result.status).not.toBe(0);
-            expect(result.stderr).toContain('durable compatibility');
-          });
+        'is duplicated',
+      );
+      expectSchemaFailure(
+        fixture,
+        (schema) => {
+          (schema.sites as Array<Record<string, unknown>>)[0]!.symbol = '   ';
         },
+        'missing a symbol',
       );
     });
   });
 
-  it('rejects removed durable IDs even if generated outputs are absent', () => {
+  it('rejects renumbered and removed producer IDs with both outputs absent', () => {
     withGeneratorFixture((fixture) => {
-      withMutatedSchema(
-        fixture,
-        (schema) => {
-          schema.producers = (schema.producers as string[]).filter(
-            (producer) => producer !== 'ts',
-          );
-          delete (schema.producerIds as Record<string, number>).ts;
-        },
-        () => {
-          withDeletedOutputs(fixture, () => {
-            const result = runGeneratorDetailed(['--write'], fixture.root);
-            expect(result.status).not.toBe(0);
-            expect(result.stderr).toContain('durable compatibility');
-          });
-        },
-      );
+      withDeletedOutputs(fixture, () => {
+        expectSchemaFailure(
+          fixture,
+          (schema) => {
+            (schema.producerIds as Record<string, number>).ts = 99;
+          },
+          'durable compatibility entry producers.ts was removed or renumbered',
+          '--write',
+        );
+        expect(fixture.generatedPaths.some(existsSync)).toBe(false);
+
+        expectSchemaFailure(
+          fixture,
+          (schema) => {
+            schema.producers = (schema.producers as string[]).filter(
+              (producer) => producer !== 'ts',
+            );
+            delete (schema.producerIds as Record<string, number>).ts;
+          },
+          'durable compatibility entries for producers were removed or added',
+          '--write',
+        );
+        expect(fixture.generatedPaths.some(existsSync)).toBe(false);
+      });
     });
   });
 
-  it.each([
-    ['probeIds', 'probes', 'ts-routing'],
-    ['clockIds', 'clocks', 'performance-now'],
-    ['lossSourceIds', 'lossSources', 'native-runtime'],
-  ])(
-    'rejects renumbered durable %s entries',
-    (idMapName, vocabularyName, key) => {
-      expectSchemaFailure((schema) => {
-        (schema[idMapName] as Record<string, number>)[key] = 99;
-      }, `durable compatibility entry ${vocabularyName}.${key} was removed or renumbered`);
-    },
-  );
-
-  it.each([
-    ['POSIX traversal', '../secret.ts'],
-    ['Windows backslash traversal', '..\\secret.ts'],
-    ['Windows drive-absolute path', 'C:\\Users\\me\\file.ts'],
-    ['Windows drive-relative path', 'C:relative.ts'],
-    ['Windows UNC path', '\\\\server\\share\\file.ts'],
-  ])('rejects %s source-site paths', (_label, path) => {
-    expectSchemaFailure((schema) => {
-      (schema.sites as Array<Record<string, unknown>>)[0]!.path = path;
-    }, 'repository-relative');
+  it('rejects independent renumbering of probes, clocks, and loss sources', () => {
+    withGeneratorFixture((fixture) => {
+      for (const [idMapName, vocabularyName, key] of [
+        ['probeIds', 'probes', 'ts-routing'],
+        ['clockIds', 'clocks', 'performance-now'],
+        ['lossSourceIds', 'lossSources', 'native-runtime'],
+      ] as const) {
+        expectSchemaFailure(
+          fixture,
+          (schema) => {
+            (schema[idMapName] as Record<string, number>)[key] = 99;
+          },
+          `durable compatibility entry ${vocabularyName}.${key} was removed or renumbered`,
+        );
+      }
+    });
   });
 
-  it('rejects blank source-site symbols', () => {
-    expectSchemaFailure((schema) => {
-      (schema.sites as Array<Record<string, unknown>>)[0]!.symbol = '   ';
-    }, 'missing a symbol');
+  it('rejects independent non-repository source-site paths', () => {
+    withGeneratorFixture((fixture) => {
+      for (const [path, reason] of [
+        ['../secret.ts', 'without traversal'],
+        ['..\\secret.ts', 'use forward slashes'],
+        ['C:\\Users\\me\\file.ts', 'not drive-prefixed'],
+        ['C:relative.ts', 'not drive-prefixed'],
+        ['\\\\server\\share\\file.ts', 'not UNC'],
+      ] as const) {
+        expectSchemaFailure(
+          fixture,
+          (schema) => {
+            (schema.sites as Array<Record<string, unknown>>)[0]!.path = path;
+          },
+          reason,
+        );
+      }
+    });
   });
 });

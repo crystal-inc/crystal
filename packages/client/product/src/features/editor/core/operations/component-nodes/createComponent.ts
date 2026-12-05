@@ -133,14 +133,11 @@ async function _createComponent(
       : wrapInContainer(graph, topLevel, 'frame', 'Default')!;
     const containerName = graph.getNode(componentNodeId)!.name;
 
-    // Preserve the authored label as the new set's base. Automatically named
-    // containers become a neutral Component; role wrappers receive their final
-    // names during insertion rather than overwriting numbered names afterward.
-    const componentBase =
+    // An authored label names the set exactly as written; an automatic name
+    // becomes a numbered neutral Component.
+    const authoredName =
       singleContainer &&
-      !isDefaultNodeName({ type: originalContainerType, name: containerName })
-        ? containerName
-        : 'Component';
+      !isDefaultNodeName({ type: originalContainerType, name: containerName });
     if (singleContainer) {
       const variantName = { type: 'frame' as const, name: 'Default' };
       assignNumberedNodeNames(graph, [variantName]);
@@ -152,8 +149,9 @@ async function _createComponent(
       graph,
       [componentNodeId],
       'frame',
-      componentBase,
+      'Component',
     )!;
+    if (authoredName) scene.updateNode(setId, { name: containerName });
     applyComponentSetWrapFlags(scene, setId, componentNodeId);
     for (const descendant of graph.getDescendants(componentNodeId)) {
       if (!hasComponent(descendant, 'componentLayer')) {

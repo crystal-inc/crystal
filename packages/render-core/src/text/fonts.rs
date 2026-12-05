@@ -501,7 +501,7 @@ impl FontStore {
     /// non-bundled subsets from its font providers on demand.
     pub fn with_bundled() -> Self {
         let mut store = Self::new();
-        let inter = include_bytes!("text_fonts/Inter-Regular.ttf");
+        let inter = BUNDLED_INTER;
         store.register(inter, "inter-400-normal", FontFlags::default());
         store.register(inter, "inter-700-normal", FontFlags::default());
         store.register(inter, "inter-400-italic", FontFlags::default());
@@ -583,6 +583,10 @@ pub fn font_style(weight: i32, italic: bool) -> FontStyle {
         },
     )
 }
+
+/// The bundled Inter regular face, shared by the font store and the idle
+/// pipeline warm-up.
+pub(crate) const BUNDLED_INTER: &[u8] = include_bytes!("text_fonts/Inter-Regular.ttf");
 
 #[cfg(test)]
 mod tests {
@@ -900,8 +904,10 @@ mod tests {
     }
 
     #[test]
-    fn bundled_defaults_cover_inter_slots() {
+    fn bundled_defaults_supply_the_inter_typeface_and_share_bytes_across_slots() {
+        assert!(FontStore::new().inter_typeface().is_none());
         let store = FontStore::with_bundled();
+        assert!(store.inter_typeface().is_some());
         assert!(store.uses_family("inter-400-normal"));
         assert!(store.uses_family("inter-700-normal"));
         assert!(store.uses_family("inter-400-italic"));
@@ -924,114 +930,50 @@ mod tests {
     }
 
     #[test]
-    fn bundled_store_exposes_inter_typeface() {
-        let store = FontStore::with_bundled();
-        assert!(store.inter_typeface().is_some());
-        // A fresh, unseeded store has no bundled typeface handle.
-        assert!(FontStore::new().inter_typeface().is_none());
-    }
-
-    #[test]
-    fn text_fallback_selects_exact_style_then_regular_upright() {
+    fn text_fallback_prefers_exact_styles_then_replaces_or_releases_them() {
         let mut store = FontStore::new();
         let bytes = include_bytes!("text_fonts/Inter-Regular.ttf");
         let fallback = FontFlags {
             is_fallback: true,
             is_emoji: false,
         };
-        assert!(store.register_family_face_with_style(
-            bytes,
-            "101-400-normal",
-            "101-400-normal",
-            true,
-            FontFaceStyle::new(400, false),
-            fallback,
-        ));
-        assert!(store.register_family_face_with_style(
-            bytes,
-            "202-700-italic",
-            "202-700-italic",
-            true,
-            FontFaceStyle::new(700, true),
-            fallback,
-        ));
+        let register = |store: &mut FontStore, alias: &str, weight, italic, flags| {
+            assert!(store.register_family_face_with_style(
+                bytes,
+                alias,
+                alias,
+                true,
+                FontFaceStyle::new(weight, italic),
+                flags,
+            ));
+        };
 
-        assert_eq!(store.fallback_for(700, true), Some("202-700-italic"));
-        assert_eq!(store.fallback_for(500, true), Some("101-400-normal"));
-    }
-
-    #[test]
-    fn registration_without_fallback_marker_clears_the_active_style() {
-        let mut store = FontStore::new();
-        let bytes = include_bytes!("text_fonts/Inter-Regular.ttf");
-        assert!(store.register_family_face_with_style(
-            bytes,
-            "7-400-normal",
-            "7-400-normal",
-            true,
-            FontFaceStyle::new(400, false),
-            FontFlags {
-                is_fallback: true,
-                is_emoji: false,
-            },
-        ));
+        register(&mut store, "7-400-normal", 400, false, fallback);
+        register(&mut store, "8-700-italic", 700, true, fallback);
         assert!(store.is_active_fallback_alias("7-400-normal"));
-        assert!(store.register_family_face_with_style(
-            bytes,
-            "7-400-normal",
-            "7-400-normal",
-            true,
-            FontFaceStyle::new(400, false),
-            FontFlags::default(),
-        ));
+        assert_eq!(store.fallback_for(700, true), Some("8-700-italic"));
+        assert_eq!(store.fallback_for(500, true), Some("7-400-normal"));
 
-        assert_eq!(store.fallback_for(400, false), None);
-        assert!(!store.is_active_fallback_alias("7-400-normal"));
-    }
-
-    #[test]
-    fn replacing_text_fallback_family_drops_the_previous_logical_choice() {
-        let mut store = FontStore::new();
-        let bytes = include_bytes!("text_fonts/Inter-Regular.ttf");
-        let fallback = FontFlags {
-            is_fallback: true,
-            is_emoji: false,
-        };
-        assert!(store.register_family_face_with_style(
-            bytes,
-            "7-400-normal",
-            "7-400-normal",
-            true,
-            FontFaceStyle::new(400, false),
-            fallback,
-        ));
-        assert!(store.register_family_face_with_style(
-            bytes,
-            "8-700-italic",
-            "8-700-italic",
-            true,
-            FontFaceStyle::new(700, true),
-            fallback,
-        ));
-        assert!(store.register_family_face_with_style(
-            bytes,
-            "9-400-normal",
-            "9-400-normal",
-            true,
-            FontFaceStyle::new(400, false),
-            fallback,
-        ));
-        assert!(store.register_family_face_with_style(
-            bytes,
-            "10-700-italic",
-            "10-700-italic",
-            true,
-            FontFaceStyle::new(700, true),
-            fallback,
-        ));
-
+        register(&mut store, "9-400-normal", 400, false, fallback);
+        register(&mut store, "10-700-italic", 700, true, fallback);
         assert_eq!(store.fallback_for(400, false), Some("9-400-normal"));
         assert_eq!(store.fallback_for(700, true), Some("10-700-italic"));
+        assert!(!store.is_active_fallback_alias("7-400-normal"));
+        assert!(!store.is_active_fallback_alias("8-700-italic"));
+
+        assert!(store.is_active_fallback_alias("9-400-normal"));
+        register(&mut store, "9-400-normal", 400, false, FontFlags::default());
+        assert_eq!(store.fallback_for(400, false), None);
+        assert_eq!(store.fallback_for(500, true), None);
+        assert_eq!(store.fallback_for(700, true), Some("10-700-italic"));
+        assert!(!store.is_active_fallback_alias("9-400-normal"));
+
+        // Clearing the last style also releases the fallback family.
+        register(&mut store, "10-700-italic", 700, true, FontFlags::default());
+        assert_eq!(store.fallback_for(400, false), None);
+        assert_eq!(store.fallback_for(700, true), None);
+        assert!(!store.is_active_fallback_alias("10-700-italic"));
+        assert!(store.text_fallback.is_none());
     }
 
     #[test]

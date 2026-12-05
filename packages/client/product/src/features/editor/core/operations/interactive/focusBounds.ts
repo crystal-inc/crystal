@@ -2,7 +2,11 @@ import {
   mainCanvasViewState,
   type CanvasViewStatePorts,
 } from '../../engine/canvasStateBinding';
-import { fitBoundsToViewport, type Bounds } from '@repo/engine/geometry';
+import {
+  fitBoundsToViewport,
+  type Bounds,
+  type ViewportState,
+} from '@repo/engine/geometry';
 import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
 
 /**
@@ -14,21 +18,22 @@ import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewpo
  * nothing for them and a focus routed through `focusNodes` is a guaranteed silent no-op.
  *
  * No-ops when the canvas is not yet measured (zero width or height), same as `focusNodes`.
+ * Resolves to the viewport the animation ends at, or `null` for a no-op.
  */
 export function focusBounds(
   bounds: Bounds,
   ports: CanvasViewStatePorts = mainCanvasViewState,
-): void {
+): ViewportState | null {
   // The visible rect, not the surface — the surface spans the window and is partly behind the
   // panels. `fitBoundsToViewport` centres in a rect at the origin, so shift its result by the
   // visible offset.
   const visible = getCanvasVisibleRect(ports.viewportSize);
-  if (visible.width === 0 || visible.height === 0) return;
+  if (visible.width === 0 || visible.height === 0) return null;
   const target = fitBoundsToViewport(bounds, {
     width: visible.width,
     height: visible.height,
   });
-  ports.viewport
-    .getState()
-    .animateTo({ ...target, x: target.x + visible.x, y: target.y + visible.y });
+  const end = { ...target, x: target.x + visible.x, y: target.y + visible.y };
+  ports.viewport.getState().animateTo(end);
+  return end;
 }

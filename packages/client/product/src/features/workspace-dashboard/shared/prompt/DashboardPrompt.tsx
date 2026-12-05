@@ -6,11 +6,17 @@ import {
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
 import { AiChatInput } from '@/features/editor/ui/ai/AiChatInput';
-import { AiNotices, aiNoticeDomId } from '@/features/editor/ui/ai/AiNotices';
+import {
+  AiNotices,
+  aiNoticesDescriptionId,
+} from '@/features/editor/ui/ai/AiNotices';
 import { composerNotices } from '@/features/ai-agent/domain/aiNotices';
 import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
-import { useAgentModels } from '@/features/agent/queries/useAgentModels';
+import {
+  modelCatalogStatus,
+  useAgentModels,
+} from '@/features/agent/queries/useAgentModels';
 import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import type { PickedFile } from '@/platform';
@@ -29,6 +35,7 @@ import {
   embossedMarkStyle,
 } from '@/shared/components/CrystalMark';
 import { useAppThemeStore } from '@/shared/stores/theme';
+import { useOpenSettings } from '@/features/settings/useOpenSettings';
 
 /**
  * The dashboard's one loud element: a greeting and the same prompt the editor's AI panel has.
@@ -141,6 +148,7 @@ function ProfileGreeting() {
 }
 
 function PromptInput() {
+  const openAgentSettings = useOpenSettings('agents');
   const { identity } = useWorkspaceCatalog();
   const { create, captureLaunch } = useDashboardChatLaunch({
     kind: 'draft',
@@ -165,7 +173,7 @@ function PromptInput() {
   const submitDisabled = blocked || selectedModel?.availability !== 'available';
   const notices = composerNotices({
     catalog: {
-      status: catalog ? 'ready' : modelsQuery.isError ? 'error' : 'loading',
+      status: modelCatalogStatus(modelsQuery),
       models,
       diagnostics: catalog?.diagnostics ?? [],
     },
@@ -241,7 +249,10 @@ function PromptInput() {
       <AiNotices
         scope='dashboard-ai-prompt-notice'
         notices={notices}
-        handlers={{ 'reload-models': () => void modelsQuery.refetch() }}
+        handlers={{
+          'reload-models': () => void modelsQuery.refetch(),
+          'set-up-agents': openAgentSettings,
+        }}
       />
       <AiChatInput
         id='dashboard-ai-prompt'
@@ -253,15 +264,10 @@ function PromptInput() {
         onValueChange={draft.setText}
         onSubmit={submit}
         submitDisabled={submitDisabled}
-        descriptionId={
-          notices.length > 0
-            ? notices
-                .map((notice) =>
-                  aiNoticeDomId('dashboard-ai-prompt-notice', notice.id),
-                )
-                .join(' ')
-            : undefined
-        }
+        descriptionId={aiNoticesDescriptionId(
+          'dashboard-ai-prompt-notice',
+          notices,
+        )}
         actionLeading={
           <AiModelSelect
             models={models}

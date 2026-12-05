@@ -1,12 +1,14 @@
 //! Real system WKWebView integration probe. No mock engine or UI snapshots.
 //! Run with `cargo run --example browser_probe` on macOS with a GUI session.
+// Includes the real guest modules but drives only part of them.
+#![allow(dead_code)]
 #[cfg(target_os = "macos")]
 #[path = "../src/browser/types.rs"]
 mod types;
 #[cfg(target_os = "macos")]
 use types::{
-    BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, DocumentRect, PickedElement,
-    PickerAction,
+    BrowserEvent, BrowserHtmlDocument, BrowserOcclusion, BrowserOcclusionKind, BrowserRect,
+    BrowserScreenshotOptions, BrowserState, DocumentRect, PickedElement, PickerAction,
 };
 #[cfg(target_os = "macos")]
 #[path = "../src/browser/asset_fetch.rs"]
@@ -17,6 +19,9 @@ mod capture;
 #[cfg(target_os = "macos")]
 #[path = "../src/browser/capture_session.rs"]
 mod capture_session;
+#[cfg(target_os = "macos")]
+#[path = "../src/browser/snapshot.rs"]
+mod snapshot;
 #[cfg(target_os = "macos")]
 #[path = "../src/browser/macos.rs"]
 mod macos;
@@ -232,6 +237,8 @@ fn main() {
     let main = unsafe { WKWebView::initWithFrame_configuration(mtm.alloc(), frame, &config) };
     window.contentView().unwrap().addSubview(&main);
     window.makeKeyAndOrderFront(None);
+    // `activate()` needs macOS 14; the app supports macOS 13.
+    #[allow(deprecated)]
     application.activateIgnoringOtherApps(true);
     let eval = |view: &WKWebView, script: &str| unsafe {
         view.evaluateJavaScript_completionHandler(&NSString::from_str(script), None);
@@ -394,16 +401,14 @@ fn main() {
         state_has(&events, "title", "Probe page".into())
             && state_has(&events, "loading", false.into())
     });
-    let guest = unsafe {
-        window
-            .contentView()
-            .unwrap()
-            .subviews()
-            .lastObject()
-            .unwrap()
-            .downcast::<WKWebView>()
-            .unwrap()
-    };
+    let guest = window
+        .contentView()
+        .unwrap()
+        .subviews()
+        .lastObject()
+        .unwrap()
+        .downcast::<WKWebView>()
+        .unwrap();
     assert!(!read_js(&guest, "document.cookie")
         .as_str()
         .unwrap()

@@ -281,7 +281,127 @@ pub struct Shape {
     pub instance_overrides: Option<InstanceOverrides>,
 }
 
+/// The classes of inputs one edit of a node changed. `BODY` is the node's own
+/// recorded drawing; the others say what else a retained painter must refresh.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NodeChange(u8);
+
+impl NodeChange {
+    pub const NONE: Self = Self(0);
+    /// Fills, strokes, text, image, geometry payload, size: its own drawing.
+    pub const BODY: Self = Self(1);
+    /// Opacity, blend, clip, corners and effects: how it and its subtree compose.
+    pub const SCOPE: Self = Self(1 << 1);
+    /// Position, size, rotation, skew or reflection.
+    pub const PLACEMENT: Self = Self(1 << 2);
+    /// Inserted, removed or reparented.
+    pub const HIERARCHY: Self = Self(1 << 3);
+    /// Moved among its siblings.
+    pub const ORDER: Self = Self(1 << 4);
+    pub const VISIBILITY: Self = Self(1 << 5);
+    /// Kind, effects and instance inputs: what the node is, not only what it
+    /// draws. A retained traversal is rebuilt for these.
+    pub const RESTRUCTURE: Self = Self(1 << 6);
+
+    pub fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+}
+
+impl std::ops::BitOr for NodeChange {
+    type Output = Self;
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+impl std::ops::BitOrAssign for NodeChange {
+    fn bitor_assign(&mut self, other: Self) {
+        self.0 |= other.0;
+    }
+}
+
 impl Shape {
+    /// Classify `self` as the replacement of `old`. Both are destructured without
+    /// `..`, so a new field cannot compile until it is given a class here.
+    pub fn change_from(&self, old: &Shape) -> NodeChange {
+        let Shape {
+            id: _,
+            parent,
+            kind,
+            x,
+            y,
+            w,
+            h,
+            rotation,
+            skew,
+            opacity,
+            visible,
+            clip_content,
+            flip_horizontal,
+            blend_mode,
+            corner_radius,
+            corner_smoothing,
+            fills,
+            strokes,
+            effects,
+            instance_appearance_overrides,
+            points,
+            path,
+            radial,
+            image,
+            text,
+            instance_variant,
+            component_prop_refs,
+            component_props,
+            instance_overrides,
+        } = self;
+        use NodeChange as C;
+        let mut change = C::NONE;
+        let mut mark = |differs: bool, class: NodeChange| {
+            if differs {
+                change |= class;
+            }
+        };
+        mark(*parent != old.parent, C::HIERARCHY);
+        // The body is drawn in local space: only the box size reaches it.
+        mark(*x != old.x || *y != old.y, C::PLACEMENT);
+        mark(*rotation != old.rotation || *skew != old.skew, C::PLACEMENT);
+        mark(*flip_horizontal != old.flip_horizontal, C::PLACEMENT);
+        mark(*w != old.w || *h != old.h, C::PLACEMENT | C::BODY);
+        mark(*visible != old.visible, C::VISIBILITY);
+        mark(*opacity != old.opacity || *blend_mode != old.blend_mode, C::SCOPE);
+        mark(*clip_content != old.clip_content, C::SCOPE);
+        mark(
+            *corner_radius != old.corner_radius || *corner_smoothing != old.corner_smoothing,
+            C::SCOPE | C::BODY,
+        );
+        mark(
+            *fills != old.fills || *strokes != old.strokes || *text != old.text,
+            C::BODY,
+        );
+        mark(
+            *points != old.points || *path != old.path || *radial != old.radial || *image != old.image,
+            C::BODY,
+        );
+        // Effects decide the bleed bucket and whether the node is drawn whole.
+        mark(*effects != old.effects, C::SCOPE | C::BODY | C::RESTRUCTURE);
+        mark(*kind != old.kind, C::BODY | C::RESTRUCTURE);
+        mark(
+            *instance_appearance_overrides != old.instance_appearance_overrides
+                || *instance_variant != old.instance_variant
+                || *component_prop_refs != old.component_prop_refs
+                || *component_props != old.component_props
+                || *instance_overrides != old.instance_overrides,
+            C::BODY | C::RESTRUCTURE,
+        );
+        change
+    }
+
     /// The variants this node may draw INSTEAD of its own `instance_variant`,
     /// itself or through an instance nested under it: every swap target among
     /// its component-property values (whichever definition selects it), and
@@ -352,23 +472,6 @@ impl Shape {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::Kind;
-    use crate::delta::generated_layout_v2::{KIND_PATH, KIND_POLYGON, KIND_STAR};
-
-    #[test]
-    fn polygon_and_star_kind_bytes_map_to_their_variants() {
-        // Task 4.3 — the wire carries polygon=13 / star=14; the reader must map
-        // them (never fail-fast as UnknownKind) so their radial parameters can
-        // be decoded and rendered by the radial builder.
-        assert_eq!(Kind::from_byte(KIND_POLYGON), Some(Kind::Polygon));
-        assert_eq!(Kind::from_byte(KIND_STAR), Some(Kind::Star));
-        // Sanity: the existing path kind is unchanged.
-        assert_eq!(Kind::from_byte(KIND_PATH), Some(Kind::Path));
-    }
-}
-
 impl Default for Shape {
     /// A neutral base shape for construction sites that only care about a few
     /// fields (`..Shape::default()`): visible, fully opaque, normal blend,
@@ -405,5 +508,64 @@ impl Default for Shape {
             component_props: None,
             instance_overrides: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BlendMode, Fill, Kind, NodeChange, Paint, Shape};
+    use crate::delta::generated_layout_v2::{KIND_PATH, KIND_POLYGON, KIND_STAR};
+
+    #[test]
+    fn every_field_edit_is_classified_and_only_size_and_paint_reach_the_body() {
+        use super::NodeChange as C;
+        let fill = |rgba| Fill {
+            visible: true,
+            opacity: 1.,
+            blend_mode: BlendMode::Normal,
+            paint: Paint::Solid { rgba },
+        };
+        let original = Shape {
+            kind: Kind::Ellipse,
+            fills: vec![fill(0x11223380), fill(0xaabb33ff)],
+            ..Shape::default()
+        };
+        assert!(original.change_from(&original).is_empty());
+        type Edit = fn(&mut Shape);
+        let cases: [(Edit, NodeChange); 14] = [
+            (|s| s.fills[1].paint = Paint::Solid { rgba: 0xffaa33ff }, C::BODY),
+            (|s| s.fills.swap(0, 1), C::BODY),
+            (|s| s.strokes.clear(), C::NONE),
+            (|s| s.x = 4., C::PLACEMENT),
+            (|s| s.rotation = 4., C::PLACEMENT),
+            (|s| s.flip_horizontal = true, C::PLACEMENT),
+            (|s| s.w = 4., C::PLACEMENT | C::BODY),
+            (|s| s.opacity = 0.5, C::SCOPE),
+            (|s| s.clip_content = true, C::SCOPE),
+            (|s| s.corner_radius[0] = 4., C::SCOPE | C::BODY),
+            (|s| s.visible = false, C::VISIBILITY),
+            (|s| s.parent = 9, C::HIERARCHY),
+            (|s| s.kind = Kind::Instance, C::BODY | C::RESTRUCTURE),
+            (|s| s.instance_variant = Some(3), C::BODY | C::RESTRUCTURE),
+        ];
+        for (edit, expected) in cases {
+            let mut candidate = original.clone();
+            edit(&mut candidate);
+            assert_eq!(candidate.change_from(&original), expected, "{candidate:?}");
+        }
+        let mut nan = original.clone();
+        nan.y = f32::NAN;
+        assert_eq!(nan.change_from(&nan), C::PLACEMENT, "an unequal value is a change");
+    }
+
+    #[test]
+    fn polygon_and_star_kind_bytes_map_to_their_variants() {
+        // Task 4.3 — the wire carries polygon=13 / star=14; the reader must map
+        // them (never fail-fast as UnknownKind) so their radial parameters can
+        // be decoded and rendered by the radial builder.
+        assert_eq!(Kind::from_byte(KIND_POLYGON), Some(Kind::Polygon));
+        assert_eq!(Kind::from_byte(KIND_STAR), Some(Kind::Star));
+        // Sanity: the existing path kind is unchanged.
+        assert_eq!(Kind::from_byte(KIND_PATH), Some(Kind::Path));
     }
 }

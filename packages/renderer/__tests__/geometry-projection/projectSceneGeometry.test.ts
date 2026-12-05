@@ -449,71 +449,78 @@ describe("projectSceneGeometry", () => {
       ]);
   });
 
-  it.each([
-    {
-      name: "foreign node",
-      patch: new Map([
-        [
-          "foreign",
-          { transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 } },
-        ],
-      ]),
-    },
-    {
-      name: "non-transform component",
-      patch: new Map([["root", { appearance: { opacity: 0.5 } }]]),
-    },
-    {
-      name: "partial transform",
-      patch: new Map([["root", { transform: { width: 20 } }]]),
-    },
-    {
-      name: "non-finite transform",
-      patch: new Map([
-        [
-          "root",
-          {
-            transform: {
-              x: 0,
-              y: 0,
-              width: Number.NaN,
-              height: 10,
-              rotation: 0,
-            },
-          },
-        ],
-      ]),
-    },
-  ])("fails closed for an invalid $name patch", ({ patch }) => {
+  it("fails closed for invalid stage patches without writing the source graph", () => {
     const graph = createStandaloneSceneGraph();
     const root = createNode("rect", {
       transform: { x: 0, y: 0, width: 10, height: 10 },
     });
     root.id = "root";
     graph.addNode(root);
-    const stage: GeometryStage = {
-      name: "invalid-patch-source",
-      project() {
-        return patch as never;
+    const invalidPatches = [
+      {
+        name: "foreign node",
+        patch: new Map([
+          [
+            "foreign",
+            { transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 } },
+          ],
+        ]),
       },
-    };
-
-    const result = projectSceneGeometry(graph, {
-      environment: makeEnvironment({ createStages: () => [stage] }),
+      {
+        name: "non-transform component",
+        patch: new Map([["root", { appearance: { opacity: 0.5 } }]]),
+      },
+      {
+        name: "partial transform",
+        patch: new Map([["root", { transform: { width: 20 } }]]),
+      },
+      {
+        name: "non-finite transform",
+        patch: new Map([
+          [
+            "root",
+            {
+              transform: {
+                x: 0,
+                y: 0,
+                width: Number.NaN,
+                height: 10,
+                rotation: 0,
+              },
+            },
+          ],
+        ]),
+      },
+    ];
+    let nextPatch: unknown;
+    const request = {
+      environment: makeEnvironment({
+        createStages: () => [
+          {
+            name: "invalid-patch-source",
+            project: () => nextPatch as never,
+          },
+        ],
+      }),
       allowedNodeIds: [root.id],
       maxPasses: 2,
-    });
-
-    expect(result.patches).toEqual([]);
-    expect(result.diagnostics).toEqual([
-      {
-        kind: "invalid-patch",
+    };
+    for (const { name, patch } of invalidPatches) {
+      nextPatch = patch;
+      expect(projectSceneGeometry(graph, request), name).toEqual({
+        patches: [],
         passes: 1,
-        stages: [],
-        affectedNodeIds: [patch.keys().next().value],
-      },
-    ]);
-    expect(graph.getNode(root.id)?.components.transform.width).toBe(10);
+        diagnostics: [
+          {
+            kind: "invalid-patch",
+            passes: 1,
+            stages: [],
+            affectedNodeIds: [patch.keys().next().value],
+          },
+        ],
+      });
+      expect(graph.getNode(root.id)?.components.transform.width, name).toBe(10);
+    }
   });
 
   it("fails closed when a periodic plan repeats with bounded diagnostics and no returned or written patch", () => {
@@ -730,79 +737,102 @@ describe("projectSceneGeometry", () => {
     expect(calls).toEqual(["first"]);
   });
 
-  it.each([
-    { name: "null", value: null, affectedNodeIds: ["<invalid-stage-plan>"] },
-    {
-      name: "non-string id",
-      value: new Map([[42, {
-        transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 },
-      }]]),
-      affectedNodeIds: ["<invalid-node-id>"],
-    },
-    {
-      name: "plain non-Map iterable authority",
-      value: {
-        [Symbol.iterator]: () => [
-          ["root", {
-            transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 },
-          }],
-        ][Symbol.iterator](),
-      },
-      affectedNodeIds: ["<invalid-stage-plan>"],
-    },
-    {
-      name: "proxied Map authority",
-      value: new Proxy(new Map(), {}),
-      affectedNodeIds: ["<invalid-stage-plan>"],
-    },
-    {
-      name: "plan larger than the allowed authority",
-      value: new Map([
-        ["root", {
-          transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 },
-        }],
-        ["foreign", {
-          transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 },
-        }],
-      ]),
-      affectedNodeIds: ["<invalid-stage-plan>"],
-    },
-    {
-      name: "non-plain patch",
-      value: new Map([["root", Object.assign(Object.create({ inherited: true }), {
-        transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 },
-      })]]),
-      affectedNodeIds: ["root"],
-    },
-  ])("fails closed for a malformed raw $name", ({ value, affectedNodeIds }) => {
+  it("fails closed for malformed stage plans without writing the source graph", () => {
     const graph = createStandaloneSceneGraph();
     const root = createNode("rect", {
       transform: { x: 0, y: 0, width: 10, height: 10 },
     });
     root.id = "root";
     graph.addNode(root);
-    const stage: GeometryStage = {
-      name: "malformed-plan",
-      project: () => value as never,
-    };
-
-    const result = projectSceneGeometry(graph, {
-      environment: makeEnvironment({ createStages: () => [stage] }),
+    const malformedPlans = [
+      { name: "null", value: null, affectedNodeIds: ["<invalid-stage-plan>"] },
+      {
+        name: "non-string id",
+        value: new Map([
+          [
+            42,
+            {
+              transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 },
+            },
+          ],
+        ]),
+        affectedNodeIds: ["<invalid-node-id>"],
+      },
+      {
+        name: "plain non-Map iterable authority",
+        value: {
+          [Symbol.iterator]: () =>
+            [
+              [
+                "root",
+                {
+                  transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 },
+                },
+              ],
+            ][Symbol.iterator](),
+        },
+        affectedNodeIds: ["<invalid-stage-plan>"],
+      },
+      {
+        name: "proxied Map authority",
+        value: new Proxy(new Map(), {}),
+        affectedNodeIds: ["<invalid-stage-plan>"],
+      },
+      {
+        name: "plan larger than the allowed authority",
+        value: new Map([
+          [
+            "root",
+            {
+              transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 },
+            },
+          ],
+          [
+            "foreign",
+            {
+              transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 },
+            },
+          ],
+        ]),
+        affectedNodeIds: ["<invalid-stage-plan>"],
+      },
+      {
+        name: "non-plain patch",
+        value: new Map([
+          [
+            "root",
+            Object.assign(Object.create({ inherited: true }), {
+              transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 },
+            }),
+          ],
+        ]),
+        affectedNodeIds: ["root"],
+      },
+    ];
+    let nextPlan: unknown;
+    const request = {
+      environment: makeEnvironment({
+        createStages: () => [
+          {
+            name: "malformed-plan",
+            project: () => nextPlan as never,
+          },
+        ],
+      }),
       allowedNodeIds: [root.id],
       maxPasses: 2,
-    });
-
-    expect(result).toEqual({
-      patches: [],
-      passes: 1,
-      diagnostics: [{
-        kind: "invalid-patch",
+    };
+    for (const { name, value, affectedNodeIds } of malformedPlans) {
+      nextPlan = value;
+      expect(projectSceneGeometry(graph, request), name).toEqual({
+        patches: [],
         passes: 1,
-        stages: [],
-        affectedNodeIds,
-      }],
-    });
-    expect(graph.getNode(root.id)?.components.transform.width).toBe(10);
+        diagnostics: [
+          { kind: "invalid-patch", passes: 1, stages: [], affectedNodeIds },
+        ],
+      });
+      expect(graph.getNode(root.id)?.components.transform.width, name).toBe(10);
+    }
   });
 
   it("rejects a guarded infinite iterable without consulting its iterator", () => {
@@ -916,6 +946,41 @@ describe("projectSceneGeometry", () => {
     }
     expect(observed).toBe(failure);
     expect(graph.getNode(root.id)?.components.transform.width).toBe(10);
+  });
+
+  it("owns a single isolated rich-text document for all paragraphs of a projection", () => {
+    const graph = createStandaloneSceneGraph();
+    const ids = Array.from({ length: 32 }, (_, i) => {
+      const node = createNode("text");
+      graph.addNode(node);
+      writeText(graph, node.id, "paragraph " + i);
+      return node.id;
+    });
+    const sourceReads = vi.spyOn(graph, "getNode");
+    const docs = new Set();
+    const stage: GeometryStage = {
+      name: "read-owned-paragraphs",
+      project({ read }) {
+        expect(sourceReads).toHaveBeenCalledTimes(ids.length);
+        writeText(graph, ids[0]!, "changed in live graph");
+        for (const id of ids) {
+          const body = read.getNode(id)!.components.text!.doc;
+          docs.add(body.doc);
+          expect(body.toString()).toContain("paragraph ");
+          body.delete(0, 1);
+        }
+        return new Map();
+      },
+    };
+    const result = projectSceneGeometry(graph, {
+      allowedNodeIds: ids,
+      environment: makeEnvironment({ createStages: () => [stage] }),
+      maxPasses: 2,
+    });
+    expect(result.diagnostics).toEqual([]);
+    expect(docs.size).toBe(1);
+    expect(graph.getNode(ids[0]!)!.components.text!.doc.toString()).toContain("changed in live graph");
+    expect(graph.getNode(ids[1]!)!.components.text!.doc.toString()).toContain("paragraph 1");
   });
 
   it("snapshots cloned parent and child topology before caller stages mutate the source graph", () => {
@@ -1033,23 +1098,51 @@ describe("projectSceneGeometry", () => {
     })).toThrow("at most 64 stages");
   });
 
-  it.each([
-    { name: "non-array factory result", stages: null, message: "must return an array" },
-    { name: "empty stage name", stages: [{ name: "", project: () => new Map() }], message: "stage name" },
-    { name: "overlong stage name", stages: [{ name: "s".repeat(257), project: () => new Map() }], message: "stage name" },
-    { name: "duplicate stage name", stages: [{ name: "same", project: () => new Map() }, { name: "same", project: () => new Map() }], message: "unique" },
-    { name: "non-callable project", stages: [{ name: "bad-project", project: null }], message: "callable" },
-  ])("rejects an invalid $name with a bounded operational error", ({ stages, message }) => {
+  it("rejects invalid stage definitions with bounded operational errors", () => {
     const graph = createStandaloneSceneGraph();
     const root = createNode("rect");
     root.id = "root";
     graph.addNode(root);
-
-    expect(() => projectSceneGeometry(graph, {
-      environment: makeEnvironment({ createStages: () => stages as never }),
+    const invalidFactories = [
+      {
+        name: "non-array factory result",
+        stages: null,
+        message: "must return an array",
+      },
+      {
+        name: "empty stage name",
+        stages: [{ name: "", project: () => new Map() }],
+        message: "stage name",
+      },
+      {
+        name: "overlong stage name",
+        stages: [{ name: "s".repeat(257), project: () => new Map() }],
+        message: "stage name",
+      },
+      {
+        name: "duplicate stage name",
+        stages: [
+          { name: "same", project: () => new Map() },
+          { name: "same", project: () => new Map() },
+        ],
+        message: "unique",
+      },
+      {
+        name: "non-callable project",
+        stages: [{ name: "bad-project", project: null }],
+        message: "callable",
+      },
+    ];
+    let nextStages: unknown;
+    const request = {
+      environment: makeEnvironment({ createStages: () => nextStages as never }),
       allowedNodeIds: [root.id],
       maxPasses: 2,
-    })).toThrow(message);
+    };
+    for (const { name, stages, message } of invalidFactories) {
+      nextStages = stages;
+      expect(() => projectSceneGeometry(graph, request), name).toThrow(message);
+    }
   });
 
   it("accepts maxPasses 64 and rejects 65 before invoking the stage factory", () => {

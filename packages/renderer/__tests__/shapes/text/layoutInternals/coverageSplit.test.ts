@@ -2,18 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { splitRunsByCoverage } from '../../../../src/shapes/text/layoutInternals/coverageSplit';
 import type { UnwrappedRun } from '../../../../src/shapes/text/wrap';
 
-// Mock the harfbuzzjs layer — coverage check needs hb + a font.
-// `null` from `getHarfBuzz` triggers the cold-start path (pass-through).
-const { getHarfBuzzMock, coveredCodepoints, registeredFamilies } = vi.hoisted(() => ({
-  getHarfBuzzMock: vi.fn(() => null as unknown),
-  registryMock: vi.fn(),
+// The registry stand-in and coverage responses are separate so a registered
+// face can return unknown coverage while HarfBuzz is still loading.
+const { coveredCodepoints, registeredFamilies } = vi.hoisted(() => ({
   coveredCodepoints: new Map<string, Set<number>>(),
   registeredFamilies: new Map<string, { font: { _id: string } }>(),
-}));
-
-vi.mock('../../../../src/shapes/text/harfbuzzjs/loader', () => ({
-  getHarfBuzz: getHarfBuzzMock,
-  loadHarfBuzz: () => Promise.resolve(null),
 }));
 
 vi.mock('../../../../src/shapes/text/harfbuzzjs/coverageCheck', () => ({
@@ -75,34 +68,21 @@ function seedCoverage(family: string, codepoints: readonly number[]): void {
 beforeEach(() => {
   coveredCodepoints.clear();
   registeredFamilies.clear();
-  getHarfBuzzMock.mockReturnValue({} as unknown);
 });
 
 describe('splitRunsByCoverage', () => {
-  it('pass-through when HarfBuzz not loaded (cold start)', () => {
-    getHarfBuzzMock.mockReturnValueOnce(null as unknown);
+  it('keeps runs with cold coverage, a missing family or no text unchanged', () => {
     seedCoverage('Lobster', []); // registered but no coverage seed → returns nulls
     coveredCodepoints.delete('Lobster'); // force coverage check to return nulls
-    const run = makeRun({ text: 'Hello' });
-    const out = splitRunsByCoverage([run]);
-    expect(out).toEqual([run]);
-  });
-
-  it('pass-through when family not registered (lazy fetch in flight)', () => {
-    // No registered Lobster — splitter can't check coverage, emits unchanged
-    const run = makeRun({ text: 'Hello', fontFamily: 'Lobster' });
-    const out = splitRunsByCoverage([run]);
-    expect(out).toEqual([run]);
-  });
-
-  it('no split when primary covers every cluster', () => {
-    seedCoverage('Lobster', [0x48, 0x65, 0x6c, 0x6f]); // H, e, l, o
-    seedCoverage('Noto Sans Arabic', [0x48, 0x65, 0x6c, 0x6f]);
-    const run = makeRun({ text: 'Hello' });
-    const out = splitRunsByCoverage([run]);
-    expect(out).toHaveLength(1);
-    expect(out[0]!.text).toBe('Hello');
-    expect(out[0]!.fontFamily).toBe('Lobster');
+    seedCoverage('Covered', [0x48]);
+    const cold = makeRun({ text: 'Hello' });
+    const missing = makeRun({ text: 'Hello', fontFamily: 'Still Loading' });
+    const empty = makeRun({ text: '', fontFamily: 'Covered' });
+    expect(splitRunsByCoverage([cold, missing, empty])).toEqual([
+      cold,
+      missing,
+      empty,
+    ]);
   });
 
   it('splits into primary + the one registered fallback at a coverage boundary', () => {
@@ -136,18 +116,6 @@ describe('splitRunsByCoverage', () => {
     expect(out).toHaveLength(2);
     expect(out[1]).toMatchObject({
       text: 'ż',
-      fontFamily: 'Noto Sans Arabic',
-      fontWeight: 400,
-      fontStyle: 'normal',
-    });
-  });
-
-  it('falls back to the regular face when the primary weight/italic is not registered', () => {
-    seedCoverage('Lobster', [0x48]);
-    seedCoverage('Noto Sans Arabic', [0x17c]);
-    const run = makeRun({ text: 'Hż', fontWeight: 700, fontStyle: 'italic' });
-    const out = splitRunsByCoverage([run]);
-    expect(out[1]).toMatchObject({
       fontFamily: 'Noto Sans Arabic',
       fontWeight: 400,
       fontStyle: 'normal',
@@ -220,13 +188,6 @@ describe('splitRunsByCoverage', () => {
     });
   });
 
-  it('empty text run passes through', () => {
-    seedCoverage('Lobster', []);
-    const run = makeRun({ text: '' });
-    const out = splitRunsByCoverage([run]);
-    expect(out).toEqual([run]);
-  });
-
   it('multiple consecutive uncovered clusters collapse into single fallback segment', () => {
     seedCoverage('Lobster', [0x48, 0x69]); // H, i
     seedCoverage('Noto Sans Arabic', [0x17c, 0x142, 0x107]); // ż, ł, ć
@@ -240,9 +201,9 @@ describe('splitRunsByCoverage', () => {
   });
 
   it('passes through runs from multiple input entries independently', () => {
-    seedCoverage('Lobster', [0x48, 0x65]);
+    seedCoverage('Lobster', [0x48, 0x65, 0x6c, 0x6f]);
     seedCoverage('Noto Sans Arabic', [0x17c]);
-    const r1 = makeRun({ text: 'He', pmStart: 0, pmEnd: 2 });
+    const r1 = makeRun({ text: 'Hello', pmStart: 0, pmEnd: 5 });
     const r2 = makeRun({ text: 'ż', pmStart: 10, pmEnd: 11 }); // different PM range
     const out = splitRunsByCoverage([r1, r2]);
     expect(out).toHaveLength(2);

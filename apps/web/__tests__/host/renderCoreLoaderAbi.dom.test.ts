@@ -78,6 +78,9 @@ function fakeModule(
     _set_phantom_check: vi.fn(),
     _register_asset: vi.fn(),
     _register_animation_clip: vi.fn(),
+    _supports_animation_instance_transitions: vi.fn(() => 1),
+    _supports_frame_growth: vi.fn(() => 1),
+    _supports_animation_follow: vi.fn(() => 1),
     _needs_animation_frame: vi.fn(() => 0),
     _register_asset_rgba: vi.fn(),
     _unregister_asset: vi.fn(),
@@ -146,7 +149,7 @@ describe('loadRenderCore build identity and geometry ABI', () => {
     },
   );
 
-  it('copies a valid build identity before later heap mutation', async () => {
+  it('copies build identity and signed export bounds from WASM and refuses invalid geometry', async () => {
     const fake = fakeModule();
     const gl = context();
     const { canvas } = canvasWith(gl);
@@ -155,15 +158,6 @@ describe('loadRenderCore build identity and geometry ABI', () => {
     fake.module.HEAPU8.fill(0, BUILD_ID_PTR, BUILD_ID_PTR + 64);
 
     expect(loaded.rendererBuildId).toBe(VALID_BUILD_ID);
-    expect(typeof loaded.rendererBuildId).toBe('string');
-    loaded.teardown();
-  });
-
-  it('forwards geometry arguments and copies signed device bounds', async () => {
-    const fake = fakeModule();
-    const gl = context();
-    const { canvas } = canvasWith(gl);
-    const loaded = await load(fake, canvas);
 
     const geometry = loaded.nodeExportGeometry(41, 1.5, false);
     new Int32Array(fake.module.HEAPU8.buffer, GEOMETRY_PTR, 4).fill(99);
@@ -176,14 +170,6 @@ describe('loadRenderCore build identity and geometry ABI', () => {
       deviceHeight: 23,
     });
     expect(Object.isFrozen(geometry)).toBe(true);
-    loaded.teardown();
-  });
-
-  it('refuses a zero pointer or non-positive device size', async () => {
-    const fake = fakeModule();
-    const gl = context();
-    const { canvas } = canvasWith(gl);
-    const loaded = await load(fake, canvas);
 
     fake.geometry.mockReturnValueOnce(0);
     expect(loaded.nodeExportGeometry(1, 1, true)).toBeNull();
@@ -612,10 +598,39 @@ describe('animation resource ABI', () => {
     await expect(load(fake, canvas)).rejects.toThrow('animation resource ABI');
     expect(getContext).not.toHaveBeenCalled();
   });
+  it('falls back to host sampling with an older instance decoder', async () => {
+    const fake = fakeModule();
+    Reflect.deleteProperty(
+      fake.module,
+      '_supports_animation_instance_transitions',
+    );
+    const loaded = await load(fake, canvasWith(context()).canvas);
+    expect(loaded.supportsAnimationInstanceTransitions).toBe(false);
+    loaded.teardown();
+  });
+  it('keeps frame growth host-sampled when only instance tracks are supported', async () => {
+    const fake = fakeModule();
+    Reflect.deleteProperty(fake.module, '_supports_frame_growth');
+    const loaded = await load(fake, canvasWith(context()).canvas);
+    expect(loaded.supportsAnimationInstanceTransitions).toBe(true);
+    expect(loaded.supportsFrameGrowth).toBe(false);
+    loaded.teardown();
+  });
+  it('draws followed instances at their sent quad with an older decoder', async () => {
+    const fake = fakeModule();
+    Reflect.deleteProperty(fake.module, '_supports_animation_follow');
+    const loaded = await load(fake, canvasWith(context()).canvas);
+    expect(loaded.supportsFrameGrowth).toBe(true);
+    expect(loaded.supportsAnimationFollow).toBe(false);
+    loaded.teardown();
+  });
   it('copies animation bytes, invokes the export and releases heap memory', async () => {
     const fake = fakeModule();
     const { canvas } = canvasWith(context());
     const loaded = await load(fake, canvas);
+    expect(loaded.supportsAnimationInstanceTransitions).toBe(true);
+    expect(loaded.supportsFrameGrowth).toBe(true);
+    expect(loaded.supportsAnimationFollow).toBe(true);
     loaded.registerAnimationClip(7, new Uint8Array([1, 2, 3]));
     expect(fake.module._register_animation_clip).toHaveBeenCalledWith(
       7,
@@ -695,13 +710,15 @@ describe('loadRenderCore program-definition channel', () => {
     loaded.teardown();
   });
 
-  it('offers no program channel on a module built before programs', async () => {
+  it('offers no program or pointer channel on a module built before programs', async () => {
     const fake = fakeModule();
     const { canvas } = canvasWith(context());
     const loaded = await load(fake, canvas);
 
     expect(loaded.registerProgram).toBeUndefined();
     expect(loaded.unregisterProgram).toBeUndefined();
+    expect(loaded.setProgramPointer).toBeUndefined();
+    expect(loaded.programPointerLive).toBeUndefined();
     loaded.teardown();
   });
 });
@@ -727,13 +744,4 @@ describe('loadRenderCore program-pointer channel', () => {
     loaded.teardown();
   });
 
-  it('offers no program-pointer channel on a module built before it', async () => {
-    const fake = fakeModule();
-    const { canvas } = canvasWith(context());
-    const loaded = await load(fake, canvas);
-
-    expect(loaded.setProgramPointer).toBeUndefined();
-    expect(loaded.programPointerLive).toBeUndefined();
-    loaded.teardown();
-  });
 });

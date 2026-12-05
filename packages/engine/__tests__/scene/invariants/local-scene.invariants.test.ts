@@ -108,6 +108,17 @@ describe('LocalScene invariants (property-based)', () => {
       } catch {
         // Some ops intentionally throw — that's a spec'd behavior
       }
+      // The map is the stream, keyed: same nodes (by identity), same order.
+      const streamed = [...local.getEffectiveNodes()];
+      const mapped = [...local.getEffectiveNodeMap()];
+      if (
+        mapped.length !== streamed.length ||
+        mapped.some(
+          ([id, node], index) =>
+            node !== streamed[index] || id !== streamed[index]!.id,
+        )
+      )
+        throw new Error('getEffectiveNodeMap differs from getEffectiveNodes');
     }
 
     const afterSnapshot = snapshotGraph(graph);

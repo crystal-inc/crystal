@@ -2,10 +2,10 @@ import { generateId } from '@repo/shared';
 import type { NodeType } from '@repo/engine/nodes';
 import type { ProgramDefinition } from '@repo/paint';
 import { asPureReference, type TokenSetStatus } from '@repo/engine/tokens';
-import { ABSENT_WHEN_SPECS, ATTR_BY_NAME, REPAIRABLE_SPECS, SUMMARY_ATTRS, componentsFromAttrs, fillsFromAttrValue, type AttrDiagnostic } from '../model/attrs';
+import { ABSENT_WHEN_SPECS, ATTR_BY_NAME, REPAIRABLE_SPECS, SUMMARY_ATTRS, componentsFromAttrs, validateNodeAttrs, fillsFromAttrValue, type AttrDiagnostic } from '../model/attrs';
 import { nodeParentKey } from '../model/document';
 import { sameCanonical } from '../model/canonical';
-import { canonicalizeValue } from '../model/numbers';
+import { canonicalNumber, canonicalizeValue } from '../model/numbers';
 import { programsById } from '../model/programs';
 import { nodeTypeForTag } from '../model/tags';
 import type { CrystalAttrValue, CrystalAttrs, CrystalDocument, CrystalNode, CrystalTextDoc, CrystalThemeGroup, CrystalTokenSet, CrystalTheme } from '../model/types';
@@ -16,6 +16,30 @@ import { parseTokenBody } from './tokensSection';
 import { INLINE_TEXT_FIELDS, lowerInlineReferences } from './inlineReferences';
 import { lowerCompositeReferences } from './compositeReferences';
 import { createTextTokenContext } from './tokenContext';
+
+// The tokenizer already sorted object keys and normalized braced numbers. Node
+// attributes historically round numbers again, which matters at large magnitudes.
+// Retain a parsed subtree whenever that numeric pass leaves it unchanged.
+function finalizeNodeValue(value: CrystalAttrValue): CrystalAttrValue {
+  if (typeof value === 'number') return canonicalNumber(value);
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) {
+    let changed: CrystalAttrValue[] | undefined;
+    for (let index = 0; index < value.length; index++) {
+      const child = finalizeNodeValue(value[index]!);
+      if (child !== value[index]) (changed ??= [...value])[index] = child;
+    }
+    return changed ?? value;
+  }
+  if (Object.getPrototypeOf(value) !== Object.prototype) return canonicalizeValue(value);
+  const attrs = value as Readonly<Record<string, CrystalAttrValue>>;
+  let changed: Record<string, CrystalAttrValue> | undefined;
+  for (const key of Object.keys(attrs)) {
+    const child = finalizeNodeValue(attrs[key]!);
+    if (child !== attrs[key]) (changed ??= { ...attrs })[key] = child;
+  }
+  return changed ?? value;
+}
 
 export interface ParseDiagnostic {
   readonly code: 'syntax' | 'unknown-tag' | 'unknown-attr' | 'invalid-attr' | 'missing-id' | 'duplicate-id' | 'truncated' | 'structure' | 'token' | 'program';
@@ -138,7 +162,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       if (!lenient) return null;
       id = `${id}-${generateId()}`;
     }
-    const attrs: Record<string, CrystalAttrValue> = {};
+    let attrs: Record<string, CrystalAttrValue> = {};
     for (const [key, value] of Object.entries(tag.attrs)) {
       if (key === 'id') continue;
       if (SUMMARY_ATTRS.has(key)) continue; // a collapsed line's summary: accepted, never stored
@@ -161,7 +185,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         report('syntax', `${key}: expected a Token reference, e.g. "{type.body}"; write literal typography on a span`, tag.start, { nodeId: id, attr: key });
         continue;
       }
-      attrs[key] = canonicalizeValue(value);
+      attrs[key] = finalizeNodeValue(value);
     }
     if (Object.keys(textBindings).length > 0) {
       const explicit = attrs.bind;
@@ -211,8 +235,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         nodeId: id,
         attr: error.attr,
       });
-    for (const key of Object.keys(attrs)) delete attrs[key];
-    Object.assign(attrs, lowered.attrs);
+    attrs = lowered.attrs;
     if (tag.name === 'Instance' && typeof attrs.of !== 'string')
       report('invalid-attr', 'Instance requires of="<variantId>"', tag.start, {
         nodeId: id,
@@ -242,12 +265,8 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         else attrs[spec.attr] = repaired.value;
       }
     }
-    // Validation only: build components so every invalid value is reported (and dropped when lenient).
-    const { diagnostics: attrDiagnostics, name } = componentsFromAttrs(
-      type,
-      attrs,
-      null,
-    );
+    // Validate every attribute before a lenient import drops the invalid ones.
+    const { diagnostics: attrDiagnostics, name } = validateNodeAttrs(type, attrs);
     const reportedAttrs = new Set<string>();
     const dropInvalid = (found: readonly AttrDiagnostic[]): number => {
       let dropped = 0;
@@ -277,7 +296,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       lenient && dropped > 0 && pass > 0;
       pass -= 1
     ) {
-      dropped = dropInvalid(componentsFromAttrs(type, attrs, null).diagnostics);
+      dropped = dropInvalid(validateNodeAttrs(type, attrs).diagnostics);
     }
     if (attrs.name === undefined) attrs.name = name;
     const node: CrystalNode = {
@@ -507,7 +526,9 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           if (!top || top.kind !== 'crystal') report('structure', '<Page> must be directly under <Crystal>', tag.start);
         }
         const id = str(tag, 'id') ?? generateId();
-        pages.push({ id, name: str(tag, 'name') ?? 'Page' });
+        // A role this reader does not know is an ordinary page, as a newer file may carry one.
+        const role = str(tag, 'role');
+        pages.push({ id, name: str(tag, 'name') ?? 'Page', ...(role === 'library' ? { role } : {}) });
         produced += 1;
         if (tag.kind === 'open') stack.push({ kind: 'page', pageId: id });
         break;

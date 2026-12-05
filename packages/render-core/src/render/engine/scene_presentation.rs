@@ -1,5 +1,13 @@
 use skia_safe::Picture;
 
+#[derive(Default, PartialEq)]
+enum Handoff {
+    #[default]
+    Idle,
+    FirstFrame,
+    Retiling,
+}
+
 /// One bounded in-flight scene image, owned by RenderState. It contains no chrome
 /// or background. Recorded once from the final canonical scene, invalidated by
 /// viewport/content/resource changes, and released when tiles catch up, another
@@ -9,7 +17,7 @@ use skia_safe::Picture;
 #[derive(Default)]
 pub(super) struct ScenePresentation {
     picture: Option<Picture>,
-    pending: bool,
+    handoff: Handoff,
     prepared: bool,
     #[cfg(test)]
     byte_limit: Option<usize>,
@@ -23,20 +31,24 @@ impl ScenePresentation {
         *self = Self::default();
     }
     pub(super) fn finish(&mut self) {
-        self.pending = true;
+        if !self.is_pending() {
+            self.handoff = Handoff::FirstFrame;
+        }
     }
     pub(super) fn invalidate(&mut self) {
-        if self.pending {
+        if self.is_pending() {
             self.picture = None;
             self.prepared = false;
         }
     }
     pub(super) fn needs_capture(&self) -> bool {
-        self.pending && !self.prepared
+        self.is_pending() && !self.prepared
     }
     pub(super) fn is_pending(&self) -> bool {
-        self.pending
+        self.handoff != Handoff::Idle
     }
+    pub(super) fn is_first_frame(&self) -> bool {
+        self.handoff == Handoff::FirstFrame    }
     pub(super) fn has_picture(&self) -> bool {
         self.picture.is_some()
     }
@@ -52,9 +64,10 @@ impl ScenePresentation {
             (picture.approximate_bytes_used().saturating_add(bytes) <= limit).then_some(picture)
         });
         self.prepared = true;
+        self.handoff = Handoff::Retiling;
     }
     pub(super) fn resume(&mut self) {
-        if self.pending {
+        if self.is_pending() {
             self.clear();
         }
     }
@@ -66,9 +79,17 @@ impl ScenePresentation {
 }
 
 impl super::RenderState {
+    pub(super) fn discard_direct_paint(&mut self) {
+        self.direct_paint_plan = None;
+    }
+
     /// Retained command owners must release stale resources together.
     pub(super) fn invalidate_paint_commands(&mut self) {
-        self.direct_paint_plan = None;
+        self.discard_direct_paint();
+        self.invalidate_recorded_scene();
+    }
+
+    pub(super) fn invalidate_recorded_scene(&mut self) {
         self.scene_presentation.invalidate();
         self.scene_reveal_region.clear();
     }
@@ -83,8 +104,7 @@ impl super::RenderState {
         if let Some(plan) = &self.direct_paint_plan {
             plan.invalidate_bodies(ids);
         }
-        self.scene_presentation.invalidate();
-        self.scene_reveal_region.clear();
+        self.invalidate_recorded_scene();
     }
 }
 
@@ -147,15 +167,18 @@ mod scene_presentation_tests {
         }
     }
     fn position(state: &mut RenderState, x: f32) {
+        position_node(state, 1, x, 10.);
+    }
+    fn position_node(state: &mut RenderState, id: u32, x: f32, y: f32) {
         let mut bytes = DELTA_MAGIC_BYTES.to_vec();
         bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
         bytes.extend_from_slice(&1u32.to_le_bytes());
         bytes.extend_from_slice(&0u16.to_le_bytes());
         bytes.extend_from_slice(&[OP_POSITION, 0, 0, 0]);
         bytes.extend_from_slice(&(POSITION_RECORD_SIZE as u32).to_le_bytes());
-        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&id.to_le_bytes());
         bytes.extend_from_slice(&x.to_le_bytes());
-        bytes.extend_from_slice(&10f32.to_le_bytes());
+        bytes.extend_from_slice(&y.to_le_bytes());
         assert_eq!(state.apply_deltas(&bytes), 0);
     }
     fn fresh_frame(state: &mut RenderState) {
@@ -181,7 +204,7 @@ mod scene_presentation_tests {
             "a newly acquired buffer must redraw the complete released scene"
         );
         rest(&mut state);
-        assert!(!state.scene_presentation.pending);
+        assert!(!state.scene_presentation.is_pending());
         assert!(state.scene_presentation.picture.is_none());
     }
 
@@ -220,7 +243,7 @@ mod scene_presentation_tests {
         assert!(state.scene_presentation.picture.is_some());
         state.set_modifier_group(&[1], 32., 0.);
         assert!(state.scene_presentation.picture.is_none());
-        assert!(!state.scene_presentation.pending);
+        assert!(!state.scene_presentation.is_pending());
         rest(&mut state);
         position(&mut state, 298.);
         state.clean_modifiers();
@@ -231,7 +254,7 @@ mod scene_presentation_tests {
             0
         );
         assert!(state.scene_presentation.picture.is_none());
-        assert!(!state.scene_presentation.pending);
+        assert!(!state.scene_presentation.is_pending());
         rest(&mut state);
         let mut reference = fixture(false);
         assert!(state.read_screen_rgba_for_test() == reference.read_screen_rgba_for_test());
@@ -274,7 +297,7 @@ mod scene_presentation_tests {
             );
         }
         rest(&mut state);
-        assert!(!state.scene_presentation.pending);
+        assert!(!state.scene_presentation.is_pending());
         state.set_modifier_group(&[1], 64., 0.);
         preview(&mut state);
         position(&mut state, 330.);
@@ -299,6 +322,212 @@ mod scene_presentation_tests {
         state.pool.upsert(shape);
         super::super::tiles::reindex_grid(state);
         rest(state);
+    }
+
+    #[test]
+    fn ending_a_reveal_keeps_the_complete_new_view_while_its_tiles_catch_up() {
+        let mut state = fixture(false);
+        let mut reference = fixture(false);
+        for target in [&mut state, &mut reference] {
+            for i in 0..128 {
+                let mut shape = target.pool.get(1).unwrap().clone();
+                shape.id = i + 2;
+                shape.x = 8192. + 256. * (i % 16) as f32 + 40.;
+                shape.y = 256. * (i / 16) as f32 + 30.;
+                target.pool.upsert(shape);
+            }
+            super::super::tiles::reindex_grid(target);
+            rest(target);
+            target.set_viewport(-8192., 0., 1., 2048., 1024., 1.);
+        }
+        state.chrome.scene_reveals = vec![crate::scene::chrome_state::ChromeSceneReveal {
+            id: 2, clip: 1., opacity: 0.5,
+        }];
+        fresh_frame(&mut state);
+        for target in [&mut state, &mut reference] {
+            target.set_viewport(-8192., 0., 0.5, 2048., 1024., 1.);
+        }
+        assert!(state.set_chrome(&[]));
+        fresh_frame(&mut state);
+        rest(&mut reference);
+        // Compare the interior of every rectangle. The reference has the same
+        // document and camera, with all raster work drained.
+        let actual = state.read_screen_rgba_for_test();
+        let expected = reference.read_screen_rgba_for_test();
+        let mut missing = 0;
+        for i in 0..128 {
+            let x = 128 * (i % 16) + 32;
+            let y = 128 * (i / 16) + 24;
+            let pixel = (y * 2048 + x) * 4;
+            assert_eq!(&expected[pixel..pixel + 4], &[245, 166, 35, 255]);
+            missing += usize::from(actual[pixel..pixel + 4] != expected[pixel..pixel + 4]);
+        }
+        assert_eq!(missing, 0, "rectangles missing on the first frame after release");
+        let mut baked = 0;
+        for step in 1..=8 {
+            state.set_viewport(-8192. + step as f32, 0., 0.5, 2048., 1024., 1.);
+            fresh_frame(&mut state);
+            baked += crate::metrics::frame_metrics().tiles_painted;
+        }
+        assert!(baked > 0, "camera motion starved the replacement tiles after release");
+        rest(&mut state);
+        assert!(!state.scene_presentation.is_pending());
+    }
+
+    #[test]
+    fn reveal_follows_its_target_on_the_first_frame_after_a_pan() {
+        use crate::scene::chrome_state::ChromeSceneReveal;
+        let mut state = fixture(false);
+        let mut reference = fixture(false);
+        for target in [&mut state, &mut reference] {
+            let mut shape = target.pool.get(1).unwrap().clone();
+            shape.id = 2;
+            shape.x = 8192.;
+            target.pool.upsert(shape);
+            super::super::tiles::reindex_grid(target);
+            rest(target);
+        }
+        state.chrome.scene_reveals = vec![ChromeSceneReveal { id: 2, clip: 1., opacity: 0.4 }];
+        fresh_frame(&mut state);
+        assert!(state.read_screen_rgba_for_test() == reference.read_screen_rgba_for_test());
+        assert_eq!(crate::metrics::frame_metrics().paint_walk_nodes, 0);
+
+        state.set_viewport(-8150., 0., 1., 2048., 1024., 1.);
+        fresh_frame(&mut state);
+        let first = state.sample_pixels(60, 20, 1, 1);
+        reference.set_viewport(-8150., 0., 1., 2048., 1024., 1.);
+        rest(&mut reference);
+        let background = reference.sample_pixels(0, 20, 1, 1);
+        let solid = reference.sample_pixels(60, 20, 1, 1);
+        assert_ne!(solid, background);
+        assert_ne!(first, solid, "the reveal is already active on arrival");
+        assert_ne!(first, background, "the new viewport must show the shape immediately");
+        rest(&mut state);
+        assert_eq!(state.sample_pixels(60, 20, 1, 1), first);
+    }
+
+    #[test]
+    fn revealing_a_source_and_instances_all_outside_the_view_reuses_visible_tiles() {
+        use crate::scene::{chrome_state::ChromeSceneReveal, shape::Kind};
+        let mut state = fixture(false);
+        add_offscreen_rect(&mut state);
+        state.pool.upsert(Shape {
+            id: 3, kind: Kind::Instance, instance_variant: Some(2),
+            x: 6000., w: 80., h: 60., ..Default::default()
+        });
+        super::super::tiles::reindex_grid(&mut state);
+        rest(&mut state);
+        let reference = state.read_screen_rgba_for_test();
+        state.chrome.scene_reveals = vec![ChromeSceneReveal { id: 2, clip: 1., opacity: 0.4 }];
+        fresh_frame(&mut state);
+        assert_eq!(crate::metrics::frame_metrics().paint_walk_nodes, 0);
+        assert!(state.read_screen_rgba_for_test() == reference);
+
+        // The previous overscan already covers the new view. Only the next
+        // offscreen ring needs baking after the camera crosses a tile boundary.
+        state.set_viewport(256., 0., 1., 2048., 1024., 1.);
+        fresh_frame(&mut state);
+        let metrics = crate::metrics::frame_metrics();
+        assert!(metrics.tiles_pending_remaining > 0);
+        assert_eq!(metrics.blank_visible_tiles, 0);
+        assert_eq!(metrics.paint_walk_nodes, 0, "offscreen prefetch repainted the visible scene");
+        let first = state.read_screen_rgba_for_test();
+        state.chrome.scene_reveals.clear();
+        rest(&mut state);
+        assert!(state.read_screen_rgba_for_test() == first);
+    }
+
+    #[test]
+    fn reveal_of_offscreen_component_content_reaches_its_visible_instance() {
+        use crate::scene::{chrome_state::ChromeSceneReveal, shape::Kind};
+        let mut state = fixture(false);
+        let mut source = state.pool.get(1).unwrap().clone();
+        source.x = 8192.;
+        state.pool.upsert(source);
+        let instance = Shape {
+            id: 2, kind: Kind::Instance, instance_variant: Some(1),
+            x: 100., y: 20., w: 80., h: 60., ..Default::default()
+        };
+        state.pool.upsert(instance);
+        super::super::tiles::reindex_grid(&mut state);
+        rest(&mut state);
+        let background = state.sample_pixels(0, 0, 1, 1);
+        let solid = state.sample_pixels(110, 30, 1, 1);
+        assert_ne!(solid, background);
+        state.chrome.scene_reveals = vec![ChromeSceneReveal { id: 1, clip: 1., opacity: 0.4 }];
+        fresh_frame(&mut state);
+        let revealed = state.sample_pixels(110, 30, 1, 1);
+        assert_ne!(revealed, background);
+        assert_ne!(revealed, solid);
+    }
+
+    #[test]
+    fn promoted_instances_preserve_an_open_variants_overflow_while_a_child_fades() {
+        use crate::scene::{chrome_state::ChromeSceneReveal, shape::Kind};
+        let mut state = fixture(false);
+        let ink = state.pool.get(1).unwrap().clone();
+        state.pool.upsert(Shape {
+            id: 1, kind: Kind::Frame, x: 6000., w: 90., h: 90.,
+            clip_content: false, ..Default::default()
+        });
+        state.pool.upsert(Shape { id: 2, parent: 1, x: 84., y: 8., w: 60., h: 40., ..ink });
+        for (i, x) in [40., 404., 740.].into_iter().enumerate() {
+            state.pool.upsert(Shape {
+                id: 10 + i as u32, kind: Kind::Instance, instance_variant: Some(1),
+                x, y: 16., w: 90., h: 90., ..Default::default()
+            });
+        }
+        super::super::tiles::reindex_grid(&mut state);
+        rest(&mut state);
+        assert!(state.snapshot_pool.variant_count() > 0);
+        let solid = state.sample_pixels(126, 42, 1, 1);
+        assert_ne!(solid, state.sample_pixels(22, 42, 1, 1));
+        assert_eq!(state.sample_pixels(160, 42, 1, 1), solid, "snapshot lost the projecting child");
+        assert_eq!(state.sample_pixels(524, 42, 1, 1), solid, "the child crosses into a neighboring tile");
+        state.chrome.scene_reveals = vec![ChromeSceneReveal { id: 2, clip: 1., opacity: 0.5 }];
+        fresh_frame(&mut state);
+        let faded = state.sample_pixels(126, 42, 1, 1);
+        let background = state.sample_pixels(22, 42, 1, 1);
+        assert_ne!(faded, solid);
+        assert_ne!(faded, background);
+        assert_eq!(state.sample_pixels(160, 42, 1, 1), faded);
+
+        state.chrome.scene_reveals.clear();
+        position_node(&mut state, 2, 720., 8.);
+        rest(&mut state);
+        assert_eq!(state.sample_pixels(160, 42, 1, 1), background, "source edit left old pixels");
+        assert_eq!(state.sample_pixels(780, 42, 1, 1), solid, "source edit must grow and invalidate every instance footprint");
+    }
+
+    #[test]
+    fn instance_override_moves_painted_content_across_tiles_in_shared_and_inline_instances() {
+        use crate::delta::generated_layout_v2::INSTANCE_OVERRIDE_CORE_FLAG_X;
+        use crate::scene::shape::{InstanceNodeOverride, InstanceOverrides, Kind};
+        let mut state = fixture(false);
+        let ink = state.pool.get(1).unwrap().clone();
+        state.pool.upsert(Shape { id: 1, kind: Kind::Frame, x: 6000., w: 90., h: 90.,
+            clip_content: false, ..Default::default() });
+        state.pool.upsert(Shape { id: 2, parent: 1, x: 4., y: 8., w: 60., h: 40., ..ink });
+        for (i, x) in [40., 404., 740., 1200.].into_iter().enumerate() {
+            let dx = if i < 3 { 540. } else { -180. };
+            state.pool.upsert(Shape {
+                id: 10 + i as u32, kind: Kind::Instance, instance_variant: Some(1),
+                x, y: 16., w: 90., h: 90.,
+                instance_overrides: Some(InstanceOverrides {
+                    hash: if i < 3 { 1 } else { 2 },
+                    records: vec![InstanceNodeOverride {
+                        source_id: 2, core_mask: INSTANCE_OVERRIDE_CORE_FLAG_X, x: dx,
+                        ..Default::default()
+                    }],
+                }), ..Default::default()
+            });
+        }
+        super::super::tiles::reindex_grid(&mut state);
+        rest(&mut state);
+        let solid = vec![245, 166, 35, 255];
+        assert_eq!(state.sample_pixels(590, 42, 1, 1), solid, "promoted override lost the child outside its source box");
+        assert_eq!(state.sample_pixels(1030, 42, 1, 1), solid, "inline occurrence was culled before reaching its child");
+        assert!(state.snapshot_pool.variant_count() > 0);
     }
 
     #[test]
@@ -332,7 +561,7 @@ mod scene_presentation_tests {
     }
 
     #[test]
-    fn release_keeps_transparent_scene_blending_and_backdrop_semantics() {
+    fn reveal_drag_and_release_keep_scene_blending_and_backdrop_semantics() {
         use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
         for backdrop in [false, true] {
             let mut state = fixture(false);
@@ -357,8 +586,34 @@ mod scene_presentation_tests {
                 super::super::tiles::reindex_grid(target);
                 rest(target);
             }
+            // A reveal on another sibling must preserve the canonical backdrop
+            // underneath the unchanged multiply/blur node.
+            let mut sibling = state.pool.get(1).unwrap().clone();
+            sibling.id = 2;
+            sibling.x = 600.;
+            state.pool.upsert(sibling);
+            super::super::tiles::reindex_grid(&mut state);
+            rest(&mut state);
+            state.chrome.scene_reveals = vec![crate::scene::chrome_state::ChromeSceneReveal {
+                id: 2, clip: 1., opacity: 0.4,
+            }];
+            fresh_frame(&mut state);
+            assert_eq!(state.sample_pixels(40, 40, 1, 1), reference.sample_pixels(40, 40, 1, 1),
+                "an unrelated reveal must preserve canvas blending, backdrop={backdrop}");
+            if backdrop {
+                let faded = state.sample_pixels(630, 40, 1, 1);
+                state.scene_presentation.reject_gpu_scratch = true;
+                fresh_frame(&mut state);
+                let fallback = state.sample_pixels(630, 40, 1, 1);
+                assert!(fallback.iter().zip(&faded).all(|(a, b)| a.abs_diff(*b) <= 1),
+                    "the fallback must retain the active reveal: {fallback:?} vs {faded:?}");
+                state.scene_presentation.reject_gpu_scratch = false;
+            }
+            state.chrome.scene_reveals.clear();
             state.set_modifier_group(&[1], 256., 0.);
             preview(&mut state);
+            assert_eq!(state.sample_pixels(290, 40, 1, 1), reference.sample_pixels(34, 40, 1, 1),
+                "partial drag must preserve canvas blending, backdrop={backdrop}");
             position(&mut state, 266.);
             state.clean_modifiers();
             fresh_frame(&mut state);

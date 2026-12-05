@@ -60,7 +60,7 @@ describe('roundedRectPathD', () => {
   });
 
   it('lets a corner whose neighbour asks nothing take the whole edge', () => {
-    // CRY-127's reproduction, exported: 100 × 300 with a radius of 100 on the
+    // The uneven-corner reproduction, exported: 100 × 300 with a radius of 100 on the
     // top-left corner only. The exported fill has to be the shape the canvas
     // fill draws — and the border drawn around it — rather than a third
     // reading that cuts every corner to half the SHORTER side, 50.

@@ -124,38 +124,23 @@ describe('DirtyTracker', () => {
     expect(flags.nodes.size).toBe(0);
   });
 
-  describe('hasPending', () => {
-    it('is false on a fresh tracker', () => {
-      const dt = new DirtyTracker(mockProvider());
-      expect(dt.hasPending()).toBe(false);
-    });
+  it('clears drained work and keeps a mark queued after the flush', () => {
+    const tracker = new DirtyTracker(mockProvider());
+    expect(tracker.hasPending()).toBe(false);
 
-    it('is true after markAll and false again after flush', () => {
-      const dt = new DirtyTracker(mockProvider());
-      dt.markAll();
-      expect(dt.hasPending()).toBe(true);
-      dt.flush();
-      expect(dt.hasPending()).toBe(false);
-    });
+    tracker.markNode('n1');
+    expect(tracker.hasPending()).toBe(true);
+    expect(tracker.flush().nodes.has('n1')).toBe(true);
+    expect(tracker.hasPending()).toBe(false);
 
-    it('is true after markNode and false again after flush', () => {
-      const dt = new DirtyTracker(mockProvider());
-      dt.markNode('n1');
-      expect(dt.hasPending()).toBe(true);
-      dt.flush();
-      expect(dt.hasPending()).toBe(false);
-    });
+    tracker.markAll();
+    expect(tracker.hasPending()).toBe(true);
+    tracker.flush();
+    expect(tracker.hasPending()).toBe(false);
 
-    it('reflects a markAll fired AFTER a flush (error-recovery path)', () => {
-      const dt = new DirtyTracker(mockProvider());
-      dt.markAll();
-      dt.flush();
-      expect(dt.hasPending()).toBe(false);
-      // Simulate LodSystem.update / error-recovery markAll happening after the
-      // frame's flush — the tracker must report pending so the loop re-arms.
-      dt.markAll();
-      expect(dt.hasPending()).toBe(true);
-    });
+    // Recovery can queue more work after the current frame already flushed.
+    tracker.markAll();
+    expect(tracker.hasPending()).toBe(true);
   });
 
   it('detects scene version change via poll', () => {

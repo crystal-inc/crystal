@@ -1,3 +1,12 @@
+import {
+  prepareLiveLookScene,
+  type LocalLookScene,
+} from './prepareLiveLookScene';
+import {
+  agentSceneSourceMatcher,
+  revisionSceneSource,
+  type LiveSceneSource,
+} from './matchLiveAgentScene';
 import { collectLookPrograms } from './collectLookPrograms';
 import {
   LOCAL_AGENT_RENDER_RESULT_LIMITS,
@@ -6,15 +15,20 @@ import {
   type LocalAgentEditorRequest,
   type LocalAgentRenderResult,
 } from '@repo/api-contracts/local-ai/helper';
-import { parse, referencedImageKeys } from '@repo/crystal-format';
 import {
-  buildRasterScene,
+  canonicalProgramDefinition,
+  parse,
+  referencedImageKeys,
+} from '@repo/crystal-format';
+import {
+  materializeRasterScene,
+  prepareRasterSceneScope,
   rootPaintsNothing,
   sceneImageKeys,
   subtreeIds,
 } from '@repo/design-render/rasterScene';
 import { getNodeRotatedVisualBounds } from '@repo/engine/geometry';
-import { AtomicError, WorkspaceActionRunner } from '@repo/workspace';
+import { projectedSceneGraph } from '@repo/renderer/rendering/helpers/projectedSceneGraph';
 import {
   createNativeSceneResourceBundle,
   encodeNativeSceneSnapshot,
@@ -23,11 +37,13 @@ import {
   type NativeSceneImageResourceV1,
 } from '@repo/engine/serialization';
 import {
+  bytesToBase64,
   computeImageHash,
   createCanonicalByteArray,
   isStoredImageKey,
   devTrace,
   devTraceId,
+  measureDevWork,
 } from '@repo/shared';
 import { localAgentEditorWork } from './localAgentEditorWork';
 import { captureLiveLook, type LocalLookCapture } from './captureLiveLook';
@@ -91,10 +107,9 @@ const failure = (
 });
 
 /**
- * Draws the design in the request the way the canvas would: its `.crystal` text is materialized
- * on its own (never the open document), the canvas's scene-geometry projection settles it with
- * the canvas's text metrics and font residency, and the editor's detached render-core rasterizer
- * paints the requested roots into one picture no larger than `maxEdgePx` on its longer edge.
+ * Draw the requested design using the editor's font residency and canonical layout.
+ * A canvas at the request's revision, or one matching its text, exports independent
+ * frames directly. Other scopes render in isolation from the request-owned document.
  */
 export async function renderLocalLook(
   request: RenderRequest,
@@ -120,7 +135,6 @@ export async function renderLocalLook(
   };
   const provider = deps.provider;
   if (!provider) throw canvasNotReady();
-  work.start('parse', 'sync');
   const checked = LocalAgentEditorRequestSchema.safeParse(request);
   if (!checked.success)
     return failure(
@@ -132,13 +146,119 @@ export async function renderLocalLook(
         : 'render-failed',
       'invalid request-owned render resources',
     );
+  const canvas = deps.liveCanvas;
+  const canCapture =
+    canvas?.document.id === request.documentId &&
+    !!canvas.getEngine() &&
+    !!canvas.getExportChannel()?.exportSelection;
+  // At the helper's revision the open canvas holds the request; no text is read.
+  if (canCapture && request.revision !== undefined) {
+    work.start('build', 'sync');
+    const source = revisionSceneSource(canvas, request.revision, request.rootIds, 'exact', LOCAL_LOOK_MAX_NODES);
+    const candidate = measureDevWork(
+      'agent.look.prepare-live',
+      () =>
+        prepareLiveLookScene(
+          canvas,
+          request,
+          LOCAL_LOOK_MAX_NODES,
+          source,
+          { get(id) {
+            const def = canvas.document.programs.get(id);
+            return def && canonicalProgramDefinition(def);
+          } },
+        ),
+      () => ({ roots: request.rootIds.length }),
+    );
+    work.end(candidate ? 'completed' : 'failed');
+    const supplied = candidate && suppliedImages(request, new Set(sceneImageKeys(candidate.graph)));
+    if (candidate && supplied instanceof Map) {
+      tracePhase('prepare-revision');
+      return captureLookScene(candidate, {
+        request,
+        deps,
+        liveSource: () => source,
+        suppliedImages: supplied,
+        work,
+        tracePhase,
+      }, canvas);
+    }
+    // The request's own text decides what an image it supplies may be.
+    await candidate?.dispose();
+  }
+  work.start('parse', 'sync');
   deps.signal?.throwIfAborted();
   const parsed = parse(request.crystal, { mode: 'lenient' });
   work.end();
   tracePhase('parse');
   work.start('resources', 'sync', { itemCount: request.images?.length ?? 0 });
-  const referenced = referencedImageKeys(parsed.doc);
-  const suppliedImages = new Map<string, Uint8Array>();
+  const supplied = suppliedImages(request, referencedImageKeys(parsed.doc));
+  if (!(supplied instanceof Map)) return supplied;
+  work.end('completed', {
+    byteCount: [...supplied.values()].reduce(
+      (total, bytes) => total + bytes.byteLength,
+      0,
+    ),
+  });
+  const canPrepareLive = canCapture && parsed.diagnostics.length === 0;
+  work.start('build', canPrepareLive ? 'sync' : 'async');
+  const scope = prepareRasterSceneScope(parsed.doc, request);
+  const sourceMatcher = canvas?.document.id === request.documentId
+    ? agentSceneSourceMatcher(canvas, scope)
+    : undefined;
+  const context = {
+    request,
+    deps,
+    // Isolated preparation can discard unpainted or unavailable roots. Only that
+    // reduced selection needs its own dependency closure.
+    liveSource: (roots: readonly string[]) =>
+      sourceMatcher &&
+      (sameMembers(roots, scope.rootIds)
+        ? sourceMatcher
+        : agentSceneSourceMatcher(
+            canvas!,
+            prepareRasterSceneScope(scope.document, { rootIds: [...roots] }),
+          )),
+    suppliedImages: supplied,
+    work,
+    tracePhase,
+  };
+  const candidate = canPrepareLive && sourceMatcher
+    ? measureDevWork(
+        'agent.look.prepare-live',
+        () =>
+          prepareLiveLookScene(
+            canvas,
+            scope,
+            LOCAL_LOOK_MAX_NODES,
+            sourceMatcher,
+            { get: (id) => scope.document.programs?.get(id) },
+          ),
+        () => ({ nodes: parsed.doc.nodes.size, roots: request.rootIds.length }),
+      )
+    : undefined;
+  if (candidate) {
+    work.end();
+    return captureLookScene(candidate, context, canvas);
+  }
+  if (canPrepareLive) work.start('build', 'async');
+  const built = await materializeRasterScene(scope, LOCAL_LOOK_MAX_NODES);
+  work.end(built.ok ? 'completed' : 'failed');
+  if (!built.ok) return failure(built.reason, built.detail);
+  const { scene } = built;
+  return captureLookScene(
+    { ...scene, programs: scene.workspace.programs },
+    context,
+    canvas,
+  );
+}
+
+/** The image bytes a request supplies, each referenced by its design and true to its key. */
+function suppliedImages(
+  request: RenderRequest,
+  referenced: ReadonlySet<string>,
+): Map<string, Uint8Array> | LocalAgentRenderResult {
+  const supplied = new Map<string, Uint8Array>();
   for (const resource of request.images ?? []) {
     if (!referenced.has(resource.key))
       return failure(
@@ -153,24 +273,41 @@ export async function renderLocalLook(
       computeImageHash(bytes) !== resource.key
     )
       return failure('render-failed', 'request-owned image checksum mismatch');
-    suppliedImages.set(resource.key, bytes);
+    supplied.set(resource.key, bytes);
   }
-  work.end('completed', {
-    byteCount: [...suppliedImages.values()].reduce(
-      (total, bytes) => total + bytes.byteLength,
-      0,
-    ),
-  });
-  work.start('build', 'async');
-  const built = await buildRasterScene(parsed.doc, {
-    ...(request.pageId === undefined ? {} : { pageId: request.pageId }),
-    rootIds: request.rootIds,
-    maxNodes: LOCAL_LOOK_MAX_NODES,
-  });
-  work.end(built.ok ? 'completed' : 'failed');
-  if (!built.ok) return failure(built.reason, built.detail);
-  const { scene } = built;
+  return supplied;
+}
+
+function sameMembers(left: readonly string[], right: readonly string[]): boolean {
+  const members = new Set(left);
+  return members.size === new Set(right).size && right.every((id) => members.has(id));
+}
+
+async function captureLookScene(
+  scene: LocalLookScene,
+  {
+    request,
+    deps,
+    liveSource,
+    suppliedImages,
+    work,
+    tracePhase,
+  }: {
+    request: RenderRequest;
+    deps: LocalLookDeps;
+    /** What certifies the open canvas for these selected roots, when it may draw them. */
+    liveSource: (roots: readonly string[]) => LiveSceneSource | undefined;
+    suppliedImages: ReadonlyMap<string, Uint8Array>;
+    work: ReturnType<typeof localAgentEditorWork>;
+    tracePhase: (phase: string) => void;
+  },
+  canvas: CanvasSession | undefined,
+): Promise<LocalAgentRenderResult> {
   tracePhase('build-scene');
+  devTrace('design-agent.look-scene-prepared', () => ({
+    source: scene.live ? 'open-canvas' : 'request',
+    rootCount: scene.roots.length,
+  }));
   try {
     const { graph } = scene;
     const diagnostics = new Set(scene.diagnostics);
@@ -237,8 +374,16 @@ export async function renderLocalLook(
     // Programs this look draws nothing for before any renderer runs.
     const unrendered: ProgramNotDrawn[] = [];
     try {
-      const snapshot = encodeNativeSceneSnapshot(graph, snapshotRoots);
-      const programs = collectLookPrograms(snapshot, scene.workspace.programs);
+      const preparedSnapshot = scene.live?.snapshot;
+      const snapshot =
+        preparedSnapshot &&
+        snapshotRoots.length === preparedSnapshot.rootIds.length &&
+        snapshotRoots.every(
+          (id, index) => id === preparedSnapshot.rootIds[index],
+        )
+          ? preparedSnapshot
+          : encodeNativeSceneSnapshot(graph, snapshotRoots);
+      const programs = collectLookPrograms(snapshot, scene.programs);
       if (programs.omittedIds.length > 0)
         diagnostics.add(`programs-omitted:${programs.omittedIds.length}`);
       for (const id of programs.undefinedIds)
@@ -301,20 +446,24 @@ export async function renderLocalLook(
       };
       // The canvas reports no program it refused, so a look that uses programs is drawn in an
       // isolated session, which reports each one (`program-not-drawn:` diagnostics).
-      const live =
+      const expected =
         !usesPrograms &&
-        deps.liveCanvas?.document.id === request.documentId &&
+        canvas?.document.id === request.documentId &&
         missingImages.length === 0 &&
         fonts.missing.length === 0 &&
         (request.images ?? []).every((image) => isStoredImageKey(image.key))
-          ? await captureLiveLook(
-              rasterRequest,
-              parsed.doc,
-              deps.liveCanvas,
-              deps.pngComposer,
-              deps.observer,
-            )
-          : null;
+          ? (scene.live?.source ?? liveSource(selectedRoots))
+          : undefined;
+      // A miss renders this scene in isolation: a prepared live snapshot is already certified.
+      const live = expected
+        ? await captureLiveLook(
+            rasterRequest,
+            expected,
+            canvas!,
+            deps.pngComposer,
+            deps.observer,
+          )
+        : null;
       tracePhase(live ? 'capture-live' : 'capture-isolated');
       rendered = live
         ? { ok: true, artifact: live }
@@ -343,35 +492,28 @@ export async function renderLocalLook(
       );
     // Reuse the renderer's settled layout for metadata; no second measurement or render.
     work.start('geometry', 'async');
-    const geometryLabel = 'Local look final geometry';
-    const geometryResult = await new WorkspaceActionRunner(scene.workspace, {
-      ownerId: 'local-look-preview',
-    }).run(geometryLabel, (mutation) => {
-      const previewGraph = mutation.scene(scene.pageId);
-      for (const { id, transform } of frame.geometry) {
-        previewGraph.updateComponent(id, 'transform', transform, {
-          preserveFractionalTransform: true,
-        });
-      }
-    });
-    if (!geometryResult.ok)
-      throw new AtomicError(
-        geometryLabel,
-        geometryResult.error.cause,
-        geometryResult.error.rolledBack,
-        geometryResult.error.cleanupErrors,
-      );
     const { bounds, scale } = frame;
+    const settled = new Map(
+      frame.geometry.map(({ id, transform }) => [id, transform]),
+    );
     const rootBounds = new Map(
-      paintedRoots.map((id) => [id, getNodeRotatedVisualBounds(graph, id)]),
+      frame.roots.map(({ id, bounds }) => [id, bounds]),
     );
+    // Nested requested roots are painted by their ancestor. Frame them through the
+    // same settled transforms without replaying layout as document edits.
+    const settledGraph = projectedSceneGraph(graph, (id) => {
+      const node = graph.getNode(id);
+      const transform = settled.get(id);
+      return node && transform
+        ? { ...node, components: { ...node.components, transform } }
+        : node;
+    });
     const geometry: [string, ReturnType<typeof rotatedBox>][] = nodeIds.map(
-      (id) => [id, rotatedBox(graph.getNode(id)!.components.transform)],
+      (id) => [id, rotatedBox(settled.get(id) ?? stated.get(id)!)],
     );
-    const geometryChangedIds = nodeIds.filter(
-      (id) =>
-        !sameBox(stated.get(id)!, graph.getNode(id)!.components.transform),
-    );
+    const geometryChangedIds = geometry
+      .filter(([id, box]) => !sameBox(stated.get(id)!, box))
+      .map(([id]) => id);
     // One entry per program, whatever the session reported more than once.
     const programsNotDrawn = new Map<
       string,
@@ -413,7 +555,8 @@ export async function renderLocalLook(
       // device rect render-core actually exported (which snaps to whole pixels and may differ
       // by a pixel). Multi-root capture shares one raster job, preserving those edge pixels.
       roots: paintedRoots.map((id) => {
-        const root = rootBounds.get(id)!;
+        const root =
+          rootBounds.get(id) ?? getNodeRotatedVisualBounds(settledGraph, id);
         return {
           id,
           bounds: root,
@@ -680,13 +823,6 @@ export async function collectLookImages(
     slowestItemMs,
   });
   return { images, missingImages };
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let offset = 0; offset < bytes.length; offset += 0x8000)
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
-  return btoa(binary);
 }
 
 function describeFailure(failure: SceneRasterizerBoundaryFailureV1): string {

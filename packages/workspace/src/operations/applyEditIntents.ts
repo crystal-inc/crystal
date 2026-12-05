@@ -34,7 +34,7 @@ export interface ApplyEditIntentsInput {
  * the caller's Workspace action so the whole batch rolls back as one unit.
  */
 export function applyEditIntents(
-  doc: WorkspaceDoc,
+  doc: Pick<WorkspaceDoc, 'componentIndex'>,
   mutation: WorkspaceMutationContext,
   input: ApplyEditIntentsInput,
 ): readonly PlannedEditIntent[] {
@@ -43,7 +43,7 @@ export function applyEditIntents(
 
 /** @internal Shared executor for already-authorized Workspace operation paths. */
 export function applyEditIntentsToGraph(
-  doc: WorkspaceDoc,
+  doc: Pick<WorkspaceDoc, 'componentIndex'>,
   graph: SceneGraphLike,
   input: ApplyEditIntentsInput,
 ): readonly PlannedEditIntent[] {

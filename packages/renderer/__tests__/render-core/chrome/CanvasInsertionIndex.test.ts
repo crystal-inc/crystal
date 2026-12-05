@@ -102,25 +102,28 @@ function expectParity(
 }
 
 describe('indexed canvas insertion', () => {
-  it('preserves exact depth, stacking and affine rules for cursor points', () => {
+  it('preserves stacking, acceptance, and the drawn affine box', () => {
     const setup = fixture();
     expectParity(setup);
-    expect(
-      findCanvasInsertionTarget(
-        setup.context,
-        effectiveSceneGraph(setup.graph, setup.localScene),
-        { x: 410, y: 35 },
-      ),
-    ).toBe(setup.rotatedChild.id);
     expectParity(setup, { pointTolerance: 12 });
     expectParity(setup, {
       excluded: new Set([setup.front.id]),
     });
-  });
-
-  it('targets the drawn affine box instead of its untranslated local box', () => {
-    const setup = fixture();
     const graph = effectiveSceneGraph(setup.graph, setup.localScene);
+    const point = { x: 100, y: 60 };
+    expect(findCanvasInsertionTarget(setup.context, graph, point)).toBe(
+      setup.nested.id,
+    );
+    expect(
+      findCanvasInsertionTarget(setup.context, graph, point, {
+        accepts: (node) => node.id !== setup.nested.id,
+      }),
+    ).toBe(setup.front.id);
+    expect(
+      findCanvasInsertionTarget(setup.context, graph, point, {
+        excluded: new Set([setup.front.id]),
+      }),
+    ).not.toBe(setup.nested.id);
     // The 90° parent maps the child's local centre (15,15) to (410,35).
     expect(
       findCanvasInsertionTarget(setup.context, graph, { x: 410, y: 35 }),
@@ -131,6 +134,12 @@ describe('indexed canvas insertion', () => {
     expect(
       findCanvasInsertionTarget(setup.context, graph, { x: 330, y: 140 }),
     ).toBe(setup.rotated.id);
+
+    setup.graph.updateComponent(setup.front.id, 'appearance', { locked: true });
+    expect(findCanvasInsertionTarget(setup.context, graph, point)).not.toBe(
+      setup.nested.id,
+    );
+
     // The parent's visual AABB includes this corner, its actual box does not.
     setup.graph.updateComponent(setup.rotated.id, 'transform', {
       rotation: 45,
@@ -140,7 +149,7 @@ describe('indexed canvas insertion', () => {
     ).toBeNull();
   });
 
-  it('clips overflowing child targets through their ancestor contour', () => {
+  it('clips overflow, tests rounded ancestors, and rejects an empty rounded frame corner', () => {
     const setup = fixture();
     setup.graph.updateComponent(setup.front.id, 'children', {
       clipContent: true,
@@ -162,15 +171,15 @@ describe('indexed canvas insertion', () => {
     expect(
       findCanvasInsertionTarget(setup.context, graph, { x: 280, y: 65 }),
     ).toBe(setup.nested.id);
-  });
 
-  it('respects rounded clipping rather than only the ancestor box', () => {
-    const setup = fixture();
+    // Restore the authored clipping policy before testing its rounded contour.
+    setup.graph.updateComponent(setup.front.id, 'children', {
+      clipContent: true,
+    });
     setup.graph.updateComponent(setup.front.id, 'cornerRadius', {
       cornerRadius: uniformValue(50),
     });
     setup.graph.updateComponent(setup.nested.id, 'transform', { x: 0, y: 0 });
-    const graph = effectiveSceneGraph(setup.graph, setup.localScene);
     // (1,1) is in the child's box but cut away by the parent's rounded corner.
     expect(
       findCanvasInsertionTarget(setup.context, graph, { x: 76, y: 36 }),
@@ -178,6 +187,13 @@ describe('indexed canvas insertion', () => {
     expect(
       findCanvasInsertionTarget(setup.context, graph, { x: 110, y: 70 }),
     ).toBe(setup.nested.id);
+    setup.graph.removeNode(setup.nested.id);
+    expect(
+      findCanvasInsertionTarget(setup.context, graph, { x: 76, y: 36 }),
+    ).not.toBe(setup.front.id);
+    expect(
+      findCanvasInsertionTarget(setup.context, graph, { x: 150, y: 80 }),
+    ).toBe(setup.front.id);
   });
 
   it('uses the full skewed box and mirrored child position', () => {
@@ -226,8 +242,9 @@ describe('indexed canvas insertion', () => {
     ).toBe(setup.rotated.id);
   });
 
-  it('finds descendants moved outside indexed bounds by a live parent affine', () => {
+  it('finds descendants moved by presence and then independently by LocalScene', () => {
     const setup = fixture();
+    const getLocalPresence = setup.context.presence.getLocalPresence;
     setup.context.presence.getLocalPresence = () => ({
       gestureId: 'parent-preview',
       kind: 'local-transform',
@@ -255,33 +272,7 @@ describe('indexed canvas insertion', () => {
     expect(findCanvasInsertionTarget(setup.linearContext, graph, point)).toBe(
       setup.nested.id,
     );
-  });
-
-  it('preserves creation acceptance fallback and hard subtree exclusions', () => {
-    const setup = fixture();
-    const graph = effectiveSceneGraph(setup.graph, setup.localScene);
-    const point = { x: 100, y: 60 };
-    expect(findCanvasInsertionTarget(setup.context, graph, point)).toBe(
-      setup.nested.id,
-    );
-    expect(
-      findCanvasInsertionTarget(setup.context, graph, point, {
-        accepts: (node) => node.id !== setup.nested.id,
-      }),
-    ).toBe(setup.front.id);
-    expect(
-      findCanvasInsertionTarget(setup.context, graph, point, {
-        excluded: new Set([setup.front.id]),
-      }),
-    ).not.toBe(setup.nested.id);
-    setup.graph.updateComponent(setup.front.id, 'appearance', { locked: true });
-    expect(findCanvasInsertionTarget(setup.context, graph, point)).not.toBe(
-      setup.nested.id,
-    );
-  });
-
-  it('still finds containers moved by an uncommitted preview and their descendants', () => {
-    const setup = fixture();
+    setup.context.presence.getLocalPresence = getLocalPresence;
     const owner = setup.localScene.forOwner('insertion-test');
     owner.overrideNode(setup.front.id, { transform: { x: 260 } });
     owner.addGhost(
@@ -297,19 +288,7 @@ describe('indexed canvas insertion', () => {
     owner.clear();
   });
 
-  it('uses the current graph after a commit arrives before the index update', () => {
-    const setup = fixture();
-    const added = createTestNode('frame', {
-      transform: { x: 720, y: 10, width: 80, height: 80 },
-    });
-    setup.graph.addNode(added);
-    const projected = effectiveSceneGraph(setup.graph, setup.localScene);
-    expect(
-      findCanvasInsertionTarget(setup.context, projected, { x: 750, y: 40 }),
-    ).toBe(added.id);
-  });
-
-  it('reindexes nested targets when only their parent is marked dirty', () => {
+  it('reindexes a parent-only change and finds a later commit before index update', () => {
     const setup = fixture();
     setup.graph.updateComponent(setup.front.id, 'transform', { x: 800 });
     reconcileInsertionIndex(
@@ -326,6 +305,18 @@ describe('indexed canvas insertion', () => {
         { x: 830, y: 65 },
       ),
     ).toBe(setup.nested.id);
+
+    const projected = effectiveSceneGraph(setup.graph, setup.localScene);
+    const point = { x: 750, y: 40 };
+    expect(findCanvasInsertionTarget(setup.context, projected, point)).toBeNull();
+    const added = createTestNode('frame', {
+      transform: { x: 720, y: 10, width: 80, height: 80 },
+    });
+    setup.graph.addNode(added);
+    expect(setup.context.insertionIndexVersion).not.toBe(setup.graph.getVersion());
+    expect(findCanvasInsertionTarget(setup.context, projected, point)).toBe(
+      added.id,
+    );
   });
 
   it('does not walk unrelated roots on each pointer movement', () => {
@@ -409,6 +400,67 @@ describe('indexed canvas insertion', () => {
     expect(reads).toBeLessThan(20);
   });
 
+  it('prunes an excluded duplicate tree before reading any of its children', () => {
+    const setup = fixture();
+    const overlay = setup.localScene.forOwner('duplicate');
+    const root = createTestNode('frame');
+    overlay.addGhost(root, null);
+    const children = new Set<string>();
+    for (let i = 0; i < 200; i++) {
+      const node = createTestNode('frame');
+      children.add(node.id);
+      overlay.addGhost(node, root.id);
+    }
+    const projected = effectiveSceneGraph(setup.graph, setup.localScene);
+    let childReads = 0;
+    const counted = Object.assign(Object.create(projected) as typeof projected, {
+      getNode(id: string) {
+        if (children.has(id)) childReads++;
+        return projected.getNode(id);
+      },
+    });
+    const pointer = { x: 100, y: 60 };
+    const options = { excluded: new Set([root.id]) };
+    expect(findCanvasInsertionTarget(setup.context, counted, pointer, options)).toBe(
+      findCanvasInsertionTarget(setup.linearContext, projected, pointer, options),
+    );
+    expect(childReads).toBe(0);
+  });
+
+  it('finds live targets when ghost parents arrive later, move or are shadowed by another owner', () => {
+    const setup = fixture();
+    const owner = setup.localScene.forOwner('duplicate');
+    const other = setup.localScene.forOwner('remote-preview');
+    const root = createTestNode('frame', {
+      transform: { x: 600, y: 280, width: 150, height: 120 },
+    });
+    const nested = createTestNode('frame', {
+      transform: { x: 20, y: 20, width: 60, height: 45 },
+    });
+    const leaf = createTestNode('frame', {
+      transform: { x: 2, y: 2, width: 18, height: 15 },
+    });
+    const projected = effectiveSceneGraph(setup.graph, setup.localScene);
+    const check = (x: number, y: number, expected: string | null) => {
+      const point = { x, y };
+      expect(findCanvasInsertionTarget(setup.context, projected, point)).toBe(expected);
+      expect(findCanvasInsertionTarget(setup.linearContext, projected, point)).toBe(expected);
+    };
+    owner.addGhost(nested, root.id);
+    other.addGhost(leaf, nested.id);
+    owner.addGhost(root, null);
+    check(626, 306, leaf.id);
+    owner.reparent(nested.id, null, 'z');
+    other.addGhost({ ...nested, components: {
+      ...nested.components, transform: { ...nested.components.transform, x: 600, y: 470 },
+    } }, null);
+    check(606, 476, leaf.id);
+    other.clear();
+    check(26, 26, nested.id);
+    owner.remove(root.id);
+    check(26, 26, nested.id);
+  });
+
   it('builds the shared ancestor path once for deeply nested targets', () => {
     const graph = createStandaloneSceneGraph();
     let parentId: string | null = null;
@@ -468,22 +520,5 @@ describe('indexed canvas insertion', () => {
     );
     expect(nodeReads).toBeLessThan(1_000);
     expect(ancestorReads).toBe(0);
-  });
-});
-
-describe('insertion frame body', () => {
-  it('does not count the empty rounded corner as entering a frame', () => {
-    const setup = fixture();
-    setup.graph.updateComponent(setup.front.id, 'cornerRadius', {
-      cornerRadius: { kind: 'uniform', value: 50 },
-    });
-    setup.graph.removeNode(setup.nested.id);
-    const graph = effectiveSceneGraph(setup.graph, setup.localScene);
-    expect(
-      findCanvasInsertionTarget(setup.context, graph, { x: 76, y: 36 }),
-    ).not.toBe(setup.front.id);
-    expect(
-      findCanvasInsertionTarget(setup.context, graph, { x: 150, y: 80 }),
-    ).toBe(setup.front.id);
   });
 });

@@ -234,10 +234,17 @@ it('refuses with the helper’s reason when the document cannot be mirrored', as
 
 it('answers the agent’s editor requests once per host while any of its documents is open', async () => {
   const handlers: string[] = [];
+  const work = { held: 0 };
   const documents = createLocalAgentDocuments({
     editorRequestHandler: (findDocument) => async (request) => {
       handlers.push(findDocument(request.documentId)?.id ?? 'none');
       return { op: 'geometry', boxes: [], textExtents: [], substitutedFontIds: [], diagnostics: [] };
+    },
+    retainEditorWork: () => {
+      work.held += 1;
+      return () => {
+        work.held -= 1;
+      };
     },
   });
   const host = fakeHost();
@@ -250,6 +257,7 @@ it('answers the agent’s editor requests once per host while any of its documen
   const closeFirst = documents.register(bindLocalAgentTestDocument(doc), host);
   const closeSecond = documents.register(bindLocalAgentTestDocument(second), host);
   expect(host.handleEditorRequests).toHaveBeenCalledTimes(1);
+  expect(work.held).toBe(1);
 
   const [handler] = host.handleEditorRequests.mock.calls[0] as unknown as [
     (request: { documentId: string; libraryId: string }, signal: AbortSignal) => Promise<unknown>,
@@ -259,8 +267,10 @@ it('answers the agent’s editor requests once per host while any of its documen
 
   closeFirst();
   expect(released).not.toHaveBeenCalled();
+  expect(work.held).toBe(1);
   closeSecond();
   expect(released).toHaveBeenCalledTimes(1);
+  expect(work.held).toBe(0);
 });
 
 it('requires the exact library and cancels a queued Ready for dev write when the last editor closes', async () => {
@@ -293,7 +303,13 @@ it('requires the exact library and cancels a queued Ready for dev write when the
     handler({ ...request, libraryId: 'other-library' }, signal),
   ).rejects.toMatchObject({ code: 'NOT_OPEN' });
 
-  const blocked = Promise.withResolvers<void>();
+  let release!: () => void;
+  const blocked = {
+    promise: new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+    resolve: () => release(),
+  };
   const action = runWorkspaceAction(
     doc,
     'Pending authoring action',

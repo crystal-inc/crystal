@@ -1,5 +1,5 @@
 import { componentNodeAddressKey } from '@repo/engine/scene';
-import { devTrace, getDevTraceStore } from '@repo/shared';
+import { devTrace, getDevTraceStore, measureDevWork } from '@repo/shared';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { RealtimeAuthor } from '@repo/api-contracts';
 
@@ -17,6 +17,8 @@ export type WorkspaceCanonicalCommit = Pick<
   WorkspaceCanonicalActivity,
   'generation' | 'serverSequence' | 'stateHash' | 'author'
 >;
+// Activity decorates only a bounded sample of a canonical commit.
+const ACTIVITY_SAMPLE = { maxInstances: 4096, maxAncestorVisits: 32768 };
 type Listener = (activity: WorkspaceCanonicalActivity) => void;
 type ListenerOrder = 'presentation' | 'after-presentation';
 type DocumentObservers = Record<ListenerOrder, Set<Listener>>;
@@ -55,7 +57,10 @@ export function publishWorkspaceCanonicalActivity(
   const entry = observers.get(document);
   if (!entry) return;
   // All views need their reveal deadlines before a store releases committed outlines.
-  for (const listener of [...entry.presentation, ...entry['after-presentation']]) {
+  for (const listener of [
+    ...entry.presentation,
+    ...entry['after-presentation'],
+  ]) {
     try {
       listener(activity);
     } catch (error) {
@@ -77,16 +82,18 @@ export function observeWorkspaceCanonicalApply(
   const tracing =
     commit.author?.kind === 'agent' && getDevTraceStore() !== null;
   const started = tracing ? performance.now() : 0;
-  publishWorkspaceCanonicalActivity(document, {
-    ...commit,
-    phase: 'before',
-    nodeIds: [],
-    delivery: 'live',
-  });
+  measureDevWork('workspace.canonical.before-observers', () =>
+    publishWorkspaceCanonicalActivity(document, {
+      ...commit,
+      phase: 'before',
+      nodeIds: [],
+      delivery: 'live',
+    }),
+  );
   const afterBefore = tracing ? performance.now() : 0;
   const changed = new Map<string, { pageId: string; nodeId: string }>();
   const record = (target: { pageId: string; nodeId: string }) => {
-    if (changed.size < 4096)
+    if (changed.size < ACTIVITY_SAMPLE.maxInstances)
       changed.set(componentNodeAddressKey(target), target);
   };
   const pages = document.getPages();
@@ -100,12 +107,15 @@ export function observeWorkspaceCanonicalApply(
     );
   releases.push(
     document.componentRegistry.subscribeComponentIndex((change) => {
-      for (const address of document.componentRegistry.affectedInstances(change))
+      for (const address of document.componentRegistry.affectedInstances(
+        change,
+        ACTIVITY_SAMPLE,
+      ))
         record(address);
     }),
   );
   try {
-    apply();
+    measureDevWork('workspace.canonical.apply', apply);
   } finally {
     for (const release of releases) release();
   }
@@ -114,19 +124,24 @@ export function observeWorkspaceCanonicalApply(
   for (const page of document.getPages()) {
     if (existingPages.has(page.id) || !page.isSceneGraphLoaded) continue;
     for (const nodeId of page.sceneGraph.getAllNodes().keys()) {
-      if (changed.size >= 4096) break;
+      if (changed.size >= ACTIVITY_SAMPLE.maxInstances) break;
       record({ pageId: page.id, nodeId });
     }
   }
   const targets = [...changed.values()];
   const beforeApplied = tracing ? performance.now() : 0;
-  publishWorkspaceCanonicalActivity(document, {
-    ...commit,
-    phase: 'applied',
-    nodeIds: [...new Set(targets.map((target) => target.nodeId))],
-    targets,
-    delivery: 'live',
-  });
+  measureDevWork(
+    'workspace.canonical.applied-observers',
+    () =>
+      publishWorkspaceCanonicalActivity(document, {
+        ...commit,
+        phase: 'applied',
+        nodeIds: [...new Set(targets.map((target) => target.nodeId))],
+        targets,
+        delivery: 'live',
+      }),
+    () => ({ targets: targets.length, pages: pages.length }),
+  );
   if (tracing) {
     const finished = performance.now();
     devTrace('design-agent.canonical-apply', () => ({

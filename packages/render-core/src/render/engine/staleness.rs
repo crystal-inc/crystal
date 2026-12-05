@@ -114,10 +114,11 @@ pub(super) fn tile_content_hash(
 ) -> u64 {
     const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
     let world_rect = tile_baked_world_rect(tile, bake_factor);
-    let mut ids: Vec<u32> = grid.ids_in_world(&world_rect).into_iter().collect();
-    ids.sort_unstable();
+    let mut region = super::region_scratch::RegionScratch::acquire();
+    region.query(grid, &world_rect, pool);
+    region.ids.sort_unstable();
     let mut h: u64 = 0xcbf2_9ce4_8422_2325; // FNV-1a offset basis
-    for id in ids {
+    for &id in &region.ids {
         h = (h ^ id as u64).wrapping_mul(FNV_PRIME);
         if let Some(shape) = pool.get(id) {
             let eff = modifiers.effective_local(shape);
@@ -302,10 +303,13 @@ pub(super) fn count_phantom_pixels(
         // method (not `image_snapshot().read_pixels`) — the latter fails silently on
         // a GPU-backed surface; `Surface::read_pixels` does the proper context
         // read-back (same path as `read_screen_rgba_for_test`).
-        let Some(cached) = textures.get_mut(tile) else {
-            continue;
-        };
-        if !cached.read_pixels(&read_info, &mut cached_px, row_bytes, (0, 0)) {
+        if let Some(cached) = textures.get_mut(tile) {
+            if !cached.read_pixels(&read_info, &mut cached_px, row_bytes, (0, 0)) {
+                continue;
+            }
+        } else if textures.contains(tile) {
+            cached_px.fill(0);
+        } else {
             continue;
         }
 

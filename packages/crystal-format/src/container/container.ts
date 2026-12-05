@@ -1,10 +1,4 @@
-import {
-  strFromU8,
-  strToU8,
-  unzipSync,
-  zipSync,
-  type UnzipFileFilter,
-} from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { sha256 } from '@repo/shared';
 import type {
   WorkspaceFontMetadata,
@@ -72,22 +66,33 @@ const FONTS = 'assets/fonts/';
 /** An image key or font id safe to use as a zip entry name — no path traversal, no separators. */
 const SAFE_KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,200}$/;
 
+export function isSafeAssetKey(key: string): boolean {
+  return SAFE_KEY.test(key);
+}
+
 export function pack(bundle: CrystalBundle): Uint8Array {
   const design = strToU8(bundle.text);
-  const entries: Record<string, Uint8Array> = { [DESIGN]: design };
+  const entries: Record<string, Uint8Array> = {};
+  const fits = entrySizeBudget(MAX_ENTRY_BYTES, MAX_CONTAINER_BYTES);
+  const addEntry = (name: string, bytes: Uint8Array) => {
+    if (!fits(bytes.byteLength))
+      throw new Error(`pack: "${name}" exceeds the .crystal size limit`);
+    entries[name] = bytes;
+  };
+  addEntry(DESIGN, design);
   const manifest: CrystalManifest = {
     formatVersion: 1,
     design: { sha256: sha256(design), byteLength: design.byteLength },
     images: [...bundle.images].map(([key, bytes]) => {
-      if (!SAFE_KEY.test(key))
+      if (!isSafeAssetKey(key))
         throw new Error(`pack: unsafe image key "${key}"`);
-      entries[`${IMAGES}${key}`] = bytes;
+      addEntry(`${IMAGES}${key}`, bytes);
       return { key, sha256: sha256(bytes), byteLength: bytes.byteLength };
     }),
     fonts: bundle.fonts.map((font) => {
-      if (!SAFE_KEY.test(font.id))
+      if (!isSafeAssetKey(font.id))
         throw new Error(`pack: unsafe font id "${font.id}"`);
-      entries[`${FONTS}${font.id}`] = font.bytes;
+      addEntry(`${FONTS}${font.id}`, font.bytes);
       return {
         ...fontMetadata(font),
         sha256: sha256(font.bytes),
@@ -95,8 +100,11 @@ export function pack(bundle: CrystalBundle): Uint8Array {
       };
     }),
   };
-  entries[MANIFEST] = strToU8(JSON.stringify(manifest, null, 2));
-  return zipSync(entries, { level: 6 });
+  addEntry(MANIFEST, strToU8(JSON.stringify(manifest, null, 2)));
+  const file = zipSync(entries, { level: 6 });
+  if (file.byteLength > MAX_CONTAINER_BYTES)
+    throw new Error(`pack: container exceeds ${MAX_CONTAINER_BYTES} bytes`);
+  return file;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -113,7 +121,7 @@ function isManifestImage(
   return (
     isRecord(value) &&
     typeof value.key === 'string' &&
-    SAFE_KEY.test(value.key) &&
+    isSafeAssetKey(value.key) &&
     typeof value.sha256 === 'string' &&
     isFiniteNonNegativeInteger(value.byteLength)
   );
@@ -125,7 +133,7 @@ function isManifestFont(
   return (
     isRecord(value) &&
     typeof value.id === 'string' &&
-    SAFE_KEY.test(value.id) &&
+    isSafeAssetKey(value.id) &&
     typeof value.family === 'string' &&
     typeof value.weight === 'number' &&
     Number.isFinite(value.weight) &&
@@ -181,30 +189,28 @@ function isManifest(value: unknown): value is CrystalManifest {
   return true;
 }
 
-/**
- * `unzipSync`'s filter runs per-entry BEFORE that entry is inflated, using the declared
- * `originalSize` from the zip's own header — rejecting here means the bytes are never
- * materialised. Any entry over `maxEntryBytes`, or one that would push the running
- * decompressed total over `maxTotalBytes`, is excluded. An excluded entry the manifest still
- * lists then simply reads back as "missing", which the ordinary hash/length checks below
- * reject — there is no separate signal to plumb through for "too large".
- */
-function createEntrySizeFilter(
-  maxEntryBytes: number,
-  maxTotalBytes: number,
-): UnzipFileFilter {
+// The writer and reader use the same uncompressed entry and total limits.
+function entrySizeBudget(maxEntryBytes: number, maxTotalBytes: number) {
   let total = 0;
-  return (file) => {
+  return (size: number) => {
     if (
-      !Number.isFinite(file.originalSize) ||
-      file.originalSize < 0 ||
-      file.originalSize > maxEntryBytes
+      !Number.isFinite(size) ||
+      size < 0 ||
+      size > maxEntryBytes ||
+      total + size > maxTotalBytes
     )
       return false;
-    total += file.originalSize;
-    return total <= maxTotalBytes;
+    total += size;
+    return true;
   };
 }
+
+/** Why a container was refused: over a size limit, or not a valid container. */
+export type UnpackFailure = {
+  ok: false;
+  reason: 'too-large' | 'invalid';
+  error: string;
+};
 
 export interface UnpackOptions {
   /** Overrides `MAX_ENTRY_BYTES` for this call — tests use this to exercise the cap cheaply. */
@@ -216,15 +222,28 @@ function unpackChecked(
   maxEntryBytes: number,
 ):
   | { ok: true; bundle: CrystalBundle; manifest: CrystalManifest }
+  | UnpackFailure
   | { ok: false; error: string } {
   let entries: Record<string, Uint8Array>;
+  let oversized: string | null = null;
   try {
+    const fits = entrySizeBudget(maxEntryBytes, MAX_CONTAINER_BYTES);
     entries = unzipSync(bytes, {
-      filter: createEntrySizeFilter(maxEntryBytes, MAX_CONTAINER_BYTES),
+      filter: (entry) => {
+        if (fits(entry.originalSize)) return true;
+        oversized ??= entry.name;
+        return false;
+      },
     });
   } catch (error) {
     return { ok: false, error: `not a zip container: ${String(error)}` };
   }
+  if (oversized !== null)
+    return {
+      ok: false,
+      reason: 'too-large',
+      error: `entry "${oversized}" exceeds the .crystal size limit`,
+    };
   for (const name of Object.keys(entries)) {
     if (name === DESIGN || name === MANIFEST) continue;
     const key = name.startsWith(IMAGES)
@@ -232,7 +251,7 @@ function unpackChecked(
       : name.startsWith(FONTS)
         ? name.slice(FONTS.length)
         : null;
-    if (key === null || !SAFE_KEY.test(key))
+    if (key === null || !isSafeAssetKey(key))
       return { ok: false, error: `unexpected entry "${name}"` };
   }
   const manifestBytes = entries[MANIFEST];
@@ -321,10 +340,11 @@ export function unpack(
   options?: UnpackOptions,
 ):
   | { ok: true; bundle: CrystalBundle; manifest: CrystalManifest }
-  | { ok: false; error: string } {
+  | UnpackFailure {
   if (bytes.byteLength > MAX_CONTAINER_BYTES) {
     return {
       ok: false,
+      reason: 'too-large',
       error: `container exceeds ${MAX_CONTAINER_BYTES} bytes`,
     };
   }
@@ -334,8 +354,18 @@ export function unpack(
   // turns "meant to" into a guarantee — an oversight in validation degrades to a rejected
   // container instead of a thrown exception reaching the caller.
   try {
-    return unpackChecked(bytes, options?.maxEntryBytes ?? MAX_ENTRY_BYTES);
+    const result = unpackChecked(
+      bytes,
+      options?.maxEntryBytes ?? MAX_ENTRY_BYTES,
+    );
+    return result.ok || 'reason' in result
+      ? result
+      : { ...result, reason: 'invalid' };
   } catch (error) {
-    return { ok: false, error: `malformed container: ${String(error)}` };
+    return {
+      ok: false,
+      reason: 'invalid',
+      error: `malformed container: ${String(error)}`,
+    };
   }
 }

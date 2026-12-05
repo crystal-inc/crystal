@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { editorStorage, EDITOR_STORAGE_KEYS } from './editorStorage';
+import { SPACES_ENABLED } from '../editor-tabs/spacesEnabled';
 import { parseStoredWorkspaceRef } from '@/features/workspace-runtime/storedWorkspaceRef';
 const id = z.string().min(1);
 const reference = z.unknown().transform((value, context) => {
@@ -101,8 +102,22 @@ export function createEditorTabsStorage(ownerId: string) {
       const active = result.data.tabs.find(
         (tab) => tab.id === result.data.activeTabId,
       )?.resource;
+      // With Spaces off, saved browser and split tabs are not restored.
+      const tabs = SPACES_ENABLED
+        ? result.data.tabs
+        : result.data.tabs.filter((tab) => tab.resource.kind === 'canvas');
+      const kept = new Set(tabs.map((tab) => tab.id));
+      const activeKept =
+        result.data.activeTabId !== null && kept.has(result.data.activeTabId);
       return {
         ...result.data,
+        tabs,
+        activeTabId: activeKept
+          ? result.data.activeTabId
+          : (tabs[0]?.id ?? null),
+        tabActivationHistory: result.data.tabActivationHistory?.filter((id) =>
+          kept.has(id),
+        ),
         contextWorkspaceId:
           result.data.contextWorkspaceId ??
           (active?.kind === 'canvas'

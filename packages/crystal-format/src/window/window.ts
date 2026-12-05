@@ -1,3 +1,4 @@
+import { visitSceneHierarchy } from '@repo/engine/scene';
 import { createAgentReferenceView, type AgentReferenceView } from '../text/agentReferenceView';
 import { childrenOf, documentPrograms, parentKey } from '../model/document';
 import { elideDocumentInlineData } from '../model/inlineData';
@@ -105,13 +106,12 @@ function ancestorIds(doc: CrystalDocument, id: string): string[] {
  */
 function printedNodeIds(doc: CrystalDocument, pageIds: readonly string[], expanded: ReadonlySet<string>): Set<string> {
   const printed = new Set<string>();
-  const visit = (key: string): void => {
-    for (const id of childrenOf(doc, key)) {
+  for (const pageId of pageIds) {
+    visitSceneHierarchy(childrenOf(doc, parentKey(pageId, null)), id => {
       printed.add(id);
-      if (expanded.has(id)) visit(`node:${id}`);
-    }
-  };
-  for (const pageId of pageIds) visit(parentKey(pageId, null));
+      if (expanded.has(id)) return childrenOf(doc, `node:${id}`);
+    });
+  }
   return printed;
 }
 
@@ -271,17 +271,8 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
 
   // Every printed line's programs: the charged ones, plus any on a newly pulled page's
   // collapsed roots (uncharged, like those roots themselves — see the README).
-  const text = print(doc, { inlineReferences: true, agentReferences: references, pageIds: pages, collapse, omitTokens: options.omitTokens, programIds: [...printedPrograms, ...usedPrograms(printedNodeIds(doc, pages, expanded))] });
-
-  const collapsedIds = new Set<string>();
-  for (const pageId of pages) {
-    const visit = (key: string): void => {
-      for (const id of childrenOf(doc, key)) {
-        if (expanded.has(id)) visit(`node:${id}`);
-        else collapsedIds.add(id);
-      }
-    };
-    visit(parentKey(pageId, null));
-  }
+  const printed = printedNodeIds(doc, pages, expanded);
+  const text = print(doc, { inlineReferences: true, agentReferences: references, pageIds: pages, collapse, omitTokens: options.omitTokens, programIds: [...printedPrograms, ...usedPrograms(printed)] });
+  const collapsedIds = new Set([...printed].filter(id => !expanded.has(id)));
   return { text, includedIds: expanded, collapsedIds };
 }

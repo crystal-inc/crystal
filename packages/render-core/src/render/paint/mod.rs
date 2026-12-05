@@ -133,15 +133,18 @@ mod walk;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod lod_fidelity_tests;
 
 pub use cull::relevant_ids_for_tile;
+pub(crate) use cull::relevant_from_ids;
 pub use entry::{
     bake_program_effect_content, paint_export_root_slice, paint_export_roots, paint_export_subtree,
     paint_tile, snapshot_variant, try_paint_export_root_slice, try_paint_export_roots,
     try_paint_export_subtree,
 };
 pub(crate) use entry::{
-    paint_region, paint_region_root_slice, paint_viewport, paint_viewport_revealed,
+    paint_region, paint_region_root_slice, paint_viewport,
     RegionPaintPlan, ViewportPaintPlan,
 };
 
@@ -158,7 +161,6 @@ pub(crate) use program_effect::{
 };
 pub use telemetry::{reset_save_layer_count, save_layer_count};
 pub use walk::PaintWalkError;
-pub(crate) use walk::MAX_PAINT_DEPTH;
 
 #[cfg(test)]
 pub(crate) use entry::try_paint_layer_blur_source;
@@ -217,13 +219,25 @@ impl NormalizedOverrideIndex {
         }
     }
 
-    fn find(&self, source_id: u32, scope: &[u32], scope_start: usize) -> Option<usize> {
+    fn find(&self, source_id: u32, scope: &OverrideContext, scope_start: usize) -> Option<usize> {
         #[cfg(test)]
         self.lookup_count.fetch_add(1, Ordering::Relaxed);
-        self.by_source
-            .get(&source_id)?
-            .get(scope.get(scope_start..)?)
-            .copied()
+        let by_scope = self.by_source.get(&source_id)?;
+        let len = scope.scope_depth.checked_sub(scope_start)?;
+        if len == 0 {
+            return by_scope.get(&[][..]).copied();
+        }
+        // Materialize a lookup key only when this owner actually overrides the
+        // queried source. The active path shares its ancestors instead of
+        // storing a full copy of the path at every nested instance.
+        let mut suffix = Vec::with_capacity(len);
+        let mut cursor = Some(scope);
+        while let Some(layer) = cursor.filter(|layer| layer.scope_depth > scope_start) {
+            suffix.push(layer.scope_id);
+            cursor = layer.parent.as_deref();
+        }
+        suffix.reverse();
+        by_scope.get(suffix.as_slice()).copied()
     }
 
     #[cfg(test)]
@@ -489,10 +503,11 @@ pub struct OverrideContext<'a> {
     appearance: Option<InstanceAppearanceOverride<'a>>,
     normalized: &'a [InstanceNodeOverride],
     normalized_index: Arc<NormalizedOverrideIndex>,
-    parent: Option<&'a OverrideContext<'a>>,
+    parent: Option<Arc<OverrideContext<'a>>>,
     inherited_root: Option<(u32, u32)>,
-    scope: Vec<u32>,
-    scope_start: usize,
+    normalized_parent: Option<Arc<OverrideContext<'a>>>,
+    scope_id: u32,
+    scope_depth: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -507,7 +522,25 @@ struct InstanceAppearanceOverride<'a> {
 struct BorrowedOverrideLayers<'context, 'scene> {
     context: &'context OverrideContext<'scene>,
     id: u32,
-    current_scope: &'context [u32],
+}
+
+/// The paragraph this occurrence actually draws. Bounds, filter inputs and
+/// glyph drawing must use the same fallback while an override layout is pending.
+fn occurrence_paragraph<'a>(
+    pool: &dyn ShapeSource,
+    layouts: &'a dyn TextLayoutProvider,
+    overrides: Option<&OverrideContext>,
+    shape: &Shape,
+    size: (f32, f32),
+) -> Option<&'a crate::render::text::CachedText> {
+    overrides.and_then(|lens| {
+        let definition = shape.component_prop_refs.and_then(|refs| refs[1]);
+        let key = crate::render::text::OccurrenceTextLayoutKey::for_occurrence(
+            pool, shape.id, lens.text_source(shape.id, definition), shape.text.as_ref()?,
+            size, crate::render::text::text_stroke(&shape.strokes),
+        );
+        layouts.layout_override(shape.id, key)
+    }).or_else(|| layouts.layout(shape.id))
 }
 
 impl<'a> OverrideContext<'a> {
@@ -531,7 +564,7 @@ impl<'a> OverrideContext<'a> {
                         .filter_map(|e| e.program.as_ref().map(|p| p.wire_id)),
                 );
             }
-            current = context.parent;
+            current = context.parent.as_deref();
         }
         out
     }
@@ -545,7 +578,7 @@ impl<'a> OverrideContext<'a> {
         let mut current = Some(self);
         while let Some(context) = current {
             context.owner.hash(&mut hasher);
-            current = context.parent;
+            current = context.parent.as_deref();
         }
         // 0 is "no lens"; a real occurrence never answers it.
         hasher.finish().max(1)
@@ -570,8 +603,9 @@ impl<'a> OverrideContext<'a> {
             normalized_index: Arc::new(NormalizedOverrideIndex::build(normalized)),
             parent: None,
             inherited_root: None,
-            scope: Vec::new(),
-            scope_start: 0,
+            normalized_parent: None,
+            scope_id: 0,
+            scope_depth: 0,
         }
     }
 
@@ -605,19 +639,31 @@ impl<'a> OverrideContext<'a> {
             normalized_index: Arc::new(NormalizedOverrideIndex::build(normalized)),
             parent: None,
             inherited_root: None,
-            scope: Vec::new(),
-            scope_start: 0,
+            normalized_parent: None,
+            scope_id: 0,
+            scope_depth: 0,
         })
     }
 
+    #[cfg(test)]
     fn for_nested_instance(
         instance: &'a Shape,
         appearance_source: &'a Shape,
         source_id: u32,
         root_id: u32,
-        parent: Option<&'a OverrideContext<'a>>,
+        parent: Option<&OverrideContext<'a>>,
     ) -> Option<Self> {
-        let inherited_values = parent.map(|context| context.values_for(source_id));
+        Self::nested(instance, appearance_source, source_id, root_id, parent.cloned().map(Arc::new))
+    }
+
+    fn nested(
+        instance: &'a Shape,
+        appearance_source: &'a Shape,
+        source_id: u32,
+        root_id: u32,
+        parent: Option<Arc<OverrideContext<'a>>>,
+    ) -> Option<Self> {
+        let inherited_values = parent.as_deref().map(|context| context.values_for(source_id));
         let values = inherited_values
             .map(|binding| binding.values)
             .unwrap_or_else(|| instance.component_props.as_deref().unwrap_or(&[]));
@@ -633,11 +679,10 @@ impl<'a> OverrideContext<'a> {
         if values.is_empty() && mask == 0 && normalized.is_empty() && parent.is_none() {
             return None;
         }
-        let mut scope = parent
-            .map(|context| context.scope.clone())
-            .unwrap_or_default();
-        scope.push(source_id);
-        let scope_start = scope.len();
+        let scope_depth = parent.as_ref().map_or(1, |lens| lens.scope_depth + 1);
+        let normalized_parent = parent.as_ref().and_then(|lens| {
+            if lens.normalized.is_empty() { lens.normalized_parent.clone() } else { Some(lens.clone()) }
+        });
         Some(Self {
             owner: instance.id,
             values_source,
@@ -651,18 +696,22 @@ impl<'a> OverrideContext<'a> {
             }),
             normalized,
             normalized_index: Arc::new(NormalizedOverrideIndex::build(normalized)),
+            inherited_root: parent.as_ref().map(|_| (source_id, root_id)),
             parent,
-            inherited_root: parent.map(|_| (source_id, root_id)),
-            scope,
-            scope_start,
+            normalized_parent,
+            scope_id: source_id,
+            scope_depth,
         })
+    }
+
+    fn can_change_variant_contents(&self) -> bool {
+        !self.values.is_empty() || !self.normalized.is_empty() || self.normalized_parent.is_some()
     }
 
     fn values_for(&self, id: u32) -> ComponentValueBinding<'a> {
         let mut adapter = BorrowedOverrideLayers {
             context: self,
             id,
-            current_scope: &self.scope,
         };
         match reduce_ordered_override_layers(None, &mut adapter) {
             Ok(reduction) => reduction.values,
@@ -674,15 +723,7 @@ impl<'a> OverrideContext<'a> {
     /// The shared source remains immutable and only the one shape currently
     /// visited by the paint walk is cloned.
     pub(crate) fn apply_shape(&self, id: u32, base: &Shape) -> Option<Shape> {
-        self.apply_shape_in_scope(id, base, &self.scope)
-    }
-
-    fn apply_shape_in_scope(&self, id: u32, base: &Shape, current_scope: &[u32]) -> Option<Shape> {
-        let mut adapter = BorrowedOverrideLayers {
-            context: self,
-            id,
-            current_scope,
-        };
+        let mut adapter = BorrowedOverrideLayers { context: self, id };
         match reduce_ordered_override_layers(Some(base), &mut adapter) {
             Ok(reduction) => reduction.shape,
             Err(never) => match never {},
@@ -692,43 +733,31 @@ impl<'a> OverrideContext<'a> {
     fn visit_normalized_chain(
         &self,
         id: u32,
-        current_scope: &[u32],
+        current_scope: &OverrideContext,
         visit: &mut impl FnMut(OverrideRecordLayer<'a>),
     ) {
-        if let Some(parent) = self.parent {
-            parent.visit_normalized_chain(id, current_scope, visit);
+        // Collect only matching layers. Ancestors apply before descendants.
+        let mut matches = Vec::new();
+        let mut context = Some(self);
+        while let Some(layer) = context {
+            if let Some((index, record)) = layer.normalized_record_with_index(id, current_scope) {
+                matches.push(OverrideRecordLayer { owner: layer.owner, index, record });
+            }
+            context = layer.normalized_parent.as_deref();
         }
-        if let Some((index, record)) = self.normalized_record_with_index(id, current_scope) {
-            visit(OverrideRecordLayer {
-                owner: self.owner,
-                index,
-                record,
-            });
-        }
-    }
-
-    fn visit_instance_body_chain(
-        &self,
-        id: u32,
-        current_scope: &[u32],
-        visit: &mut impl FnMut(&'a InstanceNodeOverride),
-    ) {
-        if let Some(parent) = self.parent {
-            parent.visit_instance_body_chain(id, current_scope, visit);
-        }
-        if let Some((_, record)) = self.normalized_record_with_index(id, current_scope) {
-            visit(record);
+        for layer in matches.into_iter().rev() {
+            visit(layer);
         }
     }
 
     fn normalized_record_with_index(
         &self,
         id: u32,
-        current_scope: &[u32],
+        current_scope: &OverrideContext,
     ) -> Option<(usize, &'a InstanceNodeOverride)> {
         let index = self
             .normalized_index
-            .find(id, current_scope, self.scope_start)?;
+            .find(id, current_scope, self.scope_depth)?;
         Some((index, self.normalized.get(index)?))
     }
 
@@ -785,7 +814,6 @@ impl<'a> OverrideContext<'a> {
         let mut adapter = BorrowedOverrideLayers {
             context: self,
             id,
-            current_scope: &self.scope,
         };
         let reduction = match reduce_ordered_override_layers(None, &mut adapter) {
             Ok(reduction) => reduction,
@@ -833,8 +861,8 @@ impl<'context, 'scene> OrderedOverrideLayerAdapter<'scene>
         base: Option<&Shape>,
         reduction: &mut OverrideReduction<'scene>,
     ) -> Result<(), Self::Error> {
-        if let Some(parent) = self.context.parent {
-            parent.visit_normalized_chain(self.id, self.current_scope, &mut |layer| {
+        if let Some(parent) = self.context.normalized_parent.as_deref() {
+            parent.visit_normalized_chain(self.id, self.context, &mut |layer| {
                 reduction.apply_normalized(base, layer, true);
             });
         }
@@ -847,13 +875,11 @@ impl<'context, 'scene> OrderedOverrideLayerAdapter<'scene>
         reduction: &mut OverrideReduction<'scene>,
     ) -> Result<(), Self::Error> {
         if let (Some(parent), Some((source_id, root_id))) =
-            (self.context.parent, self.context.inherited_root)
+            (self.context.parent.as_deref(), self.context.inherited_root)
         {
             if self.id == root_id {
-                let parent_scope =
-                    &self.current_scope[..self.current_scope.len().saturating_sub(1)];
-                parent.visit_instance_body_chain(source_id, parent_scope, &mut |record| {
-                    reduction.apply_body(base, record);
+                parent.visit_normalized_chain(source_id, parent, &mut |layer| {
+                    reduction.apply_body(base, layer.record);
                 });
             }
         }
@@ -888,7 +914,7 @@ impl<'context, 'scene> OrderedOverrideLayerAdapter<'scene>
     ) -> Result<(), Self::Error> {
         if let Some((index, record)) = self
             .context
-            .normalized_record_with_index(self.id, self.current_scope)
+            .normalized_record_with_index(self.id, self.context)
         {
             reduction.apply_normalized(
                 base,
@@ -1010,8 +1036,8 @@ pub(crate) fn apply_instance_body_record(effective: &mut Shape, override_: &Inst
 /// the recursion's signature stays within clippy's argument budget).
 #[derive(Clone, Copy)]
 struct PaintPass<'a> {
-    /// Only the direct screen pass borrows presentation; tiles/exports/snapshots use [].
-    scene_reveals: &'a [crate::scene::chrome_state::ChromeSceneReveal],
+    /// Only the direct screen pass borrows animated source geometry.
+    scene_reveals: Option<&'a SceneRevealPlan>,
     pool: &'a dyn ShapeSource,
     modifiers: &'a Modifiers,
     /// The tile's world-space cell, for AABB culling.
@@ -1105,6 +1131,13 @@ struct PaintPass<'a> {
     program_content_root: Option<u32>,
 }
 
+impl PaintPass<'_> {
+    /// Which edges this pass draws anti-aliased (see `EdgeAntiAlias`).
+    fn edges(&self) -> crate::render::lod::EdgeAntiAlias {
+        crate::render::lod::EdgeAntiAlias::for_pass(self.fast_mode, self.factor)
+    }
+}
+
 mod filtered;
 
 pub(crate) use entry::paint_region_root_slice_with_effects;
@@ -1116,6 +1149,10 @@ mod filtered_tests_metal;
 mod retained_tests;
 
 mod retained;
+mod reveal;
+pub(crate) use reveal::SceneRevealPlan;
 
 #[cfg(test)]
 pub(crate) use entry::paint_viewport_oracle;
+#[cfg(test)]
+pub(crate) use retained::{retained_counts_for_test, RetainedCounts};

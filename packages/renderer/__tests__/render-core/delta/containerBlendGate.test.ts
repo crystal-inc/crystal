@@ -27,17 +27,11 @@ const expectedContainerKinds = new Set(
 const sorted = (s: Iterable<number>): number[] => [...s].sort((a, b) => a - b);
 
 describe('container-blend gate is derived from typeConfig.acceptsChildren', () => {
-  it('CONTAINER_WIRE_KINDS equals EXACTLY the wire kinds of every acceptsChildren NodeType', () => {
+  it('matches the engine’s container authority and the current frame, section and group kinds', () => {
     expect(sorted(CONTAINER_WIRE_KINDS)).toEqual(sorted(expectedContainerKinds));
-  });
-
-  it('today that set is exactly frame + section + group (snapshot of current types)', () => {
     expect(sorted(CONTAINER_WIRE_KINDS)).toEqual(
       sorted([KINDS_V2.frame, KINDS_V2.section, KINDS_V2.group]),
     );
-  });
-
-  it('every included kind maps back to a NodeType whose config genuinely opts in', () => {
     const kindToName = new Map<number, string>(
       Object.entries(KINDS_V2).map(([name, num]) => [num, name]),
     );
@@ -51,13 +45,11 @@ describe('container-blend gate is derived from typeConfig.acceptsChildren', () =
     }
   });
 
-  it("container + 'normal' → pass-through", () => {
+  it("uses pass-through for normal containers and preserves normal for non-containers", () => {
     for (const kind of [KINDS_V2.frame, KINDS_V2.section, KINDS_V2.group]) {
       expect(coreBlendMode(kind, 'normal')).toBe(BLEND_MODES['pass-through']);
     }
-  });
 
-  it("non-container + 'normal' → normal (rect / text / instance / ellipse / image never pass-through)", () => {
     for (const kind of [
       KINDS_V2.rect,
       KINDS_V2.text,

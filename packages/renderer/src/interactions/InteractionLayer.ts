@@ -5,6 +5,7 @@ import {
   isInputDismissalClickBlocked,
   type CanvasClickAction,
 } from '@repo/shared';
+import { reserveGestureInput, type GestureInputReservation } from './helpers/gestureInputLatency';
 import { exceedsDragThreshold } from './helpers/DragTracker';
 import type { EnginePlugin, SharedEngineContext } from '../core/EnginePlugin';
 import { EngineLayer } from '../core/EngineLayer';
@@ -13,8 +14,6 @@ import { devTrace, devTraceObjectId } from '@repo/shared';
 import {
   cancelInputLatency,
   observeInputLatencyPointer,
-  reserveInputLatency,
-  type InputLatencyEventReservation,
 } from '../render-core/latency/activeInputLatencyProbe';
 import {
   beginInteractionOps,
@@ -109,12 +108,6 @@ interface InteractionDispatchResult {
   readonly task?: Promise<void>;
 }
 
-interface OwnedInputLatencyReservation {
-  readonly reservation: InputLatencyEventReservation;
-  readonly pageId: ReturnType<SharedEngineContext['state']['getActivePageId']>;
-  readonly graph: ReturnType<SharedEngineContext['state']['getGraph']>;
-}
-
 export abstract class BaseInputHandler implements InputHandler {
   abstract readonly name: string;
   abstract readonly priority: number;
@@ -185,7 +178,7 @@ export class InteractionLayer extends EngineLayer {
     readonly task: Promise<void>;
   } | null = null;
   private readonly pendingLatencyReservations =
-    new Set<OwnedInputLatencyReservation>();
+    new Set<GestureInputReservation>();
   private readonly handleWindowBlur = (): void => {
     this.cancelActive('window-blur');
   };
@@ -599,57 +592,22 @@ export class InteractionLayer extends EngineLayer {
     gesture: InputGesture,
     event: PointerEvent,
     canvas: HTMLCanvasElement,
-  ): OwnedInputLatencyReservation | null {
-    const reservation = reserveInputLatency(gesture, event, canvas);
-    if (reservation === null) return null;
-    try {
-      const state = this.context!.state;
-      const ownedReservation = {
-        reservation,
-        pageId: state.getActivePageId(),
-        graph: state.getGraph(),
-      };
-      this.pendingLatencyReservations.add(ownedReservation);
-      return ownedReservation;
-    } catch (error) {
-      reservation.cancel();
-      throw error;
-    }
+  ): GestureInputReservation | null {
+    const reservation = reserveGestureInput(this.context!, canvas, gesture, event);
+    if (reservation) this.pendingLatencyReservations.add(reservation);
+    return reservation;
   }
 
-  private bindLatencyReservation(
-    ownedReservation: OwnedInputLatencyReservation,
-  ): void {
-    if (!this.pendingLatencyReservations.has(ownedReservation)) return;
-    try {
-      const context = this.context;
-      if (context === null) {
-        this.cancelLatencyReservation(ownedReservation);
-        return;
-      }
-      const state = context.state;
-      if (
-        state.getActivePageId() !== ownedReservation.pageId ||
-        state.getGraph() !== ownedReservation.graph
-      ) {
-        this.cancelLatencyReservation(ownedReservation);
-        return;
-      }
-      ownedReservation.reservation.bind({
-        sceneRevision: ownedReservation.graph.getVersion(),
-        viewport: state.getViewport(),
-      });
-      this.pendingLatencyReservations.delete(ownedReservation);
-    } catch {
-      this.cancelLatencyReservation(ownedReservation);
-    }
+  private bindLatencyReservation(reservation: GestureInputReservation): void {
+    if (!this.pendingLatencyReservations.delete(reservation)) return;
+    reservation.bind(this.context);
   }
 
   private cancelLatencyReservation(
-    ownedReservation: OwnedInputLatencyReservation,
+    ownedReservation: GestureInputReservation,
   ): void {
     if (!this.pendingLatencyReservations.delete(ownedReservation)) return;
-    ownedReservation.reservation.cancel();
+    ownedReservation.cancel();
   }
 
   private cancelPendingLatencyReservations(
@@ -657,7 +615,7 @@ export class InteractionLayer extends EngineLayer {
   ): void {
     if (canvas !== null) cancelInputLatency(canvas);
     for (const ownedReservation of this.pendingLatencyReservations) {
-      ownedReservation.reservation.cancel();
+      ownedReservation.cancel();
     }
     this.pendingLatencyReservations.clear();
   }

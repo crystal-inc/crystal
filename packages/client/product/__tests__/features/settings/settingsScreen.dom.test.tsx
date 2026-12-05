@@ -109,6 +109,13 @@ describe('Settings navigation and account menu', () => {
     expect(
       screen.getByRole('heading', { level: 2, name: 'Appearance' }),
     ).toBeTruthy();
+    // Privacy follows Appearance.
+    const appearance = screen.getByRole('heading', { level: 2, name: 'Appearance' });
+    const privacy = screen.getByRole('heading', { level: 2, name: 'Privacy' });
+    expect(
+      appearance.compareDocumentPosition(privacy) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(
       screen.queryByRole('navigation', { name: 'Settings navigation' }),
     ).toBeNull();

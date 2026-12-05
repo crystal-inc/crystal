@@ -14,7 +14,7 @@ import {
   type SceneGraphLike,
   type SceneTarget,
 } from '@repo/engine/scene';
-import type { BehaviorDependencies } from './behaviorScope';
+import type { SceneDependencies } from '@/features/editor/core/engine/sceneDependencies';
 
 /** One node — concrete or an instance layer — carrying one listed entry. */
 export interface BehaviorOwner {
@@ -50,7 +50,7 @@ export interface CollectAggregatedBehaviorInput {
   /** List the roots' own entries first; otherwise only their descendants'. */
   readonly includeRoots: boolean;
   /** Filled with what this aggregation read, for scoped invalidation. */
-  readonly dependencies?: BehaviorDependencies;
+  readonly dependencies?: SceneDependencies;
 }
 
 interface Contribution {
@@ -88,7 +88,7 @@ function contribute(
   target: ResolvedSceneTarget | { readonly target: SceneTarget; readonly node: BaseNode },
   parentKey: string,
   inherited: boolean,
-  dependencies: BehaviorDependencies | undefined,
+  dependencies: SceneDependencies | undefined,
 ): void {
   dependencies?.nodes.add(target.node.id);
   for (const entry of ownEntries(target.node)) {
@@ -151,7 +151,7 @@ function contributeInstanceLayers(
 }
 
 function recordComponentSource(
-  dependencies: BehaviorDependencies | undefined,
+  dependencies: SceneDependencies | undefined,
   setId: string | undefined,
 ): void {
   if (!dependencies || !setId) return;
@@ -309,7 +309,7 @@ export function collectInstanceLayerBehavior(input: {
   readonly graph: SceneGraphLike;
   readonly components: ComponentIndexReader;
   readonly layer: ResolvedSceneTarget;
-  readonly dependencies?: BehaviorDependencies;
+  readonly dependencies?: SceneDependencies;
 }): readonly AggregatedBehaviorRow[] {
   const { layer } = input;
   if (layer.target.kind !== 'instance-layer') return [];

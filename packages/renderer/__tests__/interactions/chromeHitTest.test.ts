@@ -15,8 +15,8 @@ import {
 } from '../../src/config';
 import type { Point, ViewportState } from '@repo/engine/geometry';
 
-// A simple unrotated 100×60 box at screen (10,10). Handles are the 8 named
-// screen points; corners carry their outward unit vector for the rotate arc.
+// A simple unrotated 100×60 box at screen (10,10). The four corner handles
+// carry their outward unit vectors for the rotation arcs.
 function geometry(): SelectionHitGeometry {
   const x = 10;
   const y = 10;
@@ -64,29 +64,29 @@ function geometry(): SelectionHitGeometry {
 }
 
 describe('hitTestHandles', () => {
-  it('hits a handle when the point is within the handle radius', () => {
-    const hit = hitTestHandles(10, 10, geometry());
-    expect(hit).toEqual({ type: 'handle', position: 'nw', scopeIndex: 0 });
-  });
+  it('distinguishes corner resize targets, the outward rotation arc, and the move surface', () => {
+    const selection = geometry();
+    expect(hitTestHandles(10, 10, selection)).toEqual({
+      type: 'handle',
+      position: 'nw',
+      scopeIndex: 0,
+    });
+    expect(hitTestHandles(110, 10, selection)).toEqual({
+      type: 'handle',
+      position: 'ne',
+      scopeIndex: 0,
+    });
+    expect(hitTestHandles(60, 40, selection)).toBeNull();
 
-  it('returns null when far from any handle or corner', () => {
-    const hit = hitTestHandles(60, 40, geometry());
-    expect(hit).toBeNull();
-  });
-
-  it('detects the rotation arc just outside a corner', () => {
-    // Diagonally outward from the nw corner (10,10), past the handle radius
-    // but within the rotate zone.
+    // Diagonally outward from the NW corner, past the resize target but within
+    // its rotate zone.
     const offset = SELECTION_HANDLE_SIZE / 2 + SELECTION_ROTATE_ZONE / 2;
     const d = offset / Math.SQRT2;
-    const hit = hitTestHandles(10 - d, 10 - d, geometry());
-    expect(hit).toEqual({ type: 'rotate', position: 'nw', scopeIndex: 0 });
-  });
-
-  it('prefers a handle hit over the rotate arc', () => {
-    // Exactly on the corner → handle wins.
-    const hit = hitTestHandles(110, 10, geometry());
-    expect(hit).toEqual({ type: 'handle', position: 'ne', scopeIndex: 0 });
+    expect(hitTestHandles(10 - d, 10 - d, selection)).toEqual({
+      type: 'rotate',
+      position: 'nw',
+      scopeIndex: 0,
+    });
   });
 
   it('returns null with no handles and no corners', () => {
@@ -103,8 +103,8 @@ describe('hitTestHandles', () => {
 
 const identityViewport: ViewportState = { x: 0, y: 0, scale: 1 };
 
-describe('cornerHandleScreenPositions', () => {
-  it('insets each corner by its radius (no rotation, scale 1, no pan)', () => {
+describe('corner radius handles', () => {
+  it('projects each inset and accepts hits through the exact radius boundary', () => {
     // 100×100 box at world (0,0), radius 30 on every corner. The handle insets
     // 30 world units (= 30 screen px at scale 1) inward from each corner.
     const handles = cornerHandleScreenPositions({
@@ -138,6 +138,24 @@ describe('cornerHandleScreenPositions', () => {
       screenX: 30,
       screenY: 70,
     });
+
+    expect(hitTestCornerHandles(30, 30, handles)).toEqual({
+      type: 'cornerRadius',
+      cornerIndex: 0,
+    });
+    expect(hitTestCornerHandles(70, 70, handles)).toEqual({
+      type: 'cornerRadius',
+      cornerIndex: 2,
+    });
+
+    expect(
+      hitTestCornerHandles(30 + CORNER_RADIUS_HANDLE_HIT, 30, handles),
+    ).toEqual({ type: 'cornerRadius', cornerIndex: 0 });
+    expect(
+      hitTestCornerHandles(30 + CORNER_RADIUS_HANDLE_HIT + 1, 30, handles),
+    ).toBeNull();
+    expect(hitTestCornerHandles(50, 50, handles)).toBeNull();
+    expect(hitTestCornerHandles(0, 0, [])).toBeNull();
   });
 
   it('floors the inset at 16 screen px for a near-zero radius', () => {
@@ -231,43 +249,6 @@ describe('cornerHandleScreenPositions', () => {
   });
 });
 
-describe('hitTestCornerHandles', () => {
-  const handles = cornerHandleScreenPositions({
-    x: 0,
-    y: 0,
-    width: 100,
-    height: 100,
-    rotation: 0,
-    radii: [30, 30, 30, 30],
-    viewport: identityViewport,
-  });
-
-  it('hits the corner whose handle is within the hit radius', () => {
-    expect(hitTestCornerHandles(30, 30, handles)).toEqual({
-      type: 'cornerRadius',
-      cornerIndex: 0,
-    });
-    expect(hitTestCornerHandles(70, 70, handles)).toEqual({
-      type: 'cornerRadius',
-      cornerIndex: 2,
-    });
-  });
-
-  it('hits at the edge of the hit radius but not beyond it', () => {
-    expect(
-      hitTestCornerHandles(30 + CORNER_RADIUS_HANDLE_HIT, 30, handles),
-    ).toEqual({ type: 'cornerRadius', cornerIndex: 0 });
-    expect(
-      hitTestCornerHandles(30 + CORNER_RADIUS_HANDLE_HIT + 1, 30, handles),
-    ).toBeNull();
-  });
-
-  it('returns null far from every handle and with no handles', () => {
-    expect(hitTestCornerHandles(50, 50, handles)).toBeNull();
-    expect(hitTestCornerHandles(0, 0, [])).toBeNull();
-  });
-});
-
 describe('hitTestLabel', () => {
   /** The quad an UPRIGHT label of `w × h` painted from its bottom-left occupies. */
   function uprightQuad(
@@ -288,25 +269,11 @@ describe('hitTestLabel', () => {
     { nodeId: 'a', quad: uprightQuad(10, 20, 40, 12) },
   ];
 
-  it('returns the node id for a point inside the label quad', () => {
+  it('accepts the label interior and its padding and misses beyond the pad', () => {
     expect(hitTestLabel(30, 15, labels)).toBe('a');
-  });
-
-  it('returns null for a point outside every label', () => {
-    expect(hitTestLabel(200, 200, labels)).toBeNull();
-  });
-
-  it('accepts a point just outside the text but within the hit padding', () => {
-    // 1px inside the left pad (text left edge is 10; padded edge 10 - pad).
+    // Probe one pixel on each side of the padded left edge.
     expect(hitTestLabel(10 - (GRAB_HIT_PADDING - 1), 15, labels)).toBe('a');
-  });
-
-  it('rejects a point beyond the hit padding', () => {
-    // 1px past the left pad → miss (the padding stays text-scoped, not the box).
     expect(hitTestLabel(10 - (GRAB_HIT_PADDING + 1), 15, labels)).toBeNull();
-  });
-
-  it('returns null for an empty label list', () => {
     expect(hitTestLabel(30, 15, [])).toBeNull();
   });
 

@@ -8,14 +8,13 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import type { ProvisionedMacosAppSigning } from './credentialSigning.ts';
 import type { NativeProcessStep } from './native.ts';
-import { refreshLocalAiManifest } from './localAi.ts';
 
 export type MacosAppSigning =
   | Readonly<{ kind: 'adhoc' }>
   | Readonly<{ kind: 'development'; identity: string }>
   | Readonly<{ kind: 'developer-id'; identity: string }>;
 
-/** Sign inside out; the manifest must describe Node's final signed bytes. */
+/** Sign inside out: the plugin host before the app that contains it. */
 export async function signMacosApp(
   input: Readonly<{
     app: string;
@@ -23,7 +22,6 @@ export async function signMacosApp(
     signing: ProvisionedMacosAppSigning;
     run: (step: NativeProcessStep) => Promise<void>;
     reportProgress?: ReleaseProgressReporter;
-    refreshManifest?: (app: string) => Promise<void>;
   }>,
 ): Promise<void> {
   const { app, repoRoot, signing } = input;
@@ -67,19 +65,6 @@ export async function signMacosApp(
       ),
       pluginHost,
     ]);
-    await execute('sign-node', 'codesign', [
-      ...signingArgs,
-      ...(signing.kind === 'developer-id'
-        ? [
-            '--entitlements',
-            join(nativeRoot, 'src-tauri/entitlements/node.plist'),
-          ]
-        : []),
-      join(app, 'Contents/Resources/local-ai/bin/node'),
-    ]);
-    await step('runtime-manifest', () =>
-      (input.refreshManifest ?? refreshLocalAiManifest)(app),
-    );
     await execute('sign-app', 'codesign', [
       ...signingArgs,
       '--entitlements',

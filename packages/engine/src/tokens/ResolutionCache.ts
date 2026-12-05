@@ -110,6 +110,10 @@ export class ResolutionCache {
     TokenPreviewOwner | null,
     Map<string, TokenResolutionSnapshot>
   >();
+  // Owned by this TokenStore. Canonical edits change the key; drafts do not.
+  // Bound retained theme combinations even when callers supply arbitrary overrides.
+  private readonly canonicalSnapshots =
+    this.cacheScope.boundedMap<string, TokenResolutionSnapshot>(32);
 
   private readonly source: ResolutionSource;
   private readonly previewStore: TokenPreviewStore;
@@ -194,6 +198,12 @@ export class ResolutionCache {
       Object.fromEntries(effectiveModeMap),
     );
     if (options.previewSelection) {
+      const storeVersion = this.source.getStoreVersion();
+      const key = options.previewSelection.kind === 'canonical' && !options.tokenThemeProjection
+        ? `${storeVersion}:${scope}:${effectiveModes}`
+        : undefined;
+      const cached = key === undefined ? undefined : this.canonicalSnapshots.get(key);
+      if (cached) return cached;
       const values = this.getContextForEffectiveModes(
         effectiveModeMap,
         (id) =>
@@ -206,10 +216,10 @@ export class ResolutionCache {
         options.tokenThemeProjection?.additionalSetIds ?? [],
         options.previewSelection,
       );
-      return Object.freeze({
+      const snapshot = Object.freeze({
         ...values,
         revision: Object.freeze({
-          storeVersion: this.source.getStoreVersion(),
+          storeVersion,
           projectionRevision:
             options.previewSelection.kind === 'canonical'
               ? 0
@@ -220,6 +230,8 @@ export class ResolutionCache {
           effectiveModes,
         }),
       });
+      if (key !== undefined) this.canonicalSnapshots.set(key, snapshot);
+      return snapshot;
     }
     const projectionRevision = this.previewStore.getContextRevision(
       options.excludePreviewOwner,
@@ -371,6 +383,7 @@ export class ResolutionCache {
   }
 
   refreshCachedPaths(paths: ReadonlySet<string>): number {
+    this.canonicalSnapshots.clear();
     if (this.previewStore.hasPreviews()) {
       this.invalidate();
       return 0;

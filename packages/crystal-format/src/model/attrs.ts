@@ -28,11 +28,12 @@ import {
   rgbaToHex8,
   solidFill,
   type Fill,
+  type Paint,
   type Stroke,
 } from '@repo/paint';
-import { perCornerValue, uniformValue } from '@repo/shared';
+import { createCacheScope, perCornerValue, uniformValue } from '@repo/shared';
 import { behaviorSpec } from './behaviorAttr';
-import { canonicalString } from './canonical';
+import { sameDocumentJson } from './canonical';
 import {
   BLEND_MODE_NAMES,
   effectError,
@@ -40,7 +41,8 @@ import {
   listError,
   strokeError,
 } from './paintShape';
-import { canonicalNumber, canonicalizeValue } from './numbers';
+import { canonicalNumber, canonicalizeAttributeValue, canonicalizeValue } from './numbers';
+import { SILENT_PRECISION, type PrecisionPolicy } from './precision';
 import { NODE_TAGS } from './tags';
 import type { CrystalAttrValue, CrystalAttrs, CrystalTextDoc } from './types';
 
@@ -104,6 +106,16 @@ export interface AttrSpec<
     readonly value: CrystalAttrValue | undefined;
     readonly problems: readonly AttrDiagnostic[];
   };
+  /**
+   * Rounding this value to the format's precision cannot change measured geometry: it only
+   * affects how a node is painted (opacity, effects, radii, image placement).
+   */
+  readonly geometryNeutral?: true;
+  /**
+   * The paints a value prints. A hex shorthand quantizes a solid colour, and for geometry a
+   * colour counts only through its visibility (alpha above zero); weights still count.
+   */
+  readonly paints?: (components: NodeComponents) => readonly { readonly paint: Paint }[] | undefined;
   /** `undefined` = nothing to print for this attribute. */
   read(components: NodeComponents): CrystalAttrValue | undefined;
   /** Writes into `draft`; `attrs` is the whole record for multi-attribute components. Returns an error message to reject. */
@@ -151,12 +163,13 @@ function field<
   fieldName: F,
   guard: (v: CrystalAttrValue) => boolean,
   seed: () => NonNullable<NodeComponents[K]>,
-  options: { alwaysPrint?: boolean; omitWhen?: (v: unknown) => boolean } = {},
+  options: { alwaysPrint?: boolean; omitWhen?: (v: unknown) => boolean; geometryNeutral?: true } = {},
 ): AttrSpec<K> {
   return {
     attr,
     component,
     alwaysPrint: options.alwaysPrint,
+    ...(options.geometryNeutral ? { geometryNeutral: true } : {}),
     read(components) {
       const comp = components[component];
       if (comp === undefined) return undefined;
@@ -394,6 +407,7 @@ const fillSpec: AttrSpec<'fills'> = {
   attr: 'fill',
   component: 'fills',
   alwaysPrint: true,
+  paints: (components) => components.fills?.fills,
   read(components) {
     const stored = components.fills?.fills;
     return stored === undefined
@@ -423,6 +437,7 @@ const strokeSpec: AttrSpec<'strokes'> = {
   attr: 'stroke',
   component: 'strokes',
   group: 'stroke',
+  paints: (components) => components.strokes?.strokes,
   read(components) {
     const stored = components.strokes?.strokes;
     if (stored === undefined) return undefined;
@@ -512,6 +527,7 @@ function strokeCompanion(
 const radiusSpec: AttrSpec<'cornerRadius'> = {
   attr: 'radius',
   component: 'cornerRadius',
+  geometryNeutral: true,
   read(components) {
     const value = components.cornerRadius?.cornerRadius;
     if (value === undefined) return undefined;
@@ -900,6 +916,7 @@ export const ATTR_SPECS = [
     'opacity',
     (v) => isNum(v) && v >= 0 && v <= 1,
     seeds.appearance,
+    { geometryNeutral: true },
   ),
   field('visible', 'appearance', 'visible', isBool, seeds.appearance),
   field('locked', 'appearance', 'locked', isBool, seeds.appearance),
@@ -929,6 +946,7 @@ export const ATTR_SPECS = [
   {
     attr: 'effects',
     component: 'effects',
+    geometryNeutral: true,
     read: (components) => {
       const stored = components.effects?.effects;
       return (
@@ -959,6 +977,7 @@ export const ATTR_SPECS = [
     'cornerSmoothing',
     (v) => isNum(v) && v >= 0 && v <= 1,
     seeds.cornerSmoothing,
+    { geometryNeutral: true },
   ),
   field('clip', 'children', 'clipContent', isBool, seeds.children),
   layoutSpec,
@@ -1065,13 +1084,14 @@ export const ATTR_SPECS = [
     oneOf(['fill', 'contain', 'cover', 'crop', 'tile'] as const),
     seeds.image,
   ),
-  field('adjustments', 'image', 'adjustments', isObj, seeds.image),
+  field('adjustments', 'image', 'adjustments', isObj, seeds.image, { geometryNeutral: true }),
   field(
     'crop',
     'image',
     'cropTransform',
     (v) => isArr(v) && v.length === 6 && v.every(isNum),
     seeds.image,
+    { geometryNeutral: true },
   ),
   field(
     'tileScale',
@@ -1079,6 +1099,7 @@ export const ATTR_SPECS = [
     'tileScale',
     (v) => isNum(v) && v > 0,
     seeds.image,
+    { geometryNeutral: true },
   ),
   {
     attr: 'subPaths',
@@ -1253,7 +1274,7 @@ export const REPAIRABLE_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter(
 /** Finite node/instance default catalogue, valid for the process lifetime. */
 const defaultsByType = new Map<
   NodeType | 'instance',
-  ReadonlyMap<string, string>
+  ReadonlyMap<string, CrystalAttrValue>
 >();
 
 function createAttrNode(type: NodeType, instance: boolean) {
@@ -1267,11 +1288,11 @@ function createAttrNode(type: NodeType, instance: boolean) {
     : base;
 }
 
-/** Canonical JSON of every creation default, keyed by attr name. */
+/** Canonical creation defaults keyed by attribute name. */
 function typeDefaults(
   type: NodeType,
   instance: boolean,
-): ReadonlyMap<string, string> {
+): ReadonlyMap<string, CrystalAttrValue> {
   const key = type === 'frame' && instance ? 'instance' : type;
   let cached = defaultsByType.get(key);
   if (cached) return cached;
@@ -1281,17 +1302,52 @@ function typeDefaults(
       const value = (spec as AttrSpec).read(fresh);
       return value === undefined
         ? []
-        : [[spec.attr, canonicalString(canonicalizeValue(value))] as const];
+        : [[spec.attr, canonicalizeValue(value)] as const];
     }),
   );
   defaultsByType.set(key, cached);
   return cached;
 }
 
+/** One attribute's canonical value. For geometry a paint's colour counts only through its visibility. */
+function projectAttributeValue(
+  spec: AttrSpec,
+  raw: CrystalAttrValue,
+  components: NodeComponents,
+  policy: PrecisionPolicy,
+): CrystalAttrValue {
+  const geometry = policy.precision === 'geometry';
+  const loss = policy.forAttr(spec.geometryNeutral);
+  const items = loss && spec.paints?.(components);
+  if (!items) return canonicalizeAttributeValue(raw, loss);
+  if (typeof raw === 'string') {
+    // Hex shorthand has already quantized the color before numeric projection.
+    const paint = items[0]?.paint;
+    if (paint?.type === 'solid') {
+      const source = paint.color;
+      const imported = hexToRgba(raw);
+      const changed = geometry
+        ? (source.a > 0) !== (imported.a > 0)
+        : source.r !== imported.r || source.g !== imported.g || source.b !== imported.b || source.a !== imported.a;
+      if (changed) loss();
+    }
+    return raw;
+  }
+  if (!geometry) return canonicalizeAttributeValue(raw, loss);
+  const geometryNeutralColors = new Set<object>();
+  for (const { paint } of items) {
+    if (paint.type === 'solid' && (paint.color.a > 0) === (canonicalNumber(paint.color.a) > 0)) {
+      geometryNeutralColors.add(paint.color);
+    }
+  }
+  return canonicalizeAttributeValue(raw, loss, geometryNeutralColors);
+}
+
 export function attrsFromComponents(
   type: NodeType,
   name: string,
   components: NodeComponents,
+  policy: PrecisionPolicy = SILENT_PRECISION,
 ): CrystalAttrs {
   const defaults = typeDefaults(type, components.instance !== undefined);
   const out: Record<string, CrystalAttrValue> = { name };
@@ -1306,9 +1362,9 @@ export function attrsFromComponents(
   for (const spec of ATTR_SPECS as readonly AttrSpec[]) {
     const raw = spec.read(components);
     if (raw === undefined) continue;
-    const value = canonicalizeValue(raw);
+    const value = projectAttributeValue(spec, raw, components, policy);
     const nonDefault =
-      !!spec.alwaysPrint || defaults.get(spec.attr) !== canonicalString(value);
+      !!spec.alwaysPrint || !sameDocumentJson(defaults.get(spec.attr), value);
     entries.push({ spec, value, nonDefault });
   }
 
@@ -1333,20 +1389,51 @@ export function attrsFromComponents(
 /** Components whose attributes are refused up front on a node type that cannot carry them. */
 const SUPPORT_CHECKED = new Set<keyof NodeComponents>(['text', 'behavior']);
 
+// Attribute writers edit container fields and never read or write the rich-text body.
+// Keep one private Text default for the finite node catalogue. Each draft owns all
+// mutable attributes, and a materialized Text always receives its own editable body.
+const textAttrDefaults = createCacheScope().slot<ReturnType<typeof createAttrNode> | undefined>(undefined);
+function createTextAttrDraft() {
+  const defaults = (textAttrDefaults.current ??= createAttrNode('text', false));
+  const { text, ...plain } = defaults.components;
+  return {
+    name: defaults.name,
+    components: { ...structuredClone(plain), text: { ...text! } },
+  };
+}
+
+export function validateNodeAttrs(
+  type: NodeType,
+  attrs: CrystalAttrs,
+): { name: string; diagnostics: AttrDiagnostic[] } {
+  const base = type === 'text'
+    ? createTextAttrDraft()
+    : createAttrNode(type, attrs.of !== undefined || attrs.ofSet !== undefined);
+  const { name, diagnostics } = applyNodeAttrs(type, attrs, base);
+  return { name, diagnostics };
+}
+
 export function componentsFromAttrs(
   type: NodeType,
   attrs: CrystalAttrs,
   text: CrystalTextDoc | null,
 ): { components: NodeComponents; name: string; diagnostics: AttrDiagnostic[] } {
-  const diagnostics: AttrDiagnostic[] = [];
-  const base = createAttrNode(
-    type,
-    attrs.of !== undefined || attrs.ofSet !== undefined,
-  );
-  const draft = base.components as Draft;
-  if (type === 'text' && text !== null && draft.text) {
-    draft.text.doc = createStandaloneTextFragment(text);
+  if (type === 'text' && text !== null) {
+    const base = createTextAttrDraft();
+    base.components.text.doc = createStandaloneTextFragment(text);
+    return applyNodeAttrs(type, attrs, base);
   }
+  const base = createAttrNode(type, attrs.of !== undefined || attrs.ofSet !== undefined);
+  return applyNodeAttrs(type, attrs, base);
+}
+
+function applyNodeAttrs(
+  type: NodeType,
+  attrs: CrystalAttrs,
+  base: { name: string; components: NodeComponents },
+): { components: NodeComponents; name: string; diagnostics: AttrDiagnostic[] } {
+  const diagnostics: AttrDiagnostic[] = [];
+  const draft = base.components as Draft;
   for (const spec of ATTR_SPECS as readonly AttrSpec[]) {
     const value = attrs[spec.attr];
     if (value === undefined) continue;

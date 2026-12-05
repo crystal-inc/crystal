@@ -16,6 +16,7 @@ import type {
   ClientHost,
   LocalFileDragEvent,
   NativeInvokeTimingSample,
+  NativeQueueAdmission,
   NavigationHost,
   SessionCarrier,
   ToolbarGlassHost,
@@ -23,6 +24,7 @@ import type {
 } from '@repo/product/platform';
 import { createAppUpdatesHost } from './appUpdates';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
+import { CANVAS_PROFILER_BUILD } from '@repo/renderer/render-core/latency';
 import type { RGBA } from '@repo/paint';
 import {
   CanvasTraceRecorder,
@@ -44,6 +46,8 @@ import { createNativeTextMeasurementCore } from './render-core/textMeasurementCo
 import { applyNativePlatformClass } from './nativePlatformClass';
 import { configureTauriViewport } from './tauriViewportLock';
 import { createDetachedRenderCoreHostNative } from './detached-renderer/createDetachedRenderCoreHost.native';
+import type { GeometryWorkerClient } from './agent-geometry/geometryWorkerClient';
+import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
 
 function createWebviewNavigation(): NavigationHost {
   return {
@@ -194,9 +198,21 @@ interface CreateNativeHostOptions {
 export function createNativeHost(
   options: CreateNativeHostOptions = {},
 ): ClientHost {
+  let geometryWorker: Promise<GeometryWorkerClient> | undefined;
+  const loadGeometryWorker = () =>
+    (geometryWorker ??= import('./agent-geometry/nativeAgentGeometry')
+      .then(({ createNativeAgentGeometry }) => createNativeAgentGeometry())
+      .catch((error) => {
+        geometryWorker = undefined;
+        throw error;
+      }));
   const nativeInvokeTimingListeners = new Set<
     (sample: NativeInvokeTimingSample) => void
   >();
+  const queueAdmissionListeners = new Set<
+    (sample: NativeQueueAdmission) => void
+  >();
+  let nativeTimingToken: symbol | null = null;
   const trace = import.meta.env.DEV
     ? {
         recorder: new CanvasTraceRecorder({
@@ -313,6 +329,8 @@ export function createNativeHost(
             : invoke('create_canvas_output', { id: outputId });
         const host = createTauriRenderCoreHost({
           outputId,
+          recordAgentFonts:
+            options.enableLocalAi === true && viewId === 'main-canvas',
           invoke: (command, args) => {
             const send = () =>
               invoke(command, args as Parameters<typeof invoke>[1], {
@@ -333,12 +351,25 @@ export function createNativeHost(
             : {
                 traceRecorder: trace.recorder,
                 causalContexts: trace.causalContexts,
+              }),
+          ...(CANVAS_PROFILER_BUILD
+            ? {
+                nativeTimingToken: () => nativeTimingToken,
+                onNativeQueueAdmission: (sample) => {
+                  if (
+                    outputId === 'main-canvas' &&
+                    queueAdmissionListeners.size
+                  )
+                    for (const listener of queueAdmissionListeners)
+                      listener(sample);
+                },
                 onNativeInvokeTiming: (sample) => {
                   for (const listener of nativeInvokeTimingListeners) {
-                    listener(sample);
+                    listener({ ...sample, outputId });
                   }
                 },
-              }),
+              }
+            : {}),
         });
         const awaitMeasurement = host.whenReady;
         host.whenReady = async () => {
@@ -386,11 +417,34 @@ export function createNativeHost(
       : {}),
     ...(options.enableLocalAi
       ? {
+          async measureAgentGeometry(
+            ...args: Parameters<NonNullable<ClientHost['measureAgentGeometry']>>
+          ) {
+            return (await loadGeometryWorker())(...args);
+          },
+          retainAgentGeometry(provider: TextLayoutMetricsProvider | null) {
+            let release: (() => void) | undefined;
+            let released = false;
+            loadGeometryWorker().then(
+              (client) => {
+                if (!released) release = client.retain(provider);
+              },
+              () => {},
+            );
+            return () => {
+              released = true;
+              release?.();
+            };
+          },
           localAi: createNativeLocalAiHost(
             (command, args) => invoke(command, args),
             (onmessage) => new Channel<unknown>(onmessage),
             (url) => openUrl(url),
             (listener) => listen('crystal://provider-tools-ready', listener),
+            (listener) =>
+              listen<unknown>('crystal://local-ai-setup-issues', (event) =>
+                listener(event.payload),
+              ),
           ),
           localAgent: createNativeLocalAgentHost(
             (command, args) => invoke(command, args),
@@ -400,15 +454,30 @@ export function createNativeHost(
       : {}),
     toolbarGlass: createToolbarGlassHost(),
     ...(profileRecording === undefined ? {} : { profileRecording }),
-    ...(trace === null
+    ...(!CANVAS_PROFILER_BUILD
       ? {}
       : {
           performanceDiagnostics: {
+            ...(options.enableNativeDiagnostics &&
+            import.meta.env.VITE_E2E === 'true'
+              ? {
+                  sampleDisplayClock: () =>
+                    invoke<number>('sample_display_clock'),
+                }
+              : {}),
+            subscribeNativeQueueAdmission(listener) {
+              queueAdmissionListeners.add(listener);
+              return () => queueAdmissionListeners.delete(listener);
+            },
             subscribeNativeInvokeTiming(
               listener: (sample: NativeInvokeTimingSample) => void,
             ) {
+              nativeTimingToken ??= Symbol('native-queue-observer');
               nativeInvokeTimingListeners.add(listener);
-              return () => nativeInvokeTimingListeners.delete(listener);
+              return () => {
+                nativeInvokeTimingListeners.delete(listener);
+                if (!nativeInvokeTimingListeners.size) nativeTimingToken = null;
+              };
             },
           },
         }),
