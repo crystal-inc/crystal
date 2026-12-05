@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CodeProjectResult } from '@repo/api-contracts';
-import { useWorkspaceProjects } from '@/features/editor/core/code-projects/useWorkspaceProjects';
+import { useWorkspaceProjects } from '@/features/editor/core/code-projects/mutations/useWorkspaceProjects';
 
 const mock = vi.hoisted(() => ({
   owner: 'alice',

@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query';
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import {
   MCP_SETUP_CLIENTS,
@@ -10,13 +9,13 @@ import { AlertTriangle, Check } from '@repo/ui-kit/icons';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
-  agentAppsQuery,
   alsoIn,
   ClientMark,
   CLIENTS,
   isManualClient,
 } from '@/features/agent-apps/agentApps';
 import { ManualInstructions } from '@/features/agent-apps/ManualInstructionsPanel';
+import { useAgentApps } from '@/features/agent-apps/queries/useDeviceAgentSetup';
 import type {
   DeviceSetupSession,
   OnboardingSessionValue,
@@ -53,10 +52,7 @@ export function McpSetupStep({
 }) {
   // Usually found already, while the questions were answered; opening the step looks again,
   // keeping what was found on screen meanwhile.
-  const search = useQuery({
-    ...agentAppsQuery(device.setup),
-    refetchOnMount: 'always',
-  });
+  const search = useAgentApps(device.setup, { refetchOnMount: 'always' });
   const [phase, setPhase] = useState<Phase>('choose');
   const [unticked, setUnticked] = useState<ReadonlySet<McpSetupClient>>(
     () => new Set(),

@@ -1,4 +1,3 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type {
   McpClientConfiguration,
@@ -9,7 +8,6 @@ import { Check } from '@repo/ui-kit/icons';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
-  agentAppsQuery,
   alsoIn,
   ClientMark,
   CLIENTS,
@@ -17,6 +15,10 @@ import {
   POPULAR_CLIENTS,
 } from '@/features/agent-apps/agentApps';
 import { ManualInstructions } from '@/features/agent-apps/ManualInstructionsPanel';
+import {
+  useAgentApps,
+  useRefreshDeviceAgentSetup,
+} from '@/features/agent-apps/queries/useDeviceAgentSetup';
 import { getClientHost, type McpClientSetupHost } from '@/platform';
 import {
   SURFACE_BUTTON_CLASS,
@@ -76,11 +78,10 @@ export function McpSettings() {
 }
 
 function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
-  const queryClient = useQueryClient();
+  const refreshDeviceSetup = useRefreshDeviceAgentSetup();
   // Looked for again on opening and on coming back to Crystal, so an app set up by hand in
   // Terminal meanwhile shows as added.
-  const search = useQuery({
-    ...agentAppsQuery(setup),
+  const search = useAgentApps(setup, {
     refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
   });
@@ -117,7 +118,7 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
         clients: ticked.map((client) => client.client),
       });
       setResults(answered);
-      await queryClient.invalidateQueries({ queryKey: ['device-agent-setup'] });
+      await refreshDeviceSetup();
     } catch {
       setError('Couldn’t add Crystal. Please try again.');
     } finally {

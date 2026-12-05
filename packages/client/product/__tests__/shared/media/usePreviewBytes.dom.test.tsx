@@ -2,8 +2,8 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { previewBytesQueryOptions } from '@/shared/file-preview/filePreviewCache';
-import { usePreviewBytes } from '@/shared/file-preview/usePreviewBytes';
+import { previewBytesQueryOptions } from '@/shared/file-preview/queries/filePreviewCache';
+import { usePreviewBytes } from '@/shared/file-preview/queries/usePreviewBytes';
 
 afterEach(() => vi.unstubAllGlobals());
 

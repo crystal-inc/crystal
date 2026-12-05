@@ -14,3 +14,5 @@ export function createQueryClient(): QueryClient {
     },
   });
 }
+
+export type ProductQueryClient = ReturnType<typeof createQueryClient>;
