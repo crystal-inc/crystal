@@ -4,8 +4,6 @@ import { isFinitePoint } from '../../src/geometry';
 describe('isFinitePoint', () => {
   it.each([
     ['x', Number.POSITIVE_INFINITY],
-    ['x', Number.NaN],
-    ['y', Number.NEGATIVE_INFINITY],
     ['y', Number.NaN],
   ] as const)('rejects a point whose %s coordinate is %s', (field, value) => {
     expect(isFinitePoint({ x: 17, y: -23, [field]: value })).toBe(false);

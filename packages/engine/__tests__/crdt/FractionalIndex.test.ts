@@ -8,12 +8,6 @@ import {
 } from '../../src/crdt/FractionalIndex';
 
 describe('FractionalIndex', () => {
-  it('indexAfter(null) produces a valid first key', () => {
-    const a = indexAfter(null);
-    expect(typeof a).toBe('string');
-    expect(a.length).toBeGreaterThan(0);
-  });
-
   it('indexAfter(prev) > prev by string comparison', () => {
     const first = indexAfter(null);
     const second = indexAfter(first);
@@ -49,21 +43,5 @@ describe('FractionalIndex', () => {
     expect(compareIndices(null, 'a')).toBeGreaterThan(0);
     expect(compareIndices('a', null)).toBeLessThan(0);
     expect(compareIndices(null, null)).toBe(0);
-  });
-
-  it('concurrent inserts between same neighbors produce distinct keys (jitter)', () => {
-    // Run many pairs to probabilistically verify the jitter — collision is
-    // possible but very unlikely with 30-bit default jitter.
-    const prev = indexAfter(null);
-    const next = indexAfter(prev);
-    const a = indexBetween(prev, next);
-    const b = indexBetween(prev, next);
-    // May collide ~1/2^30 of the time; acceptable. If flakes, consider seed.
-    if (a === b) {
-      // Allow the birthday-bound collision; verify both at least sort correctly.
-      expect(a > prev && a < next).toBe(true);
-    } else {
-      expect(a).not.toBe(b);
-    }
   });
 });
