@@ -111,46 +111,52 @@ const NO_TARGETS: SnapTarget[] = [];
 const THRESHOLD = 6;
 
 describe('snapResizeCorrection', () => {
-  it.each([0, -2, 0.001])(
-    'rejects a corner at x%s that collapses or crosses the fixed edge',
-    (x) => {
-      const scope = scopeOf([
-        { id: 'a', x: 0, y: 0, width: 100, height: 20, rotation: 0 },
-      ]);
-      const placements = placementsFor([scope], 'se', { x: -98, y: 0 });
+  it('rejects each corner that meets or crosses the fixed edge or falls inside its minimum width', () => {
+    const scope = scopeOf([
+      { id: 'a', x: 0, y: 0, width: 100, height: 20, rotation: 0 },
+    ]);
+    const placements = placementsFor([scope], 'se', { x: -98, y: 0 });
+    const freeEdges = getFreeEdges('se', false);
+    const edge: SnapTarget = {
+      kind: 'object',
+      id: 'edge',
+      bounds: { x: 1, y: 200, width: 20, height: 20 },
+    };
+    for (const x of [0, -2, 0.001]) {
+      const corner: SnapTarget = {
+        kind: 'frame',
+        id: 'corner',
+        bounds: { x, y: 20, width: 50, height: 50 },
+      };
       const result = snapResizeCorrection(
         placements,
-        getFreeEdges('se', false),
-        [
-          {
-            kind: 'object',
-            id: 'edge',
-            bounds: { x: 1, y: 200, width: 20, height: 20 },
-          },
-          {
-            kind: 'frame',
-            id: 'corner',
-            bounds: { x, y: 20, width: 50, height: 50 },
-          },
-        ],
+        freeEdges,
+        [edge, corner],
         5,
       );
-      expect(landed(placements[0]!, result.correction, 'a').width).toBeCloseTo(
-        1,
-        9,
-      );
-      expect(result.guides).not.toContainEqual(
+      expect(
+        landed(placements[0]!, result.correction, 'a').width,
+        `corner at ${x}`,
+      ).toBeCloseTo(1, 9);
+      expect(result.guides, `corner at ${x}`).not.toContainEqual(
         expect.objectContaining({ axis: 'x', sourceId: 'corner' }),
       );
-    },
-  );
+    }
+  });
 
-  it.each(['free', 'uniform'] as const)(
-    'rejects collapse during centered %s resize',
-    (coupling) => {
-      const scope = scopeOf([
-        { id: 'a', x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      ]);
+  it('rejects collapse at the same centered corner with free or uniform coupling', () => {
+    const scope = scopeOf([
+      { id: 'a', x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    ]);
+    const freeEdges = getFreeEdges('se', true);
+    const targets: SnapTarget[] = [
+      {
+        kind: 'frame',
+        id: 'corner',
+        bounds: { x: 50, y: 50, width: 100, height: 100 },
+      },
+    ];
+    for (const coupling of ['free', 'uniform'] as const) {
       const placements = placementsFor(
         [scope],
         'se',
@@ -160,93 +166,56 @@ describe('snapResizeCorrection', () => {
       );
       const result = snapResizeCorrection(
         placements,
-        getFreeEdges('se', true),
-        [
-          {
-            kind: 'frame',
-            id: 'corner',
-            bounds: { x: 50, y: 50, width: 100, height: 100 },
-          },
-        ],
+        freeEdges,
+        targets,
         5,
         coupling,
       );
       const box = landed(placements[0]!, result.correction, 'a');
-      expect(box.width).toBeGreaterThan(0);
-      expect(box.height).toBeGreaterThan(0);
-      expect(box.x + box.width / 2).toBeCloseTo(50, 9);
-      expect(result.guides.every((guide) => guide.value === 50)).toBe(true);
-    },
-  );
-
-  it('returns the identity and no guides when nothing is in range', () => {
-    const scope = scopeOf([
-      { id: 'a', x: 100, y: 50, width: 137, height: 61, rotation: 0 },
-    ]);
-    const result = snapResizeCorrection(
-      placementsFor([scope], 'e', { x: 40, y: 0 }),
-      getFreeEdges('e', false),
-      NO_TARGETS,
-      THRESHOLD,
-    );
-    expect(result.correction).toEqual(IDENTITY_AFFINE);
-    expect(result.guides).toEqual([]);
+      expect(box.width, coupling).toBeGreaterThan(0);
+      expect(box.height, coupling).toBeGreaterThan(0);
+      expect(box.x + box.width / 2, coupling).toBeCloseTo(50, 9);
+      expect(
+        result.guides.every((guide) => guide.value === 50),
+        coupling,
+      ).toBe(true);
+    }
   });
 
-  it('puts the dragged edge exactly on a target within the threshold', () => {
-    // 100 + 137 = 237, dragged +40 lands the right edge at 277; the target's
-    // left edge is at 280, three units away and inside the threshold.
+  it('uses the same placement with no target, a target within threshold, or a distant target', () => {
     const scope = scopeOf([
       { id: 'a', x: 100, y: 50, width: 137, height: 61, rotation: 0 },
     ]);
-    const targets: SnapTarget[] = [
-      {
-        kind: 'object',
-        id: 't',
-        bounds: { x: 280, y: 400, width: 20, height: 20 },
-      },
-    ];
     const placements = placementsFor([scope], 'e', { x: 40, y: 0 });
+    const freeEdges = getFreeEdges('e', false);
+    const target: SnapTarget = {
+      kind: 'object',
+      id: 't',
+      bounds: { x: 280, y: 400, width: 20, height: 20 },
+    };
+    const correctionFor = (targets: SnapTarget[]) =>
+      snapResizeCorrection(placements, freeEdges, targets, THRESHOLD);
+    expect(correctionFor(NO_TARGETS)).toEqual({
+      correction: IDENTITY_AFFINE,
+      guides: [],
+    });
 
-    const { correction, guides } = snapResizeCorrection(
-      placements,
-      getFreeEdges('e', false),
-      targets,
-      THRESHOLD,
-    );
-
-    const box = landed(placements[0]!, correction, 'a');
+    const close = correctionFor([target]);
+    const box = landed(placements[0]!, close.correction, 'a');
     expect(box.x + box.width).toBeCloseTo(280, 9);
-    // The anchored edge does not move.
     expect(box.x).toBeCloseTo(100, 9);
-    expect(guides).toContainEqual(
+    expect(close.guides).toContainEqual(
       expect.objectContaining({ axis: 'x', value: 280, sourceId: 't' }),
     );
-  });
 
-  it('leaves an out-of-range target alone', () => {
-    const scope = scopeOf([
-      { id: 'a', x: 100, y: 50, width: 137, height: 61, rotation: 0 },
+    const distant = correctionFor([
+      { ...target, bounds: { ...target.bounds, x: 300 } },
     ]);
-    const targets: SnapTarget[] = [
-      {
-        kind: 'object',
-        id: 't',
-        bounds: { x: 300, y: 400, width: 20, height: 20 },
-      },
-    ];
-    const placements = placementsFor([scope], 'e', { x: 40, y: 0 });
-
-    const { correction, guides } = snapResizeCorrection(
-      placements,
-      getFreeEdges('e', false),
-      targets,
-      THRESHOLD,
+    expect(distant).toEqual({ correction: IDENTITY_AFFINE, guides: [] });
+    expect(landed(placements[0]!, distant.correction, 'a').width).toBeCloseTo(
+      177,
+      9,
     );
-
-    expect(correction).toEqual(IDENTITY_AFFINE);
-    expect(guides).toEqual([]);
-    expect(landed(placements[0]!, correction, 'a').width).toBeCloseTo(177, 9);
   });
 
   it('measures ONE correction over the whole selection and gives it to every scope', () => {
@@ -506,9 +475,8 @@ describe('snapResizeCorrection — uniform coupling (Shift)', () => {
   };
   const ratio = member.width / member.height;
 
-  it('snaps a corner drag onto a target without breaking the proportions', () => {
+  it('keeps the aspect ratio, prefers the nearer of two axes, and keeps an exact hit guide', () => {
     const scope = scopeOf([member]);
-    // Uniform +40 on x lands the right edge at 277; the target sits at 280.
     const placements = placementsFor(
       [scope],
       'se',
@@ -516,28 +484,58 @@ describe('snapResizeCorrection — uniform coupling (Shift)', () => {
       'opposite',
       'uniform',
     );
-    const targets: SnapTarget[] = [
-      {
-        kind: 'object',
-        id: 't',
-        bounds: { x: 280, y: 900, width: 20, height: 20 },
-      },
-    ];
-
-    const { correction, guides } = snapResizeCorrection(
-      placements,
-      getFreeEdges('se', false),
-      targets,
-      THRESHOLD,
-      'uniform',
-    );
-
-    const box = landed(placements[0]!, correction, 'a');
+    const freeEdges = getFreeEdges('se', false);
+    const target: SnapTarget = {
+      kind: 'object',
+      id: 't',
+      bounds: { x: 280, y: 900, width: 20, height: 20 },
+    };
+    const solve = (samples: ScopePlacement[], targets: SnapTarget[]) =>
+      snapResizeCorrection(samples, freeEdges, targets, THRESHOLD, 'uniform');
+    const close = solve(placements, [target]);
+    const box = landed(placements[0]!, close.correction, 'a');
     expect(box.x + box.width).toBeCloseTo(280, 9);
     expect(box.width / box.height).toBeCloseTo(ratio, 9);
     expect(box.x).toBeCloseTo(100, 9);
     expect(box.y).toBeCloseTo(50, 9);
-    expect(guides).toMatchObject([{ axis: 'x', value: 280, sourceId: 't' }]);
+    expect(close.guides).toMatchObject([
+      { axis: 'x', value: 280, sourceId: 't' },
+    ]);
+
+    const uncorrected = landed(placements[0]!, IDENTITY_AFFINE, 'a');
+    const competing = solve(placements, [
+      { ...target, id: 'tx' },
+      {
+        kind: 'object',
+        id: 'ty',
+        bounds: {
+          x: 900,
+          y: uncorrected.y + uncorrected.height + 5,
+          width: 20,
+          height: 20,
+        },
+      },
+    ]);
+    const chosen = landed(placements[0]!, competing.correction, 'a');
+    expect(chosen.x + chosen.width).toBeCloseTo(280, 9);
+    expect(chosen.width / chosen.height).toBeCloseTo(ratio, 9);
+    expect(competing.guides).toMatchObject([
+      { axis: 'x', value: 280, sourceId: 'tx' },
+    ]);
+
+    const exact = placementsFor(
+      [scope],
+      'se',
+      { x: 43, y: 43 / ratio },
+      'opposite',
+      'uniform',
+    );
+    const hit = solve(exact, [target]);
+    const aligned = landed(exact[0]!, hit.correction, 'a');
+    expect(aligned.x + aligned.width).toBeCloseTo(280, 9);
+    expect(hit.guides).toMatchObject([
+      { axis: 'x', value: 280, sourceId: 't' },
+    ]);
   });
 
   it('scales an edge drag about the perpendicular centre, as the resize itself does', () => {
@@ -573,77 +571,6 @@ describe('snapResizeCorrection — uniform coupling (Shift)', () => {
       uncorrected.y + uncorrected.height / 2,
       9,
     );
-  });
-
-  it('follows the nearer target when both axes are in range', () => {
-    const scope = scopeOf([member]);
-    const placements = placementsFor(
-      [scope],
-      'se',
-      { x: 40, y: 40 / ratio },
-      'opposite',
-      'uniform',
-    );
-    const uncorrected = landed(placements[0]!, IDENTITY_AFFINE, 'a');
-    const bottom = uncorrected.y + uncorrected.height;
-    // x target 3 units away, y target 5 units away: x must win.
-    const targets: SnapTarget[] = [
-      {
-        kind: 'object',
-        id: 'tx',
-        bounds: { x: 280, y: 900, width: 20, height: 20 },
-      },
-      {
-        kind: 'object',
-        id: 'ty',
-        bounds: { x: 900, y: bottom + 5, width: 20, height: 20 },
-      },
-    ];
-
-    const { correction, guides } = snapResizeCorrection(
-      placements,
-      getFreeEdges('se', false),
-      targets,
-      THRESHOLD,
-      'uniform',
-    );
-
-    const box = landed(placements[0]!, correction, 'a');
-    expect(box.x + box.width).toBeCloseTo(280, 9);
-    expect(box.width / box.height).toBeCloseTo(ratio, 9);
-    expect(guides.every(({ axis }) => axis === 'x')).toBe(true);
-  });
-
-  it('keeps the guide when the drag lands exactly on the target', () => {
-    const scope = scopeOf([member]);
-    const placements = placementsFor(
-      [scope],
-      'se',
-      { x: 43, y: 43 / ratio },
-      'opposite',
-      'uniform',
-    );
-    const targets: SnapTarget[] = [
-      {
-        kind: 'object',
-        id: 't',
-        bounds: { x: 280, y: 900, width: 20, height: 20 },
-      },
-    ];
-
-    const { correction, guides } = snapResizeCorrection(
-      placements,
-      getFreeEdges('se', false),
-      targets,
-      THRESHOLD,
-      'uniform',
-    );
-
-    expect(
-      landed(placements[0]!, correction, 'a').x +
-        landed(placements[0]!, correction, 'a').width,
-    ).toBeCloseTo(280, 9);
-    expect(guides).toMatchObject([{ axis: 'x', value: 280, sourceId: 't' }]);
   });
 
   it('keeps the centre fixed when Option anchors it', () => {

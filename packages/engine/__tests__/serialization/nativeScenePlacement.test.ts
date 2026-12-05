@@ -34,80 +34,54 @@ function scene() {
 }
 
 describe('native scene placement projection', () => {
-  it('is the declared roots, in the order declared, with the transform each is placed by', () => {
-    const snapshot = encodeNativeSceneSnapshot(scene(), ['first', 'second']);
-
+  it('hashes declared root order and placement but ignores a child edit', () => {
+    const graph = scene();
+    const roots = ['first', 'second'];
+    const snapshot = encodeNativeSceneSnapshot(graph, roots);
     expect(
       nativeScenePlacementIdentityValue(snapshot, ['first', 'second']),
     ).toEqual({
       rootIds: ['first', 'second'],
       roots: [
-        { rootId: 'first', transform: expect.objectContaining({ x: 10, y: 20 }) },
-        { rootId: 'second', transform: expect.objectContaining({ x: 300, y: 40 }) },
+        {
+          rootId: 'first',
+          transform: expect.objectContaining({ x: 10, y: 20 }),
+        },
+        {
+          rootId: 'second',
+          transform: expect.objectContaining({ x: 300, y: 40 }),
+        },
       ],
     });
-  });
-
-  it('moves when a declared root is placed somewhere else', () => {
-    const before = encodeNativeSceneSnapshot(scene(), ['first']);
-    const moved = createStandaloneSceneGraph();
-    moved.addNode(node('frame', 'first', { transform: { x: 11, y: 20 } }));
-    const after = encodeNativeSceneSnapshot(moved, ['first']);
-
-    expect(hashNativeScenePlacement(after, ['first'])).not.toBe(
-      hashNativeScenePlacement(before, ['first']),
-    );
-  });
-
-  it('does not move when unrelated content inside a root changes', () => {
-    // The whole point of a projection narrower than the snapshot digest: it
-    // answers "is this going where the checkpoint said", not "is this the same
-    // artwork".
-    const before = encodeNativeSceneSnapshot(scene(), ['first', 'second']);
-    const edited = scene();
-    edited.updateComponent('child', 'transform', { x: 999 });
-    const after = encodeNativeSceneSnapshot(edited, ['first', 'second']);
-
-    expect(snapshotsDiffer(before, after)).toBe(true);
-    expect(hashNativeScenePlacement(after, ['first', 'second'])).toBe(
-      hashNativeScenePlacement(before, ['first', 'second']),
-    );
-  });
-
-  it('distinguishes the same roots declared in a different order', () => {
-    const snapshot = encodeNativeSceneSnapshot(scene(), ['first', 'second']);
-
+    const originalPlacement = hashNativeScenePlacement(snapshot, roots);
     expect(hashNativeScenePlacement(snapshot, ['second', 'first'])).not.toBe(
-      hashNativeScenePlacement(snapshot, ['first', 'second']),
+      originalPlacement,
     );
+
+    graph.updateComponent('child', 'transform', { x: 999 });
+    const edited = encodeNativeSceneSnapshot(graph, roots);
+    expect(JSON.stringify(edited)).not.toBe(JSON.stringify(snapshot));
+    expect(hashNativeScenePlacement(edited, roots)).toBe(originalPlacement);
+
+    const firstPlacement = hashNativeScenePlacement(
+      encodeNativeSceneSnapshot(graph, ['first']),
+      ['first'],
+    );
+    graph.updateComponent('first', 'transform', { x: 11 });
+    const moved = encodeNativeSceneSnapshot(graph, ['first']);
+    expect(hashNativeScenePlacement(moved, ['first'])).not.toBe(firstPlacement);
   });
 
-  it('refuses a declared root the snapshot does not contain', () => {
+  it('refuses both an absent root and an existing child with the correct root identity', () => {
     const snapshot = encodeNativeSceneSnapshot(scene(), ['first']);
-
-    expect(() => hashNativeScenePlacement(snapshot, ['absent'])).toThrow(
-      NativeScenePlacementError,
-    );
-    try {
-      hashNativeScenePlacement(snapshot, ['absent']);
-      expect.unreachable('placement hashing must refuse an absent root');
-    } catch (error) {
-      expect(error).toBeInstanceOf(NativeScenePlacementError);
-      expect((error as NativeScenePlacementError).rootId).toBe('absent');
+    for (const rootId of ['absent', 'child']) {
+      try {
+        hashNativeScenePlacement(snapshot, [rootId]);
+        expect.unreachable(`placement hashing must refuse ${rootId}`);
+      } catch (error) {
+        expect(error).toBeInstanceOf(NativeScenePlacementError);
+        expect((error as NativeScenePlacementError).rootId).toBe(rootId);
+      }
     }
   });
-
-  it('refuses a declared root that is not actually a root', () => {
-    // `child` exists, so a membership check alone would pass it. It is parented,
-    // so it is not a placement the checkpoint could have promised.
-    const snapshot = encodeNativeSceneSnapshot(scene(), ['first']);
-
-    expect(() => hashNativeScenePlacement(snapshot, ['child'])).toThrow(
-      NativeScenePlacementError,
-    );
-  });
 });
-
-function snapshotsDiffer(before: unknown, after: unknown) {
-  return JSON.stringify(before) !== JSON.stringify(after);
-}

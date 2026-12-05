@@ -44,42 +44,61 @@ describe('declared behavior node references', () => {
     ).toEqual(maximum);
   });
 
-  it.each([
-    null,
-    [],
-    'id',
-    { 'Bad Key': 'id' },
-    { ['a'.repeat(33)]: 'id' },
-    { owner: '' },
-    { owner: 1 },
-    { owner: 'x'.repeat(257) },
-    Object.fromEntries(
-      Array.from({ length: 161 }, (_, i) => [`control${i}`, 'id']),
-    ),
-    JSON.parse('{"__proto__":"id"}'),
-    Object.create({ owner: 'id' }),
-    { [Symbol('owner')]: 'id' },
-    Object.defineProperty({}, 'owner', { value: 'id' }),
-    Object.defineProperty({}, 'owner', {
-      enumerable: true,
-      get() {
-        throw new Error('untrusted');
-      },
-    }),
-    new Proxy(
-      {},
-      {
-        ownKeys() {
-          throw new Error('untrusted');
-        },
-      },
-    ),
-  ])(
-    'rejects malformed reference records without throwing (%#)',
-    (nodeRefs) => {
-      expect(validateBehaviorEntry({ ...entry, nodeRefs })).toBeNull();
-    },
-  );
+  it('rejects partial, over-cap and non-plain reference records individually', () => {
+    const corrupt = [
+      ['null', null],
+      ['array', []],
+      ['string', 'id'],
+      ['invalid key', { 'Bad Key': 'id' }],
+      ['long key', { ['a'.repeat(33)]: 'id' }],
+      ['empty id', { owner: '' }],
+      ['numeric id', { owner: 1 }],
+      ['long id', { owner: 'x'.repeat(257) }],
+      [
+        'over the record cap',
+        Object.fromEntries(
+          Array.from({ length: 161 }, (_, i) => [`control${i}`, 'id']),
+        ),
+      ],
+      ['reserved key', JSON.parse('{"__proto__":"id"}')],
+      ['non-plain prototype', Object.create({ owner: 'id' })],
+      ['symbol key', { [Symbol('owner')]: 'id' }],
+    ] as const;
+    for (const [label, nodeRefs] of corrupt)
+      expect
+        .soft(validateBehaviorEntry({ ...entry, nodeRefs }), label)
+        .toBeNull();
+  });
+
+  it('refuses hidden data and unreadable reference records', () => {
+    const corrupt = [
+      ['hidden data', Object.defineProperty({}, 'owner', { value: 'id' })],
+      [
+        'accessor',
+        Object.defineProperty({}, 'owner', {
+          enumerable: true,
+          get() {
+            throw new Error('untrusted');
+          },
+        }),
+      ],
+      [
+        'unreadable proxy',
+        new Proxy(
+          {},
+          {
+            ownKeys() {
+              throw new Error('untrusted');
+            },
+          },
+        ),
+      ],
+    ] as const;
+    for (const [label, nodeRefs] of corrupt)
+      expect
+        .soft(validateBehaviorEntry({ ...entry, nodeRefs }), label)
+        .toBeNull();
+  });
 
   it('deep-copies declared refs in creation and both clone modes', () => {
     const nodeRefs = { owner: 'original' };

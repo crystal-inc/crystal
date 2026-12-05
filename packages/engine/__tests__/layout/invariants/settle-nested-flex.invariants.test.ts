@@ -118,6 +118,7 @@ const bottomUpContainers = (nodes: readonly TreeNode[]): number[] =>
 function referenceFixedPoint(nodes: readonly TreeNode[]): Map<number, Box> | null {
   const boxes = new Map(nodes.map((node, id) => [id, { ...node.box }]));
   const solve = solver(nodes, boxes);
+  const order = bottomUpContainers(nodes);
   for (let pass = 0; pass < 256; pass++) {
     let moved = false;
     const changed: FlexBoxChange<number> = (_id, _parent, before, after) => {
@@ -129,7 +130,7 @@ function referenceFixedPoint(nodes: readonly TreeNode[]): Map<number, Box> | nul
       if (differs) moved = true;
       return differs;
     };
-    for (const id of bottomUpContainers(nodes)) {
+    for (const id of order) {
       if (!solve(id, changed)) return null;
     }
     if (!moved) return boxes;
@@ -158,38 +159,42 @@ it.prop([treeArbitrary, fc.array(fc.boolean(), { minLength: 1 })], {
 })(
   '[AL-SETTLE-003] a suspended settlement solves and ends exactly as an uninterrupted one',
   (nodes, pauses) => {
-    const run = (pause: () => boolean) => {
-      const boxes = new Map(nodes.map((node, id) => [id, { ...node.box }]));
-      const solve = solver(nodes, boxes);
-      const solved: number[] = [];
-      const steps = settleNestedFlexLayoutSteps(
-        bottomUpContainers(nodes),
-        (id, changed) => {
-          solved.push(id);
-          return solve(id, changed);
-        },
-        pause,
-      );
-      let suspensions = 0;
-      for (;;) {
-        const next = steps.next();
-        if (next.done)
-          return { settled: next.value, boxes, solved, suspensions };
-        suspensions += 1;
-      }
-    };
-    let call = 0;
-    const suspended = run(() => pauses[call++ % pauses.length]!);
-    const whole = run(() => false);
-    expect(whole.suspensions).toBe(0);
-    expect(suspended.solved).toEqual(whole.solved);
-    expect(suspended.boxes).toEqual(whole.boxes);
-    expect(suspended.settled).toEqual(whole.settled);
-    const direct = new Map(nodes.map((node, id) => [id, { ...node.box }]));
-    expect(
-      settleNestedFlexLayout(bottomUpContainers(nodes), solver(nodes, direct)),
-    ).toEqual(whole.settled);
-    expect(direct).toEqual(whole.boxes);
+    const order = bottomUpContainers(nodes);
+    const initialBoxes = () =>
+      new Map(nodes.map((node, id) => [id, { ...node.box }]));
+    const direct = initialBoxes();
+    const directOrder: number[] = [];
+    const solveDirect = solver(nodes, direct);
+    const settled = settleNestedFlexLayout(order, (id, changed) => {
+      directOrder.push(id);
+      return solveDirect(id, changed);
+    });
+
+    const suspended = initialBoxes();
+    const suspendedOrder: number[] = [];
+    const solveSuspended = solver(nodes, suspended);
+    let polls = 0;
+    const steps = settleNestedFlexLayoutSteps(
+      order,
+      (id, changed) => {
+        suspendedOrder.push(id);
+        return solveSuspended(id, changed);
+      },
+      () => pauses[polls++ % pauses.length]!,
+    );
+    let suspensions = 0;
+    let step = steps.next();
+    while (!step.done) {
+      suspensions++;
+      step = steps.next();
+    }
+
+    expect(suspensions).toBe(
+      directOrder.filter((_, index) => pauses[index % pauses.length]).length,
+    );
+    expect(suspendedOrder).toEqual(directOrder);
+    expect(suspended).toEqual(direct);
+    expect(step.value).toEqual(settled);
   },
 );
 

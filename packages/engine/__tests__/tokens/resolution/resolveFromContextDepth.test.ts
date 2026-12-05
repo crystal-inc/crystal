@@ -45,6 +45,8 @@ describe('resolveFromContext — deep alias chains', () => {
     const context = new Map<string, Token>([
       ['a', num('a', '{b}')],
       ['b', num('b', '{a}')],
+      ['expr', num('expr', '{alias} + 1')],
+      ['alias', num('alias', '{expr}')],
     ]);
 
     const result = resolveFromContext('a', context);
@@ -53,6 +55,7 @@ describe('resolveFromContext — deep alias chains', () => {
       expect(result.cycle).toContain('a');
       expect(result.cycle).toContain('b');
     }
+    expect(resolveFromContext('expr', context).kind).toBe('Cycle');
   });
 
   it('does not leak state between sibling branches', () => {
@@ -63,11 +66,16 @@ describe('resolveFromContext — deep alias chains', () => {
       ['left', num('left', '{shared}')],
       ['right', num('right', '{shared}')],
       ['root', num('root', '{left} + {right}')],
+      ['direct', num('direct', '{shared} + {shared}')],
     ]);
 
     const result = resolveFromContext('root', context);
     expect(result.kind).toBe('Resolved');
     if (result.kind === 'Resolved') expect(result.value).toBe(4);
+    expect(resolveFromContext('direct', context)).toEqual({
+      kind: 'Resolved',
+      value: 4,
+    });
   });
 
   it('keeps a memo scoped to the context it was built for', () => {

@@ -35,21 +35,39 @@ function rootWithChildren(count: number) {
 }
 
 describe('committed child order after one change', () => {
-  it('reads and places only the moved child', () => {
+  it('bounds committed child placement and layers the next single-node snapshot edit', () => {
     const { graph, ids } = rootWithChildren(CHILDREN);
     const moved = ids[CHILDREN - 1]!;
     graph.moveNode(moved, null, 0);
     const reads = vi.spyOn(Y.Map.prototype, 'get');
     comparisons.mockClear();
 
-    const order = graph.getChildIds(null);
+    try {
+      const order = graph.getChildIds(null);
 
-    expect(order).toEqual([moved, ...ids.slice(0, -1)]);
-    // A re-sort re-read every child's `sys:index` and compared c·log c pairs.
-    expect(reads.mock.calls.length).toBeLessThanOrEqual(4);
-    expect(comparisons.mock.calls.length).toBeLessThanOrEqual(
-      PLACEMENT_COMPARISONS,
-    );
+      expect(order).toEqual([moved, ...ids.slice(0, -1)]);
+      // A re-sort re-read every child's `sys:index` and compared c·log c pairs.
+      expect(reads.mock.calls.length).toBeLessThanOrEqual(4);
+      expect(comparisons.mock.calls.length).toBeLessThanOrEqual(
+        PLACEMENT_COMPARISONS,
+      );
+    } finally {
+      reads.mockRestore();
+    }
+
+    // Child order and the full node snapshot have separate read caches.
+    // After the move, materialize the still-cold snapshot before one edit.
+    const before = graph.getAllNodes();
+    const entriesBefore = [...before];
+    graph.updateComponent(ids[7]!, 'transform', { x: 99 });
+
+    const after = graph.getAllNodes();
+
+    expect(after).toBeInstanceOf(LayeredMap);
+    expect((after as LayeredMap<string, unknown>).changeCount).toBe(1);
+    expect(after.get(ids[7]!)?.components.transform.x).toBe(99);
+    expect([...after.keys()]).toEqual(ids);
+    expect([...before]).toEqual(entriesBefore);
   });
 
   it('keeps the order reference-stable when an unrelated batch publishes', () => {
@@ -105,22 +123,5 @@ describe('sibling allocation inside a transaction', () => {
     });
     expect(committed).toEqual(snapshot);
     expect(graph.getChildIds(null)).toHaveLength(50);
-  });
-});
-
-describe('node snapshot', () => {
-  it('layers one edit over the previous snapshot instead of copying the page', () => {
-    const { graph, ids } = rootWithChildren(CHILDREN);
-    const before = graph.getAllNodes();
-    const entriesBefore = [...before];
-    graph.updateComponent(ids[7]!, 'transform', { x: 99 });
-
-    const after = graph.getAllNodes();
-
-    expect(after).toBeInstanceOf(LayeredMap);
-    expect((after as LayeredMap<string, unknown>).changeCount).toBe(1);
-    expect(after.get(ids[7]!)?.components.transform.x).toBe(99);
-    expect([...after.keys()]).toEqual(ids);
-    expect([...before]).toEqual(entriesBefore);
   });
 });

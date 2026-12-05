@@ -27,7 +27,12 @@ const fill = (r: number) => ({
 });
 
 function recolor(graph: SceneGraph, id: string, r: number): void {
-  graph.updateCollectionItem(id, 'fills', graph.ensureCollectionItemId(id, 'fills', 0)!, fill(r).fills[0]!);
+  graph.updateCollectionItem(
+    id,
+    'fills',
+    graph.ensureCollectionItemId(id, 'fills', 0)!,
+    fill(r).fills[0]!,
+  );
 }
 
 /** Root frame with A, B (B carries a behavior wrapper) and text T. */
@@ -101,10 +106,15 @@ afterEach(() => {
 });
 
 describe('morphByKey', () => {
-  it('keeps the element of every unchanged key and writes nothing to it', async () => {
+  it('leaves identical DOM inert and keeps the unchanged keyed element when a sibling is added', async () => {
     const { graph, root, b } = fixture();
     const previous = body(graph, root);
     mount(previous);
+    expect(
+      await mutationsDuring(() =>
+        morphByKey(live, previous, body(graph, root), hooks()),
+      ),
+    ).toEqual([]);
     const c = createNode('rect');
     graph.addNode(c, root.id);
     const next = body(graph, root);
@@ -117,16 +127,6 @@ describe('morphByKey', () => {
     expect(records.filter((r) => keyedAncestor(r.target) === b.id)).toEqual([]);
     expect(result).toMatchObject({ added: [c.id], removed: [], changed: [] });
     expect(live.innerHTML).toBe(next.innerHTML);
-  });
-
-  it('writes nothing at all for an identical patch', async () => {
-    const { graph, root } = fixture();
-    const previous = body(graph, root);
-    mount(previous);
-    const records = await mutationsDuring(() =>
-      morphByKey(live, previous, body(graph, root), hooks()),
-    );
-    expect(records).toEqual([]);
   });
 
   it('moves rather than recreates on reorder', () => {
@@ -163,7 +163,7 @@ describe('morphByKey', () => {
     expect(result.removed).toEqual([a.id]);
   });
 
-  it('preserves an attribute a page script set when Crystal did not change it', () => {
+  it('repaints without replacing body parts or resetting an attribute set by page code', () => {
     const { graph, root, a } = fixture();
     const previous = body(graph, root);
     mount(previous);
@@ -171,7 +171,15 @@ describe('morphByKey', () => {
     const paint = keyed(a.id).querySelector('.crystal-paint');
     recolor(graph, a.id, 0.5);
     const next = body(graph, root);
-    const result = morphByKey(live, previous, next, hooks());
+    const beforePartsChange = vi.fn();
+    const result = morphByKey(live, previous, next, {
+      beforeRemove: () => {},
+      beforePartsChange,
+      syncOuterStyle: false,
+    });
+    expect(result.partsReplaced).toEqual([]);
+    expect(result.rebuilt).toEqual([]);
+    expect(beforePartsChange).not.toHaveBeenCalled();
     expect(
       keyed(a.id).querySelector('.crystal-body')!.classList.contains('open'),
     ).toBe(true);
@@ -181,18 +189,6 @@ describe('morphByKey', () => {
       next.querySelector(`[data-crystal-key="${a.id}"] .crystal-paint`)!
         .outerHTML,
     );
-  });
-
-  it('replaces a text block whose content changed and reports it', () => {
-    const { graph, root, t } = fixture();
-    const previous = body(graph, root);
-    mount(previous);
-    const element = keyed(t.id);
-    graph.updateComponent(t.id, 'text', { doc: textDoc('Goodbye') });
-    const result = morphByKey(live, previous, body(graph, root), hooks());
-    expect(result.textChanged).toEqual([t.id]);
-    expect(keyed(t.id)).toBe(element);
-    expect(element.querySelector('.crystal-text')!.textContent).toBe('Goodbye');
   });
 
   it('leaves a behavior wrapper live when its markup did not change', () => {
@@ -211,17 +207,18 @@ describe('morphByKey', () => {
     const previous = body(graph, root);
     mount(previous);
     graph.updateComponent(a.id, 'transform', { width: 150 });
-    morphByKey(live, previous, body(graph, root), hooks());
+    const next = body(graph, root);
+    morphByKey(live, previous, next, hooks());
     expect(keyed(a.id).style.width).toBe('100px');
     mount(previous);
-    morphByKey(live, previous, body(graph, root), {
+    morphByKey(live, previous, next, {
       beforeRemove: () => {},
       syncOuterStyle: true,
     });
     expect(keyed(a.id).style.width).toBe('150px');
   });
 
-  it('throws on a duplicate key before writing anything', async () => {
+  it('rejects duplicate and misplaced keys before writing anything', async () => {
     const { graph, root, a } = fixture();
     const previous = body(graph, root);
     mount(previous);
@@ -236,27 +233,28 @@ describe('morphByKey', () => {
       ),
     );
     expect(records).toEqual([]);
-  });
+    expect(live.innerHTML).toBe(previous.innerHTML);
 
-  it('throws on a keyed element outside the exported structure', () => {
-    const { graph, root } = fixture();
-    const previous = body(graph, root);
-    mount(previous);
-    const next = document.createElement('main');
-    next.innerHTML =
+    const misplaced = document.createElement('main');
+    misplaced.innerHTML =
       '<div><div class="crystal-node" data-crystal-key="x"></div></div>';
-    expect(() => morphByKey(live, previous, next, hooks())).toThrow(
-      /structure/,
+    const misplacedRecords = await mutationsDuring(() =>
+      expect(() => morphByKey(live, previous, misplaced, hooks())).toThrow(
+        /structure/,
+      ),
     );
+    expect(misplacedRecords).toEqual([]);
+    expect(live.innerHTML).toBe(previous.innerHTML);
   });
 
-  it('reports a replaced text block and calls beforePartsChange with the kept body first', () => {
+  it('reports replaced text after beforePartsChange receives its still-connected body', () => {
     const { graph, root, t } = fixture();
     const previous = body(graph, root);
     mount(previous);
-    const liveBody = keyed(t.id).querySelector('.crystal-body')!;
+    const element = keyed(t.id);
+    const liveBody = element.querySelector('.crystal-body')!;
     const oldText = liveBody.querySelector('.crystal-text')!;
-    graph.updateComponent(t.id, 'text', { doc: textDoc('Changed') });
+    graph.updateComponent(t.id, 'text', { doc: textDoc('Goodbye') });
     const seen: boolean[] = [];
     const result = morphByKey(live, previous, body(graph, root), {
       beforeRemove: () => {},
@@ -268,6 +266,9 @@ describe('morphByKey', () => {
     });
     expect(seen).toEqual([true]);
     expect(result.partsReplaced).toEqual([t.id]);
+    expect(result.textChanged).toEqual([t.id]);
+    expect(keyed(t.id)).toBe(element);
+    expect(element.querySelector('.crystal-text')!.textContent).toBe('Goodbye');
   });
 
   it('reports a replaced behavior wrapper', () => {
@@ -289,24 +290,6 @@ describe('morphByKey', () => {
     expect(
       keyed(b.id).querySelector('[data-crystal-behavior]')!.innerHTML,
     ).toBe('<i>changed</i>');
-  });
-
-  it('never reports a replaced paint layer: the look is not what entries hold', () => {
-    const { graph, root, a } = fixture();
-    const previous = body(graph, root);
-    mount(previous);
-    const oldPaint = keyed(a.id).querySelector('.crystal-paint');
-    recolor(graph, a.id, 0.5);
-    const beforePartsChange = vi.fn();
-    const result = morphByKey(live, previous, body(graph, root), {
-      beforeRemove: () => {},
-      beforePartsChange,
-      syncOuterStyle: false,
-    });
-    expect(result.changed).toEqual([a.id]);
-    expect(result.partsReplaced).toEqual([]);
-    expect(beforePartsChange).not.toHaveBeenCalled();
-    expect(keyed(a.id).querySelector('.crystal-paint')).not.toBe(oldPaint);
   });
 
   it('does not report parts for an attribute-only change', () => {
@@ -367,15 +350,5 @@ describe('morphByKey', () => {
     expect(keyed(a.id)).not.toBe(element);
     expect(h.beforeRemove).toHaveBeenCalledWith(element);
     expect(live.innerHTML).toBe(next.innerHTML);
-  });
-
-  it('reports nothing rebuilt for an in-place change', () => {
-    const { graph, root, a } = fixture();
-    const previous = body(graph, root);
-    mount(previous);
-    recolor(graph, a.id, 0);
-    const result = morphByKey(live, previous, body(graph, root), hooks());
-    expect(result.changed).toEqual([a.id]);
-    expect(result.rebuilt).toEqual([]);
   });
 });

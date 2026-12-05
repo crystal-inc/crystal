@@ -2,34 +2,35 @@ import { describe, it, expect } from 'vitest';
 import { validateName, validateTokenPath } from '../../src/tokens/validation';
 
 describe('validateName', () => {
-  it('accepts simple name', () => {
-    expect(validateName('primary')).toEqual({ ok: true });
+  it('admits simple and dotted names with hyphens, underscores and digits', () => {
+    for (const name of [
+      'primary',
+      'color.primary',
+      'color_500',
+      'spacing-md',
+    ]) {
+      expect(validateName(name), name).toEqual({ ok: true });
+    }
   });
-  it('accepts dot-path name', () => {
-    expect(validateName('color.primary')).toEqual({ ok: true });
+
+  it('rejects empty names including whitespace-only names', () => {
+    for (const name of ['', '   ']) {
+      expect(validateName(name), JSON.stringify(name)).toEqual({
+        ok: false,
+        reason: 'Name cannot be empty',
+      });
+    }
   });
-  it('accepts hyphens, underscores, digits', () => {
-    expect(validateName('color_500')).toEqual({ ok: true });
-    expect(validateName('spacing-md')).toEqual({ ok: true });
+
+  it('rejects each forbidden authoring delimiter', () => {
+    for (const name of ['a{b', 'a}b', 'a/b', 'a\\b']) {
+      expect(validateName(name), name).toEqual({
+        ok: false,
+        reason: 'Name cannot contain { } / or \\',
+      });
+    }
   });
-  it('rejects empty string', () => {
-    expect(validateName('').ok).toBe(false);
-  });
-  it('rejects whitespace-only', () => {
-    expect(validateName('   ').ok).toBe(false);
-  });
-  it('rejects { in name', () => {
-    expect(validateName('a{b').ok).toBe(false);
-  });
-  it('rejects } in name', () => {
-    expect(validateName('a}b').ok).toBe(false);
-  });
-  it('rejects / in name', () => {
-    expect(validateName('a/b').ok).toBe(false);
-  });
-  it('rejects backslash in name', () => {
-    expect(validateName('a\\b').ok).toBe(false);
-  });
+
   it.each(['\uD800', '\uD801', '\uDC00', 'prefix\uD800x', 'valid\uDC00'])(
     'rejects malformed UTF-16 without echoing content: %j',
     (name) => {
@@ -45,6 +46,7 @@ describe('validateName', () => {
       });
     },
   );
+
   it.each(['\0', '\uFFFD', 'e\u0301', '😀', '𝄞'])(
     'accepts valid edge content verbatim: %j',
     (name) => {

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   resolveConstraints,
   type ConstraintChildInput,
+  type ConstraintPatch,
 } from '../../src/layout/resolveConstraints';
 import type { ConstraintValue } from '../../src/nodes/types';
 
@@ -15,69 +16,24 @@ function child(
 }
 
 const OLD = { width: 100, height: 100 };
-const WIDER = { width: 200, height: 100 }; // horizontal grew 100 → 200
 const CONSTRAINT_VALUES = ['min', 'center', 'max', 'stretch', 'scale'] as const;
 
-describe('resolveConstraints — per-value horizontal math', () => {
-  // Child at x=10, w=20 → left margin 10, right margin 70.
-  const t = { x: 10, y: 0, width: 20, height: 10 };
-
-  it('min: left margin floats — x/w unchanged (no patch)', () => {
-    const out = resolveConstraints(OLD, WIDER, [child('min', 'min', t)]);
-    expect(out.get('c')).toBeUndefined();
-  });
-
-  it('max: right margin fixed — x = W1 - rightMargin - w', () => {
-    const out = resolveConstraints(OLD, WIDER, [child('max', 'min', t)]);
-    // rightMargin = 100 - (10+20) = 70; x' = 200 - 70 - 20 = 110.
-    expect(out.get('c')).toEqual({ x: 110 });
-  });
-
-  it('center: offset from center fixed', () => {
-    const out = resolveConstraints(OLD, WIDER, [child('center', 'min', t)]);
-    // off = (10 + 10) - 50 = -30; x' = 100 + (-30) - 10 = 60.
-    expect(out.get('c')).toEqual({ x: 60 });
-  });
-
-  it('stretch: both margins fixed — width grows by the frame delta', () => {
-    const out = resolveConstraints(OLD, WIDER, [child('stretch', 'min', t)]);
-    // w' = W1 - x - (W0-(x+w)) = 200 - 10 - 70 = 120; x unchanged.
-    expect(out.get('c')).toEqual({ width: 120 });
-  });
-
-  it('scale: proportional to the resize ratio', () => {
-    const out = resolveConstraints(OLD, WIDER, [child('scale', 'min', t)]);
-    // s = 2; x' = 20, w' = 40.
-    expect(out.get('c')).toEqual({ x: 20, width: 40 });
-  });
-});
-
-describe('resolveConstraints — per-value vertical math', () => {
-  const TALLER = { width: 100, height: 200 };
-  const t = { x: 0, y: 10, width: 10, height: 20 };
-
-  it('max (vertical): y = H1 - bottomMargin - h', () => {
-    const out = resolveConstraints(OLD, TALLER, [child('min', 'max', t)]);
-    // bottomMargin = 100 - 30 = 70; y' = 200 - 70 - 20 = 110.
-    expect(out.get('c')).toEqual({ y: 110 });
-  });
-
-  it('center (vertical): offset-from-center preserved', () => {
-    const out = resolveConstraints(OLD, TALLER, [child('min', 'center', t)]);
-    // off = (10+10) - 50 = -30; y' = 100 - 30 - 10 = 60.
-    expect(out.get('c')).toEqual({ y: 60 });
-  });
-
-  it('stretch (vertical): height grows by the frame delta', () => {
-    const out = resolveConstraints(OLD, TALLER, [child('min', 'stretch', t)]);
-    // h' = 200 - 10 - (100-30) = 120.
-    expect(out.get('c')).toEqual({ height: 120 });
-  });
-
-  it('scale (vertical): proportional', () => {
-    const out = resolveConstraints(OLD, TALLER, [child('min', 'scale', t)]);
-    expect(out.get('c')).toEqual({ y: 20, height: 40 });
-  });
+it('resolves every margin mode on both axes in one frame resize', () => {
+  const transform = { x: 10, y: 20, width: 20, height: 30 };
+  const children = CONSTRAINT_VALUES.map((mode) => ({
+    ...child(mode, mode, transform),
+    id: mode,
+  }));
+  expect(
+    resolveConstraints(OLD, { width: 200, height: 300 }, children),
+  ).toEqual(
+    new Map<string, ConstraintPatch>([
+      ['max', { x: 110, y: 220 }],
+      ['center', { x: 60, y: 120 }],
+      ['stretch', { width: 120, height: 230 }],
+      ['scale', { x: 20, y: 60, width: 40, height: 90 }],
+    ]),
+  );
 });
 
 describe('resolveConstraints — combined + edge cases', () => {

@@ -18,6 +18,8 @@ import {
   type ValueParsingCase,
 } from './_valueParsingCases';
 
+const withoutDocument = asTokenResolutionContext(LIBRARY);
+
 function runCase(testCase: ValueParsingCase): void {
   // Three authoring shapes, one resolver: a source string, a source string
   // carrying a colour modifier, and a composite's parts. They differ in what
@@ -37,26 +39,25 @@ function runCase(testCase: ValueParsingCase): void {
   // A row that names a base font size is authored in a DOCUMENT with that
   // setting; one that does not is resolved against the bare token map, which
   // has no document and therefore falls back to `BASE_FONT_SIZE`.
-  const context = asTokenResolutionContext(LIBRARY, testCase.baseFontSize);
+  const context =
+    testCase.baseFontSize === undefined
+      ? withoutDocument
+      : asTokenResolutionContext(LIBRARY, testCase.baseFontSize);
   const result = resolveTokenValue(value, testCase.type, context);
 
   if ('fails' in testCase.expect) {
-    // Assert on the whole result, not just the tag: a failure that names the
-    // wrong path or arrives as the wrong kind is a different bug wearing the
-    // same red.
-    expect(result.kind, `expected ${testCase.expect.fails}, got ${result.kind}`)
-      .toBe(testCase.expect.fails);
+    expect.soft(result.kind, label(testCase)).toBe(testCase.expect.fails);
     return;
   }
 
-  expect(
+  expect.soft(
     result.kind,
-    `expected ${JSON.stringify(testCase.expect.is)}, got ${result.kind}${
-      result.kind === 'Invalid' ? `: ${result.reason}` : ''
-    }`,
+    result.kind === 'Invalid'
+      ? `${label(testCase)}: ${result.reason}`
+      : label(testCase),
   ).toBe('Resolved');
   if (result.kind !== 'Resolved') return;
-  expect(result.value).toEqual(testCase.expect.is);
+  expect.soft(result.value, label(testCase)).toEqual(testCase.expect.is);
 }
 
 function label(testCase: ValueParsingCase): string {
@@ -74,9 +75,16 @@ function label(testCase: ValueParsingCase): string {
 
 describe('token value parsing', () => {
   for (const { group, cases } of CASE_GROUPS) {
-    describe(group, () => {
+    it(group, () => {
       for (const testCase of cases) {
-        it(label(testCase), () => runCase(testCase));
+        try {
+          runCase(testCase);
+        } catch (cause) {
+          expect.soft(
+            { threw: true, cause },
+            `Unexpected error for ${label(testCase)}`,
+          ).toEqual({ threw: false });
+        }
       }
     });
   }

@@ -1,4 +1,4 @@
-import { uniformValue, perSideValue } from '@repo/shared';
+import { perSideValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import {
   FIDELITY_FEATURES,
@@ -12,6 +12,7 @@ import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 
 import { serializeNodeToSvg } from '../../src/svg-export/serialize';
+import { expectSvgExportMatrixLoss } from './_fidelityMatrixWitnesses';
 import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment';
 import { type Fill } from '@repo/paint';
 import type { ExportDegradationCode, ExportReport } from '../../src/export';
@@ -43,14 +44,6 @@ const codesOf = (report: ExportReport): string[] => degradationCodes(report);
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('round-trip fidelity matrix — totality', () => {
-  it('every feature maps BOTH stages', () => {
-    for (const feature of FIDELITY_FEATURES) {
-      for (const stage of ROUND_TRIP_STAGES) {
-        expect(fidelityCell(feature, stage), `${feature}/${stage}`).toBeDefined();
-      }
-    }
-  });
-
   it('the feature list and the matrix keys are the same set (no orphan / missing rows)', () => {
     expect([...FIDELITY_FEATURES].sort()).toEqual(Object.keys(ROUND_TRIP_FIDELITY_MATRIX).sort());
   });
@@ -60,6 +53,7 @@ describe('round-trip fidelity matrix — totality', () => {
     for (const feature of FIDELITY_FEATURES) {
       for (const stage of ROUND_TRIP_STAGES) {
         const cell = fidelityCell(feature, stage);
+        expect(cell, `${feature}/${stage}`).toBeDefined();
         expect(['supported', 'degraded', 'unsupported']).toContain(cell.status);
         if (cell.status === 'supported') {
           expect(cell, `${feature}/${stage}`).toEqual({ status: 'supported' });
@@ -192,7 +186,8 @@ describe('round-trip fidelity matrix — export-only supported cells are faithfu
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Observation — degraded/unsupported EXPORT cells match the exporter's OBSERVED
-// degradation code, and the matrix reason names that code.
+// degradation code, and the matrix reason names that code. Identical fixtures
+// share the observed output with the focused witnesses in svg-export/.
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface LossScene {
@@ -201,20 +196,6 @@ interface LossScene {
 }
 
 const EXPORT_LOSS: Partial<Record<FidelityFeature, LossScene>> = {
-  'node-line-arrow': {
-    code: 'arrowhead-unsupported',
-    build: () => {
-      const graph = createStandaloneSceneGraph();
-      const arrow = createNode('arrow', {
-        transform: { x: 0, y: 0, width: 100, height: 0, rotation: 0 },
-        points: { points: [[0, 0], [100, 0]] },
-        endpoints: { start: 'none', end: 'arrow' },
-        strokes: { strokes: [{ paint: { type: 'solid', color: black }, weight: uniformValue(2), opacity: 1, position: 'center', visible: true }] },
-      });
-      graph.addNode(arrow);
-      return { graph, id: arrow.id };
-    },
-  },
   'node-image': {
     code: 'image-attributes-dropped',
     build: () => {
@@ -225,82 +206,6 @@ const EXPORT_LOSS: Partial<Record<FidelityFeature, LossScene>> = {
       });
       graph.addNode(img);
       return { graph, id: img.id };
-    },
-  },
-  'paint-angular-gradient': {
-    code: 'angular-gradient-flattened',
-    build: () => {
-      const graph = createStandaloneSceneGraph();
-      const rect = createNode('rect', {
-        transform: { x: 0, y: 0, width: 60, height: 60, rotation: 0 },
-        fills: { fills: [{ paint: { type: 'angular-gradient', center: { x: 0.5, y: 0.5 }, angle: 0, stops: [{ id: 'a', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { id: 'b', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }] }, opacity: 1, visible: true }] },
-      });
-      graph.addNode(rect);
-      return { graph, id: rect.id };
-    },
-  },
-  'paint-diamond-gradient': {
-    code: 'diamond-gradient-flattened',
-    build: () => {
-      const graph = createStandaloneSceneGraph();
-      const rect = createNode('rect', {
-        transform: { x: 0, y: 0, width: 60, height: 60, rotation: 0 },
-        fills: { fills: [{ paint: { type: 'diamond-gradient', center: { x: 0.5, y: 0.5 }, radius: { x: 0.5, y: 0.5 }, stops: [{ id: 'a', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { id: 'b', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }] }, opacity: 1, visible: true }] },
-      });
-      graph.addNode(rect);
-      return { graph, id: rect.id };
-    },
-  },
-  'stroke-alignment': {
-    code: 'stroke-alignment-approximated',
-    build: () => {
-      const graph = createStandaloneSceneGraph();
-      const rect = createNode('rect', {
-        transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
-        fills: { fills: [] },
-        strokes: { strokes: [{ paint: { type: 'solid', color: black }, weight: uniformValue(2), opacity: 1, position: 'inside', visible: true }] },
-      });
-      graph.addNode(rect);
-      return { graph, id: rect.id };
-    },
-  },
-  'corner-smoothing': {
-    code: 'squircle-approximated',
-    build: () => {
-      const graph = createStandaloneSceneGraph();
-      const rect = createNode('rect', {
-        transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
-        fills: { fills: [redFill] },
-        cornerRadius: { cornerRadius: uniformValue(8) },
-        cornerSmoothing: { cornerSmoothing: 0.6 },
-      });
-      graph.addNode(rect);
-      return { graph, id: rect.id };
-    },
-  },
-  'effect-background-blur': {
-    code: 'backdrop-unsupported',
-    build: () => {
-      const graph = createStandaloneSceneGraph();
-      const rect = createNode('rect', {
-        transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
-        effects: { effects: [{ type: 'backgroundBlur', visible: true, radius: 8 }] },
-      });
-      graph.addNode(rect);
-      return { graph, id: rect.id };
-    },
-  },
-  'blend-mode': {
-    code: 'blend-mode-unsupported',
-    build: () => {
-      const graph = createStandaloneSceneGraph();
-      const rect = createNode('rect', {
-        transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
-        appearance: { blendMode: 'linear-burn' as never },
-        fills: { fills: [redFill] },
-      });
-      graph.addNode(rect);
-      return { graph, id: rect.id };
     },
   },
   'text-content': {
@@ -321,14 +226,7 @@ const EXPORT_LOSS: Partial<Record<FidelityFeature, LossScene>> = {
 describe('round-trip fidelity matrix — export loss cells match the observed degradation code', () => {
   for (const [feature, loss] of Object.entries(EXPORT_LOSS) as [FidelityFeature, LossScene][]) {
     it(`${feature} export emits ${loss.code} and the matrix reason names it`, () => {
-      const cell = fidelityCell(feature, 'svg-export');
-      // the matrix classifies it as a loss (degraded or unsupported)…
-      expect(cell.status === 'degraded' || cell.status === 'unsupported').toBe(true);
-      if (cell.status !== 'supported') {
-        // …and the cell's reason names the exact degradation code (matrix ↔ code link).
-        expect(cell.reason).toContain(loss.code);
-      }
-      // …and the exporter actually emits that code (observed behaviour).
+      expectSvgExportMatrixLoss(feature, loss.code);
       const { graph, id } = loss.build();
       expect(codesOf(serializeNodeToSvg(graph, id).report)).toContain(loss.code);
     });
