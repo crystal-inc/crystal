@@ -94,7 +94,7 @@ const claudeServers = async () =>
 const cursorServers = async () =>
   (await readJson(join(profile, '.cursor/mcp.json'))).mcpServers as Record<string, unknown>;
 
-test('adds this installation by its address, in each client’s own shape', async () => {
+test('production and dev apps keep their own entries side by side', async () => {
   expect((await add('crystal')).map(({ status }) => status)).toEqual([
     'configured',
     'configured',
@@ -104,10 +104,6 @@ test('adds this installation by its address, in each client’s own shape', asyn
   expect((await claudeServers()).crystal).toEqual({ type: 'http', url });
   expect((await codexServers()).crystal).toEqual({ url });
   expect((await cursorServers()).crystal).toEqual({ url });
-});
-
-test('production and dev apps keep their own entries side by side', async () => {
-  await add('crystal');
   await add('crystal-dev-3111', CLI_CLIENTS, 'http://127.0.0.1:23591');
   for (const servers of [await claudeServers(), await codexServers(), await cursorServers()]) {
     expect(servers).toMatchObject({

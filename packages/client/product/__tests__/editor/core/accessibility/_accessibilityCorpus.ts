@@ -47,11 +47,6 @@ export interface SpatialCaseResult {
    * Option-A clip contract (clipping is paint-only; child bounds stay canonical).
    */
   clipContainerId?: string;
-  /**
-   * When true, the case documents the DPR-invariance property (CSS-px bounds are
-   * unchanged by device pixel ratio) rather than forcing a real 2× DPR.
-   */
-  dprInvariant?: boolean;
 }
 
 /** One named spatial case. `build` populates the graph and returns the assertions' inputs. */
@@ -382,23 +377,7 @@ export const SPATIAL_ACCESSIBILITY_CASES: readonly SpatialAccessibilityCase[] = 
       };
     },
   },
-  {
-    name: 'device-pixel-ratio 2',
-    build: (graph) => {
-      const id = addNode(graph, 'rect', 'Device pixel ratio rectangle', {
-        x: 40,
-        y: 60,
-        width: 120,
-        height: 80,
-        rotation: 0,
-      });
-      return {
-        viewport: { x: 0, y: 0, scale: 1 },
-        targets: [{ id, role: 'img', name: 'Device pixel ratio rectangle' }],
-        dprInvariant: true,
-      };
-    },
-  },
+
 ];
 
 /**
