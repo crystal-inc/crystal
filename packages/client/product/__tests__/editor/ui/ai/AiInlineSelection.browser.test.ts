@@ -288,55 +288,55 @@ it.each(
   },
 );
 
-it.each([
-  {
-    font: 'Arial, sans-serif',
-    size: 14,
-    lineHeight: 24,
-    scale: 1,
-    kind: 'file',
-  },
-  {
-    font: 'Georgia, serif',
-    size: 20,
-    lineHeight: 34,
-    scale: 1.25,
-    kind: 'file',
-  },
-  {
-    font: 'Arial, sans-serif',
-    size: 16,
-    lineHeight: 24,
-    scale: 1,
-    kind: 'canvas',
-  },
-])(
-  'measures one continuous selection for surrounding text and a $kind reference at $size px ($font)',
-  async ({ font, size, lineHeight, scale, kind }) => {
-    const styles = await fixtureStyles();
-    const host = document.createElement('div');
-    host.setAttribute('data-selection-test', '');
-    host.style.cssText = `width:600px;transform:scale(${scale});transform-origin:top left`;
-    document.body.append(host);
-    const root = createRoot(host);
-    const changed = vi.fn();
-    function Composer() {
-      const [value, setValue] = useState(
-        `Existing text\nAsd${kind === 'file' ? '[[attachment:photo]]' : '[Frame 1](crystal-node:frame-1)'}Dasd\nUntouched`,
-      );
-      return createElement(AiChatInput, {
-        id: 'measured',
-        value,
-        onValueChange: (text) => {
-          setValue(text);
-          changed(text);
-        },
-        attachments: [{ id: 'photo', kind: 'image', name: 'photo.png' }],
-        onAttachFiles: () => [],
-        onSubmit: () => {},
-      });
-    }
-    try {
+it('measures a continuous selection around each attachment and typography fixture', async () => {
+  const fixtures = [
+    {
+      font: 'Arial, sans-serif',
+      size: 14,
+      lineHeight: 24,
+      scale: 1,
+      kind: 'file',
+    },
+    {
+      font: 'Georgia, serif',
+      size: 20,
+      lineHeight: 34,
+      scale: 1.25,
+      kind: 'file',
+    },
+    {
+      font: 'Arial, sans-serif',
+      size: 16,
+      lineHeight: 24,
+      scale: 1,
+      kind: 'canvas',
+    },
+  ] as const;
+  const styles = await fixtureStyles();
+  const host = document.createElement('div');
+  host.setAttribute('data-selection-test', '');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    for (const { font, size, lineHeight, scale, kind } of fixtures) {
+      host.style.cssText = `width:600px;transform:scale(${scale});transform-origin:top left`;
+      const changed = vi.fn();
+      function Composer() {
+        const [value, setValue] = useState(
+          `Existing text\nAsd${kind === 'file' ? '[[attachment:photo]]' : '[Frame 1](crystal-node:frame-1)'}Dasd\nUntouched`,
+        );
+        return createElement(AiChatInput, {
+          id: 'measured',
+          value,
+          onValueChange: (text) => {
+            setValue(text);
+            changed(text);
+          },
+          attachments: [{ id: 'photo', kind: 'image', name: 'photo.png' }],
+          onAttachFiles: () => [],
+          onSubmit: () => {},
+        });
+      }
       flushSync(() => root.render(createElement(Composer)));
       styles.build(
         host,
@@ -371,9 +371,6 @@ it.each([
       expect(getComputedStyle(paragraph, '::selection').backgroundColor).toBe(
         'rgba(0, 0, 0, 0)',
       );
-      await page.screenshot({
-        path: `/private/tmp/crystal-measured-selection-${size}.png`,
-      });
       await userEvent.keyboard('{Backspace}');
       await expect
         .poll(() => changed.mock.lastCall?.[0])
@@ -381,13 +378,19 @@ it.each([
       await expect
         .poll(() => host.querySelectorAll('[data-chat-selection-layer]').length)
         .toBe(0);
-    } finally {
-      flushSync(() => root.unmount());
-      host.remove();
-      styles.style.remove();
+
+      document.getSelection()?.removeAllRanges();
+      flushSync(() => root.render(null));
+      expect(editor.isConnected).toBe(false);
+      styles.style.textContent = '';
     }
-  },
-);
+  } finally {
+    document.getSelection()?.removeAllRanges();
+    flushSync(() => root.unmount());
+    host.remove();
+    styles.style.remove();
+  }
+});
 
 it('styles interface selection globally while preserving canvas text colours', async () => {
   const styles = await fixtureStyles();

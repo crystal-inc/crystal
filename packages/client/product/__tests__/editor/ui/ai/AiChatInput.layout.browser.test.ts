@@ -78,15 +78,48 @@ async function fixture(
   };
 }
 
+async function expectTranscriptSelectionToStayOutsideComposer() {
+  const text = document.createElement('p');
+  text.textContent = 'Selected transcript text';
+  text.style.userSelect = 'text';
+  text.style.setProperty('-webkit-user-select', 'text');
+  const panel = document.createElement('div');
+  panel.setAttribute('role', 'button');
+  panel.setAttribute('aria-label', 'Panel');
+  panel.style.cssText = 'width:100px;height:30px';
+  panel.addEventListener('pointerdown', (event) => event.preventDefault());
+  document.body.append(text, panel);
+  try {
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    expect(document.getSelection()!.toString()).toBe(
+      'Selected transcript text',
+    );
+    await page.getByRole('button', { name: 'Panel', exact: true }).click();
+    expect(document.getSelection()!.toString()).toBe(
+      'Selected transcript text',
+    );
+  } finally {
+    document.getSelection()?.removeAllRanges();
+    text.remove();
+    panel.remove();
+  }
+}
+
 it.each([true, false])(
   'blurs the composer before outside controls consume pointerdown (rich: %s)',
   async (rich) => {
     const f = await fixture(rich, 'work-surface');
     const outside = document.createElement('div');
-    document.body.append(outside);
     const sawFocus = vi.fn();
     const sawDismissal = vi.fn();
     try {
+      // Preserve the original cold transcript selection before the first
+      // composer focus. Then exercise the original rich dismissal sequence.
+      if (rich) await expectTranscriptSelectionToStayOutsideComposer();
+      document.body.append(outside);
       for (const label of ['Canvas', 'Layers', 'Properties']) {
         const target = document.createElement(
           label === 'Canvas' ? 'canvas' : 'div',
@@ -101,12 +134,24 @@ it.each([true, false])(
           event.stopPropagation();
         });
         outside.append(target);
-        await page.getByRole('textbox', { name: 'Ask AI' }).click();
+        if (label === 'Canvas') {
+          await page.getByRole('textbox', { name: 'Ask AI' }).click();
+        } else {
+          // Set up the focused caret directly. The outside click is still a real browser gesture.
+          f.input.focus();
+          if (f.input.isContentEditable) {
+            const selection = document.getSelection();
+            selection?.collapse(f.input, 0);
+            expect(f.input.contains(selection?.anchorNode ?? null)).toBe(true);
+          }
+        }
         expect(document.activeElement).toBe(f.input);
+        sawFocus.mockClear();
+        sawDismissal.mockClear();
         await page.getByRole('button', { name: label, exact: true }).click();
         expect(document.activeElement).not.toBe(f.input);
-        expect(sawFocus).toHaveBeenLastCalledWith(false);
-        expect(sawDismissal).toHaveBeenLastCalledWith(true);
+        expect(sawFocus).toHaveBeenCalledExactlyOnceWith(false);
+        expect(sawDismissal).toHaveBeenCalledExactlyOnceWith(true);
         await userEvent.keyboard('j');
         expect(document.activeElement).not.toBe(f.input);
         expect(
@@ -218,35 +263,3 @@ it.each(
     }
   },
 );
-
-it('leaves selections outside the composer owned by their original surface', async () => {
-  const f = await fixture(true, 'work-surface');
-  const text = document.createElement('p');
-  text.textContent = 'Selected transcript text';
-  text.style.userSelect = 'text';
-  text.style.setProperty('-webkit-user-select', 'text');
-  const panel = document.createElement('div');
-  panel.setAttribute('role', 'button');
-  panel.setAttribute('aria-label', 'Panel');
-  panel.style.cssText = 'width:100px;height:30px';
-  panel.addEventListener('pointerdown', (event) => event.preventDefault());
-  document.body.append(text, panel);
-  try {
-    const range = document.createRange();
-    range.selectNodeContents(text);
-    document.getSelection()!.removeAllRanges();
-    document.getSelection()!.addRange(range);
-    expect(document.getSelection()!.toString()).toBe(
-      'Selected transcript text',
-    );
-    await page.getByRole('button', { name: 'Panel', exact: true }).click();
-    expect(document.getSelection()!.toString()).toBe(
-      'Selected transcript text',
-    );
-  } finally {
-    document.getSelection()?.removeAllRanges();
-    f.dispose();
-    text.remove();
-    panel.remove();
-  }
-});
