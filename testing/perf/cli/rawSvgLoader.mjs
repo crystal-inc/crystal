@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { URL } from 'node:url';
 
-// The real editor imports cursor SVGs as Vite ?raw modules. The headless perf
-// runner uses Node directly, so teach only this runner the same raw-text import.
+// The real editor imports assets through Vite. Model its cursor text and bundled
+// font URLs when the headless perf runner loads that same editor through Node.
 const PRODUCTION_ENV = '({DEV:false,PROD:true,MODE:"production"})';
 
 registerHooks({
@@ -24,6 +24,17 @@ registerHooks({
   // values a production build has: every DEV-only branch stays off, which is
   // also what keeps the measured path the shipped one.
   load(url, context, nextLoad) {
+    if (url.startsWith('file:') && url.endsWith('.ttf?url')) {
+      const asset = new URL(url);
+      asset.search = '';
+      const fontUrl = `data:font/ttf;base64,${readFileSync(asset).toString('base64')}`;
+      return {
+        format: 'module',
+        source: `export default ${JSON.stringify(fontUrl)};`,
+        shortCircuit: true,
+      };
+    }
+
     const loaded = nextLoad(url, context);
     if (
       !url.startsWith('file:') ||
