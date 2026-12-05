@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AgentSessionModelOption } from '@repo/api-contracts';
 import {
   AGENT_STREAM_LOST_MESSAGE,
@@ -61,70 +61,78 @@ function fakeService(options: { models?: AgentSessionModelOption[] } = {}) {
   };
 }
 
-let cleanup: () => void;
-let documentId: string;
-beforeEach(async () => {
-  const editor = await openEditorDoc('agent-task');
-  cleanup = editor.cleanup;
-  documentId = editor.doc.id;
-});
-afterEach(() => cleanup());
-
 describe('agent task', () => {
   it('fails readably when no model is available', async () => {
-    const fake = fakeService({ models: [] });
-    const result = await startAgentTask(fake.service, {
-      documentId,
-      pageId: 'p',
-      selectedIds: [],
-      text: 'x',
-    });
-    expect(result).toEqual({ kind: 'failed', message: NO_AGENT_MODEL_MESSAGE });
-    expect(NO_AGENT_MODEL_MESSAGE).toBe('No agent model is available right now.');
-    expect(fake.sendMessage).not.toHaveBeenCalled();
+    const editor = await openEditorDoc('agent-task');
+    try {
+      const documentId = editor.doc.id;
+      const fake = fakeService({ models: [] });
+      const result = await startAgentTask(fake.service, {
+        documentId,
+        pageId: 'p',
+        selectedIds: [],
+        text: 'x',
+      });
+      expect(result).toEqual({
+        kind: 'failed',
+        message: NO_AGENT_MODEL_MESSAGE,
+      });
+      expect(NO_AGENT_MODEL_MESSAGE).toBe(
+        'No agent model is available right now.',
+      );
+      expect(fake.sendMessage).not.toHaveBeenCalled();
+    } finally {
+      editor.cleanup();
+    }
   });
 
   it('starts a new chat with the page and selection as editor context', async () => {
-    const fake = fakeService();
-    const result = await startAgentTask(fake.service, {
-      documentId,
-      pageId: 'p',
-      selectedIds: ['n1'],
-      text: 'do it',
-    });
-    expect(result).toEqual({ kind: 'started', sessionId: 's1', turnId: 't1' });
-    expect(fake.sendMessage).toHaveBeenCalledWith(
-      expect.objectContaining({
+    const editor = await openEditorDoc('agent-task');
+    try {
+      const documentId = editor.doc.id;
+      const fake = fakeService();
+      const result = await startAgentTask(fake.service, {
+        documentId,
+        pageId: 'p',
+        selectedIds: ['n1'],
         text: 'do it',
-        editorContext: { pageId: 'p', selectedIds: ['n1'] },
-      }),
-    );
+      });
+      expect(result).toEqual({
+        kind: 'started',
+        sessionId: 's1',
+        turnId: 't1',
+      });
+      expect(fake.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: 'do it',
+          editorContext: { pageId: 'p', selectedIds: ['n1'] },
+        }),
+      );
+    } finally {
+      editor.cleanup();
+    }
   });
 
-  it.each([
-    ['completed', null, { kind: 'completed' }],
-    ['cancelled', null, { kind: 'cancelled' }],
-    ['failed', 'internal', { kind: 'failed' }],
-  ] as const)('maps a %s turn', async (phase, code, expected) => {
-    const fake = fakeService();
-    const pending = awaitAgentTask(fake.service, {
-      sessionId: 's1',
-      turnId: 't1',
-    });
-    fake.end(phase, code);
-    const result = await pending;
-    expect(result).toMatchObject(expected);
-    if (result.kind !== 'completed')
-      expect(result.message.length).toBeGreaterThan(0);
-  });
+  it('distinguishes completed, cancelled, failed and lost task streams', async () => {
+    const outcomes = [
+      ['completed', null, { kind: 'completed' }],
+      ['cancelled', null, { kind: 'cancelled' }],
+      ['failed', 'internal', { kind: 'failed' }],
+    ] as const;
+    const started = { sessionId: 's1', turnId: 't1' };
+    for (const [phase, code, expected] of outcomes) {
+      const fake = fakeService();
+      const pending = awaitAgentTask(fake.service, started);
+      fake.end(phase, code);
+      const result = await pending;
+      expect(result).toMatchObject(expected);
+      if (result.kind !== 'completed')
+        expect(result.message.length).toBeGreaterThan(0);
+    }
 
-  it('reports a lost stream', async () => {
-    const fake = fakeService();
-    const pending = awaitAgentTask(fake.service, {
-      sessionId: 's1',
-      turnId: 't1',
-    });
-    fake.close();
+    const closed = fakeService();
+    const pending = awaitAgentTask(closed.service, started);
+    closed.close();
     expect(await pending).toEqual({
       kind: 'failed',
       message: AGENT_STREAM_LOST_MESSAGE,
