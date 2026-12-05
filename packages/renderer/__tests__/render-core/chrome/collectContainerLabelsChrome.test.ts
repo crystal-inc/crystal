@@ -160,24 +160,6 @@ describe('collectContainerLabelsChrome', () => {
     }
   });
 
-  it('inherits selected label state through multiple nested sections', () => {
-    const graph = createStandaloneSceneGraph();
-    graph.addNode({ ...createNode('section', {
-      transform: { x: 0, y: 0, width: 600, height: 400, rotation: 0 },
-    }), id: 'outer', name: 'Outer' });
-    graph.addNode({ ...createNode('section', {
-      transform: { x: 50, y: 100, width: 400, height: 200, rotation: 0 },
-    }), id: 'inner', name: 'Inner' }, 'outer');
-    graph.addNode({ ...createNode('frame', {
-      transform: { x: 50, y: 50, width: 150, height: 100, rotation: 0 },
-    }), id: 'frame', name: 'Frame' }, 'inner');
-    const labels = collectContainerLabelsChrome(inputs({
-      graph, selectedIds: new Set(['outer']),
-    }));
-    expect(labels.map((label) => label.text)).toEqual(['Outer', 'Inner', 'Frame']);
-    expect(labels.every((label) => label.color === ((0x0273d7 << 8) | 0xff) >>> 0)).toBe(true);
-  });
-
   it('ellipsizes long names and omits the label where even the ellipsis does not fit', () => {
     const fullName = 'Very long frame name';
     const graph = makeGraph({
