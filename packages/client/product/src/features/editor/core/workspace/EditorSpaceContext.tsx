@@ -1354,8 +1354,10 @@ export function EditorSpaceProvider({
   space: supplied,
   children,
   persistence,
+  canvasPresentationEnabled = true,
 }: {
   persistence?: EditorSpacePersistence;
+  canvasPresentationEnabled?: boolean;
   space?: ReturnType<typeof createEditorSpace>;
   children: ReactNode;
 }) {
@@ -1371,6 +1373,8 @@ export function EditorSpaceProvider({
             defer={isPanelSpacePane(pane.id)}
             active={
               !pane.hidden &&
+              (canvasPresentationEnabled ||
+                tab.adapter.descriptor.resource.kind !== 'canvas') &&
               isAnchoredAt(
                 pane,
                 pane.id === 'main' ? value.mainAnchor : value.anchor,

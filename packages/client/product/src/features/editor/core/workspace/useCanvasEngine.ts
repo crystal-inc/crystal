@@ -527,6 +527,8 @@ export function useCanvasEngine(
         waitForImageAsset: (src) => live.waitForImageAsset?.(src) ?? null,
         getLoadedImageBytes: (src) => live.getLoadedImageBytes?.(src),
         dropFiles: clipboard?.dropFiles.bind(clipboard),
+        cancelPendingImagePastes:
+          clipboard?.cancelPendingImagePastes.bind(clipboard),
         eyedropper:
           live.interactions && glCanvas
             ? createCanvasEyedropperPort(live.interactions, glCanvas)
