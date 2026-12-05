@@ -7,14 +7,9 @@ import { createFakeAuthServer } from '../../_fakeAuthServer';
 afterEach(cleanup);
 
 describe('useSession', () => {
-  it('reads loading until the session has been asked', () => {
-    const { hook } = renderAuthHooks();
-
-    expect(hook.result.current.session).toEqual({ status: 'loading' });
-  });
-
-  it('reads anonymous when the server knows no session', async () => {
+  it('reads loading before bootstrap and anonymous when the server knows no session', async () => {
     const { hook, session } = renderAuthHooks();
+    expect(hook.result.current.session).toEqual({ status: 'loading' });
 
     await act(() => session.bootstrap());
 

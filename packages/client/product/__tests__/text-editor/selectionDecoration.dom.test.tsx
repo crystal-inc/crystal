@@ -281,23 +281,6 @@ describe('selectionDecorationPlugin — caret', () => {
     );
   });
 
-  it('renders a single .crystal-caret div when selection is collapsed', () => {
-    const { view, cleanup } = makeStubView({
-      selection: { from: 1, to: 1, empty: true },
-    });
-    activeCleanup = cleanup;
-
-    const children = overlayChildren(view);
-    expect(children).toHaveLength(1);
-    expect(children[0]!.className).toBe('crystal-caret');
-    // 1px-wide vertical strip.
-    expect(pxNumber(children[0]!.style.width)).toBe(1);
-    // Height comes from the line block size (font 16 × auto multiplier
-    // 1.2 ≈ 19.2) — assert it's positive without pinning the exact value
-    // (jsdom's estimated-canvas measure can shift it slightly).
-    expect(pxNumber(children[0]!.style.height)).toBeGreaterThan(0);
-  });
-
   it('caret at position 1 (start of "hello") sits at inlineStart 0', () => {
     const { view, cleanup } = makeStubView({
       selection: { from: 1, to: 1, empty: true },
@@ -407,22 +390,6 @@ describe('selectionDecorationPlugin — caret', () => {
 });
 
 describe('selectionDecorationPlugin — selection band', () => {
-  it('single-line range → one .crystal-text-selection div with positive width/height', () => {
-    // pmPos 1..6 covers "hello" entirely on one line.
-    const { view, cleanup } = makeStubView({
-      selection: { from: 1, to: 6, empty: false },
-    });
-    activeCleanup = cleanup;
-
-    const children = overlayChildren(view);
-    expect(children).toHaveLength(1);
-    expect(children[0]!.className).toBe('crystal-text-selection');
-    expect(pxNumber(children[0]!.style.width)).toBeGreaterThan(0);
-    expect(pxNumber(children[0]!.style.height)).toBeGreaterThan(0);
-    // Not an empty-paragraph marker — runs are present on this line.
-    expect(children[0]!.dataset.crystalEmptyMarker).toBeUndefined();
-  });
-
   it('two-paragraph range → one rect per line, both .crystal-text-selection', () => {
     // ["first", "second"]: p1 closes at 7, full doc end at 15.
     // Select from start (pos 1) to end of paragraph 2 (pos 14).
@@ -465,38 +432,33 @@ describe('selectionDecorationPlugin — selection band', () => {
     expect(children[2]!.dataset.crystalEmptyMarker).toBeUndefined();
   });
 
-  it('switching from collapsed to range → caret div replaced with selection divs', () => {
+  it('replaces the caret with a single-line selection and restores it on collapse', () => {
     const { view, setSelection, triggerUpdate, cleanup } = makeStubView({
       selection: { from: 1, to: 1, empty: true },
     });
     activeCleanup = cleanup;
 
-    expect(overlayChildren(view)).toHaveLength(1);
-    expect(overlayChildren(view)[0]!.className).toBe('crystal-caret');
+    const initial = overlayChildren(view);
+    expect(initial).toHaveLength(1);
+    expect(initial[0]!.className).toBe('crystal-caret');
+    expect(pxNumber(initial[0]!.style.width)).toBe(1);
+    expect(pxNumber(initial[0]!.style.height)).toBeGreaterThan(0);
 
+    // Positions 1–6 cover “hello” on one line.
     setSelection({ from: 1, to: 6, empty: false });
     triggerUpdate();
-
-    const after = overlayChildren(view);
-    expect(after).toHaveLength(1);
-    expect(after[0]!.className).toBe('crystal-text-selection');
-  });
-
-  it('switching from range back to collapsed → selection divs replaced with caret', () => {
-    const { view, setSelection, triggerUpdate, cleanup } = makeStubView({
-      selection: { from: 1, to: 6, empty: false },
-    });
-    activeCleanup = cleanup;
-
-    expect(overlayChildren(view)).toHaveLength(1);
-    expect(overlayChildren(view)[0]!.className).toBe('crystal-text-selection');
+    const selection = overlayChildren(view);
+    expect(selection).toHaveLength(1);
+    expect(selection[0]!.className).toBe('crystal-text-selection');
+    expect(pxNumber(selection[0]!.style.width)).toBeGreaterThan(0);
+    expect(pxNumber(selection[0]!.style.height)).toBeGreaterThan(0);
+    expect(selection[0]!.dataset.crystalEmptyMarker).toBeUndefined();
 
     setSelection({ from: 3, to: 3, empty: true });
     triggerUpdate();
-
-    const after = overlayChildren(view);
-    expect(after).toHaveLength(1);
-    expect(after[0]!.className).toBe('crystal-caret');
+    const collapsed = overlayChildren(view);
+    expect(collapsed).toHaveLength(1);
+    expect(collapsed[0]!.className).toBe('crystal-caret');
   });
 
   it('range cleared when getNode returns null', () => {
