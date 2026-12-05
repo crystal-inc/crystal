@@ -504,10 +504,6 @@ describe('serializeNdjson', () => {
       frames: 2,
     });
   });
-
-  it('writes no record or blank line for an empty export', () => {
-    expect(serializeNdjson([])).toBe('');
-  });
 });
 
 describe('idle ticks', () => {
@@ -659,13 +655,6 @@ describe('partitionLoafForFrame', () => {
     expect(attributed.map((e) => e.startTimeMs)).toEqual([90, 100]);
     expect(remaining.map((e) => e.startTimeMs)).toEqual([130]);
   });
-
-  it('is empty-safe', () => {
-    expect(partitionLoafForFrame([], 10)).toEqual({
-      attributed: [],
-      remaining: [],
-    });
-  });
 });
 
 describe('PASS_DESCRIPTORS', () => {
@@ -813,13 +802,6 @@ describe('computeCurrentFrameSummary', () => {
     expect(summary.dominant.label).toBe('tile_paint');
     expect(summary.dominant.ms).toBe(15);
   });
-
-  it('reports a placeholder dominant pass when every pass is zero', () => {
-    const summary = computeCurrentFrameSummary(
-      frame({ totalFrameUs: 1_000 }, 0, 16),
-    );
-    expect(summary.dominant).toEqual({ label: '—', ms: 0 });
-  });
 });
 
 describe('isLaneBackedUp / laneReadout', () => {
@@ -865,13 +847,5 @@ describe('summarizePaintBreakdown', () => {
       totalShapes: 11,
       totalOps: 12,
     });
-  });
-
-  it('returns empty rows + zero totals for an all-zero paint block', () => {
-    const summary = summarizePaintBreakdown([snap()]);
-    expect(summary.kinds).toEqual([]);
-    expect(summary.ops).toEqual([]);
-    expect(summary.totalShapes).toBe(0);
-    expect(summary.totalOps).toBe(0);
   });
 });

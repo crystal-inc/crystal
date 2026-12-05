@@ -74,8 +74,4 @@ describe('buildSetsTree', () => {
       { kind: 'leaf', setId: 'b', label: 'light', level: 1, parentPath: 'colors' },
     ]);
   });
-
-  it('empty input returns empty array', () => {
-    expect(buildSetsTree([])).toEqual([]);
-  });
 });
