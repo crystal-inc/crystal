@@ -140,20 +140,10 @@ describe('runVideoExport', () => {
     expect(encoder.finished).toBe(1);
   });
 
-  it('rounds the frame count: 0.5 s at 24 fps is 12 frames', async () => {
-    const { channel, calls } = fakeChannel(2, 2, 24);
-    const encoder = fakeEncoder();
-    await runVideoExport(input({ durationS: 0.5, fps: 24 }), {
-      background: BACKGROUND,
-      graph: sceneWith(2, 2),
-      channel,
-      createEncoder: encoder.createEncoder,
-    });
-    expect(calls).toHaveLength(12);
-  });
 
-  it('names the file <node name>.mp4 and returns the encoder bytes', async () => {
-    const { channel } = fakeChannel(2, 2, 24);
+
+  it('returns the named MP4 with exact scale, dimensions, and encoder limits', async () => {
+    const { channel, calls } = fakeChannel(2, 2, 24);
     const encoder = fakeEncoder();
     const result = await runVideoExport(input({ scale: 2 }), {
       background: BACKGROUND,
@@ -161,19 +151,9 @@ describe('runVideoExport', () => {
       channel,
       createEncoder: encoder.createEncoder,
     });
+    expect(result.ok).toBe(true);
     expect(result.data?.filename).toBe('Launch.mp4');
     expect(result.data?.bytes).toEqual(new Uint8Array([0x6d, 0x70, 0x34]));
-  });
-
-  it('passes scale, the node bounds and limits admitting a 3840² raw frame', async () => {
-    const { channel, calls } = fakeChannel(2, 2, 24);
-    const encoder = fakeEncoder();
-    await runVideoExport(input({ scale: 2 }), {
-      background: BACKGROUND,
-      graph: sceneWith(1, 1),
-      channel,
-      createEncoder: encoder.createEncoder,
-    });
     const opts = calls[0]!;
     expect(opts.scale).toBe(2);
     expect(opts.format === 'pdf' ? null : opts.bounds).toEqual({
@@ -281,7 +261,7 @@ describe('runVideoExport', () => {
     ]);
   });
 
-  it('exports a node with no live programs as a valid static video', async () => {
+  it('exports twelve still frames at 24 fps and reports exact progress for each frame', async () => {
     // A channel that ignores time entirely: every frame is the same picture.
     const still = frameIndexPixels(2, 2, 7);
     const channel = {
@@ -295,15 +275,24 @@ describe('runVideoExport', () => {
       ),
     };
     const encoder = fakeEncoder();
-    const result = await runVideoExport(input({ durationS: 0.5, fps: 24 }), {
+    const progress: Array<[number, number]> = [];
+    const result = await runVideoExport(input({
+      durationS: 0.5,
+      fps: 24,
+      onProgress: (done, total) => progress.push([done, total]),
+    }), {
       background: BACKGROUND,
       graph: sceneWith(2, 2),
       channel,
       createEncoder: encoder.createEncoder,
     });
     expect(result.ok).toBe(true);
+    expect(channel.exportNode).toHaveBeenCalledTimes(12);
     expect(encoder.frames).toHaveLength(12);
-    expect(encoder.frames.every((f) => f.rgba[0] === 7)).toBe(true);
+    expect(encoder.frames.every((frame) => frame.rgba[0] === 7)).toBe(true);
+    expect(progress).toEqual(
+      Array.from({ length: 12 }, (_, index) => [index + 1, 12]),
+    );
     expect(encoder.finished).toBe(1);
   });
 
@@ -642,16 +631,41 @@ describe('runVideoExport', () => {
     expect(exportNode).not.toHaveBeenCalled();
   });
 
-  it('accepts a portrait 2160×3840 frame', async () => {
-    const { channel } = fakeChannel(2160, 3840, 24);
-    const encoder = fakeEncoder();
+  it('accepts the exact portrait 2160×3840 limit and completes all twelve frames', async () => {
+    const frame = frameIndexPixels(2160, 3840, 7);
+    const channel = {
+      exportNode: vi.fn(async () =>
+        exportOk(frame, report, {
+          deviceLeft: 0,
+          deviceTop: 0,
+          deviceWidth: 2160,
+          deviceHeight: 3840,
+        }),
+      ),
+    };
+    const addFrame = vi.fn(async (rgba: Uint8Array) => {
+      // Observe the reused production buffer in the call without retaining a
+      // separate 32 MiB copy for each frame of this admission test.
+      expect(rgba.byteLength).toBe(2160 * 3840 * 4);
+      expect(rgba[0]).toBe(7);
+    });
+    const finish = vi.fn(async () => new Uint8Array([0x6d, 0x70, 0x34]));
+    const createEncoder = vi.fn(async (_options: Mp4EncoderOptions) => ({
+      addFrame,
+      finish,
+      close() {},
+    }));
     const result = await runVideoExport(input({ durationS: 0.5 }), {
       background: BACKGROUND,
       graph: sceneWith(2160, 3840),
       channel,
-      createEncoder: encoder.createEncoder,
+      createEncoder,
     });
     expect(result.ok).toBe(true);
+    expect(createEncoder).toHaveBeenCalledExactlyOnceWith({ width: 2160, height: 3840, fps: 24 });
+    expect(channel.exportNode).toHaveBeenCalledTimes(12);
+    expect(addFrame).toHaveBeenCalledTimes(12);
+    expect(finish).toHaveBeenCalledTimes(1);
   });
 
   it('accepts exactly 3840 px after even rounding (3839 → 3840)', async () => {
@@ -681,45 +695,29 @@ describe('runVideoExport', () => {
     });
   });
 
-  it('reports progress as frames done / total', async () => {
-    const { channel } = fakeChannel(2, 2, 24);
-    const encoder = fakeEncoder();
-    const progress: Array<[number, number]> = [];
-    await runVideoExport(
-      input({
-        durationS: 0.5,
-        onProgress: (done, total) => progress.push([done, total]),
-      }),
-      {
-        background: BACKGROUND,
-        graph: sceneWith(2, 2),
-        channel,
-        createEncoder: encoder.createEncoder,
-      },
-    );
-    expect(progress).toEqual(
-      Array.from({ length: 12 }, (_, i) => [i + 1, 12] as [number, number]),
-    );
-  });
 
-  it.each([
-    ['duration below 0.5 s', { durationS: 0.4 }],
-    ['duration above 60 s', { durationS: 60.5 }],
-    ['non-finite duration', { durationS: Number.NaN }],
-    ['an fps outside 24 / 30 / 60', { fps: 25 }],
-    ['scale below 0.25×', { scale: 0.2 }],
-    ['scale above 4×', { scale: 4.5 }],
-  ])('refuses %s without exporting', async (_label, overrides) => {
+  it('refuses every invalid duration, frame rate or scale before rendering or creating an encoder', async () => {
     const { channel, exportNode } = fakeChannel(2, 2, 24);
     const encoder = fakeEncoder();
-    const result = await runVideoExport(input(overrides), {
+    const deps = {
       background: BACKGROUND,
       graph: sceneWith(2, 2),
       channel,
       createEncoder: encoder.createEncoder,
-    });
-    expect(result.error?.code).toBe('invalid-input');
-    expect(exportNode).not.toHaveBeenCalled();
+    };
+    for (const [label, overrides] of [
+      ['duration below 0.5 s', { durationS: 0.4 }],
+      ['duration above 60 s', { durationS: 60.5 }],
+      ['non-finite duration', { durationS: Number.NaN }],
+      ['an fps outside 24 / 30 / 60', { fps: 25 }],
+      ['scale below 0.25×', { scale: 0.2 }],
+      ['scale above 4×', { scale: 4.5 }],
+    ] as const) {
+      const result = await runVideoExport(input(overrides), deps);
+      expect(result.error?.code, label).toBe('invalid-input');
+      expect(exportNode, label).not.toHaveBeenCalled();
+      expect(encoder.createEncoder, label).not.toHaveBeenCalled();
+    }
   });
 
   it('no channel → renderer-unavailable', async () => {

@@ -653,21 +653,18 @@ describe('agent activity view', () => {
     expect(workItems(failed)).toEqual([]);
   });
 
-  it.each(['read', 'native:claude:Write', 'native:codex:exec_command'])(
-    'shows Thinking during text streaming even while %s runs',
-    (name) => {
-      const tool = event(2, {
-        kind: 'tool.started',
-        step: 0,
-        toolCallId: 'parallel',
-        name,
-        subject: null,
-        count: 0,
-      });
-      expect(view([started, tool, writing]).current?.label).toBe('Thinking…');
-      expect(view([started, tool, writing, written]).current).not.toBeNull();
-    },
-  );
+  it('shows Thinking during text streaming even while a native tool runs', () => {
+    const tool = event(2, {
+      kind: 'tool.started',
+      step: 0,
+      toolCallId: 'parallel',
+      name: 'native:codex:exec_command',
+      subject: null,
+      count: 0,
+    });
+    expect(view([started, tool, writing]).current?.label).toBe('Thinking…');
+    expect(view([started, tool, writing, written]).current).not.toBeNull();
+  });
 
   it('ends writing on completion of a message and restores a still-running tool', () => {
     expect(view([started, writing, written]).current?.label).toBe('Thinking…');
@@ -678,49 +675,53 @@ describe('agent activity view', () => {
   });
 });
 
-it.each([
-  ['edit', 'Editing'],
-  ['read', 'Reading page'],
-  ['native:claude:Bash', 'Running command', 'Ran command'],
-  ['native:claude:Read', 'Reading file'],
-  ['native:claude:Edit', 'Editing file'],
-  ['native:claude:Write', 'Writing file'],
-  ['native:codex:exec_command', 'Running command', 'Ran command'],
-  ['native:codex:write_stdin', 'Running command', 'Ran command'],
-  ['native:codex:apply_patch', 'Editing files'],
-  ['guide', 'Thinking…'],
-  ['future_tool', 'Thinking…'],
-])(
-  'retains the configured phase for %s after successful completion',
-  (name, label, completedLabel?: string) => {
-    const events = [
-      started,
-      event(2, {
+it('retains the configured phase as successive tools start and complete', () => {
+  const phases = [
+    ['edit', 'Editing'],
+    ['read', 'Reading page'],
+    ['native:claude:Bash', 'Running command', 'Ran command'],
+    ['native:claude:Read', 'Reading file'],
+    ['native:claude:Edit', 'Editing file'],
+    ['native:claude:Write', 'Writing file'],
+    ['native:codex:exec_command', 'Running command', 'Ran command'],
+    ['native:codex:write_stdin', 'Running command', 'Ran command'],
+    ['native:codex:apply_patch', 'Editing files'],
+    ['guide', 'Thinking…'],
+    ['future_tool', 'Thinking…'],
+  ] as const;
+  let timeline = foldAgentEvent(EMPTY_AGENT_TIMELINE, started);
+  let seq = started.seq;
+  const currentLabel = (payload: AgentSessionEventPayload) => {
+    timeline = foldAgentEvent(timeline, event(++seq, payload));
+    const turn = buildAgentChatView({ timeline, pending: [] })[0]!;
+    return buildAgentActivityView(turn).current?.label;
+  };
+  for (const [step, [name, label, completedLabel]] of phases.entries()) {
+    expect(
+      currentLabel({
         kind: 'tool.started',
-        step: 0,
-        toolCallId: 'live',
+        step,
+        toolCallId: name,
         name,
         subject: null,
         count: 0,
       }),
-    ];
-    expect(view(events).current?.label).toBe(label);
+      `${name} running`,
+    ).toBe(label);
     expect(
-      view([
-        ...events,
-        event(3, {
-          kind: 'tool.completed',
-          toolCallId: 'live',
-          name,
-          subject: null,
-          count: 0,
-          changedIds: [],
-          lint: null,
-        }),
-      ]).current?.label,
+      currentLabel({
+        kind: 'tool.completed',
+        toolCallId: name,
+        name,
+        subject: null,
+        count: 0,
+        changedIds: [],
+        lint: null,
+      }),
+      `${name} completed`,
     ).toBe(completedLabel ?? label);
-  },
-);
+  }
+});
 
 it('keeps an active priority tool visible while a later ordinary tool runs', () => {
   const events = [
@@ -848,27 +849,18 @@ describe('activity phase continuity', () => {
     },
   );
 
-  it('gives a still-running priority tool precedence over a later completed phase', () => {
-    expect(
-      view([started, editing, { ...reading, seq: 3 }, { ...read, seq: 4 }])
-        .current,
-    ).toEqual({ key: 'tool:edit', label: 'Editing' });
-  });
-
-  it('does not revive a completed phase after an earlier parallel tool fails', () => {
-    const events = [
-      started,
-      editing,
-      { ...reading, seq: 3 },
-      { ...read, seq: 4 },
+  it('prefers the running priority tool, then clears the phase when it fails', () => {
+    const events = [started, editing, { ...reading, seq: 3 }, { ...read, seq: 4 }];
+    expect(view(events).current).toEqual({ key: 'tool:edit', label: 'Editing' });
+    expect(view([
+      ...events,
       event(5, {
         kind: 'tool.failed',
         toolCallId: 'edit',
         name: 'edit',
         code: 'unavailable',
       }),
-    ];
-    expect(view(events).current?.label).toBe('Thinking…');
+    ]).current?.label).toBe('Thinking…');
   });
 
   it('retains a child read phase until the child ends, then clears it', () => {

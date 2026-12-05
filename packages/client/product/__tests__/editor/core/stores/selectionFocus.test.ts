@@ -38,7 +38,7 @@ const store = () => useSelectionStore.getState();
 const preview = (...targets: (typeof a)[]) =>
   store().setSelection(targets, 'preview');
 
-it('reordering identical bulk hits does not republish the selection', () => {
+it('does not republish the same selection when hits reorder or a pure move begins and ends', () => {
   store().setSelection([a, b]);
   const selected = store().selection,
     listener = vi.fn();
@@ -47,54 +47,55 @@ it('reordering identical bulk hits does not republish the selection', () => {
     store().setSelection([b, a]);
     expect(store().selection).toBe(selected);
     expect(listener).not.toHaveBeenCalled();
+    const finish = store().beginSelectionInteraction();
+    finish(true);
+    expect(listener).not.toHaveBeenCalled();
   } finally {
     unsubscribe();
   }
 });
-it('publishes one terminal Layers intent while preview membership stays live', () => {
-  const version = store().selectionCommitVersion,
-    finish = store().beginSelectionInteraction();
-  preview(a);
-  preview(a, b);
-  expect(store().selection.targets.size).toBe(2);
-  expect(store().selectionCommitVersion).toBe(version);
-  finish(true);
-  expect(store().selectionCommitVersion).toBe(version + 1);
-  finish(true);
-  expect(store().selectionCommitVersion).toBe(version + 1);
+it('retains the presented selection during a preview and publishes one terminal Layers intent', () => {
+  for (const initial of [[], [c]]) {
+    store().setSelection(initial);
+    const held = store().settledSelection;
+    expect(held).toBe(store().selection);
+    const version = store().selectionCommitVersion;
+    const finish = store().beginSelectionInteraction();
+    preview(a);
+    preview(a, b);
+    // Canvas membership changes while panels retain the previous snapshot.
+    expect([...store().selection.targets.values()]).toEqual([a, b]);
+    expect(hasPendingSelectionInteraction()).toBe(true);
+    expect(store().settledSelection).toBe(held);
+    expect(store().selectionCommitVersion).toBe(version);
+    finish(true);
+    expect(store().settledSelection).toBe(store().selection);
+    expect(store().selectionCommitVersion).toBe(version + 1);
+    expect(hasPendingSelectionInteraction()).toBe(false);
+    finish(true);
+    expect(store().selectionCommitVersion).toBe(version + 1);
+  }
 });
-it('holds the selection panels present while a pointer interaction is pending', () => {
-  store().setSelection([c]);
-  const held = store().settledSelection;
-  expect(held).toBe(store().selection);
-  const finish = store().beginSelectionInteraction();
-  preview(a);
-  preview(a, b);
-  // The canvas reads the live selection; a panel still reads the held one.
-  expect(store().selection.targets.size).toBe(2);
-  expect(store().settledSelection).toBe(held);
-  finish(true);
-  expect(store().settledSelection).toBe(store().selection);
-});
-it('catches the presented selection up when the interaction is cancelled', () => {
+
+it('presents the current selection on cancellation without letting late previews reveal Layers', () => {
+  const version = store().selectionCommitVersion;
   const finish = store().beginSelectionInteraction();
   preview(a);
   finish(false);
+  expect(hasPendingSelectionInteraction()).toBe(false);
+  expect([...store().settledSelection.targets.values()]).toEqual([a]);
   expect(store().settledSelection).toBe(store().selection);
-  // No interaction pending: a preview write is presented at once.
+  expect(store().selectionCommitVersion).toBe(version);
+
+  // The pending UI owner is gone, so a later preview is presented at once.
   preview(b);
+  expect([...store().settledSelection.targets.values()]).toEqual([b]);
   expect(store().settledSelection).toBe(store().selection);
-});
-it('cancelled and late preview writes never reveal Layers', () => {
-  const version = store().selectionCommitVersion,
-    finish = store().beginSelectionInteraction();
-  preview(a);
-  finish(false);
-  preview(b);
+  expect(store().selectionCommitVersion).toBe(version);
   finish(true);
   expect(store().selectionCommitVersion).toBe(version);
 });
-it('a row or keyboard selection supersedes a pending pointer reveal', () => {
+it('explicit selection supersedes an old pointer owner with changed or identical membership', () => {
   const finish = store().beginSelectionInteraction();
   preview(a);
   store().setSelection([c]);
@@ -102,6 +103,14 @@ it('a row or keyboard selection supersedes a pending pointer reveal', () => {
   finish(true);
   expect(store().selectionCommitVersion).toBe(version);
   expect([...store().selection.targets.values()]).toEqual([c]);
+
+  store().select(a);
+  const unchanged = store().beginSelectionInteraction();
+  expect(unchanged.isCurrent?.()).toBe(true);
+  store().select(a);
+  expect(unchanged.isCurrent?.()).toBe(false);
+  unchanged(true);
+  expect([...store().selection.targets.values()]).toEqual([a]);
 });
 it('a replaced gesture cannot finish the new gesture', () => {
   const oldFinish = store().beginSelectionInteraction();
@@ -136,19 +145,6 @@ it('restoring the original selection after a failed gesture is not a new reveal'
     ...original.targets.values(),
   ]);
 });
-it('starting and ending a pure move do not publish selection metadata', () => {
-  store().setSelection([a, b]);
-  const listener = vi.fn(),
-    unsubscribe = useSelectionStore.subscribe(listener);
-  try {
-    const finish = store().beginSelectionInteraction();
-    finish(true);
-    expect(listener).not.toHaveBeenCalled();
-  } finally {
-    unsubscribe();
-  }
-});
-
 it('pruning a deleted member during a gesture keeps highlights live and waits for release to reveal', () => {
   const graph = useSceneStore.getState().graph!;
   const prune = attachSelectionPruning({
@@ -180,17 +176,4 @@ it('releases the pending UI owner as soon as its graph is detached', () => {
   const version = store().selectionCommitVersion;
   finish(true);
   expect(store().selectionCommitVersion).toBe(version);
-});
-
-it('retires pointer ownership on an explicit selection, even when membership is unchanged', () => {
-  const selection = useSelectionStore.getState();
-  selection.select(a);
-  const owner = selection.beginSelectionInteraction();
-  expect(owner.isCurrent?.()).toBe(true);
-  selection.select(a);
-  expect(owner.isCurrent?.()).toBe(false);
-  owner(true);
-  expect([...useSelectionStore.getState().selection.targets.values()]).toEqual([
-    a,
-  ]);
 });

@@ -519,7 +519,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
   it('retries rejected staging with the same pending bytes and update ID', async () => {
     const doc = await openDoc();
     const enqueueLargeUpdate = vi
-      .fn()
+      .fn<NonNullable<WorkspaceRealtimeClientOptions['enqueueLargeUpdate']>>()
       .mockRejectedValueOnce(
         new Error('Local persistence temporarily unavailable'),
       );
@@ -545,9 +545,13 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     socket.message(accepted(doc));
     await reconnect;
     await vi.waitFor(() => expect(enqueueLargeUpdate).toHaveBeenCalledTimes(2));
-    expect(enqueueLargeUpdate.mock.calls[1]).toEqual(
-      enqueueLargeUpdate.mock.calls[0],
-    );
+    const { bytes: initialBytes, ...initialMetadata } =
+      enqueueLargeUpdate.mock.calls[0]![0];
+    const { bytes: retriedBytes, ...retriedMetadata } =
+      enqueueLargeUpdate.mock.calls[1]![0];
+    expect(retriedMetadata).toStrictEqual(initialMetadata);
+    expect(retriedBytes.constructor).toBe(initialBytes.constructor);
+    expect(Buffer.compare(retriedBytes, initialBytes)).toBe(0);
     await vi.waitFor(() =>
       expect(
         socket.sent.map((value) => JSON.parse(value).updateId).filter(Boolean),
@@ -828,7 +832,9 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       serverSeq: number;
       stateHash: string;
     }) => void;
-    const enqueueLargeUpdate = vi.fn(
+    const enqueueLargeUpdate = vi.fn<
+      NonNullable<WorkspaceRealtimeClientOptions['enqueueLargeUpdate']>
+    >(
       () =>
         new Promise<{
           generation: number;
@@ -852,12 +858,16 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     expect(socket.sent.map((value) => JSON.parse(value).kind)).toEqual([
       'hello',
     ]);
-    expect(enqueueLargeUpdate).toHaveBeenCalledWith({
+    expect(enqueueLargeUpdate).toHaveBeenCalledTimes(1);
+    const { bytes: stagedBytes, ...stagedMetadata } =
+      enqueueLargeUpdate.mock.calls[0]![0];
+    expect(stagedMetadata).toStrictEqual({
       workspaceId: doc.id,
       generation: 3,
       updateId: 'update-local-1',
-      bytes: large,
     });
+    expect(stagedBytes.constructor).toBe(large.constructor);
+    expect(Buffer.compare(stagedBytes, large)).toBe(0);
     const remote = captureUpdate(server, () =>
       server.getMap('meta').set('remote', 'now'),
     );

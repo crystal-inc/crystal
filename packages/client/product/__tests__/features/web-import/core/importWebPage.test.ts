@@ -83,26 +83,30 @@ const importLocation = {
 } as const;
 
 describe('importWebPage', () => {
-  it('opens a fresh workspace at once and fills it once the page is captured', async () => {
+  it('normalizes the requested address and fills the opened workspace with the captured page', async () => {
     const fake = createFakeWorkspaceCatalog();
-    const { workspaceId } = await importWebPage('https://example.com', {
-      ...fill,
-      catalog: fake.catalog,
-      location: importLocation,
-      render: async () => captureResult(sampleTree),
-    });
+    const render = vi.fn(async () => captureResult(sampleTree));
+    const { workspaceId, warnings } = await importWebPage(
+      '  stripe.com/page?q=1  ',
+      { ...fill, catalog: fake.catalog, location: importLocation, render },
+    );
 
     expect(typeof workspaceId).toBe('string');
     expect(workspaceId.length).toBeGreaterThan(0);
     await settled(workspaceId);
     expect(importJob(workspaceId)).toBeUndefined();
+    expect(render).toHaveBeenCalledExactlyOnceWith(
+      'https://stripe.com/page?q=1',
+      expect.any(AbortSignal),
+    );
+    expect(warnings).toEqual([]);
 
     // Re-open the workspace the way the editor does on navigation — the import
     // released its own handle; the pool coalesces this re-acquire. The forest
     // must be present.
     const doc = await WorkspaceDoc.open({
       workspaceId,
-      workspaceName: 'example.com',
+      workspaceName: 'stripe',
     });
     try {
       const page = doc.getPages()[0]!;
@@ -112,48 +116,6 @@ describe('importWebPage', () => {
     } finally {
       await doc.destroy();
     }
-  });
-
-  it('passes the requested url through to the render dependency', async () => {
-    const fake = createFakeWorkspaceCatalog();
-    let seenUrl: string | undefined;
-    await importWebPage('https://example.com/page', {
-      ...fill,
-      catalog: fake.catalog,
-      location: importLocation,
-      render: async (url) => {
-        seenUrl = url;
-        return captureResult(sampleTree);
-      },
-    });
-
-    await vi.waitFor(() => expect(seenUrl).toBe('https://example.com/page'));
-  });
-
-  it('prepends https:// to a bare host before rendering', async () => {
-    const fake = createFakeWorkspaceCatalog();
-    let seenUrl: string | undefined;
-    await importWebPage('  stripe.com  ', {
-      ...fill,
-      catalog: fake.catalog,
-      location: importLocation,
-      render: async (url) => {
-        seenUrl = url;
-        return captureResult(sampleTree);
-      },
-    });
-    await vi.waitFor(() => expect(seenUrl).toBe('https://stripe.com'));
-  });
-
-  it('reports no warnings for a clean capture + conversion', async () => {
-    const fake = createFakeWorkspaceCatalog();
-    const { warnings } = await importWebPage('https://example.com', {
-      ...fill,
-      catalog: fake.catalog,
-      location: importLocation,
-      render: async () => captureResult(sampleTree),
-    });
-    expect(warnings).toEqual([]);
   });
 
   it('holds its place with a frame the user can move, and lands there, keeping their page name', async () => {
@@ -347,7 +309,7 @@ it('uses current capture format and display density through the authenticated ho
   const id = 'hosted-web-' + crypto.randomUUID();
   fixture.expectCreate(id);
   let input: unknown;
-  fixture.respondToCapture('https://example.com', async (request) => {
+  fixture.respondToCapture('https://example.com/page?q=1', async (request) => {
     input = await request.json();
     return {
       layerTree: sampleTree,
@@ -357,7 +319,7 @@ it('uses current capture format and display density through the authenticated ho
   });
   vi.stubGlobal('devicePixelRatio', 1.5);
   try {
-    const result = await importWebPage('https://example.com', {
+    const result = await importWebPage('https://example.com/page?q=1', {
       ...fill,
       catalog: fake.catalog,
       location: importLocation,
@@ -374,7 +336,7 @@ it('uses current capture format and display density through the authenticated ho
     result.dispose();
     expect(input).toEqual({
       json: {
-        url: 'https://example.com',
+        url: 'https://example.com/page?q=1',
         viewport: { width: 1440, height: 900, pixelRatio: 2, fullHeight: true },
         formatVersion: 2,
       },

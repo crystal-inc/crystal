@@ -42,19 +42,6 @@ describe('borderRadius token binding — uniform & per-corner', () => {
     });
   });
 
-  it('uniform bind writes a canonical uniform cornerRadius and records the binding', () => {
-    const page = doc.getPages()[0]!;
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 , rotation: 0 } });
-    rect.components.cornerRadius = { cornerRadius: uniformValue(0) };
-    page.sceneGraph.addNode(rect);
-
-    applyToken(rect.id, { name: 'radius.lg', type: 'borderRadius' }, { tokenStore: doc.tokenStore });
-
-    const stored = page.sceneGraph.getNode(rect.id);
-    expect(stored?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(12));
-    expect(asPureReference(stored?.components.valueSources?.sources['cornerRadius:all']?.source ?? '')).toBe('radius.lg');
-  });
-
   it('per-corner bind writes only the targeted corner slot', () => {
     const page = doc.getPages()[0]!;
     const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 , rotation: 0 } });
@@ -77,16 +64,29 @@ describe('borderRadius token binding — uniform & per-corner', () => {
     expect(asPureReference(stored?.components.valueSources?.sources['cornerRadius:topLeft']?.source ?? '')).toBe('radius.lg');
   });
 
-  it('uniform binding propagates value changes', async () => {
+  it('persists a uniform corner radius binding and follows its token', async () => {
     const page = doc.getPages()[0]!;
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 , rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+    });
     rect.components.cornerRadius = { cornerRadius: uniformValue(0) };
     page.sceneGraph.addNode(rect);
 
-    applyToken(rect.id, { name: 'radius.lg', type: 'borderRadius' }, { tokenStore: doc.tokenStore });
-    expect(page.sceneGraph.getNode(rect.id)?.components.cornerRadius?.cornerRadius).toEqual(
+    applyToken(
+      rect.id,
+      { name: 'radius.lg', type: 'borderRadius' },
+      { tokenStore: doc.tokenStore },
+    );
+    const stored = page.sceneGraph.getNode(rect.id);
+    expect(stored?.components.cornerRadius?.cornerRadius).toEqual(
       uniformValue(12),
     );
+    expect(
+      asPureReference(
+        stored?.components.valueSources?.sources['cornerRadius:all']?.source ??
+          '',
+      ),
+    ).toBe('radius.lg');
 
     setTestToken(doc.tokenStore, 's', 'radius.lg', {
       name: 'radius.lg',
@@ -100,30 +100,46 @@ describe('borderRadius token binding — uniform & per-corner', () => {
     );
     expect(result.ok).toBe(true);
 
-    expect(page.sceneGraph.getNode(rect.id)?.components.cornerRadius?.cornerRadius).toEqual(
-      uniformValue(24),
-    );
+    expect(
+      page.sceneGraph.getNode(rect.id)?.components.cornerRadius?.cornerRadius,
+    ).toEqual(uniformValue(24));
   });
 
   // Coverage matrix: every supported source shape (px / rem / em / % / negatives)
   // must round-trip through a uniform binding to a node's cornerRadius.
-  describe.each(DIMENSION_CASES)('uniform bind with source "$source"', ({ source, expectedPx }) => {
-    it(`writes cornerRadius=${expectedPx}`, () => {
-      const page = doc.getPages()[0]!;
-      setTestToken(doc.tokenStore, 's', 'r', {
-        name: 'r',
+  it('writes every radius source to a separate initially zero uniform radius', () => {
+    const graph = doc.getPages()[0]!.sceneGraph;
+    for (const [index, { source, expectedPx }] of DIMENSION_CASES.entries()) {
+      const name = `radius.case${index}`;
+      setTestToken(doc.tokenStore, 's', name, {
+        name,
         type: 'borderRadius',
         value: { type: 'borderRadius', source },
       });
-      const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 , rotation: 0 } });
+      const rect = createNode('rect', {
+        transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+      });
       rect.components.cornerRadius = { cornerRadius: uniformValue(0) };
-      page.sceneGraph.addNode(rect);
-
-      applyToken(rect.id, { name: 'r', type: 'borderRadius' }, { tokenStore: doc.tokenStore });
-
-      expect(page.sceneGraph.getNode(rect.id)?.components.cornerRadius?.cornerRadius).toEqual(
+      graph.addNode(rect);
+      expect(
+        applyToken(
+          rect.id,
+          { name, type: 'borderRadius' },
+          { tokenStore: doc.tokenStore },
+        ),
+        source,
+      ).toBe(true);
+      const stored = graph.getNode(rect.id)!;
+      expect(stored.components.cornerRadius?.cornerRadius, source).toEqual(
         uniformValue(Math.max(0, expectedPx)),
       );
-    });
+      expect(
+        asPureReference(
+          stored.components.valueSources?.sources['cornerRadius:all']?.source ??
+            '',
+        ),
+        source,
+      ).toBe(name);
+    }
   });
 });
