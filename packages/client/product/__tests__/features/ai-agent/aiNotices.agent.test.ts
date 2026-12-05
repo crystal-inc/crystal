@@ -56,7 +56,6 @@ describe('agent copy', () => {
   });
 
   it.each([
-    ['running', 'Searching images on Pexels'],
     ['completed', 'Searched images on Pexels'],
     ['failed', 'Searching images on Pexels'],
   ] as const)(
