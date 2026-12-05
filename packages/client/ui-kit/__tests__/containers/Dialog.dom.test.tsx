@@ -84,34 +84,29 @@ describe('Dialog — outside press', () => {
 
   // Outside-press is still this component's own: the floating element IS the
   // backdrop, so "outside" has to be read from the backdrop's own press.
-  it('closes on a backdrop press and stays open on an inside press', async () => {
+  it('closes on a backdrop press only when enabled and stays open on an inside press', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
-    render(
-      <Dialog open onClose={onClose} ariaLabel='Themes' closeOnOutsideClick>
-        <button type='button'>Save</button>
+    const content = <button type='button'>Save</button>;
+    const { rerender } = render(
+      <Dialog open onClose={onClose} ariaLabel='Themes'>
+        {content}
       </Dialog>,
     );
 
+    await user.click(screen.getByRole('dialog'));
+    expect(onClose).not.toHaveBeenCalled();
+
+    rerender(
+      <Dialog open onClose={onClose} ariaLabel='Themes' closeOnOutsideClick>
+        {content}
+      </Dialog>,
+    );
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(onClose).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('dialog'));
     expect(onClose).toHaveBeenCalledOnce();
-  });
-
-  it('ignores a backdrop press otherwise', async () => {
-    const user = userEvent.setup();
-    const onClose = vi.fn();
-    render(
-      <Dialog open onClose={onClose} ariaLabel='Themes'>
-        <button type='button'>Save</button>
-      </Dialog>,
-    );
-
-    await user.click(screen.getByRole('dialog'));
-
-    expect(onClose).not.toHaveBeenCalled();
   });
 });
 
