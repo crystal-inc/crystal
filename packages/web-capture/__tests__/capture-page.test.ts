@@ -233,54 +233,6 @@ describe('capturePage', () => {
   });
 
   describe('an element capture is rooted at the picked element itself', () => {
-    /** Frames that would paint a square: no radius, a visible fill. */
-    const squareFilledFrames = (tree: WebImportLayerTree) =>
-      walk(tree).filter(
-        ({ node }) =>
-          node.kind === 'frame' &&
-          (Array.isArray(node.cornerRadius)
-            ? node.cornerRadius.every((r) => r === 0)
-            : !node.cornerRadius) &&
-          node.fills?.some((fill) => fill.type !== 'solid' || fill.color.a > 0),
-      );
-
-    it('keeps a rounded pill with its fill and an unclipped shadow', async () => {
-      const { host } = await open('element-root.html');
-      const r = await capturePage(host, {
-        viewport: V,
-        root: { path: 'nav > a', tag: 'a' },
-      });
-      const root = r.layerTree.root;
-      expect(root.kind).toBe('frame');
-      expect(root.cornerRadius).toEqual([22, 22, 22, 22]);
-      expect(root.fills).toEqual([
-        {
-          type: 'solid',
-          color: { r: 11 / 255, g: 11 / 255, b: 11 / 255, a: 1 },
-        },
-      ]);
-      expect(root.effects).toEqual([
-        expect.objectContaining({ type: 'drop-shadow' }),
-      ]);
-      expect(root.kind === 'frame' && root.clipsContent).toBe(false);
-      expect(textRuns(r.layerTree).map((t) => t.characters)).toEqual([
-        'Join the waitlist',
-      ]);
-      expect(squareFilledFrames(r.layerTree)).toEqual([]);
-    });
-
-    it('keeps a rounded card and its shadow', async () => {
-      const { host } = await open('element-root.html');
-      const r = await capturePage(host, {
-        viewport: V,
-        root: { path: 'section > article', tag: 'article' },
-      });
-      expect(r.layerTree.root.rect).toMatchObject({ width: 266, height: 160 });
-      expect(r.layerTree.root.cornerRadius).toEqual([14, 14, 14, 14]);
-      expect(r.layerTree.root.effects).toHaveLength(1);
-      expect(squareFilledFrames(r.layerTree)).toEqual([]);
-    });
-
     it('gives an element that paints no box of its own a transparent, unclipped root', async () => {
       const { host } = await open('element-root.html');
       const r = await capturePage(host, {
@@ -555,6 +507,17 @@ describe('capturePage: font jobs', () => {
 describe('preparePageCapture', () => {
   const PILL = { path: 'nav > a', tag: 'a' };
   const CARD = { path: 'section > article', tag: 'article' };
+  /** Frames that would paint a square: no radius, a visible fill. */
+  const squareFilledFrames = (tree: WebImportLayerTree) =>
+    walk(tree).filter(
+      ({ node }) =>
+        node.kind === 'frame' &&
+        (Array.isArray(node.cornerRadius)
+          ? node.cornerRadius.every((r) => r === 0)
+          : !node.cornerRadius) &&
+        node.fills?.some((fill) => fill.type !== 'solid' || fill.color.a > 0),
+    );
+
   /** A capture's answer without its wall-clock time. */
   const answer = ({
     layerTree,
@@ -583,8 +546,34 @@ describe('preparePageCapture', () => {
     const pill = answer(await prepared.captureRoot(PILL));
     const card = answer(await prepared.captureRoot(CARD));
     const pillAgain = answer(await prepared.captureRoot(PILL));
-    expect(pill).toEqual(await fresh(PILL));
-    expect(card).toEqual(await fresh(CARD));
+    const freshPill = await fresh(PILL);
+    expect(pill).toEqual(freshPill);
+    const pillRoot = freshPill.layerTree.root;
+    expect(pillRoot.kind).toBe('frame');
+    expect(pillRoot.cornerRadius).toEqual([22, 22, 22, 22]);
+    expect(pillRoot.fills).toEqual([
+      {
+        type: 'solid',
+        color: { r: 11 / 255, g: 11 / 255, b: 11 / 255, a: 1 },
+      },
+    ]);
+    expect(pillRoot.effects).toEqual([
+      expect.objectContaining({ type: 'drop-shadow' }),
+    ]);
+    expect(pillRoot.kind === 'frame' && pillRoot.clipsContent).toBe(false);
+    expect(textRuns(freshPill.layerTree).map((t) => t.characters)).toEqual([
+      'Join the waitlist',
+    ]);
+    expect(squareFilledFrames(freshPill.layerTree)).toEqual([]);
+
+    const freshCard = await fresh(CARD);
+    expect(card).toEqual(freshCard);
+    const cardRoot = freshCard.layerTree.root;
+    expect(cardRoot.rect).toMatchObject({ width: 266, height: 160 });
+    expect(cardRoot.cornerRadius).toEqual([14, 14, 14, 14]);
+    expect(cardRoot.effects).toHaveLength(1);
+    expect(squareFilledFrames(freshCard.layerTree)).toEqual([]);
+
     expect(pillAgain).toEqual(pill);
   });
 
