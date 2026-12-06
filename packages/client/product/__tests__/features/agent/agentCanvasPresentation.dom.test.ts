@@ -1063,6 +1063,28 @@ describe('live canvas chrome', () => {
     vi.advanceTimersByTime(304);
     expect(worldPoints(f.outline())).toBe('10,20 210,20 210,120 10,120');
   });
+  it('slides an edit outline whose target the applied receipt moved', () => {
+    const f = fixture();
+    f.before();
+    f.applied();
+    f.emit(f.activity('committed'));
+    const previous = worldPoints(f.outline());
+    f.geometry.set('frame', box(200));
+    f.changed('canonical');
+    f.canonical({
+      ...receipt,
+      phase: 'applied',
+      author: { kind: 'agent', runId: 't1', onBehalfOf: 'u1' },
+      nodeIds: ['frame'],
+      delivery: 'live',
+    });
+    vi.advanceTimersByTime(304);
+    const halfway = worldPoints(f.outline());
+    expect(halfway).not.toBe(previous);
+    expect(halfway).not.toBe('10,20 210,20 210,120 10,120');
+    vi.advanceTimersByTime(304);
+    expect(worldPoints(f.outline())).toBe('10,20 210,20 210,120 10,120');
+  });
   it('replaces a completed working preview with one exact commit outline when the journal wins the race', () => {
     const f = fixture();
     f.emit({ kind: 'turn.started', ordinal: 1 });

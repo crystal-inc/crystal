@@ -776,6 +776,28 @@ export function mountAgentCanvasPresentation(
       updating = false;
     }
   };
+  // An edit whose target moves while it settles slides from what it displays.
+  const retime = (effect: Effect, q: CanvasQuad) => {
+    if (
+      same(effect.to, q) ||
+      effect.working ||
+      effect.operation !== 'edit' ||
+      effect.created ||
+      performance.now() >= effect.settleDeadline
+    )
+      return;
+    if (effect.moving && canTimeEffect(effect))
+      sampleMovement(effect, performance.now());
+    effect.from = effect.displayed;
+    effect.start = performance.now();
+    effect.duration = reduced() ? 0 : 600;
+    effect.expires = Math.min(
+      effect.settleDeadline,
+      effect.start + effect.duration + 550,
+    );
+    effect.moving = effect.duration > 0;
+    wake();
+  };
   const updateGeometry = (publishChrome = true) => {
     beginGeometryRead();
     const started = getDevTraceStore() ? performance.now() : undefined;
@@ -797,25 +819,7 @@ export function mountAgentCanvasPresentation(
         continue;
       const q = source.getGeometry(effect.id);
       if (!q) continue;
-      if (
-        !same(effect.to, q) &&
-        !effect.working &&
-        effect.operation === 'edit' &&
-        !effect.created &&
-        performance.now() < effect.settleDeadline
-      ) {
-        if (effect.moving && canTimeEffect(effect))
-          sampleMovement(effect, performance.now());
-        effect.from = effect.displayed;
-        effect.start = performance.now();
-        effect.duration = reduced() ? 0 : 600;
-        effect.expires = Math.min(
-          effect.settleDeadline,
-          effect.start + effect.duration + 550,
-        );
-        effect.moving = effect.duration > 0;
-        wake();
-      }
+      retime(effect, q);
       effect.to = q;
       if (!effect.moving) paint(effect, q);
     }
@@ -894,8 +898,12 @@ export function mountAgentCanvasPresentation(
             effect.created,
           );
         } else {
+          const q = source.getGeometry(effect.id);
+          // This receipt consumed the geometry read updateGeometry would have made.
+          if (refreshAppliedGeometry && q && !effect.preview && !effect.removed)
+            retime(effect, q);
           if (sceneMotion.hasFrame(effect.id)) effect.moving = false;
-          effect.to = source.getGeometry(effect.id) ?? effect.to;
+          effect.to = q ?? effect.to;
           paint(effect, effect.to);
         }
       }
