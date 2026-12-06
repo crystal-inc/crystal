@@ -528,6 +528,21 @@ export async function describeNativeSceneBinaryBytes(
     ...metadata,
     bytes: binary,
   });
+  validateResourceEntryShape(
+    kind,
+    payload,
+    'resource entry',
+    false,
+    (value, label) => {
+      if (!(value instanceof Uint8Array) || !value.length)
+        throw new Error(`${label} must contain bytes`);
+      assertNativeSceneLimit(
+        value.length,
+        NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
+        label,
+      );
+    },
+  );
   const chunks: string[] = [];
   for (let offset = 0; offset < binary.length; offset += 4096) {
     chunks.push(binary.subarray(offset, offset + 4096).join(','));
