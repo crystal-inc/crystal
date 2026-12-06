@@ -154,6 +154,7 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
     state
         .retained_prev
         .push_generation(outgoing_factor, snapshots);
+    state.sync_tile_pool_target();
 
     // B3: clamp to the giant-tile floor so an extreme zoom-out bakes bounded-coverage
     // tiles (the blit stretches them down) instead of scene-spanning monsters.

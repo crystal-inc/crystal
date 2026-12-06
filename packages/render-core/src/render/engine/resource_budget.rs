@@ -50,7 +50,6 @@ impl RenderState {
         }
         self.ctx
             .set_resource_cache_limit(budget.skia_cache_limit_bytes());
-        self.textures.set_budget_bytes(budget.tile_pool_bytes());
         self.retained_text_layout
             .set_working_byte_limit(budget.retained_text_limit_bytes());
         enforce_cpu_asset_budget(
@@ -63,6 +62,18 @@ impl RenderState {
         // consume this live field. Visible working sets and active jobs remain protected.
         self.scene_reveal_region.clear();
         self.budget = budget;
+        self.sync_tile_pool_target();
+    }
+
+    /// Zoom-preview pixels share the tile pool's byte budget, so live tiles
+    /// shrink by what the preview holds and the two never exceed it together.
+    pub(super) fn sync_tile_pool_target(&mut self) {
+        #[cfg(all(target_os = "macos", feature = "metal"))]
+        let preview = self.zoom_preview_bytes();
+        #[cfg(not(all(target_os = "macos", feature = "metal")))]
+        let preview = 0;
+        self.textures
+            .set_budget_bytes(self.budget.tile_pool_bytes().saturating_sub(preview));
     }
     pub fn read_resource_budget(
         &self,

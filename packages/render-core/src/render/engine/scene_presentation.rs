@@ -98,6 +98,7 @@ impl super::RenderState {
         #[cfg(all(target_os = "macos", feature = "metal"))]
         {
             self.zoom_preview = Default::default();
+            self.sync_tile_pool_target();
         }
     }
 

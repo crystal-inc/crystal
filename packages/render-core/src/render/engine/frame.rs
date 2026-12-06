@@ -1586,6 +1586,8 @@ impl RenderState {
             #[cfg(not(all(target_os = "macos", feature = "metal")))]
             drop_tile(state, tile);
         }
+        // Retirements and released overview frames move the live pool's share.
+        state.sync_tile_pool_target();
 
         // COVERAGE-DRAIN of the retained previous generations (coverage-aware
         // retain). Drop a retained tile once it is OFF-SCREEN (its region isn't

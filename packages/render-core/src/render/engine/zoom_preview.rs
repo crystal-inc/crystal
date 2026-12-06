@@ -49,6 +49,15 @@ fn preview_budget(tile_pool_bytes: usize) -> usize {
     (tile_pool_bytes / 4).min(MAX_TILES * TILE_BYTES)
 }
 
+/// The preview is charged to the tile pool, so it never takes the room the
+/// live tiles of the current interest range need.
+fn preview_quota(state: &mut RenderState, interest: TileRange) -> usize {
+    let pool = state.budget.tile_pool_bytes();
+    preview_budget(pool)
+        .min(pool.saturating_sub(interest.tiles().count() * TILE_BYTES))
+        .saturating_sub(state.zoom_overview_leases.live_bytes())
+}
+
 #[derive(Default)]
 pub(super) struct OverviewLeases(Vec<(Weak<ZoomOverview>, usize)>);
 
@@ -92,6 +101,10 @@ pub(super) struct ZoomPreview {
 }
 
 impl ZoomPreview {
+    fn held_bytes(&self) -> usize {
+        self.tiles.iter().filter(|t| t.image.is_some()).count() * TILE_BYTES
+    }
+
     fn least_valuable(&self) -> Option<usize> {
         (0..self.tiles.len()).min_by_key(|&i| self.tiles[i].priority)
     }
@@ -194,10 +207,9 @@ pub(super) fn prepare(
         return;
     }
     preview.capture = Some((factor, interest));
-    preview.set_tile_capacity(
-        preview_budget(state.budget.tile_pool_bytes())
-            .saturating_sub(state.zoom_overview_leases.live_bytes()),
-    );
+    let quota = preview_quota(state, interest);
+    let preview = &mut state.zoom_preview;
+    preview.set_tile_capacity(quota);
     preview.candidates.retain(|tile, candidate| {
         state.bake_factors.get(tile) == Some(&candidate.factor) && state.textures.contains(*tile)
     });
@@ -223,6 +235,11 @@ pub(super) fn prepare(
 }
 
 impl RenderState {
+    /// Retired tiles plus overview frames still owned by a presentation.
+    pub(super) fn zoom_preview_bytes(&mut self) -> usize {
+        self.zoom_preview.held_bytes() + self.zoom_overview_leases.live_bytes()
+    }
+
     pub(crate) fn idle_zoom_overview_pose(&self) -> Option<CameraPose> {
         self.zoom_preview
             .idle_capture
@@ -242,7 +259,7 @@ impl RenderState {
         }
         let view = self.viewport;
         let factor = self.bake_viewport().factor();
-        let (visible, _) = super::tile_space::visible_interest_rects(&self.bake_viewport());
+        let (visible, interest) = super::tile_space::visible_interest_rects(&self.bake_viewport());
         // Bound both the idle command batch and its texture. A partial set of
         // tiles cannot certify the transparent pixels within this rectangle.
         if visible.is_empty()
@@ -264,8 +281,7 @@ impl RenderState {
             (view.surface_h * scale).round().max(1.) as i32,
         );
         let bytes = overview_allocation_bytes(device, size);
-        let free = preview_budget(self.budget.tile_pool_bytes())
-            .saturating_sub(self.zoom_overview_leases.live_bytes());
+        let free = preview_quota(self, interest);
         let Some(remaining) = free.checked_sub(bytes) else {
             return;
         };
@@ -307,6 +323,7 @@ impl RenderState {
             .0
             .push((Arc::downgrade(&metal), allocated));
         self.zoom_preview.wide = Some(WideView { image, metal });
+        self.sync_tile_pool_target();
     }
 }
 
@@ -642,7 +659,10 @@ mod tests {
         .unwrap();
         let quota = charge + 2 * sample.texture.allocatedSize();
         drop(sample);
-        state.budget = crate::budget::VramBudget::with_cap_bytes(quota * 8);
+        // The pool keeps room for the live interest range; the rest is the quota.
+        let (_, interest) = super::super::tile_space::visible_interest_rects(&vp);
+        let working_set = interest.tiles().count() * TILE_BYTES;
+        state.budget = crate::budget::VramBudget::with_cap_bytes(2 * (working_set + quota) + 64);
         let mut frames = vec![];
         // Each separate camera frame keeps its published texture through a page invalidation.
         for col in 0..3 {
@@ -883,6 +903,59 @@ mod tests {
             preview[0],
             fully_sharp(&base) + 1
         );
+    }
+
+    #[test]
+    fn retired_preview_tiles_share_the_tile_pool_budget() {
+        use crate::render::test_fixtures::FakeClock;
+        use crate::scene::{
+            paint_data::{Fill, Paint as ShapePaint},
+            shape::Shape,
+        };
+        let vp = Viewport {
+            surface_w: 1600.,
+            surface_h: 800.,
+            ..Viewport::default()
+        };
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(1600, 800).unwrap();
+        let mut state = RenderState::new(ctx, screen, vp);
+        crate::testing::configure_test_background(&mut state);
+        state.set_resource_budget(crate::budget::VramBudget::with_cap_bytes(128 * TILE_BYTES));
+        state.pool.upsert(Shape {
+            id: 1,
+            x: -24000.,
+            y: -14000.,
+            w: 48000.,
+            h: 28000.,
+            fills: vec![Fill {
+                visible: true,
+                opacity: 1.,
+                blend_mode: crate::scene::paint_data::BlendMode::Normal,
+                paint: ShapePaint::Solid { rgba: 0x0000FFFF },
+            }],
+            ..Default::default()
+        });
+        super::super::tiles::reindex_grid(&mut state);
+        let clock = FakeClock::new(40.);
+        let budget = state.budget.tile_pool_bytes();
+        let mut peak_preview = 0;
+        let views = [(0., 1.), (0., 3.), (0., 9.), (0., 1.25)]
+            .into_iter()
+            .chain((1..12).map(|step| (-1600. * step as f32, 1.25)));
+        for (tx, scale) in views {
+            state.set_viewport(tx, 0., scale, 1600., 800., 1.);
+            for _ in 0..60 {
+                state.render(16., &clock);
+                let preview = state.zoom_preview_bytes();
+                peak_preview = peak_preview.max(preview);
+                assert!(
+                    state.textures.byte_usage() + preview <= budget,
+                    "{} live + {preview} preview > {budget}",
+                    state.textures.byte_usage()
+                );
+            }
+        }
+        assert!(peak_preview > 0, "the scenario must retire preview tiles");
     }
 
     #[test]
