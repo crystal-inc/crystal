@@ -113,6 +113,15 @@ struct SceneSnapshot {
     event_ms: Option<f64>,
 }
 
+impl SceneSnapshot {
+    fn precedes_native_position(self, pose: CameraPose, through_ms: Option<f64>) -> bool {
+        self.pose != pose
+            && through_ms
+                .zip(self.event_ms)
+                .is_some_and(|(through, exact)| through + CAMERA_EVENT_CLOCK_MARGIN_MS >= exact)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct ProjectionRequest {
     scope: OutputScope,
@@ -136,18 +145,17 @@ impl ProjectionRequest {
 
     fn native_motion_after(self, snapshot: SceneSnapshot) -> bool {
         self.order.native_tail
-            && self.pose != snapshot.pose
-            && self
-                .native_frontier_ms
-                .zip(snapshot.event_ms)
-                .is_some_and(|(frontier, exact)| frontier + CAMERA_EVENT_CLOCK_MARGIN_MS >= exact)
+            && snapshot.precedes_native_position(self.pose, self.native_frontier_ms)
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum OutputKind {
     Exact,
-    Projection { revision: u64 },
+    Projection {
+        revision: u64,
+        native_frontier_ms: Option<f64>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -182,6 +190,7 @@ impl FrameOutput {
             snapshot,
             kind: OutputKind::Projection {
                 revision: request.revision,
+                native_frontier_ms: request.native_frontier_ms,
             },
             pose: request.pose,
             order: request.order,
@@ -208,6 +217,9 @@ struct OutputHistory {
     last_exact: Option<(SceneSnapshot, Instant)>,
     last_submission: Option<(Submission, SubmissionStatus)>,
     last_shown: Option<Submission>,
+    // Only overlapping drawable submissions. A newer skipped receipt can arrive
+    // while an older drawable is still pending. No scene resources are retained.
+    earlier_pending: Vec<Submission>,
     next_submission: u64,
 }
 
@@ -216,6 +228,7 @@ impl OutputHistory {
         self.last_submission
             .filter(|(_, status)| *status == SubmissionStatus::Pending)
             .map(|(pending, _)| pending)
+            .or_else(|| self.earlier_pending.last().copied())
             .or(self.last_shown)
             .filter(|output| output.output.snapshot.scope == scope)
             .map(|submission| submission.output)
@@ -235,26 +248,29 @@ impl OutputHistory {
         }) {
             return false;
         }
+        let visible = self.visible_or_pending(scope);
+        if let Some(previous) = visible {
+            // Cancellation may restore the exact pose underlying a native tail. It
+            // cannot restore an older editor intent after a newer one was submitted.
+            let cancels_tail = output.kind == Exact
+                && previous.order.native_tail
+                && previous.order.intent == output.order.intent
+                && latest.is_none_or(|latest| latest.order <= output.order);
+            // Native input can return to the acknowledged camera while its
+            // exact scene is still rendering. The mailbox revision orders
+            // those projections even when the native tail becomes empty.
+            let advances_projection = previous.order.intent == output.order.intent
+                && matches!(
+                    (previous.kind, output.kind),
+                    (Projection { revision: before, .. }, Projection { revision: after, .. })
+                        if after > before
+                );
+            if previous.order > output.order && !(cancels_tail || advances_projection) {
+                return false;
+            }
+        }
         if let Some((previous, status)) = self.last_submission {
             if previous.output.snapshot.scope == scope {
-                // Cancellation may restore the exact pose underlying a native tail. It
-                // cannot restore an older editor intent after a newer one was submitted.
-                let cancels_tail = output.kind == Exact
-                    && previous.output.order.native_tail
-                    && previous.output.order.intent == output.order.intent
-                    && latest.is_none_or(|latest| latest.order <= output.order);
-                // Native input can return to the acknowledged camera while its
-                // exact scene is still rendering. The mailbox revision orders
-                // those projections even when the native tail becomes empty.
-                let advances_projection = previous.output.order.intent == output.order.intent
-                    && matches!(
-                        (previous.output.kind, output.kind),
-                        (Projection { revision: before }, Projection { revision: after })
-                            if after > before
-                    );
-                if previous.output.order > output.order && !(cancels_tail || advances_projection) {
-                    return false;
-                }
                 if output.kind == Exact
                     && previous.output.kind == Exact
                     && previous.output.snapshot == output.snapshot
@@ -273,19 +289,17 @@ impl OutputHistory {
         }
         match output.kind {
             Exact => latest.is_none_or(|latest| {
-                let native_ahead = latest.native_motion_after(output.snapshot);
                 if mode.transform(output.pose, latest.pose).is_some() {
-                    return !native_ahead && latest.order <= output.order;
+                    return latest.order <= output.order && !latest.native_motion_after(output.snapshot);
                 }
-                // A request alone cannot displace completed pixels if this source
-                // cannot serve it. An already submitted native tail is different:
-                // an exact frame older than its event must not rewind the display.
-                !native_ahead
-                    || !self
-                        .visible_or_pending(scope)
-                        .is_some_and(|output| output.order.native_tail)
+                // Only a native position already shown or submitted can be
+                // rewound. A later mailbox request did not move those pixels.
+                !latest.order.native_tail || latest.pose == output.pose || !visible.is_some_and(|previous| {
+                    matches!(previous.kind, Projection { native_frontier_ms, .. }
+                        if output.snapshot.precedes_native_position(previous.pose, native_frontier_ms))
+                })
             }),
-            Projection { revision } => latest.is_some_and(|latest| {
+            Projection { revision, .. } => latest.is_some_and(|latest| {
                 latest.revision == revision
                     && latest.order == output.order
                     && (output.order >= output.snapshot.order
@@ -324,6 +338,13 @@ impl OutputHistory {
             ordinal: self.next_submission,
             retried,
         };
+        if let Some((previous, status)) = self.last_submission {
+            if previous.output.snapshot.scope != output.snapshot.scope {
+                self.earlier_pending.clear();
+            } else if status == SubmissionStatus::Pending {
+                self.earlier_pending.push(previous);
+            }
+        }
         self.last_submission = Some((submission, SubmissionStatus::Pending));
         if output.kind == OutputKind::Exact {
             self.last_exact = Some((output.snapshot, Instant::now()));
@@ -338,6 +359,10 @@ impl OutputHistory {
         if latest.output.snapshot.scope != submission.output.snapshot.scope {
             return;
         }
+        self.earlier_pending.retain(|pending| {
+            pending.ordinal != submission.ordinal
+                && (!shown || pending.ordinal > submission.ordinal)
+        });
         if shown
             && self
                 .last_shown
@@ -509,11 +534,9 @@ impl Drop for OutputReceipt {
                 && self.submission.output.snapshot.ordinal > frames.retired_through
                 && shared.camera.ready_output_scope()
                     == Some(self.submission.output.snapshot.scope);
-            if current {
-                frames
-                    .output
-                    .complete(self.submission, self.shown_at.is_some());
-            }
+            frames
+                .output
+                .complete(self.submission, current && self.shown_at.is_some());
             current
         };
         // A skipped first attempt still owns this scene's readiness observer.
@@ -1220,6 +1243,56 @@ mod tests {
         tail.native_frontier_ms = Some(101.5);
         let next = FrameOutput::exact(close, Some(tail));
         assert!(!history.permits(next, Some(tail), PanAndZoom));
+    }
+
+    #[test]
+    fn exact_fallback_compares_to_native_samples_sent_for_display() {
+        let scene = snapshot(1, 1, 0.);
+        let tail = |intent, x, at| ProjectionRequest {
+            order: CameraOrder {
+                intent,
+                native_tail: true,
+            },
+            native_frontier_ms: Some(at),
+            ..request(intent, x)
+        };
+        let latest = tail(9, -30., 95.);
+        let exact = |x, at| {
+            FrameOutput::exact(
+                SceneSnapshot {
+                    event_ms: Some(at),
+                    ..snapshot(5, 5, x)
+                },
+                Some(latest),
+            )
+        };
+        let mut history = OutputHistory::default();
+        let first = history.submit(FrameOutput::projection(scene, tail(1, 20., 25.)));
+        let admits = |history: &OutputHistory, x, at| {
+            history.permits(exact(x, at), Some(latest), Unavailable)
+        };
+
+        // The camera is reversing. Timestamp uncertainty protects the submitted
+        // point until an exact input is strictly newer, regardless of direction.
+        assert!(!admits(&history, 10., 15.));
+        assert!(!admits(&history, 12., 27.));
+        assert!(admits(&history, 5., 35.));
+        assert!(admits(&history, 20., 15.), "the same camera cannot rewind");
+
+        let later = history.submit(FrameOutput::projection(scene, tail(7, -10., 45.)));
+        assert!(!admits(&history, 5., 35.));
+        history.complete(later, false);
+        assert!(
+            !admits(&history, 10., 15.),
+            "the first drawable is still pending"
+        );
+        assert!(admits(&history, 5., 35.));
+        history.complete(first, true);
+        assert!(!admits(&history, 10., 15.), "the first drawable was shown");
+        assert!(admits(&history, 5., 35.));
+
+        // A terminal receipt retires the native tail. It can restore its exact pose.
+        assert!(history.permits(exact(10., 15.), Some(request(10, 10.)), Unavailable));
     }
 
     #[test]
