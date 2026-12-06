@@ -1219,9 +1219,6 @@ export class CreationHandler extends BaseInputHandler {
       state.getViewport(),
       this.context.spatialIndex,
       selectedNodeIds(state.getSelection()),
-      undefined,
-      undefined,
-      this.context.staging,
     );
     if (!hitNodeId || !isTextEditable(graph.getNode(hitNodeId))) return null;
 

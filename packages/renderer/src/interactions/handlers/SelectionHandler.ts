@@ -661,7 +661,6 @@ export class SelectionHandler extends BaseInputHandler {
             selectedIds,
             this.instanceEffectiveBox(),
             scene.unindexed,
-            this.context.staging,
           );
     const { x, y } = canvasPoint;
     const candidates: Array<{
@@ -779,7 +778,6 @@ export class SelectionHandler extends BaseInputHandler {
       selectedIds,
       this.instanceEffectiveBox(),
       unindexed,
-      this.context.staging,
     );
     const canvasPoint = { x: canvasX, y: canvasY };
     const label = this.labelHitAt(
@@ -1426,7 +1424,6 @@ export class SelectionHandler extends BaseInputHandler {
       selectedIds,
       this.instanceEffectiveBox(),
       unindexed,
-      this.context.staging,
     );
     const canvasPoint = { x: canvasX, y: canvasY };
     const label = this.labelHitAt(

@@ -60,7 +60,6 @@ it('refreshes overlay candidates when a departure starts and ends during the mar
     transform: { x: 1000 },
   });
   const overlayBounds = { x: 900, y: -100, width: 300, height: 300 };
-  const committedBounds = { x: -100, y: -100, width: 300, height: 300 };
   expect(ctx.spatialIndex.search(overlayBounds)).not.toContain(frame.id);
 
   const query = new MarqueeSceneQuery(ctx);
@@ -68,8 +67,6 @@ it('refreshes overlay candidates when a departure starts and ends during the mar
   try {
     expect(query.query(overlayBounds).candidateIds).toContain(frame.id);
     const departure = staging.beginDeparture({ pageId: 'page', rootIds: [frame.id] });
-    expect(ctx.spatialIndex.search(committedBounds)).toContain(frame.id);
-    expect(query.query(committedBounds).candidateIds).not.toContain(frame.id);
     expect(query.query(overlayBounds).candidateIds).not.toContain(frame.id);
     departure.end();
     expect(query.query(overlayBounds).candidateIds).toContain(frame.id);

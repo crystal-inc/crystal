@@ -224,7 +224,7 @@ export function findCanvasInsertionTarget(
   const path = candidates === null ? null : new Set<string>();
   if (path && candidates) {
     for (const id of candidates) {
-      if (options.excluded?.has(id) || staging?.isStaged(id)) continue;
+      if (options.excluded?.has(id)) continue;
       let current: string | null = id;
       while (current && !path.has(current)) {
         const node = graph.getNode(current);

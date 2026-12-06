@@ -97,8 +97,7 @@ export class MarqueeSceneQuery {
   } {
     const source = this.context.state.getGraph();
     const version = source.getVersion();
-    const staging = this.context.staging;
-    const stagingRevision = staging?.revision;
+    const stagingRevision = this.context.staging?.revision;
     const presence = this.context.presence?.getLocalPresence() ?? null;
     if (
       !this.scene.current ||
@@ -117,13 +116,10 @@ export class MarqueeSceneQuery {
       this.scene.current.index === this.context.spatialIndex
         ? undefined
         : this.scene.current.index.search(bounds);
-    const candidates = extra?.length ? [...indexed, ...extra] : indexed;
     return {
       graph: this.scene.current.graph,
       projectLayoutNode: this.scene.current.projectLayoutNode,
-      candidateIds: staging
-        ? candidates.filter((id) => !staging.isStaged(id))
-        : candidates,
+      candidateIds: extra?.length ? [...indexed, ...extra] : indexed,
       nodeBounds: this.scene.current.nodeBounds,
       nodeCorners: this.scene.current.nodeCorners,
       selectionMode: this.scene.current.selectionMode,

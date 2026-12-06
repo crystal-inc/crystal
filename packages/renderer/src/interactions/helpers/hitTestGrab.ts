@@ -11,7 +11,6 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import type { UnindexedNodeSearch } from '../../rendering/helpers/liveGestureCandidates';
-import type { ArrivalStagingRead } from '../../core/arrivalStaging/types';
 import { noteInteractionOp } from '../interactionCost';
 import { GRAB_HIT_PADDING, SLICE_OUTLINE_HIT_PX } from '../../config';
 
@@ -68,7 +67,6 @@ export function hitTestGrab(
   selectedIds: ReadonlySet<string>,
   effectiveBox?: (id: string) => EffectiveNodeBox | null,
   searchUnindexed?: UnindexedNodeSearch,
-  staging?: Pick<ArrivalStagingRead, 'isStaged'>,
 ): string | null {
   noteInteractionOp('hitTestGrab');
   const pad = screenDistanceToWorld(GRAB_HIT_PADDING, viewport);
@@ -88,11 +86,6 @@ export function hitTestGrab(
   const candidateIds = new Set(spatialIndex.search(searchRect));
   if (searchUnindexed) {
     for (const id of searchUnindexed(searchRect)) candidateIds.add(id);
-  }
-  // Both sources can hold boxes for nodes that have just left the canvas.
-  if (staging) {
-    for (const id of candidateIds)
-      if (staging.isStaged(id)) candidateIds.delete(id);
   }
 
   // Cache each candidate's effective box — resolving an instance's root is a

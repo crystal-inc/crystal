@@ -539,8 +539,11 @@ export class SpatialIndexSystem implements EngineSystem {
     const unsubscribeRevealed =
       context.staging?.onRevealed((rootIds) => this.indexRevealed(rootIds)) ??
       (() => {});
-    // Queries hide departing members now. Reconciliation removes their boxes
+    // Searches hide departing members now. Reconciliation removes their boxes
     // as the writer deletes each chunk, or omits them from a full rebuild.
+    const departing = () => context.staging?.departureFilter;
+    context.spatialIndex.hideFromSearch(departing);
+    context.insertionIndex.hideFromSearch(departing);
     const unsubscribeDeparted =
       context.staging?.onDeparted?.(() => {
         this.fullBuild.current = null;

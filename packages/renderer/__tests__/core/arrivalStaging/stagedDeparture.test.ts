@@ -94,16 +94,8 @@ describe('a departing subtree', () => {
     expect(s.spatialIndex.has(s.departing)).toBe(true);
     expect(s.insertionIndex.has(s.departing)).toBe(true);
     const hit = () =>
-      hitTestGrab(
-        s.graph,
-        centre,
-        VIEWPORT,
-        s.spatialIndex,
-        new Set(),
-        undefined,
-        () => [s.departing],
-        s.harness.staging,
-      );
+      hitTestGrab(s.graph, centre, VIEWPORT, s.spatialIndex, new Set());
+    const around = { x: 150, y: 150, width: 100, height: 100 };
     expect(hit()).toBe(s.departing);
     expect(findCanvasInsertionTarget(s.context, s.graph, centre)).toBe(
       s.departing,
@@ -117,6 +109,10 @@ describe('a departing subtree', () => {
     });
     expect(spatialRemove).not.toHaveBeenCalled();
     expect(insertionRemove).not.toHaveBeenCalled();
+    // The indexes keep the boxes but no longer answer them: every reader agrees.
+    expect(s.spatialIndex.has(s.departing)).toBe(true);
+    expect(s.spatialIndex.search(around)).not.toContain(s.departing);
+    expect(s.insertionIndex.search(around)).not.toContain(s.departing);
     expect(hit()).not.toBe(s.departing);
     // The site frame behind it is the drop target now.
     expect(findCanvasInsertionTarget(s.context, s.graph, centre)).toBe(s.site);
@@ -195,16 +191,7 @@ describe('a departing subtree', () => {
     s.harness.frame();
     const innerCentre = { x: 530, y: 530 };
     const hit = (point: typeof innerCentre) =>
-      hitTestGrab(
-        s.graph,
-        point,
-        VIEWPORT,
-        s.spatialIndex,
-        new Set(),
-        undefined,
-        undefined,
-        s.harness.staging,
-      );
+      hitTestGrab(s.graph, point, VIEWPORT, s.spatialIndex, new Set());
     expect(hit(innerCentre)).toBe(inner.id);
 
     const departure = s.harness.staging.port.beginDeparture({
