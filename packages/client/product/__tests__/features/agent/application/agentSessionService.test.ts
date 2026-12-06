@@ -81,12 +81,6 @@ function setup(
     createSession: vi.fn(async () => summary),
     sendMessage: vi.fn(async () => ({ turnId: 't1' })),
     cancelTurn: vi.fn(async () => ({ result: 'requested' as const })),
-    listUndoableTurns: vi.fn(async () => ({ turnIds: ['t1'] })),
-    undoTurn: vi.fn(async () => ({
-      result: 'partial' as const,
-      reverted: 1,
-      skipped: 2,
-    })),
     readLookImage: vi.fn(async () => ({
       mediaType: 'image/png' as const,
       base64: 'x',
@@ -871,19 +865,6 @@ describe('agent session service', () => {
     service.dispose();
     setCurrentDoc(null);
     await doc.destroy();
-  });
-
-  it('forwards durable Undo eligibility and returns the server result', async () => {
-    const { agent, service } = setup();
-    await expect(service.listUndoableTurns('s1')).resolves.toEqual(['t1']);
-    await expect(service.undoTurn('t1')).resolves.toEqual({
-      result: 'partial',
-      reverted: 1,
-      skipped: 2,
-    });
-    expect(agent.listUndoableTurns).toHaveBeenCalledWith({ sessionId: 's1' });
-    expect(agent.undoTurn).toHaveBeenCalledWith({ turnId: 't1' });
-    service.dispose();
   });
 });
 

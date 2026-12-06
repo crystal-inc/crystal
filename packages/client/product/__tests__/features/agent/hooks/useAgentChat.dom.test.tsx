@@ -124,7 +124,6 @@ describe('useAgentChat', () => {
     await waitFor(() =>
       expect(replay.result.current.state.turns[0]).toMatchObject({ turnId: 't1', outcome: null }),
     );
-    expect(h.fake.service.listUndoableTurns).not.toHaveBeenCalled();
     replay.unmount();
     h.fake.service.dispose();
   });

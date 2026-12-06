@@ -283,7 +283,7 @@ return the top entry's label for UI display; `on('stack-item-added' |
 `label` and labelled `origin` are mirrored into its `meta` before any subscriber runs).
 A transaction is tracked when its origin — or its constructor — was registered with
 `addTrackedOrigin` (the document itself, open atomic origins, the ProseMirror binding
-key, agent origins).
+key).
 
 Undo, redo and rollback are performed by `history/HistoryManager.ts`; no
 `Y.UndoManager` is constructed. Per-user state like selection and the editing caret is

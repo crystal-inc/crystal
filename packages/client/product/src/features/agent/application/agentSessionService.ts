@@ -27,7 +27,6 @@ import {
   type AgentLookImage,
   type AgentSessionModelOption,
   type AgentSessionSummary,
-  type AgentUndoTurnResult,
 } from '@repo/api-contracts';
 import {
   LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC,
@@ -156,8 +155,6 @@ export interface AgentSessionService {
     documentId?: string,
   ): AiDeviceConnectionStatus;
   retryConnection(sessionId: string | null, documentId?: string): Promise<void>;
-  listUndoableTurns(sessionId: string): Promise<readonly string[]>;
-  undoTurn(turnId: string): Promise<AgentUndoTurnResult>;
   readAttachment(
     input: Readonly<{ sessionId: string; attachmentId: string }>,
   ): Promise<import('@repo/api-contracts').AgentAttachmentContent>;
@@ -1635,29 +1632,6 @@ export function createAgentSessionService(
       const { result } = await request.api.agent.resumeTurn({ turnId });
       request.signal?.throwIfAborted();
       return result;
-    },
-    listUndoableTurns: async (sessionId) => {
-      const request = await (sessionRequests.has(sessionId)
-        ? forSession(sessionId)
-        : (readerRequests.get(sessionId)?.() ?? forSession(sessionId)));
-      const result = await request.api.agent.listUndoableTurns({ sessionId });
-      request.signal?.throwIfAborted();
-      for (const turnId of result.turnIds)
-        if (
-          !disposed &&
-          (!turnRequests.has(turnId) ||
-            turnRequests.get(turnId)?.signal?.aborted) &&
-          !turnRecoveries.has(turnId) &&
-          !pendingSends.get(sessionId)?.size &&
-          !unresolvedSessions.has(sessionId)
-        )
-          turnRequests.set(turnId, request);
-      return result.turnIds;
-    },
-    undoTurn: async (turnId) => {
-      const request = await forTurn(turnId);
-      assertMutation(request);
-      return request.api.agent.undoTurn({ turnId });
     },
     readAttachment: async ({ sessionId, attachmentId }) => {
       const revision = timelines.getRevision(sessionId);
