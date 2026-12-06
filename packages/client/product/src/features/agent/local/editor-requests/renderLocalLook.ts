@@ -90,9 +90,9 @@ import {
   type LookImageSource,
 } from './prepareLookResources';
 
-/** The server rasterizer's scene bound (`render-core-design-rasterizer`). */
 export { resolveWorkerLookFonts } from './resolveWorkerLookFonts';
 
+/** The server rasterizer's scene bound (`render-core-design-rasterizer`). */
 export const LOCAL_LOOK_MAX_NODES = 5000;
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 /** Why a defined program past the resource bundle's program limit draws nothing in a look. */
@@ -137,8 +137,9 @@ const failure = (
 
 /**
  * Draw the requested design using the editor's font residency and canonical layout.
- * A canvas at the request's revision, or one matching its text, exports independent
- * frames directly. Other scopes render in isolation from the request-owned document.
+ * A host worker renders it in isolation when it can. Otherwise, here, a canvas at the
+ * request's revision, or one matching its text, exports independent frames directly;
+ * other scopes render in isolation from the request-owned document.
  */
 export async function renderLocalLook(
   request: RenderRequest,
@@ -150,14 +151,18 @@ export async function renderLocalLook(
       images: deps.images,
       residentFonts: (tuples) => residentSceneFonts(tuples, deps.fonts),
     };
-    try {
-      const result = await deps.renderOffThread(request, editor, signal, deps.observer);
-      signal.throwIfAborted();
+    const result = await deps
+      .renderOffThread(request, editor, signal, deps.observer)
+      .catch((error: unknown) => {
+        signal.throwIfAborted();
+        if (error instanceof LocalAgentEditorRequestError) throw error;
+        console.warn('[local-agent] off-thread look failed; rendering here', error);
+        return null;
+      });
+    signal.throwIfAborted();
+    // Without the worker the look renders here, as it does on a host without one.
+    if (result && (result.ok || result.reason !== 'renderer-unavailable'))
       return result;
-    } catch (error) {
-      signal.throwIfAborted();
-      return failure('renderer-unavailable', error instanceof Error ? error.message : 'Detached renderer unavailable');
-    }
   }
   if (!deps.provider) throw new LocalAgentEditorRequestError('unavailable', 'canvas not ready');
   return renderLookRequest(request, {
