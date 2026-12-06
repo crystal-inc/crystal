@@ -212,38 +212,42 @@ export function attachLocalAgentDocument(
     { commit, update }: AgentWrite,
     present: boolean,
   ): Promise<void> | undefined => {
-    try {
-      const apply = () => Y.applyUpdate(doc.ydoc, update, AGENT_WRITE_ORIGIN);
-      if (!present || outOfSync || !commit || commit.serverSequence <= lastPresentedSequence) {
-        apply();
-      } else if (needsPartedWorkspaceApply(doc, update)) {
-        return applyWorkspaceUpdateInParts({
-          document: doc,
-          update,
-          origin: AGENT_WRITE_ORIGIN,
-          commit,
-          applied: () => { lastPresentedSequence = commit.serverSequence; },
-        }).done.catch(failIncoming);
-      } else {
-        observeWorkspaceCanonicalApply(doc, commit, apply);
-        lastPresentedSequence = commit.serverSequence;
-      }
-    } catch (error) {
-      failIncoming(error);
+    const apply = () => Y.applyUpdate(doc.ydoc, update, AGENT_WRITE_ORIGIN);
+    if (!present || outOfSync || !commit || commit.serverSequence <= lastPresentedSequence) {
+      apply();
+    } else if (needsPartedWorkspaceApply(doc, update)) {
+      return applyWorkspaceUpdateInParts({
+        document: doc,
+        update,
+        origin: AGENT_WRITE_ORIGIN,
+        commit,
+        applied: () => { lastPresentedSequence = commit.serverSequence; },
+      }).done;
+    } else {
+      observeWorkspaceCanonicalApply(doc, commit, apply);
+      lastPresentedSequence = commit.serverSequence;
     }
     return undefined;
   };
 
   const receive = (message: AgentWrite) => {
     const present = !detached && !outOfSync;
-    const next = incoming
-      ? incoming.then(() => applyIncoming(message, present))
-      : applyIncoming(message, present);
+    let next: Promise<void> | undefined;
+    try {
+      next = incoming
+        ? incoming.then(() => applyIncoming(message, present))
+        : applyIncoming(message, present);
+    } catch (error) {
+      failIncoming(error);
+      return;
+    }
     if (!next) return;
+    // Readers need the outcome of this write. Recovery lets the delivery queue continue.
     trackWorkspaceWrite(doc, next);
-    incoming = next;
-    next.then(() => {
-      if (incoming === next) incoming = undefined;
+    const drained = next.catch(failIncoming);
+    incoming = drained;
+    drained.then(() => {
+      if (incoming === drained) incoming = undefined;
     });
   };
 

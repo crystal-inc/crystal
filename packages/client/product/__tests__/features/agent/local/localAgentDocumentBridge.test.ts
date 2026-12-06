@@ -182,6 +182,41 @@ it('integrates a large local agent deletion in parts and drains later writes bef
   }
 });
 
+it('rejects a reader waiting for a failed queued write and still drains later deliveries', async () => {
+  const f = fakeHost();
+  const statuses: string[] = [];
+  const detach = attachLocalAgentDocument(doc, f.host, { onStatus: (status) => statuses.push(status) });
+  const writer = new Y.Doc();
+  try {
+    await flush();
+    const map = writer.getMap('agent-probe');
+    writer.transact(() => {
+      for (let i = 0; i < 160; i++) map.set(`key-${i}`, i);
+    });
+    f.emit({
+      kind: 'update', documentId: doc.id, update: Y.encodeStateAsUpdate(writer),
+      commit: {
+        generation: 0, serverSequence: 1, stateHash: 'sha256:' + '0'.repeat(64),
+        author: { kind: 'agent', runId: 'turn', onBehalfOf: 'user' },
+      },
+    });
+    f.emit({ kind: 'update', documentId: doc.id, update: new Uint8Array([0]) });
+    const landed = workspaceWritesLanded(doc);
+    expect(landed).toBeDefined();
+    const rejected = expect(landed).rejects.toThrow();
+    const vector = Y.encodeStateVector(writer);
+    map.set('after-failure', true);
+    f.emit({ kind: 'update', documentId: doc.id, update: Y.encodeStateAsUpdate(writer, vector) });
+    await rejected;
+    await detach();
+    expect(statuses).toContain('recovering');
+    expect(doc.ydoc.getMap('agent-probe').get('after-failure')).toBe(true);
+  } finally {
+    await detach();
+    writer.destroy();
+  }
+});
+
 it('opens the replica, forwards only its own edits, and detaches cleanly', async () => {
   const f = fakeHost();
   const detach = attachLocalAgentDocument(doc, f.host);
