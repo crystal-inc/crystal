@@ -4,8 +4,6 @@ import * as Y from 'yjs';
 import { createNode, nodeSurfaceImageUses } from '@repo/engine/nodes';
 import { FILLS, NODES, SceneSchemaError, STROKES } from '@repo/engine/scene';
 import { WorkspaceTesting } from '../../src/testing';
-import { EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN } from '../../src/design-document/WorkspacePage';
-import { PAGE_EMPTY_CANVAS_INTRO_PENDING } from '../../src/design-document/pageKeys';
 import { bindWorkspaceRoots } from '../../src/design-document/workspaceRoots';
 import {
   createWorkspaceUpdateParts,
@@ -22,52 +20,6 @@ function shape(doc: Awaited<ReturnType<typeof WorkspaceTesting.open>>) {
 }
 
 describe('workspace update parts', () => {
-  it.each(['same page', 'other page', 'absent'] as const)(
-    'consumes only the empty-page marker present in the incoming deletes (%s)',
-    async (marker) => {
-      const writer = await WorkspaceTesting.open({ workspaceId: 'parts-page-intro-source' });
-      const first = writer.getUserPages()[0]!;
-      const otherId = writer.addPage('Other page');
-      const reader = await WorkspaceTesting.openFromUpdate(
-        { workspaceId: 'parts-page-intro-target' }, Y.encodeStateAsUpdate(writer.ydoc),
-      );
-      try {
-        // Keep only the canonical transaction. A peer can send an addition
-        // without the subsequent local reconciliation of that page's marker.
-        const outgoing: Uint8Array[] = [];
-        writer.ydoc.on('update', (update, origin) => {
-          if (origin === 'canonical') outgoing.push(update);
-        });
-        writer.ydoc.transact(() => {
-          first.sceneGraph.addNode({ ...createNode('rect'), id: 'first-node' });
-          if (marker !== 'absent') {
-            const id = marker === 'same page' ? first.id : otherId;
-            bindWorkspaceRoots(writer.ydoc).pages.get(id)!.delete(PAGE_EMPTY_CANVAS_INTRO_PENDING);
-          }
-        }, 'canonical');
-        expect(outgoing).toHaveLength(1);
-        const reconciled = vi.fn();
-        reader.ydoc.on('update', (_update, origin) => {
-          if (origin === EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN) reconciled();
-        });
-        const other = reader.getPage(otherId)!;
-        const graph = reader.getPage(first.id)!.sceneGraph;
-        const onArrival = vi.fn(() => other.emptyCanvasIntroPending);
-        const stop = graph.subscribeAll(onArrival);
-        const parts = createWorkspaceUpdateParts(reader.ydoc, outgoing[0]!);
-        for (let part = parts.next(1); part; part = parts.next(1)) part.apply?.('canonical');
-        stop();
-        expect(graph.getNode('first-node')).toBeDefined();
-        expect(reconciled).toHaveBeenCalledTimes(marker === 'same page' ? 0 : 1);
-        expect(reader.getPage(first.id)!.emptyCanvasIntroPending).toBe(false);
-        expect(onArrival.mock.results[0]?.value).toBe(true);
-        expect(other.emptyCanvasIntroPending).toBe(marker !== 'other page');
-      } finally {
-        await Promise.all([reader.destroy(), writer.destroy()]);
-      }
-    },
-  );
-
   it('reports a part whose closure takes far more than it was asked for', async () => {
     const base = await WorkspaceTesting.open({ workspaceId: 'parts-oversized-base' });
     const seed = Y.encodeStateAsUpdate(base.ydoc);

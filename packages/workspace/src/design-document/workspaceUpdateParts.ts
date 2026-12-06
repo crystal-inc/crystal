@@ -1,7 +1,6 @@
 import * as Y from 'yjs';
 import { devTrace } from '@repo/shared';
 import { NODES, projectParentLinksInSteps, readHierarchyParent } from '@repo/engine/scene';
-import { PAGE_EMPTY_CANVAS_INTRO_PENDING } from './pageKeys';
 import { PAGES } from './workspaceRoots';
 
 /** A part this many times what it was asked for defeats the pacing; reported. */
@@ -58,8 +57,7 @@ export interface WorkspaceUpdateParts {
  * The update is decoded once, over the first parts, and its structs are
  * integrated as decoded. Deletes in nodes the update writes nothing into
  * follow, node by node; removed nodes go children first; deletes outside any
- * node go last, except a page's consumed empty-canvas intro, which belongs
- * with the first nodes its observers will see.
+ * node go last.
  *
  * Structs integrate in clock order per client, so a part closes only where no
  * node it touches has writes further on: writes that visit the same nodes
@@ -144,8 +142,6 @@ class UpdateParts implements WorkspaceUpdateParts {
   private assignment: Generator<void, void, void> | null = null;
   private assigned = false;
   private readonly deletes = new Map<Owner, Deletes>();
-  /** An existing page marker the incoming delete set actually removes, by its node map. */
-  private readonly introDeletes = new Map<Y.Map<unknown>, Y.Item>();
   private readonly ownerless: Deletes = { ranges: [], clocks: 0 };
   private readonly removed: RemovedNodesByPage = new Map();
   private readonly removedOwners = new Set<Owner>();
@@ -455,13 +451,6 @@ class UpdateParts implements WorkspaceUpdateParts {
             held = false;
             const role = struct instanceof Y.Item ? this.storeRole(struct) : OTHER;
             if (role.kind === 'node' && struct.id.clock === at) this.noteRemoved(struct as Y.Item, role.owner!);
-            if (struct instanceof Y.Item && struct.parentSub === PAGE_EMPTY_CANVAS_INTRO_PENDING) {
-              const page = struct.parent;
-              if (page instanceof Y.Map && page._item?.parent === this.pagesRoot) {
-                const nodes = page.get(NODES);
-                if (nodes instanceof Y.Map) this.introDeletes.set(nodes, struct);
-              }
-            }
             this.assign(role.owner, client, at, stop - at);
           }
           at = stop;
@@ -565,23 +554,7 @@ class UpdateParts implements WorkspaceUpdateParts {
       }));
     }
     return {
-      apply: (origin) => {
-        if (this.introDeletes.size === 0) return Y.applyUpdateStructs(ydoc, structs, ds, origin);
-        // Consume only the marker named by this update, in the same transaction
-        // as the page's first nodes. Otherwise the page observer publishes a
-        // second removal before the remote delete set reaches the tail.
-        Y.transact(ydoc, (transaction) => {
-          Y.applyUpdateStructs(ydoc, structs, ds, origin);
-          for (const type of transaction.changed.keys()) {
-            if (!(type instanceof Y.Map) || type.size === 0) continue;
-            const marker = this.introDeletes.get(type);
-            if (marker) {
-              marker.delete(transaction);
-              this.introDeletes.delete(type);
-            }
-          }
-        }, origin, false);
-      },
+      apply: (origin) => Y.applyUpdateStructs(ydoc, structs, ds, origin),
       size,
     };
   }
