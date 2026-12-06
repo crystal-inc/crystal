@@ -16,12 +16,8 @@ fn render_fixture(enabled: bool) -> (Vec<u8>, functions::Snapshot) {
         },
     );
     crate::testing::configure_test_background(&mut state);
-    let bytes = std::fs::read(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/scenes/mixed-1k.delta.bin"
-    ))
-    .unwrap();
-    assert_eq!(state.apply_deltas(&bytes), 0);
+    let bytes = include_bytes!("../../../tests/fixtures/v2-mixed-kinds.bin");
+    assert_eq!(state.apply_deltas(bytes), 0);
     diagnostics::reset();
     diagnostics::set_enabled(enabled);
     let clock = InstantClock::new();
@@ -42,6 +38,10 @@ fn render_fixture(enabled: bool) -> (Vec<u8>, functions::Snapshot) {
 fn tile_pipeline_recording_attributes_work_without_changing_pixels() {
     let (without, disabled) = render_fixture(false);
     assert_eq!(disabled, functions::Snapshot::default());
+    assert!(
+        without.chunks_exact(4).any(|pixel| pixel != &without[..4]),
+        "the fixture must paint something to compare"
+    );
     let (with, enabled) = render_fixture(true);
     assert_eq!(
         with, without,
