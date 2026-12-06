@@ -104,12 +104,13 @@ export function useAggregatedBehavior(selection: PropertyPanelSelection): {
       setSelection(row.owners.map((owner) => owner.target));
     },
     removeOwned(row) {
-      if (row.inherited) return;
+      const expectedWarning = row.warning;
+      if (pending || row.inherited || !expectedWarning) return;
       for (const owner of row.owners) {
         if (owner.target.kind !== 'node') continue;
         void command.run((context) =>
           removeBehaviorEntry(
-            { nodeId: owner.nodeId, entryId: owner.entryId },
+            { nodeId: owner.nodeId, entryId: owner.entryId, expectedWarning },
             context,
           ),
         );

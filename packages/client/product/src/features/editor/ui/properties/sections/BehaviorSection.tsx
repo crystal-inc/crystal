@@ -85,7 +85,7 @@ export function BehaviorSection({
               key={row.key}
               row={row}
               onSelect={() => aggregate.select(row)}
-              onRemove={() => aggregate.removeOwned(row)}
+              onRemove={aggregate.pending ? undefined : () => aggregate.removeOwned(row)}
             />
           ))}
           {empty && <Properties.EmptyState>—</Properties.EmptyState>}

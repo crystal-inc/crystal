@@ -16,6 +16,7 @@ export const EDIT_BEHAVIOR_LABEL = 'Edit behavior';
 export type BehaviorEditFailureCode =
   | 'missing-node'
   | 'missing-entry'
+  | 'changed-warning'
   | 'behavior-limit'
   | 'invalid-behavior-entry'
   | 'not-editable'
@@ -51,7 +52,7 @@ export type BehaviorEditPlan<T> =
 export async function commitBehaviorEntries<T>(
   nodeId: string,
   context: WorkspaceSceneContext | undefined,
-  next: (entries: readonly BehaviorEntry[], node: BaseNode) => BehaviorEditPlan<T>,
+  next: (entries: readonly BehaviorEntry[], node: BaseNode, graph: SceneGraphLike) => BehaviorEditPlan<T>,
 ): Promise<OperationResult<T>> {
   try {
     const graph: SceneGraphLike = context?.graph ?? requireGraph();
@@ -62,7 +63,7 @@ export async function commitBehaviorEntries<T>(
         'Not saved: the layer no longer exists.',
       );
     }
-    const planned = next(node.components.behavior?.entries ?? [], node);
+    const planned = next(node.components.behavior?.entries ?? [], node, graph);
     if (!planned.ok) return planned;
     await commitEditIntents(
       EDIT_BEHAVIOR_LABEL,
