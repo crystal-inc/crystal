@@ -120,7 +120,7 @@ function* contributeInstanceLayers(
   out: Contribution[],
   input: CollectAggregatedBehaviorInput,
   instanceId: string,
-  within?: SceneTarget,
+  within?: Extract<SceneTarget, { kind: 'instance-layer' }>,
 ): Generator<void, void> {
   const { dependencies } = input;
   dependencies?.nodes.add(instanceId);
@@ -136,6 +136,15 @@ function* contributeInstanceLayers(
     components: input.components,
     instanceId,
   });
+  const selected = within ? tree?.hierarchy.find(within) : undefined;
+  if (selected)
+    yield* contribute(
+      out,
+      selected,
+      `${instanceId}|${selected.parentTarget ? sceneTargetKey(selected.parentTarget) : ''}`,
+      true,
+      dependencies,
+    );
   for (const layer of tree?.layers ?? []) {
     yield;
     // Every set the resolved tree renders — an instance nested in the source
@@ -328,38 +337,32 @@ function* outermostRoots(
  * The same aggregation for one selected instance layer: its own entries, then
  * the layers inside it — all inherited from the component, so all read-only.
  */
-interface CollectInstanceLayerBehaviorInput {
+interface InstanceLayerBehaviorScope {
   readonly pageId: string;
   readonly graph: SceneGraphLike;
   readonly components: ComponentIndexReader;
-  readonly layer: ResolvedSceneTarget;
   readonly dependencies?: SceneDependencies;
 }
 
 export function collectInstanceLayerBehavior(
-  input: CollectInstanceLayerBehaviorInput,
+  input: InstanceLayerBehaviorScope & { readonly layer: ResolvedSceneTarget },
 ): readonly AggregatedBehaviorRow[] {
-  return finishSelectionWork(collectInstanceLayerBehaviorSteps(input));
+  return finishSelectionWork(
+    collectInstanceLayerBehaviorSteps({ ...input, target: input.layer.target }),
+  );
 }
 
 export function* collectInstanceLayerBehaviorSteps(
-  input: CollectInstanceLayerBehaviorInput,
+  input: InstanceLayerBehaviorScope & { readonly target: SceneTarget },
 ): Generator<void, readonly AggregatedBehaviorRow[]> {
-  const { layer } = input;
-  if (layer.target.kind !== 'instance-layer') return [];
+  const { target } = input;
+  if (target.kind !== 'instance-layer') return [];
   const out: Contribution[] = [];
-  yield* contribute(
-    out,
-    layer,
-    `${layer.target.instanceId}|${layer.parentTarget ? sceneTargetKey(layer.parentTarget) : ''}`,
-    true,
-    input.dependencies,
-  );
   yield* contributeInstanceLayers(
     out,
     { ...input, rootIds: [], includeRoots: false },
-    layer.target.instanceId,
-    layer.target,
+    target.instanceId,
+    target,
   );
   return yield* groupRows(out, input.graph);
 }
