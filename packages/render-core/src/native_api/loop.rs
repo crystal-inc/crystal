@@ -36,10 +36,9 @@ use super::surface_reads::SurfaceReads;
 
 /// Quiet time (ms) after the last motion before an autonomously driven loop treats
 /// a zoom, drag or pan as settled. Above the measured gap between viewport commits
-/// of a zoom on a loaded machine (p95 84–94 ms), so a slow input cadence does not
-/// re-tile or restore fidelity mid-gesture; short enough that sharpening starts
-/// promptly after release.
-const AUTONOMOUS_SETTLE_QUIET_MS: f64 = 120.0;
+/// of a zoom on a loaded machine (p95 84–94 ms). Cached scene pixels can be
+/// presented throughout this window.
+const AUTONOMOUS_SETTLE_QUIET_MS: f64 = 100.0;
 
 const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
