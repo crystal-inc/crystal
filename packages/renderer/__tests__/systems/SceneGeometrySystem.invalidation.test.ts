@@ -313,10 +313,17 @@ describe('SceneGeometrySystem deletion', () => {
         new Set(['row']),
       );
       expect(facts?.every(({ reason }) => reason === 'delete')).toBe(true);
-      expect(geometryInvalidationsForDirty(graph, {
-        ...dirty,
-        nodes: new Set(['never-indexed']),
-      }, false, lookup)).toBeUndefined();
+      expect(
+        geometryInvalidationsForDirty(
+          graph,
+          {
+            ...dirty,
+            nodes: new Set(['never-indexed']),
+          },
+          false,
+          lookup,
+        ),
+      ).toBeUndefined();
     } finally {
       close();
     }
@@ -325,8 +332,10 @@ describe('SceneGeometrySystem deletion', () => {
   it('settles a deletion exactly as a whole-scene projection does', () => {
     withGeometryPair(hugRow, (optimized, reference) => {
       const rowWidth = () =>
-        effectiveSceneGraph(optimized.graph, geometryTestScene(optimized.graph))
-          .getNode('row')!.components.transform.width;
+        effectiveSceneGraph(
+          optimized.graph,
+          geometryTestScene(optimized.graph),
+        ).getNode('row')!.components.transform.width;
       const before = rowWidth();
       for (const owner of [optimized, reference]) owner.graph.removeNode('b');
       optimized.system.update(drain(optimized.graph));
@@ -370,6 +379,35 @@ describe('SceneGeometrySystem semantic invalidation', () => {
     },
   );
 
+  it.each(['instance', 'instanceOverrides'] as const)(
+    'reopens an instance box when its %s changes',
+    (component) => {
+      const graph = createStandaloneSceneGraph();
+      const instance = createNode('frame');
+      graph.addNode(instance);
+      try {
+        const facts = geometryInvalidationsForDirty(graph, {
+          ...allDirty(),
+          nodes: new Set([instance.id]),
+          nodeTouches: new Map([[instance.id, new Set([component])]]),
+        });
+        expect(
+          facts
+            ?.filter((fact) => fact.nodeId === instance.id)
+            .map((fact) => fact.quantity),
+        ).toEqual(
+          expect.arrayContaining([
+            'intrinsic-inline',
+            'reservation-inline',
+            'final-transform',
+          ]),
+        );
+      } finally {
+        graph.destroy();
+      }
+    },
+  );
+
   it('re-projects only the containers a Token change wrote, not the page', () => {
     const { graph, system, close } = hugRow();
     for (let i = 0; i < 2000; i++) {
@@ -396,7 +434,9 @@ describe('SceneGeometrySystem semantic invalidation', () => {
         });
       });
       system.update({ ...drain(graph), tokens: true });
-      const scoped = project.mock.calls.map(([, options]) => options?.invalidations);
+      const scoped = project.mock.calls.map(
+        ([, options]) => options?.invalidations,
+      );
       expect(scoped.length).toBeGreaterThan(0);
       for (const invalidations of scoped)
         expect(new Set(invalidations?.map(({ nodeId }) => nodeId))).toEqual(
@@ -577,4 +617,3 @@ describe('SceneGeometrySystem semantic invalidation', () => {
     }
   });
 });
-
