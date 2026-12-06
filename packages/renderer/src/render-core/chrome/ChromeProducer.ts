@@ -1,3 +1,4 @@
+import { holdsStaged } from '../../core/arrivalStaging/holdsStaged';
 import {
   collectRemoteTextChrome,
   remoteOutlineEdges,
@@ -467,11 +468,10 @@ export class ChromeProducer {
 
     // A live transform gesture hides the corner-radius handles.
     const local = presence.getLocalPresence();
-    // A staged landing is not on the canvas yet: nothing describes it.
+    // A staged landing or a departing subtree is off the canvas: nothing describes it.
     const staging = ctx.staging;
     const stagedHover =
-      staging !== undefined &&
-      staging.stagedRoots().length > 0 &&
+      holdsStaged(staging) &&
       staging.isStaged(hoveredNodeId(sceneSelection) ?? '');
     const hoverSuppressed =
       local !== null ||
@@ -531,8 +531,7 @@ export class ChromeProducer {
           });
     // Corner knobs have one target: hidden while that target is staged.
     const stagedCornerTarget =
-      staging !== undefined &&
-      staging.stagedRoots().length > 0 &&
+      holdsStaged(staging) &&
       [...sceneSelection.targets.values()].some((target) =>
         staging.isStaged(
           target.kind === 'node' ? target.nodeId : target.instanceId,
@@ -1096,7 +1095,7 @@ export class ChromeProducer {
   }
 
   readContainerLabel(nodeId: string): ContainerLabelPresentation | null {
-    if (this.disposed) return null;
+    if (this.disposed || this.context.staging?.isStaged(nodeId)) return null;
     const label = this.laidOutLabels.current.find(
       (item) => item.nodeId === nodeId,
     );
@@ -1132,7 +1131,12 @@ export class ChromeProducer {
   }
 
   readWorkingIndicator(nodeId: string): ContainerWorkingIndicator | null {
-    if (this.disposed || !this.workingFrameIds.has(nodeId)) return null;
+    if (
+      this.disposed ||
+      !this.workingFrameIds.has(nodeId) ||
+      this.context.staging?.isStaged(nodeId)
+    )
+      return null;
     return this.workingIndicators.get(nodeId) ?? null;
   }
 
@@ -1141,7 +1145,8 @@ export class ChromeProducer {
     const viewport = this.context.state.getViewport();
     if (viewport.scale !== this.lastScale) return null;
     for (const [id, indicator] of this.workingIndicators) {
-      if (!this.workingFrameIds.has(id)) continue;
+      if (!this.workingFrameIds.has(id) || this.context.staging?.isStaged(id))
+        continue;
       // Use the same fixed offset and world anchor as render-core's animation.
       const origin = indicator.bounds.quad[0];
       const shiftX =

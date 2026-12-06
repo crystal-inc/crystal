@@ -31,6 +31,7 @@ import { normalizeCanvasModifiers, type CanvasModifiers } from '@repo/shared';
 import { isModifierKeyEvent } from '../../shortcuts/matching';
 import type { InputGesture } from '../../render-core/latency';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
+import { withoutStaged } from '../../core/arrivalStaging/withoutStaged';
 import type {
   InteractionMode,
   SelectionInteractionCompletion,
@@ -660,6 +661,7 @@ export class SelectionHandler extends BaseInputHandler {
             selectedIds,
             this.instanceEffectiveBox(),
             scene.unindexed,
+            this.context.staging,
           );
     const { x, y } = canvasPoint;
     const candidates: Array<{
@@ -777,6 +779,7 @@ export class SelectionHandler extends BaseInputHandler {
       selectedIds,
       this.instanceEffectiveBox(),
       unindexed,
+      this.context.staging,
     );
     const canvasPoint = { x: canvasX, y: canvasY };
     const label = this.labelHitAt(
@@ -1124,10 +1127,11 @@ export class SelectionHandler extends BaseInputHandler {
    * selection writes, so the gesture carries the selection the user sees.
    */
   private armDrag(primaryId: string, anchorWorld: Point): boolean {
-    if (!this.context.state.isEditable()) return false;
+    const { staging, state } = this.context;
+    if (!state.isEditable() || staging?.isStaged(primaryId)) return false;
     const origin: NodeDragOrigin = {
       primaryId,
-      rootIds: [...selectedNodeIds(this.context.state.getSelection())],
+      rootIds: [...withoutStaged(selectedNodeIds(state.getSelection()), staging)],
       anchorWorld,
     };
     if (!this.nodeDrag.beginDragFor(origin)) return false;
@@ -1213,7 +1217,10 @@ export class SelectionHandler extends BaseInputHandler {
     if (this.context.state.getActiveTool().activeTool !== 'move') return false;
 
     const selection = this.context.state.getSelection();
-    const selectedIds = selectedNodeIds(selection);
+    const selectedIds = withoutStaged(
+      selectedNodeIds(selection),
+      this.context.staging,
+    );
     if (selectedIds.size === 0) return false;
     const selectedTargetId =
       click.target?.kind === 'node' && selectedIds.has(click.target.nodeId)
@@ -1419,6 +1426,7 @@ export class SelectionHandler extends BaseInputHandler {
       selectedIds,
       this.instanceEffectiveBox(),
       unindexed,
+      this.context.staging,
     );
     const canvasPoint = { x: canvasX, y: canvasY };
     const label = this.labelHitAt(

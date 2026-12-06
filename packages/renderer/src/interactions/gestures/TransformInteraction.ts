@@ -1,4 +1,6 @@
 import { withStagedRoots } from '../../core/arrivalStaging/snapExclusions';
+import { withoutStaged } from '../../core/arrivalStaging/withoutStaged';
+import { holdsStaged } from '../../core/arrivalStaging/holdsStaged';
 import { drawnSceneRead } from '../helpers/drawnSceneRead';
 import { LinearSegmentEndpointInteraction } from './LinearSegmentEndpointInteraction';
 import type { CursorManager } from '../../systems/CursorManager';
@@ -595,7 +597,10 @@ export class TransformInteraction implements CanvasInteraction {
     screenY: number,
   ): { hit: SelectionHit; geometry: SelectionHitGeometry } {
     const selection = this.context.state.getSelection();
-    const selectedIds = new Set(selectedNodeIds(selection));
+    const selectedIds = withoutStaged(
+      selectedNodeIds(selection),
+      this.context.staging,
+    );
     const hoveredId = hoveredNodeId(selection);
     if (selectedIds.size === 0)
       return { hit: null, geometry: EMPTY_HIT_GEOMETRY };
@@ -608,6 +613,7 @@ export class TransformInteraction implements CanvasInteraction {
       graph,
       components: this.context.state.getComponentIndex(),
     });
+    const staging = this.context.staging;
     const geometry = buildSelectionHitGeometry({
       selectedIds,
       graph,
@@ -616,7 +622,14 @@ export class TransformInteraction implements CanvasInteraction {
       viewport: this.context.state.getViewport(),
       editingNodeId: this.context.state.getEditingState().nodeId,
       hoveredId,
-      targetContexts: projection.contexts,
+      targetContexts: holdsStaged(staging)
+        ? projection.contexts.filter(
+            ({ target }) =>
+              !staging.isStaged(
+                target.kind === 'node' ? target.nodeId : target.instanceId,
+              ),
+          )
+        : projection.contexts,
       resolvedNodeTargets: resolvedInstanceRootTargets(
         projection.resolvedInstances,
       ),
@@ -777,8 +790,9 @@ export class TransformInteraction implements CanvasInteraction {
     canvasRect: DOMRect,
   ): boolean {
     if (this.isActive) return false;
-    const selectedIds = new Set(
+    const selectedIds = withoutStaged(
       selectedNodeIds(this.context.state.getSelection()),
+      this.context.staging,
     );
     if (selectedIds.size === 0) return false;
 

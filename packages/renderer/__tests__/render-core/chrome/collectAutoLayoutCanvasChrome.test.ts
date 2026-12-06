@@ -1,3 +1,4 @@
+import { createStagingHarness } from '../../core/arrivalStaging/_stagingHarness';
 import { targetSelection } from '../../_sceneSelection';
 import { dragPresence } from '../../_gesturePresence';
 import { describe, expect, it, vi } from 'vitest';
@@ -51,6 +52,62 @@ function fixture(layout: Partial<FlexLayout> = {}, count = 3) {
 }
 
 describe('selected Auto Layout child context', () => {
+  it('excludes departing targets and flow children from spacing chrome immediately', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createTestNode('frame', {
+      transform: { width: 240, height: 120 },
+      children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+    });
+    const child = createTestNode('rect', {
+      transform: { x: 10, y: 10, width: 30, height: 20 },
+    });
+    graph.addNode(parent);
+    graph.addNode(child, parent.id);
+    const { ctx } = makeHarness(graph);
+    const harness = createStagingHarness(graph);
+    ctx.staging = harness.staging;
+    const parentTarget = { kind: 'node' as const, nodeId: parent.id };
+    const childTarget = { kind: 'node' as const, nodeId: child.id };
+    const pointer = { x: 15, y: 15 };
+    const chrome = () =>
+      collectAutoLayoutCanvasChrome({ context: ctx, pointer: null });
+    try {
+      ctx.state.setHovered(parentTarget);
+      expect(resolveAutoLayoutCanvasState(ctx, pointer)?.childQuads).toHaveLength(
+        1,
+      );
+      ctx.state.select([childTarget]);
+      expect(chrome().marks.some(({ kind }) => kind === 'content-dash')).toBe(true);
+
+      const childDeparture = harness.staging.beginDeparture({
+        pageId: 'page',
+        rootIds: [child.id],
+      });
+      expect(chrome().marks.some(({ kind }) => kind === 'content-dash')).toBe(false);
+      ctx.state.select([]);
+      ctx.state.setHovered(parentTarget);
+      expect(resolveAutoLayoutCanvasState(ctx, pointer)?.childQuads).toHaveLength(
+        0,
+      );
+      childDeparture.end();
+      expect(resolveAutoLayoutCanvasState(ctx, pointer)?.childQuads).toHaveLength(
+        1,
+      );
+
+      ctx.state.select([parentTarget]);
+      expect(resolveAutoLayoutCanvasState(ctx, pointer)?.frameId).toBe(parent.id);
+      const parentDeparture = harness.staging.beginDeparture({
+        pageId: 'page',
+        rootIds: [parent.id],
+      });
+      expect(resolveAutoLayoutCanvasState(ctx, pointer)).toBeNull();
+      parentDeparture.end();
+      expect(resolveAutoLayoutCanvasState(ctx, pointer)?.frameId).toBe(parent.id);
+    } finally {
+      harness.dispose();
+    }
+  });
+
   const outer = [
     { x: 0, y: 0 },
     { x: 240, y: 0 },

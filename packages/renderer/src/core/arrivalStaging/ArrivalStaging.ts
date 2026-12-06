@@ -192,6 +192,10 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   private readonly revealListeners = new Set<
     (rootIds: readonly string[]) => void
   >();
+  private readonly departListeners = new Set<() => void>();
+  private readonly departureEndListeners = new Set<
+    (survivorIds: readonly string[]) => void
+  >();
   private readonly preparers = new Set<LandingPreparer>();
   private nextId = 1;
   private frame = 0;
@@ -275,6 +279,10 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     return this.landings.flatMap((landing) => [...landing.roots]);
   }
 
+  departingRoots(): readonly string[] {
+    return [...this.departures].flatMap((departure) => [...departure.roots]);
+  }
+
   hasLandings(): boolean {
     return this.landings.length > 0;
   }
@@ -282,6 +290,18 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   onRevealed(listener: (rootIds: readonly string[]) => void): () => void {
     this.revealListeners.add(listener);
     return () => this.revealListeners.delete(listener);
+  }
+
+  onDeparted(listener: () => void): () => void {
+    this.departListeners.add(listener);
+    return () => this.departListeners.delete(listener);
+  }
+
+  onDepartureEnded(
+    listener: (survivorIds: readonly string[]) => void,
+  ): () => void {
+    this.departureEndListeners.add(listener);
+    return () => this.departureEndListeners.delete(listener);
   }
 
   addPreparer(preparer: LandingPreparer): () => void {
@@ -317,6 +337,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     const graph = this.host.getGraph();
     if (graph === null) return flags;
     const dirty = flags as MutableDirty;
+    if (this.departures.size > 0) this.joinDepartures(graph, dirty.nodes);
     let touched = false;
     const removedLandingNodes = this.memberOf.size > 0 ? new Set<string>() : undefined;
     if (removedLandingNodes)
@@ -571,6 +592,8 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     this.progressListeners.clear();
     this.stagingListeners.clear();
     this.revealListeners.clear();
+    this.departListeners.clear();
+    this.departureEndListeners.clear();
   }
 
   beginDeparture(options: BeginDepartureOptions): DepartureHandle {
@@ -578,21 +601,15 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     if (graph === null || options.pageId !== this.host.getActivePageId())
       return INERT_DEPARTURE;
     const departure: Departure = { roots: new Set(), members: new Set() };
-    const stack: string[] = [];
     for (const id of options.rootIds) {
       if (graph.getNode(id) === undefined) continue;
       departure.roots.add(id);
-      stack.push(id);
-    }
-    while (stack.length > 0) {
-      const id = stack.pop()!;
-      if (departure.members.has(id)) continue;
-      departure.members.add(id);
-      for (const child of graph.getChildIds(id)) stack.push(child);
+      collectSubtree(graph, id, departure.members);
     }
     if (departure.roots.size === 0) return INERT_DEPARTURE;
     this.departures.add(departure);
     this.showAsIs([...departure.roots]);
+    for (const listener of [...this.departListeners]) listener();
     return {
       end: () => {
         if (!this.departures.delete(departure)) return;
@@ -605,8 +622,57 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         if (survivors.length === 0) return;
         this.showAsIs(survivors);
         this.host.markNodesDirty(survivors);
+        for (const listener of [...this.departureEndListeners])
+          listener(survivors);
       },
     };
+  }
+
+  /**
+   * A node put under a departing subtree while it departs is off the canvas
+   * with it: it joins that departure, with whatever it brings. Bounded by the
+   * frame's changed ids and their ancestry.
+   */
+  private joinDepartures(
+    graph: StagingGraph,
+    ids: ReadonlySet<string>,
+  ): void {
+    let joined = false;
+    const join = (departure: Departure, root: string) => {
+      const subtree = new Set<string>();
+      collectSubtree(graph, root, subtree);
+      for (const id of subtree) {
+        if (departure.members.has(id)) continue;
+        departure.members.add(id);
+        joined = true;
+      }
+    };
+    if (ids.has(ALL_SENTINEL)) {
+      for (const departure of this.departures)
+        for (const root of departure.roots) join(departure, root);
+    } else {
+      // Departures can overlap. A joining subtree stays off the canvas until
+      // every departure that owns its new ancestry has ended.
+      for (const departure of this.departures) {
+        for (const id of ids) {
+          if (departure.members.has(id)) continue;
+          const seen = new Set<string>();
+          for (
+            let current = graph.getNode(id)?.parentId ?? null;
+            current !== null && !seen.has(current);
+            current = graph.getNode(current)?.parentId ?? null
+          ) {
+            seen.add(current);
+            if (!departure.members.has(current)) continue;
+            join(departure, id);
+            break;
+          }
+        }
+      }
+    }
+    if (!joined) return;
+    this.stagingChanged(false);
+    for (const listener of [...this.departListeners]) listener();
   }
 
   /** Encode these nodes again with their current staging visibility. */
@@ -866,6 +932,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       if (
         id === ALL_SENTINEL ||
         this.memberOf.has(id) ||
+        this.isDeparting(id) ||
         this.releasedThisFrame.has(id) ||
         dirty.nodeTouches.has(id) ||
         this.host.isEmitted(id)
@@ -1358,4 +1425,19 @@ export function stageableSubtree(
     for (let i = children.length - 1; i >= 0; i -= 1) stack.push(children[i]!);
   }
   return members;
+}
+
+/** Add `rootId` and every node under it to `into`. */
+function collectSubtree(
+  graph: StagingGraph,
+  rootId: string,
+  into: Set<string>,
+): void {
+  const stack = [rootId];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (into.has(id)) continue;
+    into.add(id);
+    for (const child of graph.getChildIds(id)) stack.push(child);
+  }
 }

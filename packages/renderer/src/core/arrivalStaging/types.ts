@@ -100,7 +100,7 @@ export interface LandingPort {
   subscribeStaging(listener: () => void): () => void;
   /** The landings in flight now. */
   current(): readonly LandingProgress[];
-  /** Changes whenever the staged set gains or loses a landing. */
+  /** Changes when nodes enter or leave canvas staging. */
   revision(): number;
 }
 
@@ -114,8 +114,16 @@ export interface ArrivalStagingRead {
   readonly departureFilter?: ((id: string) => boolean) | undefined;
   /** Roots of the landings in flight. */
   stagedRoots(): readonly string[];
-  /** Changes whenever the staged set gains or loses a landing. */
+  /** Changes when nodes enter or leave canvas staging. */
   readonly revision: number;
+  /** Roots of the subtrees a writer is removing, off the canvas meanwhile. */
+  departingRoots?(): readonly string[];
+  /** A departure just began or gained members. */
+  onDeparted?(listener: () => void): () => void;
+  /** What a departure that just ended did not remove: on the canvas again. */
+  onDepartureEnded?(
+    listener: (survivorIds: readonly string[]) => void,
+  ): () => void;
   /** Members of a landing that just revealed, roots first. */
   onRevealed(listener: (rootIds: readonly string[]) => void): () => void;
   /** Work a landing's reveal needs, done ahead in bounded steps. */

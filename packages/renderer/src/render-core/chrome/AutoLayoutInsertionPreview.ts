@@ -28,6 +28,7 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
+import type { ArrivalStagingRead } from '../../core/arrivalStaging/types';
 import {
   createEffectiveTransformFrame,
   projectAuthoredEditNode,
@@ -75,6 +76,7 @@ export function readAutoLayoutInsertion(
     canInsertAutoLayoutChild(
       effectiveSceneGraph(context.state.getGraph(), context.localScene),
       preview.parentId,
+      context.staging,
     )
     ? preview
     : null;
@@ -83,12 +85,15 @@ export function readAutoLayoutInsertion(
 export function canInsertAutoLayoutChild(
   graph: SceneGraphLike,
   parentId: string,
+  staging?: Pick<ArrivalStagingRead, 'isStaged'>,
 ): boolean {
+  if (staging?.isStaged(parentId)) return false;
   const node = graph.getNode(parentId);
   return (
     !!node?.components.children?.flexLayout &&
     [node, ...graph.getAncestors(parentId)].every(
       (ancestor) =>
+        !staging?.isStaged(ancestor.id) &&
         ancestor.components.appearance.visible &&
         !ancestor.components.appearance.locked &&
         !ancestor.components.instance,
@@ -152,6 +157,7 @@ export function findCanvasInsertionTarget(
     height: 2 * (options.pointTolerance ?? 0),
   };
   const candidates = index ? new Set(index.search(pointWindow)) : null;
+  const staging = context.staging;
   if (candidates && options.projectedCandidates) {
     for (const id of options.projectedCandidates(pointWindow))
       candidates.add(id);
@@ -170,7 +176,8 @@ export function findCanvasInsertionTarget(
       bounds.y + bounds.height >= query.y;
     const seen = new Set<string>();
     const liveChildren = (id: string): readonly string[] | void => {
-      if (seen.has(id) || options.excluded?.has(id)) return;
+      if (seen.has(id) || options.excluded?.has(id) || staging?.isStaged(id))
+        return;
       seen.add(id);
       const node = graph.getNode(id);
       if (!node) return;
@@ -217,7 +224,7 @@ export function findCanvasInsertionTarget(
   const path = candidates === null ? null : new Set<string>();
   if (path && candidates) {
     for (const id of candidates) {
-      if (options.excluded?.has(id)) continue;
+      if (options.excluded?.has(id) || staging?.isStaged(id)) continue;
       let current: string | null = id;
       while (current && !path.has(current)) {
         const node = graph.getNode(current);
@@ -235,7 +242,7 @@ export function findCanvasInsertionTarget(
     const next = pending.pop()!;
     if (typeof next === 'string') {
       const id = next;
-      if (path && !path.has(id)) continue;
+        if ((path && !path.has(id)) || staging?.isStaged(id)) continue;
       const authored = graph.getNode(id);
       const node =
         authored &&
@@ -339,7 +346,7 @@ export function autoLayoutInsertionInput(
   } = {},
 ): AutoLayoutCanvasInput | null {
   const graph = settledGraph ?? effectiveSceneGraph(context.state.getGraph(), context.localScene);
-  if (!canInsertAutoLayoutChild(graph, parentId)) return null;
+  if (!canInsertAutoLayoutChild(graph, parentId, context.staging)) return null;
   const presence = settledGraph ? null : context.presence.getLocalPresence();
   const frame = createEffectiveTransformFrame(presence);
   const node = projectAuthoredEditNode(

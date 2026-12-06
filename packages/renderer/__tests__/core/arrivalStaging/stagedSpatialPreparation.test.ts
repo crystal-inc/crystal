@@ -174,6 +174,27 @@ describe('a landing prepared for the spatial index', () => {
     harness.dispose();
   });
 
+  it('leaves out of the reveal what a departure took off the canvas meanwhile', async () => {
+    const { graph, harness, system, spatialIndex } = setup();
+    const { scope, root, inner } = await preparedLanding(graph, harness);
+    const departure = harness.staging.port.beginDeparture({
+      pageId: 'page',
+      rootIds: [inner.id],
+    });
+    scope.release();
+    harness.settle();
+    expect(await scope.settled).toBe('revealed');
+    expectIndexed(graph, spatialIndex, root.id);
+    for (const id of [inner.id, ...graph.getChildIds(inner.id)])
+      expect(spatialIndex.has(id)).toBe(false);
+    departure.end();
+    harness.frame();
+    expectIndexed(graph, spatialIndex, inner.id);
+    expect(spatialIndex.size).toBe(graph.getAllNodes().size);
+    system.destroy();
+    harness.dispose();
+  });
+
   it('keeps the prepared boxes through a rename of a staged root', async () => {
     const { graph, harness, system, spatialIndex } = setup();
     const { scope, root } = await preparedLanding(graph, harness);

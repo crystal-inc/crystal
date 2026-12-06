@@ -14,6 +14,7 @@ import {
 } from '@repo/engine/nodes';
 import {
   isComponentIndexChangeSource,
+  visitSceneHierarchy,
   type ComponentIndexReader,
   type LocalScene,
   type SceneChangeReader,
@@ -21,6 +22,7 @@ import {
 } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { LandingPreparer } from '../core/arrivalStaging/types';
+import { holdsStaged } from '../core/arrivalStaging/holdsStaged';
 import type { DirtyFlags } from '../types';
 import type { EngineSystem } from './SystemLayer';
 import { instanceAwareNodeBounds } from '../selection/projectSceneSelection';
@@ -89,8 +91,8 @@ export function reconcileSpatialIndex(
     getNodeRotatedVisualBounds(graph, id),
   shouldIndex: (id: string) => boolean = () => true,
   nodeTouches?: NodeTouches,
-  /** A subtree never in the index (a staged landing's): not walked. */
-  isUnindexedSubtree?: (id: string) => boolean,
+  /** Bounds inside an off-canvas subtree do not need to be updated. */
+  isStaged?: (id: string) => boolean,
 ): void {
   if (dirtyIds.has(ALL_SENTINEL)) {
     const allNodes = graph.getAllNodes();
@@ -110,7 +112,7 @@ export function reconcileSpatialIndex(
     graph,
     dirtyIds,
     nodeTouches,
-    isUnindexedSubtree,
+    isStaged,
   )) {
     if (!graph.getNode(id)) index.remove(id);
     else if (shouldIndex(id)) index.update(id, nodeBounds(id));
@@ -141,7 +143,7 @@ function staleSubtrees(
   graph: SceneGraphLike,
   dirtyIds: Iterable<string>,
   nodeTouches?: NodeTouches,
-  isUnindexedSubtree?: (id: string) => boolean,
+  isStaged?: (id: string) => boolean,
 ): ReadonlySet<string> {
   const stale = new Set<string>();
   const cascaded = new Set<string>();
@@ -150,11 +152,20 @@ function staleSubtrees(
     // Reached as a descendant of an earlier cascade: so is its subtree.
     if (cascaded.has(id) || !graph.getNode(id)) continue;
     if (nodeTouches && !movesDescendants(nodeTouches.get(id))) continue;
-    if (isUnindexedSubtree?.(id)) continue;
+    if (isStaged?.(id)) continue;
     cascaded.add(id);
-    for (const desc of graph.getDescendants(id)) {
-      stale.add(desc.id);
-      cascaded.add(desc.id);
+    if (isStaged) {
+      visitSceneHierarchy(graph.getChildIds(id), (childId) => {
+        if (cascaded.has(childId) || isStaged(childId)) return;
+        stale.add(childId);
+        cascaded.add(childId);
+        return graph.getChildIds(childId);
+      });
+    } else {
+      for (const desc of graph.getDescendants(id)) {
+        stale.add(desc.id);
+        cascaded.add(desc.id);
+      }
     }
   }
   return stale;
@@ -173,8 +184,9 @@ function reconcileFreshIndex(
   staleIds: ReadonlySet<string>,
   nodeBounds: (id: string) => Bounds,
   shouldIndex: (id: string) => boolean,
+  isStaged?: (id: string) => boolean,
 ): void {
-  const stale = staleSubtrees(graph, staleIds);
+  const stale = staleSubtrees(graph, staleIds, undefined, isStaged);
   if (stale.size * 2 < (graph.getNodeCount?.() ?? graph.getAllNodes().size)) {
     for (const id of stale) {
       if (!graph.getNode(id)) index.remove(id);
@@ -226,7 +238,7 @@ export function reconcileInsertionIndex(
   dirtyIds: ReadonlySet<string>,
   nodeTouches?: NodeTouches,
   shouldIndex: (id: string) => boolean = () => true,
-  isUnindexedSubtree?: (id: string) => boolean,
+  isStaged?: (id: string) => boolean,
 ): void {
   reconcileSpatialIndex(
     graph,
@@ -235,7 +247,7 @@ export function reconcileInsertionIndex(
     (id) => insertionIndexBounds(graph, id),
     (id) => shouldIndex(id) && canBeInsertionTarget(graph, id),
     nodeTouches,
-    isUnindexedSubtree,
+    isStaged,
   );
 }
 
@@ -494,6 +506,7 @@ export class SpatialIndexSystem implements EngineSystem {
     const graph = context.state.getGraph();
     const pageId = context.state.getActivePageId();
     const components = context.state.getComponentIndex();
+    const notStaged = this.notStaged();
     reconcileSpatialIndex(
       graph,
       context.spatialIndex,
@@ -511,11 +524,14 @@ export class SpatialIndexSystem implements EngineSystem {
         },
         (id) => getNodeRotatedVisualBounds(graph, id),
       ),
+      notStaged,
     );
     reconcileInsertionIndex(
       graph,
       context.insertionIndex,
       new Set([ALL_SENTINEL]),
+      undefined,
+      notStaged,
     );
     context.insertionIndexChanges = () => this.insertionChangesSinceStamp();
     this.stampInsertionIndex(graph);
@@ -523,10 +539,22 @@ export class SpatialIndexSystem implements EngineSystem {
     const unsubscribeRevealed =
       context.staging?.onRevealed((rootIds) => this.indexRevealed(rootIds)) ??
       (() => {});
+    // Queries hide departing members now. Reconciliation removes their boxes
+    // as the writer deletes each chunk, or omits them from a full rebuild.
+    const unsubscribeDeparted =
+      context.staging?.onDeparted?.(() => {
+        this.fullBuild.current = null;
+      }) ?? (() => {});
+    // Survivors are pointable again at once, not a frame later.
+    const unsubscribeDepartureEnded =
+      context.staging?.onDepartureEnded?.((ids) => this.indexShown(ids)) ??
+      (() => {});
     const unsubscribePreparer =
       context.staging?.addPreparer(this.landingPreparer) ?? (() => {});
     this.unsubscribeStaging = () => {
       unsubscribeRevealed();
+      unsubscribeDeparted();
+      unsubscribeDepartureEnded();
       unsubscribePreparer();
     };
     if (isComponentIndexChangeSource(components)) {
@@ -569,9 +597,11 @@ export class SpatialIndexSystem implements EngineSystem {
     // Runs after Scene Geometry, which refeeds the ids it derived this frame.
     const settled = settledSceneGraph(graph, this.context.localScene);
     const notStaged = this.notStaged();
-    // A staged landing is a whole subtree outside both indexes until its
-    // reveal indexes it: a change to one of its nodes moves no indexed box.
-    const staged = (id: string) => !notStaged(id);
+    // A visible ancestor can move without making its off-canvas descendants
+    // part of this frame's index work.
+    const staged = holdsStaged(this.context.staging)
+      ? (id: string) => !notStaged(id)
+      : undefined;
     const resync = dirty.nodes.has(ALL_SENTINEL);
     const previous = this.fullBuild.current;
     // A whole-scene resync no edit preceded since the last full build. The
@@ -616,6 +646,7 @@ export class SpatialIndexSystem implements EngineSystem {
           expandComponentGeometryDirtyIds(graph, pageId, components, stale),
           bounds,
           notStaged,
+          staged,
         );
         reconcileFreshIndex(
           settled,
@@ -623,6 +654,7 @@ export class SpatialIndexSystem implements EngineSystem {
           stale,
           (id) => insertionIndexBounds(settled, id),
           (id) => notStaged(id) && canBeInsertionTarget(settled, id),
+          staged,
         );
         this.recordFullBuild(graph, pageId, components, overlayIds);
       } else {
@@ -778,8 +810,10 @@ export class SpatialIndexSystem implements EngineSystem {
         return false;
       const boxes: [string, Bounds][] = [];
       const targets: [string, Bounds][] = [];
+      // What a departure took off the canvas since stays out, as in `update`.
+      const notStaged = this.notStaged();
       for (const id of prepared.order) {
-        if (graph.getNode(id) === undefined) continue;
+        if (graph.getNode(id) === undefined || !notStaged(id)) continue;
         boxes.push([id, prepared.bounds.get(id)!]);
         const insertion = prepared.insertion.get(id) ?? null;
         if (insertion === null) this.context.insertionIndex.remove(id);
@@ -798,11 +832,19 @@ export class SpatialIndexSystem implements EngineSystem {
       this.fullBuild.current = null;
       return;
     }
+    this.indexShown(rootIds);
+  }
+
+  /** Subtrees back on the canvas join both indexes now. */
+  private indexShown(rootIds: readonly string[]): void {
     const graph = this.context.state.getGraph();
     const pageId = this.context.state.getActivePageId();
     const components = this.context.state.getComponentIndex();
     const settled = settledSceneGraph(graph, this.context.localScene);
     const notStaged = this.notStaged();
+    const staged = holdsStaged(this.context.staging)
+      ? (id: string) => !notStaged(id)
+      : undefined;
     const textProjection = createInstanceTextLayoutProjection(
       this.context.getTextLayoutMetricsProvider?.(),
       MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
@@ -825,6 +867,7 @@ export class SpatialIndexSystem implements EngineSystem {
       roots,
       bounds,
       notStaged,
+      staged,
     );
     reconcileFreshIndex(
       settled,
@@ -832,6 +875,7 @@ export class SpatialIndexSystem implements EngineSystem {
       roots,
       (id) => insertionIndexBounds(settled, id),
       (id) => notStaged(id) && canBeInsertionTarget(settled, id),
+      staged,
     );
   }
 

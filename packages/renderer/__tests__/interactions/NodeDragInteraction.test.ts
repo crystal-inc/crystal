@@ -1,3 +1,4 @@
+import { createStagingHarness } from '../core/arrivalStaging/_stagingHarness';
 import { canvasStateFixture } from '../_canvasStateFixture';
 import * as InsertionQueries from '../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import * as WireAutoLayout from '../../src/render-core/delta/projectWireAutoLayout';
@@ -1899,6 +1900,69 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     expect(readAutoLayoutInsertion(context)).toBeNull();
     expect(graph.getChildIds('al')).toEqual(['c1', 'c2', 'c3']);
   });
+
+
+  it.each([
+    'before release',
+    'before action admission',
+    'and is removed before action admission',
+  ] as const)(
+    'rejects a pending Auto Layout drop when its destination departs %s',
+    async (timing) => {
+      const s = setup({
+        autoLayout: true,
+        select: ['external'],
+      });
+      const { graph, context, state } = s;
+      graph.addNode({
+        ...createNode('rect', {
+          transform: { x: 500, y: 0, width: 100, height: 100 },
+        }),
+        id: 'external',
+      });
+      const harness = createStagingHarness(graph, {
+        host: { getActivePageId: () => 'page-1' },
+      });
+      context.staging = harness.staging;
+      const session = startSession(s, 'external', { x: 550, y: 50 });
+      try {
+        session.sample(at(70, 50));
+        expect(readAutoLayoutInsertion(context)?.parentId).toBe('al');
+        const startDeparture = () => {
+          const departure = harness.staging.beginDeparture({
+            pageId: 'page-1',
+            rootIds: ['al'],
+          });
+          expect(readAutoLayoutInsertion(context)).toBeNull();
+          if (timing === 'and is removed before action admission') {
+            graph.removeNode('al');
+            departure.end();
+            expect(harness.staging.isStaged('al')).toBe(false);
+          }
+        };
+        if (timing === 'before release') startDeparture();
+        else {
+          const commit = state.commit;
+          vi.spyOn(state, 'commit').mockImplementationOnce(
+            async (label, action) => {
+              await Promise.resolve();
+              startDeparture();
+              await commit(label, action);
+            },
+          );
+        }
+        await expect(session.finish()).resolves.toEqual({
+          kind: 'failed',
+          reason: 'illegal-destination',
+        });
+        expect(graph.getNode('external')?.parentId).toBeNull();
+      } finally {
+        session.cancel('pointer-cancel');
+        harness.dispose();
+      }
+    },
+  );
+
 
   it('walks drop targets once when leaving a reordered parent for root', () => {
     const { drag, graph, context, localScene, state, canvasRect } = setup({

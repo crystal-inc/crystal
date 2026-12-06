@@ -559,12 +559,14 @@ export class RenderCoreGraphBinding {
     const viewport = context.state.getViewport();
     const topLeft = screenToWorld(-width / 2, -height / 2, viewport);
     const bottomRight = screenToWorld(width * 1.5, height * 1.5, viewport);
-    return context.spatialIndex.search({
+    const ids = context.spatialIndex.search({
       x: topLeft.x,
       y: topLeft.y,
       width: bottomRight.x - topLeft.x,
       height: bottomRight.y - topLeft.y,
     });
+    const departing = this.staging.departureFilter;
+    return departing ? ids.filter((id) => !departing(id)) : ids;
   }
 
   /** Page roots are still owed to render-core. */

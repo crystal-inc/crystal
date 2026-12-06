@@ -74,7 +74,7 @@ export interface AutoLayoutCanvasState {
 /** What the resolver reads; the accessibility mirror supplies a settled subset. */
 export type AutoLayoutCanvasContext = Pick<
   SharedEngineContext,
-  'presence' | 'localScene' | 'worldTransformCache'
+  'presence' | 'localScene' | 'worldTransformCache' | 'staging'
 > & {
   readonly state: Pick<
     CanvasStateProvider,
@@ -276,6 +276,7 @@ function resolveCanvasState(
     selected: boolean,
   ): AutoLayoutCanvasState | null => {
     const frameId = target.kind === 'node' ? target.nodeId : target.instanceId;
+    if (context.staging?.isStaged(frameId)) return null;
     const source = graph.getNode(frameId);
     if (!source) return null;
     // Plain frames have no spacing chrome. A component occurrence can inherit
@@ -321,6 +322,7 @@ function resolveCanvasState(
       readChildren = () => {
         const children: BaseNode[] = [];
         for (const id of graph.getChildIds(source.id)) {
+          if (context.staging?.isStaged(id)) continue;
           const child = graph.getNode(id);
           if (!child) continue;
           children.push(child);
@@ -345,6 +347,7 @@ function resolveCanvasState(
       return null;
     // A locked/hidden ancestor makes the occurrence unavailable too.
     for (const ancestor of [source, ...graph.getAncestors(source.id)]) {
+      if (context.staging?.isStaged(ancestor.id)) return null;
       if (
         ancestor.components.appearance.locked ||
         !ancestor.components.appearance.visible
