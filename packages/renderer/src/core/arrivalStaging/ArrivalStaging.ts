@@ -385,7 +385,10 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       this.memberOf.size > 0 ? this.divert(dirty, geometry) : EMPTY_IDS;
     touched = diverted.size > 0 || touched;
     if (geometry !== null && this.landings.length > 0)
-      geometry.noteChanges(dirty.nodes);
+      for (const id of geometry.noteChanges(dirty.nodes)) {
+        const landing = this.landings.find((candidate) => candidate.id === id);
+        if (landing !== undefined) landing.injected = true;
+      }
     const deadline =
       performance.now() +
       (this.host.isGestureActive()
@@ -1109,7 +1112,9 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   /**
    * Keep staged nodes from the systems until their landing's geometry turn,
    * and afterwards the echo of the geometry the landing published itself. A
-   * member changed while its geometry is prepared starts that over.
+   * member changed while its geometry is prepared starts that over; one
+   * changed after hands the landing to the ordinary path, which lays out
+   * that change as it does any edit.
    */
   private divert(
     dirty: MutableDirty,
@@ -1123,7 +1128,10 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       // A text re-measure marks a node it did not change: never an echo.
       const echo =
         !dirty.fontOnlyNodes?.has(id) && geometry?.isOwnEcho(id) === true;
-      if (landing.geometryFrame !== null && !echo) continue;
+      if (landing.geometryFrame !== null && !echo) {
+        landing.injected = true;
+        continue;
+      }
       if (!echo) {
         landing.changedFrame = this.frame;
         if (geometry !== null && landing.geometryStarted)

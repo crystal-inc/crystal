@@ -191,6 +191,7 @@ export type {
 } from './sceneGeometry/types';
 
 const ALL_SENTINEL = '__all__';
+const EMPTY_LANDINGS: readonly number[] = [];
 
 function instanceResolutionRejection(
   graph: SceneGraphLike,
@@ -2215,12 +2216,17 @@ export class SceneGeometrySystem implements EngineSystem {
     step: (landingId, roots, members, deadline) =>
       this.stepStaged(landingId, roots, members, deadline),
     noteChanges: (ids) => {
-      if (this.stagedRuns.size === 0) return;
+      if (this.stagedRuns.size === 0) return EMPTY_LANDINGS;
+      let stale: number[] | null = null;
       for (const id of ids)
         for (const [landingId, run] of this.stagedRuns)
           // A whole-scene change may be anything a run read.
-          if (!run.done && (id === ALL_SENTINEL || run.reads(id)))
-            this.stagedRuns.delete(landingId);
+          if (id === ALL_SENTINEL || run.reads(id)) {
+            // A finished run stays: it still recognises its own echo.
+            if (run.done) (stale ??= []).push(landingId);
+            else this.stagedRuns.delete(landingId);
+          }
+      return stale ?? EMPTY_LANDINGS;
     },
     restart: (landingId) => {
       if (this.stagedRuns.get(landingId)?.done === false)

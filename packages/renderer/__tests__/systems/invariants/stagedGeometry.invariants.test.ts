@@ -199,4 +199,52 @@ describe('staged landing geometry', () => {
     },
     60_000,
   );
+
+  it.prop(
+    [spec(4), fc.integer({ min: 1, max: 40 }), fc.nat(16), fc.integer({ min: 1, max: 90 })],
+    { seed: 20261207, numRuns: 120 },
+  )(
+    'lays out a member resized at any point of its landing, as a one-shot insert does',
+    (root, sliceNodes, editFrame, width) => {
+      const staged = owner();
+      const reference = owner();
+      const harness = createStagingHarness(staged.graph, {
+        threshold: 1,
+        sliceNodes,
+        host: { getGeometry: () => staged.system.stagedGeometry },
+        onSystems: (flags) => staged.system.update(flags),
+      });
+      // As the engine does: the systems read which members staging keeps off layout.
+      staged.context.staging = harness.staging;
+      try {
+        const members = arrive(staged.graph, root);
+        arrive(reference.graph, root);
+        settle(reference, drain(reference.graph));
+        // The deepest member: its box feeds every Hug container above it.
+        const leaf = members[members.length - 1]!;
+        let edited = false;
+        for (let frame = 0; frame < 2000; frame += 1) {
+          if (!edited && (frame === editFrame || (frame > 0 && !harness.staging.hasLandings()))) {
+            edited = true;
+            for (const f of [staged, reference])
+              f.graph.updateComponent(leaf, 'transform', { width });
+            settle(reference, drain(reference.graph));
+          }
+          harness.frame();
+          if (edited && !harness.staging.hasLandings()) break;
+        }
+        harness.settle();
+        expect(harness.staging.hasLandings()).toBe(false);
+        expect(canonical(staged.graph)).toEqual(canonical(reference.graph));
+        expect(
+          canonicalDump(harness.pool, harness.serializer, staged.graph),
+        ).toEqual(fullBulkDump(staged.graph));
+      } finally {
+        harness.dispose();
+        staged.close();
+        reference.close();
+      }
+    },
+    60_000,
+  );
 });

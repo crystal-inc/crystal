@@ -169,8 +169,12 @@ export interface StagedGeometryPort {
     members: ReadonlySet<string>,
     deadline: number,
   ): StagedGeometryStep;
-  /** This frame's changes outside the landing: a run reading one restarts. */
-  noteChanges(ids: Iterable<string>): void;
+  /**
+   * This frame's changes outside the landing: a run reading one restarts.
+   * Returns the landings whose finished geometry they made stale: the
+   * ordinary path lays those out from then on.
+   */
+  noteChanges(ids: Iterable<string>): readonly number[];
   /** Start the landing's geometry over (a member changed). */
   restart(landingId: number): void;
   /** Forget the landing (revealed, cancelled or released). */

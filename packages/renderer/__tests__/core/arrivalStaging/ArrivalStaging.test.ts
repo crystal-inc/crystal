@@ -616,7 +616,7 @@ describe('ArrivalStaging', () => {
             published.set(member, graph.getNode(member)!);
           return 'done';
         },
-        noteChanges: () => {},
+        noteChanges: () => [],
         restart: () => {
           calls.push('restart');
           steps = 0;
