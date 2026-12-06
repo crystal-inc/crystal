@@ -16,7 +16,7 @@ import {
 } from '../../src/operations/values/propagateValueSources';
 import { setPropertySource } from '../../src/operations/values/setPropertySource';
 import { importTokenStore } from '../../src/operations/tokens';
-import { setNodeTokenThemeOverride } from '../../src/operations/tokenThemes';
+import { selectTokenTheme, setNodeTokenThemeOverride } from '../../src/operations/tokenThemes';
 
 type Doc = Awaited<ReturnType<typeof WorkspaceTesting.open>>;
 
@@ -312,6 +312,107 @@ describe('scoped Token propagation', () => {
       expect(layerOpacity()).toBe(0.6);
       expect(resolved).toEqual([instance.id]);
       expect(graph.getNode(unrelated.id)?.components.appearance.opacity).toBe(0.2);
+    } finally {
+      await doc.destroy();
+    }
+  });
+});
+
+describe('propagation writes only values that changed', () => {
+  it('a Theme switch writes only the consumers whose resolved value moved', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'propagation-equal-values' });
+    try {
+      const page = doc.getPages()[0]!;
+      const graph = page.sceneGraph;
+      const layerId = componentLayerId('layer');
+      const set = createTestNode('frame', {
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      });
+      set.id = 'set';
+      const variant = createTestNode('frame', { componentVariant: { coordinates: {} } });
+      variant.id = 'variant';
+      const layer = createTestNode('rect', { componentLayer: { id: layerId } });
+      layer.id = 'layer';
+      const nodes = ['same-0', 'same-1', 'same-2', 'same-3', 'moved'].map((id) => {
+        const node = createTestNode('rect');
+        node.id = id;
+        return node;
+      });
+      const instances = ['instance-same', 'instance-moved'].map((id) => {
+        const node = createTestNode('frame', {
+          instance: { componentSetId: set.id, variantId: variant.id },
+          instanceOverrides: { properties: [] },
+        });
+        node.id = id;
+        return node;
+      });
+      await doc.atomic('Seed', () => {
+        graph.addNode(set);
+        graph.addNode(variant, set.id);
+        graph.addNode(layer, variant.id);
+        for (const node of [...nodes, ...instances]) graph.addNode(node);
+      });
+      for (const [setId, moved] of [
+        ['light-set', '0.2'],
+        ['dark-set', '0.6'],
+      ] as const) {
+        doc.tokenStore.addSet({ id: setId, name: setId, tokens: {} });
+        for (const [path, source] of [
+          ['same', '0.5'],
+          ['moved', moved],
+        ] as const) {
+          const tokenId = parseTokenId(`${setId}-${path}`);
+          doc.tokenStore.setToken(setId, tokenId, {
+            id: tokenId,
+            setId,
+            path,
+            name: path,
+            type: 'number',
+            value: { type: 'number', source },
+          });
+        }
+      }
+      doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      for (const [id, enabled, disabled] of [
+        ['light', 'light-set', 'dark-set'],
+        ['dark', 'dark-set', 'light-set'],
+      ] as const)
+        doc.tokenThemeStore.createTokenTheme({
+          id,
+          name: id,
+          groupId: 'scheme',
+          sets: [
+            { setId: enabled, status: 'enabled' },
+            { setId: disabled, status: 'disabled' },
+          ],
+        });
+      doc.tokenThemeStore.selectTokenTheme('scheme', 'light');
+      const opacity = { kind: 'appearance', field: 'opacity' } as const;
+      await run(doc, (mutation) => {
+        for (const node of nodes)
+          setPropertySource(doc, mutation, {
+            pageId: page.id,
+            sceneTarget: { kind: 'node', nodeId: node.id },
+            bindingTarget: opacity,
+            authoredSource: node.id === 'moved' ? '{moved}' : '{same}',
+          });
+        for (const instance of instances)
+          setPropertySource(doc, mutation, {
+            pageId: page.id,
+            sceneTarget: { kind: 'instance-layer', instanceId: instance.id, layerPath: [layerId] },
+            bindingTarget: opacity,
+            authoredSource: instance.id === 'instance-moved' ? '{moved}' : '{same}',
+          });
+      });
+
+      const changes = graph.createChangeReader();
+      try {
+        await run(doc, (mutation) => selectTokenTheme(doc, mutation, 'scheme', 'dark'));
+        expect([...changes.read().keys()].sort()).toEqual(['instance-moved', 'moved']);
+      } finally {
+        changes.dispose();
+      }
+      expect(graph.getNode('moved')?.components.appearance.opacity).toBe(0.6);
     } finally {
       await doc.destroy();
     }
