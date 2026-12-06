@@ -62,15 +62,44 @@ impl SceneObserver {
     }
 }
 
-fn compatible_camera_projection(source: CameraPose, next: CameraPose, fixed_chrome: bool) -> bool {
-    let source_scale = source.viewport().scale;
-    let next_scale = next.viewport().scale;
-    // Zooming a baked selection outline or pixel grid changes its device width.
-    // Keep the exact scene on these zooms. Translation preserves those widths.
-    source_scale == next_scale
-        || (!fixed_chrome
-            && pixel_grid_presence(source_scale) <= 0.
-            && pixel_grid_presence(next_scale) <= 0.)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProjectionMode {
+    Unavailable,
+    PanOnly,
+    PanAndZoom,
+}
+
+impl ProjectionMode {
+    fn transform(self, source: CameraPose, next: CameraPose) -> Option<[f32; 3]> {
+        if self == Self::Unavailable {
+            return None;
+        }
+        if source == next {
+            return Some([1., 0., 0.]);
+        }
+        let source_scale = source.viewport().scale;
+        let next_scale = next.viewport().scale;
+        if source_scale != next_scale
+            && (self == Self::PanOnly
+                || pixel_grid_presence(source_scale) > 0.
+                || pixel_grid_presence(next_scale) > 0.)
+        {
+            return None;
+        }
+        next.projection_from(source)
+    }
+}
+
+impl ReadyFrame {
+    fn projection_mode(&self, pipeline_ready: bool) -> ProjectionMode {
+        if !pipeline_ready || self.background.is_none() {
+            ProjectionMode::Unavailable
+        } else if self.fixed_chrome {
+            ProjectionMode::PanOnly
+        } else {
+            ProjectionMode::PanAndZoom
+        }
+    }
 }
 
 type OutputScope = (Option<CameraActivation>, u64);
@@ -183,11 +212,20 @@ struct OutputHistory {
 }
 
 impl OutputHistory {
+    fn visible_or_pending(&self, scope: OutputScope) -> Option<FrameOutput> {
+        self.last_submission
+            .filter(|(_, status)| *status == SubmissionStatus::Pending)
+            .map(|(pending, _)| pending)
+            .or(self.last_shown)
+            .filter(|output| output.output.snapshot.scope == scope)
+            .map(|submission| submission.output)
+    }
+
     fn permits(
         &self,
         output: FrameOutput,
         latest: Option<ProjectionRequest>,
-        fixed_chrome: bool,
+        mode: ProjectionMode,
     ) -> bool {
         use OutputKind::{Exact, Projection};
         let scope = output.snapshot.scope;
@@ -235,23 +273,24 @@ impl OutputHistory {
         }
         match output.kind {
             Exact => latest.is_none_or(|latest| {
-                // Keep showing completed zooms when scaling would distort baked overlays.
-                // The submission order above still rules out going back to an older camera.
-                !latest.native_motion_after(output.snapshot)
-                    && (latest.order <= output.order
-                        || (!latest.order.native_tail
-                            && !compatible_camera_projection(
-                                output.pose,
-                                latest.pose,
-                                fixed_chrome,
-                            )))
+                let native_ahead = latest.native_motion_after(output.snapshot);
+                if mode.transform(output.pose, latest.pose).is_some() {
+                    return !native_ahead && latest.order <= output.order;
+                }
+                // A request alone cannot displace completed pixels if this source
+                // cannot serve it. An already submitted native tail is different:
+                // an exact frame older than its event must not rewind the display.
+                !native_ahead
+                    || !self
+                        .visible_or_pending(scope)
+                        .is_some_and(|output| output.order.native_tail)
             }),
             Projection { revision } => latest.is_some_and(|latest| {
                 latest.revision == revision
                     && latest.order == output.order
                     && (output.order >= output.snapshot.order
                         || latest.native_motion_after(output.snapshot))
-                    && compatible_camera_projection(output.snapshot.pose, output.pose, fixed_chrome)
+                    && mode.transform(output.snapshot.pose, output.pose).is_some()
             }),
         }
     }
@@ -260,28 +299,19 @@ impl OutputHistory {
         &self,
         snapshot: SceneSnapshot,
         request: ProjectionRequest,
-        fixed_chrome: bool,
+        mode: ProjectionMode,
     ) -> Option<[f32; 3]> {
         let output = FrameOutput::projection(snapshot, request);
-        if !self.permits(output, Some(request), fixed_chrome) {
+        if !self.permits(output, Some(request), mode) {
             return None;
         }
-        let visible = self
-            .last_submission
-            .filter(|(_, status)| *status == SubmissionStatus::Pending)
-            .map(|(pending, _)| pending)
-            .or(self.last_shown)
-            .filter(|output| output.output.snapshot.scope == snapshot.scope);
+        let visible = self.visible_or_pending(snapshot.scope);
         if visible.is_some_and(|previous| {
-            previous.output.snapshot.ordinal == snapshot.ordinal
-                && previous.output.pose == request.pose
+            previous.snapshot.ordinal == snapshot.ordinal && previous.pose == request.pose
         }) {
             return None;
         }
-        if request.pose == snapshot.pose {
-            return Some([1., 0., 0.]);
-        }
-        request.pose.projection_from(snapshot.pose)
+        mode.transform(snapshot.pose, request.pose)
     }
 
     fn submit(&mut self, output: FrameOutput) -> Submission {
@@ -436,7 +466,8 @@ impl Shared {
             .as_ref()
             .filter(|frame| frame.snapshot.scope == scope)?;
         let exact = FrameOutput::exact(source.snapshot, latest);
-        if frames.output.permits(exact, latest, source.fixed_chrome) {
+        let mode = source.projection_mode(allow_preview);
+        if frames.output.permits(exact, latest, mode) {
             return Some(OutputCandidate {
                 source: Arc::clone(source),
                 output: exact,
@@ -444,13 +475,8 @@ impl Shared {
                 last_exact_at: None,
             });
         }
-        if !allow_preview || source.background.is_none() {
-            return None;
-        }
         let latest = latest?;
-        let transform = frames
-            .output
-            .projection(source.snapshot, latest, source.fixed_chrome)?;
+        let transform = frames.output.projection(source.snapshot, latest, mode)?;
         Some(OutputCandidate {
             source: Arc::clone(source),
             output: FrameOutput::projection(source.snapshot, latest),
@@ -879,7 +905,7 @@ impl Presentation {
                 || !frames.output.permits(
                     candidate.output,
                     ProjectionRequest::latest(&shared.camera),
-                    frame.fixed_chrome,
+                    frame.projection_mode(pipeline.is_some()),
                 )
             {
                 return PresentResult::Superseded;
@@ -983,6 +1009,7 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ProjectionMode::{PanAndZoom, PanOnly, Unavailable};
 
     const SCOPE: OutputScope = (Some((1, 21)), 0);
 
@@ -1096,16 +1123,16 @@ mod tests {
         let mut history = OutputHistory::default();
         history.submit(FrameOutput::exact(first, None));
         let fallback = FrameOutput::projection(first, newer);
-        assert!(history.permits(fallback, Some(newer), false));
+        assert!(history.permits(fallback, Some(newer), PanAndZoom));
         history.submit(fallback);
 
         let late = FrameOutput::exact(snapshot(2, 1, 0.), None);
-        assert!(!history.permits(late, None, false));
+        assert!(!history.permits(late, None, PanAndZoom));
 
         let exact = FrameOutput::exact(snapshot(3, 2, 20.), Some(newer));
-        assert!(history.permits(exact, Some(newer), false));
+        assert!(history.permits(exact, Some(newer), PanAndZoom));
         history.submit(exact);
-        assert!(history.projection(first, newer, false).is_none());
+        assert!(history.projection(first, newer, PanAndZoom).is_none());
     }
 
     #[test]
@@ -1128,15 +1155,15 @@ mod tests {
         let first = history.submit(FrameOutput::exact(first, None));
         history.complete(first, true);
 
-        assert!(history.projection(intermediate, latest, true).is_none());
+        assert!(history.projection(intermediate, latest, PanOnly).is_none());
         let intermediate = FrameOutput::exact(intermediate, Some(latest));
-        assert!(history.permits(intermediate, Some(latest), true));
-        assert!(!history.permits(intermediate, Some(latest), false));
+        assert!(history.permits(intermediate, Some(latest), PanOnly));
+        assert!(!history.permits(intermediate, Some(latest), PanAndZoom));
         history.submit(intermediate);
         let final_frame = FrameOutput::exact(final_frame, Some(latest));
-        assert!(history.permits(final_frame, Some(latest), true));
+        assert!(history.permits(final_frame, Some(latest), PanOnly));
         history.submit(final_frame);
-        assert!(!history.permits(intermediate, Some(latest), true));
+        assert!(!history.permits(intermediate, Some(latest), PanOnly));
     }
 
     #[test]
@@ -1145,11 +1172,17 @@ mod tests {
         let late = request(2, 20.);
         let mut history = OutputHistory::default();
         history.submit(FrameOutput::exact(newer, None));
-        assert_eq!(history.projection(newer, late, false), None);
-        assert_eq!(history.projection(snapshot(1, 1, 0.), late, false), None);
-        assert_eq!(history.projection(snapshot(4, 1, 0.), late, false), None);
+        assert_eq!(history.projection(newer, late, PanAndZoom), None);
         assert_eq!(
-            OutputHistory::default().projection(newer, late, false),
+            history.projection(snapshot(1, 1, 0.), late, PanAndZoom),
+            None
+        );
+        assert_eq!(
+            history.projection(snapshot(4, 1, 0.), late, PanAndZoom),
+            None
+        );
+        assert_eq!(
+            OutputHistory::default().projection(newer, late, PanAndZoom),
             None
         );
     }
@@ -1168,14 +1201,16 @@ mod tests {
         history.submit(FrameOutput::exact(first, None));
         history.submit(FrameOutput::projection(first, tail));
         let next = FrameOutput::exact(exact, Some(tail));
-        assert!(!history.permits(next, Some(tail), false));
-        assert!(history.projection(exact, tail, false).is_some());
-        assert!(history.permits(next, None, false));
+        assert!(!history.permits(next, Some(tail), PanAndZoom));
+        assert!(!history.permits(next, Some(tail), Unavailable));
+        assert!(OutputHistory::default().permits(next, Some(tail), Unavailable));
+        assert!(history.projection(exact, tail, PanAndZoom).is_some());
+        assert!(history.permits(next, None, PanAndZoom));
 
         let terminal = request(3, 12.);
         let next = FrameOutput::exact(exact, Some(terminal));
         assert_eq!(next.order, terminal.order);
-        assert!(history.permits(next, Some(terminal), false));
+        assert!(history.permits(next, Some(terminal), PanAndZoom));
 
         // The clocks are too close to prove the WebKit frame is newer.
         let close = SceneSnapshot {
@@ -1184,7 +1219,7 @@ mod tests {
         };
         tail.native_frontier_ms = Some(101.5);
         let next = FrameOutput::exact(close, Some(tail));
-        assert!(!history.permits(next, Some(tail), false));
+        assert!(!history.permits(next, Some(tail), PanAndZoom));
     }
 
     #[test]
@@ -1195,8 +1230,12 @@ mod tests {
         let mut history = OutputHistory::default();
         history.submit(FrameOutput::exact(exact, None));
         history.submit(FrameOutput::projection(exact, tail));
-        assert!(history.permits(FrameOutput::exact(exact, None), None, false));
-        assert!(!history.permits(FrameOutput::exact(exact, Some(tail)), Some(tail), false));
+        assert!(history.permits(FrameOutput::exact(exact, None), None, PanAndZoom));
+        assert!(!history.permits(
+            FrameOutput::exact(exact, Some(tail)),
+            Some(tail),
+            PanAndZoom
+        ));
     }
 
     #[test]
@@ -1227,7 +1266,7 @@ mod tests {
             ));
             let tail = ProjectionRequest::latest(&camera).unwrap();
             assert_eq!(
-                history.projection(exact, tail, false),
+                history.projection(exact, tail, PanAndZoom),
                 Some([1., -(anchor_x + 20.), 0.])
             );
             let submission = history.submit(FrameOutput::projection(exact, tail));
@@ -1255,15 +1294,19 @@ mod tests {
                 assert!(history.permits(
                     FrameOutput::exact(exact, Some(anchor)),
                     Some(anchor),
-                    false,
+                    PanAndZoom,
                 ));
             } else {
                 assert_eq!(
-                    history.projection(exact, anchor, false),
+                    history.projection(exact, anchor, PanAndZoom),
                     Some([1., -anchor_x, 0.])
                 );
             }
-            assert!(!history.permits(FrameOutput::projection(exact, tail), Some(anchor), false));
+            assert!(!history.permits(
+                FrameOutput::projection(exact, tail),
+                Some(anchor),
+                PanAndZoom
+            ));
         }
     }
 
@@ -1276,11 +1319,15 @@ mod tests {
         let mut history = OutputHistory::default();
         history.submit(FrameOutput::exact(exact, None));
         // Merely acknowledging the same viewport does not copy already exact pixels.
-        assert!(!history.permits(FrameOutput::exact(exact, Some(settled)), Some(settled), false));
+        assert!(!history.permits(
+            FrameOutput::exact(exact, Some(settled)),
+            Some(settled),
+            PanAndZoom
+        ));
         history.submit(FrameOutput::projection(exact, tail));
         let restore = FrameOutput::exact(exact, Some(settled));
         assert_eq!(restore.order, settled.order);
-        assert!(history.permits(restore, Some(settled), false));
+        assert!(history.permits(restore, Some(settled), PanAndZoom));
     }
 
     #[test]
@@ -1294,22 +1341,28 @@ mod tests {
         let back = request(3, 0.);
         let output = FrameOutput::projection(exact, back);
         let first = history.submit(output);
-        assert_eq!(history.projection(exact, back, false), None);
+        assert_eq!(history.projection(exact, back, PanAndZoom), None);
         history.complete(first, false);
-        assert_eq!(history.projection(exact, back, false), Some([1., 0., 0.]));
+        assert_eq!(
+            history.projection(exact, back, PanAndZoom),
+            Some([1., 0., 0.])
+        );
 
         let retry = history.submit(output);
         history.complete(retry, false);
-        assert_eq!(history.projection(exact, back, false), None);
+        assert_eq!(history.projection(exact, back, PanAndZoom), None);
         assert_eq!(
-            history.projection(exact, request(4, 0.), false),
+            history.projection(exact, request(4, 0.), PanAndZoom),
             Some([1., 0., 0.])
         );
         let fresh = SceneSnapshot {
             ordinal: 2,
             ..exact
         };
-        assert_eq!(history.projection(fresh, back, false), Some([1., 0., 0.]));
+        assert_eq!(
+            history.projection(fresh, back, PanAndZoom),
+            Some([1., 0., 0.])
+        );
     }
 
     #[test]
@@ -1361,6 +1414,61 @@ mod tests {
         assert!(shared.frames.lock().unwrap().output.last_shown.is_none());
         shared.camera.finish_scene_replacement(false, 1);
         assert!(presenter.begin_frame());
+    }
+
+    #[test]
+    fn exact_fallback_advances_when_resize_or_shader_prevents_projection() {
+        let device = objc2_metal::MTLCreateSystemDefaultDevice().expect("offscreen Metal");
+        let texture = TextureShape {
+            width: 16,
+            height: 16,
+            format: MTLPixelFormat::BGRA8Unorm,
+        }
+        .allocate(&device)
+        .unwrap();
+        for (resizing, pipeline) in [(true, true), (false, false), (false, true)] {
+            let shared = Shared::default();
+            shared.camera.activate(SCOPE.0);
+            let values = |index: usize| {
+                let x = [0., 10., 20., 10., 0.][index];
+                [x, 0., 1., if resizing { 16. + x } else { 16. }, 16., 1.]
+            };
+            for index in 0..4 {
+                let intent = index as u64 + 1;
+                shared
+                    .camera
+                    .offer(SCOPE.0.unwrap(), intent + 1, 0, values(index + 1));
+                let frame = ReadyFrame {
+                    snapshot: SceneSnapshot {
+                        pose: CameraPose::new(values(index)).unwrap(),
+                        ..snapshot(intent, intent, 0.)
+                    },
+                    texture: Arc::clone(&texture),
+                    overview: None,
+                    background: Some(BackgroundState {
+                        bg_color: 0xffffff,
+                        dot_color: 0,
+                        pattern: crate::render::background::BackgroundPattern::Plain,
+                    }),
+                    fixed_chrome: false,
+                    observer: None,
+                };
+                shared.frames.lock().unwrap().ready = Some(Arc::new(frame));
+                let candidate = shared
+                    .candidate(pipeline)
+                    .expect("a completed frame can advance");
+                assert_eq!(candidate.projection.is_some(), pipeline && !resizing);
+                let mut frames = shared.frames.lock().unwrap();
+                let submission = frames.output.submit(candidate.output);
+                frames.output.complete(submission, true);
+            }
+            // A delayed completion from before the reversal cannot rewind the display.
+            let mut frames = shared.frames.lock().unwrap();
+            let ready = Arc::get_mut(frames.ready.as_mut().unwrap()).unwrap();
+            ready.snapshot = snapshot(5, 1, 10.);
+            drop(frames);
+            assert!(shared.candidate(false).is_none());
+        }
     }
 
     #[test]
@@ -1618,35 +1726,13 @@ mod tests {
     #[test]
     fn only_pan_reuses_pixels_with_fixed_chrome_or_precision_grid() {
         let pose = |x, scale| CameraPose::new([x, 0., scale, 600., 800., 2.]).unwrap();
-        assert!(compatible_camera_projection(
-            pose(0., 1.),
-            pose(40., 1.),
-            true
-        ));
-        assert!(!compatible_camera_projection(
-            pose(0., 1.),
-            pose(40., 2.),
-            true
-        ));
-        assert!(compatible_camera_projection(
-            pose(0., 1.),
-            pose(40., 2.),
-            false
-        ));
-        assert!(!compatible_camera_projection(
-            pose(0., 1.),
-            pose(40., 64.),
-            false
-        ));
-        assert!(!compatible_camera_projection(
-            pose(0., 64.),
-            pose(40., 1.),
-            false
-        ));
-        assert!(compatible_camera_projection(
-            pose(0., 64.),
-            pose(40., 64.),
-            false
-        ));
+        assert!(PanOnly.transform(pose(0., 1.), pose(40., 1.)).is_some());
+        assert!(!PanOnly.transform(pose(0., 1.), pose(40., 2.)).is_some());
+        assert!(PanAndZoom.transform(pose(0., 1.), pose(40., 2.)).is_some());
+        assert!(!PanAndZoom.transform(pose(0., 1.), pose(40., 64.)).is_some());
+        assert!(!PanAndZoom.transform(pose(0., 64.), pose(40., 1.)).is_some());
+        assert!(PanAndZoom
+            .transform(pose(0., 64.), pose(40., 64.))
+            .is_some());
     }
 }
