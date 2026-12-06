@@ -10,6 +10,7 @@ export { nodeUsesComponentAccent } from './rendering/helpers/componentAccent';
 // Types
 export type {
   CanvasStateProvider,
+  GeometryTokenChangeReader,
   SelectionInteractionCompletion,
   DirtyFlags,
   InteractionMode,
@@ -95,6 +96,7 @@ export {
 export type { RenderCoreHost } from './render-core/RenderCoreHost';
 export {
   createFrozenSceneResourceSource,
+  createRasterByteSource,
   type FrozenSceneFontResourceV1,
   type FrozenSceneImageResourceV1,
   type FrozenSceneResourceSourceV1,

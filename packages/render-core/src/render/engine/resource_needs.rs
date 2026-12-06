@@ -228,8 +228,6 @@ pub(super) struct ResourceNeeds {
     pub images: Vec<ImageNeed>,
     pub variants: HashSet<u32>,
     pub uploads_pending: bool,
-    /// The scene assets behind `uploads_pending`.
-    pub pending_uploads: HashSet<u32>,
     pub animation_uploads_pending: bool,
     pub animation_images: HashMap<u32, (u32, u32)>,
     /// Last observed dependencies per indexed root, including roots that have
@@ -274,15 +272,19 @@ impl ResourceNeeds {
                 return;
             }
         }
-        // Expand each subtree one node at a time, so a node with many
-        // children never collects them past the limit.
+        // A node can be both a changed root and a descendant of another root.
+        // Visit its children once per delta, even when it is already journaled.
         let mut expand: Vec<u32> = applied
             .changes
             .iter()
             .filter(|(_, change)| reaches_subtree(**change))
             .map(|(&id, _)| id)
             .collect();
+        let mut expanded = HashSet::new();
         while let Some(parent) = expand.pop() {
+            if !expanded.insert(parent) {
+                continue;
+            }
             for &child in pool.children_of(parent) {
                 if !edits.note(child) {
                     return;
@@ -405,14 +407,12 @@ impl ResourceNeeds {
         }
     }
 
-    /// Whether everything the roots `relevant` accepts need has arrived:
-    /// discovery finished, no image among `owed_assets`, text laid out, and no
-    /// variant they draw in `deferred_variants`. A snapshot representative
-    /// (a root outside `candidates`) is always relevant.
-    pub(super) fn ready_for(
+    /// Whether the relevant roots finished discovery, have their text laid out,
+    /// and draw no deferred variants. A snapshot representative (a root outside
+    /// `candidates`) is always relevant.
+    pub(super) fn ready_to_reveal(
         &self,
         relevant: impl Fn(u32) -> bool,
-        owed_assets: &HashSet<u32>,
         deferred_variants: &HashSet<u32>,
         layouts: &super::OverrideTextLayoutCache,
     ) -> bool {
@@ -425,10 +425,7 @@ impl ResourceNeeds {
                     .root_variants
                     .get(&root)
                     .is_none_or(|variants| variants.is_disjoint(deferred_variants))
-        }) && !self
-            .images
-            .iter()
-            .any(|need| owed_assets.contains(&need.asset) && relevant(need.root))
+        })
     }
 
     /// Positively observed image identities of current selected roots. Supported

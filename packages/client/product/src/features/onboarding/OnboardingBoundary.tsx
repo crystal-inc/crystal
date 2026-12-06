@@ -1,4 +1,5 @@
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
+import { UnavailableScreen } from '@/shared/app-shell/layouts/UnavailableScreen';
 import type { ApiClient } from '@/shared/api/client';
 import { getClientHost } from '@/platform/clientHostRegistry';
 import { useState, type ReactNode } from 'react';
@@ -42,26 +43,20 @@ export function OnboardingBoundary({
   if (!opened && onboarding.isFetchedAfterMount && onboarding.isSuccess)
     setOpened(true);
   if ((!opened || !onboarding.data) && blocking) {
+    if (onboarding.isError && onboarding.isFetchedAfterMount)
+      return (
+        <UnavailableScreen
+          title='We couldn’t load your account. Please try again.'
+          onRetry={() => void onboarding.refetch()}
+        />
+      );
     return (
       <main className='auth-screen flex min-h-dvh items-center justify-center bg-app-shell px-6 text-app-ink'>
-        {onboarding.isError && onboarding.isFetchedAfterMount ? (
-          <InlineNotice
-            appearance='surface'
-            severity='error'
-            action={{
-              label: 'Try again',
-              onClick: () => void onboarding.refetch(),
-            }}
-          >
-            We couldn’t load your account. Please try again.
-          </InlineNotice>
-        ) : (
-          <InlineNotice appearance='plain' severity='info'>
-            {onboarding.fetchStatus === 'paused'
-              ? 'Waiting for a connection…'
-              : 'Getting Crystal ready…'}
-          </InlineNotice>
-        )}
+        <InlineNotice appearance='plain' severity='info'>
+          {onboarding.fetchStatus === 'paused'
+            ? 'Waiting for a connection…'
+            : 'Getting Crystal ready…'}
+        </InlineNotice>
       </main>
     );
   }

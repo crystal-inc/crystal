@@ -164,7 +164,7 @@ class Writer {
   readonly declaringNodes = new Map<string, ReadonlyMap<string, string> | null>();
   /** The ops that wrote each declaring node's bindings, in patch order. */
   readonly declaringOps = new Map<string, CrystalPatchOp[]>();
-  /** The binding slots each declaring `set` changed (an add declares every slot). */
+  /** The binding slots each operation introduced or changed. */
   readonly declaringSlots = new Map<CrystalPatchOp, ReadonlySet<string>>();
   /** The component sets before the patch: a swap to one it removes still names a set. */
   private readonly setsBefore: ReadonlySet<string>;
@@ -345,6 +345,9 @@ class Writer {
     this.writtenNodes.add(node.id);
     this.declaringNodes.set(node.id, null);
     this.declaringOps.set(node.id, [op]);
+    if (built.node.components.valueSources || built.node.components.instanceOverrides) {
+      this.declaringSlots.set(op, new Set(slotSources(node.pageId, built.node).keys()));
+    }
     if (node.parentId === null) this.createdRoots.push(node.id);
     this.applied += 1;
   }
@@ -799,8 +802,15 @@ export async function applyPatch(workspace: WritableCrystalWorkspace, patch: Cry
       const nodeId = target.kind === 'node' ? target.nodeId : target.instanceId;
       const ops = attempt.declaringOps.get(nodeId) ?? [];
       const slot = slotKey(address);
-      const writers = ops.filter((op) => attempt.declaringSlots.get(op)?.has(slot) ?? true);
-      for (const op of writers.length > 0 ? writers : ops) {
+      let writer: CrystalPatchOp | undefined;
+      for (let index = ops.length - 1; index >= 0; index--) {
+        const op = ops[index]!;
+        if (attempt.declaringSlots.get(op)?.has(slot)) {
+          writer = op;
+          break;
+        }
+      }
+      for (const op of writer ? [writer] : ops) {
         if (refused.has(op)) continue;
         refused.set(op, refusedBindingRejection(op, nodeId, address, error.decision.reason));
         excluded = true;

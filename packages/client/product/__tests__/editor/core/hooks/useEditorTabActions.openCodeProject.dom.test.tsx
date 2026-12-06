@@ -1,33 +1,50 @@
-import { renderHook } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CodeProjectPreviewState } from '@repo/api-contracts';
+import {
+  codeProjectPreviewReference,
+  type CodeProject,
+  type CodeProjectPreviewState,
+} from '@repo/api-contracts';
 import { createCodeProjectPreviews } from '@/features/editor/core/code-projects/codeProjectPreviews';
 import { FIRST_PANEL_SPACE_PANE } from '@/features/editor/core/editor-space/panelSpacePanes';
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
+import { AgentChatWorkspaceComponent } from '@/features/editor/ui/agent-chat/cards/AgentChatWorkspaceComponent';
 
-// Where a code project preview opens is decided by openCodeProject (a780686e1);
-// the editor space, tab owner and host are its only collaborators here.
 const mock = vi.hoisted(() => {
   const content = { close: vi.fn() };
   const preview = { open: vi.fn() };
+  const doc = { id: 'canvas' };
+  const createBrowser = vi.fn((): typeof content | null => content);
+  const entry = vi.fn(() => preview);
   return {
     flags: { spaces: true },
     openExternal: vi.fn(async (_url: string) => undefined),
+    getProject: vi.fn<() => Promise<{ project: CodeProject }>>(),
     content,
     preview,
-    createBrowser: vi.fn((): typeof content | null => content),
-    entry: vi.fn(() => preview),
+    doc,
+    owner: {
+      controller: { getSnapshot: () => ({ contextWorkspaceId: doc.id }) },
+      createBrowser,
+      previews: { entry },
+    },
+    createBrowser,
+    entry,
     focusBrowserSpace: vi.fn((_match: (adapter: unknown) => boolean) => false),
     openBrowserSpace: vi.fn((_content: unknown) => true),
     open: vi.fn((_content: unknown, _options: unknown) => true),
   };
 });
 vi.mock('@/features/editor/core/hooks/useEditorTabs', () => ({
-  useEditorTabsOwner: () => ({
-    controller: {},
-    createBrowser: mock.createBrowser,
-    previews: { entry: mock.entry },
-  }),
+  useEditorTabsOwner: () => mock.owner,
+  useOptionalEditorTabsOwner: () => mock.owner,
 }));
 vi.mock('@/features/editor/core/workspace/EditorSpaceContext', () => ({
   useEditorSpace: () => ({
@@ -37,8 +54,18 @@ vi.mock('@/features/editor/core/workspace/EditorSpaceContext', () => ({
   }),
 }));
 vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
-  useWorkspaceDoc: () => ({ id: 'canvas' }),
+  useWorkspaceDoc: () => mock.doc,
+  useOptionalWorkspaceDoc: () => mock.doc,
   useOptionalWorkspaceDocumentBinding: () => null,
+}));
+vi.mock('@/features/editor/core/engine/currentDoc', () => ({
+  getCurrentDoc: () => mock.doc,
+}));
+vi.mock('@/features/editor/core/code-projects/useWorkspaceProjects', () => ({
+  useWorkspaceProjects: () => ({}),
+}));
+vi.mock('@/features/auth/core/authServices', () => ({
+  useOptionalAuthServices: () => null,
 }));
 vi.mock('@/features/workspace-runtime/workspaceDocumentReferences', () => ({
   getWorkspaceDocumentRef: () => undefined,
@@ -66,7 +93,10 @@ vi.mock('@/navigation/RouterProvider', () => ({
   useNavigation: () => ({}),
 }));
 vi.mock('@/platform', () => ({
-  getClientHost: () => ({ browser: { openExternal: mock.openExternal } }),
+  getClientHost: () => ({
+    browser: { openExternal: mock.openExternal },
+    localAi: { codeProject: mock.getProject },
+  }),
 }));
 vi.mock('@/features/editor/core/editor-tabs/spacesEnabled', () => ({
   get SPACES_ENABLED() {
@@ -75,12 +105,14 @@ vi.mock('@/features/editor/core/editor-tabs/spacesEnabled', () => ({
 }));
 
 afterEach(() => {
+  cleanup();
   vi.clearAllMocks();
   vi.useRealTimers();
   mock.flags.spaces = true;
   mock.entry.mockImplementation(() => mock.preview);
   mock.createBrowser.mockImplementation(() => mock.content);
   mock.focusBrowserSpace.mockImplementation(() => false);
+  mock.getProject.mockReset();
   mock.openBrowserSpace.mockImplementation(() => true);
 });
 
@@ -213,7 +245,12 @@ describe('with Spaces off', () => {
     const actions = renderHook(() => useEditorTabActions()).result.current;
     const outcome = actions.openCodeProjectExternally(
       project,
-      { ...project, directory: '/local/project', status: 'ready', runtime: ready },
+      {
+        ...project,
+        directory: '/local/project',
+        status: 'ready',
+        runtime: ready,
+      },
       AbortSignal.abort(),
     );
     await expect(outcome).resolves.toEqual({ ok: false, reason: 'stopped' });
@@ -228,15 +265,79 @@ describe('with Spaces off', () => {
     expect(mock.entry).not.toHaveBeenCalled();
   });
 
-  it('opens a local preview address in the system browser, and nothing else', () => {
+  it('opens a local preview address in the system browser, and nothing else', async () => {
     mock.flags.spaces = false;
     const actions = renderHook(() => useEditorTabActions()).result.current;
-    expect(actions.openBrowserPreview('http://127.0.0.1:3000')).toBe(true);
+    await expect(
+      actions.openBrowserPreview('http://127.0.0.1:3000'),
+    ).resolves.toBe(true);
     expect(mock.openExternal).toHaveBeenCalledExactlyOnceWith(
       'http://127.0.0.1:3000/',
     );
-    expect(actions.openBrowserPreview('https://example.com')).toBe(false);
+    await expect(
+      actions.openBrowserPreview('https://example.com'),
+    ).resolves.toBe(false);
     expect(mock.openExternal).toHaveBeenCalledOnce();
     expect(mock.openBrowserSpace).not.toHaveBeenCalled();
   });
+
+  it.each([
+    {
+      card: 'a Code Project',
+      references: [codeProjectPreviewReference(project.id)],
+      message: 'The project preview could not be opened.',
+    },
+    {
+      card: 'an older preview URL',
+      references: [],
+      message: 'The browser is unavailable.',
+    },
+  ])(
+    'reports when the system browser cannot open $card from chat',
+    async ({ references, message }) => {
+      mock.flags.spaces = false;
+      const owned = previews();
+      mock.entry.mockImplementation(((ref: typeof project) =>
+        owned.entry(ref)) as never);
+      mock.getProject.mockResolvedValueOnce({
+        project: {
+          ...project,
+          directory: '/local/project',
+          status: 'ready',
+          runtime: ready,
+        },
+      });
+      let rejectOpening: (error: Error) => void = () => undefined;
+      mock.openExternal.mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectOpening = reject;
+          }),
+      );
+      render(
+        <AgentChatWorkspaceComponent
+          documentId={project.workspaceId}
+          artifact={{
+            kind: 'ui',
+            component: 'action-card',
+            id: 'action:preview',
+            title: 'Preview Storefront',
+            action: { type: 'open-browser', url: 'http://localhost:5173' },
+            references,
+          }}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Show preview' }));
+      await waitFor(() => expect(mock.openExternal).toHaveBeenCalledOnce());
+      const stillOpening = screen.queryByRole('button', { name: 'Opening…' });
+      rejectOpening(new Error('OS denied the opening'));
+      expect(stillOpening?.hasAttribute('disabled')).toBe(true);
+      expect((await screen.findByRole('alert')).textContent).toBe(message);
+      expect(
+        screen
+          .getByRole('button', { name: 'Show preview' })
+          .hasAttribute('disabled'),
+      ).toBe(false);
+    },
+  );
 });

@@ -2,7 +2,7 @@
 //! screen in one presented frame however many frames its tiles take to bake.
 use super::*;
 use crate::render::{Clock, FrameType, InstantClock};
-use crate::scene::paint_data::{BlendMode, Fill, Paint};
+use crate::scene::paint_data::{BlendMode, Fill, ImageRef, Paint};
 use crate::scene::shape::{Kind, Shape};
 
 const SIZE: (i32, i32) = (2048, 1024);
@@ -203,6 +203,58 @@ fn a_reveal_whose_tiles_bake_at_once_is_not_delayed() {
     assert_eq!(state.render(1000., &InstantClock::new()), FrameType::Full);
     assert_eq!(squares_shown(&mut state), 8);
     assert!(!state.reveal_hold.is_active());
+}
+
+#[test]
+fn a_reveal_shows_geometry_and_text_while_an_image_upload_is_pending() {
+    let mut state = fixture();
+    let mut shapes = subtree(false);
+    let mut text = super::text_nodes::testing::text_shape(40);
+    text.parent = FRAME;
+    text.x = 600.;
+    text.y = 100.;
+    shapes.push(text);
+
+    // Visible assets upload in id order. One more than the cap leaves the
+    // last image without a texture when the reveal first paints its tiles.
+    let color = [22, 145, 230, 255];
+    let last_asset = 100 + MAX_IMAGE_UPLOADS_PER_FRAME;
+    for asset_id in 100..=last_asset {
+        state.register_asset_rgba(asset_id, color.to_vec(), 1, 1);
+        shapes.push(Shape {
+            id: asset_id,
+            parent: FRAME,
+            kind: Kind::Image,
+            x: (asset_id - 100) as f32 * 120. + 20.,
+            y: 380.,
+            w: 100.,
+            h: 100.,
+            image: Some(ImageRef {
+                asset_id,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+    }
+    state.apply_edit_for_test(shapes, &[]);
+    settle(&mut state);
+    let hidden_text = state.sample_pixels(600, 100, 200, 100);
+    state.apply_edit_for_test(vec![frame(true)], &[]);
+    assert!(state.reveal_hold.is_active());
+
+    assert_eq!(state.render(1000., &InstantClock::new()), FrameType::Partial);
+    assert!(state.assets[&last_asset].gpu_texture.is_none());
+    assert_eq!(squares_shown(&mut state), 8);
+    assert_ne!(state.sample_pixels(600, 100, 200, 100), hidden_text);
+    assert!(!state.reveal_hold.is_active());
+    let pixel_x = MAX_IMAGE_UPLOADS_PER_FRAME as i32 * 120 + 28;
+    assert_eq!(
+        state.sample_pixels(pixel_x, 388, 1, 1),
+        [0xE8, 0xE8, 0xE8, 0xFF]
+    );
+
+    settle(&mut state);
+    assert_eq!(state.sample_pixels(pixel_x, 388, 1, 1), color);
 }
 
 #[test]

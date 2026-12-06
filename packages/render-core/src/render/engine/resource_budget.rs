@@ -40,6 +40,7 @@ impl RenderState {
             // Derived scratch may retain an allocation sized for the old quota.
             // A continuation's private pixels are discarded and its full-fidelity
             // tile group will be scheduled again; canonical scene is unchanged.
+            self.invalidate_zoom_preview();
             self.coverage.clear();
             cancel_inflight_metatile(self);
             self.bleed_scratches = Default::default();
@@ -84,6 +85,7 @@ impl RenderState {
             drop_tile(self, tile);
         }
         self.retained_prev.clear();
+        self.invalidate_zoom_preview();
         self.coverage.clear();
         cancel_inflight_metatile(self);
         self.bleed_scratches = Default::default();

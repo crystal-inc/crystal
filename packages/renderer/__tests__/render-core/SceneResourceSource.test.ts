@@ -12,6 +12,7 @@ import type {
 import type { CandidateRenderRequiredResourceV1 } from '../../src/render-core/candidateRenderContracts';
 import {
   createFrozenSceneResourceSource,
+  createRasterByteSource,
   isVerifiedSceneResourceSource,
   type FrozenSceneFontResourceV1,
   type FrozenSceneImageResourceV1,
@@ -424,5 +425,32 @@ describe('frozen scene resource source — program definitions', () => {
     (first[0]!.inputs as unknown as { name: string }[])[0]!.name = 'mutated';
     expect(source.listPrograms()).toEqual([wave]);
     expect(createFrozenSceneResourceSource(resourceBundle()).listPrograms()).toEqual([]);
+  });
+});
+
+
+describe('in-process raster bytes', () => {
+  it('owns binary subviews and produces the same digest and metadata as the wire codec', async () => {
+    const data = Uint8Array.from({ length: 8200 }, (_, index) => index % 256);
+    const bytes = data.subarray(2, 8199);
+    const font = { id: 'a', family: 'A', weight: 400, style: 'normal', isFallback: false } as const;
+    const image = { id: 'i', mimeType: 'image/png', width: 7, height: 11 } as const;
+    const wire = createFrozenSceneResourceSource(createNativeSceneResourceBundle({
+      ...resourceBundle(), fonts: [{ ...font, bytes: Array.from(bytes) }], images: [{ ...image, bytes: [0, 1, 10, 255] }],
+    }));
+    const pending = createRasterByteSource([{ ...font, bytes }], [{ ...image, bytes: new Uint8Array([0, 1, 10, 255]) }]);
+    data.fill(99);
+    const source = await pending;
+    source.getFontById('a')!.bytes.fill(0);
+    expect(source.listFonts()).toEqual(wire.listFonts());
+    expect(source.listImages()).toEqual(wire.listImages());
+  });
+
+  it('rejects duplicate faces, invalid dimensions and abandoned work', async () => {
+    const bytes = Uint8Array.of(1);
+    const face = { id: 'f', family: 'Test', weight: 400, style: 'italic', bytes } as const;
+    await expect(createRasterByteSource([face, { ...face, id: 'other' }], [])).rejects.toThrow(/duplicate/);
+    await expect(createRasterByteSource([], [{ id: 'i', width: 0, height: 1, mimeType: 'image/png', bytes }])).rejects.toThrow();
+    await expect(createRasterByteSource([face], [], AbortSignal.abort())).rejects.toThrow();
   });
 });

@@ -88,7 +88,8 @@ const canonicalByteArrays = new WeakMap<
   { readonly byteLength: number; readonly binary?: Uint8Array; text?: string }
 >();
 
-function ownCanonicalBytes(
+/** Copy a bounded, non-shared byte view using its internal slots. */
+export function copyBoundedBytes(
   input: Uint8Array,
   maxByteLength: number,
 ): Uint8Array {
@@ -111,7 +112,7 @@ export function createCanonicalByteArray(
   input: Uint8Array,
   maxByteLength: number,
 ): readonly number[] {
-  const owned = ownCanonicalBytes(input, maxByteLength);
+  const owned = copyBoundedBytes(input, maxByteLength);
   const length: number = typedArrayLength.call(owned);
   const shape: { length: number } = Object.create(null);
   shape.length = length;
@@ -136,7 +137,7 @@ export function* buildCanonicalByteArray(
   input: Uint8Array,
   maxByteLength: number,
 ): Generator<void, readonly number[], void> {
-  const owned = ownCanonicalBytes(input, maxByteLength);
+  const owned = copyBoundedBytes(input, maxByteLength);
   const length: number = typedArrayLength.call(owned);
   const bytes: number[] = [];
   const descriptor = { value: 0, writable: false, configurable: false, enumerable: true };

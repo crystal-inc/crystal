@@ -37,6 +37,20 @@ use crate::tiles::pending::{PendingTiles, TileBatch};
 /// most one upload — far below the old whole-batch 90ms.
 const DECODE_BUDGET_FRACTION: f64 = 0.5;
 
+fn flush_tile_batch(ctx: &mut skia_safe::gpu::DirectContext, batch: TileBatch, continuation: bool) {
+    #[cfg(debug_assertions)]
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::TileFlush,
+    );
+    #[cfg(all(debug_assertions, target_os = "macos"))]
+    let _ = crate::diagnostics::tile_flush::measure(batch.len(), continuation, || ctx.flush(None));
+    #[cfg(not(all(debug_assertions, target_os = "macos")))]
+    {
+        let _ = (batch, continuation);
+        let _ = ctx.flush(None);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn stamp_completed_batch(
     batch: TileBatch,
@@ -207,11 +221,10 @@ impl RenderState {
             })
     }
 
-    /// Whether the resources the content of `visible` paints have arrived, so
-    /// baking those tiles now is final: no deferred snapshot, outstanding image
-    /// decode or upload, unfinished discovery or text it needs. What only
-    /// other tiles paint does not hold a reveal back.
-    fn reveal_resources_ready(&self, visible: TileRange, factor: f32, deferred_decodes: &[super::assets::DeferredDecode]) -> bool {
+    /// Whether resource discovery, text layout and deferred snapshots are
+    /// settled for the content of `visible`. Pending images can paint their
+    /// placeholders and will invalidate their users when their textures arrive.
+    fn reveal_resources_ready(&self, visible: TileRange, factor: f32) -> bool {
         let screen = crate::tiles::grid::TileGrid::index_range(
             &super::resource_needs::range_world(visible, factor),
         );
@@ -229,10 +242,8 @@ impl RenderState {
             .copied()
             .filter(|id| !self.deferred_text_ids.contains(id))
             .collect();
-        let mut owed = self.resource_needs.pending_uploads.clone();
-        owed.extend(deferred_decodes.iter().filter(|d| !d.animation_only).map(|d| d.asset_id));
         self.resource_needs
-            .ready_for(paints_here, &owed, &deferred_variants, &self.text_override_layout)
+            .ready_to_reveal(paints_here, &deferred_variants, &self.text_override_layout)
     }
 
     /// Count the live programs on screen without repainting anything, and
@@ -1209,8 +1220,8 @@ impl RenderState {
                 // schedule and drain it after the gesture returns to tile compose.
                 FrameType::Full
             } else if inflight_metatile.is_some() {
+                let job = inflight_metatile.as_mut().expect("checked above");
                 let finished = {
-                    let job = inflight_metatile.as_mut().expect("checked above");
                     continue_metatile_with_effects(
                         ctx,
                         textures,
@@ -1228,13 +1239,7 @@ impl RenderState {
                         effect_executor,
                     )
                 };
-                {
-                    #[cfg(debug_assertions)]
-                    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
-                        crate::diagnostics::functions::Function::TileFlush,
-                    );
-                    let _ = ctx.flush(None);
-                }
+                flush_tile_batch(ctx, job.batch(), true);
                 if finished {
                     let batch = inflight_metatile
                         .take()
@@ -1337,13 +1342,7 @@ impl RenderState {
                         // Execute deferred Skia preparation before run_frame checks its
                         // deadline. Backend flushes may submit internally; final compose
                         // still performs the existing flush-and-submit.
-                        {
-                            #[cfg(debug_assertions)]
-                            let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
-                                crate::diagnostics::functions::Function::TileFlush,
-                            );
-                            let _ = ctx.flush(None);
-                        }
+                        flush_tile_batch(ctx, batch, false);
                         let mut cost = tile_cost.get();
                         cost.observe(clock.now_ms() - item_start_ms, 1.0);
                         tile_cost.set(cost);
@@ -1447,7 +1446,7 @@ impl RenderState {
             let held = state.reveal_hold.range().intersection(&visible);
             let ready = effects_complete
                 && state.visible_raster_ready(&pending, held, bake_vp.factor())
-                && state.reveal_resources_ready(held, bake_vp.factor(), &deferred_decodes);
+                && state.reveal_resources_ready(held, bake_vp.factor());
             state.reveal_hold.settle(ready, bake_vp.factor());
         }
         let presenting = state.scene_presentation.is_pending()
@@ -1467,6 +1466,18 @@ impl RenderState {
             VisibleRaster::BakeLevel
         };
         let compose_start_ms = clock.now_ms();
+        #[cfg(all(target_os = "macos", feature = "metal"))]
+        super::zoom_preview::prepare(
+            state,
+            pending_remaining == 0
+                && effects_complete
+                && !interacting
+                && !presenting
+                && deferred_decodes.is_empty()
+                && state.deferred_text_ids.is_empty(),
+            visible,
+            interest,
+        );
         time_compose_passes(
             state,
             &instance_images,
@@ -1565,6 +1576,14 @@ impl RenderState {
             .collect();
         crate::metrics::with_metrics(|m| m.ghosts_pruned = ghosts.len() as u32);
         for tile in ghosts {
+            #[cfg(all(target_os = "macos", feature = "metal"))]
+            let factor = state.bake_factors[&tile];
+            #[cfg(all(target_os = "macos", feature = "metal"))]
+            {
+                let mut retired = drop_tile(state, tile);
+                state.zoom_preview.retire(tile, factor, retired.as_mut());
+            }
+            #[cfg(not(all(target_os = "macos", feature = "metal")))]
             drop_tile(state, tile);
         }
 

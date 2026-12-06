@@ -419,6 +419,18 @@ export function createNativeHost(
       : {}),
     ...(options.enableLocalAi
       ? {
+          async renderAgentLook(...args: Parameters<NonNullable<ClientHost['renderAgentLook']>>) {
+            const { nativeAgentLook } = await import('./agent-look/nativeAgentLook');
+            return nativeAgentLook.run(...args);
+          },
+          retainAgentLook() {
+            let release: (() => void) | undefined;
+            let released = false;
+            void import('./agent-look/nativeAgentLook').then(({ nativeAgentLook }) => {
+              if (!released) release = nativeAgentLook.retain();
+            }, () => {});
+            return () => { released = true; release?.(); };
+          },
           async measureAgentGeometry(
             ...args: Parameters<NonNullable<ClientHost['measureAgentGeometry']>>
           ) {

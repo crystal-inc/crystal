@@ -431,17 +431,16 @@ export function useEditorTabActions() {
     }
     return !!editor.open(content, { drop, replace });
   };
-  const openBrowserPreview = (url: string) => {
+  const openBrowserPreview = async (url: string) => {
     const address = normalizeBrowserUrl(url);
     if (!SPACES_ENABLED) {
       // Without Spaces a local preview opens in the system browser.
       const browser = getClientHost().browser;
-      return (
-        !!browser &&
-        openLoopbackPreview(address, (external) =>
-          browser.openExternal(external),
-        ) !== null
+      if (!browser) return false;
+      const outcome = await openLoopbackPreview(address, (external) =>
+        browser.openExternal(external),
       );
+      return outcome?.ok ?? false;
     }
     return openBrowser('main', address, undefined, () => {
       if (!editor) return false;

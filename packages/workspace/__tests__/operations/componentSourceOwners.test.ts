@@ -7,6 +7,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { encodeSnapshot } from '@repo/document-ops';
 import { createTestNode } from '@repo/engine/testing';
 import { componentFieldTarget } from '@repo/engine/nodes';
 import {
@@ -337,6 +338,31 @@ describe("a set's own component", () => {
     const write = { pageId: 'p', nodeId: 'n', component: 'componentProperties', before: { componentProperties: { values: { slot: 'gone' } } } as never, after: {} as never };
     expect(writesComponentSource(view, write)).toBe(false);
     expect(writesComponentSource(view, write, componentSetLookup(view, new Set(['gone'])))).toBe(true);
+  });
+  it('does not open a cold page to rule out ordinary text as a swap', async () => {
+    const workspaceId = 'source-lookup-cold-page';
+    const seed = await WorkspaceTesting.openCompact({ workspaceId });
+    const firstPageId = seed.getPages()[0]!.id;
+    const coldPageId = seed.addPage('Cold');
+    await seed.atomic('Add cold layer', () => seed.getPage(coldPageId)!.sceneGraph.addNode(createTestNode('rect')));
+    const snapshot = encodeSnapshot(seed.compactDocument!.committed, { clocks: true });
+    await seed.destroy();
+    const doc = await WorkspaceTesting.openCompact({
+      workspaceId,
+      compact: { snapshot, eagerPages: false, firstPageId },
+    });
+    try {
+      const coldPage = doc.getPage(coldPageId)!;
+      expect(coldPage.isSceneGraphLoaded).toBe(false);
+      expect(writesComponentSource(doc, {
+        pageId: firstPageId, nodeId: 'instance', component: 'componentProperties',
+        before: { componentProperties: { values: { label: 'Old text' } } } as never,
+        after: { componentProperties: { values: { label: 'New text' } } } as never,
+      })).toBe(false);
+      expect(coldPage.isSceneGraphLoaded).toBe(false);
+    } finally {
+      await doc.destroy();
+    }
   });
   it('changes a source only through its default variant', () => {
     expect(writes('componentSet', set('v', 0), set('v', 1))).toBe(false);

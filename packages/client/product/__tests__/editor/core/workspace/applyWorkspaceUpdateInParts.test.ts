@@ -44,7 +44,6 @@ it('stops a write whose document is destroyed while it integrates, rejecting it'
     parts: createWorkspaceUpdateParts(doc.ydoc, Y.encodeStateAsUpdate(writer.ydoc, vector)),
     origin: {},
     commit,
-    // The realtime client lands its undo hold here: it must end on every exit.
     settled: () => (settled += 1),
     applied: () => applied.push('applied'),
   });
@@ -254,7 +253,9 @@ it('abandons the presentation of a write that stops midway, and releases its can
   );
   const parts = createWorkspaceUpdateParts(doc.ydoc, update);
   const failure = new Error('part failed');
-  const outcomes: unknown[] = [];
+  const settled = vi.fn(() => {
+    throw new Error('owner disposed');
+  });
   try {
     const apply = applyWorkspaceUpdateInParts({
       document: doc,
@@ -267,14 +268,11 @@ it('abandons the presentation of a write that stops midway, and releases its can
       } as typeof parts,
       origin: {},
       commit,
-      settled: (outcome) => {
-        outcomes.push(outcome);
-        throw new Error('history is gone');
-      },
+      settled,
     });
     await expect(apply.done).rejects.toBe(failure);
     expect(graph.getAllNodes().size).toBeGreaterThan(0);
-    expect(outcomes).toEqual([{ kind: 'aborted', error: failure }]);
+    expect(settled).toHaveBeenCalledOnce();
     expect(landing.claim).toHaveBeenCalled();
     expect(landing.cancel).toHaveBeenCalledOnce();
     expect(landing.end).not.toHaveBeenCalled();

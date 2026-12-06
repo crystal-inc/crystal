@@ -200,13 +200,17 @@ export interface ComponentSetLookup {
  */
 export function componentSetLookup(doc: WorkspaceSceneView, existed?: ReadonlySet<string>): ComponentSetLookup {
   const known = new Map<string, boolean>();
+  let nodePages: ((id: string) => readonly string[]) | undefined;
   return {
     names(value) {
       if (typeof value !== 'string') return false;
       if (existed?.has(value)) return true;
       let names = known.get(value);
       if (names === undefined) {
-        names = doc.getPages().some((page) => page.sceneGraph.getNode(value)?.components.componentSet !== undefined);
+        nodePages ??= doc.createNodePageLookup?.();
+        names = nodePages
+          ? nodePages(value).some((pageId) => doc.getPage(pageId)?.sceneGraph.getNode(value)?.components.componentSet !== undefined)
+          : doc.getPages().some((page) => page.sceneGraph.getNode(value)?.components.componentSet !== undefined);
         known.set(value, names);
       }
       return names;

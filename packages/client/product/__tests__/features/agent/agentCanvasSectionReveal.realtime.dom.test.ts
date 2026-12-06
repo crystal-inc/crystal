@@ -175,7 +175,6 @@ it.each([
         webSocketFactory: () => socket,
         createUpdateId: () => 'local-1',
         scheduleReconnect: () => () => {},
-        currentUserId: () => 'user-1',
       });
       closeDocument = () => client.dispose();
       const started = client.start();

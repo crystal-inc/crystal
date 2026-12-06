@@ -57,16 +57,12 @@ export function loopbackPreviewUrl(value: string): string | null {
 function fail(
   preview: CodeProjectPreview | null,
   reason: ExternalOpenFailure,
-  error: unknown,
 ): ExternalPreviewOutcome {
+  // Preview addresses, helper diagnostics and opener errors can carry secrets.
   devTrace('code-project.external-open.failed', () => ({
     projectId: preview?.ref.id ?? null,
     workspaceId: preview?.ref.workspaceId ?? null,
     reason,
-    error: (error instanceof Error ? error.message : String(error ?? '')).slice(
-      0,
-      500,
-    ),
   }));
   return { ok: false, reason };
 }
@@ -82,13 +78,17 @@ export function openLoopbackPreview(
 ): Promise<ExternalPreviewOutcome> | null {
   const url = loopbackPreviewUrl(address);
   if (!url) {
-    fail(preview, 'not-loopback', address);
+    fail(preview, 'not-loopback');
     return null;
   }
-  return openExternal(url).then(
-    (): ExternalPreviewOutcome => ({ ok: true, url }),
-    (error: unknown) => fail(preview, 'opener-rejected', error),
-  );
+  try {
+    return openExternal(url).then(
+      (): ExternalPreviewOutcome => ({ ok: true, url }),
+      () => fail(preview, 'opener-rejected'),
+    );
+  } catch {
+    return Promise.resolve(fail(preview, 'opener-rejected'));
+  }
 }
 
 /**
@@ -154,10 +154,7 @@ function start(
     stop = () => settle(STOPPED);
     const dispose = () => settle({ ok: false, reason: 'unavailable' });
     const timer = setTimeout(
-      () =>
-        settle(
-          fail(preview, 'start-timeout', preview.getSnapshot().runtime.step),
-        ),
+      () => settle(fail(preview, 'start-timeout')),
       EXTERNAL_PREVIEW_START_TIMEOUT_MS,
     );
     const unsubscribe = preview.subscribe(() => {
@@ -169,7 +166,7 @@ function start(
             ({ ok: false, reason: 'not-loopback' } as const),
         );
       else if (runtime.phase === 'failed')
-        settle(fail(preview, 'start-failed', runtime.error));
+        settle(fail(preview, 'start-failed'));
       else if (runtime.phase === 'stopped') settle(STOPPED);
     });
     preview.signal.addEventListener('abort', dispose, { once: true });

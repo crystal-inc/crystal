@@ -5,6 +5,7 @@ import {
 } from '@/features/product-analytics/ProductAnalyticsLifetime';
 import { useQueryClient } from '@tanstack/react-query';
 import { LoadingScreen } from '@/shared/app-shell/layouts/LoadingScreen';
+import { UnavailableScreen } from '@/shared/app-shell/layouts/UnavailableScreen';
 import { flushSync } from 'react-dom';
 import { OverlayProvider } from '@repo/ui-kit/overlays';
 import { reportMissingRecoveryImages } from '@/features/local-library/reportMissingRecoveryImages';
@@ -573,12 +574,6 @@ function ProductEditorLifetime({
         fetchDocument: documentFetch,
         resolveDocumentConfiguration: (id) =>
           createEditorResourceOrigin(auth.session, id),
-        currentUserId: () => {
-          const snapshot = auth.session.getSnapshot();
-          return snapshot.status === 'authenticated'
-            ? snapshot.principal.userId
-            : null;
-        },
       }}
     >
       {cacheOwner && (
@@ -796,14 +791,11 @@ function ProductRuntime({ composition }: ProductAppProps) {
               )}
             </ProductIdentityBoundary>
           ) : closeProtection === 'failed' ? (
-            <main>
-              <p role='alert'>
-                Crystal could not prepare local file protection.
-              </p>
-              <button onClick={() => window.location.reload()}>
-                Retry opening Crystal
-              </button>
-            </main>
+            <UnavailableScreen
+              title='Crystal could not prepare local file protection.'
+              retryLabel='Retry opening Crystal'
+              onRetry={RELOAD_ACTION.onClick}
+            />
           ) : (
             <LoadingScreen label='Opening Crystal…' />
           )}
@@ -890,7 +882,7 @@ function ProductServiceAcquisition({
     >
       <productServices.Require
         pending={<LoadingScreen label='Opening Crystal…' />}
-        failed={(error) => <p role='alert'>{error.message}</p>}
+        failed={(error) => <UnavailableScreen title={error.message} />}
       >
         <MountedProduct
           composition={composition}

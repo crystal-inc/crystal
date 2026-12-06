@@ -11,11 +11,6 @@ import {
 } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { AppShell, type WorkSurfaceTopExtension } from '@/shared/app-shell';
-import { getClientHost } from '@/platform';
-import {
-  connectNativeToolbarGlass,
-  type NativeToolbarGlassConnection,
-} from '../toolbarGlass';
 import { WORK_SURFACE_CORNER_RADIUS } from '@/shared/app-shell/metrics';
 import type { WorkSurfaceTabShape } from '@/shared/app-shell/components/work-surface-frame/contour';
 import {
@@ -57,7 +52,6 @@ export function connectPageTabWorkSurfaceGeometry(
   candidate: HTMLElement,
   frame: HTMLElement,
   onChange: GeometryListener,
-  onMeasure: () => void = () => undefined,
   /** The frame's outer corner radius — the corner the tab has to clear. */
   frameCornerRadius: number = WORK_SURFACE_CORNER_RADIUS,
 ): () => void {
@@ -99,7 +93,6 @@ export function connectPageTabWorkSurfaceGeometry(
       lastGeometry = geometry;
       onChange(geometry);
     }
-    onMeasure();
   };
   const measureCandidate = () => {
     cutout = measurePageTabWorkSurfaceCutout(
@@ -190,16 +183,25 @@ export function connectPageTabWorkSurfaceGeometry(
   const mutationObserver =
     layoutRoot && typeof MutationObserver !== 'undefined'
       ? new MutationObserver((records) => {
-          // The scrolling viewports' inline styles only control their fade.
-          // Their geometry changes are already tracked by ResizeObserver.
+          // The tab's label and trailing controls are in an absolutely positioned
+          // layer. Changes inside it cannot move the connected contour. Changes
+          // to the layer itself and to the titlebar's layout still matter.
           if (
             records.length > 0 &&
-            records.every(
-              (record) =>
+            records.every((record) => {
+              const target =
+                record.target instanceof Element
+                  ? record.target
+                  : record.target.parentElement;
+              if (!target) return false;
+              if (
                 record.attributeName === 'style' &&
-                record.target instanceof HTMLElement &&
-                record.target.matches('.editor-tab-viewport'),
-            )
+                target.matches('.editor-tab-viewport')
+              ) return true;
+              const content = target.closest('[data-page-tab-content]');
+              return content !== null &&
+                (target !== content || record.type !== 'attributes');
+            })
           )
             return;
           scheduleSettledFull();
@@ -290,29 +292,16 @@ export function PageTabWorkSurfaceBridge({
   const candidateElementRef = useRef<HTMLElement | null>(null);
   const frameElementRef = useRef<HTMLDivElement | null>(null);
   const disconnectRef = useRef<(() => void) | null>(null);
-  const disconnectNativeBlurRef = useRef<NativeToolbarGlassConnection | null>(
-    null,
-  );
   const [shape, setShape] = useState<WorkSurfaceTabShape | null>(null);
 
   const reconnect = useCallback(() => {
     disconnectRef.current?.();
     disconnectRef.current = null;
-    disconnectNativeBlurRef.current?.();
-    disconnectNativeBlurRef.current = null;
     setShape(null);
 
     const candidate = candidateElementRef.current;
     const frame = frameElementRef.current;
     if (!candidate || !frame) return;
-
-    const nativeGlass = getClientHost().toolbarGlass;
-    if (nativeGlass) {
-      disconnectNativeBlurRef.current = connectNativeToolbarGlass(
-        candidate,
-        nativeGlass,
-      );
-    }
 
     let previousShape: WorkSurfaceTabShape | null = null;
     disconnectRef.current = connectPageTabWorkSurfaceGeometry(
@@ -339,13 +328,6 @@ export function PageTabWorkSurfaceBridge({
         // when the tab connects, detaches, or changes dimensions.
         previousShape = { width, height, shoulderRadius, topRadius };
         setShape(previousShape);
-      },
-      () => {
-        // The contour is frame-local and can stay cached while a side panel
-        // moves the whole surface. AppKit backing views use absolute window
-        // coordinates, so refresh only their tiny marker rectangle on every
-        // scheduled measurement without publishing React geometry again.
-        disconnectNativeBlurRef.current?.refresh();
       },
       // Measured against the corner the frame actually draws, so the answer
       // needs no second pass when that corner is not the standard one.
@@ -380,7 +362,6 @@ export function PageTabWorkSurfaceBridge({
 
   useMountEffect(() => () => {
     disconnectRef.current?.();
-    disconnectNativeBlurRef.current?.();
   });
 
   const connected = shape !== null;

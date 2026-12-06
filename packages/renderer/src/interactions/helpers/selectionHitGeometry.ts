@@ -91,7 +91,7 @@ function segmentControls(
 }
 
 export interface BuildSelectionHitGeometryInputs {
-  selectedIds: Set<string>;
+  selectedIds: ReadonlySet<string>;
   graph: SceneGraphLike;
   presence: PresenceProvider;
   worldTransformCache: WorldTransformCache;

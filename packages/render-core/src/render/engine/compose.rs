@@ -988,6 +988,12 @@ pub(super) fn time_compose_passes(
         let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
             crate::diagnostics::functions::Function::ComposeSubmit,
         );
+        #[cfg(all(debug_assertions, target_os = "macos"))]
+        crate::diagnostics::native_interval::measure(
+            || state.ctx.flush_and_submit(),
+            |sample, interval| sample.compose_submit = interval,
+        );
+        #[cfg(not(all(debug_assertions, target_os = "macos")))]
         state.ctx.flush_and_submit();
     }
     crate::metrics::with_metrics(|m| m.flush_submit_us = crate::metrics::elapsed_us(t));
@@ -1375,6 +1381,8 @@ pub(super) fn blit_visible(
     // Linear sampling so a stretched stale tile is smoothly interpolated rather
     // than blocky during the (brief) window before the crisp re-bake lands.
     let sampling = SamplingOptions::from(FilterMode::Linear);
+    #[cfg(all(target_os = "macos", feature = "metal"))]
+    super::zoom_preview::draw(state, &vp, sampling);
 
     // Order: stale (factor ≠ current) tiles first as the blurry backdrop, then
     // current-factor tiles on top so re-baked tiles sharpen the view progressively.

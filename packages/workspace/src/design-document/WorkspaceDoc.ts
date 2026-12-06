@@ -383,6 +383,9 @@ export interface WorkspaceRuntimeAttachmentState {
 
 let nextInstanceId = 0;
 const IMPORTED_IMAGE_ORIGIN = Symbol('imported-image-resources');
+/** Agent writes carry descriptive scene provenance and never register with user history. */
+export const AGENT_WRITE_ORIGIN = { kind: 'agent' } as const;
+
 const DRAG_ORIGIN: LocalOrigin = { kind: 'drag' };
 /** Seeding writes of a compact document: never tracked by history. */
 const COMPACT_BOOTSTRAP_ORIGIN: LocalOrigin = { kind: 'bootstrap' };
@@ -2748,9 +2751,10 @@ export class WorkspaceDoc {
       [META, this.yMeta],
       [PLUGIN_DATA, this.yPluginData],
     ]);
+    const target = new YjsHistoryTarget(this.ydoc, historyRoots);
     const binding = {
-      manager: new HistoryManager({ mergeText: mergeYjsTextChanges }),
-      target: new YjsHistoryTarget(this.ydoc, historyRoots),
+      manager: new HistoryManager({ mergeText: mergeYjsTextChanges, target }),
+      target,
     };
     const undo = this.undoFactory
       ? this.undoFactory(this, binding, this.ydoc, historyRoots)
@@ -3058,7 +3062,7 @@ export class WorkspaceDoc {
       },
     ]);
     const binding = {
-      manager: new HistoryManager({ mergeText: mergeYjsTextChanges }),
+      manager: new HistoryManager({ mergeText: mergeYjsTextChanges, target }),
       target,
     };
     const undo = this.undoFactory

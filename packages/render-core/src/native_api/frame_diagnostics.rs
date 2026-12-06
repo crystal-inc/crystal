@@ -7,7 +7,7 @@ use crate::trace::NumericSample;
 
 pub const SITE_ID: u16 = 19;
 pub const SCOPE_ID: u16 = 20;
-const BASE_METRIC_COUNT: usize = 99;
+const BASE_METRIC_COUNT: usize = 110;
 // Wire IDs are stable identities, independent of compact sample positions.
 const FIRST_FUNCTION_METRIC_ID: u64 = 115;
 // Published ID 179 remains dropped_scopes; new function metrics append after it.
@@ -142,6 +142,17 @@ pub fn frame_diagnostic_samples(
             FIRST_PROGRAM_METRIC_ID + 4,
             metrics.program_pointer_live_visible as u64,
         ), // program_pointer_live_visible (count)
+        sample(1101, text.longest_tile_flush.start_mach_ticks),
+        sample(1102, text.longest_tile_flush.elapsed_mach_ticks),
+        sample(1103, text.longest_tile_flush.thread_cpu_us.unwrap_or(0)),
+        sample(1104, text.longest_tile_flush.thread_cpu_us.is_some() as u64),
+        sample(1105, text.longest_tile_flush.batch_ordinal as u64),
+        sample(1106, text.longest_tile_flush.tiles as u64),
+        sample(1107, text.longest_tile_flush.continuation as u64),
+        sample(1111, text.compose_submit.start_mach_ticks),
+        sample(1112, text.compose_submit.elapsed_mach_ticks),
+        sample(1113, text.compose_submit.thread_cpu_us.unwrap_or(0)),
+        sample(1114, text.compose_submit.thread_cpu_us.is_some() as u64),
     ];
     let mut out = [sample(0, 0); METRIC_COUNT];
     out[..BASE_METRIC_COUNT].copy_from_slice(&base);
@@ -262,6 +273,11 @@ mod tests {
         let mut text = TextDiagnosticsSnapshot::default();
         text.overrides.layout_ms = 1.125;
         text.overrides.layouts = u64::MAX;
+        text.compose_submit = crate::diagnostics::native_interval::NativeInterval {
+            start_mach_ticks: 4_510_021_342,
+            elapsed_mach_ticks: 3_442_200,
+            thread_cpu_us: Some(0),
+        };
         text.functions.functions[crate::diagnostics::functions::Function::GridQuery as usize] =
             crate::diagnostics::functions::Measurement {
                 calls: 7,
@@ -294,6 +310,10 @@ mod tests {
             ("text.overrides.layouts", 9_007_199_254_740_991),
             ("native.cycle_us", 42000),
             ("function.dropped_scopes", 17),
+            ("compose_submit.start_mach_ticks", 4_510_021_342),
+            ("compose_submit.elapsed_mach_ticks", 3_442_200),
+            ("compose_submit.thread_cpu_us", 0),
+            ("compose_submit.thread_cpu_observed", 1),
             ("function.tile_eviction.calls", 3),
             ("function.tile_eviction.inclusive_us", 8),
             ("function.tile_eviction.self_us", 5),

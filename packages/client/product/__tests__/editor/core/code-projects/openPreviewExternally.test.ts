@@ -111,19 +111,22 @@ it('gives up without opening when the start fails', async () => {
   openPreviewExternally(f.entry, openExternal);
   f.entry.open();
   await vi.advanceTimersByTimeAsync(0);
-  f.setRuntime({ phase: 'failed', error: 'exit 1' });
+  f.setRuntime({
+    phase: 'failed',
+    error: 'Start failed with token=test-token',
+  });
   await vi.advanceTimersByTimeAsync(700);
   const polled = f.commands.length;
   f.setRuntime({ phase: 'ready', url: 'http://localhost:1' });
   await vi.advanceTimersByTimeAsync(10_000);
   expect(f.commands).toHaveLength(polled);
   expect(openExternal).not.toHaveBeenCalled();
-  expect(traced()).toMatchObject([
+  expect(traced()).toEqual([
     {
       event: 'code-project.external-open.failed',
       projectId: 'app',
+      workspaceId: 'canvas',
       reason: 'start-failed',
-      error: 'exit 1',
     },
   ]);
 });
@@ -135,14 +138,21 @@ it('stops waiting for a start that never becomes ready', async () => {
   openPreviewExternally(f.entry, openExternal);
   f.entry.open();
   await vi.advanceTimersByTimeAsync(0);
-  f.setRuntime({ phase: 'waiting', step: 'Waiting for the server' });
+  f.setRuntime({ phase: 'waiting', step: 'Waiting with token=test-token' });
   await vi.advanceTimersByTimeAsync(EXTERNAL_PREVIEW_START_TIMEOUT_MS);
   const polled = f.commands.length;
   f.setRuntime({ phase: 'ready', url: 'http://localhost:1' });
   await vi.advanceTimersByTimeAsync(10_000);
   expect(f.commands).toHaveLength(polled);
   expect(openExternal).not.toHaveBeenCalled();
-  expect(traced()).toMatchObject([{ reason: 'start-timeout' }]);
+  expect(traced()).toEqual([
+    {
+      event: 'code-project.external-open.failed',
+      projectId: 'app',
+      workspaceId: 'canvas',
+      reason: 'start-timeout',
+    },
+  ]);
 });
 
 it('answers at once, holding nothing, once the account is gone', async () => {
@@ -255,21 +265,42 @@ it('answers a caller that already withdrew at once, holding nothing', async () =
   expect(openExternal).not.toHaveBeenCalled();
 });
 
-it('reports an opener that rejects, and refuses a remote address', async () => {
+it('records failure reasons without opener errors or refused addresses', async () => {
   const openExternal = vi.fn(async (_url: string) => {
-    throw new Error('denied');
+    throw new Error('Opening was denied with token=test-token');
   });
   const opening = openLoopbackPreview('http://localhost:3000', openExternal);
-  expect(openLoopbackPreview('https://example.com', openExternal)).toBeNull();
+  expect(
+    openLoopbackPreview(
+      'https://user:test-password@localhost:3000',
+      openExternal,
+    ),
+  ).toBeNull();
   await expect(opening).resolves.toEqual({
     ok: false,
     reason: 'opener-rejected',
   });
   expect(openExternal).toHaveBeenCalledOnce();
-  expect(traced()).toMatchObject([
-    { reason: 'not-loopback', error: 'https://example.com' },
-    { reason: 'opener-rejected', error: 'denied' },
+  const context = {
+    event: 'code-project.external-open.failed',
+    projectId: null,
+    workspaceId: null,
+  };
+  expect(traced()).toEqual([
+    { ...context, reason: 'not-loopback' },
+    { ...context, reason: 'opener-rejected' },
   ]);
+});
+
+it('resolves to opener-rejected when the system browser throws synchronously', async () => {
+  const openExternal = vi.fn((_url: string) => {
+    throw new Error('Browser is unavailable');
+  });
+  const opening = openLoopbackPreview('http://localhost:3000', openExternal);
+  await expect(opening).resolves.toEqual({
+    ok: false,
+    reason: 'opener-rejected',
+  });
 });
 
 it.each([

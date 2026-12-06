@@ -183,6 +183,8 @@ export type NodeOp = 'added' | 'removed' | 'recreated' | 'touched';
 
 interface ObserverNodeChange {
   op: NodeOp;
+  /** All wire edits on this existing node were direct placement writes. */
+  placementOnly?: boolean;
   touched: Set<keyof NodeComponents> | undefined;
   /** True only if every touched transform field was a direct x/y write. */
   positionOnly: boolean | undefined;
@@ -323,6 +325,11 @@ export function scanEvents(
     if (op === 'removed') continue;
 
     const prefixes = change?.touched ?? new Set<keyof NodeComponents>();
+    let placementOnly =
+      (!change || change.placementOnly === true) &&
+      event.path.length === 1 &&
+      keyChanges !== null &&
+      keyChanges.size > 0;
     if (keyChanges?.size === 0) transformOnly = false;
     const nestedComponent =
       event.path.length >= 2 ? componentPrefixOf(String(event.path[1])) : null;
@@ -336,6 +343,7 @@ export function scanEvents(
       positionOnly = false;
     }
     for (const key of changedKeys) {
+      if (placementOnly && !isPlacementKey(key)) placementOnly = false;
       const positionKey = key === TRANSFORM_X || key === TRANSFORM_Y;
       const component = positionKey ? 'transform' : componentPrefixOf(key);
       if (event.path.length < 2 && component === null)
@@ -379,11 +387,13 @@ export function scanEvents(
     // Update one row after the complete event; no separate per-field maps.
     if (change?.touched === undefined) touchedCount++;
     if (change) {
+      change.placementOnly = placementOnly;
       change.touched = prefixes;
       change.positionOnly = positionOnly;
     } else {
       nodeChanges.set(nodeId, {
         op: 'touched',
+        placementOnly,
         touched: prefixes,
         positionOnly,
       });

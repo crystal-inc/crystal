@@ -48,6 +48,7 @@ export interface LocalAgentEditorRequestDeps {
   findDocument(documentId: string): WorkspaceDoc | undefined;
   /** The canvas's canonical text metrics, read per request; `null` until it is ready. */
   provider(): TextLayoutMetricsProvider | null;
+  renderAgentLook?: ClientHost['renderAgentLook'];
   measureAgentGeometry?: ClientHost['measureAgentGeometry'];
   rasterizer(): SceneRasterizerV1;
   /** The host's program compile check, if it has one. */
@@ -166,15 +167,10 @@ async function answer(
   if (request.op === 'geometry') {
     const provider = deps.provider();
     const geometryDeps = { provider, fonts: deps.fonts, signal, observer };
-    // At the helper's revision the open canvas holds the request; no text is read.
-    if (!requestSnapshotOnly && request.revision !== undefined) {
-      const live = await measureRevisionGeometry(request, { ...geometryDeps, liveCanvas: deps.canvas?.(doc) });
-      if (live) return live;
-      signal.throwIfAborted();
-    }
-    if (provider && deps.measureAgentGeometry) {
-      // The worker only moves the work off this thread: when it cannot answer,
-      // this thread measures, as it always could.
+    const revisionOnly = !requestSnapshotOnly && request.revision !== undefined && request.crystal.length === 0;
+    if (provider && deps.measureAgentGeometry && !revisionOnly) {
+      // The helper supplies the design at its revision. Let the host measure
+      // that source without synchronously certifying the open canvas first.
       const measured = await deps
         .measureAgentGeometry(
           request, provider,
@@ -190,6 +186,11 @@ async function answer(
       signal.throwIfAborted();
       if (measured) return measured;
     }
+    if (!requestSnapshotOnly && request.revision !== undefined) {
+      const live = await measureRevisionGeometry(request, { ...geometryDeps, liveCanvas: deps.canvas?.(doc) });
+      if (live) return live;
+      signal.throwIfAborted();
+    }
     return measureLocalGeometry(request, {
       ...geometryDeps,
       liveCanvas: requestSnapshotOnly ? undefined : deps.canvas?.(doc),
@@ -198,9 +199,10 @@ async function answer(
   const reader = getWorkspaceDocumentImageReader(doc);
   const loadImage = (key: string) => reader ? reader(key) : doc.loadImage(key);
   return renderLocalLook(request, {
-    provider: deps.provider(),
-    rasterizer: deps.rasterizer(),
-    liveCanvas: requestSnapshotOnly ? undefined : deps.canvas?.(doc),
+    get provider() { return deps.provider(); },
+    get rasterizer() { return deps.rasterizer(); },
+    renderOffThread: deps.renderAgentLook,
+    get liveCanvas() { return requestSnapshotOnly ? undefined : deps.canvas?.(doc); },
     observer,
     fonts: deps.fonts,
     signal,
@@ -218,10 +220,10 @@ async function answer(
 
 /** Keep the host's off-thread geometry warm while the editor answers agent requests. */
 export function retainLocalAgentEditorWork(): () => void {
-  return (
-    getClientHost().retainAgentGeometry?.(getActiveTextLayoutMetricsProvider()) ??
-    (() => {})
-  );
+  const host = getClientHost();
+  const geometry = host.retainAgentGeometry?.(getActiveTextLayoutMetricsProvider());
+  const look = host.retainAgentLook?.();
+  return () => { geometry?.(); look?.(); };
 }
 
 /** The editor's handler over its open local documents: canvas metrics, fonts and renderer. */
@@ -232,6 +234,7 @@ export function createLocalAgentEditorRequestHandler(
   const deps: LocalAgentEditorRequestDeps = {
     findDocument,
     provider: getActiveTextLayoutMetricsProvider,
+    renderAgentLook: getClientHost().renderAgentLook,
     measureAgentGeometry: getClientHost().measureAgentGeometry,
     canvas: (doc) => {
       const canvas = mainCanvasSession.read()?.session;

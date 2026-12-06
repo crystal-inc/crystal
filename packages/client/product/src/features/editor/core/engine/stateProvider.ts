@@ -10,6 +10,7 @@ import {
   type WorkspaceMutationContext,
 } from '@repo/workspace';
 import type { SceneGraphsByPage } from '@repo/engine/scene';
+import { createGeometryTokenChangeReader } from '../tokens/createGeometryTokenChangeReader';
 import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 import type { PresenceProvider } from '@repo/renderer';
 import { getCurrentLocalScene } from './currentLocalScene';
@@ -670,6 +671,11 @@ export function createStateProvider(
     removeComponent: (nodeId, key) => getGraph().removeComponent(nodeId, key),
 
     // Tokens
+    createGeometryTokenChangeReader: (graph) => {
+      const doc = getDocument();
+      const page = findScenePage(doc, graph);
+      return doc && page ? createGeometryTokenChangeReader(doc, page) : undefined;
+    },
     getTokenStore: () => {
       const doc = getDocument();
       return doc?.tokenStore ?? null;

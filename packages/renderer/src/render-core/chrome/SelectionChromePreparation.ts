@@ -1,5 +1,5 @@
 import { ChromeSourceSubscriptions } from './ChromeSourceSubscriptions';
-import { holdsStaged } from '../../core/arrivalStaging/holdsStaged';
+import { withoutStaged } from '../../core/arrivalStaging/withoutStaged';
 import {
   isCanonicalSelectionProvider,
   type CanonicalSelectionSpatialFold,
@@ -187,15 +187,6 @@ function qualifyInitialGeometry(
     }
   }
   return true;
-}
-/** The selected nodes no landing or departure holds off the canvas. */
-function withoutStaged(
-  ids: ReadonlySet<string>,
-  staging: SharedEngineContext['staging'],
-): ReadonlySet<string> {
-  if (!holdsStaged(staging)) return ids;
-  const shown = [...ids].filter((id) => !staging.isStaged(id));
-  return shown.length === ids.size ? ids : new Set(shown);
 }
 function canCarryGeometryPolicy(
   seed: PolicySeed,

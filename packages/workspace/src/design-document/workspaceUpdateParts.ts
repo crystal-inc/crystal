@@ -1,6 +1,7 @@
 import * as Y from 'yjs';
 import { devTrace } from '@repo/shared';
 import { NODES, projectParentLinksInSteps, readHierarchyParent } from '@repo/engine/scene';
+import { PAGE_EMPTY_CANVAS_INTRO_PENDING } from './pageKeys';
 import { PAGES } from './workspaceRoots';
 
 /** A part this many times what it was asked for defeats the pacing; reported. */
@@ -57,7 +58,8 @@ export interface WorkspaceUpdateParts {
  * The update is decoded once, over the first parts, and its structs are
  * integrated as decoded. Deletes in nodes the update writes nothing into
  * follow, node by node; removed nodes go children first; deletes outside any
- * node go last.
+ * node go last, except a page's consumed empty-canvas intro, which belongs
+ * with the first nodes its observers will see.
  *
  * Structs integrate in clock order per client, so a part closes only where no
  * node it touches has writes further on: writes that visit the same nodes
@@ -142,6 +144,8 @@ class UpdateParts implements WorkspaceUpdateParts {
   private assignment: Generator<void, void, void> | null = null;
   private assigned = false;
   private readonly deletes = new Map<Owner, Deletes>();
+  /** An existing page marker the incoming delete set actually removes, by its node map. */
+  private readonly introDeletes = new Map<Y.Map<unknown>, Y.Item>();
   private readonly ownerless: Deletes = { ranges: [], clocks: 0 };
   private readonly removed: RemovedNodesByPage = new Map();
   private readonly removedOwners = new Set<Owner>();
@@ -451,6 +455,13 @@ class UpdateParts implements WorkspaceUpdateParts {
             held = false;
             const role = struct instanceof Y.Item ? this.storeRole(struct) : OTHER;
             if (role.kind === 'node' && struct.id.clock === at) this.noteRemoved(struct as Y.Item, role.owner!);
+            if (struct instanceof Y.Item && struct.parentSub === PAGE_EMPTY_CANVAS_INTRO_PENDING) {
+              const page = struct.parent;
+              if (page instanceof Y.Map && page._item?.parent === this.pagesRoot) {
+                const nodes = page.get(NODES);
+                if (nodes instanceof Y.Map) this.introDeletes.set(nodes, struct);
+              }
+            }
             this.assign(role.owner, client, at, stop - at);
           }
           at = stop;
@@ -554,7 +565,23 @@ class UpdateParts implements WorkspaceUpdateParts {
       }));
     }
     return {
-      apply: (origin) => Y.applyUpdateStructs(ydoc, structs, ds, origin),
+      apply: (origin) => {
+        if (this.introDeletes.size === 0) return Y.applyUpdateStructs(ydoc, structs, ds, origin);
+        // Consume only the marker named by this update, in the same transaction
+        // as the page's first nodes. Otherwise the page observer publishes a
+        // second removal before the remote delete set reaches the tail.
+        Y.transact(ydoc, (transaction) => {
+          Y.applyUpdateStructs(ydoc, structs, ds, origin);
+          for (const type of transaction.changed.keys()) {
+            if (!(type instanceof Y.Map) || type.size === 0) continue;
+            const marker = this.introDeletes.get(type);
+            if (marker) {
+              marker.delete(transaction);
+              this.introDeletes.delete(type);
+            }
+          }
+        }, origin, false);
+      },
       size,
     };
   }
@@ -779,19 +806,24 @@ type RemovalOrder = [Owner[], Map<string, string[]>];
  */
 function* removalOrder(removed: RemovedNodesByPage): Generator<void, RemovalOrder, void> {
   const roots = new Map<string, string[]>();
-  const parentsByPage: Map<string, string | null>[] = [];
+  const parentsByOwner = new Map<Owner, Owner[]>();
   const pendingChildren = new Map<Owner, number>();
   let visits = 0;
   for (const [pageId, nodes] of removed) {
     // Each node's parent link is read once, here.
     const parents = yield* projectParentLinksInSteps(nodes, SCAN_STEP);
-    parentsByPage.push(parents);
     const pageRoots: string[] = [];
     for (const [id, parentId] of parents) {
       if (++visits % SCAN_STEP === 0) yield;
       pendingChildren.set(id, pendingChildren.get(id) ?? 0);
-      if (parentId === null) pageRoots.push(id);
-      else pendingChildren.set(parentId, (pendingChildren.get(parentId) ?? 0) + 1);
+      if (parentId === null) {
+        pageRoots.push(id);
+      } else {
+        pendingChildren.set(parentId, (pendingChildren.get(parentId) ?? 0) + 1);
+        const ownerParents = parentsByOwner.get(id);
+        if (ownerParents) ownerParents.push(parentId);
+        else parentsByOwner.set(id, [parentId]);
+      }
     }
     roots.set(pageId, pageRoots);
   }
@@ -806,9 +838,10 @@ function* removalOrder(removed: RemovedNodesByPage): Generator<void, RemovalOrde
     const owner = ready[next]!;
     order.push(owner);
     pendingChildren.delete(owner);
-    for (const parents of parentsByPage) {
-      const parentId = parents.get(owner);
-      if (parentId == null) continue;
+    const parents = parentsByOwner.get(owner);
+    if (!parents) continue;
+    for (const parentId of parents) {
+      if (++visits % SCAN_STEP === 0) yield;
       const remaining = pendingChildren.get(parentId)! - 1;
       if (remaining === 0) ready.push(parentId);
       else pendingChildren.set(parentId, remaining);

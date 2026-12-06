@@ -233,7 +233,6 @@ pub(super) fn decode_referenced_assets(
         frame_start_ms + decode_deadline_ms,
     );
     state.resource_needs.uploads_pending = false;
-    state.resource_needs.pending_uploads.clear();
     state.resource_needs.animation_uploads_pending = false;
     state.resource_needs.animation_images = state.animation_player.image_needs(
         &state.animation_clips,
@@ -341,7 +340,6 @@ pub(super) fn decode_referenced_assets(
                     state.resource_needs.animation_uploads_pending = true;
                 } else {
                     state.resource_needs.uploads_pending = true;
-                    state.resource_needs.pending_uploads.insert(asset_id);
                 }
                 continue;
             }
@@ -380,7 +378,6 @@ pub(super) fn decode_referenced_assets(
                             state.resource_needs.animation_uploads_pending = true;
                         } else {
                             state.resource_needs.uploads_pending = true;
-                            state.resource_needs.pending_uploads.insert(asset_id);
                         }
                     }
                     UploadOutcome::Skipped => {}

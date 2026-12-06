@@ -54,9 +54,12 @@ export class RecentChanges {
     positionOnly: boolean | undefined,
     fullUpdate: boolean,
     previous?: BaseNode,
+    siblingOrderOnly = false,
   ): void {
     this.changedNodeIds.add(id);
-    this.journal.recordTouchedChange(id, prefixes, positionOnly, fullUpdate);
+    this.journal.recordTouchedChange(
+      id, prefixes, positionOnly, fullUpdate, undefined, siblingOrderOnly,
+    );
     for (const reader of this.readers)
       reader.recordTouchedChange(
         id,
@@ -64,6 +67,7 @@ export class RecentChanges {
         positionOnly,
         fullUpdate,
         previous,
+        siblingOrderOnly,
       );
   }
 

@@ -35,7 +35,7 @@ afterEach(async () => { cleanup(); for (const release of releases.splice(0)) awa
 function Panel({ documentId }: { documentId: string }) {
   const chat = useAgentChatCore({ documentId, sessionId: 'local-session', draftModelId: null, onOpenSession: () => {}, onNewChat: () => {} });
   const ref = useRef<AiPromptEditorHandle>(null);
-  return <AgentChat.Provider value={{ ...chat, actions: { ...chat.actions, undoTurn: async () => {}, zoomToFrame: () => {} }, meta: { ...chat.meta, undoableTurnIds: new Set<string>(), renderLookImage: () => null } }} composerRef={ref}>
+  return <AgentChat.Provider value={{ ...chat, actions: { ...chat.actions, zoomToFrame: () => {} }, meta: { ...chat.meta, renderLookImage: () => null } }} composerRef={ref}>
     <AgentChat.Composer />
     <button onClick={() => chat.actions.attachLink('https://example.com/reference')}>Attach URL</button>
   </AgentChat.Provider>;

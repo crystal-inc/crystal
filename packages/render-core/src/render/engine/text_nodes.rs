@@ -434,12 +434,11 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
             }
         }
     }
-    if !restored.is_empty() {
-        state.invalidate_text_paint_commands(restored);
-    }
     let outgoing: Vec<u32> = state.text_layout.keys()
         .filter(|id| !visible.contains(id)).copied().collect();
-    if !outgoing.is_empty() {state.invalidate_text_paint_commands(outgoing.iter().copied());}
+    if !restored.is_empty() || !outgoing.is_empty() {
+        state.invalidate_text_recordings(restored.into_iter().chain(outgoing.iter().copied()));
+    }
     for id in outgoing {
         let cached = state.text_layout.remove(&id).expect("outgoing layout");
         if layout_is_current(&state.pool, &state.modifiers, id, &cached) {
@@ -655,7 +654,11 @@ pub(super) fn refresh_text_node_paints(
 
 /// Publish through the same invalidation path for frame preparation and local reads.
 fn publish_text_layout_batch(state: &mut RenderState, fresh: TextLayoutCache, result: TextLayoutBatchResult) {
-    if !fresh.is_empty() {state.invalidate_text_paint_commands(fresh.keys().copied());}
+    if !fresh.is_empty() {
+        // Previously drawn tiles may contain a placeholder or the old glyph paints.
+        state.invalidate_zoom_preview();
+        state.invalidate_text_recordings(fresh.keys().copied());
+    }
 
     #[cfg(debug_assertions)]
     let _reindex_timer = PhaseTimer::start(Phase::Reindex);

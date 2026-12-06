@@ -192,7 +192,7 @@ describe('connectPageTabWorkSurfaceGeometry', () => {
     vi.useRealTimers();
   });
 
-  it('reports an absolute-position measurement when cached contour geometry is unchanged', () => {
+  it('keeps the frame-local contour when the frame and tab translate together', () => {
     vi.useFakeTimers();
     const frames = installAnimationFrameQueue();
     vi.stubGlobal('ResizeObserver', ResizeObserverStub);
@@ -214,21 +214,18 @@ describe('connectPageTabWorkSurfaceGeometry', () => {
     frame.getBoundingClientRect = () =>
       DOMRect.fromRect({ x: frameLeft, y: 42, width: 900, height: 600 });
     const onChange = vi.fn();
-    const onMeasure = vi.fn();
+    const measureFrame = vi.spyOn(frame, 'getBoundingClientRect');
 
     const disconnect = connectPageTabWorkSurfaceGeometry(
       candidate,
       frame,
       onChange,
-      onMeasure,
     );
     for (let index = 0; index < 14; index += 1) frames.flush();
     onChange.mockClear();
-    onMeasure.mockClear();
+    measureFrame.mockClear();
 
-    // Both elements move by the same amount, so the frame-local cutout is
-    // still valid. Native backing views nevertheless need their new absolute
-    // screen position even though React geometry must remain untouched.
+    // Both elements move by the same amount, so the frame-local cutout is still valid.
     candidateLeft = 400;
     frameLeft = 180;
     const frameObserver = ResizeObserverStub.instances[1]!;
@@ -236,7 +233,7 @@ describe('connectPageTabWorkSurfaceGeometry', () => {
     frames.flush();
 
     expect(onChange).not.toHaveBeenCalled();
-    expect(onMeasure).toHaveBeenCalledOnce();
+    expect(measureFrame).toHaveBeenCalledOnce();
 
     disconnect();
     vi.useRealTimers();

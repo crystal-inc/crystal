@@ -258,7 +258,7 @@ describe('setPropertySource composite lifecycle', () => {
     }
   });
 
-  it('retains a composite binding and reports missing-reference when its Token is deleted', async () => {
+  it('clears a restored composite diagnostic without replacing an overridden part', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'composite-deleted-token-diagnostic',
     });
@@ -325,6 +325,24 @@ describe('setPropertySource composite lifecycle', () => {
         ),
       );
       expect(materializedTargets).toEqual(['paint', 'width', 'style']);
+      const brandId = parseTokenId('brand-color');
+      doc.tokenStore.setToken('tokens', brandId, {
+        id: brandId,
+        setId: 'tokens',
+        path: 'brand',
+        name: 'brand',
+        type: 'color',
+        value: { type: 'color', source: '#00ff00' },
+      });
+      const paint = {
+        pageId: page.id,
+        sceneTarget: { kind: 'node', nodeId: rect.id },
+        bindingTarget: { kind: 'stroke', strokeKey: 'outline', field: 'paint' },
+      } as const;
+      const override = await runner.run('Override stroke color', (mutation) =>
+        setPropertySource(doc, mutation, { ...paint, authoredSource: '{brand}' }),
+      );
+      expect(override.ok && override.value.ok).toBe(true);
 
       const result = await runner.run('Delete border Token', (mutation) => {
         mutation.tokens().removeToken(tokenId);
@@ -357,6 +375,9 @@ describe('setPropertySource composite lifecycle', () => {
         code: 'missing-reference',
         consumerAddress: address,
       });
+      await doc.undo.undoAsync();
+      expect(doc.propertySourceDiagnostics.get(address)).toBeUndefined();
+      expect(doc.valueSourceIndex.getSource(paint)).toMatchObject({ source: '{brand}' });
     } finally {
       await doc.destroy();
     }

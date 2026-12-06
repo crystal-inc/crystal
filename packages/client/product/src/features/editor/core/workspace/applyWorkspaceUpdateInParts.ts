@@ -51,11 +51,6 @@ export interface PartedWorkspaceApply {
   hurry(): void;
 }
 
-/** How a parted write ended: every part in, or stopped with some of it in. */
-export type PartedApplyOutcome =
-  | { readonly kind: 'applied' }
-  | { readonly kind: 'aborted'; readonly error: unknown };
-
 /** A document destroyed while a write it accepted was still integrating. */
 export class WorkspaceDestroyedDuringApplyError extends Error {
   constructor() {
@@ -170,7 +165,7 @@ export function applyWorkspaceUpdateInParts({
   parts: WorkspaceUpdateParts;
   origin: object;
   commit: WorkspaceCanonicalCommit;
-  settled?: (outcome: PartedApplyOutcome) => void;
+  settled?: () => void;
   applied?: () => void;
 }): PartedWorkspaceApply {
   const observation = beginWorkspaceCanonicalApply(document, commit);
@@ -224,12 +219,12 @@ export function applyWorkspaceUpdateInParts({
   const write = trackWrite(document, done);
   // Every release runs whatever an earlier one throws: a destroyed document
   // must not keep its landings or its deferred compaction.
-  const end = (outcome: PartedApplyOutcome, release: () => void) => {
+  const end = (release: () => void) => {
     if (finished) return;
     finished = true;
     document.ydoc.off('destroy', onDestroy);
     try {
-      settled?.(outcome);
+      settled?.();
     } catch (error) {
       // The owner's own failure must not leave the write half-released.
       console.error('[parted apply] settling the write failed', error);
@@ -243,7 +238,7 @@ export function applyWorkspaceUpdateInParts({
   };
   const abort = (error: unknown) => {
     try {
-      end({ kind: 'aborted', error }, () => {
+      end(() => {
         try {
           releaseCanvas((landing) => landing.cancel());
         } finally {
@@ -312,7 +307,7 @@ export function applyWorkspaceUpdateInParts({
       );
       if (ports.length > 0) claim(ports, touched);
       if (spent) {
-        end({ kind: 'applied' }, () => {
+        end(() => {
           releaseCanvas((landing) => landing.end());
           observation.finish();
           applied?.();

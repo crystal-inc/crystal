@@ -75,7 +75,7 @@ export interface AutoLayoutCanvasState {
 /** What the resolver reads; the accessibility mirror supplies a settled subset. */
 export type AutoLayoutCanvasContext = Pick<
   SharedEngineContext,
-  'presence' | 'localScene' | 'worldTransformCache'
+  'presence' | 'localScene' | 'worldTransformCache' | 'staging'
 > & {
   readonly state: Pick<
     CanvasStateProvider,
@@ -271,6 +271,19 @@ function sameDeps(a: readonly unknown[], b: readonly unknown[]): boolean {
   return true;
 }
 
+function containsPoint(
+  point: Point,
+  worldAffine: Affine2D,
+  { width, height }: { readonly width: number; readonly height: number },
+): boolean {
+  try {
+    const local = mapAffinePoint(invertAffine(worldAffine), point);
+    return local.x >= 0 && local.y >= 0 && local.x <= width && local.y <= height;
+  } catch {
+    return false;
+  }
+}
+
 function resolveCanvasState(
   context: AutoLayoutCanvasContext,
   point: Point | null,
@@ -278,7 +291,7 @@ function resolveCanvasState(
   activeHit: AutoLayoutCanvasHit | null,
   preparedRead?: RendererSceneRead,
 ): AutoLayoutCanvasState | null {
-  const { state } = context;
+  const { staging, state } = context;
   const selection = state.getSelection();
   const presence = context.presence.getLocalPresence();
   if (
@@ -346,6 +359,7 @@ function resolveCanvasState(
       readChildren = () => {
         const children: BaseNode[] = [];
         for (const id of graph.getChildIds(source.id)) {
+          if (staging?.isStaged(id)) continue;
           const child = graph.getNode(id);
           if (!child) continue;
           children.push(child);
@@ -439,26 +453,38 @@ function resolveCanvasState(
     selected: boolean,
   ): SettledCanvasTarget | null => {
     const frameId = target.kind === 'node' ? target.nodeId : target.instanceId;
+    if (staging?.isStaged(frameId)) return null;
     const source = graph.getNode(frameId);
     if (!source) return null;
     // Plain frames have no spacing chrome. A component occurrence can inherit
     // it from its variant, so its effective layout still needs resolution.
     if (!source.components.instance && !source.components.children?.flexLayout)
       return null;
+    if (
+      point && selected && !activeHit && !source.components.instance &&
+      !containsPoint(point, nodeWorldAffine(graph, source.id), source.components.transform)
+    )
+      return null;
     const ancestors = graph.getAncestors(source.id);
+    if (staging && ancestors.some(({ id }) => staging.isStaged(id))) return null;
     const key = `${sceneTargetKey(target)}\0${selected}`;
     const deps: unknown[] = [scale, source, ...ancestors];
     if (source.components.instance) {
       // An occurrence also reads its component sources: key it on revisions.
+      const components = state.getComponentIndex();
+      const componentRevision = components.getRevision?.();
+      if (componentRevision === undefined)
+        return { key, deps, ...settleTarget(target, selected, source, ancestors) };
       deps.push(
         committed.getVersion(),
         context.localScene.getRevision(),
         presence,
-        state.getComponentIndex(),
+        components,
+        componentRevision,
       );
     } else if (target.kind === 'node') {
       for (const id of graph.getChildIds(source.id))
-        deps.push(id, graph.getNode(id));
+        if (!staging?.isStaged(id)) deps.push(id, graph.getNode(id));
     }
     const cached = settledTargets.get(committed) ?? [];
     const reuse = cached.find(
@@ -487,17 +513,8 @@ function resolveCanvasState(
     const base = settled?.state;
     if (!settled?.box || !base) return null;
     const { geometry, handles, worldAffine } = base;
-    if (point && selected && !activeHit) {
-      let local: Point;
-      try {
-        local = mapAffinePoint(invertAffine(worldAffine), point);
-      } catch {
-        return null;
-      }
-      const { width, height } = settled.box;
-      if (local.x < 0 || local.y < 0 || local.x > width || local.y > height)
-        return null;
-    }
+    if (point && selected && !activeHit && !containsPoint(point, worldAffine, settled.box))
+      return null;
     return {
       ...base,
       editHit: point

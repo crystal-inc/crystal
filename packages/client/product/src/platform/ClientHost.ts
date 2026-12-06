@@ -692,6 +692,9 @@ export interface ClientHost {
   files: FileHost;
   renderer: RendererHost;
   detachedRenderer: SceneRasterizerHostFactoryV1;
+  /** Render the request-owned design away from the editor interaction thread. */
+  renderAgentLook?: import('../features/agent/local/editor-requests/renderLocalLook').RenderLookOffThread;
+  retainAgentLook?(): () => void;
   /** Measure the supplied design off the interaction thread when the host can reproduce its metrics. */
   measureAgentGeometry?(
     request: Extract<LocalAgentEditorRequest, { op: 'geometry' }>,

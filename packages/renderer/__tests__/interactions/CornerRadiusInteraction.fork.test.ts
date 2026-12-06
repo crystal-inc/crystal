@@ -30,6 +30,8 @@ import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import { CornerRadiusInteraction } from '../../src/interactions/gestures/CornerRadiusInteraction';
+import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
+import { createStagingHarness } from '../core/arrivalStaging/_stagingHarness';
 import {
   buildCornerRadiusHitHandles,
   buildResolvedCornerRadiusHitHandles,
@@ -222,6 +224,37 @@ describe('CornerRadiusInteraction under the fork (BUG#1)', () => {
     );
     expect(started).toBe(false);
     expect(interaction.isActive).toBe(false);
+  });
+
+  it('hides transform and corner handles as soon as the selected node departs', () => {
+    const { ctx, graph } = setup();
+    const harness = createStagingHarness(graph);
+    ctx.staging = harness.staging;
+    const corner = new CornerRadiusInteraction(ctx);
+    const transform = new TransformInteraction(ctx);
+    try {
+      expect(corner.hitDistance(16, 16)).toBe(0);
+      expect(transform.hitDistance(0, 0)).not.toBeNull();
+
+      const departure = harness.staging.beginDeparture({
+        pageId: 'page',
+        rootIds: ['a'],
+      });
+      expect(corner.hitDistance(16, 16)).toBeNull();
+      expect(transform.hitDistance(0, 0)).toBeNull();
+      expect(
+        corner.onPointerDown(pe('pointerdown', 16, 16), { x: 16, y: 16 }, RECT),
+      ).toBe(false);
+      expect(
+        transform.onPointerDown(pe('pointerdown', 0, 0), { x: 0, y: 0 }, RECT),
+      ).toBe(false);
+
+      departure.end();
+      expect(corner.hitDistance(16, 16)).toBe(0);
+      expect(transform.hitDistance(0, 0)).not.toBeNull();
+    } finally {
+      harness.dispose();
+    }
   });
 
   it('picks the live rounding dots while a property preview moves and resizes the rect', () => {

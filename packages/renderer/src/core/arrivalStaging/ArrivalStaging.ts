@@ -203,9 +203,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   private readonly revealListeners = new Set<
     (rootIds: readonly string[]) => void
   >();
-  private readonly departListeners = new Set<
-    (memberIds: ReadonlySet<string>) => void
-  >();
+  private readonly departListeners = new Set<() => void>();
   private readonly departureEndListeners = new Set<
     (survivorIds: readonly string[]) => void
   >();
@@ -316,7 +314,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     return () => this.revealListeners.delete(listener);
   }
 
-  onDeparted(listener: (memberIds: ReadonlySet<string>) => void): () => void {
+  onDeparted(listener: () => void): () => void {
     this.departListeners.add(listener);
     return () => this.departListeners.delete(listener);
   }
@@ -555,6 +553,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         else if (!dirty.nodes.has(parent))
           dirty.nodeTouches.set(parent, new Set(['children']));
         dirty.nodes.add(parent);
+        dirty.siblingOrderOnlyNodes?.delete(parent);
         dirty.transformPositionOnly?.delete(parent);
         revealedParents.add(parent);
       }
@@ -632,8 +631,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     if (departure.roots.size === 0) return INERT_DEPARTURE;
     this.departures.add(departure);
     this.showAsIs([...departure.roots]);
-    for (const listener of [...this.departListeners])
-      listener(departure.members);
+    for (const listener of [...this.departListeners]) listener();
     return {
       end: () => {
         if (!this.departures.delete(departure)) return;
@@ -661,45 +659,42 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     graph: StagingGraph,
     ids: ReadonlySet<string>,
   ): void {
-    // Announced like a departure's own members: what joins leaves the indexes.
-    const joined = new Set<string>();
+    let joined = false;
     const join = (departure: Departure, root: string) => {
       const subtree = new Set<string>();
       collectSubtree(graph, root, subtree);
       for (const id of subtree) {
         if (departure.members.has(id)) continue;
         departure.members.add(id);
-        joined.add(id);
+        joined = true;
       }
     };
     if (ids.has(ALL_SENTINEL)) {
       for (const departure of this.departures)
         for (const root of departure.roots) join(departure, root);
     } else {
-      for (const id of ids) {
-        if (this.isDeparting(id) || graph.getNode(id) === undefined) continue;
-        const seen = new Set<string>();
-        for (
-          let current = graph.getNode(id)?.parentId ?? null;
-          current !== null && !seen.has(current);
-          current = graph.getNode(current)?.parentId ?? null
-        ) {
-          seen.add(current);
-          const departure = this.departureOf(current);
-          if (departure === undefined) continue;
-          join(departure, id);
-          break;
+      // Departures can overlap. A joining subtree stays off the canvas until
+      // every departure that owns its new ancestry has ended.
+      for (const departure of this.departures) {
+        for (const id of ids) {
+          if (departure.members.has(id)) continue;
+          const seen = new Set<string>();
+          for (
+            let current = graph.getNode(id)?.parentId ?? null;
+            current !== null && !seen.has(current);
+            current = graph.getNode(current)?.parentId ?? null
+          ) {
+            seen.add(current);
+            if (!departure.members.has(current)) continue;
+            join(departure, id);
+            break;
+          }
         }
       }
     }
-    if (joined.size === 0) return;
-    for (const listener of [...this.departListeners]) listener(joined);
-  }
-
-  private departureOf(id: string): Departure | undefined {
-    for (const departure of this.departures)
-      if (departure.members.has(id)) return departure;
-    return undefined;
+    if (!joined) return;
+    this.stagingChanged(false);
+    for (const listener of [...this.departListeners]) listener();
   }
 
   /** Encode these nodes again with their current staging visibility. */
@@ -1105,6 +1100,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       }
       dirty.nodes.delete(id);
       dirty.nodeTouches.delete(id);
+      dirty.siblingOrderOnlyNodes?.delete(id);
       dirty.transformPositionOnly?.delete(id);
       dirty.fontOnlyNodes?.delete(id);
       (diverted ??= new Set()).add(id);
@@ -1135,6 +1131,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     for (const id of subtreeOrder(graph, landing.roots, landing)) {
       dirty.nodes.add(id);
       dirty.nodeTouches.delete(id);
+      dirty.siblingOrderOnlyNodes?.delete(id);
       dirty.transformPositionOnly?.delete(id);
     }
     this.host.requestFrame();
@@ -1183,6 +1180,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         dirty.nodes.delete(id);
         dirty.nodes.add(id);
         dirty.nodeTouches.delete(id);
+        dirty.siblingOrderOnlyNodes?.delete(id);
         dirty.transformPositionOnly?.delete(id);
       }
     } else {

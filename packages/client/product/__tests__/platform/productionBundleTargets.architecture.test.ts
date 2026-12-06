@@ -81,7 +81,7 @@ const expectedForbiddenMarkers = [
   'apps/native/src-tauri/src/native_profile_trace.rs',
   'apps/native/src-tauri/plugins/tauri-plugin-crystal-dev-profile/src/lib.rs',
 ] as const;
-const expectedProductFlowMarkers = ['Agent conversation', 'Undo turn'] as const;
+const expectedProductFlowMarkers = ['Agent conversation', 'Show changes'] as const;
 const hasMainGuard = source.includes('if (isMainModule(import.meta.url))');
 
 type ProductionBoundaryModule =

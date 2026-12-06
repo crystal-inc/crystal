@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
 import { TokenStore } from '../../src/tokens/TokenStore';
+import { NameOwnershipIndex } from '../../src/tokens/NameOwnershipIndex';
 import { PersistedTokenDecodeError } from '../../src/tokens/persistedToken';
 import {
   SET_TOKENS,
@@ -776,6 +777,18 @@ describe('TokenStore canonical preparation', () => {
 });
 
 describe('TokenStore collision-safe identity allocation', () => {
+  it('allocates against the ownership index without enumerating every existing token', () => {
+    const { store } = freshStore({ tokenIdGenerator: () => 'new' });
+    store.addSet({ id: 'set', name: 'Set', tokens: { live: numberToken('live', 'set', 'live') } });
+    const enumerate = vi.spyOn(NameOwnershipIndex.prototype, 'tokenIds');
+    try {
+      expect(store.allocateTokenIdentities(1)).toEqual(['new']);
+      expect(enumerate).not.toHaveBeenCalled();
+    } finally {
+      enumerate.mockRestore();
+    }
+  });
+
   it('retries live and same-plan collisions without overwriting', () => {
     const generated = ['live', 'planned', 'planned', 'second'];
     const { store } = freshStore({

@@ -53,6 +53,7 @@ type HostGeometry = NonNullable<
 
 it('passes the original design, canvas provider and on-demand font loader to the host', async () => {
   const doc = await WorkspaceTesting.open({ workspaceId: 'doc' });
+  const design = { ...GEOMETRY, revision: doc.getRevision() };
   const canvas = vi.fn();
   const ensureResident = vi.fn(noFonts.ensureResident);
   const observer = vi.fn();
@@ -65,7 +66,7 @@ it('passes the original design, canvas provider and on-demand font loader to the
   };
   const host = vi.fn<HostGeometry>(
     async (request, provider, loadFonts, signal, observed) => {
-      expect(request).toBe(GEOMETRY);
+      expect(request).toBe(design);
       expect(provider).toBe(fixedGlyphProvider);
       expect(observed).toBe(observer);
       expect(ensureResident).not.toHaveBeenCalled();
@@ -86,7 +87,7 @@ it('passes the original design, canvas provider and on-demand font loader to the
   try {
     expect(
       await handleLocalAgentEditorRequest(
-        GEOMETRY,
+        design,
         new AbortController().signal,
         {
           ...deps(() => doc),
@@ -161,7 +162,7 @@ it('propagates a host refusal with its error code and performs no second measure
   const canvas = vi.fn();
   try {
     await expect(
-      handleLocalAgentEditorRequest(GEOMETRY, new AbortController().signal, {
+      handleLocalAgentEditorRequest({ ...GEOMETRY, revision: doc.getRevision() }, new AbortController().signal, {
         ...deps(() => doc),
         canvas,
         measureAgentGeometry: async () => {

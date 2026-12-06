@@ -620,7 +620,7 @@
       "symbol": "frame_diagnostic_samples",
       "subsystem": "render-diagnostics",
       "action": "process",
-      "semanticDescription": "DEV recording only. Fixed shards of completed-frame numeric diagnostics, joined by nativeFrameId. count is the 1-based shard ordinal, sampleTotal is the complete metric count, samples.subjectId identifies diagnosticMetrics entries. Zero samples are explicit; missing shards mean incomplete. Native presentation endpoints measure CPU submission, not photons.",
+      "semanticDescription": "DEV recording only. Fixed shards of completed-frame numeric diagnostics, joined by nativeFrameId. count is the 1-based shard ordinal, sampleTotal is the complete metric count, samples.subjectId identifies diagnosticMetrics entries. Zero samples are explicit; missing shards mean incomplete. Native presentation endpoints measure CPU submission, not photons. The longest tile flush and latest composition flush_and_submit report exact macOS mach_absolute_time intervals for correlation with Instruments. A zero start denotes no observed interval. CPU microseconds are valid only when the corresponding CPU observed flag is set. Each render pass composes at most once. If several attempts run before a successful submission, function.compose_submit.calls counts them and only the latest composition interval is retained.",
       "allowedReasons": [
         "manual",
         "broken-causal-lineage"
@@ -1126,6 +1126,72 @@
         "id": 1005,
         "name": "program_pointer_live_visible",
         "unit": "count"
+      },
+      {
+        "id": 1101,
+        "name": "tile_flush.longest_start_mach_ticks",
+        "unit": "count",
+        "addedInSampleTotal": 303
+      },
+      {
+        "id": 1102,
+        "name": "tile_flush.longest_elapsed_mach_ticks",
+        "unit": "count",
+        "addedInSampleTotal": 303
+      },
+      {
+        "id": 1103,
+        "name": "tile_flush.longest_thread_cpu_us",
+        "unit": "us",
+        "addedInSampleTotal": 303
+      },
+      {
+        "id": 1104,
+        "name": "tile_flush.longest_thread_cpu_observed",
+        "unit": "count",
+        "addedInSampleTotal": 303
+      },
+      {
+        "id": 1105,
+        "name": "tile_flush.longest_batch_ordinal",
+        "unit": "count",
+        "addedInSampleTotal": 303
+      },
+      {
+        "id": 1106,
+        "name": "tile_flush.longest_batch_tiles",
+        "unit": "count",
+        "addedInSampleTotal": 303
+      },
+      {
+        "id": 1107,
+        "name": "tile_flush.longest_continuation",
+        "unit": "count",
+        "addedInSampleTotal": 303
+      },
+      {
+        "id": 1111,
+        "name": "compose_submit.start_mach_ticks",
+        "unit": "count",
+        "addedInSampleTotal": 307
+      },
+      {
+        "id": 1112,
+        "name": "compose_submit.elapsed_mach_ticks",
+        "unit": "count",
+        "addedInSampleTotal": 307
+      },
+      {
+        "id": 1113,
+        "name": "compose_submit.thread_cpu_us",
+        "unit": "us",
+        "addedInSampleTotal": 307
+      },
+      {
+        "id": 1114,
+        "name": "compose_submit.thread_cpu_observed",
+        "unit": "count",
+        "addedInSampleTotal": 307
       },
       {
         "id": 115,

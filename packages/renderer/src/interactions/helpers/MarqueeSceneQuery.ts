@@ -39,6 +39,7 @@ interface MarqueeScene {
   readonly projectLayoutNode: RendererSceneRead['projectLayoutNode'];
   readonly source: SceneGraphLike;
   readonly version: number;
+  readonly stagingRevision: number | undefined;
   readonly presence: GesturePresence | null;
   readonly graph: SceneGraphLike;
   readonly index: SpatialIndex;
@@ -53,12 +54,12 @@ interface MarqueeScene {
  * Gesture-owned selection geometry. Ordinary scenes keep the committed index.
  * Only changed nodes and their descendants need a supplemental index.
  * Derived geometry is captured once, not scanned on every move.
- * Source/overlay changes invalidate the capture; selection changes do not.
+ * Source, overlay and staging changes invalidate the capture; selection changes do not.
  */
 export class MarqueeSceneQuery {
   private readonly scope = createCacheScope();
   // One capture per gesture, bounded by the scene's queried nodes. Graph,
-  // component, overlay or presence changes invalidate it; every exit releases it.
+  // component, overlay, staging or presence changes invalidate it; every exit releases it.
   private readonly scene = this.scope.slot<MarqueeScene | null>(null);
   private readonly bounds = this.scope.map<string, Bounds>();
   private readonly modes = this.scope.map<
@@ -96,27 +97,33 @@ export class MarqueeSceneQuery {
   } {
     const source = this.context.state.getGraph();
     const version = source.getVersion();
+    const staging = this.context.staging;
+    const stagingRevision = staging?.revision;
     const presence = this.context.presence?.getLocalPresence() ?? null;
     if (
       !this.scene.current ||
       this.scene.current.source !== source ||
       this.scene.current.version !== version ||
+      this.scene.current.stagingRevision !== stagingRevision ||
       this.scene.current.presence !== presence ||
       this.scene.current.textResourceVersion !== this.textResourceVersion() ||
       (this.scene.current.textProjection?.deferredInstanceIds.size ?? 0) > 0
     ) {
       this.scope.clear();
-      this.scene.current = this.capture(source, version, presence);
+      this.scene.current = this.capture(source, version, stagingRevision, presence);
     }
     const indexed = this.context.spatialIndex.search(bounds);
     const extra =
       this.scene.current.index === this.context.spatialIndex
         ? undefined
         : this.scene.current.index.search(bounds);
+    const candidates = extra?.length ? [...indexed, ...extra] : indexed;
     return {
       graph: this.scene.current.graph,
       projectLayoutNode: this.scene.current.projectLayoutNode,
-      candidateIds: extra?.length ? [...indexed, ...extra] : indexed,
+      candidateIds: staging
+        ? candidates.filter((id) => !staging.isStaged(id))
+        : candidates,
       nodeBounds: this.scene.current.nodeBounds,
       nodeCorners: this.scene.current.nodeCorners,
       selectionMode: this.scene.current.selectionMode,
@@ -137,6 +144,7 @@ export class MarqueeSceneQuery {
   private capture(
     source: SceneGraphLike,
     version: number,
+    stagingRevision: number | undefined,
     presence: GesturePresence | null,
   ): MarqueeScene {
     const textProjection = createInstanceTextLayoutProjection(
@@ -149,6 +157,7 @@ export class MarqueeSceneQuery {
       return {
         source,
         version,
+        stagingRevision,
         presence,
         textResourceVersion,
         textProjection,
@@ -224,6 +233,7 @@ export class MarqueeSceneQuery {
     return {
       source,
       version,
+      stagingRevision,
       presence,
       textResourceVersion,
       textProjection,

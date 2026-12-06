@@ -14,6 +14,8 @@ import {
 import { targetSelection } from '../../_sceneSelection';
 import { makeHarness } from '../../interactions/_selectionHarness';
 import { resolveAutoLayoutCanvasState } from '../../../src/render-core/chrome/autoLayoutCanvasState';
+import { collectAutoLayoutCanvasChrome } from '../../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
+import { createStagingHarness } from '../../core/arrivalStaging/_stagingHarness';
 
 describe('Auto Layout hovered child boundaries', () => {
   it('does not read children of a plain frame on selection or hover', () => {
@@ -86,6 +88,23 @@ describe('Auto Layout hovered child boundaries', () => {
     ).toEqual([]);
   });
 
+  it('does not read children of a selected Auto Layout when the pointer is outside it', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { x: 100, y: 50, width: 240, height: 120 },
+      children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+    });
+    graph.addNode(frame);
+    graph.addNode(createTestNode('rect'), frame.id);
+    const { ctx } = makeHarness(graph);
+    ctx.state.select([{ kind: 'node', nodeId: frame.id }]);
+    const childReads = vi.spyOn(graph, 'getChildIds');
+
+    expect(resolveAutoLayoutCanvasState(ctx, { x: 500, y: 250 })).toBeNull();
+    expect(childReads).not.toHaveBeenCalledWith(frame.id);
+    expect(resolveAutoLayoutCanvasState(ctx, { x: 150, y: 80 })?.frameId).toBe(frame.id);
+  });
+
   it('follows child and parent geometry from LocalScene previews', () => {
     const graph = createStandaloneSceneGraph();
     const parent = createTestNode('frame', {
@@ -115,6 +134,62 @@ describe('Auto Layout hovered child boundaries', () => {
     ]);
   });
 
+  it('excludes departing targets and flow children from spacing chrome immediately', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createTestNode('frame', {
+      transform: { width: 240, height: 120 },
+      children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+    });
+    const child = createTestNode('rect', {
+      transform: { x: 10, y: 10, width: 30, height: 20 },
+    });
+    graph.addNode(parent);
+    graph.addNode(child, parent.id);
+    const { ctx } = makeHarness(graph);
+    const harness = createStagingHarness(graph);
+    ctx.staging = harness.staging;
+    const parentTarget = { kind: 'node' as const, nodeId: parent.id };
+    const childTarget = { kind: 'node' as const, nodeId: child.id };
+    const pointer = { x: 15, y: 15 };
+    const chrome = () =>
+      collectAutoLayoutCanvasChrome({ context: ctx, pointer: null });
+    try {
+      ctx.state.setHovered(parentTarget);
+      expect(resolveAutoLayoutCanvasState(ctx, pointer)?.childQuads).toHaveLength(
+        1,
+      );
+      ctx.state.select([childTarget]);
+      expect(chrome().marks.some(({ kind }) => kind === 'content-dash')).toBe(true);
+
+      const childDeparture = harness.staging.beginDeparture({
+        pageId: 'page',
+        rootIds: [child.id],
+      });
+      expect(chrome().marks.some(({ kind }) => kind === 'content-dash')).toBe(false);
+      ctx.state.select([]);
+      ctx.state.setHovered(parentTarget);
+      expect(resolveAutoLayoutCanvasState(ctx, pointer)?.childQuads).toHaveLength(
+        0,
+      );
+      childDeparture.end();
+      expect(resolveAutoLayoutCanvasState(ctx, pointer)?.childQuads).toHaveLength(
+        1,
+      );
+
+      ctx.state.select([parentTarget]);
+      expect(resolveAutoLayoutCanvasState(ctx, pointer)?.frameId).toBe(parent.id);
+      const parentDeparture = harness.staging.beginDeparture({
+        pageId: 'page',
+        rootIds: [parent.id],
+      });
+      expect(resolveAutoLayoutCanvasState(ctx, pointer)).toBeNull();
+      parentDeparture.end();
+      expect(resolveAutoLayoutCanvasState(ctx, pointer)?.frameId).toBe(parent.id);
+    } finally {
+      harness.dispose();
+    }
+  });
+
   it('uses exact resolved child layers of an Auto Layout instance', () => {
     const graph = createStandaloneSceneGraph();
     const source = createStandaloneSceneGraph();
@@ -141,12 +216,13 @@ describe('Auto Layout hovered child boundaries', () => {
     graph.addNode(instance);
     const { ctx } = makeHarness(graph);
     const index: ComponentIndexReader = {
+      getRevision: () => source.getVersion(),
       resolveComponentSet: ({ pageId, nodeId }) =>
         nodeId === set.id
           ? { address: { pageId, nodeId }, node: set, scene: source }
           : undefined,
       getComponentSet: () => set,
-      getVariant: () => variant,
+      getVariant: () => source.getNode(variant.id),
       getVariantLayer: () => child,
       getInstances: () => [],
     };
@@ -164,5 +240,19 @@ describe('Auto Layout hovered child boundaries', () => {
         { x: 110, y: 100 },
       ],
     ]);
+    ctx.state.getSelection = () => targetSelection([{ kind: 'node', nodeId: instance.id }]);
+    const pointer = { x: 150, y: 80 };
+    const before = resolveAutoLayoutCanvasState(ctx, pointer);
+    expect(before).not.toBeNull();
+    const version = graph.getVersion();
+    source.updateComponent(variant.id, 'children', {
+      flexLayout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        padding: { ...DEFAULT_FLEX_LAYOUT.padding, top: 24 },
+      },
+    });
+    expect(graph.getVersion()).toBe(version);
+    expect(resolveAutoLayoutCanvasState(ctx, pointer)?.geometry.paddingBands)
+      .not.toEqual(before?.geometry.paddingBands);
   });
 });

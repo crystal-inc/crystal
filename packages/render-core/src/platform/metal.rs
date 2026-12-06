@@ -28,6 +28,8 @@ use crate::native_api::{GpuFrameSpan, GpuTimingDrain};
 
 #[cfg(target_os = "macos")]
 mod camera_presentation;
+#[cfg(target_os = "macos")]
+pub(crate) mod zoom_overview;
 
 /// A live Metal GPU context: the system-default device, one command queue, and
 /// the Skia `DirectContext` wrapping them. The device/queue are retained here so
@@ -736,6 +738,22 @@ impl LayerTarget {
 }
 
 impl crate::native_api::FrameTarget for LayerTarget {
+    #[cfg(target_os = "macos")]
+    fn prepare_idle_zoom_overview(&mut self, state: &mut crate::render::RenderState) {
+        let (Some(camera), Some(pose)) = (&self.camera, state.idle_zoom_overview_pose()) else {
+            return;
+        };
+        // Native wheel events can precede their queued editor messages.
+        if camera
+            .camera()
+            .latest()
+            .is_some_and(|(_, _, latest, order, _)| order.native_tail || latest != pose)
+        {
+            return;
+        }
+        autoreleasepool(|_| state.prepare_idle_zoom_overview(&self.queue.device()));
+    }
+
     #[cfg(target_os = "macos")]
     fn camera_presentation(&self) -> Option<std::sync::Arc<crate::native_api::CameraPresentation>> {
         self.camera.as_ref().map(camera_presentation::CameraPresenter::camera)

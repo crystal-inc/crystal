@@ -21,6 +21,7 @@ import {
   isAutoFittingContainer,
   type NodeComponents,
 } from '@repo/engine/nodes';
+import { isCurrentFlexFlowChild } from '@repo/engine/layout';
 import {
   EditIntentRejectedError,
   editIntentKey,
@@ -43,7 +44,7 @@ import {
   createInstanceTreeWorkBudget,
   isComponentIndexChangeSource,
 } from '@repo/engine/scene';
-import type { CanvasStateProvider, DirtyFlags } from '../types';
+import type { CanvasStateProvider, DirtyFlags, GeometryTokenChangeReader } from '../types';
 import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from './SystemLayer';
 import {
@@ -163,7 +164,7 @@ import {
   StagedGeometryRun,
   type StagedRunHost,
 } from './sceneGeometry/stagedGeometryRun';
-import { flexFlowParent } from './sceneGeometry/flexFlow';
+import { flexAllocationIsKnown, flexFlowParent } from './sceneGeometry/flexFlow';
 import type {
   LandingPreparer,
   StagedGeometryPort,
@@ -327,6 +328,14 @@ function textContentInvalidations(
   );
 }
 
+const CONTAINER_LAYOUT_QUANTITIES = [
+  'intrinsic-inline',
+  'intrinsic-block',
+  'allocated-inline',
+  'allocated-block',
+  'final-transform',
+] as const satisfies readonly GeometryQuantityRef['quantity'][];
+
 /** Translate renderer dirtiness into the first quantity frontier. */
 export function geometryInvalidationsForDirty(
   graph: SceneGraphLike,
@@ -334,10 +343,12 @@ export function geometryInvalidationsForDirty(
   allowTranslation = false,
   /** The node's previous flow container; see `indexedFlowParent`. */
   formerFlowParent?: (nodeId: string) => string | null | undefined,
+  siblingOrderOnlyNodes?: ReadonlySet<string>,
 ): readonly GeometryInvalidationFact[] | undefined {
   if (!dirty || dirty.nodes.has(ALL_SENTINEL)) return undefined;
   if (dirty.nodes.size === 0) return undefined;
   const facts: GeometryInvalidationFact[] = [];
+  let reorderedParents: Set<string> | undefined;
   const add = (
     nodeId: string,
     quantities: readonly GeometryQuantityRef['quantity'][],
@@ -364,6 +375,17 @@ export function geometryInvalidationsForDirty(
     // has an edge to the container it left. Seed that container from the
     // retained index before following the child's new dependencies.
     const previousParentId = formerFlowParent?.(nodeId);
+    const reorderedParent =
+      siblingOrderOnlyNodes?.has(nodeId) && previousParentId != null &&
+      previousParentId === node.parentId && isCurrentFlexFlowChild(node)
+        ? graph.getNode(previousParentId)
+        : undefined;
+    // Reuse a child's settled size only when its allocation is independent
+    // of sibling order. Wrap and main-axis Fill need its authored inputs.
+    if (reorderedParent && flexAllocationIsKnown(reorderedParent, node)) {
+      (reorderedParents ??= new Set()).add(reorderedParent.id);
+      continue;
+    }
     if (
       previousParentId != null &&
       (previousParentId !== node.parentId ||
@@ -388,17 +410,7 @@ export function geometryInvalidationsForDirty(
           add(nodeId, TEXT_CONTENT_QUANTITIES, 'text-content');
           break;
         case 'children':
-          add(
-            nodeId,
-            [
-              'intrinsic-inline',
-              'intrinsic-block',
-              'allocated-inline',
-              'allocated-block',
-              'final-transform',
-            ],
-            'layout-config',
-          );
+          add(nodeId, CONTAINER_LAYOUT_QUANTITIES, 'layout-config');
           break;
         case 'transform':
           if (
@@ -466,6 +478,8 @@ export function geometryInvalidationsForDirty(
       }
     }
   }
+  if (reorderedParents)
+    for (const id of reorderedParents) add(id, CONTAINER_LAYOUT_QUANTITIES, 'layout-config');
   // Only the returned frontier needs canonical ordering. Sorting input nodes
   // and component keys duplicates that work, including an empty frontier.
   if (facts.length === 0) return facts;
@@ -1457,7 +1471,10 @@ export class SceneGeometryProjection {
           diagnostics: Object.freeze(passDiagnostics),
           stageDurations: collectStageDurations(stageMs),
           ...(outsideRead !== read
-            ? { solvedIds: new Set([...affectedIds].filter(resolvedId)) }
+            ? {
+                solvedIds: new Set([...affectedIds].filter(resolvedId)),
+                canonicalPositionIds: affectedIds,
+              }
             : {}),
         };
       }
@@ -1970,6 +1987,7 @@ export class SceneGeometrySystem implements EngineSystem {
   private context!: SharedEngineContext;
   private readonly projection: SceneGeometryProjection;
   private graph: SceneGraphLike | null = null;
+  private tokenChanges?: GeometryTokenChangeReader;
   private readonly inputLedger = new GeometryInputLedger();
   private readonly pendingConstraints = new PendingConstraintBaselines();
   private causalUnsubscribe: (() => void) | null = null;
@@ -2282,6 +2300,14 @@ export class SceneGeometrySystem implements EngineSystem {
     const dirty = committedDirty(frameDirty);
     const graph = this.context.state.getGraph();
     if (graph !== this.graph) this.rebind(graph, dirty);
+    // Consume every Token frame, including a resync or a suspended frame. A
+    // later landing cannot claim Token changes already seen by another frame.
+    const stagedTokensOnly = dirty?.tokens && this.tokenChanges?.consume(
+      this.version >= 0 && dirty.nodes.size === 0 && !dirty.editing &&
+      !this.geometryDeferred && !this.hasDeferredWork() && this.diagnostics.length === 0
+        ? dirty.stagedNodes
+        : undefined,
+    );
     // Only the first update after a rebind may read through its view.
     const rebindRead = this.rebindRead.current;
     this.releaseRebindRead();
@@ -2336,7 +2362,7 @@ export class SceneGeometrySystem implements EngineSystem {
       dirty !== undefined &&
       dirty.nodes.size === 0 &&
       (dirty.stagedNodes?.size ?? 0) > 0 &&
-      !dirty.tokens &&
+      (!dirty.tokens || stagedTokensOnly) &&
       !dirty.editing &&
       !this.geometryDeferred &&
       owedTextIds.length === 0
@@ -2387,19 +2413,19 @@ export class SceneGeometrySystem implements EngineSystem {
 
     const geometryDeferredBefore = this.geometryDeferred;
     const projectionStartedAt = performance.now();
+    const settledDefaultLayout =
+      SceneGeometryProjection.hasCanonicalDefaultStages(this.projection) &&
+      !dirty?.editing &&
+      !dirty?.tokens &&
+      !dirty?.viewport &&
+      this.diagnostics.length === 0;
     const dirtyInvalidations =
       this.version < 0 || this.geometryDeferred
         ? undefined
         : geometryInvalidationsForDirty(
             graph,
             dirty,
-            SceneGeometryProjection.hasCanonicalDefaultStages(
-              this.projection,
-            ) &&
-              !dirty?.editing &&
-              !dirty?.tokens &&
-              !dirty?.viewport &&
-              this.diagnostics.length === 0 &&
+            settledDefaultLayout &&
               this.dependencyStructuralVersion !== undefined &&
               this.dependencyStructuralVersion ===
                 graph.getStructuralVersion?.(),
@@ -2407,6 +2433,9 @@ export class SceneGeometrySystem implements EngineSystem {
             // it still places deleted, reparented, or newly absolute children.
             this.dependencyGraph
               ? (nodeId) => indexedFlowParent(this.dependencyGraph!, nodeId)
+              : undefined,
+            settledDefaultLayout && graph.hasCompleteShadowProjection?.() !== false
+              ? dirty?.siblingOrderOnlyNodes
               : undefined,
           );
     // A full projection already covers the owed tail. An incremental one must
@@ -2868,8 +2897,14 @@ export class SceneGeometrySystem implements EngineSystem {
     for (const key of outputs.evaluatedFields()) {
       const [id, field] = key.split('\0') as [string, GeometryTransformField];
       examined.add(id);
-      // Read at its settled geometry, an unchanged field IS that geometry.
-      if (result.solvedIds !== undefined && !result.solvedIds.has(id)) continue;
+      // Outside the worklist all fields were read at their settled geometry.
+      // Inside it, a child its parent only places retains its settled size,
+      // but x/y were read from the canonical node (see settledOutsideRead).
+      const canonicalIds =
+        field === 'x' || field === 'y'
+          ? result.canonicalPositionIds ?? result.solvedIds
+          : result.solvedIds;
+      if (canonicalIds !== undefined && !canonicalIds.has(id)) continue;
       const previous = next.get(id);
       if (!previous?.transform) continue;
       const transform = { ...previous.transform };
@@ -3407,6 +3442,8 @@ export class SceneGeometrySystem implements EngineSystem {
   }
 
   destroy(): void {
+    this.tokenChanges?.dispose();
+    this.tokenChanges = undefined;
     this.stagedRuns.clear();
     this.unsubscribeDependencyPreparer?.();
     this.unsubscribeDependencyPreparer = null;
@@ -3438,6 +3475,8 @@ export class SceneGeometrySystem implements EngineSystem {
   }
 
   private rebind(graph: SceneGraphLike, dirty?: DirtyFlags): void {
+    this.tokenChanges?.dispose();
+    this.tokenChanges = this.context.state.createGeometryTokenChangeReader?.(graph);
     this.stagedRuns.clear();
     this.preparedDependencies.clear();
     this.rememberSettledPage();
@@ -3836,6 +3875,7 @@ export class SceneGeometrySystem implements EngineSystem {
   ): void {
     if (!dirty) return;
     for (const [id, patch] of patches) {
+      dirty.siblingOrderOnlyNodes?.delete(id);
       dirty.fontOnlyNodes?.delete(id);
       if (dirty.nodes.has(ALL_SENTINEL)) continue;
       // A full update stays full: touches would narrow it to the patch's keys.

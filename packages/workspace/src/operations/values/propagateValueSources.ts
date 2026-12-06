@@ -434,6 +434,7 @@ export function reconcileAllPropertySourceDiagnostics(doc: ValueSourceWorkspace)
       authoredSource: source.source,
       tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
       environment: { baseFontSize: store.getBaseFontSize() },
+      preserveOverrides: compositeTarget !== null,
       ...(currentNode ? { currentNode } : {}),
       ...(source.modifier === undefined ? {} : { modifier: source.modifier }),
     });

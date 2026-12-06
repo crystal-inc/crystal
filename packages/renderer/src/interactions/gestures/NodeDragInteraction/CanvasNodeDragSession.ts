@@ -242,6 +242,7 @@ interface DragActive {
   /** Scene revisions after publishing the last pointer sample, including its own preview writes. */
   targetGraphVersion: number;
   targetOverlayRevision: number;
+  targetStagingRevision: number | undefined;
   /** Draw-only ancestry for carried nodes floating at logical page level. */
   readonly liftedRoots: Map<string, DragLift>;
   /** Opacity before lifting carried roots over a different Auto Layout. */
@@ -458,7 +459,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const parent = graph.getNode(frameId);
     const force = active.lastSample?.modifiers.primary === true;
     const fits =
-      parent && (force || this.fitsOrdinaryDragTarget(graph, parent));
+      parent &&
+      !this.context.staging?.isStaged(frameId) &&
+      (force || this.fitsOrdinaryDragTarget(graph, parent));
     let entered = false;
     this.structureOverlay().batch(() => {
       for (const [id, parentId] of active.pendingParents) {
@@ -489,7 +492,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   ): boolean {
     const graph = this.currentDeparture(active)?.graph ?? this.effectiveGraph();
     const parent = graph.getNode(drop.parentId);
-    if (!parent || !canInsertAutoLayoutChild(graph, parent.id)) return false;
+    if (
+      !parent ||
+      !canInsertAutoLayoutChild(graph, parent.id, this.context.staging)
+    )
+      return false;
     const force = active.lastSample?.modifiers.primary === true;
     const locks = this.context.state.getLocks();
     const arrivals: BaseNode[] = [];
@@ -562,6 +569,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     );
     active.targetGraphVersion = this.context.state.getGraph().getVersion();
     active.targetOverlayRevision = this.context.localScene.getRevision();
+    active.targetStagingRevision = this.context.staging?.revision;
   }
 
   private dropDecisionIsStale(active: DragActive): boolean {
@@ -571,7 +579,8 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       graph === this.beginGraph &&
       state.getActivePageId() === this.beginPageId &&
       (active.targetGraphVersion !== graph.getVersion() ||
-        active.targetOverlayRevision !== this.context.localScene.getRevision())
+        active.targetOverlayRevision !== this.context.localScene.getRevision() ||
+        active.targetStagingRevision !== this.context.staging?.revision)
     );
   }
 
@@ -661,7 +670,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         const autoLayout = active.pendingAutoLayout;
         const invariant =
           autoLayout &&
-          !canInsertAutoLayoutChild(effectiveGraph, autoLayout.parentId)
+          !canInsertAutoLayoutChild(
+            effectiveGraph,
+            autoLayout.parentId,
+            this.context.staging,
+          )
             ? 'illegal-destination'
             : this.preflight(previousTargets, effectiveGraph);
         if (invariant !== null) {
@@ -753,14 +766,32 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
 
       const rootIds = this.carriedRootIds();
       const frame = plan.mode === 'Duplicate' ? this.duplicate : null;
+      const destinationVersion = state.getGraph().getVersion();
+      const stagingRevision = this.context.staging?.revision;
       // A holder, not a `let`: TypeScript narrows away callback assignments.
-      const forestResult: { failure: DuplicateForestFailure | null } = {
+      const result: { failure: DragFailureReason | null } = {
         failure: null,
       };
       try {
         // The finalize replaces the primitive's default override write, inside its
         // single atomic.
         await active.gesture.commit(plan.mode, (graph) => {
+          // Admission can wait behind another editor action on the same graph.
+          const staging = this.context.staging;
+          if (
+            graph.getVersion() !== destinationVersion ||
+            staging?.revision !== stagingRevision
+          ) {
+            for (const parentId of plan.parentTargets.values()) {
+              if (
+                parentId !== null &&
+                (!graph.getNode(parentId) || staging?.isStaged(parentId))
+              ) {
+                result.failure = 'illegal-destination';
+                return;
+              }
+            }
+          }
           graph.batchUpdate(() =>
             applyDragPlacementPlan(graph, {
               plan,
@@ -769,18 +800,20 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
               placementFor,
               materializeDuplicates: frame
                 ? (target) => {
-                    const result = frame.forest.materialize(
+                    const materialized = frame.forest.materialize(
                       target,
                       plan.rootPlacements,
                     );
-                    forestResult.failure = result.ok ? null : result.error;
-                    return result.ok;
+                    result.failure = materialized.ok
+                      ? null
+                      : materialized.error.kind;
+                    return materialized.ok;
                   }
                 : null,
             }),
           );
         });
-        if (plan.mode === 'Duplicate' && forestResult.failure === null) {
+        if (plan.mode === 'Duplicate' && result.failure === null) {
           this.duplicateCommitted = true;
         }
       } finally {
@@ -791,8 +824,8 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
           () => this.timingDetails(),
         );
       }
-      const failure = forestResult.failure;
-      if (failure !== null) return { kind: 'failed', reason: failure.kind };
+      if (result.failure !== null)
+        return { kind: 'failed', reason: result.failure };
       return { kind: 'committed', operation: plan.mode, rootIds };
     } finally {
       if (!this.released) {
@@ -831,6 +864,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         if (
           !parent ||
           !child ||
+          this.context.staging?.isStaged(parentId) ||
           !canAcceptChildInGraph(effectiveGraph, parent, child)
         )
           return 'illegal-destination';
@@ -850,7 +884,10 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       if (!parent) return 'stale-source';
       const child = frame.overlay.getEffectiveNode(resultId);
       if (!child) return 'stale-source';
-      if (!canAcceptChildInGraph(effectiveGraph, parent, child)) {
+      if (
+        this.context.staging?.isStaged(parentId) ||
+        !canAcceptChildInGraph(effectiveGraph, parent, child)
+      ) {
         return 'illegal-destination';
       }
     }
@@ -2013,7 +2050,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     if (
       !parent ||
       !hasComponent(parent, 'children') ||
-      !canInsertAutoLayoutChild(effectiveGraph, parentId)
+      !canInsertAutoLayoutChild(effectiveGraph, parentId, this.context.staging)
     )
       return;
 
@@ -2414,6 +2451,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       pendingAutoLayout: null,
       targetGraphVersion: -1,
       targetOverlayRevision: -1,
+      targetStagingRevision: undefined,
       liftedRoots: new Map(),
       arrivalOpacity: new Map(),
       reorderIntent: null,

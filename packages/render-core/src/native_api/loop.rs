@@ -36,10 +36,9 @@ use super::surface_reads::SurfaceReads;
 
 /// Quiet time (ms) after the last motion before an autonomously driven loop treats
 /// a zoom, drag or pan as settled. Above the measured gap between viewport commits
-/// of a zoom on a loaded machine (p95 84–94 ms), so a slow input cadence does not
-/// re-tile or restore fidelity mid-gesture; short enough that sharpening starts
-/// promptly after release.
-const AUTONOMOUS_SETTLE_QUIET_MS: f64 = 120.0;
+/// of a zoom on a loaded machine (p95 84–94 ms). Cached scene pixels can be
+/// presented throughout this window.
+const AUTONOMOUS_SETTLE_QUIET_MS: f64 = 100.0;
 
 const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
@@ -1049,7 +1048,7 @@ pub(crate) fn run_thread(
         }
         let settle_due = state.settle_due_ms();
         // The demand of the frame the loop may start now, if any.
-        let due_demand = |now_ms| {
+        let due_demand = |now_ms, state: &RenderState| {
             let settle_owed = settle_due.is_some_and(|due| now_ms >= due);
             let demand = frame_demand(
                 fresh,
@@ -1066,7 +1065,7 @@ pub(crate) fn run_thread(
             )
         };
         let demand_checked_ms = clock.now_ms();
-        let admission = due_demand(demand_checked_ms);
+        let admission = due_demand(demand_checked_ms, &state);
         let stale_drawable_in = match admission {
             FrameAdmission::WaitUntil(at) => {
                 Some(at.saturating_duration_since(std::time::Instant::now()))
@@ -1120,6 +1119,30 @@ pub(crate) fn run_thread(
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => break,
             },
+            #[cfg(all(target_os = "macos", feature = "metal"))]
+            ReceiveStrategy::Block
+                if resource_active
+                    && !fresh
+                    && at_rest(dirty, &state)
+                    && render_drive == RenderDrivePolicy::Autonomous
+                    && !surface_reads.has_parked()
+                    && state.idle_zoom_overview_pose().is_some()
+                    && !state.needs_animation_frame(demand_checked_ms) =>
+            {
+                match rx.try_recv() {
+                    Ok(message) => Some(message),
+                    Err(mpsc::TryRecvError::Disconnected) => break,
+                    Err(mpsc::TryRecvError::Empty) => {
+                        if let Some(_work) = RenderWorkGuard::try_start(&control) {
+                            target.prepare_idle_zoom_overview(&mut state);
+                        }
+                        match rx.recv() {
+                            Ok(message) => Some(message),
+                            Err(_) => break,
+                        }
+                    }
+                }
+            }
             ReceiveStrategy::Block => match rx.recv() {
                 Ok(message) => Some(message),
                 Err(_) => break,
@@ -1305,7 +1328,7 @@ pub(crate) fn run_thread(
                 export_replies.publish_ready(&mut state);
             }
             None => {
-                if let Some(demand) = due_demand(clock.now_ms()).ready() {
+                if let Some(demand) = due_demand(clock.now_ms(), &state).ready() {
                     debug_assert!(state.has_background());
                     presentations.demand = Some(demand);
                     let attempt = present_one_frame(

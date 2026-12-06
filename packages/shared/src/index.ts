@@ -99,6 +99,7 @@ export {
   canonicalJsonByteLength,
   canonicalJsonStringify,
   cloneCanonicalJson,
+  copyBoundedBytes,
   copyCanonicalBytes,
   createCanonicalByteArray,
   isCanonicalByteArray,

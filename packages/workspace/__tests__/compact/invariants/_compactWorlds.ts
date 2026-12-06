@@ -174,8 +174,8 @@ function observe(graph: Peer['graph'], observation: Observation, coarseBodies = 
   });
 }
 
-function makeHistory(): HistoryManager {
-  return new HistoryManager({ mergeText: mergeYjsTextChanges, now: () => clock.now });
+function makeHistory(target: HistoryTarget): HistoryManager {
+  return new HistoryManager({ mergeText: mergeYjsTextChanges, target, now: () => clock.now });
 }
 
 export const clock = { now: 1_000_000 };
@@ -203,9 +203,9 @@ export function createYjsWorld(): World {
   remote.doc.on('update', (update: Uint8Array, origin: unknown) => {
     if (origin !== SYNC_ORIGIN) toLocal.push(update);
   });
-  const history = makeHistory();
   const roots = new Map([['nodes', local.doc.getMap('nodes') as unknown as Y.AbstractType<unknown>]]);
   const target = new YjsHistoryTarget(local.doc, roots as never);
+  const history = makeHistory(target);
   const detach = attachYjsHistoryRecorder(local.doc, {
     roots: roots as never,
     accepts: () => true,
@@ -309,8 +309,8 @@ export function createCompactWorld(): World {
   server.seq = 1;
   const local = compactPeer(server, 'local', LOCAL_CLIENT, LOCAL_ORIGIN);
   const remote = compactPeer(server, 'remote', REMOTE_CLIENT, REMOTE_ORIGIN, true);
-  const history = makeHistory();
   const target = new CompactHistoryTarget(local.doc);
+  const history = makeHistory(target);
   const detach = attachCompactHistoryRecorder(local.doc, {
     onBatch: (batch, change) => {
       if (!change.provenance.local) history.recordForeign(batch);

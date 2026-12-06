@@ -341,6 +341,57 @@ describe('SceneGeometrySystem deletion', () => {
 
 describe('SceneGeometrySystem semantic invalidation', () => {
   it.each([
+    { confined: true, resume: false },
+    { confined: false, resume: false },
+    { confined: true, resume: true },
+  ])('classifies a staged-only Token frame (confined $confined, resuming deferred layout $resume)', ({ confined, resume }) => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(createNode('rect'));
+    let canProject = true;
+    const reader = {
+      consume: vi.fn((staged?: ReadonlySet<string>) => !!staged && confined),
+      dispose: vi.fn(),
+    };
+    const system = new SceneGeometrySystem();
+    system.init({
+      localScene: geometryTestScene(graph),
+      state: {
+        getGraph: () => graph,
+        getEditingState: () => ({ nodeId: null }),
+        commitEphemeral: (write: () => void) => write(),
+        createGeometryTokenChangeReader: () => reader,
+        canProjectDerivedGeometry: () => canProject,
+      },
+    } as never);
+    try {
+      system.update();
+      system.takeFrameStats();
+      if (resume) {
+        canProject = false;
+        system.update();
+        canProject = true;
+      }
+      const landed = createNode('rect');
+      graph.addNode(landed);
+      const stagedNodes = new Set([landed.id]);
+      const flags = { ...allDirty(), tokens: true, stagedNodes, nodes: new Set<string>() };
+      const scan = vi.spyOn(graph, 'getAllNodes');
+      system.update(flags);
+      expect(reader.consume).toHaveBeenCalledWith(resume ? undefined : stagedNodes);
+      if (confined && !resume) {
+        expect(scan).not.toHaveBeenCalled();
+        expect(system.takeFrameStats().passes).toBe(0);
+      } else {
+        expect(system.takeFrameStats().passes).toBeGreaterThan(0);
+      }
+    } finally {
+      system.destroy();
+      graph.destroy();
+    }
+    expect(reader.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
     'rect',
     'ellipse',
     'polygon',

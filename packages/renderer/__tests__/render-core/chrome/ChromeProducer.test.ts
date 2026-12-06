@@ -1351,7 +1351,7 @@ describe('ChromeProducer — hover outline over a selected element', () => {
     });
   });
 
-  it('draws no selection or hover over a node whose ancestor is departing', () => {
+  it('hides selection, hover and working indicator hits for a departing subtree', () => {
     const graph = createStandaloneSceneGraph();
     const ancestor = createTestNode('frame', {
       transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
@@ -1379,13 +1379,20 @@ describe('ChromeProducer — hover outline over a selected element', () => {
     context.staging = staging;
     const producer = new ChromeProducer(context);
     try {
+      producer.setWorkingFrames([ancestor.id]);
       const before = producer.build();
       expect(before.hover).not.toBeNull();
       expect(before.selection).toHaveLength(1);
+      const { quad } = producer.readWorkingIndicator(ancestor.id)!.bounds;
+      const x = (quad[0].x + quad[2].x) / 2;
+      const y = (quad[0].y + quad[2].y) / 2;
+      expect(producer.hitTestWorkingIndicator(x, y)).toBe(ancestor.id);
       const departure = staging.port.beginDeparture({
         pageId: 'page',
         rootIds: [ancestor.id],
       });
+      expect(producer.readWorkingIndicator(ancestor.id)).toBeNull();
+      expect(producer.hitTestWorkingIndicator(x, y)).toBeNull();
       const during = producer.build();
       expect(during.hover).toBeNull();
       expect(during.selection).toHaveLength(0);
