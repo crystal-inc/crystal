@@ -38,13 +38,71 @@ export interface PartedWorkspaceApply {
   finishNow(): void;
 }
 
-// Consumers that need a whole write wait through publication of its applied head.
-const activeApplies = new WeakMap<WorkspaceDoc, Set<Promise<void>>>();
+/** A write the document received and has not finished integrating. */
+interface DocumentWrite {
+  readonly done: Promise<unknown>;
+  /** Some of it is in the document and the rest is not, nor its head. */
+  integrating: boolean;
+}
 
-export function pendingWorkspaceUpdate(
+// The one registry of a document's unfinished writes, in arrival order.
+const documentWrites = new WeakMap<WorkspaceDoc, Set<DocumentWrite>>();
+
+function trackWrite(
+  document: WorkspaceDoc,
+  done: Promise<unknown>,
+): DocumentWrite {
+  const write: DocumentWrite = { done, integrating: false };
+  const writes = documentWrites.get(document) ?? new Set<DocumentWrite>();
+  documentWrites.set(document, writes);
+  writes.add(write);
+  const release = () => {
+    writes.delete(write);
+    if (writes.size === 0 && documentWrites.get(document) === writes)
+      documentWrites.delete(document);
+  };
+  done.then(release, release);
+  return write;
+}
+
+/**
+ * Registers a write a document received but integrates later, once the writes
+ * queued before it have landed. `done` settles when it has.
+ */
+export function trackWorkspaceWrite(
+  document: WorkspaceDoc,
+  done: Promise<unknown>,
+): void {
+  trackWrite(document, done);
+}
+
+/**
+ * Settles once every write `document` received BEFORE this call has landed and
+ * published its head, at a moment no write is half-integrated; `undefined` when
+ * none is pending. A write received later is waited for only if it has already
+ * begun integrating then, so a stream of writes cannot hold a reader back.
+ * Rejects as a write it waits for does.
+ */
+export function workspaceWritesLanded(
   document: WorkspaceDoc,
 ): Promise<void> | undefined {
-  return activeApplies.get(document)?.values().next().value;
+  const writes = documentWrites.get(document);
+  if (!writes || writes.size === 0) return undefined;
+  return Promise.all([...writes].map((write) => write.done)).then(() =>
+    noWriteIntegrating(document),
+  );
+}
+
+// Parts run in their own tasks, so after a write lands its successor has not
+// begun yet; only writes overlapping from two sources are found midway here.
+function noWriteIntegrating(document: WorkspaceDoc): Promise<void> | void {
+  const midway = [...(documentWrites.get(document) ?? [])].filter(
+    (write) => write.integrating,
+  );
+  if (midway.length === 0) return;
+  return Promise.all(midway.map((write) => write.done)).then(() =>
+    noWriteIntegrating(document),
+  );
 }
 
 /** Integrates a live write across tasks, presenting its canonical commit once. */
@@ -135,14 +193,7 @@ export function applyWorkspaceUpdateInParts({
     settle = resolve;
     fail = reject;
   });
-  const active = activeApplies.get(document) ?? new Set<Promise<void>>();
-  activeApplies.set(document, active);
-  active.add(done);
-  const releaseIntegration = () => {
-    active.delete(done);
-    if (active.size === 0) activeApplies.delete(document);
-  };
-  void done.then(releaseIntegration, releaseIntegration);
+  const write = trackWrite(document, done);
   const end = () => {
     if (finished) return;
     finished = true;
@@ -155,6 +206,7 @@ export function applyWorkspaceUpdateInParts({
   };
   const run = (budgetMs: number): void => {
     if (finished) return;
+    write.integrating = true;
     try {
       const deadline = performance.now() + budgetMs;
       for (;;) {
