@@ -332,6 +332,7 @@ export class HistoryManager {
             ? top
             : null
         : null;
+    this.forgetOutsideWrites(batch.steps);
     if (target) {
       this.noteWrites(target, batch.steps);
       this.appendSteps(target, batch.steps);
@@ -366,6 +367,7 @@ export class HistoryManager {
 
   /** Record a transaction this manager wrote (an undo/redo or a rollback). */
   recordHistory(batch: HistoryBatch): void {
+    this.forgetOutsideWrites(batch.steps);
     const counterpart = this.counterpart;
     if (!counterpart) {
       // A rollback's own writes are never undone again.
@@ -379,6 +381,7 @@ export class HistoryManager {
   /** Fold a write completing an edit into the newest entry whose value it replaces. */
   recordFollowUp(batch: HistoryBatch): void {
     const steps = batch.steps.filter((step) => step.kind === 'property');
+    this.forgetOutsideWrites(steps);
     const claims = (entry: MutableEntry, step: HistoryStep): boolean => {
       const at = entry.index.get(stepKey(step));
       const written = at === undefined ? undefined : entry.steps[at];
@@ -421,6 +424,14 @@ export class HistoryManager {
     if (this.outsideWrites.size > OUTSIDE_WRITES_LIMIT)
       for (const key of this.outsideWrites.keys())
         if (!this.followsProperty(key)) this.outsideWrites.delete(key);
+  }
+
+  /** This client wrote over these properties: an outside writer's value is
+   * no longer theirs to have left. */
+  private forgetOutsideWrites(steps: readonly HistoryStep[]): void {
+    if (this.outsideWrites.size === 0) return;
+    for (const step of steps)
+      if (step.kind === 'property') this.outsideWrites.delete(stepKey(step));
   }
 
   /** Can a write to this property still change what undo, redo or a
@@ -1004,6 +1015,7 @@ export class HistoryManager {
         }
         if (batch.retention) retained.push(batch.retention);
         if (batch.steps.length === 0) return;
+        this.forgetOutsideWrites(batch.steps);
         if (!entry) {
           entry = this.createEntry(origin, false, true);
           if (!this.openHolds.has(hold)) entry.lineage.retired = true;

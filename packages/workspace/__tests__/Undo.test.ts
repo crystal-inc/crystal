@@ -73,6 +73,29 @@ describe('Undo', () => {
     }
   });
 
+  it('skips an edit a local untracked write replaced after this client overwrote the agent', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-agent-then-local' });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const transform = () => graph.getNode('a')?.components.transform;
+    try {
+      await doc.atomic('Add', () => graph.addNode(rect('a')));
+      await doc.atomic('Size', () => graph.updateComponent('a', 'transform', { width: 150 }));
+      await doc.atomic('Move', () => graph.updateComponent('a', 'transform', { x: 50 }));
+      doc.ydoc.transact(
+        () => graph.updateComponent('a', 'transform', { width: 200 }),
+        AGENT_WRITE_ORIGIN,
+      );
+      await doc.atomic('Resize', () => graph.updateComponent('a', 'transform', { width: 300 }));
+      // Derived geometry (Hug) writes the agent's old value back, untracked.
+      doc.ephemeralLive(() => graph.updateComponent('a', 'transform', { width: 200 }));
+
+      await doc.undo.undoAsync();
+      expect([transform()?.width, transform()?.x]).toEqual([200, 0]);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
   it('decodes from a later peer write only the properties history follows', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'undo-peer-filter' });
     const graph = doc.getPages()[0]!.sceneGraph;
