@@ -242,7 +242,7 @@ export function findCanvasInsertionTarget(
     const next = pending.pop()!;
     if (typeof next === 'string') {
       const id = next;
-        if ((path && !path.has(id)) || staging?.isStaged(id)) continue;
+      if ((path && !path.has(id)) || staging?.isStaged(id)) continue;
       const authored = graph.getNode(id);
       const node =
         authored &&

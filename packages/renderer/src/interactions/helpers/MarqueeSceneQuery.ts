@@ -109,7 +109,12 @@ export class MarqueeSceneQuery {
       (this.scene.current.textProjection?.deferredInstanceIds.size ?? 0) > 0
     ) {
       this.scope.clear();
-      this.scene.current = this.capture(source, version, stagingRevision, presence);
+      this.scene.current = this.capture(
+        source,
+        version,
+        stagingRevision,
+        presence,
+      );
     }
     const indexed = this.context.spatialIndex.search(bounds);
     const extra =

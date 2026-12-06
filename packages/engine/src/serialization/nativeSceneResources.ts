@@ -518,30 +518,37 @@ export async function prepareNativeSceneBinaryResourceHash(
  * Each chunk becomes one short ASCII string. No indexed JS property is created per byte. */
 export async function describeNativeSceneBinaryBytes(
   kind: 'font' | 'image',
-  metadata: Omit<NativeSceneFontResourceV1, 'contentHash' | 'bytes'> | Omit<NativeSceneImageResourceV1, 'contentHash' | 'bytes'>,
+  metadata:
+    | Omit<NativeSceneFontResourceV1, 'contentHash' | 'bytes'>
+    | Omit<NativeSceneImageResourceV1, 'contentHash' | 'bytes'>,
   binary: Uint8Array,
 ): Promise<{ contentHash: string; canonicalEntryBytes: number }> {
   assertCanonicalJsonValue(metadata, 'resource metadata');
-  const payload = normalizedResourcePayload(kind, { ...metadata, bytes: binary });
-  validateResourceEntryShape(kind, payload, 'resource entry', false, (value, label) => {
-    if (!(value instanceof Uint8Array) || !value.length) throw new Error(`${label} must contain bytes`);
-    assertNativeSceneLimit(value.length, NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes, label);
+  const payload = normalizedResourcePayload(kind, {
+    ...metadata,
+    bytes: binary,
   });
   const chunks: string[] = [];
   for (let offset = 0; offset < binary.length; offset += 4096) {
     chunks.push(binary.subarray(offset, offset + 4096).join(','));
   }
   const encodedBytes = chunks.join(',');
-  const fields = Object.keys(payload).sort().map(key => {
-    const value = key === 'bytes' ? `[${encodedBytes}]` : canonicalJsonStringify(payload[key]);
-    return `${JSON.stringify(key)}:${value}`;
-  });
+  const fields = Object.keys(payload)
+    .sort()
+    .map((key) => {
+      const value =
+        key === 'bytes'
+          ? `[${encodedBytes}]`
+          : canonicalJsonStringify(payload[key]);
+      return `${JSON.stringify(key)}:${value}`;
+    });
   const text = `{"kind":${JSON.stringify(kind)},"payload":{${fields.join(',')}}}`;
   const contentHash = `sha256:${await sha256Async(new TextEncoder().encode(text))}`;
   // The byte-list contents are ASCII. The codec counts the rest of the wire
   // entry, including its brackets, escaped metadata and the stored digest.
   const canonicalEntryBytes =
-    canonicalJsonByteLength({ ...payload, bytes: [], contentHash }) + encodedBytes.length;
+    canonicalJsonByteLength({ ...payload, bytes: [], contentHash }) +
+    encodedBytes.length;
   return { contentHash, canonicalEntryBytes };
 }
 

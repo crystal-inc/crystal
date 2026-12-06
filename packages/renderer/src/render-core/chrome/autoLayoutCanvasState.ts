@@ -278,7 +278,9 @@ function containsPoint(
 ): boolean {
   try {
     const local = mapAffinePoint(invertAffine(worldAffine), point);
-    return local.x >= 0 && local.y >= 0 && local.x <= width && local.y <= height;
+    return (
+      local.x >= 0 && local.y >= 0 && local.x <= width && local.y <= height
+    );
   } catch {
     return false;
   }
@@ -461,12 +463,20 @@ function resolveCanvasState(
     if (!source.components.instance && !source.components.children?.flexLayout)
       return null;
     if (
-      point && selected && !activeHit && !source.components.instance &&
-      !containsPoint(point, nodeWorldAffine(graph, source.id), source.components.transform)
+      point &&
+      selected &&
+      !activeHit &&
+      !source.components.instance &&
+      !containsPoint(
+        point,
+        nodeWorldAffine(graph, source.id),
+        source.components.transform,
+      )
     )
       return null;
     const ancestors = graph.getAncestors(source.id);
-    if (staging && ancestors.some(({ id }) => staging.isStaged(id))) return null;
+    if (staging && ancestors.some(({ id }) => staging.isStaged(id)))
+      return null;
     const key = `${sceneTargetKey(target)}\0${selected}`;
     const deps: unknown[] = [scale, source, ...ancestors];
     if (source.components.instance) {
@@ -474,7 +484,11 @@ function resolveCanvasState(
       const components = state.getComponentIndex();
       const componentRevision = components.getRevision?.();
       if (componentRevision === undefined)
-        return { key, deps, ...settleTarget(target, selected, source, ancestors) };
+        return {
+          key,
+          deps,
+          ...settleTarget(target, selected, source, ancestors),
+        };
       deps.push(
         committed.getVersion(),
         context.localScene.getRevision(),
@@ -513,7 +527,12 @@ function resolveCanvasState(
     const base = settled?.state;
     if (!settled?.box || !base) return null;
     const { geometry, handles, worldAffine } = base;
-    if (point && selected && !activeHit && !containsPoint(point, worldAffine, settled.box))
+    if (
+      point &&
+      selected &&
+      !activeHit &&
+      !containsPoint(point, worldAffine, settled.box)
+    )
       return null;
     return {
       ...base,

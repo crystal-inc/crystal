@@ -792,7 +792,13 @@ export class CompactDocument {
     // Older readers apply this idempotent set. New readers distinguish a
     // fresh incarnation from undo restoring the one that was deleted.
     if (recreate)
-      this.requireTxn().ops.push({ op: 'set', kind, id, key: SYS_TOMBSTONE, value: true });
+      this.requireTxn().ops.push({
+        op: 'set',
+        kind,
+        id,
+        key: SYS_TOMBSTONE,
+        value: true,
+      });
     this.set(kind, id, SYS_TOMBSTONE, undefined);
     if (recreate) this.bumpIncarnation(kind, id);
   }
@@ -1065,7 +1071,8 @@ export class CompactDocument {
       else if (op.op === 'set' && op.key === SYS_TOMBSTONE) {
         if ('absent' in op) {
           if (entry.tombstoneOp === 'set') entry.replacement = 'fresh';
-          else if (entry.tombstoneOp === 'tombstone' && entry.live) entry.replacement ??= 'legacy';
+          else if (entry.tombstoneOp === 'tombstone' && entry.live)
+            entry.replacement ??= 'legacy';
         } else if (op.value === true) entry.tombstoneOp = 'set';
       }
       if (op.op === 'create') {
@@ -1104,14 +1111,19 @@ export class CompactDocument {
       }
       // A fresh incarnation outlives a deletion later in the same batch.
       // Legacy delete/restore pairs identify replacements only from live to live.
-      const replaced = mode === 'cell' && change.keys.has(SYS_TOMBSTONE) &&
-        (entry.replacement === 'fresh' || (entry.replacement === 'legacy' && live));
+      const replaced =
+        mode === 'cell' &&
+        change.keys.has(SYS_TOMBSTONE) &&
+        (entry.replacement === 'fresh' ||
+          (entry.replacement === 'legacy' && live));
       if (replaced && entry.live && live) {
         change.removed = true;
         change.keys.set(SYS_TOMBSTONE, undefined);
       }
-      if (change.created || replaced) this.bumpIncarnation(entry.kind, entry.id);
-      if (entry.kind === 'node' && change.keys.has(SYS_PLACEMENT)) this.reindexNode(entry.id);
+      if (change.created || replaced)
+        this.bumpIncarnation(entry.kind, entry.id);
+      if (entry.kind === 'node' && change.keys.has(SYS_PLACEMENT))
+        this.reindexNode(entry.id);
       if (change.created && entry.kind === 'node') this.reindexNode(entry.id);
       if (change.keys.size > 0 || change.created || entry.existed !== existed || text.has(entry.id))
         entities.set(key, change);

@@ -8,7 +8,11 @@ import {
 } from '@repo/engine/serialization';
 
 import type { ProgramDefinition } from '@repo/paint';
-import { canonicalJsonByteLength, copyBoundedBytes, copyCanonicalBytes } from '@repo/shared';
+import {
+  canonicalJsonByteLength,
+  copyBoundedBytes,
+  copyCanonicalBytes,
+} from '@repo/shared';
 import { CANDIDATE_RENDER_LIMITS } from './candidateRenderLimits';
 import type { CandidateRenderRequiredResourceV1 } from './candidateRenderContracts';
 
@@ -101,21 +105,20 @@ export function createFrozenSceneResourceSource(
     themeGroups: [],
     activeThemes: [],
   });
-  const fonts = bundle.fonts
-    .map(
-      (font): FrozenSceneFontResourceV1 => ({
-        kind: 'font',
-        id: font.id,
-        contentHash: font.contentHash,
-        byteLength: font.bytes.length,
-        family: font.family,
-        weight: font.weight,
-        style: font.style,
-        ...(font.subsetTag === undefined ? {} : { subsetTag: font.subsetTag }),
-        ...(font.isFallback ? { isFallback: true } : {}),
-        bytes: copyCanonicalBytes(font.bytes),
-      }),
-    );
+  const fonts = bundle.fonts.map(
+    (font): FrozenSceneFontResourceV1 => ({
+      kind: 'font',
+      id: font.id,
+      contentHash: font.contentHash,
+      byteLength: font.bytes.length,
+      family: font.family,
+      weight: font.weight,
+      style: font.style,
+      ...(font.subsetTag === undefined ? {} : { subsetTag: font.subsetTag }),
+      ...(font.isFallback ? { isFallback: true } : {}),
+      bytes: copyCanonicalBytes(font.bytes),
+    }),
+  );
   const images = bundle.images.map(
     (image): FrozenSceneImageResourceV1 => ({
       kind: 'image',
@@ -196,10 +199,17 @@ export function assertRasterBundleBudget(
   logicalResources: NativeSceneResourceBundleV2,
 ): void {
   const binaryBytes = rasterSources.get(source);
-  if (binaryBytes === undefined) throw new Error('unowned raster resource source');
+  if (binaryBytes === undefined)
+    throw new Error('unowned raster resource source');
   const maximum = NATIVE_SCENE_RESOURCE_LIMITS.maxCanonicalJsonBytes;
-  if (binaryBytes + canonicalJsonByteLength(logicalResources, maximum, 'resource bundle') > maximum)
-    throw new Error(`resource bundle canonical JSON byte bound exceeds limit ${maximum}`);
+  if (
+    binaryBytes +
+      canonicalJsonByteLength(logicalResources, maximum, 'resource bundle') >
+    maximum
+  )
+    throw new Error(
+      `resource bundle canonical JSON byte bound exceeds limit ${maximum}`,
+    );
 }
 
 /** Take ownership of copies before the first await. External code may reuse or change its buffers. */
@@ -218,7 +228,10 @@ export async function createRasterByteSource(
   )
     throw new Error('resource count exceeds limit');
   let total = 0;
-  const maxTotalBytes = Math.min(limits.maxBundleBytes, CANDIDATE_RENDER_LIMITS.maxInputResourceBytes);
+  const maxTotalBytes = Math.min(
+    limits.maxBundleBytes,
+    CANDIDATE_RENDER_LIMITS.maxInputResourceBytes,
+  );
   function own<T extends { bytes: Uint8Array }>(input: T) {
     const { bytes, ...metadata } = input;
     const owned = copyBoundedBytes(
@@ -260,14 +273,12 @@ export async function createRasterByteSource(
   const pictures: FrozenSceneImageResourceV1[] = [];
   // Empty collection brackets belong to the logical bundle. Only separators
   // between entries in the same collection add bytes to that envelope.
-  let binaryJsonBytes = Math.max(0, fonts.length - 1) + Math.max(0, images.length - 1);
+  let binaryJsonBytes =
+    Math.max(0, fonts.length - 1) + Math.max(0, images.length - 1);
   for (const { metadata, bytes } of fontInputs) {
     signal?.throwIfAborted();
-    const { contentHash, canonicalEntryBytes } = await describeNativeSceneBinaryBytes(
-      'font',
-      metadata,
-      bytes,
-    );
+    const { contentHash, canonicalEntryBytes } =
+      await describeNativeSceneBinaryBytes('font', metadata, bytes);
     binaryJsonBytes += canonicalEntryBytes;
     const { isFallback, ...face } = metadata;
     faces.push({
@@ -281,11 +292,8 @@ export async function createRasterByteSource(
   }
   for (const { metadata, bytes } of imageInputs) {
     signal?.throwIfAborted();
-    const { contentHash, canonicalEntryBytes } = await describeNativeSceneBinaryBytes(
-      'image',
-      metadata,
-      bytes,
-    );
+    const { contentHash, canonicalEntryBytes } =
+      await describeNativeSceneBinaryBytes('image', metadata, bytes);
     binaryJsonBytes += canonicalEntryBytes;
     pictures.push({
       kind: 'image',

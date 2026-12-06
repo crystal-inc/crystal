@@ -1,4 +1,9 @@
-import { assertRasterBundleBudget, isRasterByteSource, selectRasterByteSource, type FrozenSceneResourceSourceV1 } from './SceneResourceSource';
+import {
+  assertRasterBundleBudget,
+  isRasterByteSource,
+  selectRasterByteSource,
+  type FrozenSceneResourceSourceV1,
+} from './SceneResourceSource';
 import { devTrace, devTraceId, isCanonicalByteArray } from '@repo/shared';
 import type { Bounds } from '@repo/engine/geometry';
 import type { TransformComponent } from '@repo/engine/nodes';
@@ -636,8 +641,14 @@ export function preflightSceneRasterizerRequest(
       );
     }
     const inputResourceCount = resourceArrays.fonts + resourceArrays.images;
-    if (binarySource && (!isRasterByteSource(binarySource) || inputResourceCount !== 0)) {
-      throw new SceneRasterizerInputError('resources', 'invalid in-process raster resource source');
+    if (
+      binarySource &&
+      (!isRasterByteSource(binarySource) || inputResourceCount !== 0)
+    ) {
+      throw new SceneRasterizerInputError(
+        'resources',
+        'invalid in-process raster resource source',
+      );
     }
     if (inputResourceCount > CANDIDATE_RENDER_LIMITS.maxResources) {
       return resourceLimitResult(
@@ -1002,7 +1013,15 @@ export function preflightSceneRasterizerRequest(
       snapshot: parsedSnapshot,
       resources: parsedResources,
       selectedResources: collected.resources,
-      ...(binarySource ? { binarySource: selectRasterByteSource(binarySource, collected.requiredResources, collected.resources) } : {}),
+      ...(binarySource
+        ? {
+            binarySource: selectRasterByteSource(
+              binarySource,
+              collected.requiredResources,
+              collected.resources,
+            ),
+          }
+        : {}),
       snapshotHash: actualHash,
       selection: ownedSelection,
       viewport: preparedViewport,

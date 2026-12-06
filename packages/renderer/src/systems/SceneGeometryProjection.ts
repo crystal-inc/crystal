@@ -44,7 +44,11 @@ import {
   createInstanceTreeWorkBudget,
   isComponentIndexChangeSource,
 } from '@repo/engine/scene';
-import type { CanvasStateProvider, DirtyFlags, GeometryTokenChangeReader } from '../types';
+import type {
+  CanvasStateProvider,
+  DirtyFlags,
+  GeometryTokenChangeReader,
+} from '../types';
 import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from './SystemLayer';
 import {
@@ -164,7 +168,10 @@ import {
   StagedGeometryRun,
   type StagedRunHost,
 } from './sceneGeometry/stagedGeometryRun';
-import { flexAllocationIsKnown, flexFlowParent } from './sceneGeometry/flexFlow';
+import {
+  flexAllocationIsKnown,
+  flexFlowParent,
+} from './sceneGeometry/flexFlow';
 import type {
   LandingPreparer,
   StagedGeometryPort,
@@ -376,8 +383,10 @@ export function geometryInvalidationsForDirty(
     // retained index before following the child's new dependencies.
     const previousParentId = formerFlowParent?.(nodeId);
     const reorderedParent =
-      siblingOrderOnlyNodes?.has(nodeId) && previousParentId != null &&
-      previousParentId === node.parentId && isCurrentFlexFlowChild(node)
+      siblingOrderOnlyNodes?.has(nodeId) &&
+      previousParentId != null &&
+      previousParentId === node.parentId &&
+      isCurrentFlexFlowChild(node)
         ? graph.getNode(previousParentId)
         : undefined;
     // Reuse a child's settled size only when its allocation is independent
@@ -479,7 +488,8 @@ export function geometryInvalidationsForDirty(
     }
   }
   if (reorderedParents)
-    for (const id of reorderedParents) add(id, CONTAINER_LAYOUT_QUANTITIES, 'layout-config');
+    for (const id of reorderedParents)
+      add(id, CONTAINER_LAYOUT_QUANTITIES, 'layout-config');
   // Only the returned frontier needs canonical ordering. Sorting input nodes
   // and component keys duplicates that work, including an empty frontier.
   if (facts.length === 0) return facts;
@@ -2302,12 +2312,18 @@ export class SceneGeometrySystem implements EngineSystem {
     if (graph !== this.graph) this.rebind(graph, dirty);
     // Consume every Token frame, including a resync or a suspended frame. A
     // later landing cannot claim Token changes already seen by another frame.
-    const stagedTokensOnly = dirty?.tokens && this.tokenChanges?.consume(
-      this.version >= 0 && dirty.nodes.size === 0 && !dirty.editing &&
-      !this.geometryDeferred && !this.hasDeferredWork() && this.diagnostics.length === 0
-        ? dirty.stagedNodes
-        : undefined,
-    );
+    const stagedTokensOnly =
+      dirty?.tokens &&
+      this.tokenChanges?.consume(
+        this.version >= 0 &&
+          dirty.nodes.size === 0 &&
+          !dirty.editing &&
+          !this.geometryDeferred &&
+          !this.hasDeferredWork() &&
+          this.diagnostics.length === 0
+          ? dirty.stagedNodes
+          : undefined,
+      );
     // Only the first update after a rebind may read through its view.
     const rebindRead = this.rebindRead.current;
     this.releaseRebindRead();
@@ -2434,7 +2450,8 @@ export class SceneGeometrySystem implements EngineSystem {
             this.dependencyGraph
               ? (nodeId) => indexedFlowParent(this.dependencyGraph!, nodeId)
               : undefined,
-            settledDefaultLayout && graph.hasCompleteShadowProjection?.() !== false
+            settledDefaultLayout &&
+              graph.hasCompleteShadowProjection?.() !== false
               ? dirty?.siblingOrderOnlyNodes
               : undefined,
           );
@@ -2902,7 +2919,7 @@ export class SceneGeometrySystem implements EngineSystem {
       // but x/y were read from the canonical node (see settledOutsideRead).
       const canonicalIds =
         field === 'x' || field === 'y'
-          ? result.canonicalPositionIds ?? result.solvedIds
+          ? (result.canonicalPositionIds ?? result.solvedIds)
           : result.solvedIds;
       if (canonicalIds !== undefined && !canonicalIds.has(id)) continue;
       const previous = next.get(id);
@@ -3476,7 +3493,8 @@ export class SceneGeometrySystem implements EngineSystem {
 
   private rebind(graph: SceneGraphLike, dirty?: DirtyFlags): void {
     this.tokenChanges?.dispose();
-    this.tokenChanges = this.context.state.createGeometryTokenChangeReader?.(graph);
+    this.tokenChanges =
+      this.context.state.createGeometryTokenChangeReader?.(graph);
     this.stagedRuns.clear();
     this.preparedDependencies.clear();
     this.rememberSettledPage();
