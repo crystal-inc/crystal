@@ -352,6 +352,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private readonly beginGraphVersion: number;
   private readonly beginPageId: string;
   private readonly authoredScenePreviewId = generateId();
+  private readonly autoFitOwner = Symbol('drag-auto-fit');
   private readonly authoredScene: ReturnType<
     typeof createAuthoredLocalScenePublisher
   >;
@@ -383,14 +384,20 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.context = context;
     this.terminalScope.own(
       context.localScene.subscribe(({ owner, affectedIds }) => {
+        if (owner === this.active?.owner || owner === this.duplicate?.owner) return;
+        const projection = this.departureProjection.current?.projection;
+        if (
+          owner !== this.autoFitOwner &&
+          projection &&
+          affectedIds.some((id) =>
+            projection.readsLayout(id, context.localScene.getEffectiveParentId(id)),
+          )
+        ) {
+          this.departureProjection.current = null;
+        }
         const settled = this.settledAutoLayout.current;
         if (
-          !settled ||
-          owner === this.active?.owner ||
-          owner === this.duplicate?.owner
-        )
-          return;
-        if (
+          settled &&
           affectedIds.some(
             (id) =>
               settled.inputs.has(id) ||
@@ -408,7 +415,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.autoFitPreview = new DragAutoFitPreview(
       context,
       this.authoredScene.wrap(
-        context.localScene.forOwner(Symbol('drag-auto-fit')),
+        context.localScene.forOwner(this.autoFitOwner),
       ),
     );
     this.terminalScope.own(() => this.autoFitPreview.clear());
@@ -1724,7 +1731,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         ? this.context.getPlugin<SnapGuideStore>('snap')
         : undefined;
     // Guides measured against a departure projection go stale with it: the
-    // store revalidates on a committed edit, which the projection does not survive.
+    // store checks this token on read, including after another owner edits a layout input.
     const departure = guideStore && this.departureProjection.current;
     const sourcesAreCurrent = departure?.projection
       ? () =>

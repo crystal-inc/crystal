@@ -52,6 +52,7 @@ export class DragSnapSession {
   private readonly prepared = this.scope.slot<{
     readonly graph: SceneGraphLike;
     readonly version: number;
+    readonly stagingRevision: number | undefined;
     readonly departure: AutoLayoutDepartureProjection | null;
     readonly index: SnapTargetIndex;
   } | null>(null);
@@ -87,6 +88,7 @@ export class DragSnapSession {
           !prepared ||
           prepared.graph !== graph ||
           prepared.version !== graph.getVersion() ||
+          prepared.stagingRevision !== this.context.staging?.revision ||
           prepared.departure !== departure
         ) {
           prepared = this.rebuild(graph, departure);
@@ -120,6 +122,7 @@ export class DragSnapSession {
     const prepared = {
       graph,
       version: graph.getVersion(),
+      stagingRevision: this.context.staging?.revision,
       departure,
       index: this.buildIndex(graph, departure),
     };

@@ -5225,3 +5225,76 @@ it('publishes a single coherent reorder for Auto Layout siblings', () => {
     session.cancel('pointer-cancel');
   }
 });
+
+it('drops the active guide when a snap target departs and restores it when the target returns', () => {
+  const s = setup();
+  s.graph.addNode({
+    ...createNode('rect', {
+      transform: { x: 200, y: 180, width: 100, height: 100 },
+    }),
+    id: 'target',
+  });
+  const harness = createStagingHarness(s.graph, {
+    host: { getActivePageId: () => 'page-1' },
+  });
+  s.context.staging = harness.staging;
+  const session = startSession(s, 'r1', { x: 50, y: 50 });
+  try {
+    const sources = () =>
+      s.snapGuides.getGuides().filter((x) => x.sourceId === 'target');
+    session.sample(at(239, 52));
+    expect(sources().length).toBeGreaterThan(0);
+    const old = s.graph.getVersion();
+    const departing = harness.staging.beginDeparture({
+      pageId: 'page-1',
+      rootIds: ['target'],
+    });
+    expect(harness.staging.isStaged('target')).toBe(true);
+    expect(s.graph.getVersion()).toBe(old);
+    const staleAtRest = sources();
+    session.sample(at(238, 53));
+    const staleAfterMotion = sources();
+    expect([staleAtRest, staleAfterMotion]).toEqual([[], []]);
+    departing.end();
+    session.sample(at(239, 52));
+    expect(sources().length).toBeGreaterThan(0);
+  } finally {
+    session.cancel('pointer-cancel');
+    harness.dispose();
+  }
+});
+it('drops a projected Hug guide when another owner resizes a layout input', () => {
+  const s = setup({ autoLayout: true, select: ['c1'] });
+  s.graph.removeNode('c3');
+  const layout = s.graph.getNode('al')!.components.children!.flexLayout!;
+  s.graph.updateComponent('al', 'children', {
+    flexLayout: {
+      ...layout,
+      sizing: { horizontal: 'hug', vertical: 'hug' },
+      padding: { ...layout.padding, right: 17 },
+    },
+  });
+  materializeSceneGeometry(s.graph, ['c1', 'c2', 'al']);
+  const drag = startSession(s, 'c1', { x: 50, y: 50 });
+  const remote = s.localScene.forOwner(Symbol('remote resize'));
+  const guides = () =>
+    s.snapGuides
+      .getGuides()
+      .filter(({ axis, sourceId }) => axis === 'x' && sourceId === 'al')
+      .map((g) => g.value);
+  try {
+    drag.sample(at(276, 160));
+    drag.sample(at(166, 165));
+    expect(guides()).toEqual([117]);
+    remote.overrideNode('c1', { appearance: { opacity: 0.9 } });
+    expect(guides()).toEqual([117]);
+    remote.overrideNode('c2', { transform: { width: 130 } });
+    const immediatelyAfterResize = guides();
+    drag.sample(at(196, 165));
+    expect(guides()).toEqual([147]);
+    expect(immediatelyAfterResize).not.toContain(117);
+  } finally {
+    remote.clear();
+    drag.cancel('pointer-cancel');
+  }
+});
