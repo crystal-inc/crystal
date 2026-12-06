@@ -88,6 +88,7 @@ import {
   chooseAutoLayoutInsertion,
   findCanvasInsertionTarget,
   publishAutoLayoutInsertion,
+  watchAutoLayoutInsertion,
   type AutoLayoutInsertionPreview,
 } from '../../render-core/chrome/AutoLayoutInsertionPreview';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
@@ -213,7 +214,7 @@ export class CreationHandler extends BaseInputHandler {
   private snapBypass = false;
   private shiftConstrained = false;
   private lastRawPoint: Point | null = null;
-  private unsubscribeKeys: (() => void)[] = [];
+  private unsubscribeInputs: (() => void)[] = [];
 
   private readonly onModifierChange = (event: KeyboardEvent): void => {
     const bypass = normalizeCanvasModifiers(event).snapBypass;
@@ -317,16 +318,18 @@ export class CreationHandler extends BaseInputHandler {
     // A plain click keeps its discrete-placement behavior.
     this.tracker.begin(worldPoint);
     this.lastRawPoint = worldPoint;
-    this.unsubscribeKeys = [
+    this.unsubscribeInputs = [
       this.context.keyboard.onKeydown(this.onModifierChange),
       this.context.keyboard.onKeyup(this.onModifierChange),
+      watchAutoLayoutInsertion(
+        this.context,
+        () => this.insertionPreview?.parentId ?? null,
+        (parentId) => this.updateInsertionPreview(parentId),
+      ),
     ];
     // The preview asks the commit's own placement rule about the would-be node.
     const parentId = this.resolveParent(() => this.buildCreationNode());
-    this.insertionPreview = parentId
-      ? chooseAutoLayoutInsertion(this.context, parentId, worldPoint)
-      : null;
-    publishAutoLayoutInsertion(this.context, this.insertionPreview);
+    this.updateInsertionPreview(parentId);
   }
 
   onPointerMove(
@@ -513,15 +516,8 @@ export class CreationHandler extends BaseInputHandler {
     this.startX = start.anchor.x;
     this.startY = start.anchor.y;
     this.parentFrameId = start.parentId;
-    // Resolve once before insertion. Both direct and discrete creation consume
-    // this stored structural index; chrome never recomputes the pointer slot.
-    this.insertionPreview = this.parentFrameId
-      ? chooseAutoLayoutInsertion(this.context, this.parentFrameId, {
-          x: this.startX,
-          y: this.startY,
-        })
-      : null;
-    publishAutoLayoutInsertion(this.context, this.insertionPreview);
+    // Keep the published slot shared with the mutation until insertion settles.
+    this.updateInsertionPreview(this.parentFrameId);
 
     this.snapSession = new CreationSnapSession(
       this.context,
@@ -578,7 +574,7 @@ export class CreationHandler extends BaseInputHandler {
         mutationGraph.addNode(
           authoredNode,
           parentId ?? undefined,
-          insertionPreview?.structuralIndex,
+          (this.authoredCreation === lifecycle ? this.insertionPreview : insertionPreview)?.structuralIndex,
         );
         materializeEngineGeometry(this.context, mutationGraph, [nodeId], {
           facts: [{ kind: 'node', nodeId, change: 'added' }],
@@ -587,8 +583,7 @@ export class CreationHandler extends BaseInputHandler {
         lifecycle.geometryHistory.complete(graph);
         // The node now occupies its slot; the pre-placement line would sit at
         // a stale offset under center/end, space-between or wrap.
-        if (this.authoredCreation === lifecycle)
-          publishAutoLayoutInsertion(this.context, null);
+        if (this.authoredCreation === lifecycle) this.updateInsertionPreview(null);
         if (containedSiblingCaptureActivation) {
           overlay.overrideNode(nodeId, { fills: { fills: [] } });
         }
@@ -1251,9 +1246,16 @@ export class CreationHandler extends BaseInputHandler {
     return session.properties;
   }
 
+  private updateInsertionPreview(parentId: string | null): void {
+    this.insertionPreview = parentId
+      ? chooseAutoLayoutInsertion(this.context, parentId, { x: this.startX, y: this.startY })
+      : null;
+    publishAutoLayoutInsertion(this.context, this.insertionPreview);
+  }
+
   private reset(): void {
-    for (const unsubscribe of this.unsubscribeKeys) unsubscribe();
-    this.unsubscribeKeys = [];
+    for (const unsubscribe of this.unsubscribeInputs) unsubscribe();
+    this.unsubscribeInputs = [];
     this.lastRawPoint = null;
     this.snapSession = null;
     this.snapBypass = false;

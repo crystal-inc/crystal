@@ -83,6 +83,32 @@ export function readAutoLayoutInsertion(
     : null;
 }
 
+/** A held insertion depends on the visible flow children of its target.
+ * The gesture owns the placement; only its affected decision is replayed. */
+export function watchAutoLayoutInsertion(
+  context: SharedEngineContext,
+  getParent: () => string | null,
+  refresh: (parentId: string) => void,
+): () => void {
+  return context.staging?.subscribeStaging?.((roots) => {
+    const parent = getParent();
+    if (parent === null || context.staging?.isStaged(parent)) return;
+    if (roots !== undefined) {
+      const ancestors = context.state.getGraph().getAncestors(parent);
+      let affected = false;
+      for (const root of roots) {
+        if (root === parent || context.localScene.getEffectiveParentId(root) === parent ||
+          ancestors.some(({ id }) => id === root)) {
+          affected = true;
+          break;
+        }
+      }
+      if (!affected) return;
+    }
+    refresh(parent);
+  }) ?? (() => {});
+}
+
 export function canInsertAutoLayoutChild(
   graph: SceneGraphLike,
   parentId: string,

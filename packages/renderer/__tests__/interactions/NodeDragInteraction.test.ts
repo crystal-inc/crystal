@@ -870,6 +870,60 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     expect(graph.getNode('c1')?.parentId).toBeNull();
   });
 
+  it('updates the visible insertion line as a sibling leaves and returns without pointer input', async () => {
+    const s = setup({ autoLayout: true, select: ['external'] });
+    s.graph.addNode({
+      ...createNode('rect', { transform: { x: 500, y: 0, width: 90, height: 90 } }),
+      id: 'external',
+    });
+    const harness = createStagingHarness(s.graph, { host: { getActivePageId: () => 'page-1' } });
+    s.context.staging = harness.staging;
+    const drag = startSession(s, 'external', { x: 545, y: 45 });
+    const line = () => collectAutoLayoutCanvasChrome({ context: s.context, pointer: { x: 150, y: 50 } })
+      .marks.find(({ kind }) => kind === 'insertion-slot')?.points[0].x;
+    try {
+      drag.sample(at(150, 50));
+      expect(line()).toBe(105);
+      const departure = harness.staging.beginDeparture({ pageId: 'page-1', rootIds: ['c2'] });
+      expect(line()).toBe(160);
+      expect(s.localScene.getEffectiveParentId('external')).toBeNull();
+      departure.end();
+      expect(line()).toBe(105);
+      expect((await drag.finish()).kind).toBe('committed');
+      expect(s.graph.getChildIds('al')).toEqual(['c1', 'external', 'c2', 'c3']);
+      expect(line()).toBeUndefined();
+    } finally { drag.cancel('pointer-cancel'); harness.dispose(); }
+  });
+
+  it('reflows a held reorder on membership changes and ignores unrelated subtrees', async () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    s.graph.addNode({
+      ...createNode('frame', { transform: { x: 900, y: 0, width: 100, height: 100 } }), id: 'outside',
+    });
+    const harness = createStagingHarness(s.graph, { host: { getActivePageId: () => 'page-1' } });
+    s.context.staging = harness.staging;
+    const drag = startSession(s, 'c1', { x: 50, y: 50 });
+    const position = (id: string) => s.presence.current?.overrides.get(id)?.transform?.x;
+    try {
+      drag.sample(at(150, 50));
+      expect(position('c2')).toBe(0);
+      expect(position('c3')).toBeUndefined();
+      const resolve = vi.spyOn(s.context.state, 'tryReleaseLocks');
+      const unrelated = harness.staging.beginDeparture({ pageId: 'page-1', rootIds: ['outside'] });
+      expect(harness.staging.isStaged('outside')).toBe(true);
+      unrelated.end();
+      expect(resolve).not.toHaveBeenCalled();
+      const departure = harness.staging.beginDeparture({ pageId: 'page-1', rootIds: ['c2'] });
+      expect(position('c3')).toBe(0);
+      expect(readAutoLayoutInsertion(s.context)).toBeNull();
+      departure.end();
+      expect(position('c2')).toBe(0);
+      expect(position('c3')).toBeUndefined();
+      expect((await drag.finish()).kind).toBe('committed');
+      expect(s.graph.getChildIds('al')).toEqual(['c2', 'c1', 'c3']);
+    } finally { drag.cancel('pointer-cancel'); harness.dispose(); }
+  });
+
   it('shows no insertion line for a move within the same parent', async () => {
     const { drag, context, canvasRect } = setup({
       autoLayout: true,

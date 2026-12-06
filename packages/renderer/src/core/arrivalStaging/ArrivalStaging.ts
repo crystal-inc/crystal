@@ -3,6 +3,7 @@ import { hasComponent, isAutoFittingContainer } from '@repo/engine/nodes';
 import type { DirtyFlags } from '../../types';
 import type {
   ArrivalStagingRead,
+  CanvasMembershipListener,
   BeginDepartureOptions,
   BeginLandingOptions,
   DepartureHandle,
@@ -188,7 +189,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   private readonly progressListeners = new Set<
     (progress: LandingProgress) => void
   >();
-  private readonly stagingListeners = new Set<() => void>();
+  private readonly stagingListeners = new Set<CanvasMembershipListener>();
   private readonly revealListeners = new Set<
     (rootIds: readonly string[]) => void
   >();
@@ -227,13 +228,15 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         this.progressListeners.add(listener);
         return () => this.progressListeners.delete(listener);
       },
-      subscribeStaging: (listener) => {
-        this.stagingListeners.add(listener);
-        return () => this.stagingListeners.delete(listener);
-      },
+      subscribeStaging: (listener) => this.subscribeStaging(listener),
       current: () => this.landings.map((landing) => this.progress(landing)),
       revision: () => this._revision,
     };
+  }
+
+  subscribeStaging(listener: CanvasMembershipListener): () => void {
+    this.stagingListeners.add(listener);
+    return () => this.stagingListeners.delete(listener);
   }
 
   get revision(): number {
@@ -671,22 +674,22 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       }
     }
     if (!joined) return;
-    this.stagingChanged(false);
+    this.stagingChanged(false, ids.has(ALL_SENTINEL) ? undefined : ids);
     for (const listener of [...this.departListeners]) listener();
   }
 
   /** Encode these nodes again with their current staging visibility. */
   private showAsIs(ids: readonly string[]): void {
     for (const id of ids) this.owed.push(id);
-    this.stagingChanged(false);
+    this.stagingChanged(false, ids);
     this.host.requestFrame();
   }
 
-  private stagingChanged(arrival: boolean): void {
+  private stagingChanged(arrival: boolean, roots?: Iterable<string>): void {
     if (arrival) this._arrivalRevision += 1;
     this._revision += 1;
     for (const listener of [...this.stagingListeners])
-      safeCall(listener, undefined);
+      safeCall(listener, roots);
   }
 
   beginLanding(options: BeginLandingOptions): LandingHandle {
@@ -1022,7 +1025,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         landing.members.add(member);
       }
     }
-    this.stagingChanged(true);
+    this.stagingChanged(true, admitted.map(({ root }) => root));
     this.notify(landing);
     this.host.requestFrame();
     return true;
@@ -1178,7 +1181,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       if (this.memberOf.get(id) === landing) this.memberOf.delete(id);
     const index = this.landings.indexOf(landing);
     if (index >= 0) this.landings.splice(index, 1);
-    this.stagingChanged(true);
+    this.stagingChanged(true, landing.roots);
   }
 
   private drop(landing: Landing, outcome: LandingOutcome): void {

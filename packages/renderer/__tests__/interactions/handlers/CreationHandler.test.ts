@@ -1,3 +1,4 @@
+import { createStagingHarness } from '../../core/arrivalStaging/_stagingHarness';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   canonicalLinearSegment,
@@ -1214,6 +1215,31 @@ describe('CreationHandler — authored viewport-box creation', () => {
       h.graph.removeNode(ordinary.id);
       h.graph.removeNode(parent.id);
     }
+  });
+
+  it('keeps the click creation marker and structural slot current while a flow sibling departs', async () => {
+    h.graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 400, height: 200 },
+        children: { flexLayout: { ...DEFAULT_FLEX_LAYOUT, distribution: { mode: 'packed', gap: 10 }, sizing: { horizontal: 'fixed', vertical: 'fixed' } } },
+      }),
+      id: 'target',
+    });
+    for (const [i, id] of ['first', 'middle', 'last'].entries())
+      h.graph.addNode({ ...createNode('rect', { transform: { x: i * 110, y: 0, width: 100, height: 100 } }), id }, 'target');
+    h.setTool('shapes', 'rect');
+    const staging = createStagingHarness(h.graph, { host: { getActivePageId: () => 'page-1' } });
+    h.context.staging = staging.staging;
+    try {
+      h.handler.onPointerDown(down(150, 50), canvas);
+      expect(readAutoLayoutInsertion(h.context)?.structuralIndex).toBe(1);
+      const departure = staging.staging.beginDeparture({ pageId: 'page-1', rootIds: ['middle'] });
+      expect(readAutoLayoutInsertion(h.context)?.structuralIndex).toBe(2);
+      await h.handler.onPointerUp(up(150, 50), canvas);
+      expect(h.graph.getChildIds('target')).toEqual(['first', 'middle', expect.any(String), 'last']);
+      departure.end();
+      expect(readAutoLayoutInsertion(h.context)).toBeNull();
+    } finally { staging.dispose(); }
   });
 
   it('uses normal auto-layout insertion without fill suppression or sibling capture', async () => {

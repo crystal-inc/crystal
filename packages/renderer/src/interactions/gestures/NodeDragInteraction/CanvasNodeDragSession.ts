@@ -91,6 +91,7 @@ import {
   prepareAutoLayoutInsertion,
   prepareAutoLayoutReorderSlot,
   publishAutoLayoutInsertion,
+  watchAutoLayoutInsertion,
   type AutoLayoutInsertionLayout,
   type AutoLayoutInsertionPreview,
 } from '../../../render-core/chrome/AutoLayoutInsertionPreview';
@@ -240,6 +241,8 @@ interface DragActive {
   pendingParents: Map<string, string>;
   /** A different Auto Layout displays this slot before any entry is made. */
   pendingAutoLayout: AutoLayoutInsertionPreview | null;
+  /** The container deciding the current insertion or live sibling reflow. */
+  flowTarget: string | null;
   /** Scene revisions after publishing the last pointer sample, including its own preview writes. */
   targetGraphVersion: number;
   targetOverlayRevision: number;
@@ -408,6 +411,15 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         }
       }),
     );
+    this.terminalScope.own(watchAutoLayoutInsertion(
+      context,
+      () => this.active?.flowTarget ?? null,
+      () => {
+        const active = this.active;
+        if (!this.ended && active?.lastSample && this.dropDecisionIsStale(active))
+          this.previewSample(active.lastSample);
+      },
+    ));
     this.authoredScene = createAuthoredLocalScenePublisher(
       context.presence,
       this.authoredScenePreviewId,
@@ -1349,6 +1361,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
             );
           })
         : undefined;
+    active.flowTarget = arrival || reorderId ? targetParentId : null;
     if (reorderId && targetParentId) {
       this.reorderInAutoLayout(
         reorderId,
@@ -2468,6 +2481,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       ),
       pendingParents: new Map(),
       pendingAutoLayout: null,
+      flowTarget: null,
       targetGraphVersion: -1,
       targetOverlayRevision: -1,
       targetStagingRevision: undefined,
