@@ -176,7 +176,7 @@ pub(super) fn prepare(
             .reveals(&state.chrome.scene_reveals)
             .is_empty()
     {
-        *preview = ZoomPreview::default();
+        state.invalidate_zoom_preview();
         return;
     }
     if state.content_epoch != preview.epoch
@@ -187,7 +187,10 @@ pub(super) fn prepare(
             modifier_revision: state.modifiers.revision(),
             ..Default::default()
         };
+        // Dropped preview pixels return their share to the live tile pool.
+        state.sync_tile_pool_target();
     }
+    let preview = &mut state.zoom_preview;
     preview.idle_capture = false;
     // The sample-based diagnostics can miss a newly exposed strip. A complete
     // set at the bake factor covers the viewport even during a camera stretch.
@@ -538,6 +541,35 @@ mod tests {
         retire_tile(&mut state, a, 1.);
         assert!(state.zoom_preview.tiles.is_empty());
         assert!(state.idle_zoom_overview_pose().is_none());
+    }
+
+    #[test]
+    fn resetting_the_preview_returns_its_share_to_the_tile_pool() {
+        let vp = Viewport {
+            surface_w: 32.,
+            surface_h: 32.,
+            ..Viewport::default()
+        };
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(32, 32).unwrap();
+        let mut state = RenderState::new(ctx, screen, vp);
+        state.zoom_settled = true;
+        let full = state.budget.tile_pool_bytes();
+        let area = single((0, 0));
+        for reset in [
+            |s: &mut RenderState| s.content_epoch += 1,
+            |s: &mut RenderState| s.program_pointer_live_visible = 1,
+        ] {
+            state.program_pointer_live_visible = 0;
+            install_tile(&mut state, (0, 0), 1., Some(Color::RED));
+            prepare(&mut state, true, area, area);
+            retire_tile(&mut state, (0, 0), 1.);
+            state.sync_tile_pool_target();
+            assert!(state.textures.budget_bytes() < full, "preview holds a share");
+            reset(&mut state);
+            prepare(&mut state, false, area, area);
+            assert!(state.zoom_preview.tiles.is_empty());
+            assert_eq!(state.textures.budget_bytes(), full);
+        }
     }
 
     #[test]
