@@ -19,8 +19,6 @@ import type {
   NativeQueueAdmission,
   NavigationHost,
   SessionCarrier,
-  ToolbarGlassHost,
-  ToolbarGlassMode,
 } from '@repo/product/platform';
 import { createAppUpdatesHost } from './appUpdates';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
@@ -78,25 +76,6 @@ export function replaceNativeNavigation(
 ): void {
   navigation.replace(path);
   window.dispatchEvent(new PopStateEvent('popstate'));
-}
-
-function createToolbarGlassHost(): ToolbarGlassHost {
-  let viewportHeight = window.innerHeight;
-  return {
-    async sync(rects, nextViewportHeight) {
-      viewportHeight = nextViewportHeight;
-      return invoke<ToolbarGlassMode>('set_toolbar_glass_rects', {
-        rects,
-        viewportH: viewportHeight,
-      });
-    },
-    async clear() {
-      await invoke('set_toolbar_glass_rects', {
-        rects: [],
-        viewportH: viewportHeight,
-      });
-    },
-  };
 }
 
 async function subscribeLocalFileDrag(
@@ -466,7 +445,6 @@ export function createNativeHost(
           ),
         }
       : {}),
-    toolbarGlass: createToolbarGlassHost(),
     ...(profileRecording === undefined ? {} : { profileRecording }),
     ...(!CANVAS_PROFILER_BUILD
       ? {}

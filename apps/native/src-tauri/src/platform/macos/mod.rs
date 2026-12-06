@@ -12,7 +12,6 @@ pub mod file_clipboard;
 pub mod file_drop;
 pub mod file_picker;
 pub mod sandbox;
-pub mod toolbar_glass;
 pub mod traffic_lights;
 pub mod window_geometry;
 

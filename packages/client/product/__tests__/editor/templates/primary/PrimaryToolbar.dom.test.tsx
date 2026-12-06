@@ -557,17 +557,6 @@ describe('PrimaryToolbar', () => {
     expect(handOption?.getAttribute('aria-checked')).toBe('false');
   });
 
-  it('does not claim any native glass surface', () => {
-    // The docked-shell toolbar is a plain opaque bar. The AppKit glass seam
-    // (`toolbarGlass.ts` + `ToolbarGlassHost`) is still in the tree but no
-    // longer wired here — nothing should advertise a role it can't honour.
-    const { container } = render(<PrimaryToolbar />);
-
-    expect(
-      container.querySelectorAll('[data-native-toolbar-glass]'),
-    ).toHaveLength(0);
-  });
-
   it('keeps selection bubbles out of vertical and compact legacy controls', () => {
     const controls = (
       <>

@@ -133,8 +133,6 @@ interface ClientHost {
   sessionCarrier: SessionCarrier; // cookie, or bearer with host storage and durable compare-exchange
   localAi?: LocalAiHost; // macOS-only, bundled helper running user-installed provider CLIs
   localAgent?: LocalAgentHost; // macOS-only, the design agent running in that helper for local documents
-  /** Present only when the shell can place native glass below the webview. */
-  toolbarGlass?: ToolbarGlassHost;
   /** Present only when the shell supports isolated embedded browser sessions. */
   browser?: BrowserHost;
 }

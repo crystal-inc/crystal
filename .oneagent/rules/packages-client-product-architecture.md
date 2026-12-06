@@ -140,8 +140,6 @@ interface ClientHost {
   sessionCarrier: SessionCarrier; // cookie, or bearer with host storage and durable compare-exchange
   localAi?: LocalAiHost; // macOS-only, bundled helper running user-installed provider CLIs
   localAgent?: LocalAgentHost; // macOS-only, the design agent running in that helper for local documents
-  /** Present only when the shell can place native glass below the webview. */
-  toolbarGlass?: ToolbarGlassHost;
   /** Present only when the shell supports isolated embedded browser sessions. */
   browser?: BrowserHost;
 }
@@ -384,8 +382,7 @@ reads as running during a reload. A turn's outcome reads as the agent's closing
 line (an alert when it failed); per-turn activity notices and look screenshots
 stay inside the collapsed activity history.
 
-A failed turn the server can retry offers **Try again**. The server and local helper
-retain the write history for turn-level recovery independently of the chat.
+A failed turn the server can retry offers **Try again**.
 
 **Canvas undo and redo.** Cmd+Z and Cmd+Shift+Z apply to the user's own edits.
 Agent writes update the shared document as they arrive. They preserve the user's

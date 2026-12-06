@@ -250,27 +250,6 @@ export interface FileHost {
   ): Promise<() => void>;
 }
 
-export type ToolbarGlassRole = 'bar' | 'selection' | 'auxiliary' | 'tabBlur';
-
-export interface ToolbarGlassRect {
-  role: ToolbarGlassRole;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  cornerRadius: number;
-}
-
-export type ToolbarGlassMode = 'liquid' | 'vibrancy' | 'unavailable';
-
-export interface ToolbarGlassHost {
-  sync(
-    rects: readonly ToolbarGlassRect[],
-    viewportHeight: number,
-  ): Promise<ToolbarGlassMode>;
-  clear(): Promise<void>;
-}
-
 export interface ProfileRecordingStart {
   startedAtUnixMs: number;
   platform: string;
@@ -726,8 +705,6 @@ export interface ClientHost {
       expiresAt: number,
     ): Promise<LocalMcpHostAuthorization>;
   };
-  /** Present only when the shell can place native glass below the webview. */
-  toolbarGlass?: ToolbarGlassHost;
   /** Present only when the shell can persist development profile recordings. */
   profileRecording?: ProfileRecordingHost;
   /** Present only in development hosts that expose native IPC timings. */

@@ -48,10 +48,6 @@ export type {
   RendererHost,
   SaveResult,
   SessionCarrier,
-  ToolbarGlassHost,
-  ToolbarGlassMode,
-  ToolbarGlassRect,
-  ToolbarGlassRole,
   WebRenderCoreLoadCallbacksV1,
   WebRenderCoreHostV1,
 } from './ClientHost';

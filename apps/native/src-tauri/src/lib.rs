@@ -87,8 +87,6 @@ pub(crate) struct AppState {
     pub(crate) native_profile_trace: Mutex<Option<NativeProfileTraceAdapter>>,
     #[cfg(debug_assertions)]
     pub(crate) native_trace_lifecycle: Arc<Mutex<()>>,
-    #[cfg(target_os = "macos")]
-    pub(crate) toolbar_glass: Mutex<platform::macos::toolbar_glass::ToolbarGlassState>,
 }
 
 pub(crate) trait DetachedRegistryState<H: detached_renderer::registry::DetachedHost> {
@@ -419,8 +417,6 @@ pub fn run() {
             native_profile_trace: Mutex::new(None),
             #[cfg(debug_assertions)]
             native_trace_lifecycle: Arc::new(Mutex::new(())),
-            #[cfg(target_os = "macos")]
-            toolbar_glass: Mutex::new(platform::macos::toolbar_glass::ToolbarGlassState::new()),
         })
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir().map_err(|error| {
@@ -782,7 +778,6 @@ pub fn run() {
             commands::cancel_export,
             commands::export_node_pdf,
             commands::set_canvas_active,
-            commands::set_toolbar_glass_rects,
             commands::host_platform,
             #[cfg(target_os = "macos")]
             native_crash_host::native_crash_set_identity,
