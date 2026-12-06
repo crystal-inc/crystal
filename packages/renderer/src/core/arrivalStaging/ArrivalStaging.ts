@@ -510,6 +510,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         else if (!dirty.nodes.has(parent))
           dirty.nodeTouches.set(parent, new Set(['children']));
         dirty.nodes.add(parent);
+        dirty.siblingOrderOnlyNodes?.delete(parent);
         dirty.transformPositionOnly?.delete(parent);
         revealedParents.add(parent);
       }
@@ -1010,6 +1011,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       }
       dirty.nodes.delete(id);
       dirty.nodeTouches.delete(id);
+      dirty.siblingOrderOnlyNodes?.delete(id);
       dirty.transformPositionOnly?.delete(id);
       dirty.fontOnlyNodes?.delete(id);
       (diverted ??= new Set()).add(id);
@@ -1039,6 +1041,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     for (const id of subtreeOrder(graph, landing.roots, landing)) {
       dirty.nodes.add(id);
       dirty.nodeTouches.delete(id);
+      dirty.siblingOrderOnlyNodes?.delete(id);
       dirty.transformPositionOnly?.delete(id);
     }
     this.host.requestFrame();
@@ -1087,6 +1090,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         dirty.nodes.delete(id);
         dirty.nodes.add(id);
         dirty.nodeTouches.delete(id);
+        dirty.siblingOrderOnlyNodes?.delete(id);
         dirty.transformPositionOnly?.delete(id);
       }
     } else {

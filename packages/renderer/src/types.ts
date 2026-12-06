@@ -368,6 +368,8 @@ export interface DirtyFlags {
    * position witness when it adds size/basis fields later in the systems pass.
    */
   readonly transformPositionOnly?: Map<string, boolean>;
+  /** Full placement updates caused solely by reordering existing siblings. */
+  readonly siblingOrderOnlyNodes?: Set<string>;
   /**
    * Dirty ids whose only change this flush was a LocalScene overlay (a
    * gesture or edit preview): the committed node did not change. Consumers of

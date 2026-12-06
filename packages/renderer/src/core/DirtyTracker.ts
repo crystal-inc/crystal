@@ -58,6 +58,7 @@ export class DirtyTracker {
   private readonly _overlayNodes = new Set<string>();
   private readonly _sourceNodes = new Set<string>();
   private _transformPositionOnly = new Map<string, boolean>();
+  private readonly _siblingOrderOnlyNodes = new Set<string>();
   private _fullUpdateNodes = new Set<string>();
   private _viewport = false;
   private _selection = false;
@@ -140,6 +141,7 @@ export class DirtyTracker {
     // Revoke already-polled witnesses before checking that version so a later
     // flush cannot publish changed geometry through the position-only path.
     if (graph.hasCompleteShadowProjection?.() === false) {
+      this._siblingOrderOnlyNodes.clear();
       for (const id of this._transformPositionOnly.keys())
         this._transformPositionOnly.set(id, false);
     }
@@ -162,12 +164,17 @@ export class DirtyTracker {
         const journal = graph.getRecentNodeChanges();
         const changes = independent ?? journal;
         for (const [id, row] of changes) {
+          const siblingOrderOnly =
+            row.siblingOrderOnly === true &&
+            (!this._nodes.has(id) || this._siblingOrderOnlyNodes.has(id));
           this._nodes.add(id);
           this._sourceNodes.add(id);
           if (row.touched === undefined) {
             this.markNode(id);
+            if (siblingOrderOnly) this._siblingOrderOnlyNodes.add(id);
             continue;
           }
+          this._siblingOrderOnlyNodes.delete(id);
           if (this._fullUpdateNodes.has(id)) continue;
           if (row.positionOnly !== undefined)
             this._transformPositionOnly.set(
@@ -345,6 +352,7 @@ export class DirtyTracker {
     // authoritative when they arrive in the same frame.
     let fontOnlyNodes: Set<string> | undefined;
     for (const id of this.pendingFontText) {
+      this._siblingOrderOnlyNodes.delete(id);
       if (nodes.has(id)) {
         nodeTouches.get(id)?.add('text');
       } else {
@@ -358,6 +366,9 @@ export class DirtyTracker {
       ? undefined
       : [...this._overlayNodes].filter((id) => !this._sourceNodes.has(id));
     const flags: DirtyFlags = {
+      ...(!fullSync && this._siblingOrderOnlyNodes.size
+        ? { siblingOrderOnlyNodes: new Set(this._siblingOrderOnlyNodes) }
+        : {}),
       ...(fontOnlyNodes ? { fontOnlyNodes } : {}),
       ...(overlayOnlyNodes?.length
         ? { overlayOnlyNodes: new Set(overlayOnlyNodes) }
@@ -395,6 +406,7 @@ export class DirtyTracker {
       this._transformPositionOnly.clear();
     }
     this._fullUpdateNodes.clear();
+    this._siblingOrderOnlyNodes.clear();
     this._overlayNodes.clear();
     this._sourceNodes.clear();
     this._viewport = false;
@@ -439,6 +451,7 @@ export class DirtyTracker {
     id: string,
     components: readonly (keyof NodeComponents)[],
   ): void {
+    this._siblingOrderOnlyNodes.delete(id);
     this._nodes.add(id);
     this._sourceNodes.add(id);
     if (this._fullUpdateNodes.has(id)) return;
@@ -464,6 +477,7 @@ export class DirtyTracker {
   }
 
   private markFullUpdate(id: string): void {
+    this._siblingOrderOnlyNodes.delete(id);
     this._nodes.add(id);
     this._fullUpdateNodes.add(id);
     this._nodeTouches.delete(id);

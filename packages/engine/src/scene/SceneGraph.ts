@@ -2036,6 +2036,12 @@ export class SceneGraph implements SceneGraphCausalSubscription {
           // Parent intent is projected after the complete batch, including
           // queued writes and indirect cycle/orphan consequences. Retain the
           // indexed effective link until that single publication boundary.
+          const siblingOrderOnly =
+            change.placementOnly === true &&
+            canReuseShadow &&
+            this.shadowProjectionComplete &&
+            prev !== undefined &&
+            prev.parentId === next.parentId;
           if (prev) next.parentId = prev.parentId;
           this.shadow.set(id, next);
           this.recentChanges.recordTouchedChange(
@@ -2044,6 +2050,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
             !canReuseShadow && precision === true ? false : precision,
             fullUpdate,
             canReuseShadow ? prev : undefined,
+            siblingOrderOnly,
           );
           break;
         }
