@@ -18,6 +18,7 @@ import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
 import {
   collectLookImages,
   renderLocalLook,
+  type RenderLookOffThread,
 } from '@/features/agent/local/editor-requests/renderLocalLook';
 import {
   crystalPage,
@@ -1158,4 +1159,19 @@ it('names each program past the program limit of a look as not drawn', async () 
       })),
   );
   expect(LocalAgentRenderResultSchema.safeParse(result).success).toBe(true);
+});
+
+it('reports an unavailable native worker without starting a renderer on the canvas thread, including callers without a signal', async () => {
+  const { rasterizer, rasterize } = fakeRasterizer();
+  const offThread = vi.fn<RenderLookOffThread>(async (_request, _editor, signal) => {
+    expect(signal.aborted).toBe(false);
+    throw new Error('Worker boot failed');
+  });
+  const result = await renderLocalLook(request('<Frame id="r" w={2} h={2}/>', ['r']), {
+    provider: fixedGlyphProvider, rasterizer, images: async () => undefined, fonts: noFonts,
+    renderOffThread: offThread,
+  });
+  expect(result).toEqual({ op: 'render', ok: false, reason: 'renderer-unavailable', detail: 'Worker boot failed' });
+  expect(offThread).toHaveBeenCalledOnce();
+  expect(rasterize).not.toHaveBeenCalled();
 });

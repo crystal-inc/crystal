@@ -1,3 +1,4 @@
+import { attachedCanvasScene } from '@/features/editor/core/workspace/attachedCanvasScene';
 import { measureDevWork } from '@repo/shared';
 import type { RasterScene } from '@repo/design-render/rasterScene';
 import { referencedProgramIds, type ProgramRegistry } from '@repo/engine/programs';
@@ -18,13 +19,11 @@ export type LocalLookScene = Pick<
   RasterScene,
   'graph' | 'roots' | 'diagnostics'
 > & {
+  snapshot?: NativeSceneSnapshotV4;
   programs: Pick<ProgramRegistry, 'get'>;
   dispose(): void | Promise<void>;
-  live?: {
-    snapshot: NativeSceneSnapshotV4;
-    /** Certifies that the canvas still holds what `snapshot` was encoded from. */
-    source: LiveSceneSource;
-  };
+  /** The original editor can borrow this authored selection while its certificate is current. */
+  source?: LiveSceneSource;
 };
 
 /** Freeze the exact authored selection before any asynchronous font load or export.
@@ -39,15 +38,44 @@ export function prepareLiveLookScene(
   source: LiveSceneSource,
   programs: Pick<ProgramRegistry, 'get'>,
 ): LocalLookScene | undefined {
-  if (
-    !canvas.binding.isCurrent() ||
-    hasLivePreview(canvas, canvas.binding.getPage().id)
-  )
+  const frozen = freezeLiveLookSelection(canvas, request, maxNodes, source, programs);
+  if (!frozen) return;
+  const { snapshot, roots, programs: used } = frozen;
+  try {
+    const isolated = measureDevWork(
+      'agent.look.decode-selection',
+      () => decodeNativeSceneSnapshot(snapshot),
+      () => ({ nodes: snapshot.nodes.length }),
+    );
+    return {
+      graph: isolated,
+      roots,
+      diagnostics: [],
+      programs: { get: (id) => used.get(id) },
+      snapshot,
+      source,
+      dispose: () => isolated.destroy(),
+    };
+  } catch {
+    return;
+  }
+}
+
+/** Freeze a bounded selection before the live export borrows its geometry. */
+function freezeLiveLookSelection(
+  canvas: CanvasSession,
+  request: Parameters<typeof matchLiveAgentScene>[1],
+  maxNodes: number,
+  source: LiveSceneSource,
+  programs: Pick<ProgramRegistry, 'get'>,
+) {
+  const page = attachedCanvasScene(canvas)?.page;
+  if (!canvas.binding.isCurrent() || !page || hasLivePreview(canvas, page.id))
     return;
   const candidate = matchLiveAgentScene(canvas, request, maxNodes, source);
   if (!candidate) return;
   const { graph, roots } = candidate;
-  if (source.scopeRoots(canvas.binding.getPage().id).length !== roots.length)
+  if (source.scopeRoots(page.id).length !== roots.length)
     return;
   try {
     const snapshot = measureDevWork('agent.look.encode-selection', () =>
@@ -66,19 +94,7 @@ export function prepareLiveLookScene(
       const definition = programs.get(id);
       if (definition) used.set(id, definition);
     }
-    const isolated = measureDevWork(
-      'agent.look.decode-selection',
-      () => decodeNativeSceneSnapshot(snapshot),
-      () => ({ nodes: snapshot.nodes.length }),
-    );
-    return {
-      graph: isolated,
-      roots,
-      diagnostics: [],
-      programs: { get: (id) => used.get(id) },
-      live: { snapshot, source },
-      dispose: () => isolated.destroy(),
-    };
+    return { snapshot, roots, programs: used };
   } catch {
     return;
   }

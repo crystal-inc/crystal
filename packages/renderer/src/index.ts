@@ -95,6 +95,7 @@ export {
 export type { RenderCoreHost } from './render-core/RenderCoreHost';
 export {
   createFrozenSceneResourceSource,
+  createRasterByteSource,
   type FrozenSceneFontResourceV1,
   type FrozenSceneImageResourceV1,
   type FrozenSceneResourceSourceV1,

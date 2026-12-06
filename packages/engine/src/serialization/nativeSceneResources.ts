@@ -8,6 +8,7 @@ import {
 } from '../tokens/resolution';
 import {
   assertCanonicalJsonValue,
+  canonicalJsonByteLength,
   canonicalJsonStringify,
   cloneCanonicalJson,
   deepFreeze,
@@ -354,6 +355,7 @@ function validateResourceEntryShape(
   entry: Record<string, unknown>,
   label: string,
   requireHash: boolean,
+  checkBytes: (value: unknown, label: string) => void = bytes,
 ): void {
   const payloadKeys = resourceEntryPayloadKeys(kind);
   const allowed = new Set([
@@ -382,7 +384,7 @@ function validateResourceEntryShape(
       if ('subsetTag' in entry) string(entry.subsetTag, `${label}.subsetTag`);
       if ('isFallback' in entry && typeof entry.isFallback !== 'boolean')
         throw new Error(`${label}.isFallback must be a boolean`);
-      bytes(entry.bytes, `${label}.bytes`);
+      checkBytes(entry.bytes, `${label}.bytes`);
       break;
     case 'image':
       string(entry.id, `${label}.id`);
@@ -409,7 +411,7 @@ function validateResourceEntryShape(
         NATIVE_SCENE_RESOURCE_LIMITS.maxImagePixels
       )
         throw new Error(`${label} exceeds the image pixel bound`);
-      bytes(entry.bytes, `${label}.bytes`);
+      checkBytes(entry.bytes, `${label}.bytes`);
       break;
     case 'token-set':
       string(entry.id, `${label}.id`);
@@ -510,6 +512,37 @@ export async function prepareNativeSceneBinaryResourceHash(
   const text = canonicalJsonStringify({ kind, payload });
   const hash = `sha256:${await sha256Async(new TextEncoder().encode(text))}`;
   binaryEntryHashes.set(bytes, { metadata, hash });
+}
+
+/** Hash private renderer bytes in the same canonical JSON field order as the wire codec.
+ * Each chunk becomes one short ASCII string. No indexed JS property is created per byte. */
+export async function describeNativeSceneBinaryBytes(
+  kind: 'font' | 'image',
+  metadata: Omit<NativeSceneFontResourceV1, 'contentHash' | 'bytes'> | Omit<NativeSceneImageResourceV1, 'contentHash' | 'bytes'>,
+  binary: Uint8Array,
+): Promise<{ contentHash: string; canonicalEntryBytes: number }> {
+  assertCanonicalJsonValue(metadata, 'resource metadata');
+  const payload = normalizedResourcePayload(kind, { ...metadata, bytes: binary });
+  validateResourceEntryShape(kind, payload, 'resource entry', false, (value, label) => {
+    if (!(value instanceof Uint8Array) || !value.length) throw new Error(`${label} must contain bytes`);
+    assertNativeSceneLimit(value.length, NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes, label);
+  });
+  const chunks: string[] = [];
+  for (let offset = 0; offset < binary.length; offset += 4096) {
+    chunks.push(binary.subarray(offset, offset + 4096).join(','));
+  }
+  const encodedBytes = chunks.join(',');
+  const fields = Object.keys(payload).sort().map(key => {
+    const value = key === 'bytes' ? `[${encodedBytes}]` : canonicalJsonStringify(payload[key]);
+    return `${JSON.stringify(key)}:${value}`;
+  });
+  const text = `{"kind":${JSON.stringify(kind)},"payload":{${fields.join(',')}}}`;
+  const contentHash = `sha256:${await sha256Async(new TextEncoder().encode(text))}`;
+  // The byte-list contents are ASCII. The codec counts the rest of the wire
+  // entry, including its brackets, escaped metadata and the stored digest.
+  const canonicalEntryBytes =
+    canonicalJsonByteLength({ ...payload, bytes: [], contentHash }) + encodedBytes.length;
+  return { contentHash, canonicalEntryBytes };
 }
 
 function computeNativeSceneResourceEntryHash(

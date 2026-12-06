@@ -24,6 +24,7 @@ import { findReferences, forEachSource } from '@repo/engine/tokens';
 import { referencedProgramIds } from '@repo/engine/programs';
 import {
   createFrozenSceneResourceSource,
+  type FrozenSceneResourceSourceV1,
   type FrozenSceneFontResourceV1,
   type FrozenSceneImageResourceV1,
   type SceneFontKeyV1,
@@ -400,6 +401,7 @@ function collectSceneResourcesWithOwnership(
   bundle: NativeSceneResourceBundleV2,
   selection: CandidateRenderRootSelectionV1,
   ownership: CollectionOwnershipV1,
+  binarySource?: FrozenSceneResourceSourceV1,
 ): CollectedSceneResourcesV1 {
   const nodeIds = collectNativeSceneSelectedNodeIds(
     snapshot,
@@ -457,9 +459,9 @@ function collectSceneResourcesWithOwnership(
     }
   }
   const source: SceneResourceLookupV1 =
-    ownership === 'owned'
+    binarySource ?? (ownership === 'owned'
       ? createOwnedSceneResourceLookup(bundle)
-      : createFrozenSceneResourceSource(bundle);
+      : createFrozenSceneResourceSource(bundle));
   const fontResolutions = fontReferenceGroups(fontReferences).map((group) => ({
     group,
     resource: source.getFont(group),
@@ -471,7 +473,13 @@ function collectSceneResourcesWithOwnership(
     }
   }
   const physicalFonts = new Map<string, SelectedFontResourceV1>();
-  for (const resource of source.listFonts()) {
+  const listedFonts = source.listFonts();
+  // The owned wire bundle enumerates faces by id. Match its dependency order
+  // independently of the order a frozen source uses to register those faces.
+  const inputFonts = binarySource
+    ? [...listedFonts].sort((a, b) => compareCodeUnits(a.id, b.id))
+    : listedFonts;
+  for (const resource of inputFonts) {
     if (fontReferences.get(resource.family)?.get(resource.weight)?.has(resource.style)) {
       const key = JSON.stringify([resource.family, resource.weight, resource.style, resource.subsetTag ?? null]);
       const previous = physicalFonts.get(key);
@@ -765,12 +773,12 @@ function collectSceneResourcesWithOwnership(
       ? Object.freeze({
           schemaVersion: 2,
           fonts: Object.freeze(
-            [...(fonts as NativeFontResourceV1[])].sort((left, right) =>
+            [...(binarySource ? [] : fonts as NativeFontResourceV1[])].sort((left, right) =>
               compareCodeUnits(left.id, right.id),
             ),
           ),
           images: Object.freeze(
-            [...(images as NativeImageResourceV1[])].sort((left, right) =>
+            [...(binarySource ? [] : images as NativeImageResourceV1[])].sort((left, right) =>
               compareCodeUnits(left.id, right.id),
             ),
           ),
@@ -879,11 +887,13 @@ export function collectOwnedSceneResources(
   snapshot: NativeSceneSnapshotV4,
   bundle: NativeSceneResourceBundleV2,
   selection: CandidateRenderRootSelectionV1,
+  binarySource?: FrozenSceneResourceSourceV1,
 ): CollectedSceneResourcesV1 {
   return collectSceneResourcesWithOwnership(
     snapshot,
     bundle,
     selection,
     'owned',
+    binarySource,
   );
 }

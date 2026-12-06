@@ -1,4 +1,9 @@
-import { areIndependentFrameRoots, hasLivePreview, type LiveSceneSource } from './matchLiveAgentScene';
+import { attachedCanvasScene } from '@/features/editor/core/workspace/attachedCanvasScene';
+import {
+  areIndependentFrameRoots,
+  hasLivePreview,
+  type LiveSceneSource,
+} from './matchLiveAgentScene';
 import type { LocalAgentEditorWorkObserver } from '@repo/api-contracts/local-ai/helper';
 import { localAgentEditorWork } from './localAgentEditorWork';
 import {
@@ -43,11 +48,21 @@ export async function captureLiveLook(
   const prepared = measureDevWork('agent.look.preflight', () =>
     preflightSceneRasterizerRequest(request),
   );
-  if (!prepared.ok || !prepared.value.framing || !canvas.binding.isCurrent())
+  const attached = attachedCanvasScene(canvas);
+  if (
+    !prepared.ok ||
+    !prepared.value.framing ||
+    !canvas.binding.isCurrent() ||
+    !attached
+  )
     return miss('request-or-view-unavailable');
   const { selection, framing, viewport, timeoutMs } = prepared.value;
-  const canonical = canvas.binding.getGraph();
-  const page = canvas.binding.getPage();
+  const { graph: canonical, page } = attached;
+  // Read again after every await: the scene may have detached meanwhile.
+  const sameScene = () => {
+    const now = attachedCanvasScene(canvas);
+    return now?.graph === canonical && now.page === page;
+  };
   const engine = canvas.getEngine();
   const channel = canvas.getExportChannel();
   const exportSelection = channel?.exportSelection?.bind(channel);
@@ -67,8 +82,7 @@ export async function captureLiveLook(
   request.signal?.throwIfAborted();
   if (
     !canvas.binding.isCurrent() ||
-    canvas.binding.getGraph() !== canonical ||
-    canvas.binding.getPage() !== page ||
+    !sameScene() ||
     canvas.getEngine() !== engine ||
     canvas.getLocalScene() !== local ||
     canvas.getExportChannel() !== channel ||
@@ -117,9 +131,8 @@ export async function captureLiveLook(
     !invalidated &&
     !request.signal?.aborted &&
     canvas.binding.isCurrent() &&
-    canvas.binding.getGraph() === canonical &&
+    sameScene() &&
     canvas.getLocalScene() === local &&
-    canvas.binding.getPage() === page &&
     canvas.getEngine() === engine &&
     canvas.getExportChannel() === channel &&
     canonical.getVersion() === version &&
@@ -150,9 +163,8 @@ export async function captureLiveLook(
       devTrace('design-agent.look-live-invalidated', {
         invalidated,
         currentBinding: canvas.binding.isCurrent(),
-        sameGraph: canvas.binding.getGraph() === canonical,
+        sameScene: sameScene(),
         sameLocal: canvas.getLocalScene() === local,
-        samePage: canvas.binding.getPage() === page,
         sameEngine: canvas.getEngine() === engine,
         sameChannel: canvas.getExportChannel() === channel,
         sameVersion: canonical.getVersion() === version,

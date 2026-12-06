@@ -1,3 +1,4 @@
+import { attachedCanvasScene } from '@/features/editor/core/workspace/attachedCanvasScene';
 import type {
   LocalAgentEditorRequest,
   LocalAgentEditorWorkObserver,
@@ -9,6 +10,7 @@ import {
   subtreeIds,
 } from '@repo/design-render/rasterScene';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
+import { abortableWriteSlices, MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 import {
   agentSceneSourceMatcher,
   matchLiveAgentScene,
@@ -105,7 +107,7 @@ async function measureLiveGeometry(
   const context = await loadGeometryFonts({ getAllNodes: () => nodes }, geometryDeps, work);
   if (
     canvas.binding.isCurrent() &&
-    canvas.binding.getGraph() === graph &&
+    attachedCanvasScene(canvas)?.graph === graph &&
     graph.getVersion() === version &&
     source.matches()
   )
@@ -145,7 +147,14 @@ export async function measureLocalGeometry(
       if (live) return live;
       work.start('build', 'async');
     }
-    return await measureIsolatedGeometryScope(scope, geometryDeps, work);
+    return await measureIsolatedGeometryScope(
+      scope,
+      {
+        ...geometryDeps,
+        buildSlices: deps.signal ? abortableWriteSlices(deps.signal) : MAIN_THREAD_WRITE_SLICES,
+      },
+      work,
+    );
   } finally {
     work.fail();
   }

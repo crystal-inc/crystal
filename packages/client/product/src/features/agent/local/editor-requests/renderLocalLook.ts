@@ -1,3 +1,4 @@
+import type { UsedFont, UsedFontUsage } from '@repo/engine/nodes';
 import {
   prepareLiveLookScene,
   type LocalLookScene,
@@ -9,6 +10,7 @@ import {
 } from './matchLiveAgentScene';
 import { collectLookPrograms } from './collectLookPrograms';
 import {
+  LOCAL_AGENT_EDITOR_TIMEOUTS,
   LOCAL_AGENT_RENDER_RESULT_LIMITS,
   LocalAgentEditorRequestSchema,
   type LocalAgentEditorWorkObserver,
@@ -51,6 +53,7 @@ import {
   CANDIDATE_RENDER_LIMITS,
   type SceneRasterizerBoundaryFailureV1,
   type SceneRasterizerV1,
+  type createRasterByteSource,
   type SceneRasterizerRequestV1,
   type SceneRasterizerResultV1,
 } from '@repo/renderer';
@@ -66,23 +69,30 @@ import {
   programNotDrawn,
   type ProgramNotDrawn,
 } from '@repo/renderer/render-core/channels/scenePrograms';
-import { boundedDiagnostics, canvasNotReady } from './measureLocalGeometry';
+import { boundedDiagnostics } from './measureIsolatedGeometry';
+import { LocalAgentEditorRequestError } from '../../../../platform/localAgentEditorRequestError';
 import {
-  collectSceneFonts,
+  collectUsedSceneFonts,
+  residentSceneFonts,
+  sceneFontUsages,
+  type SceneFonts,
   type FontResourceSource,
   type LocalEditorFontFace,
-} from './localEditorFonts';
+} from './sceneFonts';
 import {
   abortableWriteSlices,
   MAIN_THREAD_WRITE_SLICES,
 } from '@/shared/mainThreadWriteSlices';
 import {
   lookResourceBundle,
+  lookFontMetadata,
   prepareLookResourceBundle,
   type LookImageSource,
 } from './prepareLookResources';
 
 /** The server rasterizer's scene bound (`render-core-design-rasterizer`). */
+export { resolveWorkerLookFonts } from './resolveWorkerLookFonts';
+
 export const LOCAL_LOOK_MAX_NODES = 5000;
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 /** Why a defined program past the resource bundle's program limit draws nothing in a look. */
@@ -94,12 +104,24 @@ export interface LocalLookDeps {
   readonly rasterizer: SceneRasterizerV1;
   readonly liveCanvas?: CanvasSession;
   readonly pngComposer?: DetachedPngComposer;
+  readonly renderOffThread?: RenderLookOffThread;
   /** The open document's image bytes by key; `undefined` when it cannot load one. */
   images(key: string): Promise<Uint8Array | undefined>;
   readonly fonts: FontResourceSource;
   readonly signal?: AbortSignal;
   readonly observer?: LocalAgentEditorWorkObserver;
 }
+
+/** Only resource bytes cross from the open document into the render worker. */
+export interface LookEditorAccess {
+  residentFonts(tuples: readonly UsedFont[]): SceneFonts;
+  images(key: string): Promise<Uint8Array | undefined>;
+}
+
+export type RenderLookOffThread = (
+  request: RenderRequest, editor: LookEditorAccess, signal: AbortSignal,
+  observer?: LocalAgentEditorWorkObserver,
+) => Promise<LocalAgentRenderResult>;
 
 type RenderRequest = Extract<LocalAgentEditorRequest, { op: 'render' }>;
 
@@ -122,6 +144,33 @@ export async function renderLocalLook(
   request: RenderRequest,
   deps: LocalLookDeps,
 ): Promise<LocalAgentRenderResult> {
+  if (deps.renderOffThread) {
+    const signal = deps.signal ?? AbortSignal.timeout(LOCAL_AGENT_EDITOR_TIMEOUTS.renderMs);
+    const editor: LookEditorAccess = {
+      images: deps.images,
+      residentFonts: (tuples) => residentSceneFonts(tuples, deps.fonts),
+    };
+    try {
+      const result = await deps.renderOffThread(request, editor, signal, deps.observer);
+      signal.throwIfAborted();
+      return result;
+    } catch (error) {
+      signal.throwIfAborted();
+      return failure('renderer-unavailable', error instanceof Error ? error.message : 'Detached renderer unavailable');
+    }
+  }
+  if (!deps.provider) throw new LocalAgentEditorRequestError('unavailable', 'canvas not ready');
+  return renderLookRequest(request, {
+    ...deps,
+    loadFonts: (usages) => collectUsedSceneFonts(usages, deps.fonts, deps.signal),
+  });
+}
+
+type LookExecution = Pick<LocalLookDeps, 'rasterizer' | 'liveCanvas' | 'images' | 'observer' | 'pngComposer' | 'signal'> &
+  { loadFonts(usages: readonly UsedFontUsage[]): Promise<SceneFonts>; createRasterByteSource?: typeof createRasterByteSource };
+
+/** The complete render operation. Its isolated graph never leaves the realm doing layout and rendering. */
+export async function renderLookRequest(request: RenderRequest, deps: LookExecution): Promise<LocalAgentRenderResult> {
   const work = localAgentEditorWork(deps.observer, deps.signal);
   const traceId = devTraceId('look');
   const start = performance.now();
@@ -140,8 +189,6 @@ export async function renderLocalLook(
     }
     phaseStart = now;
   };
-  const provider = deps.provider;
-  if (!provider) throw canvasNotReady();
   const checked = LocalAgentEditorRequestSchema.safeParse(request);
   if (!checked.success)
     return failure(
@@ -305,7 +352,7 @@ async function captureLookScene(
     tracePhase,
   }: {
     request: RenderRequest;
-    deps: LocalLookDeps;
+    deps: LookExecution;
     /** What certifies the open canvas for these selected roots, when it may draw them. */
     liveSource: (roots: readonly string[]) => LiveSceneSource | undefined;
     suppliedImages: ReadonlyMap<string, Uint8Array>;
@@ -316,7 +363,7 @@ async function captureLookScene(
 ): Promise<LocalAgentRenderResult> {
   tracePhase('build-scene');
   devTrace('design-agent.look-scene-prepared', () => ({
-    source: scene.live ? 'open-canvas' : 'request',
+    source: scene.snapshot ? 'open-canvas' : 'request',
     rootCount: scene.roots.length,
   }));
   try {
@@ -328,7 +375,7 @@ async function captureLookScene(
     );
 
     work.start('fonts', 'async');
-    const fonts = await collectSceneFonts(graph, deps.fonts, deps.signal);
+    const fonts = await deps.loadFonts(sceneFontUsages(graph));
     work.end('completed', {
       itemCount: fonts.faces.length,
       byteCount: fonts.faces.reduce(
@@ -390,7 +437,7 @@ async function captureLookScene(
     // Programs this look draws nothing for before any renderer runs.
     const unrendered: ProgramNotDrawn[] = [];
     try {
-      const preparedSnapshot = scene.live?.snapshot;
+      const preparedSnapshot = scene.snapshot;
       snapshot =
         preparedSnapshot &&
         snapshotRoots.length === preparedSnapshot.rootIds.length &&
@@ -463,7 +510,7 @@ async function captureLookScene(
         fontBytes <= CANDIDATE_RENDER_LIMITS.maxInputResourceBytes &&
         fonts.faces.every((font) => font.bytes.byteLength <= NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes) &&
         (request.images ?? []).every((image) => isStoredImageKey(image.key))
-          ? (scene.live?.source ?? liveSource(selectedRoots))
+          ? (scene.source ?? liveSource(selectedRoots))
           : undefined;
       // A miss renders this scene in isolation: a prepared live snapshot is already certified.
       const live = expected
@@ -490,18 +537,29 @@ async function captureLookScene(
         deps.signal?.throwIfAborted();
         work.start('snapshot', 'async', { itemCount: nodeIds.length });
         let resources;
+        let binarySource;
         try {
-          resources = await prepareLookResourceBundle(fonts.faces, images, programs.programs, deps.signal);
+          if (deps.createRasterByteSource) {
+            resources = lookResourceBundle([], [], programs.programs);
+            binarySource = await deps.createRasterByteSource(
+              fonts.faces.map(face => ({ ...lookFontMetadata(face), bytes: face.bytes })), images, deps.signal, resources,
+            );
+          } else {
+            resources = await prepareLookResourceBundle(fonts.faces, images, programs.programs, deps.signal);
+          }
         } catch (error) {
           deps.signal?.throwIfAborted();
           const detail = error instanceof Error ? error.message : String(error);
           return failure(LIMIT_MESSAGE.test(detail) ? 'too-large' : 'render-failed', detail);
         }
         work.end();
-        rendered = await deps.rasterizer.rasterize({
+        const requestWithResources = {
           ...rasterRequest,
           materialization: { snapshot, snapshotHash, resources },
-        });
+        };
+        rendered = binarySource
+          ? await deps.rasterizer.rasterize(requestWithResources, binarySource)
+          : await deps.rasterizer.rasterize(requestWithResources);
       }
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);

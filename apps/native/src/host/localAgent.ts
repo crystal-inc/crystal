@@ -1,3 +1,4 @@
+import { beginLookDelivery } from './agent-look/lookResponseWire';
 import {
   LOCAL_AGENT_LIMITS,
   LocalAgentDocumentCommitSchema,
@@ -202,7 +203,7 @@ export function createNativeLocalAgentHost(
     libraryId: string | undefined,
     op: LocalAgentEditorRequest['op'] | null,
     answer:
-      | { result: LocalAgentEditorResult }
+      | { result: LocalAgentEditorResult; json?: Uint8Array }
       | { error: LocalAgentEditorError },
     routing: { ownerId?: string; action?: string } = {},
     onPosted?: (ok: boolean) => void,
@@ -219,9 +220,10 @@ export function createNativeLocalAgentHost(
     const post = async () => {
       if (!usesNamedEditorResponses) {
         // Raw JSON avoids rebuilding a whole-document value on the app's main thread.
-        const json = JSON.stringify('result' in answer ? answer.result : answer.error);
+        const bytes = ('result' in answer ? answer.json : undefined) ??
+          new TextEncoder().encode(JSON.stringify('result' in answer ? answer.result : answer.error));
         try {
-          await invoke(command, new TextEncoder().encode(json), {
+          await invoke(command, bytes, {
             headers: {
               'x-crystal-request-token': requestToken,
               'x-crystal-answer': 'result' in answer ? 'result' : 'error',
@@ -376,7 +378,9 @@ export function createNativeLocalAgentHost(
     editorWork.set(requestToken, work);
     pendingEditorRequests.set(ownerKey, (pendingEditorRequests.get(ownerKey) ?? 0) + 1);
     const bounded = AbortSignal.any([signal, work.controller.signal]);
+    const delivery = parsed.data.op === 'render' ? beginLookDelivery(parsed.data) : undefined;
     const clean = () => {
+      delivery?.close();
       observing = false;
       if (editorWork.get(requestToken) === work) {
         if (bounded.aborted) {
@@ -402,14 +406,15 @@ export function createNativeLocalAgentHost(
         handlerAfterMs = elapsed();
         if (bounded.aborted) return;
         // The helper refuses a malformed answer whole: say so here instead.
+        const json = delivery?.bytesFor(result);
         const valid =
           result.op === parsed.data.op &&
-          LocalAgentEditorResultSchema.safeParse(result).success;
+          (json !== undefined || LocalAgentEditorResultSchema.safeParse(result).success);
         if (!valid) report('handler-failed', 'invalid-result');
         else if (result.op === 'render' && !result.ok) report('handler-failed', result.reason);
         answer(
           valid
-            ? { result }
+            ? { result, json }
             : { error: { code: 'failed', detail: 'invalid editor result' } },
         );
       } catch (error) {
