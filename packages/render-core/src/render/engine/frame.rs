@@ -207,11 +207,10 @@ impl RenderState {
             })
     }
 
-    /// Whether the resources the content of `visible` paints have arrived, so
-    /// baking those tiles now is final: no deferred snapshot, outstanding image
-    /// decode or upload, unfinished discovery or text it needs. What only
-    /// other tiles paint does not hold a reveal back.
-    fn reveal_resources_ready(&self, visible: TileRange, factor: f32, deferred_decodes: &[super::assets::DeferredDecode]) -> bool {
+    /// Whether resource discovery, text layout and deferred snapshots are
+    /// settled for the content of `visible`. Pending images can paint their
+    /// placeholders and will invalidate their users when their textures arrive.
+    fn reveal_resources_ready(&self, visible: TileRange, factor: f32) -> bool {
         let screen = crate::tiles::grid::TileGrid::index_range(
             &super::resource_needs::range_world(visible, factor),
         );
@@ -229,10 +228,8 @@ impl RenderState {
             .copied()
             .filter(|id| !self.deferred_text_ids.contains(id))
             .collect();
-        let mut owed = self.resource_needs.pending_uploads.clone();
-        owed.extend(deferred_decodes.iter().filter(|d| !d.animation_only).map(|d| d.asset_id));
         self.resource_needs
-            .ready_for(paints_here, &owed, &deferred_variants, &self.text_override_layout)
+            .ready_to_reveal(paints_here, &deferred_variants, &self.text_override_layout)
     }
 
     /// Count the live programs on screen without repainting anything, and
@@ -1447,7 +1444,7 @@ impl RenderState {
             let held = state.reveal_hold.range().intersection(&visible);
             let ready = effects_complete
                 && state.visible_raster_ready(&pending, held, bake_vp.factor())
-                && state.reveal_resources_ready(held, bake_vp.factor(), &deferred_decodes);
+                && state.reveal_resources_ready(held, bake_vp.factor());
             state.reveal_hold.settle(ready, bake_vp.factor());
         }
         let presenting = state.scene_presentation.is_pending()
