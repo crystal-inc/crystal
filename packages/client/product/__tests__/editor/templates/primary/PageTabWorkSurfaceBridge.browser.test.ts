@@ -63,7 +63,8 @@ function mountTitlebar({ scrollable = false } = {}) {
   document.body.append(shell);
 
   let geometry: WorkSurfaceTopExtension | null = null;
-  const onMeasure = vi.fn();
+  const bounds = candidate.getBoundingClientRect.bind(candidate);
+  const measureCandidate = vi.spyOn(candidate, 'getBoundingClientRect');
   disconnects.push(
     connectPageTabWorkSurfaceGeometry(
       candidate,
@@ -71,31 +72,47 @@ function mountTitlebar({ scrollable = false } = {}) {
       (next) => {
         geometry = next;
       },
-      onMeasure,
     ),
   );
   return {
     workspace,
     strip,
-    onMeasure,
+    candidate,
+    measureCandidate,
     geometry: () => geometry,
     bounds: () => ({
       left:
-        candidate.getBoundingClientRect().left -
+        bounds().left -
         frame.getBoundingClientRect().left,
-      width: candidate.getBoundingClientRect().width,
+      width: bounds().width,
       frameWidth: frame.getBoundingClientRect().width,
     }),
   };
 }
 
+it('keeps the connected contour in place when activity appears and disappears inside the tab', async () => {
+  const fixture = mountTitlebar();
+  const content = document.createElement('span');
+  content.dataset.pageTabContent = '';
+  content.style.position = 'absolute';
+  fixture.candidate.append(content);
+  await settleLayout();
+  fixture.measureCandidate.mockClear();
+  const indicator = document.createElement('span');
+  content.append(indicator);
+  await settleLayout();
+  indicator.remove();
+  await settleLayout();
+  expect(fixture.measureCandidate).not.toHaveBeenCalled();
+});
+
 describe('page-tab work-surface position tracking', () => {
   it('tracks late titlebar changes and measures only while connected and changing', async () => {
     const fixture = mountTitlebar();
     await settleLayout();
-    fixture.onMeasure.mockClear();
+    fixture.measureCandidate.mockClear();
     await settleLayout();
-    expect(fixture.onMeasure).not.toHaveBeenCalled();
+    expect(fixture.measureCandidate).not.toHaveBeenCalled();
 
     const initial = fixture.bounds();
     expect(fixture.geometry()?.left).toBe(initial.left);
@@ -129,17 +146,17 @@ describe('page-tab work-surface position tracking', () => {
     expect(renamed.left).not.toBe(editing.left);
     await vi.waitFor(() => expect(fixture.geometry()?.left).toBe(renamed.left));
 
-    fixture.onMeasure.mockClear();
+    fixture.measureCandidate.mockClear();
     disconnects.pop()?.();
     fixture.workspace.append(document.createTextNode('Late workspace name'));
     await settleLayout();
-    expect(fixture.onMeasure).not.toHaveBeenCalled();
+    expect(fixture.measureCandidate).not.toHaveBeenCalled();
   });
 
   it('keeps the contour aligned throughout a scroll without repeated idle measurements', async () => {
     const fixture = mountTitlebar({ scrollable: true });
     await settleLayout();
-    fixture.onMeasure.mockClear();
+    fixture.measureCandidate.mockClear();
 
     const errors: number[] = [];
     fixture.strip.addEventListener('scroll', () => {
@@ -169,10 +186,10 @@ describe('page-tab work-surface position tracking', () => {
     console.info('scroll contour', {
       maxErrorPx: Math.max(...errors),
       scrollEvents: errors.length,
-      measurements: fixture.onMeasure.mock.calls.length,
+      measurements: fixture.measureCandidate.mock.calls.length,
     });
     expect(Math.max(...errors)).toBeLessThan(1);
-    expect(fixture.onMeasure.mock.calls.length).toBeLessThanOrEqual(
+    expect(fixture.measureCandidate.mock.calls.length).toBeLessThanOrEqual(
       errors.length,
     );
   });
