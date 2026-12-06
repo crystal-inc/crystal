@@ -1467,6 +1467,18 @@ impl RenderState {
             VisibleRaster::BakeLevel
         };
         let compose_start_ms = clock.now_ms();
+        #[cfg(all(target_os = "macos", feature = "metal"))]
+        super::zoom_preview::prepare(
+            state,
+            pending_remaining == 0
+                && effects_complete
+                && !interacting
+                && !presenting
+                && deferred_decodes.is_empty()
+                && state.deferred_text_ids.is_empty(),
+            visible,
+            interest,
+        );
         time_compose_passes(
             state,
             &instance_images,
@@ -1565,6 +1577,14 @@ impl RenderState {
             .collect();
         crate::metrics::with_metrics(|m| m.ghosts_pruned = ghosts.len() as u32);
         for tile in ghosts {
+            #[cfg(all(target_os = "macos", feature = "metal"))]
+            let factor = state.bake_factors[&tile];
+            #[cfg(all(target_os = "macos", feature = "metal"))]
+            {
+                let mut retired = drop_tile(state, tile);
+                state.zoom_preview.retire(tile, factor, retired.as_mut());
+            }
+            #[cfg(not(all(target_os = "macos", feature = "metal")))]
             drop_tile(state, tile);
         }
 

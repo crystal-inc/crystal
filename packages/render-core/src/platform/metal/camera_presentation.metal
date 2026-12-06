@@ -13,6 +13,7 @@ struct CameraUniforms {
     float4 dots;
     float4 pixels;
     float4 opacity;
+    float4 overview;
 };
 
 float2 lattice_distance(float2 position, float4 grid) {
@@ -38,12 +39,22 @@ half4 exposed_background(float2 position, constant CameraUniforms &camera) {
 fragment half4 camera_fragment(
     float4 position [[position]],
     texture2d<half> pixels [[texture(0)]],
+    texture2d<half> overview [[texture(1)]],
     constant CameraUniforms &camera [[buffer(0)]]
 ) {
     constexpr sampler sampling(coord::pixel, filter::linear, address::clamp_to_edge);
     float2 source = position.xy * camera.projection.x + camera.projection.yz;
     float2 size = float2(pixels.get_width(), pixels.get_height());
     if (any(source < 0) || any(source >= size)) {
+        if (camera.overview.w > 0) {
+            float2 uv = (position.xy * camera.overview.x + camera.overview.yz) / size;
+            if (all(uv >= 0) && all(uv < 1)) {
+                constexpr sampler linear_uv(coord::normalized, filter::linear);
+                half4 scene = overview.sample(linear_uv, uv);
+                if (scene.a == 1.h) return scene;
+                return scene + (1.h - scene.a) * exposed_background(position.xy, camera);
+            }
+        }
         return exposed_background(position.xy, camera);
     }
     return pixels.sample(sampling, source);

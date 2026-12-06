@@ -73,6 +73,7 @@ pub(super) fn run_priority_eviction_if_over_target(state: &mut RenderState) -> E
     if action == OverTargetAction::Nothing {
         return EvictionReport::default();
     }
+    state.invalidate_zoom_preview();
 
     // Reclaim already-unlocked resources before waiting for work in flight.
     // The existing estimate selects a cheap attempt, not permission to skip the

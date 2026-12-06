@@ -117,6 +117,8 @@ mod reveal_hold;
 mod scene_presentation;
 mod scene_reveal;
 mod settle;
+#[cfg(all(target_os = "macos", feature = "metal"))]
+mod zoom_preview;
 
 #[cfg(test)]
 mod instance_text_metal_tests;
@@ -262,6 +264,10 @@ pub struct RenderState {
     /// drained per-frame once a tile's world region is covered by something newer.
     /// EMPTY at rest, so it never affects a static (golden) frame.
     retained_prev: retained_tiles::RetainedTiles<Image>,
+    #[cfg(all(target_os = "macos", feature = "metal"))]
+    zoom_preview: zoom_preview::ZoomPreview,
+    #[cfg(all(target_os = "macos", feature = "metal"))]
+    zoom_overview_leases: zoom_preview::OverviewLeases,
     viewport: Viewport,
     #[cfg(not(target_arch = "wasm32"))]
     viewport_intent: (u64, u64),
@@ -734,6 +740,10 @@ impl RenderState {
             fast_baked_tiles: std::collections::HashSet::new(),
             tile_content_versions: std::collections::HashMap::new(),
             retained_prev: Default::default(),
+            #[cfg(all(target_os = "macos", feature = "metal"))]
+            zoom_preview: Default::default(),
+            #[cfg(all(target_os = "macos", feature = "metal"))]
+            zoom_overview_leases: Default::default(),
             zoom_step: zoom_step(viewport.scale),
             last_render_scale: viewport.scale,
             zoom_motion: settle::MotionSettle::moved_at(0.0),

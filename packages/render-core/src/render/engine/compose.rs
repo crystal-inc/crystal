@@ -1375,6 +1375,8 @@ pub(super) fn blit_visible(
     // Linear sampling so a stretched stale tile is smoothly interpolated rather
     // than blocky during the (brief) window before the crisp re-bake lands.
     let sampling = SamplingOptions::from(FilterMode::Linear);
+    #[cfg(all(target_os = "macos", feature = "metal"))]
+    super::zoom_preview::draw(state, &vp, sampling);
 
     // Order: stale (factor ≠ current) tiles first as the blurry backdrop, then
     // current-factor tiles on top so re-baked tiles sharpen the view progressively.

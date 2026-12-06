@@ -47,6 +47,7 @@ unsafe impl Sync for Texture {}
 
 struct ReadyFrame {
     texture: Arc<Texture>,
+    overview: Option<Arc<super::zoom_overview::ZoomOverview>>,
     snapshot: SceneSnapshot,
     background: Option<BackgroundState>,
     fixed_chrome: bool,
@@ -658,6 +659,7 @@ impl CameraPresenter {
             command,
             frame: ReadyFrame {
                 texture,
+                overview: state.zoom_overview(),
                 snapshot: SceneSnapshot {
                     scope,
                     ordinal,
@@ -768,6 +770,12 @@ fn encode_projection(
         [channel(16), channel(8), channel(0), 1.]
     };
     let grid = camera_grid(background, &pose.viewport());
+    let overview = frame.overview.as_ref().and_then(|wide| {
+        if pose.viewport().scale >= frame.snapshot.pose.viewport().scale {
+            return None;
+        }
+        Some((wide, wide.projection(pose)?))
+    });
     let uniform = [
         [scale, x, y, 0.],
         rgba(background.bg_color),
@@ -775,9 +783,10 @@ fn encode_projection(
         grid.dots,
         grid.pixels,
         [grid.opacity[0], grid.opacity[1], 0., 0.],
+        overview.map_or([0.; 4], |(_, [s, x, y])| [s, x, y, 1.]),
     ];
     encoder.setRenderPipelineState(pipeline);
-    // SAFETY: the shader reads six float4s; Metal copies the bytes now.
+    // SAFETY: the shader reads seven float4s; Metal copies the bytes now.
     unsafe {
         encoder.setFragmentBytes_length_atIndex(
             NonNull::from(&uniform).cast(),
@@ -785,6 +794,10 @@ fn encode_projection(
             0,
         );
         encoder.setFragmentTexture_atIndex(Some(&frame.texture.0), 0);
+        encoder.setFragmentTexture_atIndex(
+            Some(overview.map_or(&*frame.texture.0, |(wide, _)| &*wide.texture)),
+            1,
+        );
         encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, 0, 3);
     }
     encoder.endEncoding();
@@ -957,6 +970,85 @@ mod tests {
     use super::*;
 
     const SCOPE: OutputScope = (Some((1, 21)), 0);
+
+    #[test]
+    fn zoom_projection_composites_only_uncovered_scene_pixels_over_the_current_background() {
+        use crate::platform::metal::{make_context, zoom_overview::make_overview};
+        use crate::render::background::BackgroundPattern;
+        use skia_safe::{Color, ImageInfo, Paint, Rect};
+        let mut metal = make_context().expect("Metal device");
+        let pose = |scale| CameraPose::new([0., 0., scale, 64., 32., 1.]).unwrap();
+        let wide = pose(0.05);
+        let close = pose(0.33);
+        let (mut original, _, overview) =
+            make_overview(&metal.device, &mut metal.skia, wide, (32, 16)).unwrap();
+        original.canvas().clear(Color::TRANSPARENT);
+        original.canvas().draw_rect(
+            Rect::from_xywh(0., 0., 24., 16.),
+            Paint::default().set_color(Color::GREEN),
+        );
+        metal.skia.flush_and_submit_surface(&mut original, None);
+        let (mut current, _, narrow) =
+            make_overview(&metal.device, &mut metal.skia, close, (64, 32)).unwrap();
+        current.canvas().clear(Color::BLUE);
+        metal.skia.flush_and_submit_surface(&mut current, None);
+        let (mut output, _, destination) =
+            make_overview(&metal.device, &mut metal.skia, wide, (64, 32)).unwrap();
+        let pipeline = projection_pipeline(&metal.device).unwrap();
+        let mut frame = ReadyFrame {
+            snapshot: SceneSnapshot {
+                pose: close,
+                ..snapshot(1, 1, 0.)
+            },
+            texture: Arc::new(Texture(narrow.texture.clone())),
+            overview: Some(overview),
+            background: Some(BackgroundState {
+                bg_color: 0xff0000,
+                dot_color: 0,
+                pattern: BackgroundPattern::Plain,
+            }),
+            fixed_chrome: false,
+            observer: None,
+        };
+        let mut sample = |frame: &ReadyFrame| {
+            let cmd = metal.queue.commandBuffer().unwrap();
+            encode_projection(
+                &pipeline,
+                &cmd,
+                &destination.texture,
+                frame,
+                wide,
+                wide.projection_from(close).unwrap(),
+            )
+            .unwrap();
+            cmd.commit();
+            cmd.waitUntilCompleted();
+            assert_eq!(cmd.status(), MTLCommandBufferStatus::Completed);
+            let mut bytes = vec![0u8; 64 * 32 * 4];
+            assert!(output.read_pixels(
+                &ImageInfo::new(
+                    (64, 32),
+                    skia_safe::ColorType::RGBA8888,
+                    skia_safe::AlphaType::Premul,
+                    None
+                ),
+                &mut bytes,
+                64 * 4,
+                (0, 0)
+            ));
+            [3, 32, 60]
+                .map(|x| <[u8; 4]>::try_from(&bytes[(64 + x) * 4..(64 + x) * 4 + 4]).unwrap())
+        };
+        assert_eq!(
+            sample(&frame),
+            [[0, 0, 255, 255], [0, 255, 0, 255], [255, 0, 0, 255]]
+        );
+        frame.overview = None;
+        assert_eq!(
+            sample(&frame),
+            [[0, 0, 255, 255], [255, 0, 0, 255], [255, 0, 0, 255]]
+        );
+    }
 
     fn pose(x: f32) -> CameraPose {
         CameraPose::new([x, 0., 1., 16., 16., 1.]).unwrap()
@@ -1251,6 +1343,7 @@ mod tests {
                 PreparedScene {
                     command: command.clone(),
                     frame: ReadyFrame {
+                        overview: None,
                         snapshot: snapshot(1, 1, 0.),
                         texture,
                         background: None,
@@ -1327,6 +1420,7 @@ mod tests {
                 PreparedScene {
                     command,
                     frame: ReadyFrame {
+                        overview: None,
                         snapshot: snapshot(ordinal, 1, 0.),
                         texture,
                         background: None,
@@ -1336,6 +1430,7 @@ mod tests {
                 }
             };
             shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
+                overview: None,
                 snapshot: snapshot(1, 1, 0.),
                 texture: ready_texture,
                 background: None,
@@ -1398,6 +1493,7 @@ mod tests {
                 ..SnapshotPool::default()
             };
             shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
+                overview: None,
                 snapshot: snapshot(1, 1, 0.),
                 texture,
                 background: None,
@@ -1438,6 +1534,7 @@ mod tests {
                 PreparedScene {
                     command: command.clone(),
                     frame: ReadyFrame {
+                        overview: None,
                         snapshot: snapshot(2, 1, 0.),
                         texture: reused,
                         background: None,

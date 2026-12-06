@@ -41,6 +41,11 @@ pub type CameraAdmission = std::sync::Arc<
 
 /// Per-frame surface lifecycle. See the module doc for the two implementors.
 pub trait FrameTarget {
+    /// Optional work on already presented pixels, only after the renderer has
+    /// drained visible work and checked its inbox before going to sleep.
+    #[cfg(all(target_os = "macos", feature = "metal"))]
+    fn prepare_idle_zoom_overview(&mut self, _state: &mut RenderState) {}
+
     /// Camera input that can reach the presenter even when scene work is busy.
     fn camera_presentation(&self) -> Option<std::sync::Arc<super::CameraPresentation>> {
         None
