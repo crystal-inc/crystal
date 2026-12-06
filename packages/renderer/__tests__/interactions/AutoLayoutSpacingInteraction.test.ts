@@ -28,29 +28,32 @@ function hit(distancePx = 0, knobDistancePx = distancePx): AutoLayoutCanvasHit {
 const plain = { altKey: false, shiftKey: false };
 
 describe('canvas spacing leaf edits', () => {
-  it.each([
-    [1.236, 1.24],
-    [-1.236, -1.24],
-    [-0.005, 0],
-    [0.005, 0],
-  ])('normalizes signed gap %s to %s like the panel', (value, expected) => {
-    expect(spacingIntents(hit(), value, plain)).toEqual([
-      {
-        kind: 'set-property',
-        target: nodeSceneTarget('f'),
-        property: {
-          kind: 'component-field',
-          component: 'children',
-          path: ['flexLayout', 'distribution', 'gap'],
+  it('normalizes positive, negative and near-zero gaps like the panel', () => {
+    const gap = hit();
+    for (const [value, expected] of [
+      [1.236, 1.24],
+      [-1.236, -1.24],
+      [-0.005, 0],
+      [0.005, 0],
+    ] as const) {
+      expect(spacingIntents(gap, value, plain), String(value)).toEqual([
+        {
+          kind: 'set-property',
+          target: nodeSceneTarget('f'),
+          property: {
+            kind: 'component-field',
+            component: 'children',
+            path: ['flexLayout', 'distribution', 'gap'],
+          },
+          value: expected,
         },
-        value: expected,
-      },
-      {
-        kind: 'clear-binding',
-        target: nodeSceneTarget('f'),
-        binding: { kind: 'layout', field: 'gap' },
-      },
-    ]);
+        {
+          kind: 'clear-binding',
+          target: nodeSceneTarget('f'),
+          binding: { kind: 'layout', field: 'gap' },
+        },
+      ]);
+    }
   });
   it('keeps decimal padding, clamps negatives and clears only edited bindings', () => {
     const padding: AutoLayoutCanvasHit = {
@@ -99,15 +102,13 @@ describe('canvas spacing leaf edits', () => {
 });
 
 describe('nearest canvas control arbitration', () => {
-  it('allows the short signed-gap core and its slop over a child interior', () => {
+  it('compares gap core and slop with other controls and resolves exact ties', () => {
     expect(
       arbitrateAutoLayoutHit(hit(5, 5), [{ kind: 'body', distancePx: 0 }]),
     ).toBe('spacing');
     expect(
       arbitrateAutoLayoutHit(hit(0, 20), [{ kind: 'body', distancePx: 0 }]),
     ).toBe('body');
-  });
-  it('compares cross-kind distances and resolves exact ties deterministically', () => {
     expect(
       arbitrateAutoLayoutHit(hit(4), [
         { kind: 'corner', distancePx: 2 },

@@ -3,6 +3,8 @@ name: 'Cache lifecycle'
 description: 'Ownership, invalidation, bounds, and teardown for TypeScript in-memory caches'
 globs: '**/*.{ts,tsx}'
 applyTo: '**/*.{ts,tsx}'
+paths:
+  - "**/*.{ts,tsx}"
 ---
 
 # Cache lifecycle

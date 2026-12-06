@@ -300,31 +300,46 @@ describe('Tokens panel — Set status propagation', () => {
 });
 
 describe('Tokens panel — line height Tokens', () => {
-  it.each([
-    {
-      source: '150%',
-      preview: '1.5',
-      expected: { unit: 'percent', value: 150 },
-    },
-    { source: '24px', preview: '24', expected: { unit: 'px', value: 24 } },
-    { source: '24', preview: '24', expected: { unit: 'px', value: 24 } },
-  ])(
-    'creates and applies line height $source to text',
-    async ({ source, preview, expected }) => {
-      const { user, doc } = await renderPanel();
-      const page = doc.getPages()[0]!;
-      attachSceneGraph(page.sceneGraph);
+  it('creates and applies percent, pixel, and unitless line heights to independent text nodes', async () => {
+    const { user, doc } = await renderPanel();
+    const page = doc.getPages()[0]!;
+    attachSceneGraph(page.sceneGraph);
+    const variants = [
+      {
+        leaf: 'roomy',
+        source: '150%',
+        preview: '1.5',
+        expected: { unit: 'percent', value: 150 },
+      },
+      {
+        leaf: 'pixels',
+        source: '24px',
+        preview: '24',
+        expected: { unit: 'px', value: 24 },
+      },
+      {
+        leaf: 'unitless',
+        source: '24',
+        preview: '24',
+        expected: { unit: 'px', value: 24 },
+      },
+    ];
+    for (const { leaf, source, preview, expected } of variants) {
+      act(() => useSelectionStore.getState().clearSelection());
       const text = createTestNode('text');
       setPlainTextOnYFragment(text.components.text!.doc, 'Headline');
       page.sceneGraph.addNode(text);
+      const path = `leading.${leaf}`;
+      expect(doc.tokenStore.getTokenAtPath('core', path).kind).toBe('Missing');
 
       const dialog = await openCreate(user, 'Line height');
-      await user.type(within(dialog).getByLabelText('Name'), 'leading.roomy');
+      await user.type(within(dialog).getByLabelText('Name'), path);
       await user.type(within(dialog).getByLabelText('Value'), source);
       await user.click(within(dialog).getByRole('button', { name: 'Create' }));
-
-      const located = doc.tokenStore.getTokenAtPath('core', 'leading.roomy');
-      expect(located.kind).toBe('Found');
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'New Token' })).toBeNull(),
+      );
+      const located = doc.tokenStore.getTokenAtPath('core', path);
       if (located.kind !== 'Found')
         throw new Error('Line height Token was not created');
       expect(doc.tokenStore.getToken(located.tokenId)).toMatchObject({
@@ -332,11 +347,13 @@ describe('Tokens panel — line height Tokens', () => {
         value: { type: 'lineHeight', source },
       });
 
-      act(() => {
-        useSelectionStore.getState().select({ kind: 'node', nodeId: text.id });
-      });
+      act(() =>
+        useSelectionStore.getState().select({ kind: 'node', nodeId: text.id }),
+      );
       const list = within(screen.getByRole('region', { name: 'Tokens' }));
-      const pill = await list.findByRole('button', { name: /^roomy/ });
+      const pill = await list.findByRole('button', {
+        name: new RegExp(`^${leaf}`),
+      });
       expect(pill.textContent).toContain(preview);
       await user.click(pill);
       await waitFor(() =>
@@ -344,42 +361,18 @@ describe('Tokens panel — line height Tokens', () => {
           expected,
         ),
       );
-      expect(
-        Object.keys(
-          page.sceneGraph.getNode(text.id)?.components.valueSources?.sources ??
-            {},
-        ),
-      ).toEqual(['text:lineHeight']);
-    },
-  );
+      const sources =
+        page.sceneGraph.getNode(text.id)?.components.valueSources?.sources ?? {};
+      expect(Object.keys(sources)).toEqual(['text:lineHeight']);
+      expect(sources['text:lineHeight']).toMatchObject({ source: `{${path}}` });
+    }
+  });
 });
 
 describe('Tokens panel — composite value editors', () => {
-  /**
-   * A composite Token keeps every part it declares: Typography preserves its
-   * line-height and letter-spacing units and includes every supported optional
-   * part, PARAGRAPH INDENT among them.
-   *
-   * The registry declares nine typography fields; the editor is composed from
-   * that schema, so all nine are authorable. A hand-maintained field list drops
-   * the four optional ones silently.
-   */
-  it('offers every typography field the registry declares', async () => {
-    const { user } = await renderPanel();
-
-    await openCreate(user, 'Typography');
-    const field = await compositeFields('typography', user);
-
-    const fields = registryFields('typography');
-    expect(fields.map((entry) => entry.key)).toContain('paragraphIndent');
-    for (const entry of fields) {
-      expect(field(entry.key)).toBeTruthy();
-    }
-  });
-
-  it('offers every shadow field without list or blend controls', async () => {
-    const { user } = await renderPanel();
-    await openCreate(user, 'Effect');
+  it('shows the supported shadow fields and round-trips the authored color alpha', async () => {
+    const { user, doc } = await renderPanel();
+    const dialog = await openCreate(user, 'Effect');
     const group = await valueGroup();
     expect(
       within(group).getByRole('combobox', { name: 'Effect type' }),
@@ -394,43 +387,6 @@ describe('Tokens panel — composite value editors', () => {
     expect(
       within(group).queryByRole('button', { name: /Add entry/ }),
     ).toBeNull();
-  });
-
-  /**
-   * Missing optional parts must create no phantom bindings. An untouched
-   * optional field — including an enumerated one whose control necessarily
-   * shows some option — must not be persisted.
-   */
-  it('does not persist optional typography parts the author never filled in', async () => {
-    const { user, doc } = await renderPanel();
-
-    const dialog = await openCreate(user, 'Typography');
-    await user.click(within(dialog).getByLabelText('Name'));
-    await user.keyboard('type.plain');
-    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
-
-    await waitFor(() => expect(readParts(doc, 'type.plain')).toBeTruthy());
-    const parts = readParts(doc, 'type.plain') ?? {};
-    for (const key of [
-      'paragraphSpacing',
-      'paragraphIndent',
-      'textCase',
-      'textDecoration',
-    ]) {
-      expect(Object.hasOwn(parts, key)).toBe(false);
-    }
-  });
-
-  /**
-   * A composite colour part carries ALPHA — the registry's own Box Shadow
-   * default is `#00000040`. The field has to round-trip it: showing and writing
-   * back six-digit hex silently flattens every shadow to fully opaque the first
-   * time anyone touches its colour.
-   */
-  it('round-trips a composite colour part’s alpha', async () => {
-    const { user, doc } = await renderPanel();
-
-    const dialog = await openCreate(user, 'Effect');
     const field = await compositeFields('effect', user);
 
     // RGB is shown separately from alpha; the persisted source retains both.
@@ -448,18 +404,37 @@ describe('Tokens panel — composite value editors', () => {
     });
   });
 
-  /**
-   * The composite smoke: author a COMPLETE Typography Token, then UPDATE it, and prove neither write loses a
-   * part — optional parts and units included.
-   */
-  it('creates and then updates a complete Typography Token without losing parts', async () => {
+  it('offers each typography field, preserves unfilled and authored parts, and updates all bound Property legs', async () => {
     const { user, doc } = await renderPanel();
+    const plainDialog = await openCreate(user, 'Typography');
+    await user.click(within(plainDialog).getByLabelText('Name'));
+    await user.keyboard('type.plain');
+    await user.click(
+      within(plainDialog).getByRole('button', { name: 'Create' }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'New Token' })).toBeNull(),
+    );
 
-    const dialog = await openCreate(user, 'Typography');
-    await user.click(within(dialog).getByLabelText('Name'));
+    await waitFor(() => expect(readParts(doc, 'type.plain')).toBeTruthy());
+    const parts = readParts(doc, 'type.plain') ?? {};
+    for (const key of [
+      'paragraphSpacing',
+      'paragraphIndent',
+      'textCase',
+      'textDecoration',
+    ]) {
+      expect(Object.hasOwn(parts, key)).toBe(false);
+    }
+
+    const completeDialog = await openCreate(user, 'Typography');
+    await user.click(within(completeDialog).getByLabelText('Name'));
     await user.keyboard('type.heading');
 
+    const fields = registryFields('typography');
     const byKey = await compositeFields('typography', user);
+    expect(fields.map(({ key }) => key)).toContain('paragraphIndent');
+    for (const { key } of fields) expect(byKey(key)).toBeTruthy();
 
     // Units have to survive: line height authored in rem, letter spacing in %.
     await user.clear(byKey('lineHeight'));
@@ -472,7 +447,9 @@ describe('Tokens panel — composite value editors', () => {
     await user.type(byKey('paragraphIndent'), '12');
     await user.selectOptions(byKey('textCase'), 'upper');
     await user.selectOptions(byKey('textDecoration'), 'underline');
-    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+    await user.click(
+      within(completeDialog).getByRole('button', { name: 'Create' }),
+    );
 
     await waitFor(() => expect(readParts(doc, 'type.heading')).toBeTruthy());
     expect(readParts(doc, 'type.heading')).toEqual({
@@ -491,11 +468,11 @@ describe('Tokens panel — composite value editors', () => {
     // part, optional ones and units included, has to survive that write.
     // The pill's accessible name is the leaf segment followed by its preview,
     // so anchor on the leaf, don't bound it.
-    const editDialog = await openEdit(user, /^heading/);
-    const editField = await compositeFields('typography', user);
-    await user.clear(editField('fontSize'));
-    await user.type(editField('fontSize'), '32');
-    await closeEditor(user, editDialog);
+    const editCompleteDialog = await openEdit(user, /^heading/);
+    const editCompleteField = await compositeFields('typography', user);
+    await user.clear(editCompleteField('fontSize'));
+    await user.type(editCompleteField('fontSize'), '32');
+    await closeEditor(user, editCompleteDialog);
 
     await waitFor(() =>
       expect(readParts(doc, 'type.heading')).toMatchObject({ fontSize: '32' }),
@@ -511,18 +488,9 @@ describe('Tokens panel — composite value editors', () => {
       textCase: 'upper',
       textDecoration: 'underline',
     });
-  });
-  /**
-   * The composite smoke: APPLY a
-   * complete Typography Token to a layer, then UPDATE the Token, and prove
-   * every declared part survives both writes.
-   *
-   * Typography fans out to nine Property legs. Before the value editor was
-   * composed from the registry only five of them were authorable, so a
-   * "complete" apply was not expressible from this surface at all.
-   */
-  it('applies a complete Typography Token to a layer, then follows an update', async () => {
-    const { user, doc } = await renderPanel();
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Edit Token' })).toBeNull(),
+    );
 
     const page = doc.getPages()[0]!;
     attachSceneGraph(page.sceneGraph);
@@ -534,16 +502,15 @@ describe('Tokens panel — composite value editors', () => {
     const dialog = await openCreate(user, 'Typography');
     await user.click(within(dialog).getByLabelText('Name'));
     await user.keyboard('type.display');
-    const fields = registryFields('typography');
-    const field = await compositeFields('typography', user);
-    await user.clear(field('lineHeight'));
-    await user.type(field('lineHeight'), '120%');
-    await user.clear(field('paragraphSpacing'));
-    await user.type(field('paragraphSpacing'), '8');
-    await user.clear(field('paragraphIndent'));
-    await user.type(field('paragraphIndent'), '12');
-    await user.selectOptions(field('textCase'), 'upper');
-    await user.selectOptions(field('textDecoration'), 'underline');
+    const displayField = await compositeFields('typography', user);
+    await user.clear(displayField('lineHeight'));
+    await user.type(displayField('lineHeight'), '120%');
+    await user.clear(displayField('paragraphSpacing'));
+    await user.type(displayField('paragraphSpacing'), '8');
+    await user.clear(displayField('paragraphIndent'));
+    await user.type(displayField('paragraphIndent'), '12');
+    await user.selectOptions(displayField('textCase'), 'upper');
+    await user.selectOptions(displayField('textDecoration'), 'underline');
     await user.click(within(dialog).getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(readParts(doc, 'type.display')).toBeTruthy());
 
@@ -553,17 +520,31 @@ describe('Tokens panel — composite value editors', () => {
     });
     await user.click(await screen.findByRole('button', { name: /^display/ }));
 
-    const sources = () =>
-      Object.keys(
-        page.sceneGraph.getNode(text.id)?.components.valueSources?.sources ??
-          {},
-      ).sort();
-    await waitFor(() => expect(sources().length).toBeGreaterThan(0));
-    // Every declared field became its own Property leg — all nine.
-    expect(sources()).toEqual(
-      fields.map((entry) => `text:${entry.key}`).sort(),
+    const expectedSources = Object.fromEntries(
+      fields.map(({ key }) => [
+        `text:${key}`,
+        { source: '{type.display}', subField: key },
+      ]),
     );
-    expect(sources()).toHaveLength(9);
+    const expectTypographySources = () => {
+      const sources =
+        page.sceneGraph.getNode(text.id)?.components.valueSources?.sources ?? {};
+      expect(Object.keys(sources).sort()).toEqual(
+        Object.keys(expectedSources).sort(),
+      );
+      expect(Object.keys(sources)).toHaveLength(9);
+      expect(sources).toMatchObject(expectedSources);
+    };
+    const readParagraphIndent = () => {
+      const textDoc = page.sceneGraph.getNode(text.id)?.components.text?.doc;
+      if (!textDoc) throw new Error('node carries no text');
+      return yXmlFragmentToProsemirrorJSON(textDoc).content?.[0]?.attrs
+        ?.paragraphIndent;
+    };
+    await waitFor(() => {
+      expectTypographySources();
+      expect(readParagraphIndent()).toBe(12);
+    });
     // Typography preserves line-height and letter-spacing UNITS: the
     // percent survives materialization as a tagged unit rather than collapsing
     // to a bare number the painter would read as pixels.
@@ -579,15 +560,13 @@ describe('Tokens panel — composite value editors', () => {
     await user.type(editField('paragraphIndent'), '24');
     await closeEditor(user, editDialog);
 
-    await waitFor(() =>
+    await waitFor(() => {
       expect(readParts(doc, 'type.display')).toMatchObject({
         paragraphIndent: '24',
-      }),
-    );
-    // The update kept every leg — no part silently dropped by the second write.
-    expect(sources()).toEqual(
-      fields.map((entry) => `text:${entry.key}`).sort(),
-    );
+      });
+      expectTypographySources();
+      expect(readParagraphIndent()).toBe(24);
+    });
   });
 });
 

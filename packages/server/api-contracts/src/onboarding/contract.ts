@@ -19,8 +19,10 @@ export const OnboardingRoleSchema = z.enum([
   'founder',
   'other',
 ]);
+// Values no longer offered (`youtube`, `newsletter`, …) stay: answers already stored use them.
 export const OnboardingDiscoverySourceSchema = z.enum([
   'twitter',
+  'social',
   'chatgpt',
   'google',
   'reddit',

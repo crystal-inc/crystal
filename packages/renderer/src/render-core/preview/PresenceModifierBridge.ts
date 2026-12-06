@@ -75,7 +75,11 @@ import {
   decodeHybridTransformOverride,
   type CommittedWorldTransform,
 } from '../../core/effectiveTransform';
-import { invertAffine, mapAffinePoint, type Affine2D } from '@repo/engine/geometry';
+import {
+  invertAffine,
+  mapAffinePoint,
+  type Affine2D,
+} from '@repo/engine/geometry';
 import { cornersToTuple, expandCornerValue } from '@repo/shared';
 import type { NodeIdResolver } from '../readback/ReadbackChannel';
 
@@ -115,7 +119,7 @@ export interface ParentOffset {
  * or reflected. A translation-only parent needs only its offset.
  */
 export interface BodyParentPlacement extends ParentOffset {
-  readonly affine?: Affine2D;
+  readonly worldAffine?: Affine2D;
 }
 
 /** Follow the same effective parent as DeltaSerializerV2 after a reparent. */
@@ -522,31 +526,38 @@ function resolveOne(
       const base = baseLocalBox(nodeId);
       if (!base) return null;
       const t = override.transform;
+      if (t?.x === undefined && t?.y === undefined)
+        return { kind: 'modifier', internedId, tx: 0, ty: 0 };
       const off = bodyParentOffset(nodeId);
-      if (off.affine && (t?.x !== undefined || t?.y !== undefined)) {
-        try {
-          const centre = mapAffinePoint(off.affine, {
-            x: base.x + base.width / 2,
-            y: base.y + base.height / 2,
-          });
-          const local = decodeDragWorldPosition(invertAffine(off.affine), base, {
-            x: t.x ?? centre.x - base.width / 2,
-            y: t.y ?? centre.y - base.height / 2,
-          });
-          if (!local) return null;
-          return {
-            kind: 'modifier',
-            internedId,
-            tx: local.x - base.x,
-            ty: local.y - base.y,
-          };
-        } catch {
-          return null;
-        }
+      if (!off.worldAffine) {
+        const tx = t.x === undefined ? 0 : t.x - off.x - base.x;
+        const ty = t.y === undefined ? 0 : t.y - off.y - base.y;
+        return { kind: 'modifier', internedId, tx, ty };
       }
-      const tx = t?.x === undefined ? 0 : t.x - off.x - base.x;
-      const ty = t?.y === undefined ? 0 : t.y - off.y - base.y;
-      return { kind: 'modifier', internedId, tx, ty };
+      let inverse: Affine2D;
+      try {
+        inverse = invertAffine(off.worldAffine);
+      } catch {
+        // A singular parent has no inverse. Leave the body at its mirrored box.
+        return { kind: 'modifier', internedId, tx: 0, ty: 0 };
+      }
+      let { x, y } = t;
+      if (x === undefined || y === undefined) {
+        const centre = mapAffinePoint(off.worldAffine, {
+          x: base.x + base.width / 2,
+          y: base.y + base.height / 2,
+        });
+        x ??= centre.x - base.width / 2;
+        y ??= centre.y - base.height / 2;
+      }
+      const local = decodeDragWorldPosition(inverse, base, { x, y });
+      if (!local) return null;
+      return {
+        kind: 'modifier',
+        internedId,
+        tx: local.x - base.x,
+        ty: local.y - base.y,
+      };
     }
 
     case 'creation':

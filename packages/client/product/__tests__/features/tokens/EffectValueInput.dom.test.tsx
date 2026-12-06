@@ -159,21 +159,6 @@ describe('Effect token editor', () => {
     ).toContain('"radius":"{radius.spacing} + {radius.dimension}"');
   });
 
-  it('shows one effect with its fields always visible', async () => {
-    await renderWithDoc(<Harness />);
-    expect(screen.getByRole('combobox', { name: 'Effect type' })).toBeTruthy();
-    for (const name of ['X', 'Y', 'Blur', 'Spread']) {
-      expect(screen.getByRole('textbox', { name })).toBeTruthy();
-    }
-    expect(screen.getByRole('textbox', { name: 'Color value' })).toBeTruthy();
-    expect(
-      screen.queryByRole('button', {
-        name: /settings|Add entry|Remove entry/i,
-      }),
-    ).toBeNull();
-    expect(screen.queryByText('Blend mode')).toBeNull();
-  });
-
   it('inserts reference-only tokens through the picker and autocomplete without admitting disabled sets', async () => {
     const { user } = await renderWithDoc(<Harness />, {
       setup: (doc) => {
@@ -218,31 +203,45 @@ describe('Effect token editor', () => {
     );
   });
 
-  it.each(['Blur', 'Background blur'])(
-    'authors %s with only its radius',
-    async (label) => {
-      const { user } = await renderWithDoc(<Harness />);
-      await user.click(screen.getByRole('combobox', { name: 'Effect type' }));
-      await user.click(screen.getByRole('option', { name: label }));
-      expect(screen.getByRole('textbox', { name: 'Blur' })).toBeTruthy();
-      expect(screen.queryByRole('textbox', { name: 'Color value' })).toBeNull();
-      expect(screen.queryByRole('textbox', { name: 'X' })).toBeNull();
-      const value = JSON.parse(
-        screen.getByRole('status', { name: 'Authored effect' }).textContent!,
-      );
-      expect(Object.keys(value.parts).sort()).toEqual(['radius', 'type']);
-    },
-  );
-
-  it('restores required shadow fields when changing from blur to inner shadow', async () => {
+  it('exposes shadow fields, authors both blur kinds and restores fields when returning to shadow', async () => {
     const { user } = await renderWithDoc(<Harness />);
-    await user.click(screen.getByRole('combobox', { name: 'Effect type' }));
-    await user.click(screen.getByRole('option', { name: 'Blur' }));
-    await user.click(screen.getByRole('combobox', { name: 'Effect type' }));
-    await user.click(screen.getByRole('option', { name: 'Inner shadow' }));
+    expect(screen.getByRole('combobox', { name: 'Effect type' })).toBeTruthy();
     for (const name of ['X', 'Y', 'Blur', 'Spread']) {
       expect(screen.getByRole('textbox', { name })).toBeTruthy();
     }
+    expect(screen.getByRole('textbox', { name: 'Color value' })).toBeTruthy();
+    expect(
+      screen.queryByRole('button', {
+        name: /settings|Add entry|Remove entry/i,
+      }),
+    ).toBeNull();
+    expect(screen.queryByText('Blend mode')).toBeNull();
+
+    const selectType = async (label: string) => {
+      await user.click(screen.getByRole('combobox', { name: 'Effect type' }));
+      await user.click(screen.getByRole('option', { name: label }));
+    };
+    const expectBlurFields = (type: 'blur' | 'backgroundBlur') => {
+      expect(screen.getByRole('textbox', { name: 'Blur' })).toBeTruthy();
+      expect(screen.queryByRole('textbox', { name: 'Color value' })).toBeNull();
+      expect(screen.queryByRole('textbox', { name: 'X' })).toBeNull();
+      const effect = JSON.parse(
+        screen.getByRole('status', { name: 'Authored effect' }).textContent!,
+      );
+      expect(Object.keys(effect.parts).sort()).toEqual(['radius', 'type']);
+      expect(effect.parts.type).toBe(type);
+    };
+
+    await selectType('Blur');
+    expectBlurFields('blur');
+    await selectType('Inner shadow');
+    for (const name of ['X', 'Y', 'Blur', 'Spread']) {
+      expect(screen.getByRole('textbox', { name })).toBeTruthy();
+    }
+
+    await selectType('Drop shadow');
+    await selectType('Background blur');
+    expectBlurFields('backgroundBlur');
   });
 
   it('offers color tokens as the shadow color reference', async () => {

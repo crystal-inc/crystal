@@ -320,12 +320,11 @@ mod tests {
             socket
                 .set_read_timeout(Some(Duration::from_secs(2)))
                 .unwrap();
-            let mut request = [0; 4096];
-            socket.read(&mut request).unwrap();
+            crate::test_support::http::read_request_head(&mut socket).expect("request head");
             socket.write_all(response).unwrap();
             // The timeout fixture leaves its body incomplete. Dropping the
             // timed-out request must close the socket rather than keep reading.
-            let _ = socket.read(&mut request);
+            let _ = socket.read(&mut [0; 4096]);
         });
         (url, server)
     }

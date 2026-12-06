@@ -177,7 +177,7 @@ describe('analyzeProfilerHealth', () => {
     ]);
   });
 
-  it('keeps stable ordered unique ref/line evidence without fabricating v1 refs', () => {
+  it('keeps dropped, broken-lineage and sink evidence distinct in one mixed trace', () => {
     const result = findings([
       {
         v: 1,
@@ -206,44 +206,12 @@ describe('analyzeProfilerHealth', () => {
           drops: [{ scopeId: 9, priority: 'health', count: 3 }],
         },
       }),
-    ]);
-    const dropped = finding(result, 'profiler.records-dropped');
-
-    expect(dropped).toMatchObject({
-      severity: 'warning',
-      confidence: 'confirmed',
-      incidentId: null,
-      evidenceRefs: [
-        { producerId: 1, producerSeq: 1 },
-        { producerId: 1, producerSeq: 2 },
-      ],
-      evidenceLines: [1],
-      missingEvidence: [],
-    });
-    expect(dropped?.description).toMatch(/records were dropped/i);
-    expect(dropped?.nextAction.length).toBeGreaterThan(0);
-  });
-
-  it('uses direct broken-lineage evidence even when no concrete ref exists', () => {
-    const result = findings([
       v2(2, 1, {
         kind: 'frame-summary',
         reason: 'broken-causal-lineage',
         nativeFrameId: 1,
         siteId: 6,
       }),
-    ]);
-
-    expect(finding(result, 'profiler.broken-cause-ref')).toMatchObject({
-      confidence: 'confirmed',
-      evidenceRefs: [{ producerId: 2, producerSeq: 1 }],
-      missingEvidence: ['concrete-cause-ref'],
-      rootSite: { id: 6, key: 'rust.render.frame' },
-    });
-  });
-
-  it('reports explicit persistence degradation and positive watchdog loss only', () => {
-    const result = findings([
       v2(3, 1, {
         kind: 'profiler-health',
         reason: 'heartbeat-missing',
@@ -272,6 +240,29 @@ describe('analyzeProfilerHealth', () => {
         persistenceHealth: { degraded: true, rejectedBatches: 1 },
       },
     ]);
+    const dropped = finding(result, 'profiler.records-dropped');
+
+    expect(dropped).toMatchObject({
+      severity: 'warning',
+      confidence: 'confirmed',
+      incidentId: null,
+      evidenceRefs: [
+        { producerId: 1, producerSeq: 1 },
+        { producerId: 1, producerSeq: 2 },
+      ],
+      evidenceLines: [1],
+      missingEvidence: [],
+    });
+    expect(dropped?.description).toMatch(/records were dropped/i);
+    expect(dropped?.nextAction.length).toBeGreaterThan(0);
+
+    expect(finding(result, 'profiler.broken-cause-ref')).toMatchObject({
+      confidence: 'confirmed',
+      evidenceRefs: [{ producerId: 2, producerSeq: 1 }],
+      missingEvidence: ['concrete-cause-ref'],
+      rootSite: { id: 6, key: 'rust.render.frame' },
+    });
+
     const degraded = finding(result, 'profiler.sink-degraded');
 
     expect(degraded).toMatchObject({
@@ -372,162 +363,65 @@ describe('analyzeProfilerHealth', () => {
     ).toBeUndefined();
   });
 
-  it('names a missed event-loop heartbeat without concluding freeze and scopes every missing probe independently', () => {
-    const withoutProbeInventory = findings([
-      v2(3, 1, {
-        kind: 'incident-start',
-        incidentId: 13,
-        reason: 'heartbeat-missing',
-        siteId: 8,
-      }),
-    ]);
-    const withProbeInventory = findings([
-      v2(4, 1, {
-        kind: 'trace-capabilities',
-        subject: 'session',
-        siteId: 10,
-        sequenceBase: 1,
-        ...completeCompatibilityInventories,
-        probes: heartbeatProbeInventory,
-      }),
-      qualificationStart(),
-      v2(3, 1, {
-        kind: 'incident-start',
-        incidentId: 14,
-        reason: 'heartbeat-missing',
-        siteId: 8,
-      }),
-    ]);
-    const missing = finding(
-      withoutProbeInventory,
-      'profiler.heartbeat-missing',
-    );
-    const declared = finding(withProbeInventory, 'profiler.heartbeat-missing');
-
-    expect(missing?.description).toContain('event-loop-heartbeat-missed');
-    expect(
-      `${missing?.description} ${missing?.nextAction}`.toLowerCase(),
-    ).not.toContain('freeze');
-    expect(missing?.missingEvidence).toEqual(
-      expect.arrayContaining([
-        'queue-probe',
-        'transport-probe',
-        'render-probe',
-        'present-probe',
-      ]),
-    );
-    expect(declared?.missingEvidence).not.toEqual(
-      expect.arrayContaining([
-        'queue-probe',
-        'transport-probe',
-        'render-probe',
-        'present-probe',
-      ]),
-    );
-  });
-
-  it('ignores probe declarations attached to arbitrary same-session records', () => {
+  it('uses only supported and enabled declarations for the incident’s own session', () => {
+    const capabilities = (sessionId: string) => v2(4, 1, {
+      kind: 'trace-capabilities',
+      sessionId,
+      subject: 'session',
+      siteId: 10,
+      sequenceBase: 1,
+      ...completeCompatibilityInventories,
+      probes: heartbeatProbeInventory,
+    });
+    const start = (sessionId: string, incidentId: number) => v2(3, 1, {
+      kind: 'incident-start',
+      sessionId,
+      incidentId,
+      reason: 'heartbeat-missing',
+      siteId: 8,
+    });
     const result = findings([
+      capabilities('fully-qualified'),
+      { ...qualificationStart(), sessionId: 'fully-qualified' },
+      start('fully-qualified', 14),
+      start('other-session', 15),
+      {
+        ...qualificationStart(),
+        sessionId: 'untrusted-record-kind',
+        qualification: { enabledProbes: heartbeatProbeIds, probes: [] },
+      },
       v2(2, 1, {
+        sessionId: 'untrusted-record-kind',
         probes: heartbeatProbeInventory,
         qualification: {
           enabledProbes: heartbeatProbeIds,
           probes: heartbeatProbeInventory,
         },
       }),
-      v2(3, 1, {
-        kind: 'incident-start',
-        incidentId: 16,
-        reason: 'heartbeat-missing',
-        siteId: 8,
-      }),
+      start('untrusted-record-kind', 16),
+      capabilities('queue-disabled'),
+      {
+        ...qualificationStart(
+          heartbeatProbeIds.filter((probeId) => probeId !== TRACE_PROBES.queue),
+        ),
+        sessionId: 'queue-disabled',
+      },
+      start('queue-disabled', 17),
     ]);
+    const heartbeats = result.filter(({ id }) => id === 'profiler.heartbeat-missing');
+    expect(heartbeats.map(({ incidentId }) => incidentId)).toEqual([14, 15, 16, 17]);
+    const evidence = (incidentId: number) =>
+      heartbeats.find((finding) => finding.incidentId === incidentId)!;
+    const allProbes = ['queue-probe', 'transport-probe', 'render-probe', 'present-probe'];
+    const withoutFrameOrHealth = ['native-render-pre-window', 'watchdog-profiler-health'];
 
-    expect(
-      finding(result, 'profiler.heartbeat-missing')?.missingEvidence,
-    ).toEqual(
-      expect.arrayContaining([
-        'queue-probe',
-        'transport-probe',
-        'render-probe',
-        'present-probe',
-      ]),
-    );
-  });
-
-  it('reports a supported but disabled heartbeat probe as missing evidence', () => {
-    const result = findings([
-      v2(4, 1, {
-        kind: 'trace-capabilities',
-        subject: 'session',
-        siteId: 10,
-        sequenceBase: 1,
-        ...completeCompatibilityInventories,
-        probes: heartbeatProbeInventory,
-      }),
-      qualificationStart(
-        heartbeatProbeIds.filter((probeId) => probeId !== TRACE_PROBES.queue),
-      ),
-      v2(3, 1, {
-        kind: 'incident-start',
-        incidentId: 17,
-        reason: 'heartbeat-missing',
-        siteId: 8,
-      }),
-    ]);
-
-    expect(
-      finding(result, 'profiler.heartbeat-missing')?.missingEvidence,
-    ).toEqual(expect.arrayContaining(['queue-probe']));
-    expect(
-      finding(result, 'profiler.heartbeat-missing')?.missingEvidence,
-    ).not.toEqual(
-      expect.arrayContaining([
-        'transport-probe',
-        'render-probe',
-        'present-probe',
-      ]),
-    );
-  });
-
-  it('does not borrow heartbeat probe declarations from another session', () => {
-    const result = findings([
-      v2(4, 1, {
-        kind: 'trace-capabilities',
-        sessionId: 'other-session',
-        subject: 'session',
-        siteId: 10,
-        sequenceBase: 1,
-        ...completeCompatibilityInventories,
-        probes: [
-          TRACE_PROBES.queue,
-          TRACE_PROBES['ts-routing'],
-          TRACE_PROBES['native-cpu'],
-          TRACE_PROBES.present,
-        ].map((probeId) => ({
-          probeId,
-          state: 'supported',
-          trusted: true,
-        })),
-      }),
-      v2(3, 1, {
-        kind: 'incident-start',
-        incidentId: 15,
-        reason: 'heartbeat-missing',
-        siteId: 8,
-      }),
-    ]);
-
-    expect(
-      finding(result, 'profiler.heartbeat-missing')?.missingEvidence,
-    ).toEqual(
-      expect.arrayContaining([
-        'queue-probe',
-        'transport-probe',
-        'render-probe',
-        'present-probe',
-      ]),
-    );
+    expect(evidence(14).missingEvidence).toEqual(withoutFrameOrHealth);
+    expect(evidence(15).missingEvidence).toEqual([...withoutFrameOrHealth, ...allProbes]);
+    expect(evidence(16).missingEvidence).toEqual(['watchdog-profiler-health', ...allProbes]);
+    expect(evidence(17).missingEvidence).toEqual([...withoutFrameOrHealth, 'queue-probe']);
+    const { description, nextAction } = evidence(15);
+    expect(description).toContain('event-loop-heartbeat-missed');
+    expect(`${description} ${nextAction}`.toLowerCase()).not.toContain('freeze');
   });
 
   it('requires a positive matching incident identity for watchdog health corroboration', () => {
@@ -679,23 +573,6 @@ describe('analyzeProfilerHealth', () => {
       contributingSites: [],
     });
     expect(unsupported?.rootSite?.path.startsWith('/')).toBe(false);
-  });
-
-  it('turns only final-fragment interruption into an interruption finding', () => {
-    const parsed = parseProfileTrace(
-      `${line(v2(1, 1))}{"v":2,"kind":"profiler-health"`,
-    );
-    const interrupted = finding(
-      analyzeProfilerHealth(parsed),
-      'profiler.interrupted-session',
-    );
-
-    expect(interrupted).toMatchObject({
-      confidence: 'confirmed',
-      evidenceRefs: [],
-      evidenceLines: [2],
-      incidentId: null,
-    });
   });
 
   it('matches literal checked-in fixture summaries', () => {

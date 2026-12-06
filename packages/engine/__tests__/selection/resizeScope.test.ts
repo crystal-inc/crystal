@@ -61,73 +61,63 @@ const scope = (): Scope => ({
 /** Every case here is a multi-element selection, whose box is axis-aligned. */
 const AXIS_ALIGNED = 0;
 
-describe('resizeScope', () => {
-  it('scales members and the gap between them', () => {
-    const s = scope();
-    const patches = applyScopeTransform(s, resizeScope({
-      handle: 'e', delta: { x: 400, y: 0 }, anchor: 'opposite', coupling: 'free',
-      box: selectionBox(s, AXIS_ALIGNED),
-    }));
-    // Bbox 400 -> 800, a doubling in the horizontal.
-    expect(patches.get('a')!.width).toBeCloseTo(200, 6);
-    expect(patches.get('b')!.x).toBeCloseTo(600, 6);
-    expect(patches.get('a')!.height).toBeCloseTo(100, 6);
-  });
+describe('resizeScope projects the authored box onto each drag constraint', () => {
+  it('moves around the opposite edge or centre and keeps an independent horizontal or vertical uniform drag', () => {
+    const selection = scope();
+    const box = selectionBox(selection, AXIS_ALIGNED);
+    const project = (input: Omit<Parameters<typeof resizeScope>[0], 'box'>) =>
+      applyScopeTransform(selection, resizeScope({ ...input, box }));
 
-  it('anchors the opposite edge — the left edge does not move when dragging east', () => {
-    const s = scope();
-    const patches = applyScopeTransform(s, resizeScope({
-      handle: 'e', delta: { x: 400, y: 0 }, anchor: 'opposite', coupling: 'free',
-      box: selectionBox(s, AXIS_ALIGNED),
-    }));
-    expect(patches.get('a')!.x).toBeCloseTo(0, 6);
-  });
+    const eastDrag = {
+      handle: 'e',
+      delta: { x: 400, y: 0 },
+      anchor: 'opposite',
+      coupling: 'free',
+      box,
+    } as const;
+    const fixedMatrix = resizeScope(eastDrag);
+    // The gesture layer translates keys into the explicit geometry choices.
+    for (const modifiers of [
+      { shift: true, alt: false },
+      { shift: false, alt: true },
+      { shift: true, alt: true },
+    ]) {
+      const withKeys = { ...eastDrag, ...modifiers };
+      expect(resizeScope(withKeys), JSON.stringify(modifiers)).toEqual(fixedMatrix);
+    }
+    expect(resizeScope({ ...eastDrag, anchor: 'center' })).toMatchObject({
+      a: 3, d: 1, tx: -400, ty: 0,
+    });
+    expect(resizeScope({ ...eastDrag, coupling: 'uniform' })).toMatchObject({
+      a: 2, d: 2, tx: 0, ty: -50,
+    });
 
-  it('anchors the centre when asked, growing both ways', () => {
-    const s = scope();
-    const patches = applyScopeTransform(s, resizeScope({
+    const fixed = applyScopeTransform(selection, fixedMatrix);
+    // Box 400 -> 800, a doubling in the horizontal including the member gap.
+    expect(fixed.get('a')!.x).toBeCloseTo(0, 6);
+    expect(fixed.get('a')!.width).toBeCloseTo(200, 6);
+    expect(fixed.get('b')!.x).toBeCloseTo(600, 6);
+    expect(fixed.get('a')!.height).toBeCloseTo(100, 6);
+
+    const centred = project({
       handle: 'e', delta: { x: 200, y: 0 }, anchor: 'center', coupling: 'free',
-      box: selectionBox(s, AXIS_ALIGNED),
-    }));
-    // Bbox 400 -> 800 about the centre x=200: the left edge goes from 0 to -200.
-    expect(patches.get('a')!.x).toBeCloseTo(-200, 6);
-  });
+    });
+    // Same 800px final box, growing around x=200.
+    expect(centred.get('a')!.x).toBeCloseTo(-200, 6);
 
-  it('applies one scale to both axes when coupling is uniform', () => {
-    const s = scope();
-    const patches = applyScopeTransform(s, resizeScope({
+    const horizontal = project({
       handle: 'se', delta: { x: 400, y: 0 }, anchor: 'opposite', coupling: 'uniform',
-      box: selectionBox(s, AXIS_ALIGNED),
-    }));
-    // Closest point on the 4:1 diagonal: scale 33/17.
-    expect(patches.get('a')!.width).toBeCloseTo(100 * 33 / 17, 6);
-    expect(patches.get('a')!.height).toBeCloseTo(100 * 33 / 17, 6);
-  });
+    });
+    expect(horizontal.get('a')!.width).toBeCloseTo(100 * 33 / 17, 6);
+    expect(horizontal.get('a')!.height).toBeCloseTo(100 * 33 / 17, 6);
 
-  it('takes no keyboard state — anchor and coupling are the whole vocabulary', () => {
-    const source = resizeScope.toString();
-    expect(source).not.toMatch(/shift/i);
-    expect(source).not.toMatch(/\balt\b/i);
-  });
-});
-
-describe('resizeScope projects a corner drag onto the aspect diagonal', () => {
-  it('responds to vertical travel alone, without a dead axis', () => {
-    const s = scope();
-    const patches = applyScopeTransform(
-      s,
-      resizeScope({
-        handle: 'se',
-        delta: { x: 0, y: 100 },
-        anchor: 'opposite',
-        coupling: 'uniform',
-        box: selectionBox(s, AXIS_ALIGNED),
-      }),
-    );
-    // Closest point to (400, 200) on the 4:1 diagonal: scale 18/17.
-    expect(patches.get('a')!.width).toBeCloseTo((100 * 18) / 17, 6);
-    expect(patches.get('a')!.height).toBeCloseTo((100 * 18) / 17, 6);
-    expect(patches.get('b')!.x).toBeCloseTo((300 * 18) / 17, 6);
+    const vertical = project({
+      handle: 'se', delta: { x: 0, y: 100 }, anchor: 'opposite', coupling: 'uniform',
+    });
+    // Closest point to (400, 200) on the 4:1 diagonal. No dead vertical axis.
+    expect(vertical.get('a')!.width).toBeCloseTo(100 * 18 / 17, 6);
+    expect(vertical.get('a')!.height).toBeCloseTo(100 * 18 / 17, 6);
+    expect(vertical.get('b')!.x).toBeCloseTo(300 * 18 / 17, 6);
   });
 
   it('places an asymmetric corner at the closest point with the original ratio', () => {
@@ -181,23 +171,25 @@ const HELD_STILL: ReadonlyArray<{
 ];
 
 describe('resizeScope anchors the far side of whichever handle is dragged', () => {
-  it.each(HELD_STILL)('$handle', ({ handle, corners }) => {
-    const s = scope();
-    // Lopsided and non-zero on both axes, so no handle gets a free pass from a
-    // component that happened to be nought.
-    const matrix = resizeScope({
-      handle, delta: { x: 37, y: 53 }, anchor: 'opposite', coupling: 'free',
-      box: selectionBox(s, AXIS_ALIGNED),
-    });
-    for (const [u, v] of corners) {
-      const corner = { x: s.bounds.x + u * s.bounds.width, y: s.bounds.y + v * s.bounds.height };
-      const image = mapAffinePoint(matrix, corner);
-      expect(image.x, `${handle} (${u}, ${v})`).toBeCloseTo(corner.x, 9);
-      expect(image.y, `${handle} (${u}, ${v})`).toBeCloseTo(corner.y, 9);
+  it('holds the independent expected corners for all eight handles and still moves the box', () => {
+    const selection = scope();
+    const box = selectionBox(selection, AXIS_ALIGNED);
+    for (const { handle, corners } of HELD_STILL) {
+      // Neither axis gets a free pass from a drag component equal to zero.
+      const matrix = resizeScope({
+        handle, delta: { x: 37, y: 53 }, anchor: 'opposite', coupling: 'free', box,
+      });
+      for (const [u, v] of corners) {
+        const corner = {
+          x: selection.bounds.x + u * selection.bounds.width,
+          y: selection.bounds.y + v * selection.bounds.height,
+        };
+        const image = mapAffinePoint(matrix, corner);
+        expect.soft(image.x, `${handle} (${u}, ${v}) x`).toBeCloseTo(corner.x, 9);
+        expect.soft(image.y, `${handle} (${u}, ${v}) y`).toBeCloseTo(corner.y, 9);
+      }
+      expect.soft(matrix, handle).not.toEqual(IDENTITY_AFFINE);
     }
-    // …and the matrix actually did something, so "fixed" is a claim and not the
-    // identity passing every row.
-    expect(matrix).not.toEqual(IDENTITY_AFFINE);
   });
 });
 
@@ -231,37 +223,33 @@ const AABB_SCALE =
  * to resize from, the AXIS-ALIGNED one (see `__goldens__/scopeTransforms.ts`).
  */
 describe('resizeScope measures a multi-element selection in the parent frame', () => {
-  it('holds the whole anchored WEST EDGE of the parent-space AABB still', () => {
+  it('resizes the parent-space AABB around its west edge and shears members', () => {
     const s = orientedScope();
     const matrix = resizeScope({
-      handle: 'e', delta: { x: AABB_DRAG, y: 0 }, anchor: 'opposite', coupling: 'free',
+      handle: 'e',
+      delta: { x: AABB_DRAG, y: 0 },
+      anchor: 'opposite',
+      coupling: 'free',
       box: selectionBox(s, AXIS_ALIGNED),
     });
     // Both ends AND the midpoint, not just one point: a rotation about the
     // edge's midpoint would fix a single point too.
     for (const [name, point] of [
       ['north-west', { x: ORIENTED_PAIR_AABB.x, y: ORIENTED_PAIR_AABB.y }],
-      ['south-west', {
-        x: ORIENTED_PAIR_AABB.x,
-        y: ORIENTED_PAIR_AABB.y + ORIENTED_PAIR_AABB.height,
-      }],
+      [
+        'south-west',
+        {
+          x: ORIENTED_PAIR_AABB.x,
+          y: ORIENTED_PAIR_AABB.y + ORIENTED_PAIR_AABB.height,
+        },
+      ],
       ['west-mid', ORIENTED_PAIR_AABB_WEST_MID],
     ] as const) {
       const image = mapAffinePoint(matrix, point);
       expect(image.x, name).toBeCloseTo(point.x, 6);
       expect(image.y, name).toBeCloseTo(point.y, 6);
     }
-  });
 
-  it('grows the parent-space AABB by exactly the drag', () => {
-    // An axis-aligned scale maps an axis-aligned box onto an axis-aligned box,
-    // so the image of the union's corners IS the new union — no second
-    // measurement of the members needed to state where the box ended up.
-    const s = orientedScope();
-    const matrix = resizeScope({
-      handle: 'e', delta: { x: AABB_DRAG, y: 0 }, anchor: 'opposite', coupling: 'free',
-      box: selectionBox(s, AXIS_ALIGNED),
-    });
     const east = mapAffinePoint(matrix, {
       x: ORIENTED_PAIR_AABB.x + ORIENTED_PAIR_AABB.width,
       y: ORIENTED_PAIR_AABB.y,
@@ -271,18 +259,8 @@ describe('resizeScope measures a multi-element selection in the parent frame', (
       6,
     );
     expect(east.y).toBeCloseTo(ORIENTED_PAIR_AABB.y, 6);
-  });
 
-  it('SHEARS members that share a rotation — the measured behaviour', () => {
-    // Stretching along the parent's axes turns a member sitting at 30° inside
-    // the selection into a parallelogram. A resize measured in the members'
-    // shared frame would leave every one of them a rectangle, which is the
-    // loudest way to tell the two apart.
-    const s = orientedScope();
-    const patches = applyScopeTransform(s, resizeScope({
-      handle: 'e', delta: { x: AABB_DRAG, y: 0 }, anchor: 'opposite', coupling: 'free',
-      box: selectionBox(s, AXIS_ALIGNED),
-    }));
+    const patches = applyScopeTransform(s, matrix);
 
     // Closed form, derived from the two column directions rather than by
     // composing and decomposing again: under diag(f, 1) a member's X axis
@@ -313,33 +291,27 @@ describe('resizeScope measures a multi-element selection in the parent frame', (
     }
   });
 
-  it('anchors on the SAME centre a rotation pivots about', () => {
+  it('anchors on the parent-space centre used for the rotation pivot', () => {
     // The two gestures now measure one box. A resize with the centre anchored
     // holds the middle of the box it is resizing still. A rotation session
     // publishes that same centre as its explicit pivot.
     const s = orientedScope();
     const matrix = resizeScope({
-      handle: 'e', delta: { x: AABB_DRAG, y: 0 }, anchor: 'center', coupling: 'free',
+      handle: 'e',
+      delta: { x: AABB_DRAG, y: 0 },
+      anchor: 'center',
+      coupling: 'free',
       box: selectionBox(s, AXIS_ALIGNED),
     });
     const image = mapAffinePoint(matrix, ORIENTED_PAIR_AABB_CENTRE);
     expect(image.x).toBeCloseTo(ORIENTED_PAIR_AABB_CENTRE.x, 6);
     expect(image.y).toBeCloseTo(ORIENTED_PAIR_AABB_CENTRE.y, 6);
 
-  });
-
-  it('does NOT anchor on the centre of the members shared frame', () => {
-    // The rejected candidate, named so the rejection is provable. It sits ~43
-    // units away on this fixture.
-    const s = orientedScope();
-    const matrix = resizeScope({
-      handle: 'e', delta: { x: AABB_DRAG, y: 0 }, anchor: 'center', coupling: 'free',
-      box: selectionBox(s, AXIS_ALIGNED),
-    });
-    const image = mapAffinePoint(matrix, ORIENTED_PAIR_FRAME_CENTRE);
+    // The members' shared frame has a different centre that must move.
+    const sharedFrameImage = mapAffinePoint(matrix, ORIENTED_PAIR_FRAME_CENTRE);
     const moved = Math.hypot(
-      image.x - ORIENTED_PAIR_FRAME_CENTRE.x,
-      image.y - ORIENTED_PAIR_FRAME_CENTRE.y,
+      sharedFrameImage.x - ORIENTED_PAIR_FRAME_CENTRE.x,
+      sharedFrameImage.y - ORIENTED_PAIR_FRAME_CENTRE.y,
     );
     expect(moved).toBeGreaterThan(1);
   });
@@ -383,12 +355,16 @@ const alongLoneX = (along: number) =>
   mapAffineVector(rotationAffine(LONE_DEG), { x: along, y: 0 });
 
 describe('resizeScope measures a lone element in its own frame', () => {
-  it('grows it along its own axis, leaving it a rectangle', () => {
+  it('anchors its own west edge while growing along its axis without shear', () => {
     const s = loneScope();
-    const patches = applyScopeTransform(s, resizeScope({
-      handle: 'e', delta: alongLoneX(100), anchor: 'opposite', coupling: 'free',
+    const matrix = resizeScope({
+      handle: 'e',
+      delta: alongLoneX(100),
+      anchor: 'opposite',
+      coupling: 'free',
       box: selectionBox(s, LONE_DEG),
-    }));
+    });
+    const patches = applyScopeTransform(s, matrix);
     const patch = patches.get('solo')!;
     expect(patch.width).toBeCloseTo(200, 6);
     expect(patch.height).toBeCloseTo(100, 6);
@@ -396,16 +372,9 @@ describe('resizeScope measures a lone element in its own frame', () => {
     expect(patch.rotation).toBeCloseTo(LONE_DEG, 9);
     // Centre = west-mid + 100·(cos30, sin30) = (93.301270, 75); the box origin
     // is that centre less half the NEW size.
-    expect(patch.x).toBeCloseTo(93.301270 - 100, 6);
+    expect(patch.x).toBeCloseTo(93.30127 - 100, 6);
     expect(patch.y).toBeCloseTo(75 - 50, 6);
-  });
 
-  it('holds its own west-edge midpoint still, not the AABB west edge', () => {
-    const s = loneScope();
-    const matrix = resizeScope({
-      handle: 'e', delta: alongLoneX(100), anchor: 'opposite', coupling: 'free',
-      box: selectionBox(s, LONE_DEG),
-    });
     const held = mapAffinePoint(matrix, LONE_WEST_MID);
     expect(held.x).toBeCloseTo(LONE_WEST_MID.x, 6);
     expect(held.y).toBeCloseTo(LONE_WEST_MID.y, 6);
@@ -414,7 +383,9 @@ describe('resizeScope measures a lone element in its own frame', () => {
     // frames cannot both be passing this.
     const aabbWestMid = { x: s.bounds.x, y: s.bounds.y + s.bounds.height / 2 };
     const image = mapAffinePoint(matrix, aabbWestMid);
-    expect(Math.hypot(image.x - aabbWestMid.x, image.y - aabbWestMid.y)).toBeGreaterThan(1);
+    expect(
+      Math.hypot(image.x - aabbWestMid.x, image.y - aabbWestMid.y),
+    ).toBeGreaterThan(1);
   });
 
   it('MIRRORS when dragged past its own anchor, exactly as a multi-selection does', () => {
@@ -508,7 +479,7 @@ describe('resizeScope shears members that are turned relative to the scope', () 
  * a stored value.
  */
 describe('resizeScope refuses to hand a singular matrix to the write path', () => {
-  it('survives a drag onto the anchor', () => {
+  it('keeps anchor collapse persistable and proves the unguarded collapse would throw', () => {
     const s = mixedScope();
     const patches = applyScopeTransform(s, resizeScope({
       handle: 'e', delta: { x: -MIXED_WIDTH, y: 0 }, anchor: 'opposite', coupling: 'free',
@@ -521,13 +492,10 @@ describe('resizeScope refuses to hand a singular matrix to the write path', () =
     }
     // Collapsed to the floor, and stated by NAME so retuning it is one edit.
     expect(patches.get('flat')!.width).toBeCloseTo(MIXED_WIDTH * MIN_RESIZE_SCALE, 12);
-  });
 
-  it('would throw without the floor — the guard is load-bearing', () => {
-    // The same collapse expressed directly. If this passed, the case above would
-    // prove nothing.
-    const patches = applyScopeTransform(mixedScope(), scaleAffine(0, 1));
-    expect(() => decodeCanonicalSkew(patches.get('turned')!.skew)).toThrow();
+    // The same collapse without the drag solver must still fail at the write gate.
+    const unguarded = applyScopeTransform(s, scaleAffine(0, 1));
+    expect(() => decodeCanonicalSkew(unguarded.get('turned')!.skew)).toThrow();
   });
 
   it('keeps the sign, so a drag PAST the anchor mirrors instead of stopping', () => {

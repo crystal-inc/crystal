@@ -23,35 +23,36 @@ function hangingOpen() {
 }
 
 describe('agent timeline registry', () => {
-  it('shares raw-event and snapshot subscriptions and retains an event-only owner', async () => {
+  it('shares one stream across snapshot and raw-event owners until the final release, then reopens', async () => {
     const { opened, open } = hangingOpen();
     const registry = createAgentTimelineRegistry({ open, graceMs: 0 });
-    const stopEvents = registry.subscribeEvents('s1', vi.fn());
-    const stopSnapshots = registry.subscribe('s1', vi.fn());
-    await vi.waitFor(() => expect(opened).toEqual(['s1']));
-    stopSnapshots();
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(registry.getSnapshot('s1')).not.toBe(EMPTY_AGENT_TIMELINE_SNAPSHOT);
-    stopEvents();
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(registry.getSnapshot('s1')).toBe(EMPTY_AGENT_TIMELINE_SNAPSHOT);
-    registry.dispose();
-  });
+    try {
+      expect(registry.getSnapshot('s1')).toBe(EMPTY_AGENT_TIMELINE_SNAPSHOT);
+      const first = registry.subscribe('s1', vi.fn());
+      const second = registry.subscribe('s1', vi.fn());
+      await vi.waitFor(() => expect(opened).toEqual(['s1']));
+      first();
+      second();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(opened).toEqual(['s1']);
+      expect(registry.getSnapshot('s1')).toBe(EMPTY_AGENT_TIMELINE_SNAPSHOT);
 
-  it('shares one stream per session and releases it after the last subscriber', async () => {
-    const { opened, open } = hangingOpen();
-    const registry = createAgentTimelineRegistry({ open, graceMs: 0 });
-    expect(registry.getSnapshot('s1')).toBe(EMPTY_AGENT_TIMELINE_SNAPSHOT);
-    const first = registry.subscribe('s1', vi.fn());
-    const second = registry.subscribe('s1', vi.fn());
-    await vi.waitFor(() => expect(opened).toEqual(['s1']));
-    first();
-    second();
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(registry.getSnapshot('s1')).toBe(EMPTY_AGENT_TIMELINE_SNAPSHOT);
-    registry.subscribe('s1', vi.fn());
-    await vi.waitFor(() => expect(opened).toEqual(['s1', 's1']));
-    registry.dispose();
+      const stopEvents = registry.subscribeEvents('s1', vi.fn());
+      const stopSnapshot = registry.subscribe('s1', vi.fn());
+      await vi.waitFor(() => expect(opened).toEqual(['s1', 's1']));
+      stopSnapshot();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(opened).toEqual(['s1', 's1']);
+      expect(registry.getSnapshot('s1')).not.toBe(
+        EMPTY_AGENT_TIMELINE_SNAPSHOT,
+      );
+      stopEvents();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(opened).toEqual(['s1', 's1']);
+      expect(registry.getSnapshot('s1')).toBe(EMPTY_AGENT_TIMELINE_SNAPSHOT);
+    } finally {
+      registry.dispose();
+    }
   });
 
   it('keeps a pending turn noted just before the panel subscribes', async () => {

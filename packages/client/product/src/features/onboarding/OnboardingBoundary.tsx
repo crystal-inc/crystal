@@ -14,6 +14,7 @@ import {
   useOnboardingReplay,
 } from './dev/onboardingReplay';
 import { useAccountOnboarding } from './queries/useAccountOnboarding';
+import { useDeviceSetup } from './device/useDeviceSetup';
 
 /**
  * Loads the account's onboarding once, then lets the product open. A pending onboarding is not a
@@ -36,6 +37,9 @@ export function OnboardingBoundary({
 }) {
   const onboarding = useAccountOnboarding(userId, api, isCurrentAccount);
   const replay = useOnboardingReplay();
+  // The device's own setup (agents, Crystal in agent apps) runs once per device: as the last steps
+  // of an account's onboarding, or on its own after sign-in when the account has none.
+  const device = useDeviceSetup();
   // The product opens on a fresh server answer, never on a cached one, and then stays open: a
   // later read (or a failed one) must never unmount the editor the user is working in.
   const [opened, setOpened] = useState(false);
@@ -75,6 +79,7 @@ export function OnboardingBoundary({
     <OnboardingSessionProvider
       pending={replaying ? replayState(replay.generation) : serverPending}
       connectAvailable={Boolean(localAi?.connectProvider && localAi.prepareProvider)}
+      device={device}
       onComplete={replaying ? finishReplay : onboarding.complete}
       draftStore={replaying ? undefined : onboarding.draftStore}
     >

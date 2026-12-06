@@ -7,9 +7,9 @@ import { MIXED } from '@/features/editor/core/utils/mixed';
 afterEach(() => cleanup());
 
 describe('PaddingPairInputs', () => {
-  it('shows two values when opposite sides match and commits each pair independently', async () => {
+  it('commits equal pairs independently and leaves unequal pairs intact on focus', async () => {
     const onCommit = vi.fn();
-    const { user } = await renderWithDoc(
+    const { user, rerender } = await renderWithDoc(
       <PaddingPairInputs
         layout={{
           paddingLeft: 8,
@@ -57,12 +57,11 @@ describe('PaddingPairInputs', () => {
     await user.type(verticalEdit, '32{Enter}');
     expect(onCommit).toHaveBeenLastCalledWith({ top: 32, bottom: 32 });
     expect(onCommit).toHaveBeenCalledTimes(2);
-  });
 
-  it('shows unequal opposite sides in order without changing either on focus', async () => {
-    const onCommit = vi.fn();
-    const { user } = await renderWithDoc(
+    onCommit.mockClear();
+    rerender(
       <PaddingPairInputs
+        key='unequal'
         layout={{
           paddingLeft: 8,
           paddingRight: 16,
@@ -73,16 +72,16 @@ describe('PaddingPairInputs', () => {
       />,
     );
 
-    const horizontal = screen.getByRole('textbox', {
+    const unequalHorizontal = screen.getByRole('textbox', {
       name: 'Padding left and right',
     }) as HTMLInputElement;
-    const vertical = screen.getByRole('textbox', {
+    const unequalVertical = screen.getByRole('textbox', {
       name: 'Padding top and bottom',
     }) as HTMLInputElement;
-    expect(horizontal.value).toBe('8, 16');
-    expect(vertical.value).toBe('12, 20');
+    expect(unequalHorizontal.value).toBe('8, 16');
+    expect(unequalVertical.value).toBe('12, 20');
 
-    await user.click(horizontal);
+    await user.click(unequalHorizontal);
     expect(
       (
         screen.getByRole('textbox', {
@@ -100,7 +99,7 @@ describe('PaddingPairInputs', () => {
       ).value,
     ).toBe('8, 16');
 
-    await user.click(horizontal);
+    await user.click(unequalHorizontal);
     await user.clear(
       screen.getByRole('textbox', { name: 'Padding left and right' }),
     );
@@ -111,9 +110,37 @@ describe('PaddingPairInputs', () => {
     expect(onCommit).toHaveBeenCalledExactlyOnceWith({ left: 20, right: 20 });
   });
 
-  it('marks both pairs Mixed when selected nodes differ by each pair', async () => {
+  it('rounds imported fractional padding and displays both pairs as Mixed after selection changes', async () => {
+    // Imported web pages carry float noise such as 56.0001 / 56.0002 and a
+    // bottom of 3/8192; the pair must read like every other field.
+    const { rerender } = await renderWithDoc(
+      <PaddingPairInputs
+        layout={{
+          paddingLeft: 56.00012923339844,
+          paddingRight: 56.000244140625,
+          paddingTop: 14,
+          paddingBottom: 0.0003662109375,
+        }}
+        onCommit={vi.fn()}
+      />,
+    );
+    expect(
+      (
+        screen.getByRole('textbox', {
+          name: 'Padding left and right',
+        }) as HTMLInputElement
+      ).value,
+    ).toBe('56');
+    expect(
+      (
+        screen.getByRole('textbox', {
+          name: 'Padding top and bottom',
+        }) as HTMLInputElement
+      ).value,
+    ).toBe('14, 0');
+
     const onCommit = vi.fn();
-    await renderWithDoc(
+    rerender(
       <PaddingPairInputs
         layout={{
           paddingLeft: MIXED,

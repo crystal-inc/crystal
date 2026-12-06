@@ -2,11 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { EmptyResultSchema } from '@modelcontextprotocol/sdk/types.js';
+import {
+  EmptyResultSchema,
+  ErrorCode,
+  McpError,
+} from '@modelcontextprotocol/sdk/types.js';
 import {
   McpToolError,
   parseHostResult,
 } from '@repo/api-contracts/mcp-host/relay';
+import { BRIDGE_CALL_MS, CALL_TIMEOUT_MESSAGE } from './callBudget.js';
 import { installedWorker } from './installedWorker.js';
 import { createMcpServer, type DesignMcpRuntime } from './registerServer.js';
 import {
@@ -234,13 +239,25 @@ export async function startReloadableStdio(
     call: (name, input, context) =>
       dispatch(context.signal, async ({ client }, signal) => {
         // Never redispatch: a transport failure can leave an edit applied.
-        return parseHostResult(
-          await client.callTool(
-            { name, arguments: input, _meta: context.request?.meta },
-            undefined,
-            { signal, timeout: 120_000 },
-          ),
-        );
+        try {
+          return parseHostResult(
+            await client.callTool(
+              { name, arguments: input, _meta: context.request?.meta },
+              undefined,
+              {
+                signal,
+                timeout: BRIDGE_CALL_MS,
+              },
+            ),
+          );
+        } catch (error) {
+          if (
+            error instanceof McpError &&
+            error.code === ErrorCode.RequestTimeout
+          )
+            throw new McpToolError(CALL_TIMEOUT_MESSAGE);
+          throw error;
+        }
       }),
     readResource: (uri, context) =>
       dispatch(context.signal, ({ client }, signal) =>

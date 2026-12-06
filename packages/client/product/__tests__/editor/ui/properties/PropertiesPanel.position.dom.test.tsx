@@ -35,7 +35,7 @@ async function renderPositionPanel() {
 }
 
 describe('selected node position in the inspector', () => {
-  it('shows position and rotation at the top, then the Layout section with size and the auto layout mode', async () => {
+  it('shows the transform fields in order and writes only the committed coordinate change', async () => {
     const { doc, user } = await renderPositionPanel();
 
     expect((screen.getByLabelText('X') as HTMLInputElement).value).toBe('272');
@@ -60,6 +60,14 @@ describe('selected node position in the inspector', () => {
           Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
     }
+    const undoDepth = doc.undo.undoStackLength;
+    await user.click(x);
+    await user.tab();
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 200)));
+    expect(x.value).toBe('272');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(doc.undo.undoStackLength).toBe(undoDepth);
+
     await user.click(x);
     await act(
       () =>
@@ -79,28 +87,13 @@ describe('selected node position in the inspector', () => {
     ).toBe(151);
   });
 
-  it('does not write or show an error when an unchanged coordinate loses focus', async () => {
+  it('discards invalid X on Enter and invalid Y on Tab without errors or source writes', async () => {
     const { doc, user } = await renderPositionPanel();
     const undoDepth = doc.undo.undoStackLength;
-    const x = screen.getByLabelText('X') as HTMLInputElement;
-
-    await user.click(x);
-    await user.tab();
-    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 200)));
-
-    expect(x.value).toBe('272');
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(doc.undo.undoStackLength).toBe(undoDepth);
-  });
-
-  it.each([
-    { label: 'X', field: 'x', commit: 'Enter', previous: 272 },
-    { label: 'Y', field: 'y', commit: 'Tab', previous: 151 },
-  ] as const)(
-    'discards invalid $label on $commit without an error or source write',
-    async ({ label, field, commit, previous }) => {
-      const { doc, user } = await renderPositionPanel();
-      const undoDepth = doc.undo.undoStackLength;
+    for (const { label, field, commit, previous } of [
+      { label: 'X', field: 'x', commit: 'Enter', previous: 272 },
+      { label: 'Y', field: 'y', commit: 'Tab', previous: 151 },
+    ] as const) {
       const input = screen.getByLabelText(label) as HTMLInputElement;
 
       await user.click(input);
@@ -125,8 +118,8 @@ describe('selected node position in the inspector', () => {
           bindingTarget: { kind: 'transform', field },
         }),
       ).toBeUndefined();
-    },
-  );
+    }
+  });
 
   it('keeps a valid X expression and its resolved position', async () => {
     const { doc, user } = await renderPositionPanel();

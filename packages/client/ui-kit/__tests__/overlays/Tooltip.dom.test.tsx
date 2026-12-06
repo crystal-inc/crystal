@@ -9,7 +9,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Tooltip, TooltipSizeProvider } from '../../src/overlays/Tooltip';
+import { Tooltip } from '../../src/overlays/Tooltip';
 
 afterEach(cleanup);
 
@@ -31,6 +31,17 @@ describe('<Tooltip>', () => {
             <svg aria-hidden='true' />
           </button>
         </Tooltip>
+        <span id='tool-name'>Move selection</span>
+        <Tooltip label='Move'>
+          <button type='button' aria-labelledby='tool-name'>
+            <svg aria-hidden='true' />
+          </button>
+        </Tooltip>
+        <Tooltip label='Frame'>
+          <button type='button' aria-label='Frame selection'>
+            <svg aria-hidden='true' />
+          </button>
+        </Tooltip>
       </>,
     );
 
@@ -43,6 +54,10 @@ describe('<Tooltip>', () => {
         description: 'Selected layer only F',
       }),
     ).toBe(trigger);
+
+    const move = screen.getByRole('button', { name: 'Move selection' });
+    expect(move.getAttribute('aria-label')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Frame selection' })).toBeTruthy();
 
     await user.tab();
     const tooltip = await screen.findByRole('tooltip', { hidden: true });
@@ -64,14 +79,19 @@ describe('<Tooltip>', () => {
     expect(onClick).toHaveBeenCalledOnce();
   });
 
-  it('opens after a pointer hover and dismisses after leaving the trigger', async () => {
+  it('dismisses hover content when leaving the trigger, including toward the tooltip', async () => {
     const user = userEvent.setup();
     render(
-      <Tooltip label='Move'>
-        <button type='button'>
-          <svg aria-hidden='true' />
-        </button>
-      </Tooltip>,
+      <>
+        <Tooltip label='Move'>
+          <button type='button'>
+            <svg aria-hidden='true' />
+          </button>
+        </Tooltip>
+        <Tooltip text='Add new space'>
+          <button type='button'>Add new space</button>
+        </Tooltip>
+      </>,
     );
 
     const trigger = screen.getByRole('button', { name: 'Move' });
@@ -87,107 +107,26 @@ describe('<Tooltip>', () => {
     await waitFor(() =>
       expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull(),
     );
-  });
 
-  it('closes immediately when the pointer leaves the trigger toward the tooltip', async () => {
-    const user = userEvent.setup();
-    render(
-      <Tooltip text='Add new space'>
-        <button type='button'>Add new space</button>
-      </Tooltip>,
-    );
-
-    const trigger = screen.getByRole('button', { name: 'Add new space' });
-    await user.hover(trigger);
-    const tooltip = await screen.findByRole('tooltip', { hidden: true });
-    expect(tooltip.classList.contains('pointer-events-none')).toBe(true);
-
-    fireEvent.mouseLeave(trigger, { relatedTarget: tooltip });
-
+    const namedTrigger = screen.getByRole('button', { name: 'Add new space' });
+    await user.hover(namedTrigger);
+    const namedTooltip = await screen.findByRole('tooltip', { hidden: true });
+    expect(namedTooltip.classList.contains('pointer-events-none')).toBe(true);
+    fireEvent.mouseLeave(namedTrigger, { relatedTarget: namedTooltip });
     expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull();
   });
 
-  it('preserves a name the trigger already supplies', () => {
+  it('describes inline text and SVG anchors while preserving their own semantics', async () => {
+    const user = userEvent.setup();
+    const ref = createRef<SVGSVGElement>();
     render(
       <>
-        <span id='tool-name'>Move selection</span>
-        <Tooltip label='Move'>
-          <button type='button' aria-labelledby='tool-name'>
-            <svg aria-hidden='true' />
-          </button>
-        </Tooltip>
-        <Tooltip label='Frame'>
-          <button type='button' aria-label='Frame selection'>
-            <svg aria-hidden='true' />
-          </button>
+        <Tooltip description='Applies to every layer'>Opacity</Tooltip>
+        <Tooltip description='Vector preview'>
+          <svg aria-label='Thumbnail' ref={ref} role='img' />
         </Tooltip>
       </>,
     );
-
-    const move = screen.getByRole('button', { name: 'Move selection' });
-    expect(move.getAttribute('aria-label')).toBeNull();
-    expect(
-      screen.getByRole('button', { name: 'Frame selection' }),
-    ).toBeTruthy();
-  });
-
-  it('renders a compact tooltip with the same name and shortcut behavior', async () => {
-    const user = userEvent.setup();
-    render(
-      <Tooltip label='Zoom in' shortcut='+' size='compact'>
-        <button type='button'>
-          <svg aria-hidden='true' />
-        </button>
-      </Tooltip>,
-    );
-
-    const trigger = screen.getByRole('button', {
-      name: 'Zoom in',
-      description: '+',
-    });
-    await user.tab();
-    expect(document.activeElement).toBe(trigger);
-
-    const tooltip = await screen.findByRole('tooltip', { hidden: true });
-    expect(tooltip.classList.contains('text-caption')).toBe(true);
-    expect(tooltip.classList.contains('text-label')).toBe(false);
-    expect(tooltip.querySelector('kbd')?.textContent).toBe('+');
-  });
-
-  it('inherits a compact size only inside the configured surface', async () => {
-    const user = userEvent.setup();
-    render(
-      <>
-        <Tooltip text='New space'>
-          <button type='button'>New space</button>
-        </Tooltip>
-        <TooltipSizeProvider size='compact'>
-          <Tooltip text='Width'>
-            <button type='button'>Width</button>
-          </Tooltip>
-          <Tooltip text='Preview' size='default'>
-            <button type='button'>Preview</button>
-          </Tooltip>
-        </TooltipSizeProvider>
-      </>,
-    );
-
-    const expectedTooltips = [
-      ['New space', 'text-label'],
-      ['Width', 'text-caption'],
-      ['Preview', 'text-label'],
-    ] as const;
-    for (const [label, sizeClass] of expectedTooltips) {
-      await user.tab();
-      const tooltip = await screen.findByRole('tooltip', { hidden: true });
-      expect(tooltip.textContent).toBe(label);
-      expect(tooltip.classList.contains(sizeClass)).toBe(true);
-    }
-  });
-
-  it('shows a description for plain inline text without adding it to the tab order', async () => {
-    const user = userEvent.setup();
-    render(<Tooltip description='Applies to every layer'>Opacity</Tooltip>);
 
     const trigger = screen.getByText('Opacity');
     expect(trigger.getAttribute('aria-label')).toBeNull();
@@ -199,25 +138,19 @@ describe('<Tooltip>', () => {
     await user.hover(trigger);
     const tooltip = await screen.findByRole('tooltip', { hidden: true });
     expect(tooltip.textContent).toBe('Applies to every layer');
-  });
-
-  it('anchors to an SVG and preserves its ref', async () => {
-    const user = userEvent.setup();
-    const ref = createRef<SVGSVGElement>();
-    render(
-      <Tooltip description='Vector preview'>
-        <svg aria-label='Thumbnail' ref={ref} role='img' />
-      </Tooltip>,
+    await user.unhover(trigger);
+    await waitFor(() =>
+      expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull(),
     );
 
-    const trigger = screen.getByRole('img', {
+    const svg = screen.getByRole('img', {
       name: 'Thumbnail',
       description: 'Vector preview',
     });
-    expect(ref.current).toBe(trigger);
-    await user.hover(trigger);
-    const tooltip = await screen.findByRole('tooltip', { hidden: true });
-    expect(tooltip.textContent).toBe('Vector preview');
+    expect(ref.current).toBe(svg);
+    await user.hover(svg);
+    const svgTooltip = await screen.findByRole('tooltip', { hidden: true });
+    expect(svgTooltip.textContent).toBe('Vector preview');
   });
 
   it('opens a section tooltip on its own focus without reacting to descendant focus', async () => {

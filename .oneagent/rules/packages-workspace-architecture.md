@@ -3,6 +3,8 @@ name: "@repo/workspace architecture"
 description: "Architecture and API docs for @repo/workspace"
 globs: "packages/workspace/**"
 applyTo: "packages/workspace/**"
+paths:
+  - "packages/workspace/**"
 ---
 
 # @repo/workspace

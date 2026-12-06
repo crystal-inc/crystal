@@ -1,14 +1,52 @@
 import { createNode } from '@repo/engine/nodes';
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { expect, it, vi } from 'vitest';
 import {
   setCurrentLocalScene,
+  subscribeEffectiveSceneNode,
   subscribeEffectiveSceneNodes,
 } from '@/features/editor/core/engine/currentLocalScene';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 
-it('notifies a multi-node reader once per canonical or overlay batch and detaches across rebinds', async () => {
+function expectSingleNodeRebind(graph: SceneGraph, nodeId: string): void {
+  const original = new LocalScene(graph);
+  setCurrentLocalScene(original);
+  const listener = vi.fn();
+  const unsubscribe = subscribeEffectiveSceneNode(nodeId, listener);
+  const initialX = graph.getNode(nodeId)!.components.transform.x;
+  listener.mockClear();
+  try {
+    graph.updateComponent(nodeId, 'transform', { x: 20 });
+    expect(listener).toHaveBeenCalledTimes(1);
+    original.forOwner('preview').overrideNode(nodeId, { transform: { x: 30 } });
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    const replacement = new LocalScene(graph);
+    setCurrentLocalScene(replacement);
+    expect(listener).toHaveBeenCalledTimes(3);
+    original
+      .forOwner('retired-preview')
+      .overrideNode(nodeId, { transform: { x: 40 } });
+    expect(listener).toHaveBeenCalledTimes(3);
+    replacement
+      .forOwner('current-preview')
+      .overrideNode(nodeId, { transform: { x: 50 } });
+    expect(listener).toHaveBeenCalledTimes(4);
+
+    unsubscribe();
+    replacement
+      .forOwner('released-preview')
+      .overrideNode(nodeId, { transform: { x: 60 } });
+    expect(listener).toHaveBeenCalledTimes(4);
+  } finally {
+    unsubscribe();
+    setCurrentLocalScene(null);
+    graph.updateComponent(nodeId, 'transform', { x: initialX });
+  }
+}
+
+it('invalidates single-node and batched readers and detaches them across scene and graph rebinds', async () => {
   const first = await WorkspaceTesting.open({
     workspaceId: 'effective-batch-first',
   });
@@ -29,15 +67,17 @@ it('notifies a multi-node reader once per canonical or overlay batch and detache
     for (const node of nodes) next.addNode(node);
   });
   const detachFirst = attachSceneGraph(graph);
-  const local = new LocalScene(graph);
-  setCurrentLocalScene(local);
-  const listener = vi.fn();
-  const unsubscribe = subscribeEffectiveSceneNodes(
-    nodes.slice(0, 3).map((node) => node.id),
-    listener,
-  );
   let detachSecond: (() => void) | undefined;
+  let unsubscribe: (() => void) | undefined;
   try {
+    expectSingleNodeRebind(graph, nodes[0]!.id);
+    const local = new LocalScene(graph);
+    setCurrentLocalScene(local);
+    const listener = vi.fn();
+    unsubscribe = subscribeEffectiveSceneNodes(
+      nodes.slice(0, 3).map((node) => node.id),
+      listener,
+    );
     graph.batchUpdate(() => {
       for (const node of nodes)
         graph.updateComponent(node.id, 'transform', { x: 5 });
@@ -74,7 +114,7 @@ it('notifies a multi-node reader once per canonical or overlay batch and detache
     setCurrentLocalScene(null);
     expect(listener).toHaveBeenCalledTimes(1);
   } finally {
-    unsubscribe();
+    unsubscribe?.();
     setCurrentLocalScene(null);
     detachSecond?.();
     detachFirst();

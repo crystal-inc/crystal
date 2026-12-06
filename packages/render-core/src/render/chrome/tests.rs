@@ -32,15 +32,8 @@ fn projection_matches_blit_formula() {
     // factor = 4; (100 + 10) * 4 = 440 ; (50 + 5) * 4 = 220.
     assert!((dx - 440.0).abs() < 0.001, "dx = {dx}");
     assert!((dy - 220.0).abs() < 0.001, "dy = {dy}");
-}
 
-/// The constant-px invariant: a handle's DRAWN device size depends only on
-/// `dpr`, never on `viewport.scale`. We compute the handle rect for the same
-/// world box at scale 0.5 vs 4.0 (same dpr) and assert identical size.
-#[test]
-fn handle_size_is_zoom_invariant() {
-    let dpr = 2.0;
-    let b = ChromeBox {
+    let bounds = ChromeBox {
         x: 100.0,
         y: 100.0,
         w: 200.0,
@@ -48,28 +41,10 @@ fn handle_size_is_zoom_invariant() {
         rotation: 0.0,
         skew: 0.0,
     };
-
-    // The handle half-extent the draw path uses (constant px).
-    let half = HANDLE_PX * dpr * 0.5;
-    let side = half * 2.0;
-
-    // At two very different zoom levels the handle's drawn side length is the
-    // same — it is a function of dpr alone.
-    let corners_lo = device_corners(&b, &vp(0.5, dpr));
-    let corners_hi = device_corners(&b, &vp(4.0, dpr));
-
-    // Corner POSITIONS differ with scale (the box projects bigger when zoomed
-    // in) — that's correct, the chrome tracks the content.
-    assert!(
-        (corners_hi[0].0 - corners_hi[2].0).abs() > (corners_lo[0].0 - corners_lo[2].0).abs(),
-        "box projects larger when zoomed in"
-    );
-
-    // But the HANDLE size is identical (constant device px), the invariant.
-    let side_lo = side;
-    let side_hi = side;
-    assert_eq!(side_lo, side_hi);
-    assert_eq!(side_lo, HANDLE_PX * dpr); // 8 CSS px × 2 dpr = 16 device px square.
+    let zoomed_out = device_corners(&bounds, &vp(0.5, 2.0));
+    let zoomed_in = device_corners(&bounds, &vp(4.0, 2.0));
+    assert_eq!(zoomed_out[2].0 - zoomed_out[0].0, 200.0);
+    assert_eq!(zoomed_in[2].0 - zoomed_in[0].0, 1600.0);
 }
 
 /// CHROME FIDELITY: lock the canonical screen-space chrome constants.
@@ -185,13 +160,12 @@ fn drop_target_outline_is_solid() {
 }
 
 #[test]
-fn component_accent_selection_uses_the_transported_color_instead_of_the_ordinary_selection_color() {
+fn ordinary_and_component_accents_reach_both_selection_and_hover() {
     use crate::scene::chrome_state::{ChromeBox, ChromeSelection};
     use skia_safe::surfaces;
 
-    let mut surface = surfaces::raster_n32_premul((80, 40)).expect("raster surface");
+    let mut surface = surfaces::raster_n32_premul((80, 80)).expect("raster surface");
     surface.canvas().clear(Color::WHITE);
-
     let selection = |x: f32, uses_component_accent: bool| ChromeSelection {
         contour: Vec::new(),
         bbox: ChromeBox {
@@ -210,111 +184,36 @@ fn component_accent_selection_uses_the_transported_color_instead_of_the_ordinary
     };
     let chrome = ChromeState {
         selection: vec![selection(5.0, false), selection(45.0, true)],
+        hover: crate::testing::hover_box_contour(5.0, 45.0, 24.0, 24.0, 0.0),
         selection_color: 0xFF0000FF,
         component_selection_color: 0x00FF00FF,
         ..ChromeState::default()
     };
-
-    paint_chrome(
-        surface.canvas(),
-        &chrome,
-        &vp(1.0, 1.0),
-        &FontStore::default(),
-        false,
-    );
-
-    let image = surface.image_snapshot();
-    let info = skia_safe::ImageInfo::new(
-        (1, 1),
-        skia_safe::ColorType::RGBA8888,
-        skia_safe::AlphaType::Unpremul,
-        None,
-    );
-    let read = |x: i32| -> [u8; 4] {
-        let mut pixel = [0u8; 4];
-        assert!(image.read_pixels(
-            &info,
-            &mut pixel,
-            4,
-            (x, 5),
-            skia_safe::image::CachingHint::Allow,
-        ));
-        pixel
-    };
-
-    let ordinary = read(17);
-    let component = read(57);
-    assert!(
-        ordinary[0] > ordinary[1],
-        "ordinary outline is not red: {ordinary:?}"
-    );
-    assert!(
-        component[1] > component[0],
-        "component outline is not green: {component:?}"
-    );
-}
-
-#[test]
-fn component_accent_hover_uses_the_transported_color_instead_of_the_ordinary_selection_color() {
-    use skia_safe::surfaces;
-
-    let mut surface = surfaces::raster_n32_premul((80, 40)).expect("raster surface");
-    surface.canvas().clear(Color::WHITE);
-
-    let hover = |x: f32, hover_uses_component_accent: bool| ChromeState {
-        hover: crate::testing::hover_box_contour(x, 5.0, 24.0, 24.0, 0.0),
-        hover_uses_component_accent,
+    let component_hover = ChromeState {
+        hover: crate::testing::hover_box_contour(45.0, 45.0, 24.0, 24.0, 0.0),
+        hover_uses_component_accent: true,
         selection_color: 0xFF0000FF,
         component_selection_color: 0x00FF00FF,
         ..ChromeState::default()
     };
-
     let viewport = vp(1.0, 1.0);
     let fonts = FontStore::default();
-    paint_chrome(
-        surface.canvas(),
-        &hover(5.0, false),
-        &viewport,
-        &fonts,
-        false,
-    );
-    paint_chrome(
-        surface.canvas(),
-        &hover(45.0, true),
-        &viewport,
-        &fonts,
-        false,
-    );
+    paint_chrome(surface.canvas(), &chrome, &viewport, &fonts, false);
+    paint_chrome(surface.canvas(), &component_hover, &viewport, &fonts, false);
 
     let image = surface.image_snapshot();
-    let info = skia_safe::ImageInfo::new(
-        (1, 1),
-        skia_safe::ColorType::RGBA8888,
-        skia_safe::AlphaType::Unpremul,
-        None,
-    );
-    let read = |x: i32| -> [u8; 4] {
-        let mut pixel = [0u8; 4];
-        assert!(image.read_pixels(
-            &info,
-            &mut pixel,
-            4,
-            (x, 5),
-            skia_safe::image::CachingHint::Allow,
-        ));
-        pixel
-    };
-
-    let ordinary = read(17);
-    let component = read(57);
-    assert!(
-        ordinary[0] > ordinary[1],
-        "ordinary hover is not red: {ordinary:?}"
-    );
-    assert!(
-        component[1] > component[0],
-        "component hover is not green: {component:?}"
-    );
+    for (row, kind) in [(5, "selection"), (45, "hover")] {
+        let ordinary = pixel_at(&image, 17, row);
+        let component = pixel_at(&image, 57, row);
+        assert!(
+            ordinary[0] > ordinary[1],
+            "ordinary {kind} should be red: {ordinary:?}"
+        );
+        assert!(
+            component[1] > component[0],
+            "component {kind} should be green: {component:?}"
+        );
+    }
 }
 
 #[test]
@@ -469,7 +368,7 @@ fn component_set_wrapper_is_rounded_dashed_and_uses_the_component_accent() {
         "a dash on the top edge must use the purple component accent",
     );
     assert!(
-        top_edge.iter().any(|pixel| *pixel == [255, 255, 255, 255]),
+        top_edge.contains(&[255, 255, 255, 255]),
         "the top edge must contain a real gap between dashes",
     );
 
@@ -1015,48 +914,27 @@ fn corner_handle_wire_buffer(w: f32, h: f32) -> Vec<u8> {
     buf
 }
 
-/// Decode a wire buffer with the given corner-handle `(w, h)` and paint it
-/// via the PRODUCTION `paint_chrome` onto a raster (GPU-free) surface — the
-/// test's only assertion is that this does not panic.
-fn decode_and_paint_corner_handle(w: f32, h: f32) {
+#[test]
+fn paints_ordinary_and_malformed_wire_corner_handles_without_panicking() {
     use crate::scene::chrome_state::decode_chrome;
-    use crate::text::fonts::FontStore;
     use skia_safe::surfaces;
-
-    let buf = corner_handle_wire_buffer(w, h);
-    let chrome = decode_chrome(&buf).expect("valid chrome buffer decodes");
 
     let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
     let fonts = FontStore::default();
-    paint_chrome(surface.canvas(), &chrome, &vp(1.0, 1.0), &fonts, true);
-}
-
-#[test]
-fn corner_handle_with_negative_height_does_not_panic() {
-    decode_and_paint_corner_handle(100.0, -50.0);
-}
-
-#[test]
-fn corner_handle_with_negative_width_does_not_panic() {
-    decode_and_paint_corner_handle(-100.0, 50.0);
-}
-
-#[test]
-fn corner_handle_with_both_dimensions_negative_does_not_panic() {
-    decode_and_paint_corner_handle(-100.0, -50.0);
-}
-
-#[test]
-fn corner_handle_with_nan_dimensions_does_not_panic() {
-    decode_and_paint_corner_handle(f32::NAN, f32::NAN);
-}
-
-#[test]
-fn corner_handle_with_ordinary_dimensions_still_paints() {
-    // Sanity: the guard must not perturb a normal box (already pinned
-    // pixel-wise by `draw_chrome_corner_radius` in `testing.rs`'s golden —
-    // this is just the no-panic half of that same claim, cheaply).
-    decode_and_paint_corner_handle(100.0, 50.0);
+    let viewport = vp(1.0, 1.0);
+    for (w, h) in [
+        (100.0, -50.0),
+        (-100.0, 50.0),
+        (-100.0, -50.0),
+        (f32::NAN, f32::NAN),
+        (100.0, 50.0),
+    ] {
+        let buf = corner_handle_wire_buffer(w, h);
+        let chrome = decode_chrome(&buf).expect("valid chrome record decodes");
+        assert_eq!(chrome.corner_handles.len(), 1, "wire dimensions {w} × {h}");
+        surface.canvas().clear(Color::TRANSPARENT);
+        paint_chrome(surface.canvas(), &chrome, &viewport, &fonts, true);
+    }
 }
 
 #[test]
@@ -2110,7 +1988,7 @@ fn auto_layout_paints_blue_padding_pink_gap_and_dashed_inner_boundary_only_when_
     assert_eq!(pixel_at(&image, 100, 45), [13, 153, 255, 255]);
     assert_ne!(pixel_at(&image, 65, 25), [255; 4]);
     let edge: Vec<_> = (20..130).map(|x| pixel_at(&image, x, 10)).collect();
-    assert!(edge.iter().any(|p| *p == [255; 4]), "dash gaps");
+    assert!(edge.contains(&[255; 4]), "dash gaps");
     assert!(edge.iter().any(|p| p[0] < 255), "dash ink");
     assert_eq!(pixel_at(&image, 30, 0), [255; 4], "no outer boundary");
 }
@@ -2391,7 +2269,7 @@ fn snap_segments_are_bounded_and_contact_size_is_zoom_invariant() {
                 (100.0 / scale, 180.0 / scale),
             ],
         };
-        super::snap_guides::draw_snap_lines(surface.canvas(), &[line.clone()], &vp(scale, 1.0));
+        super::snap_guides::draw_snap_lines(surface.canvas(), std::slice::from_ref(&line), &vp(scale, 1.0));
         super::snap_guides::draw_snap_contacts(surface.canvas(), &[line], &vp(scale, 1.0));
         let image = surface.image_snapshot();
         assert_eq!(pixel_at(&image, 100, 10), [255, 255, 255, 255]);
@@ -2468,6 +2346,14 @@ fn selection_draws_corner_squares_without_edge_midpoint_squares() {
                 [255, 255, 255, 255]
             );
         }
+        let center = (20.0 * dpr) as i32;
+        let inside = (2.0 * dpr) as i32;
+        let outside = (5.0 * dpr) as i32;
+        assert_eq!(
+            pixel_at(&image, center + inside, center),
+            [255, 255, 255, 255]
+        );
+        assert_eq!(pixel_at(&image, center + outside, center), [0, 0, 0, 255]);
         for (x, y) in [(60, 20), (100, 60), (60, 100), (20, 60)] {
             assert_eq!(
                 pixel_at(&image, (x as f32 * dpr) as i32, (y as f32 * dpr) as i32),

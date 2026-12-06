@@ -7,25 +7,33 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { StrokeInputs } from '@/features/editor/ui/properties/sections/StrokeInputs';
 import { createNode } from '@repo/engine/nodes';
 
-async function setup(type: 'line' | 'arrow' | 'rect') {
+async function setup() {
   const rendered = await renderWithDoc(<div />);
   const { doc, user } = rendered;
   setCurrentDoc(doc);
   const graph = doc.getPages()[0]!.sceneGraph;
   attachSceneGraph(graph);
-  const node = createNode(type);
-  graph.addNode(node);
-  rendered.rerender(
-    <PropertyPanelSelectionHarness ids={[node.id]} component={StrokeInputs} />,
-  );
-  return { doc, user, graph, id: node.id };
+  function select(type: 'line' | 'arrow' | 'rect') {
+    const node = createNode(type);
+    graph.addNode(node);
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        key={node.id}
+        ids={[node.id]}
+        component={StrokeInputs}
+      />,
+    );
+    return node.id;
+  }
+  return { doc, user, graph, select };
 }
 
 describe('Stroke endpoint inputs', () => {
   it.each(['line', 'arrow'] as const)(
-    'edits independent %s ends inside Stroke and supports undo',
+    'edits and swaps independent %s ends inside Stroke with separate undo entries',
     async (type) => {
-      const { doc, user, graph, id } = await setup(type);
+      const { doc, user, graph, select } = await setup();
+      const id = select(type);
       expect(
         screen.getByRole('combobox', { name: 'Start point' }).textContent,
       ).toContain('Square');
@@ -57,52 +65,56 @@ describe('Stroke endpoint inputs', () => {
       expect(doc.undo.undoStackLength).toBe(baseline + 1);
       doc.undo.undo();
       await waitFor(() =>
-        expect(graph.getNode(id)!.components.endpoints?.start).toBe('none'),
+        expect(graph.getNode(id)!.components.endpoints).toEqual({
+          start: 'none',
+          end: type === 'arrow' ? 'arrow' : 'none',
+        }),
       );
+      expect(doc.undo.undoStackLength).toBe(baseline);
+
+      const swapId = select(type);
+      if (type === 'line') {
+        expect(
+          screen.queryByRole('button', { name: 'Swap endpoints' }),
+        ).toBeNull();
+        await user.click(screen.getByRole('combobox', { name: 'End point' }));
+        await user.click(screen.getByRole('option', { name: 'Arrow' }));
+      }
+      doc.undo.stopCapturing();
+      const beforeSwap = doc.undo.undoStackLength;
+      await user.click(screen.getByRole('button', { name: 'Swap endpoints' }));
+      await waitFor(() =>
+        expect(graph.getNode(swapId)!.components.endpoints).toEqual({
+          start: 'arrow',
+          end: 'none',
+        }),
+      );
+      expect(doc.undo.undoStackLength).toBe(beforeSwap + 1);
+      doc.undo.undo();
+      await waitFor(() =>
+        expect(graph.getNode(swapId)!.components.endpoints).toEqual({
+          start: 'none',
+          end: 'arrow',
+        }),
+      );
+      await user.click(screen.getByRole('combobox', { name: 'Start point' }));
+      await user.click(screen.getByRole('option', { name: 'Arrow' }));
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('button', { name: 'Swap endpoints' }),
+        ).toBeNull(),
+      );
+
+      // A selected shape with no endpoint component still exposes neither control.
+      if (type === 'line') {
+        select('rect');
+        expect(
+          screen.queryByRole('combobox', { name: 'Start point' }),
+        ).toBeNull();
+        expect(
+          screen.queryByRole('combobox', { name: 'End point' }),
+        ).toBeNull();
+      }
     },
   );
-
-  it('hides endpoint controls for shapes which do not support them', async () => {
-    await setup('rect');
-    expect(screen.queryByRole('combobox', { name: 'Start point' })).toBeNull();
-    expect(screen.queryByRole('combobox', { name: 'End point' })).toBeNull();
-  });
 });
-
-it.each(['line', 'arrow'] as const)(
-  'swaps different %s ends in one undo action and hides the action for equal ends',
-  async (type) => {
-    const { doc, user, graph, id } = await setup(type);
-    if (type === 'line') {
-      expect(
-        screen.queryByRole('button', { name: 'Swap endpoints' }),
-      ).toBeNull();
-      await user.click(screen.getByRole('combobox', { name: 'End point' }));
-      await user.click(screen.getByRole('option', { name: 'Arrow' }));
-    }
-    doc.undo.stopCapturing();
-    const baseline = doc.undo.undoStackLength;
-    await user.click(screen.getByRole('button', { name: 'Swap endpoints' }));
-    await waitFor(() =>
-      expect(graph.getNode(id)!.components.endpoints).toEqual({
-        start: 'arrow',
-        end: 'none',
-      }),
-    );
-    expect(doc.undo.undoStackLength).toBe(baseline + 1);
-    doc.undo.undo();
-    await waitFor(() =>
-      expect(graph.getNode(id)!.components.endpoints).toEqual({
-        start: 'none',
-        end: 'arrow',
-      }),
-    );
-    await user.click(screen.getByRole('combobox', { name: 'Start point' }));
-    await user.click(screen.getByRole('option', { name: 'Arrow' }));
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('button', { name: 'Swap endpoints' }),
-      ).toBeNull(),
-    );
-  },
-);

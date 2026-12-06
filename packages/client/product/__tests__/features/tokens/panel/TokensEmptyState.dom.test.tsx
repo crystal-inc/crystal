@@ -114,8 +114,18 @@ describe('Tokens panel — empty state', () => {
     expect(
       await screen.findByRole('region', { name: 'Token presets' }),
     ).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Back to token creation' }),
+    );
+    await user.tab();
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Add Crystal Basics tokens' }),
+    );
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('region', { name: 'Token presets' })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Add tokens from a preset' }),
+    );
     expect(tokenCount(doc)).toBe(0);
   });
 

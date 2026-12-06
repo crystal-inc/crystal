@@ -24,24 +24,19 @@ async function registered() {
 }
 
 describe('ConfirmScreen', () => {
-  it('spends nothing just by being opened, so a mail scanner following the link cannot use it up', async () => {
-    const { server, token } = await registered();
-    renderAuthScreen(<ConfirmScreen token={token} />, server);
-
-    // Let every mount-time effect and request settle before looking.
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(
-      server.received.filter((request) => request.startsWith('POST ')),
-    ).toEqual([]);
-    expect(server.passwordOf('ada@crystal.test')).toBeNull();
-  });
-
-  it('sets the password and signs the reader in', async () => {
+  it('keeps the confirmation link unspent until submission, then signs the reader in', async () => {
     const { server, token } = await registered();
     const { user, session } = renderAuthScreen(
       <ConfirmScreen token={token} />,
       server,
     );
+
+    // Mail scanners open the link without submitting the form.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(
+      server.received.filter((request) => request.startsWith('POST ')),
+    ).toEqual([]);
+    expect(server.passwordOf('ada@crystal.test')).toBeNull();
 
     await user.type(screen.getByLabelText('Password'), PASSWORD);
     await user.type(screen.getByLabelText('Repeat password'), PASSWORD);

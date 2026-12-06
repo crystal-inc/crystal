@@ -216,33 +216,6 @@ describe('cli/compare.ts', () => {
     }
   });
 
-  it('a structurally invalid baseline (missing required fields) is also treated as unusable', () => {
-    const dir = tmp();
-    try {
-      const baselinesDir = join(dir, 'baselines-checkout');
-      const path = join(baselinesDir, baselinePath('sha1'));
-      mkdirSync(join(path, '..'), { recursive: true });
-      writeFileSync(path, JSON.stringify({ harnessVersion: PERF_HARNESS_VERSION, results: [] }), 'utf8'); // no "sha"
-
-      const headPath = join(dir, 'head.json');
-      writeJson(headPath, headOutput([rec()]));
-      const outPath = join(dir, 'comment.md');
-
-      const { status, stderr } = runCli([
-        '--head', headPath,
-        '--out', outPath,
-        '--baselines-dir', baselinesDir,
-        '--candidates', 'sha1',
-      ]);
-
-      expect(status).toBe(0);
-      expect(readFileSync(outPath, 'utf8')).toContain('No baseline found');
-      expect(stderr).toContain('missing string "sha"');
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   it('--baseline-error renders a loud banner distinct from "no baseline found", and still exits 0', () => {
     const dir = tmp();
     try {

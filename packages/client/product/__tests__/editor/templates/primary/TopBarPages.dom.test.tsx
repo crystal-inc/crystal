@@ -125,19 +125,8 @@ describe('persistent view tabs', () => {
     ).toBeTruthy();
   });
 
-  it('leaves document groups out of a single workspace strip', async () => {
-    await renderTopBar({
-      setup: (doc) => {
-        doc.addPageGroup('Design', 'blue', [doc.addPage('Home')]);
-      },
-    });
-    expect(within(strip()).queryByRole('group')).toBeNull();
-    expect(within(strip()).getByRole('tab', { name: 'Home' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Design' })).toBeNull();
-  });
-
-  it('keeps foreign pages in Spaces and the current document pages in the strip', async () => {
-    const { tabs, doc } = await renderTopBar();
+  it('keeps foreign pages in Spaces and closes them without changing document tabs', async () => {
+    const { tabs, doc, user } = await renderTopBar();
     act(() => {
       tabs().updateWorkspace(doc.id, doc.getPages(), 'Current');
       tabs().open(
@@ -156,18 +145,7 @@ describe('persistent view tabs', () => {
       within(strip()).queryByRole('group', { name: 'Current' }),
     ).toBeNull();
     expect(within(strip()).queryByRole('group', { name: 'Other' })).toBeNull();
-  });
 
-  it('closes a foreign page space while retaining the current document pages', async () => {
-    const { user, tabs, doc } = await renderTopBar();
-    act(() => {
-      tabs().updateWorkspace(doc.id, doc.getPages(), 'Current');
-      tabs().open(
-        { kind: 'canvas', workspaceId: 'other', pageId: 'other-page' },
-        'Other page',
-        'Other',
-      );
-    });
     await user.click(
       screen.getByRole('button', { name: 'Close Other / Other page' }),
     );
@@ -177,6 +155,8 @@ describe('persistent view tabs', () => {
     expect(within(strip()).queryByRole('group')).toBeNull();
     expect(doc.getPages()).toHaveLength(1);
   });
+
+
 });
 
 describe('document page management', () => {
@@ -215,17 +195,6 @@ describe('document page management', () => {
     expect(tabNames()).toEqual(['Page 1', 'Page 2', 'Page 3']);
   });
 
-  it('collapses and expands stored groups inside the pages dialog', async () => {
-    const { user } = await grouped();
-    const dialog = await openDocumentPages(user);
-    const group = within(dialog).getByRole('button', { name: 'Design' });
-    await user.click(group);
-    expect(within(dialog).queryByRole('button', { name: 'Home' })).toBeNull();
-    expect(within(strip()).getByRole('tab', { name: 'Home' })).toBeTruthy();
-    await user.click(group);
-    expect(within(dialog).getByRole('button', { name: 'Home' })).toBeTruthy();
-  });
-
   it('groups checked pages in document order even when selected in reverse', async () => {
     const { user, doc } = await renderTopBar({
       setup: (doc) => {
@@ -234,9 +203,12 @@ describe('document page management', () => {
       },
     });
     const dialog = await openDocumentPages(user);
+    const groupButton = within(dialog).getByRole('button', { name: 'Group selected' });
+    expect(groupButton.hasAttribute('disabled')).toBe(true);
     await user.click(
       within(dialog).getByRole('checkbox', { name: 'Select Two' }),
     );
+    expect(groupButton.hasAttribute('disabled')).toBe(false);
     await user.click(
       within(dialog).getByRole('checkbox', { name: 'Select One' }),
     );
@@ -251,35 +223,19 @@ describe('document page management', () => {
     expect(group.pages.map((page) => page.name)).toEqual(['One', 'Two']);
   });
 
-  it('disables grouping until at least one page is selected', async () => {
-    const { user } = await renderTopBar();
-    const dialog = await openDocumentPages(user);
-    const button = within(dialog).getByRole('button', {
-      name: 'Group selected',
-    });
-    expect(button.hasAttribute('disabled')).toBe(true);
-    await user.click(
-      within(dialog).getByRole('checkbox', { name: 'Select Page 1' }),
-    );
-    expect(button.hasAttribute('disabled')).toBe(false);
-  });
-
-  it('ungroups from the stored group menu', async () => {
+  it('shows groups only in the dialog and lets a collapsed group be renamed and ungrouped', async () => {
     const { user, doc } = await grouped();
+    expect(within(strip()).queryByRole('group')).toBeNull();
+    expect(within(strip()).getByRole('tab', { name: 'Home' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Design' })).toBeNull();
     const dialog = await openDocumentPages(user);
-    await user.pointer({
-      keys: '[MouseRight]',
-      target: within(dialog).getByRole('button', { name: 'Design' }),
-    });
-    await user.click(await screen.findByRole('menuitem', { name: 'Ungroup' }));
-    await waitFor(() => expect(doc.getPageGroups()).toEqual([]));
-    expect(within(dialog).getByRole('button', { name: 'Home' })).toBeTruthy();
-  });
 
-  it('renames a collapsed group through its menu', async () => {
-    const { user, doc } = await grouped();
-    const dialog = await openDocumentPages(user);
     const group = within(dialog).getByRole('button', { name: 'Design' });
+    await user.click(group);
+    expect(within(dialog).queryByRole('button', { name: 'Home' })).toBeNull();
+    expect(within(strip()).getByRole('tab', { name: 'Home' })).toBeTruthy();
+    await user.click(group);
+    expect(within(dialog).getByRole('button', { name: 'Home' })).toBeTruthy();
     await user.click(group);
     await user.pointer({ keys: '[MouseRight]', target: group });
     await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
@@ -287,6 +243,14 @@ describe('document page management', () => {
     await user.clear(input);
     await user.type(input, 'Product{Enter}');
     await waitFor(() => expect(doc.getPageGroups()[0]?.name).toBe('Product'));
+
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: within(dialog).getByRole('button', { name: 'Product' }),
+    });
+    await user.click(await screen.findByRole('menuitem', { name: 'Ungroup' }));
+    await waitFor(() => expect(doc.getPageGroups()).toEqual([]));
+    expect(within(dialog).getByRole('button', { name: 'Home' })).toBeTruthy();
   });
 
   it('closes a stored group’s tabs without deleting its pages or group', async () => {

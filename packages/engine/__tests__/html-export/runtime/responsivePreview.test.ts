@@ -130,37 +130,32 @@ describe('responsive preview controller', () => {
   const keyed = (key: string) =>
     document.querySelector<HTMLElement>(`[data-crystal-key="${key}"]`)!;
 
-  it('replaceModel rebinds by key and re-solves once', () => {
-    document.body.innerHTML = markup;
-    const main = document.querySelector('main')!;
-    const preview = createResponsivePreview(window, main, model(100));
-    expect(keyed('child').style.width).toBe('100px');
-    const layouts = preview.stats.layouts;
-    preview.replaceModel(model(200));
-    expect(preview.stats.layouts).toBe(layouts + 1);
-    expect(keyed('child').style.width).toBe('200px');
-    preview.dispose();
-  });
-
-  it('relayout picks up an element that replaced a keyed one', () => {
-    document.body.innerHTML = markup;
-    const main = document.querySelector('main')!;
-    const preview = createResponsivePreview(window, main, model(120));
-    const replacement = keyed('child').cloneNode(true) as HTMLElement;
-    replacement.removeAttribute('style');
-    keyed('child').replaceWith(replacement);
-    preview.relayout();
-    expect(replacement.style.width).toBe('120px');
-    preview.dispose();
-  });
-
-  it('dispose removes the measuring host and stops laying out', () => {
+  it('rebinds the model, measures a replaced keyed element, and stops working after disposal', () => {
     document.body.innerHTML = markup;
     const main = document.querySelector('main')!;
     const before = document.body.children.length;
     const preview = createResponsivePreview(window, main, model(100));
-    expect(document.body.children.length).toBe(before + 1);
-    preview.dispose();
+    try {
+      expect(document.body.children.length).toBe(before + 1);
+      expect(keyed('child').style.width).toBe('100px');
+      const layouts = preview.stats.layouts;
+      preview.replaceModel(model(200));
+      expect(preview.stats.layouts).toBe(layouts + 1);
+      expect(keyed('child').style.width).toBe('200px');
+
+      preview.replaceModel(model(120));
+      expect(keyed('child').style.width).toBe('120px');
+      const original = keyed('child');
+      const replacement = original.cloneNode(true) as HTMLElement;
+      replacement.removeAttribute('style');
+      original.replaceWith(replacement);
+      expect(replacement.style.width).toBe('');
+      preview.relayout();
+      expect(replacement.style.width).toBe('120px');
+    } finally {
+      preview.dispose();
+    }
+
     expect(document.body.children.length).toBe(before);
     const layouts = preview.stats.layouts;
     preview.relayout();

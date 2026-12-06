@@ -84,62 +84,47 @@ describe('manualResizeSizing', () => {
 });
 
 describe('autoLayoutFillExtent', () => {
-  it('is the content extent on the counter axis', () => {
-    const child = rect('c', 100, 50);
-    expect(
-      autoLayoutFillExtent(
-        frame(FIXED_LAYOUT),
-        FIXED_LAYOUT,
-        child,
-        [child],
-        'vertical',
-      ),
-    ).toBe(180);
-  });
-
-  it('is what siblings and gaps leave on the main axis', () => {
+  it('subtracts siblings and gaps on the main axis and uses the full counter extent', () => {
     const a = rect('a', 100, 50);
     const b = rect('b', 50, 50);
+    const container = frame(FIXED_LAYOUT);
     expect(
-      autoLayoutFillExtent(
-        frame(FIXED_LAYOUT),
-        FIXED_LAYOUT,
-        a,
-        [a, b],
-        'horizontal',
-      ),
+      autoLayoutFillExtent(container, FIXED_LAYOUT, a, [a, b], 'horizontal'),
     ).toBe(320);
-  });
-
-  it.each([
-    [
-      'a Hug parent axis',
-      { ...FIXED_LAYOUT, sizing: { horizontal: 'hug', vertical: 'fixed' } },
-    ],
-    [
-      'auto gap',
-      { ...FIXED_LAYOUT, distribution: { mode: 'between', gap: 0 } },
-    ],
-    ['wrap', { ...FIXED_LAYOUT, wrap: true }],
-  ] as const)('has no main-axis extent under %s', (_case, layout) => {
-    const a = rect('a', 100, 50);
     expect(
-      autoLayoutFillExtent(frame(layout), layout, a, [a], 'horizontal'),
+      autoLayoutFillExtent(container, FIXED_LAYOUT, a, [a, b], 'vertical'),
+    ).toBe(180);
+
+    b.components.layoutChild = {
+      ...DEFAULT_FLEX_ITEM_LAYOUT,
+      sizing: { horizontal: 'fill', vertical: 'fixed' },
+    };
+    expect(
+      autoLayoutFillExtent(container, FIXED_LAYOUT, a, [a, b], 'horizontal'),
     ).toBeNull();
   });
 
-  it('has no main-axis extent beside another Fill sibling', () => {
+  it('has no definite main-axis extent under Hug, automatic gaps or wrap', () => {
+    const container = frame(FIXED_LAYOUT);
     const a = rect('a', 100, 50);
-    const b = rect('b', 50, 50, { horizontal: 'fill', vertical: 'fixed' });
-    expect(
-      autoLayoutFillExtent(
-        frame(FIXED_LAYOUT),
-        FIXED_LAYOUT,
-        a,
-        [a, b],
-        'horizontal',
-      ),
-    ).toBeNull();
+    const layouts: readonly [string, FlexLayout][] = [
+      [
+        'Hug',
+        { ...FIXED_LAYOUT, sizing: { horizontal: 'hug', vertical: 'fixed' } },
+      ],
+      [
+        'automatic gap',
+        { ...FIXED_LAYOUT, distribution: { mode: 'between', gap: 0 } },
+      ],
+      ['wrapping', { ...FIXED_LAYOUT, wrap: true }],
+    ];
+    for (const [label, layout] of layouts) {
+      container.components.children!.flexLayout = layout;
+      expect(
+        autoLayoutFillExtent(container, layout, a, [a], 'horizontal'),
+        label,
+      ).toBeNull();
+    }
   });
 });
 

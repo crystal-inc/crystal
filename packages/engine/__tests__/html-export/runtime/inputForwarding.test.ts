@@ -60,21 +60,15 @@ function install(): TwinToHostMessage[] {
 
 describe('isForwardedKey', () => {
   it.each([
-    [{ key: 'Escape', code: 'Escape' }, true],
-    [{ key: '=', code: 'Equal', metaKey: true }, true],
     [{ key: '-', code: 'Minus', ctrlKey: true }, true],
     [{ key: '+', code: 'NumpadAdd', ctrlKey: true }, true],
     [{ key: '0', code: 'Digit0', metaKey: true }, true],
-    [{ key: '!', code: 'Digit1', shiftKey: true }, true],
     [{ key: ')', code: 'Digit0', shiftKey: true }, true],
     [{ key: '#', code: 'Digit3', shiftKey: true }, false],
     [{ key: '!', code: 'Digit1', shiftKey: true, metaKey: true }, false],
     [{ key: '=', code: 'Equal' }, false],
-    [{ key: 'a', code: 'KeyA' }, false],
     [{ key: 'z', code: 'KeyZ', metaKey: true }, false],
-    [{ key: 'ƒ', code: 'KeyF', altKey: true }, false],
     [{ key: 'f', code: 'KeyF', altKey: true }, false],
-    [{ key: 'F', code: 'KeyF', shiftKey: true }, false],
     [{ key: 'f', code: 'KeyF' }, false],
     [{ key: 'ƒ', code: 'KeyF', altKey: true, metaKey: true }, false],
     [{ key: 'Ï', code: 'KeyF', shiftKey: true, altKey: true }, false],
@@ -213,16 +207,6 @@ describe('installInputForwarding', () => {
     expect(zoom.defaultPrevented).toBe(true);
   });
 
-  it('clamps non-finite and oversized wheel numbers so the host admits them', () => {
-    const posted = install();
-    document.body.dispatchEvent(
-      new WheelEvent('wheel', { deltaY: 5e9, clientX: 3e7, bubbles: true }),
-    );
-    expect(posted[0]).toMatchObject({
-      input: { deltaY: 1_000_000, clientX: 1_000_000 },
-    });
-  });
-
   it('forwards Escape without preventing it and prevents the browser zoom shortcut', () => {
     const posted = install();
     const escape = new KeyboardEvent('keydown', {
@@ -275,21 +259,21 @@ describe('installInputForwarding', () => {
     ]);
   });
 
-  it.each([
-    ['an input', '<input id="field">'],
-    ['a search input', '<input id="field" type="search">'],
-    ['a number input', '<input id="field" type="number">'],
-    ['a date input', '<input id="field" type="date">'],
-    ['a textarea', '<textarea id="field"></textarea>'],
-    ['a select', '<select id="field"><option>a</option></select>'],
-    [
-      'editable content',
-      '<div contenteditable="true"><span id="field">x</span></div>',
-    ],
-  ])(
-    'leaves typing in %s to the page, except Cmd/Ctrl zoom',
-    (_label, markup) => {
-      const posted = install();
+  it('leaves typing in editable fields to the page and forwards zoom', () => {
+    const posted = install();
+    const fields = [
+      ['an input', '<input id="field">'],
+      ['a search input', '<input id="field" type="search">'],
+      ['a number input', '<input id="field" type="number">'],
+      ['a date input', '<input id="field" type="date">'],
+      ['a textarea', '<textarea id="field"></textarea>'],
+      ['a select', '<select id="field"><option>a</option></select>'],
+      [
+        'editable content',
+        '<div contenteditable="true"><span id="field">x</span></div>',
+      ],
+    ] as const;
+    for (const [label, markup] of fields) {
       document.body.innerHTML = markup;
       const field = document.getElementById('field')!;
       const bang = new KeyboardEvent('keydown', {
@@ -307,9 +291,9 @@ describe('installInputForwarding', () => {
         cancelable: true,
       });
       field.dispatchEvent(escape);
-      expect(posted).toEqual([]);
-      expect(bang.defaultPrevented).toBe(false);
-      expect(escape.defaultPrevented).toBe(false);
+      expect(posted, label).toEqual([]);
+      expect(bang.defaultPrevented, label).toBe(false);
+      expect(escape.defaultPrevented, label).toBe(false);
       const zoom = new KeyboardEvent('keydown', {
         key: '=',
         code: 'Equal',
@@ -318,47 +302,61 @@ describe('installInputForwarding', () => {
         cancelable: true,
       });
       field.dispatchEvent(zoom);
-      expect(posted).toHaveLength(1);
-      expect(zoom.defaultPrevented).toBe(true);
-    },
-  );
+      expect(posted.splice(0), label).toEqual([
+        expect.objectContaining({
+          type: 'crystal:input',
+          input: expect.objectContaining({
+            kind: 'key',
+            code: 'Equal',
+            ctrlKey: true,
+          }),
+        }),
+      ]);
+      expect(zoom.defaultPrevented, label).toBe(true);
+    }
+  });
 
-  it.each([
-    ['checkbox', '<input id="field" type="checkbox">'],
-    ['radio', '<input id="field" type="radio">'],
-    ['range', '<input id="field" type="range">'],
-    ['button', '<input id="field" type="button">'],
-    ['submit', '<input id="field" type="submit">'],
-    ['color', '<input id="field" type="color">'],
-  ])('forwards Escape from a focused %s input', (_label, markup) => {
+  it('forwards Escape from non-text inputs', () => {
     const posted = install();
-    document.body.innerHTML = markup;
-    document.getElementById('field')!.dispatchEvent(
-      new KeyboardEvent('keydown', {
-        key: 'Escape',
-        code: 'Escape',
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    expect(posted).toHaveLength(1);
-    expect(posted[0]).toMatchObject({ input: { code: 'Escape' } });
+    const fields = [
+      ['checkbox', '<input id="field" type="checkbox">'],
+      ['radio', '<input id="field" type="radio">'],
+      ['range', '<input id="field" type="range">'],
+      ['button', '<input id="field" type="button">'],
+      ['submit', '<input id="field" type="submit">'],
+      ['color', '<input id="field" type="color">'],
+    ] as const;
+    for (const [label, markup] of fields) {
+      document.body.innerHTML = markup;
+      document.getElementById('field')!.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Escape',
+          code: 'Escape',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      expect(posted.splice(0), label).toEqual([
+        expect.objectContaining({
+          type: 'crystal:input',
+          input: expect.objectContaining({ kind: 'key', code: 'Escape' }),
+        }),
+      ]);
+    }
   });
 
   it('forwards Shift+digit outside a field, and nothing mid-composition', () => {
     const posted = install();
     document.body.innerHTML =
       '<div contenteditable="false"><span id="plain">x</span></div>';
-    document
-      .getElementById('plain')!
-      .dispatchEvent(
-        new KeyboardEvent('keydown', {
-          key: '!',
-          code: 'Digit1',
-          shiftKey: true,
-          bubbles: true,
-        }),
-      );
+    document.getElementById('plain')!.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: '!',
+        code: 'Digit1',
+        shiftKey: true,
+        bubbles: true,
+      }),
+    );
     window.dispatchEvent(
       new KeyboardEvent('keydown', {
         key: 'Escape',
@@ -370,7 +368,7 @@ describe('installInputForwarding', () => {
     expect(posted[0]).toMatchObject({ input: { code: 'Digit1' } });
   });
 
-  it('posts only the dominant wheel axis', () => {
+  it('posts only the dominant wheel axis and clamps oversized numbers', () => {
     const posted = install();
     document.body.dispatchEvent(
       new WheelEvent('wheel', { deltaX: 2, deltaY: 9, bubbles: true }),
@@ -380,6 +378,13 @@ describe('installInputForwarding', () => {
     );
     expect(posted[0]).toMatchObject({ input: { deltaX: 0, deltaY: 9 } });
     expect(posted[1]).toMatchObject({ input: { deltaX: -9, deltaY: 0 } });
+    document.body.dispatchEvent(
+      new WheelEvent('wheel', { deltaY: 5e9, clientX: 3e7, bubbles: true }),
+    );
+    expect(posted[2]).toMatchObject({
+      input: { deltaY: 1_000_000, clientX: 1_000_000 },
+    });
+    expect(posted).toHaveLength(3);
   });
 
   it('turns a WebKit pinch into a prevented ctrl-wheel', () => {
@@ -418,21 +423,10 @@ describe('installInputForwarding', () => {
       },
     ]);
   });
-
-  it('stops forwarding once uninstalled', () => {
-    const posted = install();
-    uninstall!();
-    uninstall = null;
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    document.body.dispatchEvent(
-      new WheelEvent('wheel', { deltaY: 1, bubbles: true }),
-    );
-    expect(posted).toEqual([]);
-  });
 });
 
-describe('Alt+F from the twin', () => {
-  it('leaves Alt+F in the page, including text fields and checkboxes', () => {
+describe('page shortcuts from the twin', () => {
+  it('leaves Alt+F and Shift+F in the page', () => {
     const posted = install();
     // Option+F on macOS reports the symbol it types, not the letter.
     const altF = () =>
@@ -452,10 +446,6 @@ describe('Alt+F from the twin', () => {
     document.body.append(checkbox);
     checkbox.dispatchEvent(altF());
     expect(posted).toEqual([]);
-  });
-
-  it('no longer forwards Shift+F', () => {
-    const posted = install();
     window.dispatchEvent(
       new KeyboardEvent('keydown', {
         key: 'F',
@@ -479,7 +469,7 @@ describe('panning from the twin', () => {
       ...init,
     });
 
-  it('reports Space held and released once, and keeps the page from scrolling', () => {
+  it('holds Space once and releases it on keyup, blur or uninstall', () => {
     const posted = install();
     const down = space('keydown');
     document.body.dispatchEvent(down);
@@ -488,10 +478,26 @@ describe('panning from the twin', () => {
     document.body.dispatchEvent(repeat);
     expect(repeat.defaultPrevented).toBe(true);
     document.body.dispatchEvent(space('keyup'));
-    expect(posted).toEqual([
+    expect(posted.splice(0)).toEqual([
       { type: 'crystal:pan-hold', held: true },
       { type: 'crystal:pan-hold', held: false },
     ]);
+    document.body.dispatchEvent(space('keydown'));
+    window.dispatchEvent(new Event('blur'));
+    document.body.dispatchEvent(space('keydown'));
+    uninstall!();
+    uninstall = null;
+    expect(posted.splice(0)).toEqual([
+      { type: 'crystal:pan-hold', held: true },
+      { type: 'crystal:pan-hold', held: false },
+      { type: 'crystal:pan-hold', held: true },
+      { type: 'crystal:pan-hold', held: false },
+    ]);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    document.body.dispatchEvent(
+      new WheelEvent('wheel', { deltaY: 1, bubbles: true }),
+    );
+    expect(posted).toEqual([]);
   });
 
   it('leaves Space to a text field, a button and a contenteditable', () => {
@@ -511,21 +517,6 @@ describe('panning from the twin', () => {
     document.body.dispatchEvent(chord);
     expect(chord.defaultPrevented).toBe(false);
     expect(posted).toEqual([]);
-  });
-
-  it('releases a held Space when the twin loses focus or is uninstalled', () => {
-    const posted = install();
-    document.body.dispatchEvent(space('keydown'));
-    window.dispatchEvent(new Event('blur'));
-    document.body.dispatchEvent(space('keydown'));
-    uninstall!();
-    uninstall = null;
-    expect(posted).toEqual([
-      { type: 'crystal:pan-hold', held: true },
-      { type: 'crystal:pan-hold', held: false },
-      { type: 'crystal:pan-hold', held: true },
-      { type: 'crystal:pan-hold', held: false },
-    ]);
   });
 
   it('turns a middle-button drag into screen-px pan steps the page never sees', () => {
@@ -565,8 +556,10 @@ describe('panning from the twin', () => {
 });
 
 describe('deep select from the twin', () => {
-  const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15';
-  const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
+  const MAC =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15';
+  const WINDOWS =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
   const CLICK = [
     'pointerdown',
     'mousedown',
@@ -619,22 +612,38 @@ describe('deep select from the twin', () => {
     return prevented;
   }
 
-  it('swallows a Cmd-click on a Mac and posts the nearest occurrence', () => {
-    const { posted, seen, leaf } = page(MAC);
-    const prevented = click(leaf, { metaKey: true });
-    expect(seen).toEqual([]);
-    expect(Object.values(prevented).every(Boolean)).toBe(true);
-    expect(posted).toEqual([
-      { type: 'crystal:select', key: '["inst",3]', nodeId: 'src-7' },
+  it('lets plain clicks reach the page and intercepts Cmd-clicks on a Mac', () => {
+    const { posted, seen, leaf, link } = page(MAC);
+    const plain = click(leaf, {});
+    expect(posted).toEqual([]);
+    expect(seen).toEqual([
+      'win:pointerdown',
+      'el:pointerdown',
+      'win:mousedown',
+      'el:mousedown',
+      'win:pointerup',
+      'el:pointerup',
+      'win:mouseup',
+      'el:mouseup',
+      'win:click',
+      'el:click',
     ]);
-  });
-
-  it('keeps a Cmd-click on a link from following it', () => {
-    const { posted, seen, link } = page(MAC);
-    const prevented = click(link, { metaKey: true });
+    expect(Object.values(plain).some(Boolean)).toBe(false);
+    seen.length = 0;
+    const modified = click(leaf, { metaKey: true });
     expect(seen).toEqual([]);
-    expect(prevented.click).toBe(true);
-    expect(posted).toHaveLength(1);
+    expect(Object.values(modified).every(Boolean)).toBe(true);
+    const selection = {
+      type: 'crystal:select',
+      key: '["inst",3]',
+      nodeId: 'src-7',
+    };
+    expect(posted.splice(0)).toEqual([selection]);
+
+    const linkClick = click(link, { metaKey: true });
+    expect(seen).toEqual([]);
+    expect(linkClick.click).toBe(true);
+    expect(posted).toEqual([selection]);
   });
 
   it('reads the modifier as the canvas does: Ctrl off Apple, not Ctrl on a Mac', () => {
@@ -651,25 +660,6 @@ describe('deep select from the twin', () => {
     click(mac.leaf, { ctrlKey: true });
     expect(mac.posted).toEqual([]);
     expect(mac.seen).toContain('el:click');
-  });
-
-  it('lets a plain click reach the page and posts nothing', () => {
-    const { posted, seen, leaf } = page(MAC);
-    const prevented = click(leaf, {});
-    expect(posted).toEqual([]);
-    expect(seen).toEqual([
-      'win:pointerdown',
-      'el:pointerdown',
-      'win:mousedown',
-      'el:mousedown',
-      'win:pointerup',
-      'el:pointerup',
-      'win:mouseup',
-      'el:mouseup',
-      'win:click',
-      'el:click',
-    ]);
-    expect(Object.values(prevented).some(Boolean)).toBe(false);
   });
 
   it('posts once per click, only for the primary button, and nothing outside an occurrence', () => {

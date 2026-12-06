@@ -7,8 +7,11 @@
  * imported JSON and no codec caps it, so it is not a depth anybody chose.
  */
 import { describe, expect, it } from 'vitest';
-import { resolveTokenValue } from '../../../src/tokens/resolution';
-import type { Token, TokenValue } from '../../../src/tokens/types';
+import {
+  resolveCompositeTokenValue,
+  resolveTokenValue,
+} from '../../../src/tokens/resolution';
+import type { EffectPart, Token, TokenValue, TypographyParts } from '../../../src/tokens/types';
 
 function chainOf(length: number): ReadonlyMap<string, Token> {
   const context = new Map<string, Token>();
@@ -73,5 +76,195 @@ describe('composite alias chains', () => {
     );
 
     expect([...visited]).toEqual(['sentinel']);
+  });
+});
+
+describe('authored composite parts', () => {
+  it('resolves sibling typography parts independently and retains optional fields', () => {
+    const context = new Map<string, Token>([
+      [
+        'size',
+        {
+          name: 'size',
+          type: 'dimension',
+          value: { type: 'dimension', source: '16' },
+        },
+      ],
+    ]);
+    const parts: TypographyParts = {
+      fontFamily: 'Inter',
+      fontSize: '{size}',
+      fontWeight: '700',
+      lineHeight: '{size}',
+      letterSpacing: '-0.5px',
+      paragraphSpacing: '1em',
+      paragraphIndent: '2px',
+      textCase: 'upper',
+      textDecoration: 'underline',
+    };
+    const expected = {
+      fontFamily: 'Inter',
+      fontSize: 16,
+      fontWeight: 700,
+      lineHeight: 16,
+      letterSpacing: -0.5,
+      paragraphSpacing: 16,
+      paragraphIndent: 2,
+      textCase: 'upper',
+      textDecoration: 'underline',
+    };
+    expect(
+      resolveCompositeTokenValue(
+        { type: 'typography', parts },
+        'typography',
+        context,
+        new Set(),
+      ),
+    ).toEqual({ kind: 'Resolved', value: expected });
+    expect(
+      resolveCompositeTokenValue(
+        { type: 'typography', parts: { ...parts, fontSize: '1.5rem', lineHeight: '150%' } },
+        'typography',
+        context,
+        new Set(),
+      ),
+    ).toEqual({ kind: 'Resolved', value: { ...expected, fontSize: 24, lineHeight: 1.5 } });
+    expect(
+      resolveCompositeTokenValue(
+        { type: 'typography', parts: { ...parts, lineHeight: '{size} * 1.5' } },
+        'typography',
+        context,
+        new Set(),
+      ),
+    ).toEqual({ kind: 'Resolved', value: { ...expected, lineHeight: 24 } });
+  });
+
+  it('resolves each shadow part even when the numeric sources share one reference', () => {
+    const context = new Map<string, Token>([
+      [
+        'size',
+        {
+          name: 'size',
+          type: 'dimension',
+          value: { type: 'dimension', source: '4' },
+        },
+      ],
+    ]);
+    const parts: EffectPart = {
+      type: 'dropShadow',
+      x: '1rem',
+      y: '$size',
+      radius: '1.5em',
+      spread: '50%',
+      color: '#00000033',
+    };
+    const expected = {
+      type: 'dropShadow',
+      x: 16,
+      y: 4,
+      radius: 24,
+      spread: 0.5,
+      color: { r: 0, g: 0, b: 0, a: 0.2 },
+    };
+    expect(
+      resolveCompositeTokenValue(
+        { type: 'effect', parts },
+        'effect',
+        context,
+        new Set(),
+      ),
+    ).toEqual({ kind: 'Resolved', value: expected });
+    expect(
+      resolveCompositeTokenValue(
+        {
+          type: 'effect',
+          parts: { ...parts, x: '{size}', y: '{size}', radius: '{size}' },
+        },
+        'effect',
+        context,
+        new Set(),
+      ),
+    ).toEqual({
+      kind: 'Resolved',
+      value: { ...expected, x: 4, y: 4, radius: 4 },
+    });
+  });
+
+  it('resolves a blur effect without shadow-only fields', () => {
+    expect(
+      resolveCompositeTokenValue(
+        {
+          type: 'effect',
+          parts: { type: 'blur', radius: '4' },
+        },
+        'effect',
+        new Map(),
+        new Set(),
+      ),
+    ).toEqual({
+      kind: 'Resolved',
+      value: { type: 'blur', radius: 4 },
+    });
+  });
+
+  it('preserves a referenced modifier and resolves stroke width through a composite alias', () => {
+    const context = new Map<string, Token>([
+      [
+        'ink',
+        {
+          name: 'ink',
+          type: 'color',
+          value: {
+            type: 'color',
+            source: '#ff0000ff',
+            modifier: { type: 'alpha', value: '25%', space: 'srgb' },
+          },
+        },
+      ],
+      [
+        'alias',
+        {
+          name: 'alias',
+          type: 'color',
+          value: { type: 'color', source: '{ink}' },
+        },
+      ],
+      ['size', { name: 'size', type: 'dimension', value: { type: 'dimension', source: '1.5rem' } }],
+      [
+        'outline',
+        {
+          name: 'outline',
+          type: 'stroke',
+          value: { type: 'stroke', parts: { color: '{alias}', width: '$size * 2', style: 'dashed' } },
+        },
+      ],
+    ]);
+    expect(
+      resolveTokenValue(
+        {
+          type: 'stroke',
+          source: '$outline',
+        },
+        'stroke',
+        context,
+      ),
+    ).toEqual({
+      kind: 'Resolved',
+      value: { color: { r: 1, g: 0, b: 0, a: 0.25 }, width: 48, style: 'dashed' },
+    });
+    expect(
+      resolveCompositeTokenValue(
+        {
+          type: 'stroke',
+          parts: { color: '#000000ff', width: '$size', style: 'solid' },
+        },
+        'stroke',
+        context,
+        new Set(),
+      ),
+    ).toEqual({
+      kind: 'Resolved',
+      value: { color: { r: 0, g: 0, b: 0, a: 1 }, width: 24, style: 'solid' },
+    });
   });
 });

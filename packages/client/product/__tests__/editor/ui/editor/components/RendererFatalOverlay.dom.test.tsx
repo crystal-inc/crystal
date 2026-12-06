@@ -20,9 +20,15 @@ describe('RendererFatalOverlay', () => {
     render(<RendererFatalOverlay onBack={onBack} />);
 
     expect(screen.queryByText('render-core failed to load')).toBeNull();
-    expect(screen.getByRole('alert').className).toContain('shadow-lg');
+    expect(
+      screen.getByRole('alert').classList.contains(
+        '[box-shadow:var(--app-raised-shadow)]',
+      ),
+    ).toBe(true);
     const back = screen.getByRole('button', { name: 'Go to dashboard' });
-    expect(back.parentElement?.style.marginLeft).toBe('89px');
+    expect(back.parentElement?.style.marginLeft).toBe(
+      'calc(12px + var(--window-controls-reserve, 77px))',
+    );
     expect(screen.getByRole('alert').textContent).toContain(
       'Canvas renderer unavailable',
     );

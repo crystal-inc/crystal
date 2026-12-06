@@ -1,6 +1,8 @@
 import { AtomicContext } from '../../src/atomic/AtomicContext';
 import * as Y from 'yjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SYS_NAME } from '@repo/engine/scene';
+import { PAGES } from '../../src/design-document/workspaceRoots';
 import { createDurabilityRig } from '../persistence/_durabilityRig';
 const rigs: ReturnType<typeof createDurabilityRig>[] = [];
 const rig = () => {
@@ -12,24 +14,6 @@ afterEach(async () => {
   await Promise.all(rigs.splice(0).map((value) => value.destroy()));
 });
 describe('durable atomic decision', () => {
-  it('rollback_keeps_next_edit_replayable', async () => {
-    const storage = rig();
-    const doc = await storage.open();
-    const page = doc.getPages()[0]!;
-    await expect(
-      doc.atomic('Failed', async () => {
-        doc.renamePage(page.id, 'Must disappear');
-        await Promise.resolve();
-        throw new Error('failed body');
-      }),
-    ).rejects.toThrow();
-    await doc.atomic('Success', () =>
-      doc.renamePage(page.id, 'Next valid edit'),
-    );
-    const reopened = await storage.reopen();
-    expect(reopened.getPages()[0]!.name).toBe('Next valid edit');
-    expect(reopened.ydoc.store.pendingStructs).toBeNull();
-  });
   it('unknown_commit_never_rolls_back', async () => {
     const storage = rig();
     const doc = await storage.open();
@@ -49,24 +33,57 @@ describe('durable atomic decision', () => {
       'Pending decision',
     );
   });
-  it('keeps independent remote changes while an async atomic rolls back', async () => {
+  it('retains remote changes after a rejected atomic and keeps the next edit replayable', async () => {
     const storage = rig();
     const doc = await storage.open();
     const page = doc.getPages()[0]!;
-    const remote = new Y.Doc();
-    Y.applyUpdate(remote, Y.encodeStateAsUpdate(doc.ydoc));
+    const originalName = page.name;
+    let failedName: string | undefined;
     await expect(
-      doc.atomic('Failed', async () => {
-        doc.renamePage(page.id, 'Failed');
-        remote.getMap('meta').set('test:independent', true);
-        Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(remote));
-        throw new Error('stop');
+      doc.atomic('Failed body', async () => {
+        doc.renamePage(page.id, 'Must disappear');
+        failedName = doc.getPage(page.id)?.name;
+        await Promise.resolve();
+        throw new Error('failed body');
       }),
-    ).rejects.toThrow();
-    const reopened = await storage.reopen();
-    expect(reopened.ydoc.getMap('meta').get('test:independent')).toBe(true);
-    expect(reopened.getPages()[0]!.name).toBe(page.name);
-    remote.destroy();
+    ).rejects.toThrow('Failed body');
+    expect(failedName).toBe('Must disappear');
+    expect(doc.getPage(page.id)?.name).toBe(originalName);
+    await doc.atomic('Success', () =>
+      doc.renamePage(page.id, 'Next valid edit'),
+    );
+    expect(doc.getPage(page.id)?.name).toBe('Next valid edit');
+    expect(storage.prefixHasMissingStructs).not.toContain(true);
+
+    const persisted = new Y.Doc();
+    try {
+      for (const update of storage.updates) Y.applyUpdate(persisted, update);
+      const pages = persisted.getMap<Y.Map<unknown>>(PAGES);
+      expect(pages.get(page.id)?.get(SYS_NAME)).toBe('Next valid edit');
+      expect(persisted.store.pendingStructs).toBeNull();
+    } finally {
+      persisted.destroy();
+    }
+
+    const remote = new Y.Doc();
+    try {
+      Y.applyUpdate(remote, Y.encodeStateAsUpdate(doc.ydoc));
+      await expect(
+        doc.atomic('Failed with remote update', async () => {
+          doc.renamePage(page.id, 'Failed');
+          remote.getMap('meta').set('test:independent', true);
+          Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(remote));
+          throw new Error('stop');
+        }),
+      ).rejects.toThrow();
+      expect(doc.getPage(page.id)?.name).toBe('Next valid edit');
+      const reopened = await storage.reopen();
+      expect(reopened.getPage(page.id)?.name).toBe('Next valid edit');
+      expect(reopened.ydoc.getMap('meta').get('test:independent')).toBe(true);
+      expect(reopened.ydoc.store.pendingStructs).toBeNull();
+    } finally {
+      remote.destroy();
+    }
   });
   it('writes one complete bundle for nested atomics before resolving the action', async () => {
     const storage = rig();

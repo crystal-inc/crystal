@@ -22,26 +22,16 @@ describe('buildCanvasFontString', () => {
     expect(
       buildCanvasFontString({
         fontStyle: 'normal',
-        fontWeight: 400,
-        fontSize: 16,
-        fontFamily: 'Inter',
+        fontWeight: 500,
+        fontSize: 14,
+        fontFamily: 'Lexend Deca',
       }),
-    ).toBe('400 16px "Inter", "Noto Sans Arabic", sans-serif');
+    ).toBe('500 14px "Lexend Deca", "Noto Sans Arabic", sans-serif');
   });
 
-  it('appends the registry-selected fallback for content families', () => {
-    expect(
-      buildCanvasFontString({ fontStyle: 'normal', fontWeight: 500, fontSize: 14, fontFamily: 'Manrope' }),
-    ).toBe('500 14px "Manrope", "Noto Sans Arabic", sans-serif');
-  });
 });
 
 describe('fontFamilyWithFallback', () => {
-  it('quotes the family and adds the one selected fallback', () => {
-    expect(fontFamilyWithFallback('Lexend Deca')).toBe(
-      '"Lexend Deca", "Noto Sans Arabic", sans-serif',
-    );
-  });
   it('does not duplicate the selected fallback', () => {
     expect(fontFamilyWithFallback('Noto Sans Arabic')).toBe('"Noto Sans Arabic", sans-serif');
   });

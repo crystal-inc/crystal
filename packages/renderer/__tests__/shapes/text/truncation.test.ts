@@ -1,34 +1,155 @@
 import { describe, it, expect } from 'vitest';
 import { layoutTextDoc } from '../../../src/shapes/text/layout';
+import { graphemeBoundaries } from '../../../src/shapes/text/graphemeBoundaries';
 import { makeFragmentFromSpec, NO_WRAP_OPTS } from './_fixtures';
 import type { LayoutOptions } from '../../../src/shapes/text/types';
 
 const ELLIPSIS = '\u2026';
 
+function paragraphs(...texts: string[]) {
+  return makeFragmentFromSpec(
+    texts.map((text) => ({ type: 'paragraph' as const, runs: [{ text }] })),
+  );
+}
+
 describe('layoutTextDoc — truncation', () => {
-  it('textTruncation=none never slices regardless of maxLines', () => {
-    const fragment = makeFragmentFromSpec([
-      { type: 'paragraph', runs: [{ text: 'one' }] },
-      { type: 'paragraph', runs: [{ text: 'two' }] },
-      { type: 'paragraph', runs: [{ text: 'three' }] },
-    ]);
+  it('ignores the line cap when truncation is off and ellipsizes the last visible paragraph when on', () => {
+    const fragment = makeFragmentFromSpec(
+      ['one', 'two', 'three'].map((text) => ({
+        type: 'paragraph',
+        attrs: { textAlign: 'justify' },
+        runs: [{ text }],
+      })),
+    );
     const opts: LayoutOptions = {
       ...NO_WRAP_OPTS,
       autoResize: 'auto-height',
       boxWidth: 1000,
+      textTruncation: 'ending',
+      maxLines: 2,
+    };
+    const disabled = layoutTextDoc(fragment, {
+      ...opts,
       textTruncation: 'none',
       maxLines: 1,
-    };
-    const layout = layoutTextDoc(fragment, opts);
-    expect(layout.lines).toHaveLength(3);
-    expect(layout.truncated).toBe(false);
+    });
+    expect(disabled.lines).toHaveLength(3);
+    expect(disabled.truncated).toBe(false);
+
+    const limited = layoutTextDoc(fragment, opts);
+    expect(limited.lines).toHaveLength(2);
+    expect(limited.truncated).toBe(true);
+    expect(limited.lines[0]!.runs.map((run) => run.text).join('')).toBe('one');
+    expect(limited.lines[1]!.runs.map((run) => run.text).join('')).toBe(
+      `two${ELLIPSIS}`,
+    );
+
+    expect(limited.lines[1]!.textAlign).toBe('justify');
+    expect(limited.lines[1]!.justifySlack).toBe(0);
+
+    const clamped = layoutTextDoc(fragment, { ...opts, maxLines: 0 });
+    expect(clamped.lines).toHaveLength(1);
+    expect(clamped.truncated).toBe(true);
+    expect(clamped.lines[0]!.runs.map((run) => run.text).join('')).toBe(
+      `one${ELLIPSIS}`,
+    );
   });
 
-  it('textTruncation=ending + maxLines=2 slices to 2 visible lines', () => {
+  it('uses the tighter fixed-height or line limit and appends the ellipsis to the visible tail', () => {
+    const fragment = paragraphs('one', 'two', 'three', 'four');
+    const opts: LayoutOptions = {
+      ...NO_WRAP_OPTS,
+      autoResize: 'fixed',
+      boxWidth: 1000,
+      boxHeight: 40,
+      textTruncation: 'ending',
+      maxLines: null,
+    };
+    const fit = layoutTextDoc(fragment, opts);
+    expect(fit.lines.length).toBeLessThanOrEqual(2);
+    expect(fit.truncated).toBe(true);
+
+    const heightOnly = layoutTextDoc(fragment, { ...opts, boxHeight: 25 });
+    expect(heightOnly.lines).toHaveLength(1);
+    expect(heightOnly.truncated).toBe(true);
+    expect(heightOnly.lines[0]!.runs.map((run) => run.text).join('')).toBe(
+      `one${ELLIPSIS}`,
+    );
+
+    const heightFirst = layoutTextDoc(fragment, {
+      ...opts,
+      boxHeight: 25,
+      maxLines: 2,
+    });
+    expect(heightFirst.lines).toHaveLength(1);
+    expect(heightFirst.truncated).toBe(true);
+    expect(heightFirst.lines[0]!.runs.map((run) => run.text).join('')).toBe(
+      `one${ELLIPSIS}`,
+    );
+
+    const lineLimitFirst = layoutTextDoc(fragment, {
+      ...opts,
+      boxHeight: 200,
+      maxLines: 1,
+    });
+    expect(lineLimitFirst.lines).toHaveLength(1);
+    expect(lineLimitFirst.truncated).toBe(true);
+    expect(lineLimitFirst.lines[0]!.runs.map((run) => run.text).join('')).toBe(
+      `one${ELLIPSIS}`,
+    );
+
+    const centered = layoutTextDoc(fragment, {
+      ...opts,
+      boxHeight: 500,
+      maxLines: 2,
+      verticalAlign: 'middle',
+    });
+    expect(centered.lines).toHaveLength(2);
+    expect(centered.truncated).toBe(true);
+    const [first, last] = centered.lines;
+    const contentHeight =
+      last!.blockStart - first!.blockStart + last!.blockSize;
+    expect(first!.blockStart).toBeCloseTo((500 - contentHeight) / 2, 3);
+  });
+
+  it('leaves fitting content alone with an absent or loose line cap', () => {
+    const fragment = paragraphs('single');
+    const opts: LayoutOptions = {
+      ...NO_WRAP_OPTS,
+      autoResize: 'fixed',
+      boxWidth: 1000,
+      boxHeight: 100,
+      textTruncation: 'ending',
+      maxLines: null,
+    };
+    for (const overrides of [
+      {},
+      { maxLines: 5 },
+      { autoResize: 'auto-height' as const, maxLines: 100 },
+    ]) {
+      const layout = layoutTextDoc(fragment, { ...opts, ...overrides });
+      expect(layout.lines).toHaveLength(1);
+      expect(layout.truncated).toBe(false);
+      expect(layout.lines[0]!.runs.map((run) => run.text).join('')).toBe(
+        'single',
+      );
+    }
+  });
+
+  it('maxLines=2 on a 3-item list: first two items shown, ellipsis on second', () => {
     const fragment = makeFragmentFromSpec([
-      { type: 'paragraph', runs: [{ text: 'one' }] },
-      { type: 'paragraph', runs: [{ text: 'two' }] },
-      { type: 'paragraph', runs: [{ text: 'three' }] },
+      {
+        type: 'bullet_list',
+        items: [
+          { paragraphs: [{ type: 'paragraph', runs: [{ text: 'Item one' }] }] },
+          { paragraphs: [{ type: 'paragraph', runs: [{ text: 'Item two' }] }] },
+          {
+            paragraphs: [
+              { type: 'paragraph', runs: [{ text: 'Item three hidden' }] },
+            ],
+          },
+        ],
+      },
     ]);
     const opts: LayoutOptions = {
       ...NO_WRAP_OPTS,
@@ -40,24 +161,8 @@ describe('layoutTextDoc — truncation', () => {
     const layout = layoutTextDoc(fragment, opts);
     expect(layout.lines).toHaveLength(2);
     expect(layout.truncated).toBe(true);
-  });
-
-  it('appends ellipsis to last visible line', () => {
-    const fragment = makeFragmentFromSpec([
-      { type: 'paragraph', runs: [{ text: 'one' }] },
-      { type: 'paragraph', runs: [{ text: 'two' }] },
-    ]);
-    const opts: LayoutOptions = {
-      ...NO_WRAP_OPTS,
-      autoResize: 'auto-height',
-      boxWidth: 1000,
-      textTruncation: 'ending',
-      maxLines: 1,
-    };
-    const layout = layoutTextDoc(fragment, opts);
-    expect(layout.lines).toHaveLength(1);
-    const tail = layout.lines[0]!.runs.map((r) => r.text).join('');
-    expect(tail.endsWith(ELLIPSIS)).toBe(true);
+    const lastText = layout.lines[1]!.runs.map((r) => r.text).join('');
+    expect(lastText.endsWith(ELLIPSIS)).toBe(true);
   });
 
   it('ellipsized line fits the box when letter-spacing is on (joining gap counted)', () => {
@@ -87,70 +192,12 @@ describe('layoutTextDoc — truncation', () => {
     const layout = layoutTextDoc(fragment, opts);
     expect(layout.lines).toHaveLength(1);
     // The ellipsized line must not exceed the box width.
-    expect(layout.lines[0]!.inlineSize).toBeLessThanOrEqual(opts.boxWidth + 0.01);
+    expect(layout.lines[0]!.inlineSize).toBeLessThanOrEqual(
+      opts.boxWidth + 0.01,
+    );
   });
 
-  it('fit-truncates in fixed mode when content overflows boxHeight', () => {
-    const fragment = makeFragmentFromSpec([
-      { type: 'paragraph', runs: [{ text: 'one' }] },
-      { type: 'paragraph', runs: [{ text: 'two' }] },
-      { type: 'paragraph', runs: [{ text: 'three' }] },
-      { type: 'paragraph', runs: [{ text: 'four' }] },
-    ]);
-    // Each line is ~19.2px tall (16*1.2). boxHeight=40 fits 2 lines.
-    const opts: LayoutOptions = {
-      ...NO_WRAP_OPTS,
-      autoResize: 'fixed',
-      boxWidth: 1000,
-      boxHeight: 40,
-      textTruncation: 'ending',
-      maxLines: null,
-    };
-    const layout = layoutTextDoc(fragment, opts);
-    expect(layout.lines.length).toBeLessThanOrEqual(2);
-    expect(layout.truncated).toBe(true);
-  });
-
-  it('combines maxLines AND fit-truncation in fixed mode (uses the smaller cap)', () => {
-    const fragment = makeFragmentFromSpec([
-      { type: 'paragraph', runs: [{ text: 'one' }] },
-      { type: 'paragraph', runs: [{ text: 'two' }] },
-      { type: 'paragraph', runs: [{ text: 'three' }] },
-      { type: 'paragraph', runs: [{ text: 'four' }] },
-    ]);
-    const opts: LayoutOptions = {
-      ...NO_WRAP_OPTS,
-      autoResize: 'fixed',
-      boxWidth: 1000,
-      boxHeight: 200, // enough for many lines
-      textTruncation: 'ending',
-      maxLines: 1, // but maxLines clamps to 1
-    };
-    const layout = layoutTextDoc(fragment, opts);
-    expect(layout.lines).toHaveLength(1);
-  });
-
-  it('does not truncate when content fits', () => {
-    const fragment = makeFragmentFromSpec([
-      { type: 'paragraph', runs: [{ text: 'single' }] },
-    ]);
-    const opts: LayoutOptions = {
-      ...NO_WRAP_OPTS,
-      autoResize: 'fixed',
-      boxWidth: 1000,
-      boxHeight: 100,
-      textTruncation: 'ending',
-      maxLines: 5,
-    };
-    const layout = layoutTextDoc(fragment, opts);
-    expect(layout.lines).toHaveLength(1);
-    expect(layout.truncated).toBe(false);
-    const text = layout.lines[0]!.runs.map((r) => r.text).join('');
-    expect(text).toBe('single');
-    expect(text.includes(ELLIPSIS)).toBe(false);
-  });
-
-  it('truncation tightens pmEnd to the surviving text — ellipsis is visual-only', () => {
+  it('keeps final advances and source positions aligned when ellipsizing a line', () => {
     // Regression: ellipsizeLine used to mutate `text` without touching
     // `pmEnd`, leaving truncated runs claiming PM positions for characters
     // that no longer existed. caretPosition / selectionRects then mapped
@@ -158,7 +205,10 @@ describe('layoutTextDoc — truncation', () => {
     // placed the caret at stale original document positions instead of
     // at the truncated-text boundary.
     const fragment = makeFragmentFromSpec([
-      { type: 'paragraph', runs: [{ text: 'hello world this is a long line that overflows' }] },
+      {
+        type: 'paragraph',
+        runs: [{ text: 'hello world this is a long line that overflows' }],
+      },
     ]);
     const opts: LayoutOptions = {
       ...NO_WRAP_OPTS,
@@ -184,5 +234,35 @@ describe('layoutTextDoc — truncation', () => {
     expect(lastRun.pmEnd).toBe(lastRun.pmStart + pmText.length);
     // Line's pmEnd mirrors the last run's pmEnd.
     expect(line.pmEnd).toBe(lastRun.pmEnd);
+    expect(line.inlineSize).toBeLessThanOrEqual(opts.boxWidth + 0.001);
+
+    const finalBoundaries = graphemeBoundaries(lastRun.text);
+    expect(lastRun.graphemeToCodeUnit).toEqual(finalBoundaries);
+    expect(lastRun.graphemeToSourceCodeUnit.at(-1)).toBe(pmText.length);
+    expect(lastRun.glyphAdvances).toHaveLength(finalBoundaries.length);
+    for (let i = 1; i < lastRun.glyphAdvances.length; i++) {
+      expect(lastRun.glyphAdvances[i]!).toBeGreaterThanOrEqual(
+        lastRun.glyphAdvances[i - 1]!,
+      );
+    }
+    expect(lastRun.glyphAdvances.at(-1)).toBeCloseTo(lastRun.inlineSize, 1);
+
+    const expanded = makeFragmentFromSpec([
+      {
+        type: 'paragraph',
+        runs: [{ text: 'ßx', marks: { textCase: 'upper' } }],
+      },
+      { type: 'paragraph', runs: [{ text: 'Overflowing paragraph' }] },
+    ]);
+    const expandedLayout = layoutTextDoc(expanded, { ...opts, boxWidth: 1000 });
+    expect(expandedLayout.truncated).toBe(true);
+    expect(expandedLayout.lines).toHaveLength(1);
+    const expandedRun = expandedLayout.lines[0]!.runs[0]!;
+    expect(expandedRun.sourceText).toBe('ßx');
+    expect(expandedRun.text).toBe(`SSX${ELLIPSIS}`);
+    expect(expandedRun.graphemeToCodeUnit).toEqual([0, 1, 2, 3]);
+    expect(expandedRun.graphemeToSourceCodeUnit).toEqual([0, 0, 1, 2]);
+    expect(expandedRun.pmEnd - expandedRun.pmStart).toBe(2);
+    expect(expandedLayout.lines[0]!.pmEnd).toBe(expandedRun.pmEnd);
   });
 });

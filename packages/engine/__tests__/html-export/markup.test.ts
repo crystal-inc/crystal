@@ -90,11 +90,17 @@ function componentFixture() {
 }
 
 describe('HTML node markup: geometry shell and stylesheet-styled body', () => {
-  it('keeps only geometry inline on the outer node, in every layout mode', () => {
+  it('separates outer geometry from keyed look rules in the stylesheet', () => {
     const { graph, root, rect } = styledFixture();
-    for (const layout of ['snapshot', 'responsive'] as const) {
-      const html = ok(serializeNodesToHtml(graph, [root.id], { layout })).html;
-      const outer = html.match(
+    const plain = createNode('rect');
+    graph.addNode(plain, root.id);
+
+    const html = ok(serializeNodesToHtml(graph, [root.id])).html;
+    const responsive = ok(
+      serializeNodesToHtml(graph, [root.id], { layout: 'responsive' }),
+    ).html;
+    for (const documentHtml of [html, responsive]) {
+      const outer = documentHtml.match(
         new RegExp(
           `<div class="crystal-node" data-crystal-id="${rect.id}"[^>]*>`,
         ),
@@ -106,13 +112,9 @@ describe('HTML node markup: geometry shell and stylesheet-styled body', () => {
       expect(outer).not.toMatch(
         /opacity|border-radius|box-shadow|filter|mix-blend/,
       );
-      expect(html).toContain(`${outer}<div class="crystal-body">`);
+      expect(documentHtml).toContain(`${outer}<div class="crystal-body">`);
     }
-  });
 
-  it('emits look as keyed rules in <style data-crystal-look>', () => {
-    const { graph, root, rect } = styledFixture();
-    const html = ok(serializeNodesToHtml(graph, [root.id])).html;
     const look = lookSheet(html);
     expect(look).toContain(
       `[data-crystal-key="${rect.id}"]>.crystal-body{opacity:0.5;border-radius:var(--crystal-radius,8px 8px 8px 8px);box-shadow:`,
@@ -131,6 +133,8 @@ describe('HTML node markup: geometry shell and stylesheet-styled body', () => {
       html.indexOf('</head>'),
     );
     expect(html).not.toMatch(/<div class="crystal-children" style=/);
+    expect(look).not.toContain(`[data-crystal-key="${plain.id}"]`);
+    expect(look).not.toContain('{}');
   });
 
   it('drops a stored blend mode outside the BlendMode union instead of writing it', () => {
@@ -166,18 +170,7 @@ describe('HTML node markup: geometry shell and stylesheet-styled body', () => {
     ]);
   });
 
-  it('omits default look declarations and rules that would be empty', () => {
-    const graph = createStandaloneSceneGraph();
-    const root = createNode('frame');
-    graph.addNode(root);
-    const plain = createNode('rect');
-    graph.addNode(plain, root.id);
-    const look = lookSheet(ok(serializeNodesToHtml(graph, [root.id])).html);
-    expect(look).not.toContain(`[data-crystal-key="${plain.id}"]`);
-    expect(look).not.toContain('{}');
-  });
-
-  it('escapes virtual occurrence keys inside selectors', () => {
+  it('escapes occurrence selectors and puts variant look on the inner wrapper', () => {
     const { graph, root, scene } = componentFixture();
     const html = ok(serializeNodesToHtml(graph, [root.id], { scene })).html;
     const look = lookSheet(html);
@@ -186,12 +179,7 @@ describe('HTML node markup: geometry shell and stylesheet-styled body', () => {
     expect(look).toContain('[data-crystal-key="[\\22 ');
     // The attribute itself carries the HTML-escaped occurrence key.
     expect(html).toContain('data-crystal-key="[&quot;');
-  });
 
-  it('moves the instance wrapper look onto .crystal-variant', () => {
-    const { graph, root, scene } = componentFixture();
-    const html = ok(serializeNodesToHtml(graph, [root.id], { scene })).html;
-    const look = lookSheet(html);
     expect(html).toContain(
       `<div class="crystal-body"><div class="crystal-variant">`,
     );

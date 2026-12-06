@@ -52,12 +52,12 @@ describe('bindingTargetKey / parseBindingTargetKey', () => {
     [{ kind: 'text', field: 'paragraphSpacing' }, 'text:paragraphSpacing'],
   ];
 
-  for (const [target, key] of cases) {
-    it(`round-trips: ${key}`, () => {
-      expect(bindingTargetKey(target)).toBe(key);
-      expect(parseBindingTargetKey(key)).toEqual(target);
-    });
-  }
+  it('encodes and decodes canonical binding address keys', () => {
+    for (const [target, key] of cases) {
+      expect.soft(bindingTargetKey(target), `encode ${key}`).toBe(key);
+      expect.soft(parseBindingTargetKey(key), `decode ${key}`).toEqual(target);
+    }
+  });
 
   it('throws on unknown kind', () => {
     expect(() => parseBindingTargetKey('unknown:foo')).toThrow();
@@ -68,10 +68,6 @@ describe('BindingTarget round-trip', () => {
   // Task 2.1
   it('transform.rotation', () => {
     const t = { kind: 'transform' as const, field: 'rotation' as const };
-    expect(parseBindingTargetKey(bindingTargetKey(t))).toEqual(t);
-  });
-  it('transform.minWidth scaffold', () => {
-    const t = { kind: 'transform' as const, field: 'minWidth' as const };
     expect(parseBindingTargetKey(bindingTargetKey(t))).toEqual(t);
   });
   it('transform min/max all 4 round-trip', () => {

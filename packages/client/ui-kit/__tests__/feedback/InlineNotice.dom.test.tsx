@@ -37,10 +37,10 @@ it('describes a field error without announcing a second live message', () => {
   expect(notice.querySelector('svg')).toBeNull();
 });
 
-it('keeps severity defaults and supports a polite recovery notice', async () => {
+it('runs a polite notice’s recovery action and a standalone actionable notice', async () => {
   const user = userEvent.setup();
   let recovered = false;
-  render(
+  const { rerender } = render(
     <InlineNotice
       severity='error'
       live='polite'
@@ -57,12 +57,9 @@ it('keeps severity defaults and supports a polite recovery notice', async () => 
   expect(screen.getByRole('status').textContent).toContain('Could not save');
   await user.click(screen.getByRole('button', { name: 'Try again' }));
   expect(recovered).toBe(true);
-});
 
-it('renders a notice that is its own action as one button', async () => {
-  const user = userEvent.setup();
   let opened = false;
-  render(
+  rerender(
     <InlineNotice
       severity='info'
       live='off'
@@ -73,7 +70,9 @@ it('renders a notice that is its own action as one button', async () => {
       Set up your agents
     </InlineNotice>,
   );
-  await user.click(screen.getByRole('button', { name: 'Set up your agents' }));
+  const notice = screen.getByRole('button', { name: 'Set up your agents' });
+  expect(screen.getAllByRole('button')).toEqual([notice]);
+  await user.click(notice);
   expect(opened).toBe(true);
   expect(screen.queryByRole('status')).toBeNull();
 });

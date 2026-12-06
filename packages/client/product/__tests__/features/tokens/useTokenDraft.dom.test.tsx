@@ -75,6 +75,8 @@ describe('useTokenDraft', () => {
       defaultType: 'spacing',
     });
     expect(seeded.result.current.type).toBe('spacing');
+    expect(seeded.result.current.isEditMode).toBe(false);
+    expect(seeded.result.current.name).toBe('');
 
     // No seed can only happen to a caller that has none to give; the first
     // registry type is the floor, never a prompt to pick one.
@@ -84,21 +86,6 @@ describe('useTokenDraft', () => {
       defaultType: null,
     });
     expect(unseeded.result.current.type).toBe('color');
-  });
-
-  it('opens Typography with complete defaults and only requires a name to save', async () => {
-    const { wrapper } = await setup();
-    const { result } = renderDraft(wrapper, {
-      editTokenId: null,
-      editPath: null,
-      defaultType: 'typography',
-    });
-
-    expect(result.current.canSave).toBe(false);
-    act(() => result.current.setName('heading'));
-
-    expect(result.current.type).toBe('typography');
-    expect(result.current.canSave).toBe(true);
   });
 
   it('keeps atomic text and numbers blank while retaining color, select and Effect defaults', async () => {
@@ -163,7 +150,7 @@ describe('useTokenDraft', () => {
     });
   });
 
-  it('refuses to save while the value is empty, and names the empty slot', async () => {
+  it('rejects an empty value and persists the corrected draft without scopes', async () => {
     const { doc, wrapper } = await setup();
     const { result } = renderDraft(wrapper, {
       editTokenId: null,
@@ -186,6 +173,16 @@ describe('useTokenDraft', () => {
     act(() => result.current.setValue({ type: 'spacing', source: '8' }));
     expect(result.current.validationError).toBeNull();
     expect(result.current.canSave).toBe(true);
+
+    let outcome: { conflict?: boolean } = {};
+    await act(async () => {
+      outcome = await result.current.save();
+    });
+
+    expect(outcome.conflict).toBeUndefined();
+    const stored = getTestToken(doc.tokenStore, SET_ID, 'gap');
+    expect(stored?.type).toBe('spacing');
+    expect(Object.hasOwn(stored as object, 'scopes')).toBe(false);
   });
 
   it.each([
@@ -232,30 +229,6 @@ describe('useTokenDraft', () => {
       expect(getTestToken(doc.tokenStore, SET_ID, 'example')).toBeUndefined();
     },
   );
-
-  it('save (create) writes the Token to the store', async () => {
-    const { doc, wrapper } = await setup();
-    const { result } = renderDraft(wrapper, {
-      editTokenId: null,
-      editPath: null,
-      defaultType: 'spacing',
-    });
-
-    act(() => {
-      result.current.setName('gap');
-      result.current.setValue({ type: 'spacing', source: '8' });
-    });
-
-    let outcome: { conflict?: boolean } = {};
-    await act(async () => {
-      outcome = await result.current.save();
-    });
-
-    expect(outcome.conflict).toBeUndefined();
-    const stored = getTestToken(doc.tokenStore, SET_ID, 'gap');
-    expect(stored?.type).toBe('spacing');
-    expect(Object.hasOwn(stored as object, 'scopes')).toBe(false);
-  });
 
   it('awaits a failed create, keeps the draft, and exposes a visible save error', async () => {
     const { doc, wrapper } = await setup();
@@ -427,20 +400,6 @@ describe('useTokenDraft', () => {
     });
   });
 
-  it('seeds create mode from a default type at mount', async () => {
-    const { wrapper } = await setup();
-
-    const { result } = renderDraft(wrapper, {
-      editTokenId: null,
-      editPath: null,
-      defaultType: 'spacing',
-    });
-
-    expect(result.current.isEditMode).toBe(false);
-    expect(result.current.name).toBe('');
-    expect(result.current.type).toBe('spacing');
-  });
-
   it('the atomic edit precondition never mutates a replacement at the same path', async () => {
     const originalId = parseTokenId('var-precondition-original');
     const { doc, wrapper } = await setup((workspace) => {
@@ -538,25 +497,7 @@ describe('useTokenDraft', () => {
 });
 
 describe('useTokenDraft — create-mode type switching', () => {
-  it('switches the type and resets the value to that type’s initial value', async () => {
-    const { wrapper } = await setup();
-    const { result } = renderHook(
-      () =>
-        useTokenDraft(SET_ID, {
-          editSetId: null,
-          editTokenId: null,
-          editPath: null,
-          defaultType: 'color',
-        }),
-      { wrapper },
-    );
-    act(() => result.current.setValue({ type: 'color', source: '#ff0000ff' }));
-    act(() => result.current.setType('spacing'));
-    expect(result.current.type).toBe('spacing');
-    expect(result.current.value).toEqual({ type: 'spacing', source: '' });
-  });
-
-  it('keeps the typed value when the already-selected type is chosen again', async () => {
+  it('keeps a value when choosing its current type and resets it for a new type', async () => {
     const { wrapper } = await setup();
     const { result } = renderHook(
       () =>
@@ -574,6 +515,9 @@ describe('useTokenDraft — create-mode type switching', () => {
       type: 'color',
       source: '#ff0000ff',
     });
+    act(() => result.current.setType('spacing'));
+    expect(result.current.type).toBe('spacing');
+    expect(result.current.value).toEqual({ type: 'spacing', source: '' });
   });
 
   it('clears a previous save error when the type changes', async () => {

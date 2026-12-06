@@ -43,25 +43,39 @@ function chain(specs: Partial<TransformComponent>[]): {
 }
 
 describe('getWorldTransform', () => {
-  it('returns local coords for root nodes', () => {
-    const g = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 10, y: 20, rotation: 45 , width: 100, height: 100} });
-    g.addNode(node);
-    const wt = getWorldTransform(g, node.id);
-    expect(wt.x).toBe(10);
-    expect(wt.y).toBe(20);
-    expect(wt.rotation).toBe(45);
-  });
+  it('reports the root placement and accumulates offsets through a plain chain', () => {
+    const { graph, leafId } = chain([
+      { x: 100, y: 200 },
+      { x: 10, y: 20 },
+      { x: 3, y: 4 },
+    ]);
+    const middleId = graph.getNode(leafId)!.parentId!;
+    const rootId = graph.getNode(middleId)!.parentId!;
 
-  it('accumulates parent offsets', () => {
-    const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 100, y: 200 , width: 100, height: 100, rotation: 0} });
-    g.addNode(frame);
-    const rect = createNode('rect', { transform: { x: 10, y: 20 , width: 100, height: 100, rotation: 0} });
-    g.addNode(rect, frame.id);
-    const wt = getWorldTransform(g, rect.id);
-    expect(wt.x).toBe(110);
-    expect(wt.y).toBe(220);
+    expect(getWorldTransform(graph, rootId)).toMatchObject({
+      x: 100,
+      y: 200,
+      rotation: 0,
+    });
+    expect(getWorldTransform(graph, middleId)).toMatchObject({
+      x: 110,
+      y: 220,
+      rotation: 0,
+    });
+    expect(getWorldTransform(graph, leafId)).toMatchObject({
+      x: 113,
+      y: 224,
+      rotation: 0,
+    });
+    expect(getParentWorldOffset(graph, null)).toEqual({ x: 0, y: 0 });
+    expect(getParentWorldOffset(graph, middleId)).toEqual({ x: 110, y: 220 });
+
+    graph.updateComponent(rootId, 'transform', { rotation: -30 });
+    const turnedRoot = getWorldTransform(graph, rootId);
+    expect(turnedRoot.x).toBeCloseTo(100, 8);
+    expect(turnedRoot.y).toBeCloseTo(200, 8);
+    expect(turnedRoot.rotation).toBeCloseTo(-30, 8);
+    graph.destroy();
   });
 });
 
@@ -76,24 +90,14 @@ describe('getWorldTransform — descendants orbit their ancestors', () => {
       { x: 100, y: 0, width: 10, height: 10, rotation: 0 },
     ]);
 
-  it('carries a child around a rotated parent instead of adding the offset', () => {
+  it('carries a child around its parent and places it on the composed corners', () => {
     const { graph, leafId } = orbit();
     const world = getWorldTransform(graph, leafId);
-
     expect(world.x).toBeCloseTo(190, 6);
     expect(world.y).toBeCloseTo(100, 6);
     expect(world.rotation).toBeCloseTo(90, 6);
-  });
 
-  // The assertion above states WHERE; this one states WHY it is that number and
-  // not another: the reported placement has to land the box on the very corners
-  // the composed matrix produces. It is the check that cannot be satisfied by
-  // any offset-summing implementation, whatever constant it sums.
-  it('places the box on the corners the composed matrix actually produces', () => {
-    const { graph, leafId } = orbit();
-    const world = getWorldTransform(graph, leafId);
     const matrix = nodeWorldAffine(graph, leafId);
-
     const reported = getRotatedCornersWorld(
       world.x,
       world.y,
@@ -102,7 +106,7 @@ describe('getWorldTransform — descendants orbit their ancestors', () => {
       world.rotation,
       world.skew,
     );
-    const truth = [
+    const corners = [
       { x: 0, y: 0 },
       { x: 10, y: 0 },
       { x: 10, y: 10 },
@@ -110,31 +114,13 @@ describe('getWorldTransform — descendants orbit their ancestors', () => {
     ].map((corner) => mapAffinePoint(matrix, corner));
 
     reported.forEach((corner, index) => {
-      expect(corner.x).toBeCloseTo(truth[index]!.x, 9);
-      expect(corner.y).toBeCloseTo(truth[index]!.y, 9);
+      expect(corner.x).toBeCloseTo(corners[index]!.x, 9);
+      expect(corner.y).toBeCloseTo(corners[index]!.y, 9);
     });
-  });
 
-  it('sums rotation down the ancestor chain', () => {
-    const { graph, leafId } = chain([{ rotation: 20 }, { rotation: 25 }]);
-    expect(getWorldTransform(graph, leafId).rotation).toBeCloseTo(45, 6);
-  });
-
-  it('reports a negative canonical angle rather than its positive equivalent', () => {
-    const { graph, leafId } = chain([{ rotation: -30 }]);
-    expect(getWorldTransform(graph, leafId).rotation).toBeCloseTo(-30, 6);
-  });
-
-  it('leaves an unrotated chain as a plain sum of offsets', () => {
-    const { graph, leafId } = chain([
-      { x: 100, y: 200 },
-      { x: 10, y: 20 },
-      { x: 3, y: 4 },
-    ]);
-    const world = getWorldTransform(graph, leafId);
-    expect(world.x).toBe(113);
-    expect(world.y).toBe(224);
-    expect(world.rotation).toBe(0);
+    graph.updateComponent(leafId, 'transform', { rotation: 25 });
+    expect(getWorldTransform(graph, leafId).rotation).toBeCloseTo(115, 6);
+    graph.destroy();
   });
 
   it('throws on a parent cycle rather than looping forever', () => {
@@ -158,60 +144,48 @@ describe('getWorldTransform — mirroring', () => {
   // A flip negates the X column, which makes the determinant negative. Reading
   // the angle straight off that column reports 180°, i.e. a node that is merely
   // mirrored would claim to be upside down. The sign belongs in scaleX instead.
-  it('reports a mirrored node as unrotated, with the sign in scaleX', () => {
+  it('keeps reflection signed without adding a half-turn, and cancels a second mirror', () => {
     const { graph, leafId } = chain([
-      { width: 100, height: 50, rotation: 0, flipHorizontal: true },
+      { width: 100, height: 50, flipHorizontal: true },
+      { rotation: 0 },
     ]);
-    const world = getWorldTransform(graph, leafId);
+    const parentId = graph.getNode(leafId)!.parentId!;
 
-    expect(world.rotation).toBe(0);
-    expect(world.scaleX).toBeCloseTo(-1, 12);
-    expect(world.scaleY).toBeCloseTo(1, 12);
-    expect(world.skew).toBeCloseTo(0, 12);
-  });
+    const unrotated = getWorldTransform(graph, parentId);
+    expect(unrotated.rotation).toBe(0);
+    expect(unrotated.scaleX).toBeCloseTo(-1, 12);
+    expect(unrotated.scaleY).toBeCloseTo(1, 12);
+    expect(unrotated.skew).toBeCloseTo(0, 12);
 
-  it('keeps a rotated mirrored node on its own rotation', () => {
-    const { graph, leafId } = chain([
-      { rotation: 30, flipHorizontal: true },
-    ]);
-    const world = getWorldTransform(graph, leafId);
-
-    expect(world.rotation).toBeCloseTo(30, 9);
-    expect(world.scaleX).toBeCloseTo(-1, 12);
-  });
-
-  it('cancels two mirrors down the chain', () => {
-    const { graph, leafId } = chain([
-      { flipHorizontal: true },
-      { flipHorizontal: true },
-    ]);
+    graph.updateComponent(leafId, 'transform', { flipHorizontal: true });
     expect(getWorldTransform(graph, leafId).scaleX).toBeCloseTo(1, 12);
+
+    graph.updateComponent(parentId, 'transform', { rotation: 30 });
+    const turned = getWorldTransform(graph, parentId);
+    expect(turned.rotation).toBeCloseTo(30, 9);
+    expect(turned.scaleX).toBeCloseTo(-1, 12);
+    graph.destroy();
   });
 });
 
 describe('getWorldTransform — skew', () => {
-  it("reports an ancestor's skew as the child's world skew", () => {
+  it('composes parent and leaf skew, reporting stretch when both are skewed', () => {
     const { graph, leafId } = chain([{ skew: 30 }, { skew: 0 }]);
-    const world = getWorldTransform(graph, leafId);
+    const parentId = graph.getNode(leafId)!.parentId!;
+    const inherited = getWorldTransform(graph, leafId);
+    expect(inherited.skew).toBeCloseTo(30, 9);
+    expect(inherited.rotation).toBeCloseTo(0, 9);
 
-    expect(world.skew).toBeCloseTo(30, 9);
-    expect(world.rotation).toBeCloseTo(0, 9);
-  });
-
-  it("reports a node's own skew when no ancestor is skewed", () => {
-    const { graph, leafId } = chain([{ skew: 0 }, { skew: 25 }]);
+    graph.updateComponent(parentId, 'transform', { skew: 0 });
+    graph.updateComponent(leafId, 'transform', { skew: 25 });
     expect(getWorldTransform(graph, leafId).skew).toBeCloseTo(25, 9);
-  });
 
-  // Two nested skews genuinely stretch an axis — no {x, y, rotation, skew} can
-  // describe the result. Reporting the stretch is what stops this struct from
-  // claiming a placement it cannot reproduce.
-  it('reports the stretched axis produced by nesting two skews', () => {
-    const { graph, leafId } = chain([{ skew: 45 }, { skew: 45 }]);
-    const world = getWorldTransform(graph, leafId);
-
-    expect(world.scaleX).toBeCloseTo(1, 9);
-    expect(world.scaleY).toBeGreaterThan(1.3);
+    graph.updateComponent(parentId, 'transform', { skew: 45 });
+    graph.updateComponent(leafId, 'transform', { skew: 45 });
+    const composed = getWorldTransform(graph, leafId);
+    expect(composed.scaleX).toBeCloseTo(1, 9);
+    expect(composed.scaleY).toBeGreaterThan(1.3);
+    graph.destroy();
   });
 });
 
@@ -281,19 +255,6 @@ describe('getWorldTransform — round-trips through the canonical converter', ()
 });
 
 describe('WorldTransformCache', () => {
-  it('caches results for same version', () => {
-    const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 100, y: 100, width: 500, height: 500, rotation: 0 } });
-    const child = createNode('rect', { transform: { x: 10, y: 20, width: 50, height: 50, rotation: 0 } });
-    graph.addNode(frame);
-    graph.addNode(child, frame.id);
-
-    const cache = new WorldTransformCache();
-    const wt1 = cache.get(graph, child.id);
-    const wt2 = cache.get(graph, child.id);
-    expect(wt1).toBe(wt2); // same reference = cache hit
-  });
-
   it('keeps independent transforms for equal-version scene views and invalidates each source', () => {
     const nested = createStandaloneSceneGraph();
     const detached = createStandaloneSceneGraph();
@@ -311,57 +272,25 @@ describe('WorldTransformCache', () => {
     const cache = new WorldTransformCache();
     const original = cache.get(nested, child.id);
     expect(original).toMatchObject({ x: 310, y: 120 });
-    expect(cache.get(detached, child.id)).toMatchObject({ x: 10, y: 20 });
+    const detachedOriginal = cache.get(detached, child.id);
+    expect(detachedOriginal).toMatchObject({ x: 10, y: 20 });
     // Alternating readers must retain the correct warm entry for each source.
     expect(cache.get(nested, child.id)).toBe(original);
     detached.updateComponent(child.id, 'transform', { x: 50 });
     const moved = cache.get(detached, child.id);
     expect(moved).toMatchObject({ x: 50, y: 20 });
+    expect(moved).not.toBe(detachedOriginal);
+    expect(detachedOriginal).toMatchObject({ x: 10, y: 20 });
     expect(cache.get(nested, child.id)).toBe(original);
     cache.clear();
-    expect(cache.get(nested, child.id)).not.toBe(original);
-    expect(cache.get(detached, child.id)).not.toBe(moved);
+    const rebuiltNested = cache.get(nested, child.id);
+    const rebuiltDetached = cache.get(detached, child.id);
+    expect(rebuiltNested).not.toBe(original);
+    expect(rebuiltDetached).not.toBe(moved);
+    expect(rebuiltNested).toMatchObject({ x: 310, y: 120 });
+    expect(rebuiltDetached).toMatchObject({ x: 50, y: 20 });
     cache.dispose();
-  });
-
-  it('invalidates on version change', () => {
-    const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 10, y: 20, width: 50, height: 50, rotation: 0 } });
-    graph.addNode(node);
-
-    const cache = new WorldTransformCache();
-    const wt1 = cache.get(graph, node.id);
-
-    graph.updateComponent(node.id, 'transform', { x: 999 });
-    const wt2 = cache.get(graph, node.id);
-    expect(wt2.x).toBe(999);
-    expect(wt1).not.toBe(wt2); // different reference after invalidation
-  });
-
-  it('clear resets cache', () => {
-    const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 10, y: 20, width: 50, height: 50, rotation: 0 } });
-    graph.addNode(node);
-
-    const cache = new WorldTransformCache();
-    cache.get(graph, node.id);
-    cache.clear();
-    // After clear, next get should recompute
-    const wt = cache.get(graph, node.id);
-    expect(wt.x).toBe(10);
-  });
-});
-
-describe('getParentWorldOffset', () => {
-  it('returns 0,0 for null parent', () => {
-    const g = createStandaloneSceneGraph();
-    expect(getParentWorldOffset(g, null)).toEqual({ x: 0, y: 0 });
-  });
-
-  it('returns parent world transform', () => {
-    const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 50, y: 60 , width: 100, height: 100, rotation: 0} });
-    g.addNode(frame);
-    expect(getParentWorldOffset(g, frame.id)).toEqual({ x: 50, y: 60 });
+    nested.destroy();
+    detached.destroy();
   });
 });

@@ -59,7 +59,7 @@ async function setup() {
 }
 
 describe('Layers navigation', () => {
-  it('selects on a single icon click and frames once on a double click, without renaming', async () => {
+  it('selects and frames from the icon, then renames only from the name', async () => {
     const { user, animateTo } = await setup();
     const row = screen.getByRole('treeitem', { name: 'Large layer' });
     const icon = row.firstElementChild!.querySelector('svg')!;
@@ -77,15 +77,14 @@ describe('Layers navigation', () => {
       y: fitted.y + 40,
     });
     expect(screen.queryByRole('textbox')).toBeNull();
-  });
 
-  it('opens rename on a name double click without moving the viewport', async () => {
-    const { user, animateTo } = await setup();
+    animateTo.mockClear();
     await user.dblClick(screen.getByText('Large layer'));
-    expect(screen.getByDisplayValue('Large layer')).toBeInstanceOf(
-      HTMLInputElement,
-    );
+    const input = screen.getByDisplayValue('Large layer');
+    expect(input).toBeInstanceOf(HTMLInputElement);
     expect(animateTo).not.toHaveBeenCalled();
     await user.keyboard('{Escape}');
+    expect(screen.getByDisplayValue('Large layer')).toBe(input);
+    expect(document.activeElement).not.toBe(input);
   });
 });

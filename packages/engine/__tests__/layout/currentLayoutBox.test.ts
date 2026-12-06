@@ -43,86 +43,37 @@ describe('current layout box', () => {
     });
   });
 
-  it.each([
-    [
-      'excluded',
-      {
-        strokesIncludedInLayout: false,
-        position: 'inside',
-        opacity: 1,
-        visible: true,
-        alpha: 1,
-      },
-    ],
-    [
-      'center',
-      {
-        strokesIncludedInLayout: true,
-        position: 'center',
-        opacity: 1,
-        visible: true,
-        alpha: 1,
-      },
-    ],
-    [
-      'outside',
-      {
-        strokesIncludedInLayout: true,
-        position: 'outside',
-        opacity: 1,
-        visible: true,
-        alpha: 1,
-      },
-    ],
-    [
-      'transparent stroke',
-      {
-        strokesIncludedInLayout: true,
-        position: 'inside',
-        opacity: 0,
-        visible: true,
-        alpha: 1,
-      },
-    ],
-    [
-      'transparent paint',
-      {
-        strokesIncludedInLayout: true,
-        position: 'inside',
-        opacity: 1,
-        visible: true,
-        alpha: 0,
-      },
-    ],
-    [
-      'hidden paint',
-      {
-        strokesIncludedInLayout: true,
-        position: 'inside',
-        opacity: 1,
-        visible: false,
-        alpha: 1,
-      },
-    ],
-  ] as const)('keeps %s stroke paint-only', (_, state) => {
+  it('omits all authored Inside strokes when strokes are excluded from layout', () => {
     const frame = layoutFrame();
-    frame.components.children!.flexLayout = {
-      ...frame.components.children!.flexLayout!,
-      strokesIncludedInLayout: state.strokesIncludedInLayout,
+    frame.components.children!.flexLayout!.strokesIncludedInLayout = false;
+    frame.components.strokes = {
+      strokes: [
+        { ...createDefaultStroke(), position: 'inside', weight: uniformValue(12) },
+      ],
+    };
+    expect(resolveCurrentLayoutBox(frame)).toMatchObject({
+      layoutStroke: { top: 0, right: 0, bottom: 0, left: 0 },
+      hardMinimum: { width: 60, height: 40 },
+    });
+  });
+
+  it('excludes paint-only strokes and effects while preserving outside paint bounds', () => {
+    const frame = layoutFrame();
+    const inside = {
+      ...createDefaultStroke(),
+      position: 'inside' as const,
+      weight: uniformValue(12),
     };
     frame.components.strokes = {
       strokes: [
+        { ...inside, position: 'center' },
+        { ...inside, opacity: 0 },
         {
-          ...createDefaultStroke(),
-          position: state.position,
-          opacity: state.opacity,
-          visible: state.visible,
-          weight: uniformValue(12),
-          paint: {
-            type: 'solid',
-            color: { r: 0, g: 0, b: 0, a: state.alpha },
-          },
+          ...inside,
+          paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 0 } },
         },
+        { ...inside, visible: false },
+        { ...inside, position: 'outside' },
       ],
     };
     frame.components.effects = {
@@ -138,29 +89,11 @@ describe('current layout box', () => {
       ],
     };
 
+    // Insets fold with a per-edge maximum. Even one admitted stroke changes
+    // the zero result, regardless of which other excluded strokes are present.
     expect(resolveCurrentLayoutBox(frame)).toMatchObject({
       layoutStroke: { top: 0, right: 0, bottom: 0, left: 0 },
       hardMinimum: { width: 60, height: 40 },
-    });
-  });
-
-  it('keeps Outside stroke in paint bounds while excluding it from layout', () => {
-    const frame = layoutFrame();
-    frame.components.strokes = {
-      strokes: [
-        {
-          ...createDefaultStroke(),
-          position: 'outside',
-          weight: uniformValue(12),
-        },
-      ],
-    };
-
-    expect(resolveCurrentLayoutBox(frame)?.layoutStroke).toEqual({
-      top: 0,
-      right: 0,
-      bottom: 0,
-      left: 0,
     });
     expect(getNodeStrokeOutsetPerSide(frame)).toEqual({
       top: 12,

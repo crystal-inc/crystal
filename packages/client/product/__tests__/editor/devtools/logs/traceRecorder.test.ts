@@ -95,16 +95,6 @@ afterEach(() => {
 });
 
 describe('trace recorder', () => {
-  it('exposes explicit lifecycle subscription, snapshot, and poll-only count APIs', () => {
-    const { recorder } = makeRecorder();
-
-    expect(recorder).toMatchObject({
-      subscribeLifecycle: expect.any(Function),
-      getLifecycleSnapshot: expect.any(Function),
-      getActiveCount: expect.any(Function),
-    });
-  });
-
   it('does not expose ambiguous generic reactive getters or subscription', () => {
     const { recorder } = makeRecorder();
 

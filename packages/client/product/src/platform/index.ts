@@ -48,6 +48,7 @@ export type {
   RendererHost,
   SaveResult,
   SessionCarrier,
+  McpClientSetupHost,
   ToolbarGlassHost,
   ToolbarGlassMode,
   ToolbarGlassRect,

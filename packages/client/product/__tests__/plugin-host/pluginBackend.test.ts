@@ -126,190 +126,49 @@ const cornerRadiusCases = [
   },
 ];
 
-const throwingPluginNodeCases = [
-  [
-    'throwing components.transform getter',
-    () => {
-      const components = {};
-      Object.defineProperty(components, 'transform', {
-        enumerable: true,
-        get: () => {
-          throw new Error('cannot read components.transform');
+describe('normalizeCrystalInsertNode', () => {
+  it('keeps malformed node geometry a structured failure at the plugin boundary', () => {
+    const transform = { x: 0, y: 0, width: 100, height: 80, rotation: 0 };
+    const nodes = [
+      { type: 'rect', components: {} },
+      {
+        type: 'rect',
+        components: {
+          transform: { ...transform, width: Number.POSITIVE_INFINITY },
         },
-      });
-      return { type: 'rect', components };
-    },
-  ],
-  [
-    'throwing node descriptor trap',
-    () =>
-      new Proxy(
-        {
-          type: 'rect',
-          components: {
-            transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
-          },
-        },
-        {
-          getOwnPropertyDescriptor: () => {
-            throw new Error('cannot inspect node');
-          },
-        },
-      ),
-  ],
-  [
-    'throwing node get trap',
-    () =>
-      new Proxy(
-        {
-          type: 'rect',
-          components: {
-            transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
-          },
-        },
-        {
-          get: () => {
-            throw new Error('cannot read node');
-          },
-        },
-      ),
-  ],
-  [
-    'throwing components descriptor trap',
-    () => ({
-      type: 'rect',
-      components: new Proxy(
-        {
-          transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
-        },
-        {
-          getOwnPropertyDescriptor: () => {
-            throw new Error('cannot inspect components');
-          },
-        },
-      ),
-    }),
-  ],
-  [
-    'throwing components get trap',
-    () => ({
-      type: 'rect',
-      components: new Proxy(
-        {
-          transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
-        },
-        {
-          get: () => {
-            throw new Error('cannot read components');
-          },
-        },
-      ),
-    }),
-  ],
-] as const;
-
-describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTesting doc', () => {
-  it.each([
-    ['missing geometry', { type: 'rect', components: {} }],
-    [
-      'non-finite geometry',
+      },
       {
         type: 'rect',
         components: {
           transform: {
-            x: 0,
-            y: 0,
-            width: Number.POSITIVE_INFINITY,
-            height: 20,
-            rotation: 0,
+            ...transform,
+            get width(): number {
+              throw new Error('cannot read width');
+            },
           },
         },
       },
-    ],
-  ])(
-    'rejects plugin RPC insertion with %s at the host boundary',
-    (_label, node) => {
-      const payload: unknown = { parentId: null, node };
-
-      expect(normalizeCrystalInsertNode(payload as never)).toEqual({
+      {
+        type: 'rect',
+        components: {
+          get transform(): never {
+            throw new Error('cannot read components.transform');
+          },
+        },
+      },
+    ];
+    for (const node of nodes) {
+      expect(
+        normalizeCrystalInsertNode({ parentId: null, node } as never),
+      ).toEqual({
         ok: false,
         error: {
           code: 'invalid-node-geometry',
           message: expect.any(String),
         },
       });
-    },
-  );
-
-  it.each([
-    [
-      'throwing own getter',
-      () => {
-        const transform = { x: 0, y: 0, width: 100, height: 80, rotation: 0 };
-        Object.defineProperty(transform, 'width', {
-          enumerable: true,
-          get: () => {
-            throw new Error('cannot read width');
-          },
-        });
-        return transform;
-      },
-    ],
-    [
-      'throwing descriptor trap',
-      () =>
-        new Proxy(
-          { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
-          {
-            getOwnPropertyDescriptor: () => {
-              throw new Error('cannot inspect transform');
-            },
-          },
-        ),
-    ],
-    [
-      'throwing get trap',
-      () =>
-        new Proxy(
-          { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
-          {
-            get: () => {
-              throw new Error('cannot read transform');
-            },
-          },
-        ),
-    ],
-  ] as const)(
-    'rejects plugin RPC insertion with a %s',
-    (_label, makeTransform) => {
-      const payload: unknown = {
-        parentId: null,
-        node: {
-          type: 'rect',
-          components: { transform: makeTransform() },
-        },
-      };
-
-      expect(() => normalizeCrystalInsertNode(payload as never)).not.toThrow();
-      expect(normalizeCrystalInsertNode(payload as never)).toMatchObject({
-        ok: false,
-        error: { code: 'invalid-node-geometry' },
-      });
-    },
-  );
-
-  it.each(throwingPluginNodeCases)(
-    'rejects plugin RPC insertion with a %s',
-    (_label, makeNode) => {
-      const payload: unknown = { parentId: null, node: makeNode() };
-
-      expect(() => normalizeCrystalInsertNode(payload as never)).not.toThrow();
-      expect(normalizeCrystalInsertNode(payload as never)).toMatchObject({
-        ok: false,
-        error: { code: 'invalid-node-geometry' },
-      });
-    },
-  );
+    }
+  });
 
   it('refuses a program usage the shared validator refuses at the host boundary', () => {
     const transform = { x: 0, y: 0, width: 10, height: 10, rotation: 0 };
@@ -330,7 +189,9 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
       ),
     ).toMatchObject({ ok: true });
   });
+});
 
+describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTesting doc', () => {
   let doc: WorkspaceDoc;
   let selectionStream: ReturnType<typeof pushable>;
   let surface: WorkspaceSurface;
@@ -845,49 +706,47 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     expect(type).toBe('GROUP');
   });
 
-  it.each(cornerRadiusCases)(
-    'normalizes $label on node insert',
-    async ({ value, expected }) => {
-      const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
-      const backend = createPluginBackend(surface);
+  it('normalizes uniform and per-corner values on node creation', async () => {
+    const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
+    const backend = createPluginBackend(surface);
 
+    for (const { label, value, expected } of cornerRadiusCases) {
       await backend.commit('insert rounded rect', [
         {
           kind: 'create',
-          ref: nodeId('rounded'),
+          ref: nodeId(label),
           nodeKind: 'rect',
-          config: { cornerRadius: value },
+          config: { name: label, cornerRadius: value },
         },
       ]);
 
       const rect = [...graph.getAllNodes().values()].find(
-        (node) => node.type === 'rect',
-      )!;
-      const actual = rect.components.cornerRadius!.cornerRadius;
-      expect(actual).toEqual(expected);
-      expect(actual.kind).toBe(expected.kind);
-    },
-  );
+        (node) => node.name === label,
+      );
+      expect(rect?.type).toBe('rect');
+      expect(rect?.components.cornerRadius?.cornerRadius).toEqual(expected);
+    }
+  });
 
-  it.each(cornerRadiusCases)(
-    'normalizes $label on existing-node update',
-    async ({ value, expected }) => {
-      const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
+  it('normalizes uniform and per-corner updates on existing nodes', async () => {
+    const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
+    const targets = cornerRadiusCases.map(({ value, expected }) => {
       const rect = createTestNode('rect');
       graph.addNode(rect);
-      const backend = createPluginBackend(surface);
-      await backend.findAll();
+      return { id: rect.id, value, expected };
+    });
+    const backend = createPluginBackend(surface);
+    await backend.findAll();
 
+    for (const { id, value, expected } of targets) {
       await backend.commit('update rounded rect', [
-        { kind: 'set-corner', ref: nodeId(rect.id), value },
+        { kind: 'set-corner', ref: nodeId(id), value },
       ]);
-
-      const actual = graph.getNode(rect.id)!.components.cornerRadius!
-        .cornerRadius;
-      expect(actual).toEqual(expected);
-      expect(actual.kind).toBe(expected.kind);
-    },
-  );
+      expect(
+        graph.getNode(id)?.components.cornerRadius?.cornerRadius,
+      ).toEqual(expected);
+    }
+  });
 
   it('evicts deleted nodes from the scalar snapshot cache', async () => {
     const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;

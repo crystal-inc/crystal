@@ -197,38 +197,52 @@ describe('WorkspaceDoc on the compact store', () => {
     await doc.destroy();
   });
 
-  it('persists committed state and pending batches across a reload', async () => {
+  it('reloads a committed page and resends its unanswered changes', async () => {
     const workspaceId = `compact-persist-${crypto.randomUUID()}`;
-    const doc = await WorkspaceDoc.open({ workspaceId, backend: 'compact' });
-    const pageId = doc.getPages()[0]!.id;
-    await doc.atomic('Add', () => doc.getPage(pageId)!.sceneGraph.addNode(rect('kept', 3)));
-    await flush();
-    await doc.destroy();
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    const reopened = await WorkspaceDoc.open({ workspaceId, backend: 'compact' });
-    expect(reopened.getPages().map((page) => page.id)).toEqual([pageId]);
-    expect(reopened.getPage(pageId)!.sceneGraph.getNode('kept')?.components.transform.x).toBe(3);
-    await reopened.destroy();
-  });
-
-  it('keeps unanswered batches across a reload and sends them again', async () => {
-    const workspaceId = `compact-pending-${crypto.randomUUID()}`;
     const first = await WorkspaceDoc.open({ workspaceId, backend: 'compact' });
-    await flush();
     const pageId = first.getPages()[0]!.id;
-    await first.destroy();
+    try {
+      await first.atomic('Add', () =>
+        first.getPage(pageId)!.sceneGraph.addNode(rect('kept', 3)),
+      );
+      await flush();
+      expect(first.compactDocument!.pendingBatches).toHaveLength(0);
+    } finally {
+      await first.destroy();
+    }
     await new Promise((resolve) => setTimeout(resolve, 150));
+
     const offline = new CompactLoopbackServer({ autoFlush: false });
-    const editing = await WorkspaceDoc.open({ workspaceId, backend: 'compact', compact: { transport: offline } });
-    await editing.atomic('Add', () => editing.getPage(pageId)!.sceneGraph.addNode(rect('offline', 9)));
-    expect(editing.compactDocument!.pendingBatches).toHaveLength(1);
-    await editing.destroy();
+    const editing = await WorkspaceDoc.open({
+      workspaceId,
+      backend: 'compact',
+      compact: { transport: offline },
+    });
+    try {
+      expect(editing.getPages().map((page) => page.id)).toEqual([pageId]);
+      const graph = editing.getPage(pageId)!.sceneGraph;
+      expect(graph.getNode('kept')?.components.transform.x).toBe(3);
+      await editing.atomic('Add', () => graph.addNode(rect('offline', 9)));
+      expect(editing.compactDocument!.pendingBatches).toHaveLength(1);
+    } finally {
+      await editing.destroy();
+    }
     await new Promise((resolve) => setTimeout(resolve, 150));
-    const reopened = await WorkspaceDoc.open({ workspaceId, backend: 'compact' });
-    expect(reopened.getPage(pageId)!.sceneGraph.getNode('offline')?.components.transform.x).toBe(9);
-    await flush();
-    expect(reopened.compactDocument!.pendingBatches).toHaveLength(0);
-    await reopened.destroy();
+
+    const reopened = await WorkspaceDoc.open({
+      workspaceId,
+      backend: 'compact',
+    });
+    try {
+      expect(reopened.getPages().map((page) => page.id)).toEqual([pageId]);
+      const graph = reopened.getPage(pageId)!.sceneGraph;
+      expect(graph.getNode('kept')?.components.transform.x).toBe(3);
+      expect(graph.getNode('offline')?.components.transform.x).toBe(9);
+      await flush();
+      expect(reopened.compactDocument!.pendingBatches).toHaveLength(0);
+    } finally {
+      await reopened.destroy();
+    }
   });
 
   it('opens an empty copy from a server snapshot, keeps it and its cursor across a reload, and replaces it on request', async () => {

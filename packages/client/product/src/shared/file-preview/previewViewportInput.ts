@@ -1,3 +1,5 @@
+import { nestedScrollContainer } from '@/shared/dom/nestedScroll';
+
 type Point = Readonly<{ x: number; y: number }>;
 
 /** Shared preview input: native document scrolling or explicit media panning; pinch zooms. */
@@ -7,8 +9,15 @@ export function bindPreviewViewportInput(
     scrollBy?(x: number, y: number): void;
     zoomBy(factor: number, anchor: Point): void;
   },
-  /** Cmd+wheel zooms too, as on the canvas; a preview keeps Cmd for the system. */
-  options: Readonly<{ metaZooms?: boolean }> = {},
+  options: Readonly<{
+    /** Cmd+wheel zooms too, as on the canvas; a preview keeps Cmd for the system. */
+    metaZooms?: boolean;
+    /**
+     * A plain wheel over content that scrolls itself (a list, a code block) scrolls that content
+     * instead of moving the surface; zooming still belongs to the surface.
+     */
+    yieldsToNestedScroll?: boolean;
+  }> = {},
 ) {
   let gestureScale: number | null = null;
   const consume = (event: Event) => {
@@ -34,6 +43,19 @@ export function bindPreviewViewportInput(
     const zooming =
       event.ctrlKey || (options.metaZooms === true && event.metaKey);
     if (!zooming && gestureScale === null && !actions.scrollBy) return;
+    if (
+      !zooming &&
+      gestureScale === null &&
+      options.yieldsToNestedScroll === true &&
+      nestedScrollContainer(
+        event.target,
+        element,
+        Math.abs(event.deltaX) > Math.abs(event.deltaY) || event.shiftKey
+          ? 'x'
+          : 'y',
+      )
+    )
+      return;
     consume(event);
     if (gestureScale !== null) return;
     const line =

@@ -205,7 +205,7 @@ function fixture() {
 }
 describe('label source/pose prototype', () => {
   afterEach(() => vi.restoreAllMocks());
-  it('keeps prepared source for sparse/full disjoint rect presence without scene walks or carried enumeration', () => {
+  it('reuses disjoint rect presence and projects own or ancestor affine label poses', () => {
     const f = fixture();
     const first = f.equalOracle();
     expect(first.labels.map((l) => l.id)).not.toContain(f.hiddenNested.id);
@@ -228,11 +228,7 @@ describe('label source/pose prototype', () => {
     }
     f.live.presence = null;
     expect(f.owner.read()).toBe(first);
-    f.owner.dispose();
-  });
-  it('matches exact placement/order for own drag, sparse ancestor box transforms, full transforms and release', () => {
-    const f = fixture();
-    f.equalOracle();
+    sceneWalk.mockRestore();
     f.live.presence = dragPresenceMany(f.graph, [
       { nodeId: f.frame.id, x: 123.125, y: 143.375 },
     ]);
@@ -267,39 +263,6 @@ describe('label source/pose prototype', () => {
     );
     f.equalOracle();
     f.live.presence = null;
-    f.equalOracle();
-    f.owner.dispose();
-  });
-  it('retains collapsed candidates, exact tie order, and handles source edits/LocalScene without graphversion', () => {
-    const f = fixture();
-    const first = f.equalOracle();
-    f.live.presence = {
-      ...boxGesturePresence('resize', f.collapsed.id, {
-        width: 200,
-        height: 100,
-      }),
-      kind: 'local-transform',
-    };
-    const expanded = f.equalOracle();
-    expect(expanded.labels.map((l) => l.id)).toContain(f.collapsed.id);
-    f.live.presence = null;
-    f.equalOracle();
-    const version = f.graph.getVersion();
-    const preview = f.ctx.localScene.forOwner(Symbol('labels'));
-    preview.overrideNode(f.backdrop.id, {
-      transform: { width: 33, height: 29, x: 43, y: 92 },
-    });
-    expect(f.graph.getVersion()).toBe(version);
-    f.equalOracle();
-    preview.clear();
-    expect(f.equalOracle().labels).toEqual(first.labels);
-    f.live.tokenVersion++;
-    expect(f.owner.read()).not.toBe(first);
-    f.graph.addNode(
-      createTestNode('frame', {
-        transform: { x: 40, y: 30, width: 200, height: 100 },
-      }),
-    );
     f.equalOracle();
     f.owner.dispose();
   });
@@ -361,7 +324,7 @@ describe('label source/pose prototype', () => {
     f.owner.dispose();
     expect(() => f.owner.read()).toThrow('Disposed');
   });
-  it('keeps scale/pan, hover/color, ellipsis and local hierarchy transitions in the existing layout oracle', () => {
+  it('preserves label layout through viewport, hierarchy, collapsed and token-source changes', () => {
     const f = fixture();
     const source = f.owner.read();
     for (const scale of [0.1, 0.5, 1, 2])
@@ -403,104 +366,132 @@ describe('label source/pose prototype', () => {
     expect(f.equalOracle().labels.map((l) => l.id)).toContain(ghost.id);
     owned.clear();
     expect(f.equalOracle().labels).toEqual(source.labels);
+    const first = f.equalOracle();
+    expect(first.labels).toEqual(source.labels);
+    f.live.presence = {
+      ...boxGesturePresence('resize', f.collapsed.id, {
+        width: 200,
+        height: 100,
+      }),
+      kind: 'local-transform',
+    };
+    const expanded = f.equalOracle();
+    expect(expanded.labels.map((l) => l.id)).toContain(f.collapsed.id);
+    f.live.presence = null;
+    f.equalOracle();
+    const version = f.graph.getVersion();
+    const preview = f.ctx.localScene.forOwner(Symbol('labels'));
+    preview.overrideNode(f.backdrop.id, {
+      transform: { width: 33, height: 29, x: 43, y: 92 },
+    });
+    expect(f.graph.getVersion()).toBe(version);
+    f.equalOracle();
+    preview.clear();
+    expect(f.equalOracle().labels).toEqual(first.labels);
+    f.live.tokenVersion++;
+    expect(f.owner.read()).not.toBe(first);
+    f.graph.addNode(
+      createTestNode('frame', {
+        transform: { x: 40, y: 30, width: 200, height: 100 },
+      }),
+    );
+    f.equalOracle();
     f.owner.dispose();
   });
 
-  it.each([500, 1000])(
-    'builds source ancestry once and projects overlapping changed labels once for %i sections',
-    (depth) => {
-      const f = fixture();
-      let parent: string | null = null;
-      const ids: string[] = [];
-      for (let i = 0; i < depth; i++) {
-        const section = createTestNode('section', {
-          transform: {
-            x: 0.125,
-            y: 0.25,
-            width: 200,
-            height: 100,
-            rotation: 0,
+  it('builds source ancestry once and projects overlapping changes once for 1,000 sections', () => {
+    const depth = 1_000;
+    const f = fixture();
+    let parent: string | null = null;
+    const ids: string[] = [];
+    for (let i = 0; i < depth; i++) {
+      const section = createTestNode('section', {
+        transform: {
+          x: 0.125,
+          y: 0.25,
+          width: 200,
+          height: 100,
+          rotation: 0,
+        },
+      });
+      f.graph.addNode(section, parent);
+      parent = section.id;
+      ids.push(section.id);
+    }
+    const originalProjection =
+      instanceProjectionModule.effectiveInstanceRootGraph;
+    const graphs: ReturnType<typeof effectiveInstanceRootGraph>[] = [];
+    const projectionSpy = vi
+      .spyOn(instanceProjectionModule, 'effectiveInstanceRootGraph')
+      .mockImplementation((input) => {
+        const projected = originalProjection(input);
+        vi.spyOn(projected, 'getParent');
+        vi.spyOn(projected, 'getAllNodes');
+        graphs.push(projected);
+        return projected;
+      });
+    const boxSpy = vi.spyOn(worldBoxModule, 'effectiveWorldBox');
+    const initial = f.owner.read();
+    expect(boxSpy).toHaveBeenCalledTimes(depth + 4);
+    const ownerGraph = graphs[0]!;
+    // One eligibility parent read and one unique forest ascent read per label.
+    // Never sum(label depth). The scan reads the concrete effective graph and
+    // resolves only the nodes their type admits, so the nested frame the
+    // type check refuses costs the resolved graph nothing.
+    expect(ownerGraph.getParent).toHaveBeenCalledTimes(2 * (depth + 4));
+    expect(ownerGraph.getAllNodes).not.toHaveBeenCalled();
+    expect(initial.labels).toEqual(f.oracle().labels);
+    boxSpy.mockClear();
+    vi.mocked(ownerGraph.getParent).mockClear();
+    vi.mocked(ownerGraph.getAllNodes).mockClear();
+    f.live.presence = {
+      gestureId: 'overlap',
+      kind: 'local-transform',
+      nodeIds: [ids[0]!, ids[depth / 2]!],
+      overrides: new Map([
+        [
+          ids[0]!,
+          {
+            transform: {
+              ...f.graph.getNode(ids[0]!)!.components.transform,
+              x: 12.125,
+              y: 22.75,
+            },
           },
-        });
-        f.graph.addNode(section, parent);
-        parent = section.id;
-        ids.push(section.id);
-      }
-      const originalProjection =
-        instanceProjectionModule.effectiveInstanceRootGraph;
-      const graphs: ReturnType<typeof effectiveInstanceRootGraph>[] = [];
-      const projectionSpy = vi
-        .spyOn(instanceProjectionModule, 'effectiveInstanceRootGraph')
-        .mockImplementation((input) => {
-          const projected = originalProjection(input);
-          vi.spyOn(projected, 'getParent');
-          vi.spyOn(projected, 'getAllNodes');
-          graphs.push(projected);
-          return projected;
-        });
-      const boxSpy = vi.spyOn(worldBoxModule, 'effectiveWorldBox');
-      const initial = f.owner.read();
-      expect(boxSpy).toHaveBeenCalledTimes(depth + 4);
-      const ownerGraph = graphs[0]!;
-      // One eligibility parent read and one unique forest ascent read per label.
-      // Never sum(label depth). The scan reads the concrete effective graph and
-      // resolves only the nodes their type admits, so the nested frame the
-      // type check refuses costs the resolved graph nothing.
-      expect(ownerGraph.getParent).toHaveBeenCalledTimes(2 * (depth + 4));
-      expect(ownerGraph.getAllNodes).not.toHaveBeenCalled();
-      expect(initial.labels).toEqual(f.oracle().labels);
-      boxSpy.mockClear();
-      vi.mocked(ownerGraph.getParent).mockClear();
-      vi.mocked(ownerGraph.getAllNodes).mockClear();
-      f.live.presence = {
-        gestureId: 'overlap',
-        kind: 'local-transform',
-        nodeIds: [ids[0]!, ids[depth / 2]!],
-        overrides: new Map([
-          [
-            ids[0]!,
-            {
-              transform: {
-                ...f.graph.getNode(ids[0]!)!.components.transform,
-                x: 12.125,
-                y: 22.75,
-              },
+        ],
+        [
+          ids[depth / 2]!,
+          {
+            transform: {
+              ...f.graph.getNode(ids[depth / 2]!)!.components.transform,
+              x: 2.375,
+              y: 8.625,
             },
-          ],
-          [
-            ids[depth / 2]!,
-            {
-              transform: {
-                ...f.graph.getNode(ids[depth / 2]!)!.components.transform,
-                x: 2.375,
-                y: 8.625,
-              },
-            },
-          ],
-        ]),
-      };
-      const moved = f.owner.read();
-      expect(boxSpy).toHaveBeenCalledTimes(depth);
-      const projectedIds = boxSpy.mock.calls.map((call) => call[3]);
-      expect(new Set(projectedIds).size).toBe(depth);
-      expect(ownerGraph.getParent).not.toHaveBeenCalled();
-      expect(ownerGraph.getAllNodes).not.toHaveBeenCalled();
-      expect(moved.labels).toEqual(f.oracle().labels);
-      boxSpy.mockClear();
-      const overrideRead = vi
-        .spyOn(f.live.presence.overrides, 'get')
-        .mockImplementation(() => {
-          throw Error('rescanned immutable presence');
-        });
-      expect(f.owner.read()).toBe(moved);
-      expect(overrideRead).not.toHaveBeenCalled();
-      expect(boxSpy).not.toHaveBeenCalled();
-      overrideRead.mockRestore();
-      projectionSpy.mockRestore();
-      boxSpy.mockRestore();
-      f.owner.dispose();
-    },
-  );
+          },
+        ],
+      ]),
+    };
+    const moved = f.owner.read();
+    expect(boxSpy).toHaveBeenCalledTimes(depth);
+    const projectedIds = boxSpy.mock.calls.map((call) => call[3]);
+    expect(new Set(projectedIds).size).toBe(depth);
+    expect(ownerGraph.getParent).not.toHaveBeenCalled();
+    expect(ownerGraph.getAllNodes).not.toHaveBeenCalled();
+    expect(moved.labels).toEqual(f.oracle().labels);
+    boxSpy.mockClear();
+    const overrideRead = vi
+      .spyOn(f.live.presence.overrides, 'get')
+      .mockImplementation(() => {
+        throw Error('rescanned immutable presence');
+      });
+    expect(f.owner.read()).toBe(moved);
+    expect(overrideRead).not.toHaveBeenCalled();
+    expect(boxSpy).not.toHaveBeenCalled();
+    overrideRead.mockRestore();
+    projectionSpy.mockRestore();
+    boxSpy.mockRestore();
+    f.owner.dispose();
+  });
   it('ignores late LocalScene/component notifications after swap and disposes every active subscription once', () => {
     const f = fixture();
     const local: ((change: LocalSceneChange) => void)[] = [],

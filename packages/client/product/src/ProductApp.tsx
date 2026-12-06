@@ -3,7 +3,6 @@ import {
   AnalyticsAccountPresence,
   OfflineAnalyticsCollectionLifetime,
 } from '@/features/product-analytics/ProductAnalyticsLifetime';
-import { useQueryClient } from '@tanstack/react-query';
 import { LoadingScreen } from '@/shared/app-shell/layouts/LoadingScreen';
 import { flushSync } from 'react-dom';
 import { OverlayProvider } from '@repo/ui-kit/overlays';
@@ -23,7 +22,7 @@ import {
 } from '@/features/product-access/useProductAccess';
 import { FullAccessRequired } from '@/features/product-access/ProductCapabilityBoundary';
 import { createAcquisitionContext } from '@/shared/acquisition/createAcquisitionContext';
-import { useRetireProductQueries } from '@/features/auth/queries/useRetireProductQueries';
+import { useProductQueryLifetime } from '@/features/auth/queries/useProductQueryLifetime';
 import type { ProductServices } from './composition';
 import { editorWorkspaceRef } from '@/navigation/workspaceRoutes';
 import {
@@ -486,6 +485,7 @@ function ProductEditorLifetime({
   children: ReactNode;
   documents: WorkspaceDocumentService;
 }) {
+  const { route } = useNavigation();
   const cloud = useProductCapability('cloud-projects');
   const [documentFetch] = useState(() => createAuthorizedFetch(auth.session));
   const session = useSession();
@@ -538,6 +538,7 @@ function ProductEditorLifetime({
       }
     >
       <EditorSpaceProvider
+        canvasPresentationEnabled={route.screen === 'editor'}
         persistence={{
           ownerId,
           content: {
@@ -843,8 +844,7 @@ function ProductServiceAcquisition({
   context: ProductRuntimeContext;
   publishRuntime: PublishProductRuntime;
 }) {
-  const queryClient = useQueryClient();
-  const retireQueries = useRetireProductQueries();
+  const { queryClient, retireQueries } = useProductQueryLifetime();
   const transitions = useOptionalAuthTransitions();
   const full = context.kind === 'online' && context.access.edition === 'pro';
   if (!full && !getClientHost().localLibrary) return <LocalHostUnavailable />;

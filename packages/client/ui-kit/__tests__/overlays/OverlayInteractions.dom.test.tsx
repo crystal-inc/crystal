@@ -50,7 +50,13 @@ function Panel({
   );
 }
 
-function Nested({ disabled = false }: { disabled?: boolean }) {
+function Nested({
+  disabled = false,
+  onClose,
+}: {
+  disabled?: boolean;
+  onClose: () => void;
+}) {
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   return (
@@ -61,7 +67,10 @@ function Nested({ disabled = false }: { disabled?: boolean }) {
       {open && trigger && (
         <Panel
           trigger={trigger}
-          close={() => setOpen(false)}
+          close={() => {
+            onClose();
+            setOpen(false);
+          }}
           disabled={disabled}
           label='Child draft'
         />
@@ -73,9 +82,11 @@ function Nested({ disabled = false }: { disabled?: boolean }) {
 function NestedHarness({
   disabled = false,
   down,
+  onCloseRequest,
 }: {
   disabled?: boolean;
   down: () => void;
+  onCloseRequest: (overlay: 'child' | 'parent') => void;
 }) {
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -89,8 +100,17 @@ function NestedHarness({
         <canvas aria-label='Canvas' onPointerDown={down} />
       </div>
       {open && trigger && (
-        <Panel trigger={trigger} close={() => setOpen(false)}>
-          <Nested disabled={disabled} />
+        <Panel
+          trigger={trigger}
+          close={() => {
+            onCloseRequest('parent');
+            setOpen(false);
+          }}
+        >
+          <Nested
+            disabled={disabled}
+            onClose={() => onCloseRequest('child')}
+          />
         </Panel>
       )}
     </>
@@ -104,6 +124,7 @@ function Harness({
   refuseClose = false,
   hover,
   focus,
+  onCloseRequest,
 }: {
   down: () => void;
   click: () => void;
@@ -111,6 +132,7 @@ function Harness({
   refuseClose?: boolean;
   hover?: () => void;
   focus?: () => void;
+  onCloseRequest?: () => void;
 }) {
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -144,6 +166,7 @@ function Harness({
           trigger={trigger}
           disabled={disabled}
           close={() => {
+            onCloseRequest?.();
             if (!refuseClose) setOpen(false);
           }}
         />
@@ -153,7 +176,7 @@ function Harness({
 }
 
 describe('overlay interactions', () => {
-  it('dismisses before native canvas input and consumes the click after unmount', async () => {
+  it('keeps the draft on its trigger and consumes the first canvas press while dismissing', async () => {
     const user = userEvent.setup();
     const down = vi.fn();
     const click = vi.fn();
@@ -163,95 +186,114 @@ describe('overlay interactions', () => {
         <Harness down={down} click={click} focus={focus} />
       </OverlayProvider>,
     );
-    await user.click(screen.getByRole('button', { name: 'Open' }));
-    await user.click(screen.getByLabelText('Canvas'));
+    const trigger = screen.getByRole('button', { name: 'Open' });
+    await user.click(trigger);
+    const draft = screen.getByLabelText('Draft');
+    await user.type(draft, 'pending');
+    await user.click(trigger);
+    expect(screen.getByLabelText('Draft')).toBe(draft);
+    expect(draft).toHaveProperty('value', 'pending');
+
+    const canvas = screen.getByLabelText('Canvas');
+    await user.click(canvas);
     expect(screen.queryByLabelText('Draft')).toBeNull();
     expect(down).not.toHaveBeenCalled();
     expect(click).not.toHaveBeenCalled();
     expect(focus).not.toHaveBeenCalled();
-    await user.click(screen.getByLabelText('Canvas'));
+
+    await user.click(canvas);
     expect(down).toHaveBeenCalledTimes(1);
     expect(click).toHaveBeenCalledTimes(1);
     expect(focus).toHaveBeenCalledTimes(1);
   });
 
-  it('preserves a draft when its trigger is separate from its placement rectangle', async () => {
-    const user = userEvent.setup();
-    render(
-      <OverlayProvider>
-        <Harness down={() => {}} click={() => {}} />
-      </OverlayProvider>,
-    );
-    await user.click(screen.getByRole('button', { name: 'Open' }));
-    await user.type(screen.getByLabelText('Draft'), 'pending');
-    await user.click(screen.getByRole('button', { name: 'Open' }));
-    expect(screen.getByLabelText('Draft')).toHaveProperty('value', 'pending');
-  });
-
-  it('still consumes the canvas press when the owner refuses to close', async () => {
+  it('lets sampling reach the canvas and consumes presses when a dismissible owner refuses to close', async () => {
     const user = userEvent.setup();
     const down = vi.fn();
-    render(
+    const click = vi.fn();
+    const onCloseRequest = vi.fn();
+    const surface = (disabled: boolean) => (
       <OverlayProvider>
-        <Harness down={down} click={() => {}} refuseClose />
-      </OverlayProvider>,
+        <Harness
+          down={down}
+          click={click}
+          disabled={disabled}
+          refuseClose={!disabled}
+          onCloseRequest={onCloseRequest}
+        />
+      </OverlayProvider>
     );
+    const mounted = render(surface(true));
     await user.click(screen.getByRole('button', { name: 'Open' }));
-    await user.click(screen.getByLabelText('Canvas'));
-    expect(screen.getByLabelText('Draft')).toBeTruthy();
-    expect(down).not.toHaveBeenCalled();
-  });
-
-  it('allows intentional canvas input while outside dismissal is disabled for sampling', async () => {
-    const user = userEvent.setup();
-    const down = vi.fn();
-    render(
-      <OverlayProvider>
-        <Harness down={down} click={() => {}} disabled />
-      </OverlayProvider>,
-    );
-    await user.click(screen.getByRole('button', { name: 'Open' }));
-    await user.click(screen.getByLabelText('Canvas'));
-    expect(screen.getByLabelText('Draft')).toBeTruthy();
+    const canvas = screen.getByLabelText('Canvas');
+    const draft = screen.getByLabelText('Draft');
+    await user.click(canvas);
+    expect(screen.getByLabelText('Draft')).toBe(draft);
     expect(down).toHaveBeenCalledTimes(1);
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(onCloseRequest).not.toHaveBeenCalled();
+
+    mounted.rerender(surface(false));
+    expect(screen.getByLabelText('Canvas')).toBe(canvas);
+    expect(screen.getByLabelText('Draft')).toBe(draft);
+    down.mockClear();
+    click.mockClear();
+    await user.click(canvas);
+    expect(screen.getByLabelText('Draft')).toBe(draft);
+    expect(onCloseRequest).toHaveBeenCalledOnce();
+    expect(down).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
   });
 
-  it('keeps a parent while using a portaled child, closes only the child on Escape, and closes the family from canvas', async () => {
+  it('keeps nested sampling open, closes only the child on Escape, and closes the family from canvas', async () => {
     const user = userEvent.setup();
     const down = vi.fn();
-    render(
+    const closeRequests: ('child' | 'parent')[] = [];
+    const surface = (disabled: boolean) => (
       <OverlayProvider>
-        <NestedHarness down={down} />
-      </OverlayProvider>,
+        <NestedHarness
+          down={down}
+          disabled={disabled}
+          onCloseRequest={(overlay) => closeRequests.push(overlay)}
+        />
+      </OverlayProvider>
     );
+    const mounted = render(surface(true));
     await user.click(screen.getByRole('button', { name: 'Parent' }));
     await user.click(screen.getByRole('button', { name: 'Child' }));
-    await user.type(screen.getByLabelText('Child draft'), 'nested');
-    expect(screen.getByLabelText('Draft')).toBeTruthy();
+    const parentDraft = screen.getByLabelText('Draft');
+    const childDraft = screen.getByLabelText('Child draft');
+    const canvas = screen.getByLabelText('Canvas');
+    await user.click(canvas);
+    expect(screen.getByLabelText('Draft')).toBe(parentDraft);
+    expect(screen.getByLabelText('Child draft')).toBe(childDraft);
+    expect(down).toHaveBeenCalledTimes(1);
+    expect(closeRequests).toEqual([]);
+    down.mockClear();
+
+    mounted.rerender(surface(false));
+    expect(screen.getByLabelText('Child draft')).toBe(childDraft);
+    await user.type(childDraft, 'nested');
+    expect(screen.getByLabelText('Draft')).toBe(parentDraft);
     await user.keyboard('{Escape}');
     expect(screen.queryByLabelText('Child draft')).toBeNull();
-    expect(screen.getByLabelText('Draft')).toBeTruthy();
+    expect(screen.getByLabelText('Draft')).toBe(parentDraft);
+    expect(closeRequests).toEqual(['child']);
+    closeRequests.length = 0;
+
     await user.click(screen.getByRole('button', { name: 'Child' }));
-    await user.click(screen.getByLabelText('Canvas'));
+    const reopened = screen.getByLabelText('Child draft');
+    expect(reopened).not.toBe(childDraft);
+    expect(reopened).toHaveProperty('value', '');
+    expect(screen.getByLabelText('Draft')).toBe(parentDraft);
+    await user.type(reopened, 'reopened');
+    expect(reopened).toHaveProperty('value', 'reopened');
+
+    await user.click(canvas);
     expect(screen.queryByLabelText('Draft')).toBeNull();
     expect(screen.queryByLabelText('Child draft')).toBeNull();
+    expect(closeRequests).toEqual(['child', 'parent']);
     expect(down).not.toHaveBeenCalled();
-  });
-
-  it('allows nested sampling without dismissing its parent', async () => {
-    const user = userEvent.setup();
-    const down = vi.fn();
-    render(
-      <OverlayProvider>
-        <NestedHarness down={down} disabled />
-      </OverlayProvider>,
-    );
-    await user.click(screen.getByRole('button', { name: 'Parent' }));
-    await user.click(screen.getByRole('button', { name: 'Child' }));
-    await user.click(screen.getByLabelText('Canvas'));
-    expect(screen.getByLabelText('Draft')).toBeTruthy();
-    expect(screen.getByLabelText('Child draft')).toBeTruthy();
-    expect(down).toHaveBeenCalledTimes(1);
   });
 
   it('restores hover after releasing the dismissal press and survives StrictMode lifecycle replay', async () => {

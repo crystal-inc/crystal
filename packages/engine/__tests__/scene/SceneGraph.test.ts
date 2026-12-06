@@ -183,7 +183,7 @@ describe('SceneGraph MVP', () => {
   });
 
   describe('addNode / getNode', () => {
-    it('stores and retrieves a node via shadow', () => {
+    it('publishes partial transforms with shared appearance and rejects a duplicate without changing the shadow', () => {
       const { graph } = freshGraph();
       graph.addNode(makeRect('a'));
       const node = graph.getNode('a');
@@ -196,9 +196,31 @@ describe('SceneGraph MVP', () => {
         height: 50,
         rotation: 0,
       });
+
+      const onNodeChange = vi.fn();
+      graph.subscribeNode('a', onNodeChange);
+      graph.updateComponent('a', 'transform', { x: 42 });
+      const updated = graph.getNode('a');
+      expect(updated).not.toBe(node);
+      expect(updated?.components.transform).toEqual({
+        x: 42,
+        y: 0,
+        width: 100,
+        height: 50,
+        rotation: 0,
+      });
+      expect(updated?.components.appearance).toBe(node?.components.appearance);
+      expect(onNodeChange).toHaveBeenCalledTimes(1);
+
+      const duplicate = makeRect('a');
+      duplicate.name = 'Replacement';
+      expect(() => graph.addNode(duplicate)).toThrow(/already exists/);
+      expect(graph.getAllNodes().size).toBe(1);
+      expect(graph.getNode('a')).toBe(updated);
+      expect(onNodeChange).toHaveBeenCalledTimes(1);
     });
 
-    it('can preserve a click-created fractional position while rounding its size', () => {
+    it('rounds ordinary writes and preserves only an opt-in fractional click position', () => {
       const { graph } = freshGraph();
       const node = makeRect('a');
       node.components.transform = {
@@ -220,31 +242,45 @@ describe('SceneGraph MVP', () => {
         height: 51,
         rotation: 0,
       });
-    });
 
-    it('rounds fractional position and size for an ordinary add', () => {
-      const { graph } = freshGraph();
-      const node = makeRect('a');
-      node.components.transform = {
-        ...node.components.transform,
-        x: 10.25,
-        y: 20.75,
-        width: 100.4,
-        height: 50.6,
-      };
-
-      graph.addNode(node);
-
-      expect(graph.getNode('a')?.components.transform).toEqual({
+      graph.addNode({
+        ...makeRect('ordinary'),
+        components: {
+          ...node.components,
+          transform: {
+            x: 10.25,
+            y: 20.75,
+            width: 100.4,
+            height: 50.6,
+            rotation: 0,
+          },
+        },
+      });
+      expect(graph.getNode('ordinary')?.components.transform).toEqual({
         x: 10,
         y: 21,
         width: 100,
         height: 51,
         rotation: 0,
       });
+
+      graph.updateComponent('ordinary', 'transform', {
+        x: 21.25,
+        y: -8.75,
+        width: 103.6,
+        height: 48.4,
+      });
+      expect(graph.getNode('ordinary')?.components.transform).toEqual({
+        x: 21,
+        y: -9,
+        width: 104,
+        height: 48,
+        rotation: 0,
+      });
+      expect(graph.getNode('a')?.components.transform.x).toBe(10.25);
     });
 
-    it('preserves exact line transforms by node-type policy', () => {
+    it('preserves exact line transforms on both initial insertion and later updates', () => {
       const { graph } = freshGraph();
       const geometry = canonicalLinearSegment(
         { x: 10.25, y: 20.75 },
@@ -261,13 +297,24 @@ describe('SceneGraph MVP', () => {
       expect(graph.getNode(node.id)?.components.transform).toEqual(
         geometry.transform,
       );
-    });
 
-    it('throws in dev on duplicate ids', () => {
-      const { graph } = freshGraph();
-      graph.addNode(makeRect('a'));
-      expect(() => graph.addNode(makeRect('a'))).toThrow(/already exists/);
-      expect(graph.getAllNodes().size).toBe(1);
+      graph.updateComponent(node.id, 'transform', {
+        x: 11.25,
+        y: 21.75,
+        width: 100.4,
+        height: 1.25,
+        rotation: 26.56505117707799,
+        flipHorizontal: true,
+      });
+      const transform = graph.getNode(node.id)!.components.transform;
+      expect(transform).toMatchObject({
+        x: 11.25,
+        y: 21.75,
+        width: 100.4,
+        height: 1.25,
+        flipHorizontal: true,
+      });
+      expect(transform.rotation).toBeCloseTo(26.56505117707799, 12);
     });
 
     it('reads authoritative node and hierarchy state inside an outer transaction', () => {
@@ -306,81 +353,8 @@ describe('SceneGraph MVP', () => {
     });
   });
 
-  describe('updateComponent — transform', () => {
-    it('updates a partial and reflects in shadow', () => {
-      const { graph } = freshGraph();
-      graph.addNode(makeRect('a'));
-      graph.updateComponent('a', 'transform', { x: 42 });
-      expect(graph.getNode('a')?.components.transform.x).toBe(42);
-      // Untouched fields preserved
-      expect(graph.getNode('a')?.components.transform.width).toBe(100);
-    });
-
-    it('structural sharing — appearance reference preserved when transform changes', () => {
-      const { graph } = freshGraph();
-      graph.addNode(makeRect('a'));
-      const first = graph.getNode('a')!;
-      graph.updateComponent('a', 'transform', { x: 42 });
-      const second = graph.getNode('a')!;
-      expect(Object.is(first, second)).toBe(false);
-      expect(
-        Object.is(first.components.appearance, second.components.appearance),
-      ).toBe(true);
-    });
-
-    it('rounds ordinary updates', () => {
-      const { graph } = freshGraph();
-      graph.addNode(makeRect('a'));
-
-      graph.updateComponent('a', 'transform', {
-        x: 10.25,
-        y: 20.75,
-        width: 100.4,
-        height: 50.6,
-      });
-      expect(graph.getNode('a')?.components.transform).toMatchObject({
-        x: 10,
-        y: 21,
-        width: 100,
-        height: 51,
-      });
-    });
-
-    it('preserves exact line transform updates by node-type policy', () => {
-      const { graph } = freshGraph();
-      const line = createNode('line', {
-        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      });
-      graph.addNode(line);
-      graph.updateComponent(line.id, 'transform', {
-        x: 11.25,
-        y: 21.75,
-        width: 100.4,
-        height: 1.25,
-        rotation: 26.56505117707799,
-        flipHorizontal: true,
-      });
-      const transform = graph.getNode(line.id)!.components.transform;
-      expect(transform).toMatchObject({
-        x: 11.25,
-        y: 21.75,
-        width: 100.4,
-        height: 1.25,
-        flipHorizontal: true,
-      });
-      expect(transform.rotation).toBeCloseTo(26.56505117707799, 12);
-    });
-  });
-
   describe('removeNode', () => {
-    it('removes a node and clears from shadow', () => {
-      const { graph } = freshGraph();
-      graph.addNode(makeRect('a'));
-      graph.removeNode('a');
-      expect(graph.getNode('a')).toBeUndefined();
-    });
-
-    it('removes descendants recursively', () => {
+    it('removes descendants through ordinary removal and through a batch that changes the hierarchy', () => {
       const { graph } = freshGraph();
       graph.addNode(makeRect('parent'));
       graph.addNode(makeRect('child'), 'parent');
@@ -389,10 +363,8 @@ describe('SceneGraph MVP', () => {
       expect(graph.getNode('parent')).toBeUndefined();
       expect(graph.getNode('child')).toBeUndefined();
       expect(graph.getNode('grandchild')).toBeUndefined();
-    });
+      expect(graph.getRootIds()).toEqual([]);
 
-    it('removes each subtree when one write removes several, after moving another', () => {
-      const { graph } = freshGraph();
       for (const id of ['a', 'b', 'c']) graph.addNode(makeRect(id));
       graph.addNode(makeRect('a1'), 'a');
       graph.addNode(makeRect('b1'), 'b');
@@ -410,48 +382,63 @@ describe('SceneGraph MVP', () => {
   });
 
   describe('hierarchy', () => {
-    it('getRootIds returns root-level nodes', () => {
+    it('projects ordinary nested entries, reparenting, and leaf removal', () => {
       const { graph } = freshGraph();
       graph.addNode(makeRect('a'));
       graph.addNode(makeRect('b'));
-      expect(graph.getRootIds()).toEqual(expect.arrayContaining(['a', 'b']));
-    });
+      graph.addNode(makeRect('c1'), 'a');
+      graph.addNode(makeRect('c2'), 'a');
+      expect(graph.getRootIds()).toEqual(['a', 'b']);
+      expect(graph.getChildren('a').map((node) => node.id)).toEqual([
+        'c1',
+        'c2',
+      ]);
+      expect(graph.getParent('a')).toBeNull();
+      expect(graph.getParent('c1')?.id).toBe('a');
 
-    it('getChildren returns ordered children', () => {
-      const { graph } = freshGraph();
-      graph.addNode(makeRect('parent'));
-      graph.addNode(makeRect('c1'), 'parent');
-      graph.addNode(makeRect('c2'), 'parent');
-      const kids = graph.getChildren('parent').map((n) => n.id);
-      expect(kids).toEqual(['c1', 'c2']);
-    });
+      graph.moveNode('c1', 'b');
+      expect(graph.getChildren('a').map((node) => node.id)).toEqual(['c2']);
+      expect(graph.getChildren('b').map((node) => node.id)).toEqual(['c1']);
+      expect(graph.getParent('c1')?.id).toBe('b');
 
-    it('getParent walks the parent-link', () => {
-      const { graph } = freshGraph();
-      graph.addNode(makeRect('p'));
-      graph.addNode(makeRect('c'), 'p');
-      expect(graph.getParent('c')?.id).toBe('p');
-      expect(graph.getParent('p')).toBeNull();
+      graph.moveNode('c2', 'b');
+      expect(graph.getChildren('a')).toHaveLength(0);
+      expect(graph.getChildren('b').map((node) => node.id)).toEqual([
+        'c1',
+        'c2',
+      ]);
+      graph.removeNode('a');
+      expect(graph.getNode('a')).toBeUndefined();
+      expect(graph.getRootIds()).toEqual(['b']);
     });
   });
 
   describe('moveNode', () => {
-    it('reparents a node', () => {
+    it('publishes sorted frame-child indexes through add, removal and reparenting', () => {
       const { graph } = freshGraph();
-      graph.addNode(makeRect('a'));
-      graph.addNode(makeRect('b'));
-      graph.addNode(makeRect('c'), 'a');
-      graph.moveNode('c', 'b');
-      expect(graph.getParent('c')?.id).toBe('b');
-      expect(graph.getChildren('a')).toHaveLength(0);
-      expect(graph.getChildren('b').map((n) => n.id)).toEqual(['c']);
-    });
-
-    it('reports the previous and current parent to lifecycle indexes', () => {
-      const { graph } = freshGraph();
-      graph.addNode(makeFrame('a'));
       graph.addNode(makeFrame('b'));
+      graph.addNode(makeFrame('a'));
       graph.addNode(makeRect('c'), 'a');
+      graph.addNode(makeRect('e'), 'a');
+      graph.addNode(makeRect('d'), 'a');
+      expect(graph.getChildIds('a')).toEqual(['c', 'e', 'd']);
+      expect(graph.getChildEntries(null).map(({ id }) => id)).toEqual([
+        'b',
+        'a',
+      ]);
+      expect(graph.getChildEntries('c')).toEqual([]);
+      const entries = graph.getChildEntries('a');
+      expect(entries.map(({ id }) => id)).toEqual(['c', 'e', 'd']);
+      expect(
+        entries.every(
+          ({ index }) => typeof index === 'string' && index.length > 0,
+        ),
+      ).toBe(true);
+      expect(entries[0]!.index < entries[1]!.index).toBe(true);
+      expect(entries[1]!.index < entries[2]!.index).toBe(true);
+
+      graph.removeNode('e');
+      expect(graph.getChildIds('a')).toEqual(['c', 'd']);
       const moves: Array<readonly [string, string | null, string | null]> = [];
       graph.setHooks({
         onNodeReparented: (id, previousParentId, parentId) => {
@@ -462,6 +449,11 @@ describe('SceneGraph MVP', () => {
       graph.moveNode('c', 'b');
 
       expect(moves).toEqual([['c', 'a', 'b']]);
+      expect(graph.getChildIds('a')).toEqual(['d']);
+      expect(graph.getChildIds('b')).toEqual(['c']);
+      graph.moveNode('d', 'b');
+      expect(graph.getChildIds('a')).toEqual([]);
+      expect(graph.getChildIds('b')).toEqual(['c', 'd']);
     });
 
     it('preserves caller-provided order when several moves into a freshly added parent run inside one batchUpdate', () => {
@@ -508,46 +500,7 @@ describe('SceneGraph MVP', () => {
     });
   });
 
-  describe('getChildIds reflects the authoritative parent-link index', () => {
-    // Hierarchy is stored only via `sys:parentId + sys:index` on each child.
-    // `graph.getChildIds(parentId)` sorts the live `byParent` index; every
-    // structural mutation must keep that index consistent.
-    it('populates children on initial add under a frame', () => {
-      const { graph } = freshGraph();
-      graph.addNode(makeFrame('f'));
-      graph.addNode(makeRect('a'), 'f');
-      graph.addNode(makeRect('b'), 'f');
-      expect([...graph.getChildIds('f')]).toEqual(['a', 'b']);
-    });
-
-    it('updates the source frame on reparent (child removed from old parent)', () => {
-      const { graph } = freshGraph();
-      graph.addNode(makeFrame('src'));
-      graph.addNode(makeFrame('dst'));
-      graph.addNode(makeRect('a'), 'src');
-      graph.moveNode('a', 'dst');
-      expect([...graph.getChildIds('src')]).toEqual([]);
-      expect([...graph.getChildIds('dst')]).toEqual(['a']);
-    });
-
-    it('removes ids when a child is deleted', () => {
-      const { graph } = freshGraph();
-      graph.addNode(makeFrame('f'));
-      graph.addNode(makeRect('a'), 'f');
-      graph.addNode(makeRect('b'), 'f');
-      graph.removeNode('a');
-      expect([...graph.getChildIds('f')]).toEqual(['b']);
-    });
-  });
-
   describe('version counters', () => {
-    it('getVersion bumps once per batched transaction', () => {
-      const { graph } = freshGraph();
-      const before = graph.getVersion();
-      graph.addNode(makeRect('a'));
-      expect(graph.getVersion()).toBeGreaterThan(before);
-    });
-
     it('getStructuralVersion bumps on add/remove/reparent', () => {
       const { graph } = freshGraph();
       const initial = graph.getStructuralVersion();
@@ -564,23 +517,21 @@ describe('SceneGraph MVP', () => {
   });
 
   describe('getRecentNodeChanges', () => {
-    it('subscribeAll callback receives the batch-local dirty ids', () => {
-      const { graph } = freshGraph();
-      let dirtyAtCallback: ReadonlySet<string> | undefined;
-      graph.subscribeAll((dirty) => {
-        dirtyAtCallback = new Set(dirty);
-      });
-      graph.addNode(makeRect('a'));
-      expect([...(dirtyAtCallback ?? [])]).toContain('a');
-    });
-
-    it('ids survive the observer fan-out so a polling consumer can read them', () => {
+    it('publishes structure and batch-local dirty ids, then retains them for polling', () => {
       // The renderer's DirtyTracker polls getRecentNodeChanges() on the
       // next rAF tick — AFTER the observer has fired. The set must still
       // carry the ids added during the batch; otherwise the renderer never
       // notices a new node and no shape is created.
       const { graph } = freshGraph();
+      const onStructure = vi.fn();
+      graph.subscribeStructure(onStructure);
+      const dirtyBatches: ReadonlySet<string>[] = [];
+      graph.subscribeAll((dirty) => dirtyBatches.push(new Set(dirty)));
+      const before = graph.getVersion();
       graph.addNode(makeRect('a'));
+      expect(graph.getVersion()).toBeGreaterThan(before);
+      expect(onStructure).toHaveBeenCalledWith({ added: ['a'], removed: [] });
+      expect(dirtyBatches).toEqual([new Set(['a'])]);
       graph.addNode(makeRect('b'));
       const seen = new Set(graph.getRecentNodeChanges().keys());
       expect(seen.has('a')).toBe(true);
@@ -589,15 +540,6 @@ describe('SceneGraph MVP', () => {
   });
 
   describe('subscribeNode', () => {
-    it('fires on the specific node change', () => {
-      const { graph } = freshGraph();
-      graph.addNode(makeRect('a'));
-      const cb = vi.fn();
-      graph.subscribeNode('a', cb);
-      graph.updateComponent('a', 'transform', { x: 5 });
-      expect(cb).toHaveBeenCalled();
-    });
-
     it('node subscriber sees fresh getChildIds for the affected parent', () => {
       const { graph } = freshGraph();
       graph.addNode(makeRect('parent'));
@@ -611,21 +553,13 @@ describe('SceneGraph MVP', () => {
     });
   });
 
-  describe('subscribeStructure', () => {
-    it('fires with added ids on addNode', () => {
-      const { graph } = freshGraph();
-      const cb = vi.fn();
-      graph.subscribeStructure(cb);
-      graph.addNode(makeRect('a'));
-      expect(cb).toHaveBeenCalledWith({ added: ['a'], removed: [] });
-    });
-  });
-
   describe('subscribeAll', () => {
-    it('classifies only pure transform batches as transform-only', () => {
+    it('publishes a mixed edit once with all dirty nodes and only marks pure transforms as transform-only', () => {
       const { graph } = freshGraph();
-      const batches: boolean[] = [];
-      graph.subscribeAll((_dirty, info) => batches.push(info.transformOnly));
+      const batches: { dirty: string[]; transformOnly: boolean }[] = [];
+      graph.subscribeAll((dirty, info) => {
+        batches.push({ dirty: [...dirty].sort(), transformOnly: info.transformOnly });
+      });
 
       graph.addNode(makeRect('a'));
       graph.updateComponent('a', 'transform', { x: 5 });
@@ -637,22 +571,15 @@ describe('SceneGraph MVP', () => {
       });
       graph.removeNode('a');
 
-      expect(batches).toEqual([false, true, false, false, false, false]);
-    });
-
-    it('fires once per observer batch with all dirty ids', () => {
-      const { graph } = freshGraph();
-      const cb = vi.fn();
-      graph.subscribeAll(cb);
+      expect(batches.map(({ transformOnly }) => transformOnly)).toEqual([
+        false, true, false, false, false, false,
+      ]);
+      const before = batches.length;
       graph.batchUpdate(() => {
-        graph.addNode(makeRect('a'));
         graph.addNode(makeRect('b'));
+        graph.addNode(makeRect('c'));
       });
-      expect(cb).toHaveBeenCalledTimes(1);
-      const [dirty] = cb.mock.calls[0]!;
-      expect([...(dirty as Set<string>)]).toEqual(
-        expect.arrayContaining(['a', 'b']),
-      );
+      expect(batches.slice(before)).toEqual([{ dirty: expect.arrayContaining(['b', 'c']), transformOnly: false }]);
     });
   });
 
@@ -693,62 +620,7 @@ describe('SceneGraph MVP', () => {
       });
     });
 
-    it('constraints — addNode carries it, updateComponent patches, removeComponent clears', () => {
-      const { graph } = freshGraph();
-      graph.addNode({
-        ...makeRect('a'),
-        components: {
-          ...makeRect('a').components,
-          constraints: { horizontal: 'stretch', vertical: 'scale' },
-        },
-      });
-      expect(graph.getNode('a')?.components.constraints).toEqual({
-        horizontal: 'stretch',
-        vertical: 'scale',
-      });
-
-      graph.updateComponent('a', 'constraints', {
-        horizontal: 'center',
-        vertical: 'max',
-      });
-      expect(graph.getNode('a')?.components.constraints).toEqual({
-        horizontal: 'center',
-        vertical: 'max',
-      });
-
-      graph.removeComponent('a', 'constraints');
-      expect(graph.getNode('a')?.components.constraints).toBeUndefined();
-    });
-
-    it('constraints — structural sharing: an unrelated edit keeps the same reference', () => {
-      const { graph } = freshGraph();
-      graph.addNode({
-        ...makeRect('a'),
-        components: {
-          ...makeRect('a').components,
-          constraints: { horizontal: 'max', vertical: 'min' },
-        },
-      });
-      const first = graph.getNode('a')!;
-      graph.updateComponent('a', 'transform', { x: 42 });
-      const second = graph.getNode('a')!;
-      expect(Object.is(first, second)).toBe(false);
-      expect(
-        Object.is(first.components.constraints, second.components.constraints),
-      ).toBe(true);
-    });
-
-    it('constraints — fails closed when the first write omits an axis', () => {
-      const { graph } = freshGraph();
-      graph.addNode(makeRect('a'));
-
-      expect(() =>
-        graph.updateComponent('a', 'constraints', { horizontal: 'center' }),
-      ).toThrow(SceneSchemaError);
-      expect(graph.getNode('a')?.components.constraints).toBeUndefined();
-    });
-
-    it('constraints — rejects an invalid initial record before changing Yjs state', () => {
+    it('validates constraint writes before publication and shares unchanged constraints', () => {
       const { ydoc, yNodes, graph } = freshGraph();
       const beforeStateVector = Y.encodeStateVector(ydoc);
       const malformed = {
@@ -758,10 +630,42 @@ describe('SceneGraph MVP', () => {
           constraints: { horizontal: 'invalid', vertical: 'center' },
         },
       } as unknown as BaseNode;
-
       expect(() => graph.addNode(malformed)).toThrow(SceneSchemaError);
       expect(yNodes.has('bad')).toBe(false);
       expect(Y.encodeStateVector(ydoc)).toEqual(beforeStateVector);
+
+      graph.addNode(makeRect('no-constraints'));
+      const beforePartialWrite = Y.encodeStateVector(ydoc);
+      expect(() =>
+        graph.updateComponent('no-constraints', 'constraints', { horizontal: 'center' }),
+      ).toThrow(SceneSchemaError);
+      expect(graph.getNode('no-constraints')?.components.constraints).toBeUndefined();
+      expect(Y.encodeStateVector(ydoc)).toEqual(beforePartialWrite);
+
+      graph.addNode({
+        ...makeRect('a'),
+        components: {
+          ...makeRect('a').components,
+          constraints: { horizontal: 'stretch', vertical: 'scale' },
+        },
+      });
+      const first = graph.getNode('a')!;
+      const constraints = first.components.constraints;
+      expect(constraints).toEqual({ horizontal: 'stretch', vertical: 'scale' });
+      graph.updateComponent('a', 'transform', { x: 42 });
+      const moved = graph.getNode('a')!;
+      expect(moved).not.toBe(first);
+      expect(moved.components.transform.x).toBe(42);
+      expect(moved.components.constraints).toBe(constraints);
+
+      graph.updateComponent('a', 'constraints', { horizontal: 'center', vertical: 'max' });
+      expect(graph.getNode('a')?.components.constraints).toEqual({
+        horizontal: 'center',
+        vertical: 'max',
+      });
+      expect(constraints).toEqual({ horizontal: 'stretch', vertical: 'scale' });
+      graph.removeComponent('a', 'constraints');
+      expect(graph.getNode('a')?.components.constraints).toBeUndefined();
     });
 
     it('constraints — rejects a malformed canonical record during shadow rebuild', () => {
@@ -777,7 +681,7 @@ describe('SceneGraph MVP', () => {
       expect(() => rebuildShadow(yNode)).toThrow(SceneSchemaError);
     });
 
-    it('layoutGrids — addNode carries it, updateComponent patches, removeComponent clears', () => {
+    it('adds and edits row, column and square grids and shares them on an unrelated move', () => {
       const { graph } = freshGraph();
       const columns = {
         pattern: 'columns' as const,
@@ -789,275 +693,116 @@ describe('SceneGraph MVP', () => {
         margin: 16,
         alignment: 'stretch' as const,
       };
+      const square = {
+        pattern: 'grid' as const,
+        visible: true,
+        color: { r: 0, g: 0, b: 0, a: 1 },
+        count: 0,
+        size: 24,
+        gutter: 0,
+        margin: 0,
+        alignment: 'stretch' as const,
+      };
       graph.addNode({
         ...makeRect('a'),
         components: {
           ...makeRect('a').components,
-          layoutGrids: { grids: [columns] },
+          layoutGrids: { grids: [columns, square] },
         },
       });
       expect(graph.getNode('a')?.components.layoutGrids).toEqual({
-        grids: [columns],
+        grids: [columns, square],
       });
 
-      const rows = { ...columns, pattern: 'rows' as const };
-      graph.updateComponent('a', 'layoutGrids', { grids: [columns, rows] });
-      expect(graph.getNode('a')?.components.layoutGrids?.grids).toHaveLength(2);
-      expect(
-        graph.getNode('a')?.components.layoutGrids?.grids[1]?.pattern,
-      ).toBe('rows');
+      const rows = { ...columns, pattern: 'rows' as const, size: 72 };
+      graph.updateComponent('a', 'layoutGrids', { grids: [columns, rows, square] });
+      const first = graph.getNode('a')!;
+      expect(first.components.layoutGrids?.grids).toEqual([columns, rows, square]);
+      graph.updateComponent('a', 'transform', { x: 42 });
+      const moved = graph.getNode('a')!;
+      expect(moved).not.toBe(first);
+      expect(moved.components.transform.x).toBe(42);
+      expect(moved.components.layoutGrids).toBe(first.components.layoutGrids);
 
       graph.removeComponent('a', 'layoutGrids');
       expect(graph.getNode('a')?.components.layoutGrids).toBeUndefined();
     });
 
-    it('layoutGrids — structural sharing: an unrelated edit keeps the same reference', () => {
-      const { graph } = freshGraph();
-      graph.addNode({
-        ...makeRect('a'),
-        components: {
-          ...makeRect('a').components,
-          layoutGrids: {
-            grids: [
-              {
-                pattern: 'grid',
-                visible: true,
-                color: { r: 0, g: 0, b: 0, a: 1 },
-                count: 0,
-                size: 24,
-                gutter: 0,
-                margin: 0,
-                alignment: 'stretch',
-              },
-            ],
-          },
-        },
-      });
-      const first = graph.getNode('a')!;
-      graph.updateComponent('a', 'transform', { x: 42 });
-      const second = graph.getNode('a')!;
-      expect(Object.is(first, second)).toBe(false);
-      expect(
-        Object.is(first.components.layoutGrids, second.components.layoutGrids),
-      ).toBe(true);
-    });
-
-    it('text doc is stored as Y.XmlFragment under the hood', () => {
-      const { graph, ydoc } = freshGraph();
-      // Seed a Y.XmlFragment with a known paragraph so we can assert the
-      // round-trip survives the SceneGraph write.
+    it('keeps Yjs text bodies and initial and partial container metadata separate', () => {
+      const { graph, ydoc, yNodes } = freshGraph();
       const tempDoc = new Y.Doc();
-      const sourceFragment = tempDoc.get('src', Y.XmlFragment);
-      const pmJson = textSchema.nodes
-        .doc!.create(null, [
-          textSchema.nodes.paragraph!.create(
-            null,
-            textSchema.text('Hello world'),
-          ),
-        ])
-        .toJSON();
-      prosemirrorJSONToYXmlFragment(textSchema, pmJson, sourceFragment);
-
-      graph.addNode({
-        ...makeRect('t'),
-        type: 'text',
-        components: {
-          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: {
-            opacity: 1,
-            visible: true,
-            locked: false,
-            blendMode: 'normal',
-          },
-          text: {
-            autoResize: 'auto-both',
-            verticalAlign: 'top',
-            textTruncation: 'none',
-            maxLines: null,
-            leadingTrim: 'none',
-            hangingPunctuation: false,
-            hangingList: false,
-            doc: sourceFragment,
-          },
-        },
-      });
-
-      const text = graph.getNode('t')?.components.text;
-      expect(text).toBeDefined();
-      // The stored doc must be a Y.XmlFragment (not a plain object).
-      expect(text!.doc).toBeInstanceOf(Y.XmlFragment);
-      // Verify text content survives the round-trip through SceneGraph.
-      const roundTripped = yXmlFragmentToProsemirrorJSON(text!.doc);
-      const paragraph = roundTripped.content?.[0];
-      expect(paragraph?.type).toBe('paragraph');
-      const textRun = paragraph?.content?.[0];
-      expect(textRun?.text).toBe('Hello world');
-      expect(text!.autoResize).toBe('auto-both');
-      // New container fields round-trip with the defaults set in the fixture.
-      expect(text!.textTruncation).toBe('none');
-      expect(text!.maxLines).toBeNull();
-      expect(text!.leadingTrim).toBe('none');
-      expect(text!.hangingPunctuation).toBe(false);
-      expect(text!.hangingList).toBe(false);
-      // The body lives in its own document, carried by the workspace Y.Doc.
-      expect(text!.doc.doc).not.toBe(ydoc);
-      expect(text!.doc.doc).toBe(
-        textBodyStoreFor(ydoc).bodyDoc(
-          ydoc.getMap<Y.Map<unknown>>('nodes').get('t')!.get(TEXT_BODY) as never,
-        ),
-      );
-    });
-
-    it('writeText persists every container-level field round-trip', () => {
-      const { graph } = freshGraph();
-      const tempDoc = new Y.Doc();
-      const sourceFragment = tempDoc.get('src', Y.XmlFragment);
+      const populated = tempDoc.get('populated', Y.XmlFragment);
+      const empty = tempDoc.get('empty', Y.XmlFragment);
+      const paragraph = textSchema.nodes.paragraph!;
+      const doc = textSchema.nodes.doc!;
       prosemirrorJSONToYXmlFragment(
         textSchema,
-        textSchema.nodes
-          .doc!.create(null, [textSchema.nodes.paragraph!.create(null)])
-          .toJSON(),
-        sourceFragment,
+        doc.create(null, [paragraph.create(null, textSchema.text('Hello world'))]).toJSON(),
+        populated,
       );
-
-      graph.addNode({
-        id: 't-full',
-        type: 'text',
-        name: 'Text',
-        parentId: null,
-        components: {
-          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: {
-            opacity: 1,
-            visible: true,
-            locked: false,
-            blendMode: 'normal',
-          },
-          text: {
-            autoResize: 'fixed',
-            verticalAlign: 'middle',
-            textTruncation: 'ending',
-            maxLines: 3,
-            leadingTrim: 'cap-height',
-            hangingPunctuation: true,
-            hangingList: true,
-            doc: sourceFragment,
-          },
-        },
-      });
-
-      const text = graph.getNode('t-full')!.components.text!;
-      expect(text.autoResize).toBe('fixed');
-      expect(text.verticalAlign).toBe('middle');
-      expect(text.textTruncation).toBe('ending');
-      expect(text.maxLines).toBe(3);
-      expect(text.leadingTrim).toBe('cap-height');
-      expect(text.hangingPunctuation).toBe(true);
-      expect(text.hangingList).toBe(true);
-    });
-
-    it('updateComponent("text", { ... }) partial-updates the new container fields', () => {
-      const { graph } = freshGraph();
-      const tempDoc = new Y.Doc();
-      const sourceFragment = tempDoc.get('src', Y.XmlFragment);
       prosemirrorJSONToYXmlFragment(
         textSchema,
-        textSchema.nodes
-          .doc!.create(null, [textSchema.nodes.paragraph!.create(null)])
-          .toJSON(),
-        sourceFragment,
+        doc.create(null, [paragraph.create(null)]).toJSON(),
+        empty,
       );
-      graph.addNode({
-        id: 't-partial',
-        type: 'text',
-        name: 'Text',
-        parentId: null,
-        components: {
-          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: {
-            opacity: 1,
-            visible: true,
-            locked: false,
-            blendMode: 'normal',
-          },
-          text: {
-            autoResize: 'auto-both',
-            verticalAlign: 'top',
-            textTruncation: 'none',
-            maxLines: null,
-            leadingTrim: 'none',
-            hangingPunctuation: false,
-            hangingList: false,
-            doc: sourceFragment,
-          },
-        },
-      });
-
-      graph.updateComponent('t-partial', 'text', {
+      const defaults = {
+        autoResize: 'auto-both',
+        verticalAlign: 'top',
+        textTruncation: 'none',
+        maxLines: null,
+        leadingTrim: 'none',
+        hangingPunctuation: false,
+        hangingList: false,
+      } as const;
+      const options = {
+        autoResize: 'fixed',
+        verticalAlign: 'middle',
+        textTruncation: 'ending',
+        maxLines: 3,
+        leadingTrim: 'cap-height',
+        hangingPunctuation: true,
+        hangingList: true,
+      } as const;
+      const addText = (id: string, text: NonNullable<BaseNode['components']['text']>) => {
+        const node = makeRect(id);
+        graph.addNode({ ...node, type: 'text', components: { ...node.components, text } });
+      };
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        addText('text', { ...defaults, doc: populated });
+        addText('text-full', { ...options, doc: empty });
+        expect(warn.mock.calls.filter(([message]) =>
+          typeof message === 'string' && message.includes('Invalid access: Add Yjs type to a document'),
+        )).toEqual([]);
+      } finally {
+        warn.mockRestore();
+      }
+      const text = graph.getNode('text')!.components.text!;
+      expect(text).toMatchObject(defaults);
+      expect(text.doc).toBeInstanceOf(Y.XmlFragment);
+      expect(text.doc.doc).not.toBe(ydoc);
+      expect(text.doc.doc).toBe(textBodyStoreFor(ydoc).bodyDoc(yNodes.get('text')!.get(TEXT_BODY) as never));
+      const storedParagraph = yXmlFragmentToProsemirrorJSON(text.doc).content?.[0];
+      expect(storedParagraph?.type).toBe('paragraph');
+      expect(storedParagraph?.content?.[0]?.text).toBe('Hello world');
+      const fullText = graph.getNode('text-full')!.components.text!;
+      expect(fullText).toMatchObject(options);
+      expect(fullText.doc.doc).not.toBe(text.doc.doc);
+      graph.updateComponent('text', 'text', { textTruncation: 'ending', maxLines: 2 });
+      const truncated = graph.getNode('text')!.components.text!;
+      expect(truncated).toMatchObject({ ...defaults, textTruncation: 'ending', maxLines: 2 });
+      expect(truncated.doc).toBe(text.doc);
+      graph.updateComponent('text', 'text', { leadingTrim: 'cap-height', hangingList: true });
+      const updated = graph.getNode('text')!.components.text!;
+      expect(updated).toMatchObject({
+        ...defaults,
         textTruncation: 'ending',
         maxLines: 2,
-      });
-      let t = graph.getNode('t-partial')!.components.text!;
-      expect(t.textTruncation).toBe('ending');
-      expect(t.maxLines).toBe(2);
-      // Untouched fields stay put.
-      expect(t.leadingTrim).toBe('none');
-      expect(t.hangingPunctuation).toBe(false);
-
-      graph.updateComponent('t-partial', 'text', {
         leadingTrim: 'cap-height',
         hangingList: true,
       });
-      t = graph.getNode('t-partial')!.components.text!;
-      expect(t.leadingTrim).toBe('cap-height');
-      expect(t.hangingList).toBe(true);
-      expect(t.textTruncation).toBe('ending');
-    });
-
-    it('addNode for a text node does not log Yjs "Invalid access" warnings', () => {
-      const { graph } = freshGraph();
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-      const tempDoc = new Y.Doc();
-      const sourceFragment = tempDoc.get('src', Y.XmlFragment);
-      const pmJson = textSchema.nodes
-        .doc!.create(null, [textSchema.nodes.paragraph!.create(null)])
-        .toJSON();
-      prosemirrorJSONToYXmlFragment(textSchema, pmJson, sourceFragment);
-
-      graph.addNode({
-        id: 't',
-        type: 'text',
-        name: 'Text',
-        parentId: null,
-        components: {
-          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: {
-            opacity: 1,
-            visible: true,
-            locked: false,
-            blendMode: 'normal',
-          },
-          text: {
-            autoResize: 'auto-both',
-            verticalAlign: 'top',
-            textTruncation: 'none',
-            maxLines: null,
-            leadingTrim: 'none',
-            hangingPunctuation: false,
-            hangingList: false,
-            doc: sourceFragment,
-          },
-        },
-      });
-
-      const yjsWarnings = warnSpy.mock.calls.filter(
-        (args) =>
-          typeof args[0] === 'string' &&
-          args[0].includes('Invalid access: Add Yjs type to a document'),
-      );
-      expect(yjsWarnings).toEqual([]);
-      warnSpy.mockRestore();
+      expect(updated.doc).toBe(text.doc);
+      expect(graph.getNode('text-full')!.components.text).toMatchObject(options);
     });
 
     it('image, endpoints, points, path round-trip', () => {
@@ -1093,7 +838,7 @@ describe('SceneGraph MVP', () => {
       expect(n.components.path?.fillRule).toBe('nonzero');
     });
 
-    it('exportSettings round-trip', () => {
+    it('adds, replaces and removes export settings in the shadow', () => {
       const { graph } = freshGraph();
       graph.addNode({
         ...makeRect('n'),
@@ -1118,25 +863,7 @@ describe('SceneGraph MVP', () => {
         { format: 'png', scale: 2, suffix: '@2x' },
         { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
       ]);
-    });
 
-    it('exportSettings can be updated and removed', () => {
-      const { graph } = freshGraph();
-      graph.addNode({
-        ...makeRect('n'),
-        components: {
-          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: {
-            opacity: 1,
-            visible: true,
-            locked: false,
-            blendMode: 'normal',
-          },
-          exportSettings: {
-            settings: [{ format: 'png', scale: 1, suffix: '' }],
-          },
-        },
-      });
       graph.updateComponent('n', 'exportSettings', {
         settings: [{ format: 'jpg', scale: 3, suffix: '@3x' }],
       });
@@ -1147,7 +874,7 @@ describe('SceneGraph MVP', () => {
       expect(graph.getNode('n')!.components.exportSettings).toBeUndefined();
     });
 
-    it('image adjustments / cropTransform / tileScale round-trip through Yjs', () => {
+    it('round-trips imaging metadata and preserves separate fields while patching or clearing it', () => {
       const { graph } = freshGraph();
       const adjustments = {
         exposure: 0.3,
@@ -1158,158 +885,46 @@ describe('SceneGraph MVP', () => {
         highlights: 0.6,
         shadows: -0.7,
       };
+      const cropTransform = [0.5, 0, 0.25, 0, 0.5, 0.1] as const;
+      const node = makeRect('img');
       graph.addNode({
-        ...makeRect('img'),
+        ...node,
         type: 'image',
         components: {
-          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: {
-            opacity: 1,
-            visible: true,
-            locked: false,
-            blendMode: 'normal',
-          },
-          image: {
-            src: 'data:png',
-            fit: 'crop',
-            adjustments,
-            cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
-            tileScale: 2,
-          },
+          ...node.components,
+          image: { src: 'data:png', fit: 'crop', adjustments, cropTransform, tileScale: 2 },
         },
       });
-      const n = graph.getNode('img')!;
-      expect(n.components.image?.fit).toBe('crop');
-      expect(n.components.image?.adjustments).toEqual(adjustments);
-      expect(n.components.image?.cropTransform).toEqual([
-        0.5, 0, 0.25, 0, 0.5, 0.1,
-      ]);
-      expect(n.components.image?.tileScale).toBe(2);
-    });
-
-    it('image partial update writes the new tone/crop/tile fields', () => {
-      const { graph } = freshGraph();
-      graph.addNode({
-        ...makeRect('img'),
-        type: 'image',
-        components: {
-          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: {
-            opacity: 1,
-            visible: true,
-            locked: false,
-            blendMode: 'normal',
-          },
-          image: { src: 'data:png', fit: 'cover' },
-        },
-      });
-      graph.updateComponent('img', 'image', {
-        fit: 'tile',
-        tileScale: 0.5,
-        adjustments: {
-          exposure: 0.1,
-          contrast: 0,
-          saturation: 0,
-          temperature: 0,
-          tint: 0,
-          highlights: 0,
-          shadows: 0,
-        },
-      });
-      const n = graph.getNode('img')!;
-      expect(n.components.image?.fit).toBe('tile');
-      expect(n.components.image?.tileScale).toBe(0.5);
-      expect(n.components.image?.adjustments?.exposure).toBe(0.1);
-      // src preserved by the partial write.
-      expect(n.components.image?.src).toBe('data:png');
-    });
-
-    it('image partial UNSETS a sub-field on explicit undefined, preserves siblings on a single-field write', () => {
-      const { graph } = freshGraph();
-      graph.addNode({
-        ...makeRect('img'),
-        type: 'image',
-        components: {
-          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: {
-            opacity: 1,
-            visible: true,
-            locked: false,
-            blendMode: 'normal',
-          },
-          image: {
-            src: 'data:png',
-            fit: 'cover',
-            adjustments: {
-              exposure: 0.2,
-              contrast: 0,
-              saturation: 0,
-              temperature: 0,
-              tint: 0,
-              highlights: 0,
-              shadows: 0,
-            },
-            cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
-            tileScale: 2,
-          },
-        },
-      });
-
-      // A single-field partial ({ fit }) must NOT wipe the unrelated sub-fields.
+      const image = () => graph.getNode('img')!.components.image;
+      expect(image()).toMatchObject({ fit: 'crop', adjustments, cropTransform, tileScale: 2 });
       graph.updateComponent('img', 'image', { fit: 'fill' });
-      const afterFit = graph.getNode('img')!;
-      expect(afterFit.components.image?.fit).toBe('fill');
-      expect(afterFit.components.image?.adjustments?.exposure).toBe(0.2);
-      expect(afterFit.components.image?.cropTransform).toEqual([
-        0.5, 0, 0.25, 0, 0.5, 0.1,
-      ]);
-      expect(afterFit.components.image?.tileScale).toBe(2);
-
-      // An explicit `undefined` CLEARS just that field, leaving the others intact.
+      expect(image()).toMatchObject({
+        src: 'data:png', fit: 'fill', adjustments, cropTransform, tileScale: 2,
+      });
       graph.updateComponent('img', 'image', { adjustments: undefined });
-      const afterClear = graph.getNode('img')!;
-      expect(afterClear.components.image?.adjustments).toBeUndefined();
-      expect(afterClear.components.image?.cropTransform).toEqual([
-        0.5, 0, 0.25, 0, 0.5, 0.1,
-      ]);
-      expect(afterClear.components.image?.tileScale).toBe(2);
+      expect(image()?.adjustments).toBeUndefined();
+      expect(image()).toMatchObject({ src: 'data:png', fit: 'fill', cropTransform, tileScale: 2 });
+
+      const newAdjustments = {
+        exposure: 0.1, contrast: 0, saturation: 0, temperature: 0,
+        tint: 0, highlights: 0, shadows: 0,
+      };
+      const empty = makeRect('empty-image');
+      graph.addNode({
+        ...empty,
+        type: 'image',
+        components: { ...empty.components, image: { src: 'data:png', fit: 'cover' } },
+      });
+      graph.updateComponent(empty.id, 'image', {
+        fit: 'tile', tileScale: 0.5, adjustments: newAdjustments,
+      });
+      expect(graph.getNode(empty.id)?.components.image).toMatchObject({
+        src: 'data:png', fit: 'tile', tileScale: 0.5, adjustments: newAdjustments,
+      });
     });
   });
 
   describe('same-transaction recreation', () => {
-    it('fires onNodeRemoved before onNodeAdded so index hooks stay consistent', () => {
-      // Regression: BindingIndex tracks paths in onNodeAdded and untracks in
-      // onNodeRemoved. If add fires first, a recreated node ends up net-
-      // untracked. Assert the relative ordering so index hooks diff cleanly.
-      const { ydoc, yNodes, graph } = freshGraph();
-      graph.addNode(makeRect('r'));
-      const calls: string[] = [];
-      graph.setHooks({
-        onNodeAdded: (n) => calls.push(`add:${n.id}`),
-        onNodeRemoved: (id) => calls.push(`remove:${id}`),
-      });
-      ydoc.transact(() => {
-        yNodes.delete('r');
-        const fresh = new Y.Map<unknown>();
-        fresh.set(SYS_ID, 'r');
-        fresh.set(SYS_TYPE, 'rect');
-        fresh.set(SYS_NAME, 'Rect');
-        fresh.set(SYS_PARENT_ID, null);
-        fresh.set(SYS_INDEX, indexAfter(null));
-        fresh.set(TRANSFORM_X, 0);
-        fresh.set(TRANSFORM_Y, 0);
-        fresh.set(TRANSFORM_WIDTH, 100);
-        fresh.set(TRANSFORM_HEIGHT, 50);
-        fresh.set(TRANSFORM_BASIS, { rotation: 0, skew: 0 });
-        fresh.set(APPEARANCE_OPACITY, 1);
-        fresh.set(APPEARANCE_VISIBLE, true);
-        fresh.set(APPEARANCE_LOCKED, false);
-        fresh.set(APPEARANCE_BLEND_MODE, 'normal');
-        yNodes.set('r', fresh);
-      });
-      expect(calls).toEqual(['remove:r', 'add:r']);
-    });
-
     it('publishes every removal before additions in a mixed recreation batch', () => {
       const { graph } = freshGraph();
       for (const id of ['a', 'b', 'removed']) graph.addNode(makeRect(id));
@@ -1336,7 +951,7 @@ describe('SceneGraph MVP', () => {
       ]);
     });
 
-    it('rebuilds node fully when remove+add happen in one transaction', () => {
+    it('notifies removal before addition and rebuilds the shadow on remote same-ID replacement', () => {
       const { ydoc, yNodes, graph } = freshGraph();
       graph.addNode({
         ...makeRect('r'),
@@ -1355,7 +970,25 @@ describe('SceneGraph MVP', () => {
         uniformValue(4),
       );
 
-      // Simulate tombstone-then-recreate in one txn (e.g. remote merge).
+      const calls: string[] = [];
+      graph.setHooks({
+        onNodeAdded: (node) => calls.push(`add:${node.id}`),
+        onNodeRemoved: (id) => calls.push(`remove:${id}`),
+      });
+      // A raw remote replacement must untrack the old bindings even if the new map has identical values.
+      ydoc.transact(() => {
+        const sameValues = yNodes.get('r')!.clone();
+        yNodes.delete('r');
+        yNodes.set('r', sameValues);
+      });
+      expect(calls).toEqual(['remove:r', 'add:r']);
+      const unchanged = graph.getNode('r');
+      expect(unchanged?.components.transform.width).toBe(100);
+      expect(unchanged?.components.cornerRadius?.cornerRadius).toEqual(
+        uniformValue(4),
+      );
+      calls.length = 0;
+
       ydoc.transact(() => {
         yNodes.delete('r');
         const fresh = new Y.Map<unknown>();
@@ -1377,6 +1010,7 @@ describe('SceneGraph MVP', () => {
         yNodes.set('r', fresh);
       });
 
+      expect(calls).toEqual(['remove:r', 'add:r']);
       const node = graph.getNode('r');
       expect(node).toBeDefined();
       expect(node?.components.transform.width).toBe(200);
@@ -1387,45 +1021,18 @@ describe('SceneGraph MVP', () => {
   });
 
   describe('removeComponent guards', () => {
-    it('throws in dev when removing children component while descendants exist', () => {
+    it('removes a container component only after its descendants are gone', () => {
       const { graph } = freshGraph();
-      graph.addNode({
-        ...makeRect('frame'),
-        type: 'frame',
-        components: {
-          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: {
-            opacity: 1,
-            visible: true,
-            locked: false,
-            blendMode: 'normal',
-          },
-          children: { clipContent: false },
-        },
-      });
+      graph.addNode(makeFrame('frame'));
       graph.addNode(makeRect('child'), 'frame');
-      expect(() => graph.removeComponent('frame', 'children')).toThrow(
-        /still has 1 child/,
-      );
-    });
+      expect(() => graph.removeComponent('frame', 'children')).toThrow(/still has 1 child/);
+      expect(graph.getNode('frame')?.components.children).toBeDefined();
+      expect(graph.getChildIds('frame')).toEqual(['child']);
 
-    it('allows removing children component when no descendants exist', () => {
-      const { graph } = freshGraph();
-      graph.addNode({
-        ...makeRect('frame'),
-        type: 'frame',
-        components: {
-          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: {
-            opacity: 1,
-            visible: true,
-            locked: false,
-            blendMode: 'normal',
-          },
-          children: { clipContent: false },
-        },
-      });
-      expect(() => graph.removeComponent('frame', 'children')).not.toThrow();
+      graph.removeNode('child');
+      expect(graph.getChildIds('frame')).toEqual([]);
+      graph.removeComponent('frame', 'children');
+      expect(graph.getNode('frame')?.components.children).toBeUndefined();
     });
   });
 
@@ -1442,65 +1049,6 @@ describe('SceneGraph MVP', () => {
       expect(graph.getNode('a')).toBeDefined();
       expect(errSpy).toHaveBeenCalled();
       errSpy.mockRestore();
-    });
-  });
-
-  describe('getChildEntries', () => {
-    it('returns id + fractional index for each child, sorted by index', () => {
-      const graph = createStandaloneSceneGraph();
-      const parent = createNode('frame', {
-        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      });
-      graph.addNode(parent);
-      const childA = createNode('rect', {
-        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      });
-      const childB = createNode('rect', {
-        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      });
-      const childC = createNode('rect', {
-        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      });
-      graph.addNode(childA, parent.id);
-      graph.addNode(childB, parent.id);
-      graph.addNode(childC, parent.id);
-
-      const entries = graph.getChildEntries(parent.id);
-
-      expect(entries).toHaveLength(3);
-      expect(entries.map((e) => e.id)).toEqual([
-        childA.id,
-        childB.id,
-        childC.id,
-      ]);
-      expect(
-        entries.every((e) => typeof e.index === 'string' && e.index.length > 0),
-      ).toBe(true);
-      expect(entries[0]!.index < entries[1]!.index).toBe(true);
-      expect(entries[1]!.index < entries[2]!.index).toBe(true);
-    });
-
-    it('returns empty array for a node with no children', () => {
-      const graph = createStandaloneSceneGraph();
-      const leaf = createNode('rect', {
-        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      });
-      graph.addNode(leaf);
-      expect(graph.getChildEntries(leaf.id)).toEqual([]);
-    });
-
-    it('returns root entries when parentId is null', () => {
-      const graph = createStandaloneSceneGraph();
-      const a = createNode('rect', {
-        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      });
-      const b = createNode('rect', {
-        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      });
-      graph.addNode(a);
-      graph.addNode(b);
-      const entries = graph.getChildEntries(null);
-      expect(entries.map((e) => e.id)).toEqual([a.id, b.id]);
     });
   });
 });
@@ -1663,46 +1211,34 @@ describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () 
     expect(graph.getChildIds('existing')).toEqual(['c', 'f', 'b']);
   });
 
-  it('appends fresh siblings without searching the previously appended group', () => {
-    const { graph } = freshGraph();
+  it('appends roots in order without rescanning the scene or searching and sorting the growing sibling group', () => {
+    const { graph, yNodes } = freshGraph();
+    const ids = Array.from({ length: 128 }, (_, index) => `append-${index}`);
+    const scans = vi.spyOn(yNodes, Symbol.iterator);
     const searches = vi.spyOn(Array.prototype, 'findIndex');
-    let siblingSearches: number;
+    const sorts = vi.spyOn(Array.prototype, 'sort');
+    const isAppendedSiblingGroup = (group: unknown) =>
+      Array.isArray(group) &&
+      typeof group[0]?.id === 'string' &&
+      group[0].id.startsWith('append-') &&
+      typeof group[0].index === 'string';
+    let work = { sceneScans: 0, siblingSearches: 0, siblingSorts: 0 };
     try {
       graph.batchUpdate(() => {
-        for (let i = 0; i < 128; i++) graph.addNode(makeRect(`append-${i}`));
+        for (const id of ids) graph.addNode(makeRect(id));
+        work = {
+          sceneScans: scans.mock.calls.length,
+          siblingSearches: searches.mock.contexts.filter(isAppendedSiblingGroup).length,
+          siblingSorts: sorts.mock.contexts.filter(isAppendedSiblingGroup).length,
+        };
       });
-      siblingSearches = searches.mock.contexts.filter(
-        group => Array.isArray(group) && group[0]?.sysIndex !== undefined,
-      ).length;
     } finally {
+      sorts.mockRestore();
       searches.mockRestore();
+      scans.mockRestore();
     }
-    expect(siblingSearches).toBe(0);
-    expect(graph.getRootIds()).toHaveLength(128);
-  });
-
-  it('bulk append inside batchUpdate stays near-linear (10k roots well under the quadratic wall)', () => {
-    // The nested-transaction path used to re-scan ALL of yNodes and re-sort the
-    // siblings on EVERY addNode — O(n²·log n) for a batched bulk insert. A 10k
-    // append then took >10s (and the flat-100k bench scene never finished);
-    // with the per-transaction sibling cache it is a sub-second O(n·log n).
-    // Generous 3s gate: an order-of-magnitude below the quadratic wall, an
-    // order above a slow-CI linear run.
-    const graph = createStandaloneSceneGraph();
-    const t0 = performance.now();
-    graph.batchUpdate(() => {
-      for (let i = 0; i < 10_000; i++) {
-        graph.addNode(
-          createNode('rect', {
-            transform: { x: i, y: 0, width: 10, height: 10, rotation: 0 },
-          }),
-          null,
-        );
-      }
-    });
-    const elapsed = performance.now() - t0;
-    expect(graph.getRootIds().length).toBe(10_000);
-    expect(elapsed).toBeLessThan(3_000);
+    expect(work).toEqual({ sceneScans: 0, siblingSearches: 0, siblingSorts: 0 });
+    expect(graph.getRootIds()).toEqual(ids);
   });
 
   it('interleaved positional inserts, moves and removes inside one batch order like the unbatched ops', () => {

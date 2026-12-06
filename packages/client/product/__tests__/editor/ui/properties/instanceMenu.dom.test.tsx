@@ -96,26 +96,30 @@ async function renderInstanceMenu({ diverged }: { diverged: boolean }) {
 }
 
 describe('InstanceMenu', () => {
-  it('offers nothing to reset on an instance that matches its component', async () => {
-    // Greyed rather than hidden: the subject is one known instance, and a menu
-    // that shrinks to just Detach reads as a missing feature.
-    const { user } = await renderInstanceMenu({ diverged: false });
-    await user.click(screen.getByRole('button', { name: 'Instance options' }));
-
-    const resetAll = await screen.findByRole('menuitem', {
-      name: 'Reset instance',
-    });
-    const resetSpecific = screen.getByRole('menuitem', {
-      name: 'Reset specific changes',
-    });
-    expect((resetAll as HTMLButtonElement).disabled).toBe(true);
-    expect((resetSpecific as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it('offers Reset instance when only a descendant owns an override', async () => {
+  it('enables Reset instance after a matching instance acquires a descendant override', async () => {
     const { user, graph, instanceId } = await renderInstanceMenu({
       diverged: false,
     });
+    const trigger = screen.getByRole('button', { name: 'Instance options' });
+    await user.click(trigger);
+    const resetBeforeOverride = await screen.findByRole('menuitem', {
+      name: 'Reset instance',
+    });
+    expect((resetBeforeOverride as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      (
+        screen.getByRole('menuitem', {
+          name: 'Reset specific changes',
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    await user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('menuitem', { name: 'Reset instance' }),
+      ).toBeNull(),
+    );
+
     graph.updateComponent(instanceId, 'instanceOverrides', {
       properties: [
         {
@@ -140,17 +144,6 @@ describe('InstanceMenu', () => {
     });
     expect((resetAll as HTMLButtonElement).disabled).toBe(false);
     expect((resetSpecific as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it('lists only the changes that were actually made', async () => {
-    const { user } = await renderInstanceMenu({ diverged: true });
-    await user.click(screen.getByRole('button', { name: 'Instance options' }));
-    await user.click(
-      await screen.findByRole('menuitem', { name: 'Reset specific changes' }),
-    );
-
-    expect(await screen.findByRole('menuitem', { name: 'Fill' })).toBeDefined();
-    expect(screen.queryByRole('menuitem', { name: 'Effects' })).toBeNull();
   });
 
   it('resets the instance from the menu, and stops offering it afterwards', async () => {
@@ -189,7 +182,9 @@ describe('InstanceMenu', () => {
     await user.click(
       await screen.findByRole('menuitem', { name: 'Reset specific changes' }),
     );
-    await user.click(await screen.findByRole('menuitem', { name: 'Fill' }));
+    const fill = await screen.findByRole('menuitem', { name: 'Fill' });
+    expect(screen.queryByRole('menuitem', { name: 'Effects' })).toBeNull();
+    await user.click(fill);
 
     await waitFor(() =>
       expect(
@@ -248,18 +243,6 @@ describe('InstanceMenu', () => {
     ).toBeDefined();
   });
 
-  it('shows the detach shortcut', async () => {
-    // The shortcut span is `aria-hidden`, so the row's accessible name stays the
-    // command alone — query by that, and read the glyphs off textContent.
-    const { user } = await renderInstanceMenu({ diverged: true });
-    await user.click(screen.getByRole('button', { name: 'Instance options' }));
-
-    const detach = await screen.findByRole('menuitem', {
-      name: 'Detach instance',
-    });
-    expect(detach.textContent).toContain('B');
-  });
-
   it('tells the user when a reset fails', async () => {
     // Selecting a row closes the menu and nothing else moves, so a failure that
     // went nowhere is indistinguishable from a row that never fired. The
@@ -291,9 +274,12 @@ describe('InstanceMenu', () => {
       diverged: true,
     });
     await user.click(screen.getByRole('button', { name: 'Instance options' }));
-    await user.click(
-      await screen.findByRole('menuitem', { name: 'Detach instance' }),
-    );
+    // The accessible name remains the command while the shortcut is visible.
+    const detach = await screen.findByRole('menuitem', {
+      name: 'Detach instance',
+    });
+    expect(detach.textContent).toContain('B');
+    await user.click(detach);
 
     // No optional chain: a detach that DELETED the node would satisfy
     // `?.components.instance === undefined` while having lost the user's work.

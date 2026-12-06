@@ -159,6 +159,10 @@ test('a derived bearer cannot authorize another relay of the same installation',
   const first = await startLocalServer({ ...config, port: 0, credential });
   const second = await startLocalServer({ ...config, port: 0, credential });
   try {
+    const status = await (
+      await fetch(first.origin + '/health?challenge=' + 'a'.repeat(43))
+    ).json();
+    assert.equal(status.protocolVersion, RELAY_PROTOCOL_VERSION);
     const identity = await authenticateRelay(config, credential, first.origin);
     assert.ok(identity);
     assert.notEqual(identity.clientToken, credential);
@@ -201,23 +205,5 @@ test('the protocol version is covered by the relay proof', async (t) => {
       await authenticateRelay(config, credential, tampered),
       undefined,
     );
-  }
-});
-
-test('a real relay reports the current protocol version', async () => {
-  const credential = randomBytes(32).toString('base64url');
-  const relay = await startLocalServer({
-    port: 0,
-    apiOrigin: 'https://api.crystal.design',
-    hostOrigins: ['tauri://localhost'],
-    credential,
-  });
-  try {
-    const status = await (
-      await fetch(relay.origin + '/health?challenge=' + 'a'.repeat(43))
-    ).json();
-    assert.equal(status.protocolVersion, RELAY_PROTOCOL_VERSION);
-  } finally {
-    await relay.close();
   }
 });

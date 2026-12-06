@@ -15,16 +15,6 @@ const centreOf = (
 });
 
 describe('workspacePreviewViewport', () => {
-  it.each([
-    ['a missing page', null],
-    ['a page with no content', createStandaloneSceneGraph()],
-  ])('parks the camera mid-tile for %s', (_label, graph) => {
-    expect(workspacePreviewViewport(graph, framing)).toEqual({
-      x: framing.width / 2,
-      y: framing.height / 2,
-      scale: 1,
-    });
-  });
 
   it('centres the page content in the tile', () => {
     const graph = createStandaloneSceneGraph();

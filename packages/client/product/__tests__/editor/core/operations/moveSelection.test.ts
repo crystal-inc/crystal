@@ -24,7 +24,7 @@ describe('moveSelection', () => {
     useSceneStore.setState({ graph } as never);
   });
 
-  it('places anchor at drop index and brackets others by DFS-relative order', async () => {
+  it('places the anchor and brackets shuffled selections by relative DFS order', async () => {
     graph.addNode({ ...createTestNode('frame'), id: 'parent' });
     graph.addNode({ ...createTestNode('frame'), id: 'target' });
     graph.addNode({ ...createTestNode('rect'), id: 'a' }, 'parent');
@@ -32,7 +32,7 @@ describe('moveSelection', () => {
     graph.addNode({ ...createTestNode('rect'), id: 'c' }, 'parent');
 
     const result = await _moveSelection({
-      nodeIds: ['a', 'b', 'c'] as NodeId[],
+      nodeIds: ['c', 'a', 'b'] as NodeId[],
       anchorId: 'b' as NodeId,
       targetParentId: 'target' as NodeId,
       dropIndex: 0,
@@ -43,25 +43,6 @@ describe('moveSelection', () => {
     expect(graph.getNode('a')!.parentId).toBe('target');
     expect(graph.getNode('b')!.parentId).toBe('target');
     expect(graph.getNode('c')!.parentId).toBe('target');
-    expect(graph.getChildIds('target')).toEqual(['a', 'b', 'c']);
-  });
-
-  it('orders by DFS regardless of the input array order', async () => {
-    graph.addNode({ ...createTestNode('frame'), id: 'parent' });
-    graph.addNode({ ...createTestNode('frame'), id: 'target' });
-    graph.addNode({ ...createTestNode('rect'), id: 'a' }, 'parent');
-    graph.addNode({ ...createTestNode('rect'), id: 'b' }, 'parent');
-    graph.addNode({ ...createTestNode('rect'), id: 'c' }, 'parent');
-
-    // Caller passes selection in click order; the op must re-sort by DFS.
-    const result = await _moveSelection({
-      nodeIds: ['c', 'a', 'b'] as NodeId[],
-      anchorId: 'b' as NodeId,
-      targetParentId: 'target' as NodeId,
-      dropIndex: 0,
-    });
-
-    expect(result.ok).toBe(true);
     expect(graph.getChildIds('target')).toEqual(['a', 'b', 'c']);
   });
 
@@ -119,7 +100,16 @@ describe('moveSelection', () => {
     expect(node.components.transform.y).toBe(250);
   });
 
-  it('returns error when anchorId is not in nodeIds', async () => {
+  it('returns a no-op for empty selection and an error for an unrelated anchor', async () => {
+    const empty = await _moveSelection({
+      nodeIds: [] as NodeId[],
+      anchorId: 'anything' as NodeId,
+      targetParentId: null,
+      dropIndex: 0,
+    });
+    expect(empty.ok).toBe(true);
+    expect(graph.getRootIds()).toEqual([]);
+
     graph.addNode({ ...createTestNode('rect'), id: 'a' });
     graph.addNode({ ...createTestNode('rect'), id: 'b' });
 
@@ -134,17 +124,7 @@ describe('moveSelection', () => {
     if (!result.ok) {
       expect(result.error!.code).toBe('move-failed');
     }
-  });
-
-  it('no-ops when nodeIds is empty', async () => {
-    const result = await _moveSelection({
-      nodeIds: [] as NodeId[],
-      anchorId: 'anything' as NodeId,
-      targetParentId: null,
-      dropIndex: 0,
-    });
-
-    expect(result.ok).toBe(true);
+    expect(graph.getRootIds()).toEqual(['a', 'b']);
   });
 
   it('supports a single-id selection (anchor === only id)', async () => {

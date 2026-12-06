@@ -74,36 +74,6 @@ function evidenceRecords(records: readonly TraceRecordV2[]) {
 }
 
 describe('CanvasTraceRecorder', () => {
-  it('exposes capability and terminal records as a discriminated envelope union', () => {
-    const assertDiscriminated = (record: TraceRecordV2): void => {
-      if (record.kind === 'trace-capabilities') {
-        const subjects: readonly TraceSubject[] = record.subjects;
-        const sequenceBase: TraceProducerSeq = record.sequenceBase;
-        void subjects;
-        void sequenceBase;
-        expectTypeOf(record.subjects).toEqualTypeOf<readonly TraceSubject[]>();
-        expectTypeOf(record.sequenceBase).toEqualTypeOf<TraceProducerSeq>();
-        return;
-      }
-      if (record.kind === 'session-stop') {
-        const losses: readonly TraceLossSummaryV2[] = record.losses;
-        void losses;
-        expectTypeOf(record.losses).toEqualTypeOf<
-          readonly TraceLossSummaryV2[]
-        >();
-        return;
-      }
-      expectTypeOf(record.subjects).toEqualTypeOf<
-        readonly TraceSubjectSampleV2[] | undefined
-      >();
-    };
-
-    const { recorder } = createHarness();
-    recorder.startLight({ sessionId: 'discriminated-envelope' });
-    recorder.record(input('frame-summary', 'performance'));
-    for (const record of recorder.stop().records) assertDiscriminated(record);
-  });
-
   it('includes the mandatory capability encoding in retained byte health', () => {
     const capabilityBytes = 73;
     const recorder = new CanvasTraceRecorder({
@@ -138,6 +108,30 @@ describe('CanvasTraceRecorder', () => {
     recorder.startLight({ sessionId: 'session-restored-base' });
     recorder.record(input('frame-summary', 'performance'));
     const drain = recorder.stop();
+    const assertDiscriminated = (record: TraceRecordV2): void => {
+      if (record.kind === 'trace-capabilities') {
+        const subjects: readonly TraceSubject[] = record.subjects;
+        const sequenceBase: TraceProducerSeq = record.sequenceBase;
+        void subjects;
+        void sequenceBase;
+        expectTypeOf(record.subjects).toEqualTypeOf<readonly TraceSubject[]>();
+        expectTypeOf(record.sequenceBase).toEqualTypeOf<TraceProducerSeq>();
+        return;
+      }
+      if (record.kind === 'session-stop') {
+        const losses: readonly TraceLossSummaryV2[] = record.losses;
+        void losses;
+        expectTypeOf(record.losses).toEqualTypeOf<
+          readonly TraceLossSummaryV2[]
+        >();
+        return;
+      }
+      expectTypeOf(record.subjects).toEqualTypeOf<
+        readonly TraceSubjectSampleV2[] | undefined
+      >();
+    };
+
+    for (const record of drain.records) assertDiscriminated(record);
 
     expect(drain.records[0]).toMatchObject({
       kind: 'trace-capabilities',
@@ -304,10 +298,10 @@ describe('CanvasTraceRecorder', () => {
     expect(drain.health.dropped).toEqual({ performance: 2 });
   });
 
-  it.each(['manual', 'automatic'] as const)(
-    '%s trigger promotes the rolling LIGHT pre-window into one DEEP incident',
-    (source) => {
-      const { recorder } = createHarness();
+  it('promotes both manual and automatic LIGHT windows into independent DEEP incidents', () => {
+    const { recorder } = createHarness();
+    for (const source of ['manual', 'automatic'] as const) {
+      expect(recorder.mode(), source).toBe('off');
       recorder.startLight({ sessionId: `session-${source}` });
       recorder.record(input('frame-summary', 'performance'));
 
@@ -332,8 +326,8 @@ describe('CanvasTraceRecorder', () => {
           .slice(1)
           .every((record) => record.incidentId === incidentId),
       ).toBe(true);
-    },
-  );
+    }
+  });
 
   it('captures for one second after a trigger', () => {
     const { recorder, advance } = createHarness();
@@ -412,7 +406,24 @@ describe('CanvasTraceRecorder', () => {
     ).toEqual([2, 3, 4, 1, 26, 5, 6, 7]);
   });
 
-  it('rejects arbitrary or unsafe public facts before invoking the encoder', () => {
+  it('rejects unsafe public fields, refs, arrays and limits before encoding', () => {
+    let encoded = 0;
+    const recorder = new CanvasTraceRecorder({
+      producerId: decodeTraceProducerId(1),
+      nowMonotonicMs: () => 0,
+      encodeRecord: () => {
+        encoded++;
+        return new Uint8Array(1);
+      },
+    });
+    recorder.startLight({ sessionId: 'session-input-validation' });
+    expect(encoded).toBe(1);
+
+    const reject = (candidate: unknown, error: RegExp, label: string) => {
+      expect(() => recorder.record(candidate as TraceRecordInput), label).toThrow(error);
+      expect(encoded, label).toBe(1);
+    };
+
     const cyclic: { self?: unknown } = {};
     cyclic.self = cyclic;
     const invalidInputs: readonly unknown[] = [
@@ -491,22 +502,9 @@ describe('CanvasTraceRecorder', () => {
     ];
 
     for (const candidate of invalidInputs) {
-      const recorder = new CanvasTraceRecorder({
-        producerId: decodeTraceProducerId(1),
-        nowMonotonicMs: () => 0,
-        encodeRecord: (record) => {
-          if (record.kind === 'trace-capabilities') return new Uint8Array(1);
-          throw new Error('encoder invoked before public input validation');
-        },
-      });
-      recorder.startLight({ sessionId: 'session-privacy' });
-      expect(() => recorder.record(candidate as TraceRecordInput)).toThrow(
-        /trace record input|metric fact|finite safe|finite number/,
-      );
+      reject(candidate, /trace record input|metric fact|finite safe|finite number/, 'public facts');
     }
-  });
 
-  it('rejects non-closed trace refs from metric facts and causeRef before invoking the encoder', () => {
     const cyclicRef: Record<PropertyKey, unknown> = {
       producerId: 1,
       producerSeq: 2,
@@ -553,26 +551,8 @@ describe('CanvasTraceRecorder', () => {
       },
     ]);
 
-    for (const candidate of publicInputs) {
-      let encoderInvoked = false;
-      const recorder = new CanvasTraceRecorder({
-        producerId: decodeTraceProducerId(1),
-        nowMonotonicMs: () => 0,
-        encodeRecord: () => {
-          encoderInvoked = true;
-          return new Uint8Array(1);
-        },
-      });
-      recorder.startLight({ sessionId: 'session-ref-privacy' });
-      encoderInvoked = false;
-      expect(() =>
-        recorder.record(candidate as unknown as TraceRecordInput),
-      ).toThrow(/trace ref/);
-      expect(encoderInvoked).toBe(false);
-    }
-  });
+    for (const candidate of publicInputs) reject(candidate, /trace ref/, 'public ref');
 
-  it('rejects sparse or extended public arrays before invoking the encoder', () => {
     const sparseFacts = new Array(1);
     const sparseSubjects = new Array(1);
     const sparseNodeIds = new Array(1);
@@ -601,74 +581,84 @@ describe('CanvasTraceRecorder', () => {
     ] as const;
 
     for (const [field, value] of invalidArrays) {
-      let encoderInvoked = false;
-      const recorder = new CanvasTraceRecorder({
-        producerId: decodeTraceProducerId(1),
-        nowMonotonicMs: () => 0,
-        encodeRecord: () => {
-          encoderInvoked = true;
-          return new Uint8Array(1);
-        },
-      });
-      recorder.startLight({ sessionId: 'session-array-privacy' });
-      encoderInvoked = false;
-      expect(() =>
-        recorder.record({
+      reject({
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: TEST_SCOPE_ID,
+        [field]: value,
+      }, /array/, field);
+    }
+
+    const limits = [
+      [
+        'metric facts',
+        {
           kind: 'canvas-event',
           priority: 'performance',
-          scopeId: TEST_SCOPE_ID,
-          [field]: value,
-        } as unknown as TraceRecordInput),
-      ).toThrow(/array/);
-      expect(encoderInvoked).toBe(false);
-    }
+          scopeId: 1,
+          facts: Array.from({ length: 33 }, (_, metricId) => ({
+            kind: 'number',
+            metricId,
+            value: metricId,
+          })),
+        },
+        /at most/,
+      ],
+      [
+        'subjects',
+        {
+          kind: 'canvas-event',
+          priority: 'performance',
+          scopeId: 1,
+          subjects: Array.from({ length: 65 }, (_, index) => ({
+            subjectId: index,
+            score: index,
+          })),
+        },
+        /at most/,
+      ],
+      [
+        'node IDs',
+        {
+          kind: 'canvas-event',
+          priority: 'performance',
+          scopeId: 1,
+          nodeIds: Array.from({ length: 257 }, (_, index) => `node-${index}`),
+        },
+        /at most/,
+      ],
+      [
+        'node ID characters',
+        {
+          kind: 'canvas-event',
+          priority: 'performance',
+          scopeId: 1,
+          nodeIds: ['x'.repeat(129)],
+        },
+        /node ID.*characters/,
+      ],
+      [
+        'node ID encoded bytes',
+        {
+          kind: 'canvas-event',
+          priority: 'performance',
+          scopeId: 1,
+          nodeIds: ['€'.repeat(100)],
+        },
+        /node ID.*encoded bytes/,
+      ],
+    ] as const;
+    for (const [label, candidate, error] of limits) reject(candidate, error, label);
+    expect(recorder.snapshotSince(0).records.map((record) => record.kind)).toEqual([
+      'trace-capabilities',
+    ]);
   });
 
   it('accepts an ordinary trace ref and dense closed public arrays', () => {
     const { recorder } = createHarness();
     const causeRef = makeTraceRef(7, 8);
     recorder.startLight({ sessionId: 'session-closed-inputs' });
-
-    expect(
-      recorder.record({
-        kind: 'canvas-event',
-        priority: 'performance',
-        scopeId: TEST_SCOPE_ID,
-        causeRef,
-        facts: [
-          { kind: 'number', metricId: SIZE_METRIC_ID, value: 12 },
-          { kind: 'ref', metricId: decodeTraceMetricId(2), value: causeRef },
-        ],
-        subjects: [
-          {
-            subjectId: decodeTraceSubjectSampleId(3),
-            score: 4,
-            nodeIds: ['node-2', 'node-1'],
-          },
-        ],
-        nodeIds: ['node-2', 'node-1'],
-      }),
-    ).not.toBeNull();
-
-    const record = evidenceRecords(recorder.stop().records)[0];
-    expect(record?.causeRef).toEqual(causeRef);
-    expect(record?.payload).toMatchObject({
-      kind: 'metrics',
-      facts: [
-        { kind: 'number', value: 12 },
-        { kind: 'ref', value: causeRef },
-      ],
-    });
-    expect(record?.subjects?.[0]?.nodeSample?.ids).toEqual([
-      'node-1',
-      'node-2',
-    ]);
-    expect(record?.nodeSample?.ids).toEqual(['node-1', 'node-2']);
-  });
-
-  it('compile-time: arbitrary payloads and unsafe metric facts are outside the public seam', () => {
-    const { recorder } = createHarness();
-    recorder.startLight({ sessionId: 'session-compile-contract' });
+    expect(evidenceRecords(recorder.snapshotSince(0).records)).toEqual([]);
 
     const assertCompileContract = () => {
       recorder.record({
@@ -712,85 +702,42 @@ describe('CanvasTraceRecorder', () => {
     };
     void assertCompileContract;
 
-    expect(evidenceRecords(recorder.stop().records)).toEqual([]);
+    expect(
+      recorder.record({
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: TEST_SCOPE_ID,
+        causeRef,
+        facts: [
+          { kind: 'number', metricId: SIZE_METRIC_ID, value: 12 },
+          { kind: 'ref', metricId: decodeTraceMetricId(2), value: causeRef },
+        ],
+        subjects: [
+          {
+            subjectId: decodeTraceSubjectSampleId(3),
+            score: 4,
+            nodeIds: ['node-2', 'node-1'],
+          },
+        ],
+        nodeIds: ['node-2', 'node-1'],
+      }),
+    ).not.toBeNull();
+
+    const record = evidenceRecords(recorder.stop().records)[0];
+    expect(record?.causeRef).toEqual(causeRef);
+    expect(record?.payload).toMatchObject({
+      kind: 'metrics',
+      facts: [
+        { kind: 'number', value: 12 },
+        { kind: 'ref', value: causeRef },
+      ],
+    });
+    expect(record?.subjects?.[0]?.nodeSample?.ids).toEqual([
+      'node-1',
+      'node-2',
+    ]);
+    expect(record?.nodeSample?.ids).toEqual(['node-1', 'node-2']);
   });
-
-  it.each([
-    [
-      'metric facts',
-      {
-        kind: 'canvas-event',
-        priority: 'performance',
-        scopeId: 1,
-        facts: Array.from({ length: 33 }, (_, metricId) => ({
-          kind: 'number',
-          metricId,
-          value: metricId,
-        })),
-      },
-      /at most/,
-    ],
-    [
-      'subjects',
-      {
-        kind: 'canvas-event',
-        priority: 'performance',
-        scopeId: 1,
-        subjects: Array.from({ length: 65 }, (_, index) => ({
-          subjectId: index,
-          score: index,
-        })),
-      },
-      /at most/,
-    ],
-    [
-      'node IDs',
-      {
-        kind: 'canvas-event',
-        priority: 'performance',
-        scopeId: 1,
-        nodeIds: Array.from({ length: 257 }, (_, index) => `node-${index}`),
-      },
-      /at most/,
-    ],
-    [
-      'node ID characters',
-      {
-        kind: 'canvas-event',
-        priority: 'performance',
-        scopeId: 1,
-        nodeIds: ['x'.repeat(129)],
-      },
-      /node ID.*characters/,
-    ],
-    [
-      'node ID encoded bytes',
-      {
-        kind: 'canvas-event',
-        priority: 'performance',
-        scopeId: 1,
-        nodeIds: ['€'.repeat(100)],
-      },
-      /node ID.*encoded bytes/,
-    ],
-  ] as const)(
-    'rejects oversized %s before invoking the encoder',
-    (_label, candidate, error) => {
-      const recorder = new CanvasTraceRecorder({
-        producerId: decodeTraceProducerId(1),
-        nowMonotonicMs: () => 0,
-        encodeRecord: (record) => {
-          if (record.kind === 'trace-capabilities') return new Uint8Array(1);
-          throw new Error('encoder invoked before bounded input validation');
-        },
-      });
-      recorder.startLight({ sessionId: 'session-bounds' });
-
-      expect(() =>
-        recorder.record(candidate as unknown as TraceRecordInput),
-      ).toThrow(error);
-    },
-  );
 
   it('property: bounded subject admission is deterministic by score then numeric ID', () => {
     const subject = fc.record({

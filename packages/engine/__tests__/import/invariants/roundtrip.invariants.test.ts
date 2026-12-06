@@ -2,6 +2,7 @@ import { it, fc } from '@fast-check/vitest';
 import { expect, describe } from 'vitest';
 import {
   roundTrip,
+  type RoundTripResult,
   sceneDigest,
   degradationCodes,
   allDegradationsTolerated,
@@ -51,8 +52,7 @@ import {
 const NUM_RUNS = 40;
 
 /** Full geometry/paint round-trip assertions: convergence of the visible scene. */
-async function assertGeometryConverges(svg0: string): Promise<void> {
-  const rt = await roundTrip(svg0);
+function assertGeometryConverges(rt: RoundTripResult): void {
   // (1) no NEW loss beyond the tolerated set, on BOTH rounds.
   expect(allDegradationsTolerated(rt.report1)).toBe(true);
   expect(allDegradationsTolerated(rt.report2)).toBe(true);
@@ -81,37 +81,37 @@ describe('SVG round-trip — supported geometry + paint converge with no new los
       const rt = await roundTrip(svg0);
       // the fill colour survives the first import→export…
       expect(rt.svg1).toContain(`fill="${fill}"`);
-      await assertGeometryConverges(svg0);
+      assertGeometryConverges(rt);
     },
   );
 
   it.prop([dimArb, dimArb, colorArb], { numRuns: NUM_RUNS })('ellipse', async (w, h, fill) => {
-    await assertGeometryConverges(ellipseSvg({ w: w + 10, h: h + 10, fill }));
+    assertGeometryConverges(await roundTrip(ellipseSvg({ w: w + 10, h: h + 10, fill })));
   });
 
   it.prop([dimArb, dimArb, colorArb], { numRuns: NUM_RUNS })('closed path', async (a, b, fill) => {
-    await assertGeometryConverges(pathSvg({ w: a + 10, h: b + 10, a, b, fill }));
+    assertGeometryConverges(await roundTrip(pathSvg({ w: a + 10, h: b + 10, a, b, fill })));
   });
 
   it.prop([dimArb, dimArb, colorArb], { numRuns: NUM_RUNS })('polygon', async (w, h, fill) => {
-    await assertGeometryConverges(polygonSvg({ w: w + 10, h: h + 10, fill }));
+    assertGeometryConverges(await roundTrip(polygonSvg({ w: w + 10, h: h + 10, fill })));
   });
 
   it.prop([dimArb, dimArb, colorArb], { numRuns: NUM_RUNS })('nested group transform', async (rw, rh, fill) => {
-    await assertGeometryConverges(groupSvg({ w: rw + 60, h: rh + 60, dx: 20, dy: 25, rw, rh, fill }));
+    assertGeometryConverges(await roundTrip(groupSvg({ w: rw + 60, h: rh + 60, dx: 20, dy: 25, rw, rh, fill })));
   });
 
   it.prop([dimArb, dimArb, radiusArb, colorArb], { numRuns: NUM_RUNS })(
     'rounded rect (corner radius)',
     async (rw, rh, r, fill) => {
-      await assertGeometryConverges(roundedRectSvg({ w: rw + 20, h: rh + 20, rw, rh, r, fill }));
+      assertGeometryConverges(await roundTrip(roundedRectSvg({ w: rw + 20, h: rh + 20, rw, rh, r, fill })));
     },
   );
 
   it.prop([dimArb, dimArb, strokeWidthArb, colorArb], { numRuns: NUM_RUNS })(
     'uniform stroke',
     async (rw, rh, width, stroke) => {
-      await assertGeometryConverges(uniformStrokeSvg({ w: rw + 30, h: rh + 30, rw, rh, stroke, width }));
+      assertGeometryConverges(await roundTrip(uniformStrokeSvg({ w: rw + 30, h: rh + 30, rw, rh, stroke, width })));
     },
   );
 
@@ -121,7 +121,7 @@ describe('SVG round-trip — supported geometry + paint converge with no new los
       const svg0 = linearGradientSvg({ w: w + 10, h: h + 10, colors });
       const rt = await roundTrip(svg0);
       expect(rt.svg1).toContain('<linearGradient');
-      await assertGeometryConverges(svg0);
+      assertGeometryConverges(rt);
     },
   );
 
@@ -131,7 +131,7 @@ describe('SVG round-trip — supported geometry + paint converge with no new los
       const svg0 = radialGradientSvg({ w: w + 10, h: h + 10, colors });
       const rt = await roundTrip(svg0);
       expect(rt.svg1).toContain('<radialGradient');
-      await assertGeometryConverges(svg0);
+      assertGeometryConverges(rt);
     },
   );
 
@@ -142,7 +142,7 @@ describe('SVG round-trip — supported geometry + paint converge with no new los
       const rt = await roundTrip(svg0);
       // the drop shadow round-trips as a faithful filter — no degradation.
       expect(degradationCodes(rt.report1)).toEqual([]);
-      await assertGeometryConverges(svg0);
+      assertGeometryConverges(rt);
     },
   );
 });

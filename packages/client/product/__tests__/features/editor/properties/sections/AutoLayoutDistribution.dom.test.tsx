@@ -1,6 +1,6 @@
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it, afterEach } from 'vitest';
-import { screen, waitFor, cleanup } from '@testing-library/react';
+import { screen, waitFor, cleanup, within } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { AutoLayoutDetails } from '@/features/editor/ui/properties/sections/AutoLayoutSection';
@@ -102,7 +102,7 @@ afterEach(() => {
 });
 
 describe('AutoLayout distribution control', () => {
-  it('offers space-around and space-evenly and writes the picked mode', async () => {
+  it('shows the available Spacing options and applies Evenly, Around and Between', async () => {
     const { user, readAlign } = await renderDetails();
 
     // A numeric gap keeps auto spacing inactive; Between is its default choice.
@@ -125,16 +125,11 @@ describe('AutoLayout distribution control', () => {
 
     await waitFor(() => expect(readAlign()).toBe('evenly'));
     expect(trigger.textContent).toContain('Evenly');
-  });
-
-  it('reflects an active auto-spacing mode and can switch to Between', async () => {
-    const { user, readAlign } = await renderDetails();
 
     await user.click(screen.getByRole('combobox', { name: 'Spacing' }));
     await user.click(screen.getByRole('option', { name: 'Around' }));
     await waitFor(() => expect(readAlign()).toBe('around'));
 
-    const trigger = screen.getByRole('combobox', { name: 'Spacing' });
     expect(trigger.textContent).toContain('Around');
 
     await user.click(trigger);
@@ -321,6 +316,16 @@ describe('AutoLayout distribution control', () => {
     });
     const grid = screen.getByRole('group', { name: 'Alignment' });
     expect(grid.getAttribute('aria-keyshortcuts')).toBe('X');
+    const alignment = within(grid);
+    expect(
+      alignment
+        .getByRole('button', { name: 'Top Left alignment' })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(
+      alignment.getByRole('button', { name: 'Bottom Right alignment' }),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText('Row gap')).toBeNull();
 
     // Focus outside the grid: X is ordinary input, not a shortcut.
     await user.click(screen.getByLabelText('Gap'));
@@ -328,9 +333,7 @@ describe('AutoLayout distribution control', () => {
     await user.keyboard('x');
     expect(readFlex()?.distribution).toEqual({ mode: 'packed', gap: 8 });
 
-    await user.click(
-      screen.getByRole('button', { name: 'Top Left alignment' }),
-    );
+    await user.click(screen.getByRole('button', { name: 'Top Left alignment' }));
     doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
 
@@ -348,56 +351,63 @@ describe('AutoLayout distribution control', () => {
       expect(readFlex()?.distribution).toEqual({ mode: 'packed', gap: 8 }),
     );
 
-    await user.click(
-      screen.getByRole('button', { name: 'Top Left alignment' }),
-    );
+    await user.click(screen.getByRole('button', { name: 'Top Left alignment' }));
     await user.keyboard('{Meta>}x{/Meta}');
     await user.keyboard('{Control>}x{/Control}');
     expect(readFlex()?.distribution).toEqual({ mode: 'packed', gap: 8 });
   });
 
-  it.each(['NaN', 'Infinity', '1e309'])(
-    'treats invalid gap %s as a public transactional no-op',
-    async (typed) => {
-      const { user, readLayout, readFlex, doc } = await renderDetails();
+  it('rejects every invalid numeric gap without changing the document or history', async () => {
+    const { user, readFlex, doc } = await renderDetails();
+    doc.undo.stopCapturing();
+    const baseline = doc.undo.undoStackLength;
+
+    for (const typed of ['NaN', 'Infinity', '1e309']) {
+      const input = screen.getByLabelText<HTMLInputElement>('Gap');
+      await user.click(input);
+      await waitFor(() => expect(document.activeElement, typed).toBe(input));
+      await user.clear(input);
+      await user.type(input, typed);
+      await user.tab();
+
+      expect(document.activeElement, typed).not.toBe(input);
+      expect(readFlex(), typed).toEqual(baseLayout);
+      expect(doc.undo.undoStackLength, typed).toBe(baseline);
+    }
+  });
+
+  it('materializes signed gaps at hundredth precision and undoes each input independently', async () => {
+    const { user, readFlex, doc } = await renderDetails();
+    const cases = [
+      ['0.009', 0.01],
+      ['0.004', 0],
+      ['-0.009', -0.01],
+      ['0.005', 0],
+      ['-0.005', 0],
+      ['0.015', 0.01],
+      ['0.025', 0.03],
+    ] as const;
+
+    for (const [typed, expected] of cases) {
       doc.undo.stopCapturing();
       const baseline = doc.undo.undoStackLength;
-      const input = screen.getByLabelText('Gap') as HTMLInputElement;
-
+      expect(readFlex()?.distribution, typed).toEqual({ mode: 'packed', gap: 8 });
+      const input = screen.getByLabelText<HTMLInputElement>('Gap');
       await user.click(input);
+      await waitFor(() => expect(document.activeElement, typed).toBe(input));
       await user.clear(input);
       await user.type(input, typed);
       await user.tab();
 
-      await waitFor(() => expect(readLayout()?.distribution.gap).toBe(8));
-      expect(readFlex()).toEqual(baseLayout);
-      expect(doc.undo.undoStackLength).toBe(baseline);
-    },
-  );
-
-  it.each([
-    ['0.009', 0.01],
-    ['0.004', 0],
-    ['-0.009', -0.01],
-    ['0.005', 0],
-    ['-0.005', 0],
-    ['0.015', 0.01],
-    ['0.025', 0.03],
-  ] as const)(
-    'materializes typed gap %s at hundredth precision',
-    async (typed, expected) => {
-      const { user, readFlex } = await renderDetails();
-      const input = screen.getByLabelText('Gap') as HTMLInputElement;
-
-      await user.click(input);
-      await waitFor(() => expect(document.activeElement).toBe(input));
-      await user.clear(input);
-      await user.type(input, typed);
-      await user.tab();
-
-      await waitFor(() => expect(readFlex()?.distribution.gap).toBe(expected));
-    },
-  );
+      await waitFor(() => {
+        expect(readFlex()?.distribution, typed).toEqual({ mode: 'packed', gap: expected });
+        expect(doc.undo.undoStackLength, typed).toBe(baseline + 1);
+      });
+      await doc.undo.undoAsync();
+      await waitFor(() => expect(readFlex(), typed).toEqual(baseLayout));
+      expect(doc.undo.undoStackLength, typed).toBe(baseline);
+    }
+  });
 
   it('shows the wrap row gap under Gap and edits it as one undo step', async () => {
     const { user, doc, readFlex } = await renderDetails({
@@ -419,10 +429,5 @@ describe('AutoLayout distribution control', () => {
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
     await doc.undo.undoAsync();
     expect(readFlex()?.counterAxis.gap).toBeUndefined();
-  });
-
-  it('hides the row gap without wrap', async () => {
-    await renderDetails();
-    expect(screen.queryByLabelText('Row gap')).toBeNull();
   });
 });

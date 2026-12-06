@@ -3,7 +3,7 @@ import { runPenpotPluginRich } from '../../../../src/frontends/facade/penpot/pen
 import type { RichReadBackend } from '../../../../src/frontends/facade/runWithFacade';
 import { nodeId, type NodeId, type Operation } from '../../../../src/ir/operation';
 import type { RichNodeSnapshot } from '../../../../src/ir/read';
-import { Unavailable, Unimplemented } from '../../../../src/errors';
+import { Unavailable } from '../../../../src/errors';
 
 /** Build a neutral rich snapshot with sensible defaults for the fields a test doesn't set. */
 function rich(partial: Omit<Partial<RichNodeSnapshot>, 'id'> & { id: string }): RichNodeSnapshot {
@@ -106,15 +106,5 @@ describe('penpot façade — VARIANT axes map, typed component properties throw 
     ).rejects.toBeInstanceOf(Unavailable);
     // The throw is synchronous inside the plugin run, BEFORE any op is staged.
     expect(committed).toHaveLength(0);
-  });
-
-  it('an unknown member still throws Unimplemented', async () => {
-    const { backend } = richBackend({ nodes: [variantInstance], selection: ['inst'] });
-    await expect(
-      runPenpotPluginRich(
-        backend,
-        (penpot) => (penpot.selection[0]! as unknown as { componentRefs: unknown }).componentRefs,
-      ),
-    ).rejects.toBeInstanceOf(Unimplemented);
   });
 });

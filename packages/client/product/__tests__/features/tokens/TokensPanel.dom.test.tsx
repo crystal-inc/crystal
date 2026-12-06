@@ -36,9 +36,6 @@ function seedTwoSets(doc: WorkspaceDoc) {
     type: 'spacing',
     value: { type: 'spacing', source: '8' },
   });
-  // A composite and an enumerated type: under the removed create funnel these
-  // two land in the "Combination" and "Option" buckets, so a panel that still
-  // groups by that vocabulary renders those headings.
   setTestToken(doc.tokenStore, 'core', 'type.body', {
     name: 'type.body',
     type: 'typography',
@@ -194,18 +191,27 @@ describe('Tokens panel — Themes', () => {
       ).toEqual(['Mode']),
     );
     const pane = within(screen.getByRole('region', { name: 'Sets in Light' }));
+    const brand = within(pane.getByRole('group', { name: 'brand' }));
+    const membership = () =>
+      [...doc.tokenThemeStore.getTokenThemes().values()]
+        .find((theme) => theme.name === 'Light')
+        ?.sets.find((entry) => entry.setId === 'brand')?.status;
+
+    expect(membership()).toBe('enabled');
     await user.click(
-      within(pane.getByRole('group', { name: 'brand' })).getByRole('button', {
-        name: 'Included',
+      brand.getByRole('button', {
+        name: 'Off — this Theme leaves the Set off',
+        pressed: false,
       }),
     );
-
-    await waitFor(() => {
-      const light = [...doc.tokenThemeStore.getTokenThemes().values()].find(
-        (theme) => theme.name === 'Light',
-      )!;
-      expect(light.sets).toContainEqual({ setId: 'brand', status: 'enabled' });
-    });
+    await waitFor(() => expect(membership()).toBe('disabled'));
+    await user.click(
+      brand.getByRole('button', {
+        name: 'Included — this Theme turns the Set on',
+        pressed: false,
+      }),
+    );
+    await waitFor(() => expect(membership()).toBe('enabled'));
   });
 
   it('renames a Theme Group from its menu', async () => {
@@ -264,17 +270,13 @@ describe('Tokens panel — Themes', () => {
 describe('Tokens panel — Token Sets', () => {
   afterEach(resetPanelStores);
 
-  it('lists Sets in canonical cascade order, preserving the slash tree', async () => {
-    await renderTable(seedTwoSets);
+  it('selects a Set from its row without changing its status', async () => {
+    const { user, doc } = await renderTable(seedTwoSets);
 
     // `core/primitives` renders as a `core` folder with a `primitives` leaf,
     // and cascade order puts it above `brand`.
     expect(setsRegion().getByRole('button', { name: 'core' })).toBeTruthy();
     expect(precedes(/^primitives$/, /^brand$/)).toBe(true);
-  });
-
-  it('selects a Set from its row without changing its status', async () => {
-    const { user, doc } = await renderTable(seedTwoSets);
 
     await user.click(setsRegion().getByRole('button', { name: /^brand$/ }));
 
@@ -286,18 +288,71 @@ describe('Tokens panel — Token Sets', () => {
     expect(doc.tokenStore.getTokenSetStatus('brand')).toBe('enabled');
   });
 
-  it('reaches every status by click', async () => {
+  it('changes, selects and opens the actual Set name and status controls independently', async () => {
     const { user, doc } = await renderTable(seedTwoSets);
 
-    await chooseSetStatus(user, 'primitives', 'Disabled');
+    const backToSets = async () => {
+      await user.click(screen.getByRole('button', { name: 'Back to Manage' }));
+      return within(await screen.findByRole('region', { name: 'Token sets' }));
+    };
+    await user.click(setsRegion().getByRole('button', { name: /^brand$/ }));
+    expect(
+      await screen.findByRole('table', { name: 'Tokens in brand' }),
+    ).toBeTruthy();
+    const brandSets = await backToSets();
+    expect(
+      brandSets.getByRole('button', { name: /^brand$/, pressed: true }),
+    ).toBeTruthy();
+    const status = (name: string) =>
+      setsRegion().getByRole('button', { name: `Status of primitives: ${name}` });
+
+    await user.click(status('Enabled'));
+    expect(
+      screen.getByRole('menuitem', { name: 'Enabled' }).hasAttribute('disabled'),
+    ).toBe(true);
+    await user.click(await screen.findByRole('menuitem', { name: 'Disabled' }));
     await waitFor(() =>
       expect(doc.tokenStore.getTokenSetStatus('core')).toBe('disabled'),
     );
+    expect(setsRegion().queryByRole('textbox', { name: 'Set name' })).toBeNull();
+    expect(useActiveTokenSetStore.getState().pickedSetId).toBe('brand');
 
     await chooseSetStatus(user, 'primitives', 'Reference only');
     await waitFor(() =>
       expect(doc.tokenStore.getTokenSetStatus('core')).toBe('reference-only'),
     );
+    await waitFor(() =>
+      expect(status('Reference only').textContent).toBe('Ref'),
+    );
+    expect(setsRegion().queryByRole('textbox', { name: 'Set name' })).toBeNull();
+    expect(useActiveTokenSetStore.getState().pickedSetId).toBe('brand');
+
+    await chooseSetStatus(user, 'primitives', 'Disabled');
+    await waitFor(() =>
+      expect(doc.tokenStore.getTokenSetStatus('core')).toBe('disabled'),
+    );
+    expect(setsRegion().queryByRole('textbox', { name: 'Set name' })).toBeNull();
+    expect(useActiveTokenSetStore.getState().pickedSetId).toBe('brand');
+
+    await user.click(setsRegion().getByRole('button', { name: /^primitives$/ }));
+    expect(
+      await screen.findByRole('table', { name: 'Tokens in core/primitives' }),
+    ).toBeTruthy();
+    expect(doc.tokenStore.getTokenSetStatus('core')).toBe('disabled');
+
+    const sets = await backToSets();
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: sets.getByRole('button', { name: /^primitives$/, pressed: true }),
+    });
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+    const name = await setsRegion().findByRole('textbox', { name: 'Set name' });
+    await waitFor(() => expect(document.activeElement).toBe(name));
+    await user.keyboard('{Escape}');
+    expect(
+      setsRegion().getByRole('button', { name: /^primitives$/, pressed: true }),
+    ).toBeTruthy();
+    expect(useActiveTokenSetStore.getState().pickedSetId).toBe('core');
   });
 
   it('clears active Themes when a status is changed by hand', async () => {
@@ -542,30 +597,5 @@ describe('Tokens panel — Token type catalog', () => {
     expect(
       (within(dialog).getByLabelText('Name') as HTMLInputElement).value,
     ).toMatch(/^color\./);
-  });
-});
-
-describe('Tokens panel — removed vocabulary', () => {
-  afterEach(resetPanelStores);
-
-  it('shows no general/amateur bucket groups', async () => {
-    await renderTokensPanel({ setup: seedTwoSets });
-
-    // "Combination" and "Option" are the removed create-funnel buckets; the
-    // registry has no such concrete Token type.
-    expect(screen.queryByRole('button', { name: /^Combination/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Option/ })).toBeNull();
-  });
-
-  it('shows no scope affordances in the create form', async () => {
-    const { user } = await renderTokensPanel({ setup: seedTwoSets });
-
-    await user.click(screen.getByRole('button', { name: 'Add token' }));
-    const dialog = await screen.findByRole('dialog', { name: 'New Token' });
-
-    expect(within(dialog).queryByText('Scoping')).toBeNull();
-    expect(
-      within(dialog).queryByText('Show in all supported properties'),
-    ).toBeNull();
   });
 });

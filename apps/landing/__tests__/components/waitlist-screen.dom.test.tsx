@@ -1,18 +1,26 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WaitlistScreen } from '../../src/components/waitlist-screen';
 
-const success = () =>
-  new Response(JSON.stringify({ data: { status: 'subscribed' } }), {
-    status: 201,
+const emailAddress = 'designer@example.com';
+const subscribed = (status = 201) =>
+  new Response(JSON.stringify({ data: { status: 'subscribed' } }), { status });
+
+async function expectConfirmation() {
+  const heading = await screen.findByRole('heading', {
+    name: "You're on the list.",
   });
+  expect(document.activeElement).toBe(heading);
+  expect(screen.queryByRole('form')).toBeNull();
+}
+
+function subscriptionRequest(newsletterConsent: boolean) {
+  return expect.objectContaining({
+    method: 'POST',
+    body: JSON.stringify({ email: emailAddress, newsletterConsent }),
+  });
+}
 
 afterEach(() => {
   cleanup();
@@ -20,35 +28,14 @@ afterEach(() => {
 });
 
 describe('WaitlistScreen', () => {
-  it('confirms existing subscribers without counting them as new signups', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi
-        .fn()
-        .mockResolvedValue(
-          new Response(JSON.stringify({ data: { status: 'subscribed' } }), {
-            status: 200,
-          }),
-        ),
-    );
+  it('lets a new subscriber join on the standalone page with consent off by default', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(subscribed());
     const track = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
     vi.stubGlobal('umami', { track });
     const user = userEvent.setup();
     render(<WaitlistScreen />);
-    await user.type(
-      screen.getByLabelText('Email address'),
-      'designer@example.com',
-    );
-    await user.click(screen.getByRole('button', { name: 'Join the waitlist' }));
-    expect(
-      await screen.findByRole('heading', { name: "You're on the list." }),
-    ).toBeTruthy();
-    expect(track).not.toHaveBeenCalledWith('waitlist_signup_success');
-    expect(track).toHaveBeenCalledWith('waitlist_signup_existing');
-  });
 
-  it('is a standalone page with a form, a home destination and legal links', () => {
-    render(<WaitlistScreen />);
     expect(screen.getByRole('main')).toBeTruthy();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -58,81 +45,60 @@ describe('WaitlistScreen', () => {
     expect(
       screen.getByRole('link', { name: 'Privacy' }).getAttribute('href'),
     ).toBe('/privacy');
-    expect(screen.getByLabelText('Email address').getAttribute('type')).toBe(
-      'email',
+    const email = screen.getByLabelText('Email address');
+    expect(email.getAttribute('type')).toBe('email');
+    expect(screen.getByRole('checkbox')).toHaveProperty('checked', false);
+    await user.type(email, emailAddress);
+    await user.click(screen.getByRole('button', { name: 'Join the waitlist' }));
+
+    await expectConfirmation();
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      '/api/waitlist',
+      subscriptionRequest(false),
     );
+    expect(track).toHaveBeenCalledExactlyOnceWith('waitlist_signup_success');
   });
 
-  it.each([false, true])(
-    'submits the email with optional newsletter consent %s and focuses confirmation',
-    async (consent) => {
-      const fetchMock = vi.fn().mockResolvedValue(success());
-      const track = vi.fn();
-      vi.stubGlobal('fetch', fetchMock);
-      vi.stubGlobal('umami', { track });
-      const user = userEvent.setup();
-      render(<WaitlistScreen />);
-      await user.type(
-        screen.getByLabelText('Email address'),
-        'designer@example.com',
-      );
-      const checkbox = screen.getByRole('checkbox');
-      expect(checkbox).toHaveProperty('checked', false);
-      if (consent) await user.click(checkbox);
-      await user.click(
-        screen.getByRole('button', { name: 'Join the waitlist' }),
-      );
-      const confirmation = await screen.findByRole('heading', {
-        name: "You're on the list.",
-      });
-      expect(document.activeElement).toBe(confirmation);
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/api/waitlist',
-        expect.objectContaining({
-          method: 'POST',
-          body: JSON.stringify({
-            email: 'designer@example.com',
-            newsletterConsent: consent,
-          }),
-        }),
-      );
-      expect(track).toHaveBeenCalledWith('waitlist_signup_success');
-      expect(screen.queryByRole('form')).toBeNull();
-    },
-  );
-
-  it('keeps entered data after an API error and allows retry', async () => {
+  it('keeps entered data and opted-in consent after a server error, then signs up on retry', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({ error: { message: 'Please try again shortly.' } }),
+        Response.json(
+          { error: { message: 'Please try again shortly.' } },
           { status: 503 },
         ),
       )
-      .mockResolvedValueOnce(success());
+      .mockResolvedValueOnce(subscribed());
+    const track = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('umami', { track });
     const user = userEvent.setup();
     render(<WaitlistScreen />);
-    await user.type(
-      screen.getByLabelText('Email address'),
-      'designer@example.com',
-    );
-    await user.click(screen.getByRole('checkbox'));
+    const email = screen.getByLabelText('Email address');
+    const consent = screen.getByRole('checkbox');
+    expect(consent).toHaveProperty('checked', false);
+    await user.type(email, emailAddress);
+    await user.click(consent);
     await user.click(screen.getByRole('button', { name: 'Join the waitlist' }));
-    expect(await screen.findByRole('alert')).toHaveProperty(
-      'textContent',
-      'Please try again shortly.',
-    );
-    expect(screen.getByLabelText('Email address')).toHaveProperty(
-      'value',
-      'designer@example.com',
-    );
-    expect(screen.getByRole('checkbox')).toHaveProperty('checked', true);
+
+    const error = await screen.findByRole('alert');
+    expect(error.textContent).toBe('Please try again shortly.');
+    expect(email.getAttribute('aria-describedby')).toBe(error.id);
+    expect(email).toHaveProperty('value', emailAddress);
+    expect(consent).toHaveProperty('checked', true);
+    expect(track).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Join the waitlist' }));
-    expect(
-      await screen.findByRole('heading', { name: "You're on the list." }),
-    ).toBeTruthy();
+
+    await expectConfirmation();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const attempt of [1, 2]) {
+      expect(fetchMock).toHaveBeenNthCalledWith(
+        attempt,
+        '/api/waitlist',
+        subscriptionRequest(true),
+      );
+    }
+    expect(track).toHaveBeenCalledExactlyOnceWith('waitlist_signup_success');
   });
 
   it('prevents duplicate submissions while waiting for the API', async () => {
@@ -144,10 +110,7 @@ describe('WaitlistScreen', () => {
     vi.stubGlobal('fetch', fetchMock);
     const user = userEvent.setup();
     render(<WaitlistScreen />);
-    await user.type(
-      screen.getByLabelText('Email address'),
-      'designer@example.com',
-    );
+    await user.type(screen.getByLabelText('Email address'), emailAddress);
     const form = screen.getByRole('form');
     fireEvent.submit(form);
     fireEvent.submit(form);
@@ -156,28 +119,35 @@ describe('WaitlistScreen', () => {
       'disabled',
       true,
     );
-    complete(success());
-    await screen.findByRole('heading', { name: "You're on the list." });
+    complete(subscribed());
+    await expectConfirmation();
   });
 
-  it('handles network failures and lets browser validation reject invalid email', async () => {
-    const fetchMock = vi.fn().mockRejectedValue(new Error('offline'));
+  it('rejects invalid email, reports an offline attempt and confirms a returning subscriber on retry', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(subscribed(200));
+    const track = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('umami', { track });
     const user = userEvent.setup();
     render(<WaitlistScreen />);
-    await user.type(screen.getByLabelText('Email address'), 'invalid');
-    await user.click(screen.getByRole('button', { name: 'Join the waitlist' }));
+    const email = screen.getByLabelText('Email address');
+    const submit = screen.getByRole('button', { name: 'Join the waitlist' });
+    await user.type(email, 'invalid');
+    await user.click(submit);
     expect(fetchMock).not.toHaveBeenCalled();
-    await user.clear(screen.getByLabelText('Email address'));
-    await user.type(
-      screen.getByLabelText('Email address'),
-      'designer@example.com',
+
+    await user.clear(email);
+    await user.type(email, emailAddress);
+    await user.click(submit);
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Something went wrong. Please try again.',
     );
+    expect(track).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Join the waitlist' }));
-    await waitFor(() =>
-      expect(screen.getByRole('alert').textContent).toBe(
-        'Something went wrong. Please try again.',
-      ),
-    );
+    await expectConfirmation();
+    expect(track).toHaveBeenCalledExactlyOnceWith('waitlist_signup_existing');
   });
 });

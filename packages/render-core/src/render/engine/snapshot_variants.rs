@@ -776,6 +776,72 @@ pub(super) fn snapshot_referenced_variants(
     (out, instance_hashes)
 }
 
+// Shared snapshot selection used by both baking and resource-plan preparation.
+fn selected_group_fits(
+    state: &RenderState,
+    groups: &InstanceGroups,
+    key: (u32, u64),
+    step: f32,
+) -> bool {
+    let (variant, hash) = key;
+    group_is_promotable(
+        groups.counts.get(&key).copied().unwrap_or(0),
+        groups.inline_only.contains(&key),
+        state.variant_facts.get(&variant).is_none_or(|facts| facts.needs_live_backdrop),
+        || snapshot_fits_budget(
+            &state.pool, variant, selected_group_representative(&groups.members, variant, hash),
+            step, state.budget.cap_bytes(), &state.modifiers, &state.text_layouts(),
+        ),
+    )
+}
+fn selected_visible_groups(
+    state: &RenderState,
+    groups: &InstanceGroups,
+    step: f32,
+    candidates: &HashSet<u32>,
+) -> HashMap<(u32, u64), Vec<u32>> {
+    let instance_hashes = &groups.hashes;
+    let mut visible_groups: HashMap<(u32, u64), Vec<u32>> = HashMap::new();
+    for &id in candidates {
+        let Some(vid) = state.pool.get(id).and_then(|shape| shape.instance_variant) else {
+            continue;
+        };
+        let Some(&hash) = instance_hashes.get(&id) else {
+            continue;
+        };
+        if groups.counts.get(&(vid, hash)).is_some_and(|&n| n >= VARIANT_SNAPSHOT_MIN_INSTANCES) {
+            visible_groups.entry((vid, hash)).or_default().push(id);
+        }
+    }
+    visible_groups.retain(|&key, _| selected_group_fits(state, groups, key, step));
+    visible_groups
+}
+fn selected_group_representative(
+    group_instances: &HashMap<(u32, u64), Vec<u32>>,
+    vid: u32,
+    h: u64,
+) -> Option<u32> {
+    let representative = (h != 0)
+        .then(|| {
+            group_instances
+                .get(&(vid, h))
+                .and_then(|ids| ids.first())
+                .copied()
+        })
+        .flatten();
+    representative
+}
+pub(super) fn selected_resource_representatives(
+    state: &mut RenderState,
+    candidates: &HashSet<u32>,
+) -> Vec<u32> {
+    let groups = prepare_instance_groups(state);
+    selected_visible_groups(state, &groups, band_snapshot_step(state), candidates)
+        .keys()
+        .filter_map(|&(vid, h)| selected_group_representative(&groups.members, vid, h))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -810,104 +876,52 @@ mod tests {
     }
 
     #[test]
-    fn a_variant_carrying_a_backdrop_effect_is_kept_off_the_snapshot_path() {
-        // A snapshot is an isolated surface, so this effect would sample
-        // transparency and frost nothing. The group has to take the inline path.
-        let mut pool = ShapesPool::new();
-        let mut variant = node(10, 0);
-        variant.effects = vec![visible_effect(
-            crate::scene::paint_data::EffectKind::BackgroundBlur,
-        )];
-        pool.upsert(variant);
+    fn backdrop_admission_follows_root_descendant_and_nested_effects() {
+        use crate::scene::paint_data::EffectKind;
 
+        let mut pool = ShapesPool::new();
+        let mut root = node(10, 0);
+        root.effects = vec![
+            visible_effect(EffectKind::DropShadow),
+            visible_effect(EffectKind::InnerShadow),
+            visible_effect(EffectKind::Blur),
+        ];
+        pool.upsert(root.clone());
+        assert!(!collect_variant_facts(&pool, 10).needs_live_backdrop);
+
+        // The isolated snapshot cannot reproduce a visible backdrop effect.
+        let mut backdrop = visible_effect(EffectKind::BackgroundBlur);
+        backdrop.visible = false;
+        root.effects = vec![backdrop.clone()];
+        pool.upsert(root.clone());
+        assert!(!collect_variant_facts(&pool, 10).needs_live_backdrop);
+        backdrop.visible = true;
+        root.effects = vec![backdrop.clone()];
+        pool.upsert(root);
         assert!(collect_variant_facts(&pool, 10).needs_live_backdrop);
-    }
 
-    #[test]
-    fn a_backdrop_effect_on_a_descendant_also_forces_the_group_inline() {
-        // The scan is over the whole subtree: the snapshot bakes descendants
-        // too, so a frosted child is just as unreproducible as a frosted root.
-        let mut pool = ShapesPool::new();
         pool.upsert(node(10, 0));
         let mut child = node(11, 10);
-        child.effects = vec![visible_effect(
-            crate::scene::paint_data::EffectKind::BackgroundBlur,
-        )];
+        child.effects = vec![backdrop.clone()];
         pool.upsert(child);
-
         assert!(collect_variant_facts(&pool, 10).needs_live_backdrop);
-    }
 
-    #[test]
-    fn shadows_and_layer_blur_still_bake() {
-        // The padded surface reproduces these faithfully, so they must NOT cost
-        // the group its snapshot — that is the case the optimization exists for.
-        let mut pool = ShapesPool::new();
-        let mut variant = node(10, 0);
-        variant.effects = vec![
-            visible_effect(crate::scene::paint_data::EffectKind::DropShadow),
-            visible_effect(crate::scene::paint_data::EffectKind::InnerShadow),
-            visible_effect(crate::scene::paint_data::EffectKind::Blur),
-        ];
-        pool.upsert(variant);
-
-        assert!(!collect_variant_facts(&pool, 10).needs_live_backdrop);
-    }
-
-    #[test]
-    fn a_hidden_backdrop_effect_does_not_force_the_group_inline() {
-        // An invisible effect paints nothing, so it must not cost every instance
-        // of the component its shared bake.
-        let mut pool = ShapesPool::new();
-        let mut variant = node(10, 0);
-        let mut hidden = visible_effect(crate::scene::paint_data::EffectKind::BackgroundBlur);
-        hidden.visible = false;
-        variant.effects = vec![hidden];
-        pool.upsert(variant);
-
-        assert!(!collect_variant_facts(&pool, 10).needs_live_backdrop);
-    }
-
-    #[test]
-    fn a_backdrop_effect_inside_a_nested_instance_forces_the_group_inline() {
-        // The bake hands nested instances an empty provider, so such a node takes
-        // the walk's INLINE fallback and paints its own variant's subtree — onto
-        // this isolated surface. A scan that only followed pool children would
-        // clear the outer variant for isolation while the bake still pushes a
-        // backdrop layer one hop down.
-        let mut pool = ShapesPool::new();
-        pool.upsert(node(10, 0)); // outer variant, plain
-        let mut nested = node(11, 10);
-        nested.kind = Kind::Instance;
-        nested.instance_variant = Some(20);
-        pool.upsert(nested);
-        let mut inner_variant = node(20, 0); // lives elsewhere in the pool
-        inner_variant.effects = vec![visible_effect(
-            crate::scene::paint_data::EffectKind::BackgroundBlur,
-        )];
-        pool.upsert(inner_variant);
-
-        assert!(collect_variant_facts(&pool, 10).needs_live_backdrop);
-    }
-
-    #[test]
-    fn a_nested_instance_does_not_contribute_its_own_def_ids() {
-        // Its props belong to that component's key, not to this variant's, or two
-        // unrelated components would thrash each other's snapshot cache.
-        let mut pool = ShapesPool::new();
-        pool.upsert(node(10, 0));
+        // A nested instance follows its referenced component's subtree, while
+        // that component's property definitions belong to its own cache key.
         let mut nested = node(11, 10);
         nested.kind = Kind::Instance;
         nested.instance_variant = Some(20);
         pool.upsert(nested);
         let mut inner_variant = node(20, 0);
         inner_variant.component_prop_refs = Some([Some(77), None, None]);
+        pool.upsert(inner_variant.clone());
+        let ordinary = collect_variant_facts(&pool, 10);
+        assert!(!ordinary.needs_live_backdrop);
+        assert_eq!(ordinary.referenced_defids, Vec::<u32>::new());
+        inner_variant.effects = vec![backdrop];
+        inner_variant.component_prop_refs = None;
         pool.upsert(inner_variant);
-
-        assert_eq!(
-            collect_variant_facts(&pool, 10).referenced_defids,
-            Vec::<u32>::new()
-        );
+        assert!(collect_variant_facts(&pool, 10).needs_live_backdrop);
     }
 
     #[test]
@@ -1230,6 +1244,9 @@ mod tests {
     fn variant_facts_gather_subtree_refs_sorted_deduped() {
         let mut pool = ShapesPool::new();
         pool.upsert(frame(10, 0)); // variant root
+        pool.upsert(frame(11, 10));
+        assert!(collect_variant_facts(&pool, 10).referenced_defids.is_empty());
+
         pool.upsert(child_visible(11, 10, 8)); // binds def 8
         pool.upsert(child_visible(12, 10, 8)); // binds def 8 (dup)
         pool.upsert(child_visible(13, 10, 3)); // binds def 3
@@ -1238,80 +1255,4 @@ mod tests {
             vec![3, 8]
         );
     }
-
-    #[test]
-    fn variant_facts_have_no_refs_when_no_child_binds() {
-        let mut pool = ShapesPool::new();
-        pool.upsert(frame(10, 0));
-        pool.upsert(frame(11, 10));
-        assert!(collect_variant_facts(&pool, 10)
-            .referenced_defids
-            .is_empty());
-    }
-}
-
-// Shared snapshot selection used by both baking and resource-plan preparation.
-fn selected_group_fits(
-    state: &RenderState,
-    groups: &InstanceGroups,
-    key: (u32, u64),
-    step: f32,
-) -> bool {
-    let (variant, hash) = key;
-    group_is_promotable(
-        groups.counts.get(&key).copied().unwrap_or(0),
-        groups.inline_only.contains(&key),
-        state.variant_facts.get(&variant).is_none_or(|facts| facts.needs_live_backdrop),
-        || snapshot_fits_budget(
-            &state.pool, variant, selected_group_representative(&groups.members, variant, hash),
-            step, state.budget.cap_bytes(), &state.modifiers, &state.text_layouts(),
-        ),
-    )
-}
-fn selected_visible_groups(
-    state: &RenderState,
-    groups: &InstanceGroups,
-    step: f32,
-    candidates: &HashSet<u32>,
-) -> HashMap<(u32, u64), Vec<u32>> {
-    let instance_hashes = &groups.hashes;
-    let mut visible_groups: HashMap<(u32, u64), Vec<u32>> = HashMap::new();
-    for &id in candidates {
-        let Some(vid) = state.pool.get(id).and_then(|shape| shape.instance_variant) else {
-            continue;
-        };
-        let Some(&hash) = instance_hashes.get(&id) else {
-            continue;
-        };
-        if groups.counts.get(&(vid, hash)).is_some_and(|&n| n >= VARIANT_SNAPSHOT_MIN_INSTANCES) {
-            visible_groups.entry((vid, hash)).or_default().push(id);
-        }
-    }
-    visible_groups.retain(|&key, _| selected_group_fits(state, groups, key, step));
-    visible_groups
-}
-fn selected_group_representative(
-    group_instances: &HashMap<(u32, u64), Vec<u32>>,
-    vid: u32,
-    h: u64,
-) -> Option<u32> {
-    let representative = (h != 0)
-        .then(|| {
-            group_instances
-                .get(&(vid, h))
-                .and_then(|ids| ids.first())
-                .copied()
-        })
-        .flatten();
-    representative
-}
-pub(super) fn selected_resource_representatives(
-    state: &mut RenderState,
-    candidates: &HashSet<u32>,
-) -> Vec<u32> {
-    let groups = prepare_instance_groups(state);
-    selected_visible_groups(state, &groups, band_snapshot_step(state), candidates)
-        .keys()
-        .filter_map(|&(vid, h)| selected_group_representative(&groups.members, vid, h))
-        .collect()
 }

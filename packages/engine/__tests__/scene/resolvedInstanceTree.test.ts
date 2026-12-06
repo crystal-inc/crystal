@@ -757,7 +757,7 @@ describe('resolved instance tree', () => {
     });
   });
 
-  it('addresses the same source layer independently in two instances', () => {
+  it('addresses two occurrences independently without materializing either in the graph', () => {
     const graph = createStandaloneSceneGraph();
     const { set, variant } = setAndVariant(graph, 'button', {
       x: 300,
@@ -783,12 +783,23 @@ describe('resolved instance tree', () => {
       ],
     });
 
+    const beforeIds = [...graph.getAllNodes().keys()];
     const firstTree = resolveInstanceTree({
       pageId: PAGE_ID,
       graph,
       components,
       instanceId: first.id,
     });
+    const firstTarget = {
+      kind: 'instance-layer',
+      instanceId: first.id,
+      layerPath: [layerId],
+    };
+    expect(firstTree?.layers.map(({ target }) => target)).toEqual([firstTarget]);
+    const firstLayer = firstTree!.layers[0]!;
+    expect([...graph.getAllNodes().keys()]).toEqual(beforeIds);
+    expect(graph.getNode(sceneTargetKey(firstLayer.target))).toBeUndefined();
+
     const secondTree = resolveInstanceTree({
       pageId: PAGE_ID,
       graph,
@@ -796,9 +807,7 @@ describe('resolved instance tree', () => {
       instanceId: second.id,
     });
 
-    expect(firstTree?.layers).toHaveLength(1);
     expect(secondTree?.layers).toHaveLength(1);
-    const firstLayer = firstTree!.layers[0]!;
     const secondLayer = secondTree!.layers[0]!;
     expect(firstLayer.sourceNode.id).toBe(source.id);
     expect(secondLayer.sourceNode.id).toBe(source.id);
@@ -813,48 +822,16 @@ describe('resolved instance tree', () => {
       x: 510,
       y: 95,
     });
-  });
 
-  it('does not materialize resolved layers in the scene graph', () => {
-    const graph = createStandaloneSceneGraph();
-    const { set, variant } = setAndVariant(graph, 'button');
-    const layerId = componentLayerId('label');
-    const source = addNode(
-      graph,
-      createTestNode('rect', {
-        componentLayer: { id: layerId },
-      }),
-      'source-label',
-      variant.id,
-    );
-    const root = instance(graph, 'button-instance', set, variant, 100, 50);
-    const components = testComponentIndex(graph, {
-      sets: [set],
-      variants: [{ setId: set.id, node: variant }],
-      layers: [
-        { setId: set.id, variantId: variant.id, path: [layerId], node: source },
-      ],
+    expect(firstTree?.layers.map(({ target }) => target)).toEqual([firstTarget]);
+    expect(secondLayer.target).toEqual({
+      kind: 'instance-layer',
+      instanceId: second.id,
+      layerPath: [layerId],
     });
-    const beforeIds = [...graph.getAllNodes().keys()];
-
-    const tree = resolveInstanceTree({
-      pageId: PAGE_ID,
-      graph,
-      components,
-      instanceId: root.id,
-    });
-
-    expect(tree?.layers.map((layer) => layer.target)).toEqual([
-      {
-        kind: 'instance-layer',
-        instanceId: root.id,
-        layerPath: [layerId],
-      },
-    ]);
     expect([...graph.getAllNodes().keys()]).toEqual(beforeIds);
-    expect(
-      graph.getNode(sceneTargetKey(tree!.layers[0]!.target)),
-    ).toBeUndefined();
+    expect(graph.getNode(sceneTargetKey(firstLayer.target))).toBeUndefined();
+    expect(graph.getNode(sceneTargetKey(secondLayer.target))).toBeUndefined();
   });
 
   it('resolves a complete logical path through a nested instance', () => {
@@ -2161,7 +2138,7 @@ describe('resolved instance tree', () => {
     return { graph, components, entries };
   }
 
-  it('keeps the source layer behavior, entry ids included, on every occurrence', () => {
+  it('keeps behavior entry ids on occurrences and mints them for an independent duplicate', () => {
     const { graph, components, entries } = behaviorFixture();
     for (const instanceId of ['inst-a', 'inst-b']) {
       const tree = resolveInstanceTree({
@@ -2179,10 +2156,7 @@ describe('resolved instance tree', () => {
       );
       expect(layer.node.components.behavior!.entries[0]!.id).toBe('src-e1');
     }
-  });
 
-  it('mints fresh entry ids only for a genuine duplicate', () => {
-    const { graph, entries } = behaviorFixture();
     const source = graph.getNode('source-label')!;
     const clone = cloneNode(source, 'independent');
     const clonedEntry = clone.components.behavior!.entries[0]!;

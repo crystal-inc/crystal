@@ -91,10 +91,15 @@ describe('scene-node Flex decoding', () => {
     },
   );
 
-  it.each(['root', 'absolute', 'hidden', 'wrapped cross axis'] as const)(
-    'preserves own Hug when Fill is not allocated: %s',
-    (reason) => {
-      const frame = parent(layout({ direction: 'vertical' }));
+  it('preserves authored Hug when parent allocation is absent, inactive or wrapped', () => {
+    const frame = parent(layout({ direction: 'vertical' }));
+    const children = [child({ horizontal: 'fill' }), child({})];
+    for (const reason of [
+      'root',
+      'absolute',
+      'hidden',
+      'wrapped cross axis',
+    ] as const) {
       frame.components.layoutChild = {
         ...DEFAULT_FLEX_ITEM_LAYOUT,
         sizing: { horizontal: 'fill', vertical: 'fixed' },
@@ -103,7 +108,7 @@ describe('scene-node Flex decoding', () => {
       frame.components.appearance.visible = reason !== 'hidden';
       const runtime = createRuntimeFlexState(
         frame,
-        [child({ horizontal: 'fill' }), child({})],
+        children,
         PROVENANCE,
         undefined,
         undefined,
@@ -115,9 +120,9 @@ describe('scene-node Flex decoding', () => {
               wrap: reason === 'wrapped cross axis',
             }),
       )!;
-      expect(runtime.container.sizing.horizontal).toBe('hug');
-    },
-  );
+      expect(runtime.container.sizing.horizontal, reason).toBe('hug');
+    }
+  });
 
   it('keeps dormant hidden Fill authored, then projects a definite parent when it becomes visible', () => {
     const frame = parent(layout());
@@ -172,7 +177,7 @@ describe('scene-node Flex decoding', () => {
     expect(item.components.layoutChild?.sizing.vertical).toBe('fill');
   });
 
-  it('uses the parent snapshot when every flow child fills a non-wrapped Hug cross axis', () => {
+  it('uses the snapshot for all-Fill Hug and keeps Hug after an intrinsic child joins', () => {
     const frame = parent(layout());
     const item = child({ vertical: 'fill' });
 
@@ -183,16 +188,12 @@ describe('scene-node Flex decoding', () => {
     expect(
       resolveFlexLayout(canonicalizeFlexState(runtime).state).diagnostics,
     ).toEqual([]);
-  });
 
-  it('keeps a Hug cross axis when another flow child supplies intrinsic size', () => {
-    const frame = parent(layout());
-    const fill = child({ vertical: 'fill' });
     const intrinsic = child({ vertical: 'fixed' });
 
     const strict = createAuthoredFlexState(
       frame,
-      [fill, intrinsic],
+      [item, intrinsic],
       PROVENANCE,
     );
     expect(strict?.container.sizing.vertical).toBe('hug');

@@ -83,7 +83,7 @@ fn drive(state: &mut RenderState, id: u32, budget_ms: f64) -> (Vec<u8>, u32) {
 }
 
 #[test]
-fn a_stepped_export_is_byte_identical_to_a_single_step_one() {
+fn stepped_export_preserves_bytes_and_leaves_the_last_frame_metrics_unchanged() {
     for scene in ["amber", "blue", "offset"] {
         let Some(mut whole) = state_with(scene) else {
             eprintln!("[skip] no Metal device: {scene}");
@@ -103,6 +103,20 @@ fn a_stepped_export_is_byte_identical_to_a_single_step_one() {
         assert!(!single.is_empty(), "{scene}: produced no bytes");
 
         let mut stepped = state_with(scene).expect("second state");
+        // On Blue, snapshot the last actual frame's text counters before the
+        // stepped export. Export measures the same text without writing onto
+        // the metrics from that frame.
+        let framed = if scene == "blue" {
+            stepped.render(16.0, &InstantClock::default());
+            let framed = frame_metrics();
+            assert!(
+                framed.text_nodes_scanned > 0,
+                "the frame must have scanned text, or the counters carry nothing to corrupt"
+            );
+            Some(framed)
+        } else {
+            None
+        };
         let stepped_id = stepped.begin_region_export(REQUEST);
         let (chunked, steps) = drive(&mut stepped, stepped_id, 2.0);
 
@@ -111,6 +125,21 @@ fn a_stepped_export_is_byte_identical_to_a_single_step_one() {
             "{scene}: a 2ms budget must force a yield the unbounded one does not",
         );
         assert_eq!(single, chunked, "{scene}: stepping changed the output");
+
+        if let Some(framed) = framed {
+            let after = frame_metrics();
+            assert_eq!(
+                after.text_nodes_laid_out, framed.text_nodes_laid_out,
+                "the export laid text out onto the last frame's tally",
+            );
+            assert!(
+                after.text_nodes_laid_out <= after.text_nodes_scanned,
+                "laid_out ({}) exceeded scanned ({}) — the counters no longer describe a frame",
+                after.text_nodes_laid_out,
+                after.text_nodes_scanned,
+            );
+            assert_interleaved_export_preserves_bytes(&single);
+        }
     }
 }
 
@@ -127,18 +156,9 @@ fn warm_the_export_region(state: &mut RenderState) {
 /// discards the live text cache and interleaved renders refill it with different
 /// content under the same IDs. Panning alone cannot guarantee eviction now that
 /// valid offscreen paragraphs are retained.
-#[test]
-fn an_interleaved_render_does_not_change_the_exported_bytes() {
-    // The bounded fixture has 128 distinct fonted text IDs.
-    let Some(mut whole) = state_with("blue") else {
-        eprintln!("[skip] no Metal device");
-        return;
-    };
-    warm_the_export_region(&mut whole);
-    let whole_id = whole.begin_region_export(REQUEST);
-    let (single, _) = drive(&mut whole, whole_id, f64::INFINITY);
-    assert!(!single.is_empty(), "produced no bytes");
-
+fn assert_interleaved_export_preserves_bytes(expected: &[u8]) {
+    // Use the independent uninterrupted Blue export as the reference. The
+    // interleaved state has its own warmed live paragraphs before replacement.
     let mut stepped = state_with("blue").expect("second state");
     warm_the_export_region(&mut stepped);
     let clock = InstantClock::default();
@@ -174,10 +194,18 @@ fn an_interleaved_render_does_not_change_the_exported_bytes() {
     };
 
     assert!(steps > 2, "work must yield before the mandatory encode boundary");
-    assert_eq!(single, chunked, "a render between steps changed the output");
+    assert_eq!(
+        expected,
+        chunked.as_slice(),
+        "a render between steps changed the output",
+    );
     let changed_id = stepped.begin_region_export(REQUEST);
     let (changed, _) = drive(&mut stepped, changed_id, f64::INFINITY);
-    assert_ne!(single, changed, "the new live scene must have distinguishable pixels");
+    assert_ne!(
+        expected,
+        changed.as_slice(),
+        "the new live scene must have distinguishable pixels",
+    );
 }
 
 /// A budget with NOTHING TO SPEND must still make progress. `NaN` leaves
@@ -312,43 +340,45 @@ fn a_queued_request_inherits_nothing_from_the_export_ahead_of_it() {
     }
 }
 
-/// THE ASSET STORE IS A LIVE INPUT, and every way of moving it cancels.
-///
-/// The export paints its roots a slice at a time against the live store, so an
-/// image that lands, changes or disappears between two slices gives the early
-/// roots one picture and the later ones another — inside ONE image. The three
-/// entry points are not variations on a theme: `register_asset` on a NEW id is a
-/// late arrival, on an EXISTING id it swaps the bytes and drops the cached decode
-/// (so the job's own re-materialize sweep faithfully decodes a different image
-/// under an id it has already painted), and `unregister_asset` removes the bytes
-/// the sweep would have recovered from. The web host registers images as they
-/// load, exactly as it does fonts, so this is a live race rather than a
-/// theoretical one — and before the export became resumable it was impossible,
-/// because the whole bake ran inside one call.
+/// An accepted export retains its inputs while images, fonts or the scene
+/// change between budgeted steps. Check every mutation on a distinct request.
 #[test]
-fn asset_mutations_do_not_cancel_an_accepted_export() {
-    // A 1×1 opaque RGBA pixel — the registration is what matters here, not what
-    // it draws, and the RGBA path needs no decodable container.
+fn resource_and_scene_mutations_do_not_cancel_accepted_exports() {
+    // The exported scene contains text, so the three image slots remain
+    // unreferenced and independent. Keep registration against a new slot and
+    // removal against an absent one, as in the cold fixtures.
     const PIXEL: [u8; 4] = [255, 0, 0, 255];
+    let Some(mut state) = state_with("blue") else {
+        eprintln!("[skip] no Metal device");
+        return;
+    };
+    let clock = InstantClock::default();
 
     for (label, mutate) in [
         ("register_asset", &(|state: &mut RenderState| state.register_asset(1, vec![0u8; 8]))
             as &dyn Fn(&mut RenderState)),
         ("register_asset_rgba", &|state: &mut RenderState| {
-            state.register_asset_rgba(1, PIXEL.to_vec(), 1, 1)
+            state.register_asset_rgba(2, PIXEL.to_vec(), 1, 1)
         }),
-        ("unregister_asset", &|state: &mut RenderState| state.unregister_asset(1)),
+        ("unregister_asset", &|state: &mut RenderState| state.unregister_asset(3)),
+        ("register_font", &|state: &mut RenderState| {
+            // Real Inter bytes exercise the face-decoded branch; putting the
+            // face in the store must leave the accepted export's text intact.
+            let inter = include_bytes!("../src/text/text_fonts/Inter-Regular.ttf");
+            state.register_font(4242, 4242, inter, 400, 0, 0);
+        }),
+        ("apply_deltas", &|state: &mut RenderState| {
+            // Replace the live scene only after the final Blue request is
+            // underway. The accepted request still owns the original scene.
+            let amber = load_scene("amber");
+            assert_eq!(state.apply_deltas(&amber), 0);
+        }),
     ] {
-        let Some(mut state) = state_with("blue") else {
-            eprintln!("[skip] no Metal device");
-            return;
-        };
-        let clock = InstantClock::default();
         let request_id = state.begin_region_export(REQUEST);
         assert_eq!(
             state.export_step(1.0, &clock),
             FrameType::Partial,
-            "{label}: the job must still be in flight when the store moves",
+            "{label}: the job must still be in flight before the mutation",
         );
 
         mutate(&mut state);
@@ -357,94 +387,6 @@ fn asset_mutations_do_not_cancel_an_accepted_export() {
         assert!(!bytes.is_empty(), "{label}: accepted export was cancelled");
     }
 }
-
-#[test]
-fn a_font_arriving_mid_export_does_not_cancel_it() {
-    let Some(mut state) = state_with("blue") else {
-        eprintln!("[skip] no Metal device");
-        return;
-    };
-    let clock = InstantClock::default();
-    let request_id = state.begin_region_export(REQUEST);
-    assert_eq!(state.export_step(1.0, &clock), FrameType::Partial);
-
-    // The export lays its text out in budgeted batches spread over several steps,
-    // all shaping against THIS store — so a face registered mid-job would leave
-    // one batch shaped with the fallback and the next with the real font, in one
-    // image. The web host registers fonts as they load, so this is a live race.
-    // Real Inter bytes: `register_font` only cancels when the face DECODES, for
-    // the same reason it only invalidates tiles then — nothing changed otherwise.
-    let inter = include_bytes!("../src/text/text_fonts/Inter-Regular.ttf");
-    state.register_font(4242, 4242, inter, 400, 0, 0);
-
-    let (bytes, _) = drive(&mut state, request_id, f64::INFINITY);
-    assert!(!bytes.is_empty(), "an accepted export was cancelled by a new font");
-}
-
-/// THE FRAME COUNTERS BELONG TO A FRAME. `reset_frame_metrics()` runs in
-/// `render()` and nowhere else, and `export_step` runs BETWEEN frames — so an
-/// export that writes to them piles its own work onto whichever frame ran last.
-/// It is not a rounding error either: this scene's export lays out thousands of
-/// nodes, which is enough to push `text_nodes_laid_out` past `text_nodes_scanned`
-/// and falsify the relation the wasm frame-metrics wire documents ("scanned >>
-/// laid_out = pure scan") on a field a profiler HUD reads.
-///
-/// The counter is shared because the budgeted layout loop is shared, which is the
-/// point of that loop — so the batch REPORTS what it laid out and only the frame
-/// pre-pass counts it.
-#[test]
-fn an_export_does_not_write_to_the_frame_text_counters() {
-    let Some(mut state) = state_with("blue") else {
-        eprintln!("[skip] no Metal device");
-        return;
-    };
-    let clock = InstantClock::default();
-    // One more frame, so the tally on the counters is a real frame's and the
-    // export below is unambiguously the only thing that ran after it.
-    state.render(16.0, &clock);
-    let framed = frame_metrics();
-    assert!(
-        framed.text_nodes_scanned > 0,
-        "the frame must have scanned text, or the counters carry nothing to corrupt",
-    );
-
-    let request_id = state.begin_region_export(REQUEST);
-    let (bytes, steps) = drive(&mut state, request_id, 2.0);
-    assert!(!bytes.is_empty() && steps > 1, "the export must have run, and yielded");
-
-    let after = frame_metrics();
-    assert_eq!(
-        after.text_nodes_laid_out, framed.text_nodes_laid_out,
-        "the export laid text out onto the last frame's tally",
-    );
-    assert!(
-        after.text_nodes_laid_out <= after.text_nodes_scanned,
-        "laid_out ({}) exceeded scanned ({}) — the counters no longer describe a frame",
-        after.text_nodes_laid_out,
-        after.text_nodes_scanned,
-    );
-}
-
-#[test]
-fn a_delta_arriving_mid_export_does_not_cancel_it() {
-    let Some(mut state) = state_with("blue") else {
-        eprintln!("[skip] no Metal device");
-        return;
-    };
-    let clock = InstantClock::default();
-    let request_id = state.begin_region_export(REQUEST);
-    assert_eq!(state.export_step(1.0, &clock), FrameType::Partial);
-
-    // The job captured `roots` and, for a node export, a surface sized from
-    // bounds. Resuming across a scene change would paint a hybrid of two
-    // documents, which is exactly what byte-identity forbids.
-    let bytes = load_scene("amber");
-    state.apply_deltas(&bytes);
-
-    let (bytes, _) = drive(&mut state, request_id, f64::INFINITY);
-    assert!(!bytes.is_empty(), "an accepted export was cancelled by a delta");
-}
-
 
 /// Generated benchmark scenes are intentionally outside accepted-job tests.
 /// When present, their real payload must still receive the typed byte rejection.

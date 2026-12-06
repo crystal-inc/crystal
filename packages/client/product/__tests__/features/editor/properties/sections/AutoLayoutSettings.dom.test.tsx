@@ -65,12 +65,14 @@ const settingsToggle = () =>
   screen.getByRole('button', { name: 'Auto layout settings' });
 
 describe('Auto layout settings', () => {
-  it('keeps canvas stacking and inside stroke behind the settings toggle', async () => {
-    const { user } = await renderDetails();
+  it('opens settings and commits each independent option as one undo step', async () => {
+    const { user, readLayout, doc } = await renderDetails();
 
     expect(screen.queryByRole('group', { name: 'Canvas stacking' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Inside stroke' })).toBeNull();
     expect(settingsToggle().getAttribute('aria-pressed')).toBe('false');
+
+    expect(screen.queryByRole('combobox', { name: 'Row gap mode' })).toBeNull();
 
     await user.click(settingsToggle());
 
@@ -93,18 +95,8 @@ describe('Auto layout settings', () => {
         })
         .getAttribute('aria-pressed'),
     ).toBe('true');
-  });
 
-  it('is absent for a frame without auto layout', async () => {
-    await renderDetails(null);
-    expect(
-      screen.queryByRole('button', { name: 'Auto layout settings' }),
-    ).toBeNull();
-  });
-
-  it('writes canvas stacking as one undo step', async () => {
-    const { user, readLayout, doc } = await renderDetails();
-    await user.click(settingsToggle());
+    doc.undo.stopCapturing();
     const before = doc.undo.undoStackLength;
 
     await user.click(screen.getByRole('button', { name: 'First on top' }));
@@ -115,38 +107,37 @@ describe('Auto layout settings', () => {
     expect(readLayout()?.distribution).toEqual(baseLayout.distribution);
     act(() => doc.undo.undo());
     await waitFor(() => expect(readLayout()?.stacking).toBe('last-on-top'));
-  });
 
-  it('writes inside-stroke inclusion as one undo step', async () => {
-    const { user, readLayout, doc } = await renderDetails();
-    await user.click(settingsToggle());
-    const before = doc.undo.undoStackLength;
+    doc.undo.stopCapturing();
+    const beforeStroke = doc.undo.undoStackLength;
 
     await user.click(screen.getByRole('button', { name: 'Excluded' }));
 
     await waitFor(() =>
       expect(readLayout()?.strokesIncludedInLayout).toBe(false),
     );
-    expect(doc.undo.undoStackLength).toBe(before + 1);
+    expect(doc.undo.undoStackLength).toBe(beforeStroke + 1);
     act(() => doc.undo.undo());
-    await waitFor(() =>
-      expect(readLayout()?.strokesIncludedInLayout).toBe(true),
-    );
+    await waitFor(() => expect(readLayout()?.strokesIncludedInLayout).toBe(true));
+  });
+
+  it('is absent for a frame without auto layout', async () => {
+    await renderDetails(null);
+    expect(
+      screen.queryByRole('button', { name: 'Auto layout settings' }),
+    ).toBeNull();
   });
 });
 
 describe('Auto row gap', () => {
   const wrapped: FlexLayout = { ...baseLayout, wrap: true };
 
-  it('is offered only beside a wrapped row gap', async () => {
-    await renderDetails();
-    expect(screen.queryByRole('combobox', { name: 'Row gap mode' })).toBeNull();
-    cleanup();
+  it('offers Row gap mode even for an empty wrapped frame', async () => {
     await renderDetails(wrapped);
     expect(screen.getByRole('combobox', { name: 'Row gap mode' })).toBeTruthy();
   });
 
-  it('switches the row gap to Auto (space-between) in one undo step', async () => {
+  it('sets Auto by selection and typing, undoes it and restores a fixed row gap', async () => {
     const { user, readLayout, doc } = await renderDetails(wrapped, 3);
     const before = doc.undo.undoStackLength;
 
@@ -164,10 +155,7 @@ describe('Auto row gap', () => {
     );
     act(() => doc.undo.undo());
     await waitFor(() => expect(readLayout()?.counterAxis.mode).toBe('auto'));
-  });
 
-  it('typing "auto" sets Auto, and typing a number returns to a fixed gap', async () => {
-    const { user, readLayout } = await renderDetails(wrapped, 3);
     const rowGap = screen.getByLabelText('Row gap') as HTMLInputElement;
 
     await user.clear(rowGap);

@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
@@ -78,17 +78,13 @@ interface ImportedBinding {
   readonly specifier: string;
 }
 
-function moduleSpecifiersFromSourceText(
-  source: string,
-  sourceFile = 'architecture-fixture.ts',
-): readonly string[] {
-  const ast = ts.createSourceFile(
-    sourceFile,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
+interface ProductSource {
+  readonly path: string;
+  readonly specifiers: readonly string[];
+  readonly bindings: readonly ImportedBinding[];
+}
+
+function moduleSpecifiers(ast: ts.SourceFile): readonly string[] {
   const specifiers: string[] = [];
 
   function visit(node: ts.Node): void {
@@ -126,21 +122,7 @@ function moduleSpecifiersFromSourceText(
   return specifiers;
 }
 
-function moduleSpecifiers(sourceFile: string): readonly string[] {
-  return moduleSpecifiersFromSourceText(
-    readFileSync(sourceFile, 'utf8'),
-    sourceFile,
-  );
-}
-
-function importedBindings(sourceFile: string): readonly ImportedBinding[] {
-  const source = readFileSync(sourceFile, 'utf8');
-  const ast = ts.createSourceFile(
-    sourceFile,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-  );
+function importedBindings(ast: ts.SourceFile): readonly ImportedBinding[] {
   const bindings: ImportedBinding[] = [];
 
   for (const statement of ast.statements) {
@@ -173,10 +155,26 @@ function importedBindings(sourceFile: string): readonly ImportedBinding[] {
   return bindings;
 }
 
-function editorQueryOwnershipViolations(): readonly string[] {
-  return typeScriptSources(SOURCE_ROOT).flatMap((sourceFile) => {
+function readProductSources(): readonly ProductSource[] {
+  return typeScriptSources(SOURCE_ROOT).map((path) => {
+    const ast = ts.createSourceFile(
+      path,
+      readFileSync(path, 'utf8'),
+      ts.ScriptTarget.Latest,
+    );
+    return {
+      path,
+      specifiers: moduleSpecifiers(ast),
+      bindings: importedBindings(ast),
+    };
+  });
+}
+
+function editorQueryOwnershipViolations(
+  sources: readonly ProductSource[],
+): readonly string[] {
+  return sources.flatMap(({ path: sourceFile, bindings }) => {
     const fromSourceRoot = relative(SOURCE_ROOT, sourceFile);
-    const bindings = importedBindings(sourceFile);
     const violations: string[] = [];
 
     if (
@@ -212,8 +210,13 @@ function editorQueryOwnershipViolations(): readonly string[] {
   });
 }
 
-function misplacedQueryKeyFiles(): readonly string[] {
-  return typeScriptSources(join(SOURCE_ROOT, 'features'))
+function misplacedQueryKeyFiles(
+  sources: readonly ProductSource[],
+): readonly string[] {
+  const featurePrefix = join(SOURCE_ROOT, 'features') + sep;
+  return sources
+    .map(({ path }) => path)
+    .filter((sourceFile) => sourceFile.startsWith(featurePrefix))
     .filter((sourceFile) => basename(sourceFile) === 'queryKeys.ts')
     .filter((sourceFile) => basename(dirname(sourceFile)) !== 'queries')
     .map((sourceFile) => relative(SOURCE_ROOT, sourceFile));
@@ -252,8 +255,10 @@ function workspaceCatalogDeepImportViolation(
   return `${relative(SOURCE_ROOT, sourceFile)} imports ${specifier}`;
 }
 
-function workspaceCatalogBoundaryViolations(): readonly string[] {
-  const violations = typeScriptSources(SOURCE_ROOT).flatMap((sourceFile) => {
+function workspaceCatalogBoundaryViolations(
+  sources: readonly ProductSource[],
+): readonly string[] {
+  const violations = sources.flatMap(({ path: sourceFile, specifiers }) => {
     const fromSourceRoot = relative(SOURCE_ROOT, sourceFile);
     const sourceViolations: string[] = [];
     const ownsTanStack =
@@ -262,13 +267,13 @@ function workspaceCatalogBoundaryViolations(): readonly string[] {
 
     if (
       isInside(WORKSPACE_CATALOG_ROOT, sourceFile) &&
-      moduleSpecifiers(sourceFile).includes('@tanstack/react-query') &&
+      specifiers.includes('@tanstack/react-query') &&
       !ownsTanStack
     ) {
       sourceViolations.push(`${fromSourceRoot} imports @tanstack/react-query`);
     }
 
-    for (const specifier of moduleSpecifiers(sourceFile)) {
+    for (const specifier of specifiers) {
       const violation = workspaceCatalogDeepImportViolation(
         sourceFile,
         specifier,
@@ -282,17 +287,20 @@ function workspaceCatalogBoundaryViolations(): readonly string[] {
   return violations.sort();
 }
 
-function featureDataBoundaryViolations(featureName: string): readonly string[] {
+function featureDataBoundaryViolations(
+  sources: readonly ProductSource[],
+  featureName: string,
+): readonly string[] {
   const featureRoot = join(SOURCE_ROOT, 'features', featureName);
 
-  return typeScriptSources(SOURCE_ROOT)
-    .flatMap((sourceFile) => {
+  return sources
+    .flatMap(({ path: sourceFile, specifiers }) => {
       const fromSourceRoot = relative(SOURCE_ROOT, sourceFile);
       const violations: string[] = [];
 
       if (
         isInside(featureRoot, sourceFile) &&
-        moduleSpecifiers(sourceFile).includes('@tanstack/react-query') &&
+        specifiers.includes('@tanstack/react-query') &&
         !isInside(join(featureRoot, 'mutations'), sourceFile) &&
         !isInside(join(featureRoot, 'queries'), sourceFile)
       ) {
@@ -300,7 +308,7 @@ function featureDataBoundaryViolations(featureName: string): readonly string[] {
       }
 
       if (!isInside(featureRoot, sourceFile)) {
-        for (const specifier of moduleSpecifiers(sourceFile)) {
+        for (const specifier of specifiers) {
           const target = resolveModuleTarget(sourceFile, specifier);
           // The worker's task registry may not load a feature root (it
           // carries UI), so it lists a feature's background task directly.
@@ -324,11 +332,12 @@ function featureDataBoundaryViolations(featureName: string): readonly string[] {
     .sort();
 }
 
-function tanStackLocationViolations(): readonly string[] {
-  return typeScriptSources(SOURCE_ROOT)
-    .filter((sourceFile) =>
-      moduleSpecifiers(sourceFile).includes('@tanstack/react-query'),
-    )
+function tanStackLocationViolations(
+  sources: readonly ProductSource[],
+): readonly string[] {
+  return sources
+    .filter(({ specifiers }) => specifiers.includes('@tanstack/react-query'))
+    .map(({ path }) => path)
     .filter(
       (sourceFile) =>
         !sourceFile.includes('/queries/') &&
@@ -342,17 +351,19 @@ function tanStackLocationViolations(): readonly string[] {
     .sort();
 }
 
-function sceneRootPresenceStoreBoundaryViolations(): readonly string[] {
-  return typeScriptSources(SOURCE_ROOT)
-    .filter((sourceFile) =>
-      importedBindings(sourceFile).some(
+function sceneRootPresenceStoreBoundaryViolations(
+  sources: readonly ProductSource[],
+): readonly string[] {
+  return sources
+    .filter(({ bindings }) =>
+      bindings.some(
         ({ imported, specifier }) =>
           imported === 'useSceneHasRootNodes' &&
           specifier === '@/features/editor/core/stores/scene',
       ),
     )
     .map(
-      (sourceFile) =>
+      ({ path: sourceFile }) =>
         `${relative(SOURCE_ROOT, sourceFile)} imports useSceneHasRootNodes from the scene store`,
     )
     .sort();
@@ -375,17 +386,44 @@ describe('product test ownership architecture', () => {
 });
 
 describe('product data hook ownership architecture', () => {
-  it('keeps root-layer subscriptions behind the editor domain-hook boundary', () => {
-    expect(sceneRootPresenceStoreBoundaryViolations()).toEqual([]);
-  });
+  it('checks data boundaries against the same production import graph', () => {
+    const sources = readProductSources();
+    expect
+      .soft(
+        sceneRootPresenceStoreBoundaryViolations(sources),
+        'Root-layer subscriptions',
+      )
+      .toEqual([]);
+    expect
+      .soft(
+        editorQueryOwnershipViolations(sources),
+        'Feature queries and workspace catalog keys',
+      )
+      .toEqual([]);
+    expect
+      .soft(misplacedQueryKeyFiles(sources), 'Query key file placement')
+      .toEqual([]);
+    expect
+      .soft(
+        workspaceCatalogBoundaryViolations(sources),
+        'Workspace catalog imports and TanStack access',
+      )
+      .toEqual([]);
 
-  it('keeps feature queries and workspace catalog keys in their owned query boundary', () => {
-    expect(editorQueryOwnershipViolations()).toEqual([]);
-    expect(misplacedQueryKeyFiles()).toEqual([]);
-  });
-
-  it('keeps workspace catalog TanStack access and public imports at their owned boundaries', () => {
-    expect(workspaceCatalogBoundaryViolations()).toEqual([]);
+    for (const feature of ['figma-import', 'web-import']) {
+      expect
+        .soft(
+          featureDataBoundaryViolations(sources, feature),
+          `${feature} imports and TanStack access`,
+        )
+        .toEqual([]);
+    }
+    expect
+      .soft(
+        tanStackLocationViolations(sources),
+        'TanStack imports outside approved boundaries',
+      )
+      .toEqual([]);
   });
 
   it('reports both source and target for a cross-feature catalog deep import', () => {
@@ -412,30 +450,28 @@ describe('product data hook ownership architecture', () => {
 
   it('recognizes imports, re-exports, side effects, and dynamic imports', () => {
     expect(
-      moduleSpecifiersFromSourceText(`
+      moduleSpecifiers(
+        ts.createSourceFile(
+          'architecture-fixture.ts',
+          `
         import value from '@/features/workspace-catalog/queries/value';
         import '@/features/workspace-catalog/queries/side-effect';
         export { other } from '@/features/workspace-catalog/queries/other';
         export * from '@/features/workspace-catalog/queries/all';
+        const typed = <string>value;
+        import legacy = require('@/features/workspace-catalog/queries/legacy');
         void import('@/features/workspace-catalog/queries/lazy');
-      `),
+      `,
+          ts.ScriptTarget.Latest,
+        ),
+      ),
     ).toEqual([
       '@/features/workspace-catalog/queries/value',
       '@/features/workspace-catalog/queries/side-effect',
       '@/features/workspace-catalog/queries/other',
       '@/features/workspace-catalog/queries/all',
+      '@/features/workspace-catalog/queries/legacy',
       '@/features/workspace-catalog/queries/lazy',
     ]);
-  });
-
-  it.each(['figma-import', 'web-import'])(
-    'keeps %s TanStack access and external imports at its public boundary',
-    (featureName) => {
-      expect(featureDataBoundaryViolations(featureName)).toEqual([]);
-    },
-  );
-
-  it('keeps direct TanStack imports in data-hook folders or exact technical boundaries', () => {
-    expect(tanStackLocationViolations()).toEqual([]);
   });
 });

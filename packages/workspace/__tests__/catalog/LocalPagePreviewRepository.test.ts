@@ -24,7 +24,6 @@ beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
 afterEach(() => vi.unstubAllGlobals());
 
 async function openLocal(scope: string): Promise<{
-  catalog: WorkspaceCatalog;
   repository: PagePreviewReader & PagePreviewWriter;
   close(): Promise<void>;
 }> {
@@ -36,7 +35,6 @@ async function openLocal(scope: string): Promise<{
   const { commit, retain } = catalog.pagePreviews;
   if (!commit || !retain) throw new Error('A local catalog writes page previews');
   return {
-    catalog,
     repository: catalog.pagePreviews as PagePreviewReader & PagePreviewWriter,
     close: async () => {
       await catalog.destroy();
@@ -70,74 +68,73 @@ definePagePreviewWriterContract(async (scope) => {
 });
 
 describe('LocalPagePreviewRepository', () => {
-  it('keeps page records across a catalog reopen', async () => {
-    const dbName = 'designer-page-preview:test:reopen';
+  it('persists a page preview through a cold reopen without cross-channel notifications', async () => {
+    const dbName = 'designer-page-preview:test:reopen-isolated';
     const id = 'reopen-workspace' as WorkspaceId;
-    const first = await createLocalWorkspaceCatalog({ dbName });
-    const stored = await first.pagePreviews.commit!({
-      workspaceId: id,
-      pageId: 'page-1',
-      expected: null,
-      fingerprint: 'fp-1',
-      incomplete: false,
-      asset: { bytes: new Uint8Array([1]), mimeType: 'image/jpeg' },
-      at: 1,
-    });
-    await first.destroy();
-    const second = await createLocalWorkspaceCatalog({ dbName });
-    try {
-      expect(await second.pagePreviews.list(id)).toEqual([stored]);
-    } finally {
-      await second.destroy();
-      await deleteDatabase(dbName);
-    }
-  });
+    let catalog = await createLocalWorkspaceCatalog({ dbName });
 
-  it('does not report a file-preview change to page-preview subscribers', async () => {
-    const { catalog, repository, close } = await openLocal('isolation');
-    try {
-      const seen: WorkspaceId[] = [];
-      const stop = repository.subscribe((changed) => seen.push(changed));
-      await catalog.previews.markStale({
-        workspaceId: 'file-only' as WorkspaceId,
-        sourceRevision: 'r1',
-        firstPageId: null,
-        rendererVersion: 'v',
-        preset: 'workspace-card-v1',
-        width: 10,
-        height: 10,
-        at: 0,
-      });
-      stop();
-      expect(seen).toEqual([]);
-    } finally {
-      await close();
-    }
-  });
-
-  it('a page-preview commit wakes neither catalog nor file-preview listeners', async () => {
-    const { catalog, repository, close } = await openLocal('quiet');
-    try {
+    async function expectIsolatedPageUpdate<T>(
+      current: WorkspaceCatalog,
+      update: () => Promise<T>,
+    ): Promise<T> {
       const catalogChanges = vi.fn();
       const fileChanges = vi.fn();
-      const stopCatalog = catalog.subscribe(catalogChanges);
-      const stopFiles = catalog.previews.subscribe(fileChanges);
-      await repository.commit({
-        workspaceId: 'quiet-workspace' as WorkspaceId,
-        pageId: 'page-1',
-        expected: null,
-        fingerprint: 'fp-1',
-        incomplete: false,
-        asset: { bytes: new Uint8Array([1]), mimeType: 'image/jpeg' },
-        at: 1,
-      });
-      await repository.retain('quiet-workspace' as WorkspaceId, []);
-      stopCatalog();
-      stopFiles();
-      expect(catalogChanges).not.toHaveBeenCalled();
-      expect(fileChanges).not.toHaveBeenCalled();
+      const stopCatalog = current.subscribe(catalogChanges);
+      const stopFiles = current.previews.subscribe(fileChanges);
+      try {
+        const result = await update();
+        expect(catalogChanges).not.toHaveBeenCalled();
+        expect(fileChanges).not.toHaveBeenCalled();
+        return result;
+      } finally {
+        stopCatalog();
+        stopFiles();
+      }
+    }
+
+    try {
+      const pageChanges = vi.fn();
+      const stopPages = catalog.pagePreviews.subscribe(pageChanges);
+      try {
+        await catalog.previews.markStale({
+          workspaceId: 'file-only' as WorkspaceId,
+          sourceRevision: 'r1',
+          firstPageId: null,
+          rendererVersion: 'v',
+          preset: 'workspace-card-v1',
+          width: 10,
+          height: 10,
+          at: 0,
+        });
+        expect(pageChanges).not.toHaveBeenCalled();
+      } finally {
+        stopPages();
+      }
+
+      const stored = await expectIsolatedPageUpdate(catalog, () =>
+        catalog.pagePreviews.commit!({
+          workspaceId: id,
+          pageId: 'page-1',
+          expected: null,
+          fingerprint: 'fp-1',
+          incomplete: false,
+          asset: { bytes: new Uint8Array([1]), mimeType: 'image/jpeg' },
+          at: 1,
+        }),
+      );
+      expect(stored).not.toBeNull();
+
+      await catalog.destroy();
+      catalog = await createLocalWorkspaceCatalog({ dbName });
+      expect(await catalog.pagePreviews.list(id)).toEqual([stored]);
+
+      await expectIsolatedPageUpdate(catalog, () =>
+        catalog.pagePreviews.retain!(id, []),
+      );
+      expect(await catalog.pagePreviews.list(id)).toEqual([]);
     } finally {
-      await close();
+      await catalog.destroy();
+      await deleteDatabase(dbName);
     }
   });
 });

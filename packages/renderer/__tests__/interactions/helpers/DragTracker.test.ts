@@ -5,16 +5,14 @@ import {
 } from '../../../src/interactions/helpers/DragTracker';
 
 describe('exceedsDragThreshold', () => {
-  it('measures the screen distance, so the answer does not depend on zoom', () => {
+  it('measures screen distance across zoom levels and keeps the one-world-unit floor', () => {
     // 50 world units is 5 screen px at 10% zoom, 1 px is 5 at 500%.
     expect(exceedsDragThreshold(49, 0, 0.1)).toBe(false);
     expect(exceedsDragThreshold(50, 0, 0.1)).toBe(true);
     expect(exceedsDragThreshold(4, 0, 1)).toBe(false);
     expect(exceedsDragThreshold(3, 4, 1)).toBe(true);
     expect(exceedsDragThreshold(1, 0, 5)).toBe(true);
-  });
 
-  it('keeps the one-world-unit floor however far in the camera is', () => {
     expect(exceedsDragThreshold(0.9, 0, 20)).toBe(false);
     expect(exceedsDragThreshold(1, 0, 20)).toBe(true);
     // Per axis, as before: a diagonal under one unit on both axes is no drag.

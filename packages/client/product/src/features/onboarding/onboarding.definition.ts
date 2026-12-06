@@ -5,13 +5,14 @@ import {
   Columns3,
   Group,
   LayoutGrid,
-  Mail,
+  MessageCircle,
   MoreHorizontal,
   Pen,
   Rocket,
   Search,
+  Share,
+  BrainElectricity,
   XLogo,
-  Youtube,
   type IconComponent,
 } from '@repo/ui-kit/icons';
 
@@ -95,22 +96,29 @@ export const onboardingQuestions: Readonly<
         icon: XLogo,
       },
       {
-        value: 'youtube',
-        label: 'YouTube',
-        detail: 'Videos and reviews',
-        icon: Youtube,
+        value: 'reddit',
+        label: 'Reddit',
+        detail: 'Communities and threads',
+        icon: MessageCircle,
+      },
+      {
+        value: 'social',
+        label: 'Other social',
+        detail: 'LinkedIn, Bluesky',
+        icon: Share,
+      },
+      {
+        // The stored value predates agents other than ChatGPT; it now names any of them.
+        value: 'chatgpt',
+        label: 'Agent',
+        detail: 'ChatGPT, Claude or another',
+        icon: BrainElectricity,
       },
       {
         value: 'friends_colleagues',
         label: 'Friend or colleague',
         detail: 'Word of mouth',
         icon: Group,
-      },
-      {
-        value: 'newsletter',
-        label: 'Newsletter',
-        detail: 'Email or blog',
-        icon: Mail,
       },
       {
         value: 'search',

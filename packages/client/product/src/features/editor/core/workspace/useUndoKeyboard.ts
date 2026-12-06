@@ -32,6 +32,7 @@ export function useUndoKeyboard(
       if (historyPending.current) return;
       const engine = history ? null : getCurrentCanvasEngine();
       historyPending.current = true;
+      engine?.cancelPendingImagePastes?.();
       const operation = history
         ? action()
         : awaitWorkspaceActionsIdle(doc)

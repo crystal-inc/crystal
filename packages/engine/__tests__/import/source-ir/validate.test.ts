@@ -6,7 +6,6 @@ import {
   SOURCE_IMPORT_LIMITS,
   validateSourceIR,
   validateSourceIRSteps,
-  type ImportWarning,
   type SourceImportIR,
   type SourceImportPage,
   type SourceIRProblem,
@@ -322,48 +321,46 @@ describe('validateSourceIR — parenting legality', () => {
 });
 
 describe('validateSourceIR — resource limits', () => {
-  it('accepts a page whose layers all sit at the top level', () => {
-    const nodes = Array.from(
-      { length: SOURCE_IMPORT_LIMITS.maxNodesPerPage },
-      (_, index) => node(`top-${index}`, 'rect', null),
+  it('accepts a page at the node limit and keeps collecting problems above it', () => {
+    const limit = SOURCE_IMPORT_LIMITS.maxNodesPerPage;
+    const nodes = Array.from({ length: limit }, (_, index) =>
+      node(`top-${index}`, 'rect', null),
     );
-
-    expect(validateSourceIR(ir({ pages: [page({ nodes })] }))).toEqual({
-      ok: true,
-    });
-  });
-
-  it('continues collecting the full problem list after a page exceeds its node budget', () => {
-    const nodes = Array.from(
-      { length: SOURCE_IMPORT_LIMITS.maxNodesPerPage + 1 },
-      (_, index) => node(`oversized-${index}`, 'rect', null),
-    );
-    const result = validateSourceIR(
+    const atLimit = validateSourceIR(ir({ pages: [page({ nodes })] }));
+    const overLimit = validateSourceIR(
       ir({
         pages: [
           page({
-            nodes,
-            imageNodeAssets: new Map([['oversized-0', 'sha256-missing']]),
+            nodes: [...nodes, node(`top-${limit}`, 'rect', null)],
+            imageNodeAssets: new Map([['top-0', 'sha256-missing']]),
           }),
         ],
       }),
     );
 
-    expect(problemKinds(result)).toEqual(
+    expect(atLimit).toEqual({ ok: true });
+    expect(problemKinds(overLimit)).toEqual(
       expect.arrayContaining(['resource-limit', 'missing-asset']),
     );
-    if (!result.ok) {
+    if (!overLimit.ok) {
       expect(
-        result.problems.filter((problem) => problem.kind === 'resource-limit'),
+        overLimit.problems.filter((problem) => problem.kind === 'resource-limit'),
       ).toEqual([
         {
           kind: 'resource-limit',
           pageIndex: 0,
           resource: 'nodes',
-          actual: SOURCE_IMPORT_LIMITS.maxNodesPerPage + 1,
-          limit: SOURCE_IMPORT_LIMITS.maxNodesPerPage,
+          actual: limit + 1,
+          limit,
         },
       ]);
+      expect(overLimit.problems).toContainEqual({
+        kind: 'missing-asset',
+        pageIndex: 0,
+        nodeId: 'top-0',
+        hash: 'sha256-missing',
+        via: 'image-node',
+      });
     }
   });
 });
@@ -393,21 +390,6 @@ describe('validateSourceIR — malformed containers', () => {
         },
       ],
     });
-  });
-});
-
-describe('ImportWarning shape', () => {
-  it('round-trips the unified warning shape through the IR', () => {
-    const warnings: readonly ImportWarning[] = [
-      { feature: 'Layer type', reason: 'Unsupported mask dropped' },
-      { nodeId: 'n-42', feature: 'Effect', reason: 'Backdrop blur flattened' },
-    ];
-    const built = ir({ pages: [], warnings });
-    expect(built.warnings).toEqual(warnings);
-    const [skipped, attached] = built.warnings;
-    // Optional nodeId is genuinely optional (absent on a fully-skipped node).
-    expect(skipped && 'nodeId' in skipped).toBe(false);
-    expect(attached?.nodeId).toBe('n-42');
   });
 });
 

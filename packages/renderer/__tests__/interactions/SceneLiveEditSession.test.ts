@@ -273,7 +273,7 @@ describe('SceneLiveEditSession', () => {
     expect(getActiveAuthoredEditProjection(presence)).toBeNull();
   });
 
-  it('projects a counter-axis leaf from an omitted optional parent as canonical JSON', () => {
+  it('creates and clears an optional counter-axis gap without invalid JSON', () => {
     const fixture = setup();
     const session = new SceneLiveEditSession({
       state: fixture.state,
@@ -305,10 +305,13 @@ describe('SceneLiveEditSession', () => {
       gap: 12,
     });
     expect(() => JSON.stringify(preview?.components)).not.toThrow();
-  });
+    expect(
+      fixture.graph.getNode(fixture.flexContainerId)?.components.children
+        ?.flexLayout?.counterAxis?.gap,
+    ).toBeUndefined();
+    session.cancel();
+    expect(fixture.localScene.isEmpty()).toBe(true);
 
-  it('projects a nested leaf clear without persisting an undefined JSON field', () => {
-    const fixture = setup();
     fixture.graph.updateComponent(fixture.flexContainerId, 'children', {
       flexLayout: {
         ...DEFAULT_FLEX_LAYOUT,

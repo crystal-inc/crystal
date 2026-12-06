@@ -82,17 +82,14 @@ async function copyThenPaste(children: number) {
   return { beginLanding, end, claim, selected };
 }
 
-it('lands a large paste as one labelled landing', async () => {
-  const { beginLanding, end } = await copyThenPaste(LANDING_MIN_NODES);
+it('lands a large paste once and claims only the roots it wrote', async () => {
+  const { beginLanding, end, claim, selected } =
+    await copyThenPaste(LANDING_MIN_NODES);
   expect(beginLanding).toHaveBeenCalledWith({
     pageId: 'page-1',
     label: PASTE_LANDING_LABEL,
   });
   expect(end).toHaveBeenCalledOnce();
-});
-
-it('claims only the roots the paste wrote for its landing', async () => {
-  const { claim, selected } = await copyThenPaste(LANDING_MIN_NODES);
   expect(claim).toHaveBeenCalledOnce();
   expect(claim.mock.calls[0]![0]).toEqual([...selected]);
 });

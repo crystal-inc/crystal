@@ -73,6 +73,10 @@ describe('Profile settings', () => {
   it('saves only the name and preserves fields outside these settings', async () => {
     const user = renderProfile();
     const name = await screen.findByLabelText('Display name');
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Save changes' })
+        .disabled,
+    ).toBe(true);
     await user.clear(name);
     await user.type(name, 'Ada Lovelace');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -110,16 +114,5 @@ describe('Profile settings', () => {
     expect(await screen.findByText('Changes saved.')).toBeTruthy();
     expect(update).toHaveBeenCalledTimes(2);
     expect(server.current!.stored().displayName).toBe('Grace');
-  });
-  it('does not offer save when the name has not changed', async () => {
-    renderProfile();
-    await screen.findByLabelText('Display name');
-    expect(
-      (
-        screen.getByRole('button', {
-          name: 'Save changes',
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
   });
 });

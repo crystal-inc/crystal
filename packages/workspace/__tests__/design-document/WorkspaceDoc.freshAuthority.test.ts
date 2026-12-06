@@ -26,29 +26,20 @@ function isEmptyDoc(ydoc: Y.Doc): boolean {
 }
 
 describe('WorkspaceDoc fresh hydration awaiting authority', () => {
-  it('writes nothing and keeps roots unavailable while awaiting authority', async () => {
-    const onFreshDocument = vi.fn(awaitAuthority);
-    const doc = await track(
-      WorkspaceTesting.open({ workspaceId: 'awaiting', onFreshDocument }),
-    );
-    expect(onFreshDocument).toHaveBeenCalledOnce();
-    expect(doc.isAwaitingAuthority()).toBe(true);
-    expect(isEmptyDoc(doc.ydoc)).toBe(true);
-    expect(() => doc.getPages()).toThrow();
-    expect(doc.id).toBe('awaiting');
-  });
-
   it('hydrates exactly the creator state from an authoritative update', async () => {
     const creator = await track(
       WorkspaceTesting.open({ workspaceId: 'shared' }),
     );
     const [creatorPage] = creator.getPages();
+    const onFreshDocument = vi.fn(awaitAuthority);
     const doc = await track(
-      WorkspaceTesting.open({
-        workspaceId: 'shared',
-        onFreshDocument: awaitAuthority,
-      }),
+      WorkspaceTesting.open({ workspaceId: 'shared', onFreshDocument }),
     );
+    expect(onFreshDocument).toHaveBeenCalledOnce();
+    expect(doc.isAwaitingAuthority()).toBe(true);
+    expect(isEmptyDoc(doc.ydoc)).toBe(true);
+    expect(doc.id).toBe('shared');
+
     let hydrated = false;
     void doc.whenHydrated().then(() => {
       hydrated = true;
@@ -105,24 +96,10 @@ describe('WorkspaceDoc fresh hydration awaiting authority', () => {
     server.destroy();
   });
 
-  it('seeds exactly one page when the server says the document is missing', async () => {
+  it('seeds exactly one page after concurrent and repeated confirmed-missing replies', async () => {
     const doc = await track(
       WorkspaceTesting.open({
         workspaceId: 'creator',
-        onFreshDocument: awaitAuthority,
-      }),
-    );
-    await doc.completeFreshHydration('seed');
-    await doc.whenHydrated();
-    expect(doc.getPages()).toHaveLength(1);
-    await doc.completeFreshHydration('seed');
-    expect(doc.getPages()).toHaveLength(1);
-  });
-
-  it('serializes concurrent completions into one hydration', async () => {
-    const doc = await track(
-      WorkspaceTesting.open({
-        workspaceId: 'concurrent',
         onFreshDocument: awaitAuthority,
       }),
     );
@@ -130,6 +107,9 @@ describe('WorkspaceDoc fresh hydration awaiting authority', () => {
       doc.completeFreshHydration('seed'),
       doc.completeFreshHydration('seed'),
     ]);
+    await doc.whenHydrated();
+    expect(doc.getPages()).toHaveLength(1);
+    await doc.completeFreshHydration('seed');
     expect(doc.getPages()).toHaveLength(1);
   });
 
@@ -140,6 +120,7 @@ describe('WorkspaceDoc fresh hydration awaiting authority', () => {
         onFreshDocument: awaitAuthority,
       }),
     );
+    expect(() => doc.getPages()).toThrow();
     const completion = doc.completeFreshHydration('authoritative');
     await expect(completion).rejects.toBeInstanceOf(
       WorkspaceAuthoritativeStateEmptyError,
@@ -151,22 +132,22 @@ describe('WorkspaceDoc fresh hydration awaiting authority', () => {
     expect(isEmptyDoc(doc.ydoc)).toBe(true);
   });
 
-  it('still seeds fresh documents by default', async () => {
-    const doc = await track(WorkspaceTesting.open({ workspaceId: 'default' }));
-    expect(doc.isAwaitingAuthority()).toBe(false);
-    await doc.whenHydrated();
-    expect(doc.getPages()).toHaveLength(1);
-  });
+  it('seeds fresh documents by default or on an explicit seed policy', async () => {
+    const defaultDoc = await track(
+      WorkspaceTesting.open({ workspaceId: 'default' }),
+    );
+    expect(defaultDoc.isAwaitingAuthority()).toBe(false);
+    await defaultDoc.whenHydrated();
+    expect(defaultDoc.getPages()).toHaveLength(1);
 
-  it('seeds when the fresh-document policy answers seed', async () => {
-    const doc = await track(
+    const policyDoc = await track(
       WorkspaceTesting.open({
         workspaceId: 'policy-seed',
         onFreshDocument: async () => 'seed',
       }),
     );
-    expect(doc.isAwaitingAuthority()).toBe(false);
-    expect(doc.getPages()).toHaveLength(1);
+    expect(policyDoc.isAwaitingAuthority()).toBe(false);
+    expect(policyDoc.getPages()).toHaveLength(1);
   });
 
   it('never consults the policy for a persisted IndexedDB document', async () => {

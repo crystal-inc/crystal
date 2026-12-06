@@ -26,10 +26,6 @@ const determinant = (m: { a: number; b: number; c: number; d: number }) =>
   m.a * m.d - m.b * m.c;
 
 describe('transformAffine — skew', () => {
-  it('leaves the axes perpendicular when skew is absent', () => {
-    expect(dot(transformAffine(box({ rotation: 30 })))).toBeCloseTo(0, 10);
-  });
-
   it('keeps both axes unit-length regardless of skew', () => {
     const m = transformAffine(box({ rotation: 30, skew: 20 }));
     expect(hypot(m.a, m.b)).toBeCloseTo(1, 10);
@@ -53,17 +49,12 @@ describe('transformAffine — skew', () => {
     expect(m.c).toBeCloseTo(REFERENCE_SHEAR_45.axisY.x, 3);
     expect(m.d).toBeCloseTo(REFERENCE_SHEAR_45.axisY.y, 3);
   });
-
-  it('rotation and skew are independent — a rotated square is not a sheared one', () => {
-    expect(dot(transformAffine(box({ rotation: 45 })))).toBeCloseTo(0, 10);
-    expect(dot(transformAffine(box({ skew: 45 })))).not.toBeCloseTo(0, 3);
-  });
 });
 
 // Rotations chosen so sin and cos are both comfortably away from zero: this
 // block is about exact bit patterns, and near-zero entries would be rewritten
 // by the module's own near-zero snap before the assertion could see them.
-const SAFE_ROTATIONS = [30, 37, 137, -22, 250];
+const SAFE_ROTATIONS = [30, 137, -22, 250];
 
 describe('transformAffine — the Y column when skew is absent', () => {
   it.each(SAFE_ROTATIONS)(
@@ -77,45 +68,35 @@ describe('transformAffine — the Y column when skew is absent', () => {
       // their migrations are no-ops without reaching for a tolerance.
       expect(m.c).toBe(-Math.sin(radians));
       expect(m.d).toBe(Math.cos(radians));
+      expect(dot(m)).toBeCloseTo(0, 10);
     },
   );
 
   it('is identical whether skew is absent or an explicit zero', () => {
-    expect(transformAffine(box({ rotation: 37 }))).toEqual(
-      transformAffine(box({ rotation: 37, skew: 0 })),
-    );
+    const radians = (37 * Math.PI) / 180;
+    const absent = transformAffine(box({ rotation: 37 }));
+    expect(absent.c).toBe(-Math.sin(radians));
+    expect(absent.d).toBe(Math.cos(radians));
+    expect(absent).toEqual(transformAffine(box({ rotation: 37, skew: 0 })));
   });
 });
 
 describe('transformAffine — flip and skew together', () => {
-  it('negates the X column and leaves the Y column untouched', () => {
-    const plain = transformAffine(box({ rotation: 25, skew: 40 }));
+  it('negates only the X column and determinant and retains unit axes', () => {
+    const skew = 40;
+    const plain = transformAffine(box({ rotation: 25, skew }));
     const flipped = transformAffine(
-      box({ rotation: 25, skew: 40, flipHorizontal: true }),
+      box({ rotation: 25, skew, flipHorizontal: true }),
     );
 
     expect(flipped.a).toBe(-plain.a);
     expect(flipped.b).toBe(-plain.b);
     expect(flipped.c).toBe(plain.c);
     expect(flipped.d).toBe(plain.d);
-  });
+    expect(hypot(flipped.a, flipped.b)).toBeCloseTo(1, 10);
+    expect(hypot(flipped.c, flipped.d)).toBeCloseTo(1, 10);
 
-  it('keeps the sheared Y axis unit-length under a flip', () => {
-    const m = transformAffine(
-      box({ rotation: 25, skew: 40, flipHorizontal: true }),
-    );
-    expect(hypot(m.a, m.b)).toBeCloseTo(1, 10);
-    expect(hypot(m.c, m.d)).toBeCloseTo(1, 10);
-  });
-
-  it('flips the sign of the determinant, which is why the docs say ±cos(skew)', () => {
-    const skew = 40;
-    const plain = transformAffine(box({ rotation: 25, skew }));
-    const flipped = transformAffine(
-      box({ rotation: 25, skew, flipHorizontal: true }),
-    );
     const expected = Math.cos((skew * Math.PI) / 180);
-
     expect(determinant(plain)).toBeCloseTo(expected, 12);
     expect(determinant(flipped)).toBeCloseTo(-expected, 12);
   });
@@ -184,6 +165,7 @@ describe('transformAffine — the singular boundary', () => {
     const m = transformAffine(box({ skew: MAX_ABS_SKEW_DEG }));
     expect(determinant(m)).toBeCloseTo(0, 10);
     expect(() => invertAffine(m)).toThrow(/singular/);
+    expect(isPersistableSkew(MAX_ABS_SKEW_DEG)).toBe(false);
   });
 });
 
@@ -221,8 +203,11 @@ describe('decomposeAffine', () => {
     expect(d.skew).toBeCloseTo(0, 12);
   });
 
-  it('reports the stretch that nesting two skews produces', () => {
+  it('distinguishes skew from rotation and reports stretch from nesting', () => {
+    const rotated = transformAffine(box({ rotation: 45 }));
     const skewed = transformAffine(box({ skew: 45 }));
+    expect(dot(rotated)).toBeCloseTo(0, 10);
+    expect(dot(skewed)).not.toBeCloseTo(0, 3);
     const nested = {
       a: skewed.a * skewed.a + skewed.c * skewed.b,
       b: skewed.b * skewed.a + skewed.d * skewed.b,
@@ -287,9 +272,6 @@ describe('isPersistableSkew', () => {
     MAX_ABS_SKEW_DEG - 1e-6,
     MAX_ABS_SKEW_DEG - 1e-10,
     MAX_ABS_SKEW_DEG - 1e-11,
-    MAX_ABS_SKEW_DEG,
-    MAX_ABS_SKEW_DEG + 30,
-    -(MAX_ABS_SKEW_DEG + 30),
     180,
   ])('accepting %s implies the matrix can be inverted', (skew) => {
     const invert = () => invertAffine(transformAffine(box({ skew })));

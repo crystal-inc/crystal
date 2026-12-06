@@ -28,10 +28,14 @@ function pointRect(x: number, y: number): Bounds {
 }
 
 describe('reconcileSpatialIndex', () => {
-  it('full rebuild (__all__) indexes every node', () => {
+  it('rebuilds the whole index and removes a leaf without touching its sibling', () => {
     const g = createStandaloneSceneGraph();
-    const a = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const b = createNode('rect', { transform: { x: 500, y: 500, width: 100, height: 100, rotation: 0 } });
+    const a = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const b = createNode('rect', {
+      transform: { x: 500, y: 500, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(a);
     g.addNode(b);
 
@@ -45,13 +49,24 @@ describe('reconcileSpatialIndex', () => {
     // Point queries land on the right node.
     expect(index.search(pointRect(50, 50))).toEqual([a.id]);
     expect(index.search(pointRect(550, 550))).toEqual([b.id]);
+
+    g.removeNode(a.id);
+    reconcileSpatialIndex(g, index, new Set([a.id]));
+
+    expect(index.has(a.id)).toBe(false);
+    expect(index.has(b.id)).toBe(true);
+    expect(index.search(pointRect(50, 50))).not.toContain(a.id);
   });
 
-  it('walks no subtree that is outside the index (a staged landing)', () => {
+  it('skips a staged subtree, then indexes it and cascades parent movement after reveal', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+    });
     g.addNode(frame);
-    const child = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 } });
+    const child = createNode('rect', {
+      transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
+    });
     g.addNode(child, frame.id);
     const staged = new Set([frame.id, child.id]);
     const index = new SpatialIndex();
@@ -72,17 +87,9 @@ describe('reconcileSpatialIndex', () => {
     expect(descendants).not.toHaveBeenCalled();
     expect(derived).toEqual([]);
     expect(index.size).toBe(0);
-  });
 
-  it('descendant cascade: moving a parent frame updates a child node AABB', () => {
-    const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } });
-    g.addNode(frame);
-    // Child at local (10,10) → world (10,10) while the frame sits at origin.
-    const child = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 } });
-    g.addNode(child, frame.id);
-
-    const index = new SpatialIndex();
+    descendants.mockRestore();
+    staged.clear();
     reconcileSpatialIndex(g, index, new Set(['__all__']));
 
     // Child is at its original world position.
@@ -98,25 +105,6 @@ describe('reconcileSpatialIndex', () => {
     expect(index.search(pointRect(1030, 1030))).toContain(child.id);
     // Child's OLD world position no longer finds it.
     expect(index.search(pointRect(30, 30))).not.toContain(child.id);
-  });
-
-  it('removing a node drops it from the index', () => {
-    const g = createStandaloneSceneGraph();
-    const a = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const b = createNode('rect', { transform: { x: 500, y: 500, width: 100, height: 100, rotation: 0 } });
-    g.addNode(a);
-    g.addNode(b);
-
-    const index = new SpatialIndex();
-    reconcileSpatialIndex(g, index, new Set(['__all__']));
-    expect(index.size).toBe(2);
-
-    g.removeNode(a.id);
-    reconcileSpatialIndex(g, index, new Set([a.id]));
-
-    expect(index.has(a.id)).toBe(false);
-    expect(index.has(b.id)).toBe(true);
-    expect(index.search(pointRect(50, 50))).not.toContain(a.id);
   });
 
   it('removing a subtree journals and drops every removed descendant', () => {

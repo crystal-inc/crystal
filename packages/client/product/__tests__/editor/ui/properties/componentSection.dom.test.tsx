@@ -286,38 +286,7 @@ describe('ComponentSection — grouped VARIANT axes', () => {
     }
   });
 
-  it('shows two labelled dropdowns and resolves variantId when an axis changes', async () => {
-    const rendered = await renderWithDoc(<div />);
-    const { user, doc } = rendered;
-    const seeded = await seedSet(doc, GRID);
-
-    rendered.rerender(
-      <PropertyPanelSelectionHarness
-        ids={[seeded.instanceId]}
-        component={ComponentSection}
-      />,
-    );
-
-    const sizeTrigger = await screen.findByRole('combobox', { name: 'Size' });
-    const stateTrigger = await screen.findByRole('combobox', { name: 'State' });
-
-    // Active variant is v0 (Small, Default) → the triggers reflect it.
-    expect(sizeTrigger.textContent).toContain('Small');
-    expect(stateTrigger.textContent).toContain('Default');
-
-    // Change State → Hover. With Size unspecified (default Small), the resolver
-    // lands on v2 (Small, Hover).
-    await user.click(stateTrigger);
-    await user.click(await screen.findByRole('option', { name: 'Hover' }));
-
-    const page = doc.getPages()[0]!;
-    await waitFor(() => {
-      const inst = page.sceneGraph.getNode(seeded.instanceId)!;
-      expect(inst.components.instance!.variantId).toBe(seeded.variantIds[2]);
-    });
-  });
-
-  it('resizes an untouched instance to the variant an axis change lands on', async () => {
+  it('shows labelled variant axes and resizes an untouched instance when an axis changes', async () => {
     // The dropdown is the path a designer actually takes, and it switches
     // variants through `setInstanceProperty`, not through the manual variant
     // picker — so the wiring is worth pinning here. Which instances get resized
@@ -343,7 +312,10 @@ describe('ComponentSection — grouped VARIANT axes', () => {
       />,
     );
 
+    const sizeTrigger = await screen.findByRole('combobox', { name: 'Size' });
     const stateTrigger = await screen.findByRole('combobox', { name: 'State' });
+    expect(sizeTrigger.textContent).toContain('Small');
+    expect(stateTrigger.textContent).toContain('Default');
     await user.click(stateTrigger);
     await user.click(await screen.findByRole('option', { name: 'Hover' }));
 

@@ -850,42 +850,73 @@ it('reuses a physical text binding proof until its body changes in place', async
   } finally { await f.close(); }
 });
 
-it.each([
-  { alpha: 0.50196078, weight: 4, shorthand: false, borrows: true },
-  { alpha: 0.00001, weight: 4, shorthand: false, borrows: false },
-  { alpha: 0.50196078, weight: 4.123456, shorthand: false, borrows: false },
-  { alpha: 1, weight: 4, shorthand: true, borrows: true },
-  { alpha: 0.00001, weight: 4, shorthand: true, borrows: false },
-])('preserves stroke participation and weight when measuring rounded paint $alpha/$weight with shorthand $shorthand', async ({ alpha, weight, shorthand, borrows }) => {
+it('preserves stroke participation and weight when measuring rounded explicit and shorthand paint', async () => {
+  const cases = [
+    { alpha: 0.50196078, weight: 4, shorthand: false, borrows: true },
+    { alpha: 0.00001, weight: 4, shorthand: false, borrows: false },
+    { alpha: 0.50196078, weight: 4.123456, shorthand: false, borrows: false },
+    { alpha: 1, weight: 4, shorthand: true, borrows: true },
+    { alpha: 0.00001, weight: 4, shorthand: true, borrows: false },
+  ];
   const f = await fixture();
   try {
     const source = parse(`<Crystal><Page id="${f.request.pageId}"><Frame id="root" w={100} h={100} layout="row" strokeInLayout={true}><Rect id="child" w={20} h={20}/></Frame></Page></Crystal>`, { mode: 'strict' });
     expect(source.diagnostics).toEqual([]);
-    await applyPatch(f.doc, diff(fromWorkspace(f.doc), source.doc), { label: 'Layout', authority: { kind: 'user' } });
-    const fill = shorthand
-      ? solidFill({ r: 0.20000001, g: 0.4, b: 0.6, a: alpha })
-      : { ...solidFill({ r: 0.123456, g: 0.678912, b: 0.123456, a: alpha }), opacity: 0.8 };
-    f.graph.replaceCollectionItems('root', 'fills', [fill]);
-    f.graph.replaceCollectionItems('root', 'strokes', [{ ...createDefaultStroke(), ...fill, position: 'inside', weight: { kind: 'uniform', value: weight } }]);
-    f.request.crystal = print(fromWorkspace(f.doc));
-    const request = { op: 'geometry' as const, documentId: f.doc.id, rootIds: ['root'], crystal: f.request.crystal };
-    const deps = { provider: fixedGlyphProvider, fonts: noFonts };
-    const reference = await measureLocalGeometry(request, deps);
-    const scratch = vi.spyOn(WorkspaceDoc, 'createEphemeral');
-    try {
-      expect(await measureLocalGeometry(request, { ...deps, liveCanvas: f.view.session })).toEqual(reference);
-      expect(scratch).toHaveBeenCalledTimes(borrows ? 0 : 1);
-      f.request.revision = f.doc.getRevision();
-      const live = await measureRevisionGeometry(
-        { ...request, revision: f.request.revision },
-        { ...deps, liveCanvas: f.view.session },
-      );
-      expect(live).toEqual(borrows ? reference : undefined);
-      await f.render();
-      expect(f.exportSelection).not.toHaveBeenCalled();
-      expect(f.rasterize).toHaveBeenCalledOnce();
-    } finally { scratch.mockRestore(); }
-  } finally { await f.close(); }
+    const layout = await applyPatch(f.doc, diff(fromWorkspace(f.doc), source.doc), { label: 'Layout', authority: { kind: 'user' } });
+    expect(layout.rejected).toEqual([]);
+    for (const { alpha, weight, shorthand, borrows } of cases) {
+      delete f.request.revision;
+      f.rasterize.mockClear();
+      const scenario = `alpha ${alpha}, weight ${weight}, shorthand ${shorthand}`;
+      const color = shorthand
+        ? { r: 0.20000001, g: 0.4, b: 0.6, a: alpha }
+        : { r: 0.123456, g: 0.678912, b: 0.123456, a: alpha };
+      const opacity = shorthand ? 1 : 0.8;
+      const fill = solidFill(color, { opacity });
+      f.graph.replaceCollectionItems('root', 'fills', [fill]);
+      f.graph.replaceCollectionItems('root', 'strokes', [
+        {
+          ...createDefaultStroke(),
+          ...fill,
+          position: 'inside',
+          weight: { kind: 'uniform', value: weight },
+        },
+      ]);
+      const root = f.graph.getNode('root')!;
+      const paint = { type: 'solid', color };
+      expect(root.components.fills?.fills, scenario).toMatchObject([
+        { paint, opacity },
+      ]);
+      expect(root.components.strokes?.strokes, scenario).toMatchObject([
+        {
+          paint,
+          opacity,
+          position: 'inside',
+          weight: { kind: 'uniform', value: weight },
+        },
+      ]);
+      f.request.crystal = print(fromWorkspace(f.doc));
+      const request = { op: 'geometry' as const, documentId: f.doc.id, rootIds: ['root'], crystal: f.request.crystal };
+      const deps = { provider: fixedGlyphProvider, fonts: noFonts };
+      const reference = await measureLocalGeometry(request, deps);
+      const scratch = vi.spyOn(WorkspaceDoc, 'createEphemeral');
+      try {
+        expect(await measureLocalGeometry(request, { ...deps, liveCanvas: f.view.session })).toEqual(reference);
+        expect(scratch, scenario).toHaveBeenCalledTimes(borrows ? 0 : 1);
+        f.request.revision = f.doc.getRevision();
+        const live = await measureRevisionGeometry(
+          { ...request, revision: f.request.revision },
+          { ...deps, liveCanvas: f.view.session },
+        );
+        expect(live, scenario).toEqual(borrows ? reference : undefined);
+        await f.render();
+        expect(f.exportSelection).not.toHaveBeenCalled();
+        expect(f.rasterize).toHaveBeenCalledOnce();
+      } finally { scratch.mockRestore(); }
+    }
+  } finally {
+    await f.close();
+  }
 });
 
 it('measures auto-layout spacing at the precision carried by the request', async () => {

@@ -78,9 +78,26 @@ function fixture(count = 2) {
 }
 
 describe('SelectionChromePreparation', () => {
-  it('leaves out only the selected nodes a landing still holds off the canvas', () => {
+  it('qualifies selection chrome against edit permission and staged landing changes', () => {
     const f = fixture(3);
     try {
+      f.live.selection = nodeSelection(f.ids.slice(0, 2));
+      const editable = f.owner.read();
+      expect(
+        editable.selectionChrome?.selection.some((item) => item.showHandles),
+      ).toBe(true);
+      f.live.editable = false;
+      const readonly = f.owner.read();
+      expect(readonly).not.toBe(editable);
+      expect(readonly.selectionChrome?.selection.length).toBeGreaterThan(0);
+      expect(
+        readonly.selectionChrome?.selection.every((item) => !item.showHandles),
+      ).toBe(true);
+      expect(f.owner.read()).toBe(readonly);
+      f.live.editable = true;
+      expect(f.owner.read().selectionChrome).toEqual(editable.selectionChrome);
+
+      f.live.selection = nodeSelection(f.ids);
       const all = f.owner.read().selectionChrome;
       const staged = new Set([f.ids[0]!]);
       const staging = {
@@ -97,29 +114,6 @@ describe('SelectionChromePreparation', () => {
       expect(f.owner.read().selectionChrome).toEqual(all);
       f.live.selection = nodeSelection(f.ids.slice(1));
       expect(f.owner.read().selectionChrome).toEqual(held);
-    } finally {
-      f.owner.dispose();
-      f.graph.destroy();
-    }
-  });
-
-  it('invalidates held selection policy when edit permission changes without a scene change', () => {
-    const f = fixture();
-    try {
-      const editable = f.owner.read();
-      expect(
-        editable.selectionChrome?.selection.some((item) => item.showHandles),
-      ).toBe(true);
-      f.live.editable = false;
-      const readonly = f.owner.read();
-      expect(readonly).not.toBe(editable);
-      expect(readonly.selectionChrome?.selection.length).toBeGreaterThan(0);
-      expect(
-        readonly.selectionChrome?.selection.every((item) => !item.showHandles),
-      ).toBe(true);
-      expect(f.owner.read()).toBe(readonly);
-      f.live.editable = true;
-      expect(f.owner.read().selectionChrome).toEqual(editable.selectionChrome);
     } finally {
       f.owner.dispose();
       f.graph.destroy();

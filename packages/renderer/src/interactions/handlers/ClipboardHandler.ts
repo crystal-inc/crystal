@@ -168,6 +168,7 @@ export class ClipboardHandler extends BaseInputHandler {
   readonly name = 'clipboard';
   readonly priority = 0;
   private readonly options: ClipboardHandlerOptions;
+  private imagePasteRevision = 0;
 
   private onCopy!: (e: ClipboardEvent) => void;
   private onCut!: (e: ClipboardEvent) => void;
@@ -298,6 +299,7 @@ export class ClipboardHandler extends BaseInputHandler {
         : context.state;
       if (!state) return Promise.resolve();
       const generation = context.interactionTasks.capture();
+      const imagePasteRevision = this.imagePasteRevision;
       const internalPayload = this.internalPayload();
       const world = this.worldAt(null, state);
       // OS items expire after dispatch; start capture before command admission waits.
@@ -318,7 +320,13 @@ export class ClipboardHandler extends BaseInputHandler {
               const payload: Payload | null =
                 external.payload ?? internalPayload;
               if (!payload) return;
-              await this.placePayload(payload, world, generation, state);
+              await this.placePayload(
+                payload,
+                world,
+                generation,
+                state,
+                imagePasteRevision,
+              );
             } catch (err) {
               console.error('[clipboard] placePayload threw:', err);
             }
@@ -345,6 +353,11 @@ export class ClipboardHandler extends BaseInputHandler {
     window.addEventListener('paste', this.onPaste);
     context.canvas.addEventListener('drop', this.onDrop);
     context.canvas.addEventListener('dragover', this.onDragOver);
+  }
+
+  /** Retire unfinished image preparation without changing its queue position. */
+  cancelPendingImagePastes(): void {
+    this.imagePasteRevision += 1;
   }
 
   /** Commit files from either the canvas's DOM drop or a platform file drop. */
@@ -503,8 +516,9 @@ export class ClipboardHandler extends BaseInputHandler {
   private async placePayload(
     payload: Payload,
     world: { x: number; y: number },
-    generation: number | undefined,
+    generation: number,
     state: CanvasStateProvider,
+    imagePasteRevision: number,
   ): Promise<void> {
     if (payload.kind === 'internal') {
       const selection = selectedNodeIdsEligibility(state.getSelection());
@@ -521,11 +535,7 @@ export class ClipboardHandler extends BaseInputHandler {
             );
       if (!prepared)
         throw new Error('Clipboard transfer requires a bound target document');
-      if (
-        generation !== undefined &&
-        !this.context.interactionTasks.isCurrent(generation)
-      )
-        return;
+      if (!this.context.interactionTasks.isCurrent(generation)) return;
       // A large paste lands hidden and shows at once, under one label the
       // product can tell the user about while it is being prepared.
       const size = prepared.items.reduce(
@@ -558,13 +568,22 @@ export class ClipboardHandler extends BaseInputHandler {
       }
       return;
     }
-    if (
-      payload.kind === 'image-file' &&
-      (await this.pasteImageAsSelectedFill(payload.file, generation, state))
-    ) {
-      return;
+    const isImagePasteCurrent = () =>
+      imagePasteRevision === this.imagePasteRevision &&
+      this.context.interactionTasks.isCurrent(generation);
+    if (payload.kind === 'image-file') {
+      if (!isImagePasteCurrent()) return;
+      if (
+        await this.pasteImageAsSelectedFill(
+          payload.file,
+          state,
+          isImagePasteCurrent,
+        )
+      )
+        return;
     }
     const node = await this.payloadToNode(payload, state);
+    if (payload.kind === 'image-file' && !isImagePasteCurrent()) return;
     await this.commitExternalNodes(
       COMMIT_LABEL[payload.kind],
       [{ node, world }],
@@ -574,8 +593,8 @@ export class ClipboardHandler extends BaseInputHandler {
 
   private async pasteImageAsSelectedFill(
     file: File,
-    generation: number | undefined,
     state: CanvasStateProvider,
+    isCurrent: () => boolean,
   ): Promise<boolean> {
     const stageImagePaint = this.options.stageImagePaint;
     if (!stageImagePaint) return false;
@@ -588,12 +607,7 @@ export class ClipboardHandler extends BaseInputHandler {
     }
 
     const paint = await stageImagePaint(file);
-    if (
-      generation !== undefined &&
-      !this.context.interactionTasks.isCurrent(generation)
-    ) {
-      return true;
-    }
+    if (!isCurrent()) return true;
     await state.commit('Paste image as fill', (graph) => {
       graph.replaceCollectionItems(nodeId, 'fills', [
         { paint, opacity: 1, visible: true },

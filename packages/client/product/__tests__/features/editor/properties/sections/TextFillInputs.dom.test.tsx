@@ -79,18 +79,6 @@ const render = (ids: string[], options?: { twoTone?: boolean }) =>
   );
 
 describe('FillInputs — text paint', () => {
-  it('shows the colour unmarked text paints, and its opacity', async () => {
-    await render(['a']);
-    expect(
-      screen
-        .getByRole('button', { name: 'Fill 1 color' })
-        .getAttribute('value'),
-    ).toBe('#000000');
-    expect(
-      (screen.getByLabelText('Fill 1 opacity') as HTMLInputElement).value,
-    ).toBe('100');
-  });
-
   it('a new colour lands on every run of every selected text as one undo entry', async () => {
     const { doc, user } = await render(['a', 'b'], { twoTone: true });
     doc.undo.stopCapturing();
@@ -192,8 +180,16 @@ describe('FillInputs — text paint', () => {
     await waitFor(() => expect(effectiveRuns()).toEqual(edited));
   });
 
-  it('a new opacity updates text Fill while retaining its paint as one undo entry', async () => {
+  it('shows unmarked text Fill and updates opacity while retaining its paint in one undo entry', async () => {
     const { doc, user } = await render(['a']);
+    expect(
+      screen
+        .getByRole('button', { name: 'Fill 1 color' })
+        .getAttribute('value'),
+    ).toBe('#000000');
+    expect(
+      (screen.getByLabelText('Fill 1 opacity') as HTMLInputElement).value,
+    ).toBe('100');
     doc.undo.stopCapturing();
     const depth = doc.undo.undoStackLength;
 

@@ -92,16 +92,6 @@ describe('standalone pages', () => {
     expect(
       result.warnings.filter((w) => w.code === 'behavior-root-unavailable'),
     ).toEqual([]);
-  });
-
-  it('gives each page its own layout model rooted at its frame', () => {
-    const { graph, A, B } = fixture();
-    const { html } = ok(
-      serializeNodesToHtml(graph, [A.id], {
-        layout: 'responsive',
-        behavior: { host: 'standalone', additionalRoots: [B.id] },
-      }),
-    );
     const model = html.match(
       new RegExp(`data-crystal-layout-root="${B.id}">([^]*?)</script>`),
     )![1]!;

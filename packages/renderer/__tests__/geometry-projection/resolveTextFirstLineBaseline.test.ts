@@ -1,6 +1,6 @@
 import { type BaseNode } from "@repo/engine/nodes";
 import { createTestNode as createNode } from "@repo/engine/testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createDefaultGeometryStages,
   resolveTextFirstLineBaseline,
@@ -160,11 +160,6 @@ const ambientPerturbations: readonly {
   },
 ];
 
-afterEach(() => {
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-});
-
 describe("resolveTextFirstLineBaseline", () => {
   it("uses explicit layout line-height across multiple marked runs", () => {
     const calls: string[] = [];
@@ -177,18 +172,28 @@ describe("resolveTextFirstLineBaseline", () => {
     expect(calls.some((call) => call.startsWith("segment:"))).toBe(true);
   });
 
-  it.each(ambientPerturbations)(
-    "is unchanged when forbidden ambient $name is perturbed",
-    ({ perturb }) => {
-      const node = markedTextNode();
-      const explicit = environment();
-      const before = resolveTextFirstLineBaseline(node, explicit);
+  it("uses the explicit environment on each projection despite independently trapped ambient APIs", () => {
+    const node = markedTextNode();
+    const calls: string[] = [];
+    const explicit = environment(calls);
 
-      perturb();
-
-      expect(resolveTextFirstLineBaseline(node, explicit)).toBe(before);
-    },
-  );
+    for (const { name, perturb } of ambientPerturbations) {
+      expect(resolveTextFirstLineBaseline(node, explicit), name).toBe(65);
+      calls.length = 0;
+      let baseline: ReturnType<typeof resolveTextFirstLineBaseline> = undefined;
+      try {
+        perturb();
+        baseline = resolveTextFirstLineBaseline(node, explicit);
+      } finally {
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+      }
+      expect(baseline, name).toBe(65);
+      expect(calls, name).toContain("measure");
+      expect(calls, name).toContain("coverage");
+      expect(calls.some((call) => call.startsWith("segment:")), name).toBe(true);
+    }
+  });
 
   it("returns undefined for a non-text node", () => {
     expect(resolveTextFirstLineBaseline(createNode("rect"), environment()))

@@ -39,10 +39,14 @@ beforeEach(() => {
 });
 
 describe('Layers parenting locks', () => {
-  it.each(['inside', 'outside'])(
-    'sets both lock directions regardless of %s node overlap',
-    async (nodeId) => {
-      const { graph, store } = fixture;
+  it('sets both lock directions regardless of node overlap', async () => {
+    const { graph, store: insideStore } = fixture;
+    const nodesAndStores = [
+      ['inside', insideStore],
+      ['outside', createFrameLockStore()],
+    ] as const;
+    for (const [nodeId, store] of nodesAndStores) {
+      expect(store.getState().locks.size).toBe(0);
       expect(
         await setEscapeLock(
           { nodeId, parentId: 'frame' },
@@ -59,63 +63,57 @@ describe('Layers parenting locks', () => {
         ),
       ).toEqual({ ok: true });
       expect(store.getState().isEnterLocked(nodeId, 'frame')).toBe(true);
-    },
-  );
+    }
+  });
 
-  it('keeps an escape lock while the cursor is inside, even for an outside node', async () => {
+  it('keeps existing locks without a cursor and releases them only on the correct side', async () => {
     const { graph, store } = fixture;
+    tryReleaseFrameLock('inside', store.getState(), graph, { x: 50, y: 50 });
+    expect(store.getState().locks.size).toBe(0);
+
     await setEscapeLock(
       { nodeId: 'outside', parentId: 'frame' },
       graph,
       store.getState(),
     );
+    tryReleaseFrameLock('outside', store.getState(), graph);
+    expect(store.getState().isEscapeLocked('outside', 'frame')).toBe(true);
     tryReleaseFrameLock('outside', store.getState(), graph, { x: 50, y: 50 });
     expect(store.getState().isEscapeLocked('outside', 'frame')).toBe(true);
     tryReleaseFrameLock('outside', store.getState(), graph, { x: 101, y: 50 });
     expect(store.getState().isEscapeLocked('outside', 'frame')).toBe(false);
-  });
+    expect(store.getState().locks.size).toBe(0);
 
-  it('keeps an enter lock while the cursor is outside, even for an inside node', async () => {
-    const { graph, store } = fixture;
     await setEnterLock(
       { nodeId: 'inside', parentId: 'frame' },
       graph,
       store.getState(),
     );
+    tryReleaseFrameLock('inside', store.getState(), graph);
+    expect(store.getState().isEnterLocked('inside', 'frame')).toBe(true);
     tryReleaseFrameLock('inside', store.getState(), graph, { x: -1, y: 50 });
     expect(store.getState().isEnterLocked('inside', 'frame')).toBe(true);
     tryReleaseFrameLock('inside', store.getState(), graph, { x: 50, y: 50 });
     expect(store.getState().isEnterLocked('inside', 'frame')).toBe(false);
   });
 
-  it.each(['escape', 'enter'] as const)(
-    'terminal cleanup preserves an existing %s lock without a cursor',
-    async (kind) => {
-      const { graph, store } = fixture;
-      const operation = kind === 'escape' ? setEscapeLock : setEnterLock;
-      const nodeId = kind === 'escape' ? 'outside' : 'inside';
-      await operation({ nodeId, parentId: 'frame' }, graph, store.getState());
-      tryReleaseFrameLock(nodeId, store.getState(), graph);
-      expect(store.getState().isLocked(nodeId, 'frame', kind)).toBe(true);
-    },
-  );
-
-  it.each(['escape', 'enter'] as const)(
-    'treats the frame boundary as inside for an %s lock',
-    async (kind) => {
-      const { graph, store } = fixture;
+  it('treats the frame boundary as inside for both lock directions', async () => {
+    const { graph } = fixture;
+    for (const kind of ['escape', 'enter'] as const) {
+      const store = createFrameLockStore();
       const operation = kind === 'escape' ? setEscapeLock : setEnterLock;
       await operation(
         { nodeId: 'inside', parentId: 'frame' },
         graph,
         store.getState(),
       );
+      expect(store.getState().isLocked('inside', 'frame', kind)).toBe(true);
       tryReleaseFrameLock('inside', store.getState(), graph, { x: 100, y: 50 });
       expect(store.getState().isLocked('inside', 'frame', kind)).toBe(
         kind === 'escape',
       );
-    },
-  );
+    }
+  });
 
   it('uses the rotated frame body instead of its world bounding box', async () => {
     const { graph, store } = setup(45);
@@ -196,12 +194,6 @@ describe('Layers parenting locks', () => {
       expect(store.getState().isEscapeLocked('inside', 'frame')).toBe(false);
     },
   );
-
-  it('does nothing without a lock', () => {
-    const { graph, store } = fixture;
-    tryReleaseFrameLock('inside', store.getState(), graph, { x: 50, y: 50 });
-    expect(store.getState().locks.size).toBe(0);
-  });
 });
 
 describe('batch cursor lock release', () => {

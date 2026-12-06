@@ -11,17 +11,14 @@ import {
 import { closeBrowser, openPage } from './_chromium';
 import { closeWebKit, openWebKitPage } from './_webkit';
 
-afterAll(async () => {
-  await closeBrowser();
-  await closeWebKit();
-});
-
-const engines: [string, (html: string) => Promise<Page>][] = [
-  ['Chromium', openPage],
-  ['WebKit', openWebKitPage],
+const engines: [string, (html: string) => Promise<Page>, () => Promise<void>][] = [
+  ['Chromium', openPage, closeBrowser],
+  ['WebKit', openWebKitPage, closeWebKit],
 ];
 
-describe.each(engines)('authored responsive preview (%s)', (_engine, open) => {
+describe.each(engines)('authored responsive preview (%s)', (_engine, open, close) => {
+  afterAll(close);
+
   it('keeps nested Fill bounds, text Hug height and absolute constraints through a width round trip', async () => {
     const graph = createStandaloneSceneGraph();
     const root = createNode('frame', {

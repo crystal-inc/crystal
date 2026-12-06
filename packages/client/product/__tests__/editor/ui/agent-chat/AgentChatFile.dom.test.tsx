@@ -35,20 +35,6 @@ it('hides a deleted video without an error card', async () => {
   await waitFor(() => expect(view.container.querySelector('video')).toBeNull());
   expect(view.container.textContent).toBe('');
 });
-it('opens an available file when its codec cannot be previewed', async () => {
-  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(
-    () => undefined,
-  );
-  const open = vi.fn(async () => undefined);
-  render(<AgentChatFile file={file} open={open} refresh={async () => file} />);
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Open video: movie.mp4' }),
-  );
-  fireEvent.error(screen.getByRole('dialog').querySelector('video')!);
-  const button = await screen.findByRole('button', { name: 'movie.mp4' });
-  fireEvent.click(button);
-  expect(open).toHaveBeenCalledOnce();
-});
 it('presents any ordinary file without pretending it is an image', () => {
   render(
     <AgentChatFile
@@ -63,16 +49,13 @@ it('presents any ordinary file without pretending it is an image', () => {
   expect(screen.queryByRole('img')).toBeNull();
 });
 
-it('opens a video in the shared zoomable viewer without WebKit control overlays', () => {
+it('opens and closes the shared video viewer, then offers the file when its codec fails', async () => {
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(
     () => undefined,
   );
+  const open = vi.fn(async () => undefined);
   const view = render(
-    <AgentChatFile
-      file={file}
-      open={async () => undefined}
-      refresh={async () => file}
-    />,
+    <AgentChatFile file={file} open={open} refresh={async () => file} />,
   );
   expect(view.container.querySelector('video')).toBeNull();
   expect(
@@ -93,6 +76,13 @@ it('opens a video in the shared zoomable viewer without WebKit control overlays'
   expect(screen.getByRole('button', { name: 'Zoom in' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Close video preview' }));
   expect(screen.queryByRole('dialog')).toBeNull();
+
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Open video: movie.mp4' }),
+  );
+  fireEvent.error(screen.getByRole('dialog').querySelector('video')!);
+  fireEvent.click(await screen.findByRole('button', { name: 'movie.mp4' }));
+  expect(open).toHaveBeenCalledOnce();
 });
 
 it('keeps the video preview usable when only the poster cannot be generated', async () => {
@@ -113,32 +103,36 @@ it('keeps the video preview usable when only the poster cannot be generated', as
   expect(document.querySelector('video')).toBeNull();
 });
 
-it.each([false, undefined])(
-  'does not offer native opening for an unsupported file without an OS handler (%s)',
-  (canOpenExternally) => {
-    const open = vi.fn(async () => undefined);
-    render(
-      <AgentChatFile
-        file={{
-          ...file,
-          name: 'archive.unknown',
-          mediaType: 'application/octet-stream',
-          canOpenExternally,
-        }}
-        open={open}
-        refresh={async () => file}
-      />,
-    );
-    expect(screen.getByText('archive.unknown')).toBeTruthy();
-    expect(screen.queryByRole('button')).toBeNull();
-    expect(open).not.toHaveBeenCalled();
-  },
-);
-it('opens unsupported files only through an available desktop handler and retires a failed handler', async () => {
+it('offers native opening only with a desktop handler and retires a failed handler', async () => {
   const open = vi.fn(async () => {
     throw new Error('Application removed');
   });
-  render(
+  const unsupported = {
+    ...file,
+    name: 'archive.unknown',
+    mediaType: 'application/octet-stream',
+    canOpenExternally: false,
+  };
+  const refresh = async () => file;
+  const { rerender } = render(
+    <AgentChatFile file={unsupported} open={open} refresh={refresh} />,
+  );
+  expect(screen.getByText('archive.unknown')).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(open).not.toHaveBeenCalled();
+
+  rerender(
+    <AgentChatFile
+      file={{ ...unsupported, canOpenExternally: undefined }}
+      open={open}
+      refresh={refresh}
+    />,
+  );
+  expect(screen.getByText('archive.unknown')).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(open).not.toHaveBeenCalled();
+
+  rerender(
     <AgentChatFile
       file={{
         ...file,
@@ -146,7 +140,7 @@ it('opens unsupported files only through an available desktop handler and retire
         mediaType: 'application/vnd.ms-powerpoint',
       }}
       open={open}
-      refresh={async () => file}
+      refresh={refresh}
     />,
   );
   fireEvent.click(screen.getByRole('button', { name: 'slides.ppt' }));

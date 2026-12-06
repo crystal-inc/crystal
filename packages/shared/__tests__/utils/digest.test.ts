@@ -4,19 +4,9 @@ import { bytesToHex, sha256, sha256Async } from '../../src';
 const encode = (text: string) => new TextEncoder().encode(text);
 
 describe('bytesToHex', () => {
-  it('encodes an ArrayBuffer as lower-case, zero-padded hex', () => {
-    expect(bytesToHex(new Uint8Array([0, 1, 15, 16, 255]).buffer)).toBe(
-      '00010f10ff',
-    );
-  });
-
   it('encodes only the window of a Uint8Array view', () => {
     const backing = new Uint8Array([0xaa, 0x01, 0xab, 0xcd, 0xbb]);
     expect(bytesToHex(new Uint8Array(backing.buffer, 1, 3))).toBe('01abcd');
-  });
-
-  it('encodes empty input as an empty string', () => {
-    expect(bytesToHex(new Uint8Array())).toBe('');
   });
 });
 

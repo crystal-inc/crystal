@@ -31,13 +31,10 @@ describe('behavior entries', () => {
     ]);
   });
 
-  it('accepts a well-formed entry and returns a copy', () => {
+  it('copies valid entries and preserves the actual optional fields', () => {
     const out = validateBehaviorEntry(ok);
     expect(out).toEqual(ok);
     expect(out).not.toBe(ok);
-  });
-
-  it('accepts navigate and the optional code fields', () => {
     const input = {
       ...ok,
       kind: 'navigate',
@@ -45,12 +42,16 @@ describe('behavior entries', () => {
       js: 'x',
       html: '<b>a</b>',
     };
-    const out = validateBehaviorEntry(input);
-    expect(out).toEqual(input);
-    expect(out?.navigate).not.toBe(input.navigate);
+    const navigating = validateBehaviorEntry(input);
+    expect(navigating).toEqual(input);
+    expect(navigating?.navigate).not.toBe(input.navigate);
+
+    const absent = validateBehaviorEntry({ ...ok, js: undefined });
+    expect(absent).toEqual(ok);
+    expect(absent).not.toHaveProperty('js');
   });
 
-  it('accepts code fields exactly at the UTF-8 byte cap', () => {
+  it('accepts the exact UTF-8 code and title limits', () => {
     expect(
       validateBehaviorEntry({ ...ok, js: 'x'.repeat(MAX_BEHAVIOR_CODE_BYTES) }),
     ).not.toBeNull();
@@ -60,9 +61,7 @@ describe('behavior entries', () => {
         css: 'ł'.repeat(MAX_BEHAVIOR_CODE_BYTES / 2),
       }),
     ).not.toBeNull();
-  });
 
-  it('accepts a title at exactly the length cap', () => {
     expect(
       validateBehaviorEntry({
         ...ok,
@@ -71,83 +70,104 @@ describe('behavior entries', () => {
     ).not.toBeNull();
   });
 
-  it.each([
-    ['non-object', 'x'],
-    ['array', []],
-    ['null', null],
-    ['unknown kind', { ...ok, kind: 'explode' }],
-    ['empty id', { ...ok, id: '' }],
-    ['missing id', { kind: 'hover', title: '', enabled: true }],
-    ['non-boolean enabled', { ...ok, enabled: 'yes' }],
-    ['non-string title', { ...ok, title: 1 }],
-    [
-      'title too long',
-      { ...ok, title: 'x'.repeat(MAX_BEHAVIOR_TITLE_LENGTH + 1) },
-    ],
-    [
-      'js over the byte cap',
-      { ...ok, js: 'x'.repeat(MAX_BEHAVIOR_CODE_BYTES + 1) },
-    ],
-    [
-      'css over the byte cap in UTF-8, under it in code units',
-      { ...ok, css: 'ł'.repeat(MAX_BEHAVIOR_CODE_BYTES / 2 + 1) },
-    ],
-    ['non-string html', { ...ok, html: 3 }],
-    ['navigate without frameId', { ...ok, navigate: {} }],
-    ['navigate with empty frameId', { ...ok, navigate: { frameId: '' } }],
-    ['navigate with extra key', { ...ok, navigate: { frameId: 'f', x: 1 } }],
-    ['navigate as an array', { ...ok, navigate: [] }],
-    ['unknown top-level key', { ...ok, extra: true }],
-  ])('rejects %s', (_label, value) => {
-    expect(validateBehaviorEntry(value)).toBeNull();
+  it('rejects invalid authored values and reports the owning field', () => {
+    const cases = [
+      ['non-object', 'x', 'not an object'],
+      ['array', [], 'not an object'],
+      ['null', null, 'not an object'],
+      ['unknown kind', { ...ok, kind: 'explode' }, 'kind must be one of'],
+      ['empty id', { ...ok, id: '' }, 'id must be a non-empty string'],
+      [
+        'missing id',
+        { kind: 'hover', title: '', enabled: true },
+        'id must be a non-empty string',
+      ],
+      [
+        'non-boolean enabled',
+        { ...ok, enabled: 'yes' },
+        'enabled must be true or false',
+      ],
+      [
+        'missing enabled',
+        { ...ok, enabled: undefined },
+        'enabled must be true or false',
+      ],
+      ['non-string title', { ...ok, title: 1 }, 'title must be a string'],
+      [
+        'title too long',
+        { ...ok, title: 'x'.repeat(MAX_BEHAVIOR_TITLE_LENGTH + 1) },
+        `title is ${MAX_BEHAVIOR_TITLE_LENGTH + 1} characters`,
+      ],
+      [
+        'js over the byte cap',
+        { ...ok, js: 'x'.repeat(MAX_BEHAVIOR_CODE_BYTES + 1) },
+        `js is ${MAX_BEHAVIOR_CODE_BYTES + 1} bytes`,
+      ],
+      [
+        'ascii css over the byte cap',
+        { ...ok, css: 'a'.repeat(MAX_BEHAVIOR_CODE_BYTES + 1) },
+        `css is ${MAX_BEHAVIOR_CODE_BYTES + 1} bytes`,
+      ],
+      [
+        'css over only the UTF-8 byte cap',
+        { ...ok, css: 'ł'.repeat(MAX_BEHAVIOR_CODE_BYTES / 2 + 1) },
+        `css is ${MAX_BEHAVIOR_CODE_BYTES + 2} bytes`,
+      ],
+      ['non-string html', { ...ok, html: 3 }, 'html must be a string'],
+      ['navigate without frameId', { ...ok, navigate: {} }, 'navigate must be'],
+      [
+        'navigate with incorrect frame key',
+        { ...ok, navigate: { frame: 'f' } },
+        'navigate must be',
+      ],
+      [
+        'navigate with empty frameId',
+        { ...ok, navigate: { frameId: '' } },
+        'navigate must be',
+      ],
+      [
+        'navigate with extra key',
+        { ...ok, navigate: { frameId: 'f', x: 1 } },
+        'navigate must be',
+      ],
+      ['navigate as an array', { ...ok, navigate: [] }, 'navigate must be'],
+      ['unknown top-level key', { ...ok, extra: true }, 'unknown key "extra"'],
+      ['unknown trigger key', { ...ok, trigger: 'x' }, 'unknown key "trigger"'],
+    ] as const;
+    for (const [label, value, reason] of cases) {
+      expect.soft(validateBehaviorEntry(value), label).toBeNull();
+      expect.soft(diagnoseBehaviorEntry(value), label).toEqual({
+        ok: false,
+        reason: expect.stringContaining(reason),
+      });
+    }
   });
 
-  it('drops an object whose getter throws instead of throwing', () => {
-    const hostile = {
-      id: 'e',
-      kind: 'hover',
-      title: '',
-      enabled: true,
-      get js(): string {
-        throw new Error('boom');
-      },
+  it('drops unreadable entries for each independent getter or proxy failure', () => {
+    const unreadable = () => {
+      throw new Error('boom');
     };
-    expect(validateBehaviorEntry(hostile)).toBeNull();
-  });
-
-  it.each([
-    [
-      'getPrototypeOf',
-      {
-        getPrototypeOf: () => {
-          throw new Error('boom');
+    const inputs = [
+      [
+        'getter',
+        {
+          ...ok,
+          get js(): string {
+            return unreadable();
+          },
         },
-      },
-    ],
-    [
-      'ownKeys',
-      {
-        ownKeys: () => {
-          throw new Error('boom');
-        },
-      },
-    ],
-    [
-      'get',
-      {
-        get: () => {
-          throw new Error('boom');
-        },
-      },
-    ],
-  ])('drops a Proxy whose %s trap throws', (_label, handler) => {
-    expect(validateBehaviorEntry(new Proxy({ ...ok }, handler))).toBeNull();
-  });
-
-  it('treats an undefined optional field as absent', () => {
-    const out = validateBehaviorEntry({ ...ok, js: undefined });
-    expect(out).toEqual(ok);
-    expect(out && 'js' in out).toBe(false);
+      ],
+      ['getPrototypeOf', new Proxy({ ...ok }, { getPrototypeOf: unreadable })],
+      ['ownKeys', new Proxy({ ...ok }, { ownKeys: unreadable })],
+      ['get', new Proxy({ ...ok }, { get: unreadable })],
+    ] as const;
+    for (const [label, input] of inputs) {
+      expect.soft(validateBehaviorEntry(input), label).toBeNull();
+      expect.soft(diagnoseBehaviorEntry(input), label).toEqual({
+        ok: false,
+        reason: 'unreadable',
+      });
+    }
   });
 
   it('creates an entry with a fresh id, enabled and an empty title by default', () => {
@@ -163,23 +183,13 @@ describe('behavior entries', () => {
 
   it('measures code in UTF-8 bytes against the per-field cap', () => {
     expect(behaviorCodeByteLength('aé€')).toBe(1 + 2 + 3);
-    expect(isBehaviorCodeWithinCap('a'.repeat(MAX_BEHAVIOR_CODE_BYTES))).toBe(true);
-    expect(isBehaviorCodeWithinCap('a'.repeat(MAX_BEHAVIOR_CODE_BYTES + 1))).toBe(false);
+    expect(isBehaviorCodeWithinCap('a'.repeat(MAX_BEHAVIOR_CODE_BYTES))).toBe(
+      true,
+    );
+    expect(
+      isBehaviorCodeWithinCap('a'.repeat(MAX_BEHAVIOR_CODE_BYTES + 1)),
+    ).toBe(false);
     expect(isBehaviorCodeWithinCap('€'.repeat(5462))).toBe(false);
     expect(isBehaviorCodeWithinCap('€'.repeat(5461))).toBe(true);
-  });
-
-  it.each([
-    [{ ...ok, trigger: 'x' }, 'unknown key "trigger"'],
-    [{ ...ok, id: '' }, 'id must be a non-empty string'],
-    [{ ...ok, kind: 'explode' }, 'kind must be one of'],
-    [{ ...ok, enabled: undefined }, 'enabled must be true or false'],
-    [{ ...ok, title: 't'.repeat(MAX_BEHAVIOR_TITLE_LENGTH + 1) }, `title is ${MAX_BEHAVIOR_TITLE_LENGTH + 1} characters`],
-    [{ ...ok, css: 'a'.repeat(MAX_BEHAVIOR_CODE_BYTES + 1) }, `css is ${MAX_BEHAVIOR_CODE_BYTES + 1} bytes`],
-    [{ ...ok, navigate: { frame: 'f' } }, 'navigate must be'],
-  ])('says why an entry is invalid (%#)', (value, reason) => {
-    const result = diagnoseBehaviorEntry(value);
-    expect(result.ok).toBe(false);
-    expect(!result.ok && result.reason).toContain(reason);
   });
 });

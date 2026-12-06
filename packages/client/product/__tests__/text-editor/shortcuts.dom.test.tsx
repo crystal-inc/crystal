@@ -1,20 +1,9 @@
 /**
- * Text-edit keyboard shortcuts — Task 9 covered Cmd+I (italic); Task 10 adds
- * Cmd+B / Cmd+U / Cmd+Shift+X on top of the same `setupTextNode` helper.
- *
- * Each test seeds a text node, enters editing, then exercises the shortcut and
- * asserts the resulting marks on the underlying Y.XmlFragment.
- *
- * jsdom limits we work around:
- *  - `document.elementFromPoint` is not implemented (PM's mousedown handler
- *    calls posAtCoords through it). Stubbed in `beforeEach`.
- *  - `userEvent.keyboard('{Control>}i{/Control}')` does emit keydown into the
- *    PM editable, but PM's keymap plugin only fires when its registered
- *    Mod-i binding matches the event's modifier mapping under jsdom. To keep
- *    the test deterministic — and equivalent to a real-browser Cmd+I — we
- *    dispatch the toggle commands directly through the live view. This is the
- *    same workaround editorMount.cursor.dom.test.tsx uses for selection
- *    extension.
+ * Text editing through the mounted ProseMirror view and its persisted Yjs body.
+ * Enter uses the real browser event. Formatting uses the same Engine commands
+ * as the shortcut bindings and the inspector. jsdom does not reliably match
+ * ProseMirror's host-specific Mod keys, so these checks call the commands on
+ * the live editor and inspect the authored fragment.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as Y from 'yjs';
@@ -199,96 +188,35 @@ describe('text-editor shortcuts', () => {
     expect(plainText).toBe('A\nB');
   });
 
-  it('Cmd+I toggles fontStyle italic on the current selection', async () => {
+  it('persists italic and bold and replaces each value when toggled off', async () => {
     const { doc } = await renderWithDoc(<TextEditorOverlay />);
     const { nodeId, getFragment } = await setupTextNode(doc, 'Hi');
     useEditingStore.getState().enterEditing(nodeId);
-
-    const editable = await findProseMirror();
-    editable.focus();
-
-    // Select the full doc through the live PM view — same approach as the
-    // existing editorMount.cursor.dom.test.tsx for selection ops under jsdom.
-    const view = useTextEditMode.getState().mountedEditor!.view;
-    const docSize = view.state.doc.content.size;
-    view.dispatch(
-      view.state.tr.setSelection(
-        TextSelection.create(view.state.doc, 0, docSize),
-      ),
-    );
-
-    // First Cmd+I — italic ON.
-    toggleItalic(getFragment)(view.state, view.dispatch, view);
-
-    const marksOn = getInlineMarks(getFragment());
-    const italicMark = marksOn.find((m) => m.type === 'fontStyle');
-    expect(italicMark?.attrs?.value).toBe('italic');
-
-    // Second Cmd+I — italic OFF. `toggleItalic` now goes through
-    // `setMarkValue` (commands.ts), which removes the existing fontStyle
-    // mark then adds a new one with `value: 'normal'` — value-carrying
-    // marks replace their value instead of getting stripped.
-    view.dispatch(
-      view.state.tr.setSelection(
-        TextSelection.create(view.state.doc, 0, docSize),
-      ),
-    );
-    toggleItalic(getFragment)(view.state, view.dispatch, view);
-
-    const marksOff = getInlineMarks(getFragment());
-    const italicMarkOff = marksOff.find((m) => m.type === 'fontStyle');
-    expect(italicMarkOff?.attrs?.value).toBe('normal');
-  });
-
-  it('Cmd+B toggles fontWeight 700 on the current selection', async () => {
-    const { doc } = await renderWithDoc(<TextEditorOverlay />);
-    const { nodeId, getFragment } = await setupTextNode(doc, 'Hi');
-    useEditingStore.getState().enterEditing(nodeId);
-
     const editable = await findProseMirror();
     editable.focus();
 
     const view = useTextEditMode.getState().mountedEditor!.view;
-    const docSize = view.state.doc.content.size;
-    view.dispatch(
-      view.state.tr.setSelection(
-        TextSelection.create(view.state.doc, 0, docSize),
-      ),
-    );
-
-    // First Cmd+B — bold ON (fontWeight: 700).
-    toggleBold(getFragment)(view.state, view.dispatch, view);
-
-    const marksOn = getInlineMarks(getFragment());
-    const boldMark = marksOn.find((m) => m.type === 'fontWeight');
-    expect(boldMark?.attrs?.value).toBe(700);
-
-    // Second Cmd+B — bold OFF. `toggleBold` now goes through
-    // `setMarkValue` (commands.ts), which replaces the fontWeight value
-    // with `400` (regular) instead of stripping the mark — value-carrying
-    // marks own their "off" state through the value, not through absence.
-    view.dispatch(
-      view.state.tr.setSelection(
-        TextSelection.create(view.state.doc, 0, docSize),
-      ),
-    );
-    toggleBold(getFragment)(view.state, view.dispatch, view);
-
-    const marksOff = getInlineMarks(getFragment());
-    const boldMarkOff = marksOff.find((m) => m.type === 'fontWeight');
-    expect(boldMarkOff?.attrs?.value).toBe(400);
+    for (const [command, mark, on, off] of [
+      [toggleItalic, 'fontStyle', 'italic', 'normal'],
+      [toggleBold, 'fontWeight', 700, 400],
+    ] as const) {
+      for (const expected of [on, off]) {
+        const current = view.state.doc;
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(current, 0, current.content.size)));
+        command(getFragment)(view.state, view.dispatch, view);
+        expect(getInlineMarks(getFragment()).find((item) => item.type === mark)?.attrs?.value).toBe(expected);
+      }
+    }
   });
 
-  it('Cmd+U cycles textDecoration: none → underline → none', async () => {
+  it('persists underline on a fresh text node and writes an explicit none when toggled off', async () => {
     // Pins the actual cycle in toggleUnderline (commands.ts):
     //   none             → underline
     //   underline        → none
     //   strike           → underline-strike
     //   underline-strike → strike
     // Starting from a fresh node (no decoration), the simple two-step toggle
-    // is none → underline → none. The combined `underline-strike` branch is
-    // exercised by `Cmd+U after Cmd+Shift+X composes underline + strike`
-    // below.
+    // is none → underline → none. The strike cycle below exercises composition.
     const { doc } = await renderWithDoc(<TextEditorOverlay />);
     const { nodeId, getFragment } = await setupTextNode(doc, 'Hi');
     useEditingStore.getState().enterEditing(nodeId);
@@ -326,59 +254,26 @@ describe('text-editor shortcuts', () => {
     expect(underlineMarkOff?.attrs?.value).toBe('none');
   });
 
-  it('Cmd+Shift+X cycles textDecoration: none → strike → none', async () => {
-    // Pins the actual cycle in toggleStrike (commands.ts):
-    //   none             → strike
-    //   strike           → none
-    //   underline        → underline-strike
-    //   underline-strike → underline
-    // Starting from a fresh node, the simple two-step toggle is
-    // none → strike → none. The cross-state branches are exercised by the
-    // combined test below.
+  it('persists strike on a fresh text node, turns it off, and composes it with underline', async () => {
     const { doc } = await renderWithDoc(<TextEditorOverlay />);
     const { nodeId, getFragment } = await setupTextNode(doc, 'Hi');
     useEditingStore.getState().enterEditing(nodeId);
-
     const editable = await findProseMirror();
     editable.focus();
 
     const view = useTextEditMode.getState().mountedEditor!.view;
-    const docSize = view.state.doc.content.size;
-    view.dispatch(
-      view.state.tr.setSelection(
-        TextSelection.create(view.state.doc, 0, docSize),
-      ),
-    );
-
-    // First Cmd+Shift+X — none → strike.
-    toggleStrike(getFragment)(view.state, view.dispatch, view);
-
-    const marksOn = getInlineMarks(getFragment());
-    const strikeMark = marksOn.find((m) => m.type === 'textDecoration');
-    expect(strikeMark?.attrs?.value).toBe('strike');
-
-    // Second Cmd+Shift+X — strike → none. `toggleStrike` replaces the
-    // textDecoration value instead of stripping the mark.
-    view.dispatch(
-      view.state.tr.setSelection(
-        TextSelection.create(view.state.doc, 0, docSize),
-      ),
-    );
-    toggleStrike(getFragment)(view.state, view.dispatch, view);
-
-    const marksOff = getInlineMarks(getFragment());
-    const strikeMarkOff = marksOff.find((m) => m.type === 'textDecoration');
-    expect(strikeMarkOff?.attrs?.value).toBe('none');
+    for (const [command, value] of [
+      [toggleStrike, 'strike'],
+      [toggleStrike, 'none'],
+      [toggleStrike, 'strike'],
+      [toggleUnderline, 'underline-strike'],
+    ] as const) {
+      const current = view.state.doc;
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(current, 0, current.content.size)));
+      command(getFragment)(view.state, view.dispatch, view);
+      expect(getInlineMarks(getFragment()).find((item) => item.type === 'textDecoration')?.attrs?.value).toBe(value);
+    }
   });
-
-  // ---------------------------------------------------------------------------
-  // Paragraph alignment shortcuts — Cmd+L / Cmd+E / Cmd+R / Cmd+Shift+J
-  //
-  // `setTextAlign` is the shared primitive (engine `commands.ts`); both the
-  // keymap and the property-panel alignment button call it. The tests dispatch
-  // it directly through the live PM view, the same way the toggle-mark tests
-  // above call the command function, to stay deterministic under jsdom.
-  // ---------------------------------------------------------------------------
 
   function readParagraphAlign(fragment: Y.XmlFragment): unknown {
     const json = yXmlFragmentToProsemirrorJSON(fragment) as {
@@ -387,129 +282,19 @@ describe('text-editor shortcuts', () => {
     return json.content[0]?.attrs?.textAlign;
   }
 
-  it('Cmd+L sets paragraph textAlign to left', async () => {
+  it('writes each paragraph alignment, including a return to the default left value', async () => {
     const { doc } = await renderWithDoc(<TextEditorOverlay />);
     const { nodeId, getFragment } = await setupTextNode(doc, 'Hi');
     useEditingStore.getState().enterEditing(nodeId);
-
     const editable = await findProseMirror();
     editable.focus();
 
     const view = useTextEditMode.getState().mountedEditor!.view;
-    const docSize = view.state.doc.content.size;
-    view.dispatch(
-      view.state.tr.setSelection(
-        TextSelection.create(view.state.doc, 0, docSize),
-      ),
-    );
-
-    // Seed a non-default value first so the assertion is meaningful — paragraph
-    // defaults to 'left', so without this we'd be asserting the default.
-    const fragment = getFragment();
-    setTextAlign(() => fragment, 'center')(view.state, view.dispatch);
-    expect(readParagraphAlign(getFragment())).toBe('center');
-
-    setTextAlign(() => fragment, 'left')(view.state, view.dispatch);
-    expect(readParagraphAlign(getFragment())).toBe('left');
-  });
-
-  it('Cmd+E sets paragraph textAlign to center', async () => {
-    const { doc } = await renderWithDoc(<TextEditorOverlay />);
-    const { nodeId, getFragment } = await setupTextNode(doc, 'Hi');
-    useEditingStore.getState().enterEditing(nodeId);
-
-    const editable = await findProseMirror();
-    editable.focus();
-
-    const view = useTextEditMode.getState().mountedEditor!.view;
-    const docSize = view.state.doc.content.size;
-    view.dispatch(
-      view.state.tr.setSelection(
-        TextSelection.create(view.state.doc, 0, docSize),
-      ),
-    );
-
-    setTextAlign(() => getFragment(), 'center')(view.state, view.dispatch);
-    expect(readParagraphAlign(getFragment())).toBe('center');
-  });
-
-  it('Cmd+R sets paragraph textAlign to right', async () => {
-    const { doc } = await renderWithDoc(<TextEditorOverlay />);
-    const { nodeId, getFragment } = await setupTextNode(doc, 'Hi');
-    useEditingStore.getState().enterEditing(nodeId);
-
-    const editable = await findProseMirror();
-    editable.focus();
-
-    const view = useTextEditMode.getState().mountedEditor!.view;
-    const docSize = view.state.doc.content.size;
-    view.dispatch(
-      view.state.tr.setSelection(
-        TextSelection.create(view.state.doc, 0, docSize),
-      ),
-    );
-
-    setTextAlign(() => getFragment(), 'right')(view.state, view.dispatch);
-    expect(readParagraphAlign(getFragment())).toBe('right');
-  });
-
-  it('Cmd+Shift+J sets paragraph textAlign to justify', async () => {
-    const { doc } = await renderWithDoc(<TextEditorOverlay />);
-    const { nodeId, getFragment } = await setupTextNode(doc, 'Hi');
-    useEditingStore.getState().enterEditing(nodeId);
-
-    const editable = await findProseMirror();
-    editable.focus();
-
-    const view = useTextEditMode.getState().mountedEditor!.view;
-    const docSize = view.state.doc.content.size;
-    view.dispatch(
-      view.state.tr.setSelection(
-        TextSelection.create(view.state.doc, 0, docSize),
-      ),
-    );
-
-    setTextAlign(() => getFragment(), 'justify')(view.state, view.dispatch);
-    expect(readParagraphAlign(getFragment())).toBe('justify');
-  });
-
-  it('Cmd+U after Cmd+Shift+X composes underline + strike via the cycle', async () => {
-    // Exercises the `strike → underline-strike` cross-state branch in
-    // `toggleUnderline`'s switch statement. After the commands.ts move to
-    // `setMarkValue` (which uses removeMark + addMark instead of
-    // `toggleMark`'s strip-on-type-match), the new attrs actually land, so
-    // toggling underline ON top of an existing strike composes the two
-    // decorations instead of stripping the mark.
-    const { doc } = await renderWithDoc(<TextEditorOverlay />);
-    const { nodeId, getFragment } = await setupTextNode(doc, 'Hi');
-    useEditingStore.getState().enterEditing(nodeId);
-
-    const editable = await findProseMirror();
-    editable.focus();
-
-    const view = useTextEditMode.getState().mountedEditor!.view;
-    const docSize = view.state.doc.content.size;
-    const selectAll = (): void => {
-      view.dispatch(
-        view.state.tr.setSelection(
-          TextSelection.create(view.state.doc, 0, docSize),
-        ),
-      );
-    };
-
-    const readDecoration = (): unknown => {
-      const marks = getInlineMarks(getFragment());
-      const m = marks.find((mk) => mk.type === 'textDecoration');
-      return m?.attrs?.value ?? 'none';
-    };
-
-    selectAll();
-    toggleStrike(getFragment)(view.state, view.dispatch, view);
-    expect(readDecoration()).toBe('strike');
-
-    selectAll();
-    toggleUnderline(getFragment)(view.state, view.dispatch, view);
-    // strike → underline-strike, per the cycle in commands.ts.
-    expect(readDecoration()).toBe('underline-strike');
+    for (const alignment of ['center', 'left', 'right', 'justify'] as const) {
+      const current = view.state.doc;
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(current, 0, current.content.size)));
+      setTextAlign(getFragment, alignment)(view.state, view.dispatch);
+      expect(readParagraphAlign(getFragment())).toBe(alignment);
+    }
   });
 });

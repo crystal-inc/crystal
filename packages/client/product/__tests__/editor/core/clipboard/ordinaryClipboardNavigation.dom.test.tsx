@@ -300,66 +300,72 @@ async function copyCanvas(
   return clipboard;
 }
 
-it.each(['text', 'image'] as const)(
-  'routes external %s paste once to the focused chat or canvas',
-  async (kind) => {
-    const doc = await openDoc(`external-paste-routing-${kind}`);
-    const graph = doc.getPages()[0]!.sceneGraph;
-    // ProseMirror scrolls its caret after paste; jsdom has no Range geometry.
-    const createRange = document.createRange.bind(document);
-    vi.spyOn(document, 'createRange').mockImplementation(() => {
-      const range = createRange();
-      Object.defineProperties(range, {
-        getClientRects: { value: () => [new DOMRect()] },
-        getBoundingClientRect: { value: () => new DOMRect() },
-      });
-      return range;
+it('routes external text and image pastes once to the focused chat or canvas', async () => {
+  const doc = await openDoc('external-paste-routing');
+  const graph = doc.getPages()[0]!.sceneGraph;
+  // ProseMirror scrolls its caret after paste; jsdom has no Range geometry.
+  const createRange = document.createRange.bind(document);
+  vi.spyOn(document, 'createRange').mockImplementation(() => {
+    const range = createRange();
+    Object.defineProperties(range, {
+      getClientRects: { value: () => [new DOMRect()] },
+      getBoundingClientRect: { value: () => new DOMRect() },
     });
-    const attached = vi.fn();
-    const changed = vi.fn();
-    function Composer() {
-      const [value, setValue] = useState('');
-      const [attachments, setAttachments] = useState<
-        readonly AiAttachmentRef[]
-      >([]);
-      return (
-        <AiChatInput
-          id='paste-routing-composer'
-          value={value}
-          onValueChange={(text) => {
-            changed(text);
-            setValue(text);
-          }}
-          attachments={attachments}
-          onDraftAttachmentsChange={setAttachments}
-          onAttachFiles={(files) => {
-            attached(files);
-            return files.map(
-              (file): AiAttachmentRef => ({
-                id: 'pasted-image',
-                kind: 'image',
-                name: file.name,
-                file,
-              }),
-            );
-          }}
-          onSubmit={() => {}}
-        />
-      );
-    }
-    const user = userEvent.setup();
-    render(
-      <>
-        <input
-          aria-label='External clipboard source'
-          defaultValue='External paste'
-        />
-        <DocumentEditor doc={doc}>
-          <Composer />
-        </DocumentEditor>
-      </>,
+    return range;
+  });
+  const attached = vi.fn();
+  const changed = vi.fn();
+  function Composer() {
+    const [value, setValue] = useState('');
+    const [attachments, setAttachments] = useState<readonly AiAttachmentRef[]>(
+      [],
     );
-    await screen.findByText(`Ready ${doc.id}`);
+    return (
+      <AiChatInput
+        id='paste-routing-composer'
+        value={value}
+        onValueChange={(text) => {
+          changed(text);
+          setValue(text);
+        }}
+        attachments={attachments}
+        onDraftAttachmentsChange={setAttachments}
+        onAttachFiles={(files) => {
+          attached(files);
+          return files.map(
+            (file): AiAttachmentRef => ({
+              id: 'pasted-image',
+              kind: 'image',
+              name: file.name,
+              file,
+            }),
+          );
+        }}
+        onSubmit={() => {}}
+      />
+    );
+  }
+  const user = userEvent.setup();
+  const editor = (kind: 'text' | 'image') => (
+    <>
+      <input
+        aria-label='External clipboard source'
+        defaultValue='External paste'
+      />
+      <DocumentEditor doc={doc}>
+        <Composer key={kind} />
+      </DocumentEditor>
+    </>
+  );
+  const view = render(editor('text'));
+  await screen.findByText(`Ready ${doc.id}`);
+  const canvas = await waitFor(() => {
+    const mounted = document.querySelector('canvas');
+    if (!mounted) throw new Error('Real editor canvas did not mount');
+    return mounted;
+  });
+
+  async function route(kind: 'text' | 'image') {
     await user.click(
       screen.getByRole('textbox', { name: 'External clipboard source' }),
     );
@@ -392,6 +398,7 @@ it.each(['text', 'image'] as const)(
       });
     }
     const composer = screen.getByRole('textbox', { name: 'Ask AI' });
+    expect(composer.textContent).toBe('');
     composer.focus();
     await user.paste(clipboard);
     await waitFor(() =>
@@ -408,7 +415,9 @@ it.each(['text', 'image'] as const)(
       );
     }
     const chatContent = composer.textContent;
-    await user.click(document.querySelector('canvas')!);
+    expect(document.querySelector('canvas')).toBe(canvas);
+    await user.click(canvas);
+    expect(document.activeElement).not.toBe(composer);
     await user.paste(clipboard);
     await waitFor(() => expect(graph.getRootIds()).toHaveLength(1));
     const node = graph.getNode(graph.getRootIds()[0]!)!;
@@ -425,12 +434,21 @@ it.each(['text', 'image'] as const)(
     await user.keyboard('{Control>}z{/Control}');
     await waitFor(() => expect(graph.getAllNodes().size).toBe(0));
     expect(composer.textContent).toBe(chatContent);
-  },
-);
+  }
 
-it('preserves authored root and descendant names through real Cut then Paste when the source names are free', async () => {
+  await route('text');
+  changed.mockClear();
+  attached.mockClear();
+  view.rerender(editor('image'));
+  await route('image');
+});
+
+it('preserves names on Cut to a free canvas and increments collisions on Copy', async () => {
   const doc = await openDoc('cut-paste-authored-names');
   const page = doc.getPages()[0]!;
+  const collisionPage = doc.getPage(doc.addPage('Copy collisions'))!;
+  const existing = createNode('rect');
+  existing.name = 'Copy collision';
   const root = createNode('frame');
   root.name = 'AL H C';
   const child = createNode('rect');
@@ -438,6 +456,7 @@ it('preserves authored root and descendant names through real Cut then Paste whe
   await doc.atomic('Authored fixture', () => {
     page.sceneGraph.addNode(root);
     page.sceneGraph.addNode(child, root.id);
+    collisionPage.sceneGraph.addNode(existing);
   });
   const user = userEvent.setup();
   render(<DocumentEditor doc={doc} />);
@@ -457,26 +476,22 @@ it('preserves authored root and descendant names through real Cut then Paste whe
       page.sceneGraph.getChildren(roots[0]!).map((node) => node.name),
     ).toEqual(['Imported layer 9007199254740993']);
   });
-});
 
-it('increments real Copy then Paste collisions while preserving the existing authored root', async () => {
-  const doc = await openDoc('copy-paste-authored-collision');
-  const page = doc.getPages()[0]!;
-  const root = createNode('rect');
-  root.name = 'AL H C';
-  await doc.atomic('Authored fixture', () => page.sceneGraph.addNode(root));
-  const user = userEvent.setup();
-  render(<DocumentEditor doc={doc} />);
-  await screen.findByText(`Ready ${doc.id}`);
+  await user.click(screen.getByRole('tab', { name: 'Copy collisions' }));
   const copied = await copyCanvas(user);
   await user.paste(copied);
   await waitFor(() =>
     expect(
-      page.sceneGraph
+      collisionPage.sceneGraph
         .getRootIds()
-        .map((id) => page.sceneGraph.getNode(id)!.name),
-    ).toEqual(['AL H C', 'AL H C 1']),
+        .map((id) => collisionPage.sceneGraph.getNode(id)!.name),
+    ).toEqual(['Copy collision', 'Copy collision 1']),
   );
+  const [existingId, copiedId] = collisionPage.sceneGraph.getRootIds();
+  expect(existingId).toBe(existing.id);
+  expect(collisionPage.sceneGraph.getNode(copiedId!)?.type).toBe('rect');
+  expect(collisionPage.sceneGraph.getChildren(copiedId!)).toEqual([]);
+  expect(page.sceneGraph.getRootIds()).toHaveLength(1);
 });
 
 it.each([
@@ -1154,96 +1169,104 @@ it('materializes inherited source Themes, color modifiers and typography subfiel
   });
 });
 
-it.each(['canonical', 'ordinary-file-paste'] as const)(
-  'transfers legacy image nodes (%s) with their exact bodies after source close',
-  async (representation) => {
-    const source = await openDoc(`legacy-source-${representation}`);
-    const target = await openDoc(`legacy-target-${representation}`);
-    const bytes = new Uint8Array(
-      await readFile(resolve(process.cwd(), 'src/assets/img/bg.png')),
-    );
-    const hash = computeImageHash(bytes);
-    if (representation === 'canonical')
-      await source.atomic('Fixture', () => {
-        source.addImage(hash, bytes);
-        source.getPages()[0]!.sceneGraph.addNode(
-          createNode('image', {
-            transform: { x: 10, y: 20, width: 80, height: 60, rotation: 0 },
-            image: { src: hash, fit: 'contain' },
-          }),
-        );
-      });
-    const user = userEvent.setup();
-    render(<OrdinaryNavigation source={source} target={target} />);
-    await screen.findByText(`Ready legacy-source-${representation}`);
-    if (representation === 'ordinary-file-paste') {
-      // jsdom has no bitmap decoder; supply actual PNG header dimensions only
-      // at the browser decode I/O boundary. FileReader/node creation remain real.
-      const header = new DataView(
-        bytes.buffer,
-        bytes.byteOffset,
-        bytes.byteLength,
-      );
-      vi.stubGlobal('createImageBitmap', async () => ({
-        width: header.getUint32(16),
-        height: header.getUint32(20),
-        close() {},
-      }));
-      await user.click(
-        screen.getByRole('textbox', { name: 'Image clipboard' }),
-      );
-      await user.keyboard('{Control>}a{/Control}');
-      const external = await user.copy();
-      if (!external)
-        throw new Error('Native clipboard did not provide its data object');
-      external.items.clear();
-      external.items.add(new File([bytes], 'bg.png', { type: 'image/png' }));
-      await user.click(document.querySelector('canvas')!);
-      await user.paste(external);
-      await waitFor(() =>
-        expect(source.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1),
-      );
-    }
-    const sourceGraph = source.getPages()[0]!.sceneGraph;
-    const original = sourceGraph.getNode(sourceGraph.getRootIds()[0]!)!;
-    const originalImage = { ...original.components.image! };
-    const clipboard = await copyCanvas(user);
-    await user.click(
-      screen.getByRole('button', { name: 'Open target workspace' }),
-    );
-    await screen.findByText(`Ready legacy-target-${representation}`);
-    await waitFor(() => expect(closedHosts).toBe(1));
-    await source.destroy();
-    expect(() => source.tokenStore).toThrow();
-    await user.click(document.querySelector('canvas')!);
-    await user.paste(clipboard);
-    const graph = target.getPages()[0]!.sceneGraph;
-    await waitFor(() => expect(graph.getRootIds()).toHaveLength(1));
-    const copied = graph.getNode(graph.getRootIds()[0]!)!;
-    expect(copied.components.image).toEqual({ ...originalImage, src: hash });
-    expect(target.getImage(hash)).toEqual(bytes);
-    await waitFor(() =>
-      expect(
-        hostAssets
-          .at(-1)
-          ?.some(
-            (asset) =>
-              asset.length === bytes.length &&
-              asset.every((value, index) => value === bytes[index]),
-          ),
-      ).toBe(true),
-    );
-    const reopened = await WorkspaceDoc.createEphemeralFromSnapshot(
-      target.captureSnapshot(),
-    );
-    documents.push(reopened);
-    expect(reopened.getImage(hash)).toEqual(bytes);
+it('transfers both a canonical image and an ordinary pasted file with exact bodies after source close', async () => {
+  const source = await openDoc('legacy-images-source');
+  const target = await openDoc('legacy-images-target');
+  const bytes = new Uint8Array(
+    await readFile(resolve(process.cwd(), 'src/assets/img/bg.png')),
+  );
+  const canonicalBytes = new Uint8Array(
+    await readFile(
+      resolve(
+        process.cwd(),
+        'src/features/agent/ui/image-reveal/photo-loading-gradient.png',
+      ),
+    ),
+  );
+  const hash = computeImageHash(bytes);
+  const canonicalHash = computeImageHash(canonicalBytes);
+  expect(canonicalHash).not.toBe(hash);
+
+  const user = userEvent.setup();
+  render(<OrdinaryNavigation source={source} target={target} />);
+  await screen.findByText(`Ready ${source.id}`);
+
+  // The actual file is pasted onto an empty source canvas before we author
+  // the other image. Only the bitmap decoder crosses the jsdom boundary.
+  const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  vi.stubGlobal('createImageBitmap', async () => ({
+    width: header.getUint32(16),
+    height: header.getUint32(20),
+    close() {},
+  }));
+  await user.click(screen.getByRole('textbox', { name: 'Image clipboard' }));
+  await user.keyboard('{Control>}a{/Control}');
+  const external = await user.copy();
+  if (!external)
+    throw new Error('Native clipboard did not provide its data object');
+  external.items.clear();
+  external.items.add(new File([bytes], 'bg.png', { type: 'image/png' }));
+  await user.click(document.querySelector('canvas')!);
+  await user.paste(external);
+
+  const sourceGraph = source.getPages()[0]!.sceneGraph;
+  await waitFor(() => expect(sourceGraph.getRootIds()).toHaveLength(1));
+  const original = sourceGraph.getNode(sourceGraph.getRootIds()[0]!)!;
+  expect(original.components.image?.src).toBe(hash);
+  const originalImage = { ...original.components.image! };
+
+  const canonical = createNode('image', {
+    transform: { x: 10, y: 20, width: 80, height: 60, rotation: 0 },
+    image: { src: canonicalHash, fit: 'contain' },
+  });
+  await source.atomic('Canonical image', () => {
+    source.addImage(canonicalHash, canonicalBytes);
+    sourceGraph.addNode(canonical);
+  });
+  const canonicalImage = {
+    ...sourceGraph.getNode(canonical.id)!.components.image!,
+  };
+  const clipboard = await copyCanvas(user);
+  await user.click(
+    screen.getByRole('button', { name: 'Open target workspace' }),
+  );
+  await screen.findByText(`Ready ${target.id}`);
+  await waitFor(() => expect(closedHosts).toBe(1));
+  await source.destroy();
+  expect(() => source.tokenStore).toThrow();
+
+  await user.click(document.querySelector('canvas')!);
+  await user.paste(clipboard);
+  const graph = target.getPages()[0]!.sceneGraph;
+  await waitFor(() => expect(graph.getRootIds()).toHaveLength(2));
+  const byImageHash = new Map(
+    graph.getRootIds().map((id) => {
+      const node = graph.getNode(id)!;
+      return [node.components.image?.src, node] as const;
+    }),
+  );
+  const fromFile = byImageHash.get(hash)!;
+  const fromDocument = byImageHash.get(canonicalHash)!;
+  expect(fromFile.components.image).toEqual({ ...originalImage, src: hash });
+  expect(fromDocument.components.image).toEqual(canonicalImage);
+  expect(fromDocument.components.image?.src).toBe(canonicalHash);
+
+  const reopened = await WorkspaceDoc.createEphemeralFromSnapshot(
+    target.captureSnapshot(),
+  );
+  documents.push(reopened);
+  for (const [imageHash, imageBytes, nodeId] of [
+    [hash, bytes, fromFile.id],
+    [canonicalHash, canonicalBytes, fromDocument.id],
+  ] as const) {
+    expect(target.getImage(imageHash)).toEqual(imageBytes);
+    await waitFor(() => expect(hostAssets.at(-1)).toContainEqual(imageBytes));
+    expect(reopened.getImage(imageHash)).toEqual(imageBytes);
     expect(
-      reopened.getPages()[0]!.sceneGraph.getNode(copied.id)?.components.image
-        ?.src,
-    ).toBe(hash);
-  },
-);
+      reopened.getPages()[0]!.sceneGraph.getNode(nodeId)?.components.image?.src,
+    ).toBe(imageHash);
+  }
+});
 
 it('uses the current canonical font resource after authored copy and resource replacement in the same workspace', async () => {
   const doc = await openDoc('same-workspace-font');

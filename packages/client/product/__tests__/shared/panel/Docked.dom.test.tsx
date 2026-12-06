@@ -32,37 +32,27 @@ function TestPanelProvider({
   return <Panel.Provider {...value}>{children}</Panel.Provider>;
 }
 
-function renderDocked(
-  props: Partial<DockedProps> = {},
-  options: { collapsed?: boolean } = {},
-) {
-  return render(
-    <TestPanelProvider {...options}>
+function docked(props: Partial<DockedProps> = {}, collapsed = false) {
+  return (
+    <TestPanelProvider collapsed={collapsed}>
       <Panel.Docked {...props}>content</Panel.Docked>
-    </TestPanelProvider>,
+    </TestPanelProvider>
   );
 }
 
 afterEach(cleanup);
 
 describe('Panel.Docked', () => {
-  it('renders expanded content in a complementary landmark', () => {
-    renderDocked();
-
+  it('only exposes an open panel as a landmark when its surface is semantic', () => {
+    const { rerender } = render(docked());
     const panel = screen.getByRole('complementary');
     expect(panel.contains(screen.getByText('content'))).toBe(true);
-  });
 
-  it('omits the landmark and content while collapsed', () => {
-    renderDocked({}, { collapsed: true });
-
+    rerender(docked({}, true));
     expect(screen.queryByRole('complementary')).toBeNull();
     expect(screen.queryByText('content')).toBeNull();
-  });
 
-  it('can render a visual surface without adding a landmark', () => {
-    renderDocked({ as: 'div' });
-
+    rerender(docked({ as: 'div' }));
     expect(screen.queryByRole('complementary')).toBeNull();
     expect(screen.getByText('content')).toBeTruthy();
   });

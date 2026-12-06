@@ -175,8 +175,11 @@ export function createHostedCatalogApi(
         return headers;
       },
       url: new URL('/rpc', scope.endpoint).href,
-      fetch: async (request, init, options) => {
-        const response = await scope.fetch(request, init);
+      fetch: async (request, init: RequestInit, options) => {
+        const response = await scope.fetch(request, {
+          ...init,
+          signal: options.signal ?? init?.signal,
+        });
         if (
           new URL(request.url).pathname === '/rpc/catalog/bootstrap' &&
           response.ok

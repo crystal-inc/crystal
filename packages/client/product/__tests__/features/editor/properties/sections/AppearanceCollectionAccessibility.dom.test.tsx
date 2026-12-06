@@ -1,6 +1,6 @@
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
 import { createDefaultStroke, solidFill } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
@@ -56,7 +56,7 @@ expect.extend({
 });
 
 describe('appearance collection accessibility', () => {
-  it('exposes indexed fill, stroke, and effect controls', async () => {
+  it('opens empty Stroke with its add action and exposes indexed appearance controls', async () => {
     const rendered = await renderWithDoc(<div />);
     const { doc, user } = rendered;
     const page = doc.getPages()[0]!;
@@ -68,12 +68,7 @@ describe('appearance collection accessibility', () => {
           solidFill({ r: 0, g: 1, b: 0, a: 1 }),
         ],
       },
-      strokes: {
-        strokes: [
-          createDefaultStroke(),
-          { ...createDefaultStroke(), weight: uniformValue(2) },
-        ],
-      },
+      strokes: { strokes: [] },
       effects: {
         effects: [
           {
@@ -114,10 +109,33 @@ describe('appearance collection accessibility', () => {
     expect(screen.getByRole('button', { name: 'Hide fill 1' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Remove fill 1' })).toBeVisible();
 
+    const strokeToggle = screen.getByRole('button', { name: 'Stroke' });
+    expect(screen.queryByText('No strokes')).toBeNull();
+    expect(screen.queryByText('Add stroke')).toBeNull();
+    expect(strokeToggle.getAttribute('aria-expanded')).toBe('false');
+    await user.click(strokeToggle);
+    expect(strokeToggle.getAttribute('aria-expanded')).toBe('false');
+
+    await user.click(screen.getByRole('button', { name: 'Add stroke' }));
+    await waitFor(() => {
+      expect(strokeToggle.getAttribute('aria-expanded')).toBe('true');
+      expect(screen.getByLabelText('Stroke 1 width')).toHaveValue(1);
+    });
+    const first = page.sceneGraph.getNode(rect.id)?.components.strokes
+      ?.strokes[0];
+    expect(first).toBeDefined();
     expect(screen.getByRole('group', { name: 'Stroke 1' })).toBeVisible();
-    expect(screen.getByLabelText('Stroke 1 width')).toHaveValue(1);
+
+    act(() => {
+      page.sceneGraph.insertCollectionItem(
+        rect.id,
+        'strokes',
+        { ...createDefaultStroke(), weight: uniformValue(2) },
+        1,
+      );
+    });
     // One stroke's settings show at a time: choose the second to read them.
-    await user.click(screen.getByRole('group', { name: 'Stroke 2' }));
+    await user.click(await screen.findByRole('group', { name: 'Stroke 2' }));
     expect(screen.getByLabelText('Stroke 2 width')).toHaveValue(2);
 
     expect(screen.getByRole('group', { name: 'Effect 1' })).toBeVisible();

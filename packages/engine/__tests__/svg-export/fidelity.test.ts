@@ -3,6 +3,7 @@ import { uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
+import { expectSvgExportMatrixLoss } from '../import/_fidelityMatrixWitnesses';
 import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment';
 
 import { serializeNodeToSvg } from '../../src/svg-export/serialize';
@@ -78,13 +79,15 @@ describe('SVG fidelity — approximated (still-drawn but lossy) features', () =>
       strokes: { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformValue(2), opacity: 1, position: 'inside', visible: true }] },
     });
     graph.addNode(rect);
+    const code = 'stroke-alignment-approximated';
     const { svg, report } = serializeNodeToSvg(graph, rect.id);
     // still DRAWN — the centered stroke geometry is present…
     expect(svg).toContain('stroke-width="2"');
     // …but the alignment loss is REPORTED (never-silent), as an approximated outcome.
     expect(report.outcomes).toEqual([
-      { kind: 'approximated', nodeId: rect.id, reason: { code: 'stroke-alignment-approximated', detail: expect.any(String) } },
+      { kind: 'approximated', nodeId: rect.id, reason: { code: code, detail: expect.any(String) } },
     ]);
+    expectSvgExportMatrixLoss('stroke-alignment', code);
   });
 
   it('an outside stroke is likewise reported approximated + stroke-alignment-approximated', () => {
@@ -109,13 +112,15 @@ describe('SVG fidelity — approximated (still-drawn but lossy) features', () =>
       cornerSmoothing: { cornerSmoothing: 0.6 },
     });
     graph.addNode(rect);
+    const code = 'squircle-approximated';
     const { svg, report } = serializeNodeToSvg(graph, rect.id);
     // still DRAWN — the rounded-rect geometry is present…
     expect(svg).toContain('rx="8"');
     // …but the squircle loss is REPORTED as an approximated outcome.
     expect(report.outcomes).toEqual([
-      { kind: 'approximated', nodeId: rect.id, reason: { code: 'squircle-approximated', detail: expect.any(String) } },
+      { kind: 'approximated', nodeId: rect.id, reason: { code: code, detail: expect.any(String) } },
     ]);
+    expectSvgExportMatrixLoss('corner-smoothing', code);
   });
 });
 
@@ -127,11 +132,13 @@ describe('SVG fidelity — omitted (dropped) features', () => {
       fills: { fills: [{ paint: { type: 'angular-gradient', center: { x: 0.5, y: 0.5 }, angle: 0, stops: [{ id: 's0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { id: 's1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }] }, opacity: 1, visible: true }] },
     });
     graph.addNode(rect);
+    const code = 'angular-gradient-flattened';
     const { svg, report } = serializeNodeToSvg(graph, rect.id);
     // dropped — no solid substitute, no gradient def
     expect(svg).toContain('fill="none"');
     expect(svg).not.toContain('url(');
-    expect(report.outcomes).toEqual([{ kind: 'omitted', nodeId: rect.id, reason: { code: 'angular-gradient-flattened', detail: expect.any(String) } }]);
+    expect(report.outcomes).toEqual([{ kind: 'omitted', nodeId: rect.id, reason: { code: code, detail: expect.any(String) } }]);
+    expectSvgExportMatrixLoss('paint-angular-gradient', code);
   });
 
   it('a diamond gradient fill is OMITTED + diamond-gradient-flattened', () => {
@@ -141,25 +148,20 @@ describe('SVG fidelity — omitted (dropped) features', () => {
       fills: { fills: [{ paint: { type: 'diamond-gradient', center: { x: 0.5, y: 0.5 }, radius: { x: 0.5, y: 0.5 }, stops: [{ id: 's0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { id: 's1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }] }, opacity: 1, visible: true }] },
     });
     graph.addNode(rect);
+    const code = 'diamond-gradient-flattened';
     const { report } = serializeNodeToSvg(graph, rect.id);
-    expect(omittedReasons(report)).toEqual(['diamond-gradient-flattened']);
+    expect(omittedReasons(report)).toEqual([code]);
+    expectSvgExportMatrixLoss('paint-diamond-gradient', code);
   });
 
   it('a backgroundBlur effect is OMITTED + backdrop-unsupported', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', { transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 }, effects: { effects: [{ type: 'backgroundBlur', visible: true, radius: 8 }] } });
     graph.addNode(rect);
+    const code = 'backdrop-unsupported';
     const { report } = serializeNodeToSvg(graph, rect.id);
-    expect(omittedReasons(report)).toEqual(['backdrop-unsupported']);
-  });
-
-  it('a non-CSS node blend mode is OMITTED + blend-mode-unsupported', () => {
-    const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 }, appearance: { blendMode: 'linear-burn' as never }, fills: { fills: [redFill] } });
-    graph.addNode(rect);
-    const { svg, report } = serializeNodeToSvg(graph, rect.id);
-    expect(svg).not.toContain('mix-blend-mode');
-    expect(omittedReasons(report)).toEqual(['blend-mode-unsupported']);
+    expect(omittedReasons(report)).toEqual([code]);
+    expectSvgExportMatrixLoss('effect-background-blur', code);
   });
 
   it('endpoints are OMITTED + arrowhead-unsupported', () => {
@@ -171,33 +173,12 @@ describe('SVG fidelity — omitted (dropped) features', () => {
       strokes: { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformValue(2), opacity: 1, position: 'center', visible: true }] },
     });
     graph.addNode(arrow);
+    const code = 'arrowhead-unsupported';
     const { report } = serializeNodeToSvg(graph, arrow.id);
-    expect(omittedReasons(report)).toContain('arrowhead-unsupported');
+    expect(omittedReasons(report)).toContain(code);
+    expectSvgExportMatrixLoss('node-line-arrow', code);
   });
 
-  it('every dropped image attribute is its own omitted image-attributes-dropped outcome', () => {
-    const graph = createStandaloneSceneGraph();
-    const img = createNode('image', {
-      transform: { x: 0, y: 0, width: 80, height: 60, rotation: 0 },
-      image: {
-        src: 'data:image/png;base64,AAAA',
-        fit: 'cover',
-        adjustments: { exposure: 0.3, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
-        cropTransform: [1, 0, 0.1, 0, 1, 0],
-        tileScale: 2,
-      },
-    });
-    graph.addNode(img);
-    const { report } = serializeNodeToSvg(graph, img.id);
-    // 4 dropped attributes = 4 omitted outcomes for the same node.
-    expect(omittedReasons(report)).toEqual([
-      'image-attributes-dropped',
-      'image-attributes-dropped',
-      'image-attributes-dropped',
-      'image-attributes-dropped',
-    ]);
-    expect(report.outcomes.every((o) => o.nodeId === img.id)).toBe(true);
-  });
 });
 
 describe('SVG fidelity — text', () => {

@@ -2,11 +2,16 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { installClientHost } from '@repo/product/platform';
 import { RouterProvider } from '@/navigation/RouterProvider';
+import { ApiProvider } from '@/shared/api/ApiProvider';
 import { AuthBoundary } from '@/features/auth/AuthBoundary';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
+
+// Session bootstrap requires the same browser storage and locks as Product.
+import '../../../../packages/client/product/__tests__/_setup/localStorage';
+import '../../../../packages/client/product/__tests__/_setup/webLocks';
 
 const {
   concreteLoadRenderCore,
@@ -45,7 +50,7 @@ describe('createWebHost', () => {
     vi.restoreAllMocks();
   });
 
-  it('provides browser capabilities without exposing target identity', () => {
+  it('wires browser capabilities and the default renderer without accepting a foreign identity', () => {
     const host = createWebHost();
 
     expect(host).not.toHaveProperty('runtime');
@@ -57,15 +62,15 @@ describe('createWebHost', () => {
     expect(host.configureViewport(document)).toBeTypeOf('function');
     expect(host.sessionCarrier).toEqual({ kind: 'cookie' });
     expect(host.localLibrary).toBeUndefined();
-  });
-
-  it('installs the production detached web renderer by default', () => {
-    const host = createWebHost();
-
     expect(host.detachedRenderer).toBe(productionDetachedRenderer);
-    expect(Object.isFrozen(host.detachedRenderer)).toBe(true);
-    expect(host.detachedRenderer).not.toHaveProperty('session');
-    expect(host.detachedRenderer).not.toHaveProperty('renderer');
+    expect(createWebHost.toString()).not.toMatch(
+      /buildId|isTauri|navigator\.userAgent|__TAURI__/,
+    );
+    const optionsAreTyped = (): void => {
+      // @ts-expect-error build identity belongs to the detached session renderer
+      createWebHost({ buildId: 'caller-owned' });
+    };
+    void optionsAreTyped;
   });
 
   it('preserves a focused detached-renderer override by reference', () => {
@@ -83,17 +88,6 @@ describe('createWebHost', () => {
       kind: 'wasm',
       load: concreteLoadRenderCore,
     });
-  });
-
-  it('does not accept caller-supplied renderer identity', () => {
-    const compileOnly = (): void => {
-      // @ts-expect-error build identity belongs to the detached session renderer
-      createWebHost({ buildId: 'caller-owned' });
-    };
-    expect(compileOnly).toBeTypeOf('function');
-    expect(createWebHost.toString()).not.toMatch(
-      /buildId|isTauri|navigator\.userAgent|__TAURI__/,
-    );
   });
 
   it('binds navigation to browser history and popstate', () => {
@@ -117,32 +111,78 @@ describe('createWebHost', () => {
     expect(listener).toHaveBeenCalledOnce();
   });
 
-  it('persists with a transient browser download and reports failures', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('cleans up a browser download after success or a reported setup failure', async () => {
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {});
     const click = vi
       .spyOn(HTMLAnchorElement.prototype, 'click')
       .mockImplementation(() => {});
-    const createObjectURL = vi.fn(() => 'blob:test');
-    const revokeObjectURL = vi.fn();
-    Object.assign(URL, { createObjectURL, revokeObjectURL });
-    const host = createWebHost();
+    class DownloadURL extends URL {
+      static createObjectURL = vi
+        .fn()
+        .mockReturnValueOnce('blob:download')
+        .mockReturnValueOnce('blob:missing-anchor')
+        .mockReturnValueOnce('blob:blocked-insertion');
+      static revokeObjectURL = vi.fn();
+    }
+    vi.stubGlobal('URL', DownloadURL);
+    try {
+      const host = createWebHost();
+      const save = () => host.files.save('hello', 'hello.txt', 'text/plain');
 
-    await expect(
-      host.files.save('hello', 'hello.txt', 'text/plain'),
-    ).resolves.toBe('saved');
-    expect(createObjectURL).toHaveBeenCalledOnce();
-    expect(click).toHaveBeenCalledOnce();
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:test');
+      await expect(save()).resolves.toBe('saved');
+      expect(DownloadURL.createObjectURL).toHaveBeenCalledOnce();
+      expect(click).toHaveBeenCalledOnce();
+      expect(DownloadURL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith(
+        'blob:download',
+      );
+      expect(document.querySelector('a[download="hello.txt"]')).toBeNull();
 
-    createObjectURL.mockImplementationOnce(() => {
-      throw new Error('blocked');
-    });
-    await expect(
-      host.files.save('hello', 'hello.txt', 'text/plain'),
-    ).resolves.toBe('failed');
+      const noDocument = new Error('document unavailable');
+      const createElement = vi.spyOn(document, 'createElement');
+      createElement.mockImplementationOnce(() => {
+        throw noDocument;
+      });
+      await expect(save()).resolves.toBe('failed');
+      expect(DownloadURL.revokeObjectURL).toHaveBeenNthCalledWith(
+        2,
+        'blob:missing-anchor',
+      );
+      expect(report).toHaveBeenLastCalledWith(
+        'Browser file save failed',
+        noDocument,
+      );
+
+      const anchor = document.createElement('a');
+      const remove = vi.spyOn(anchor, 'remove');
+      const blocked = new Error('insertion blocked');
+      createElement.mockReturnValueOnce(anchor);
+      vi.spyOn(document.body, 'appendChild').mockImplementationOnce(() => {
+        throw blocked;
+      });
+      await expect(save()).resolves.toBe('failed');
+      expect(remove).toHaveBeenCalledOnce();
+      expect(anchor.isConnected).toBe(false);
+      expect(DownloadURL.revokeObjectURL).toHaveBeenNthCalledWith(
+        3,
+        'blob:blocked-insertion',
+      );
+      expect(report).toHaveBeenLastCalledWith(
+        'Browser file save failed',
+        blocked,
+      );
+      expect(click).toHaveBeenCalledOnce();
+
+      DownloadURL.createObjectURL.mockImplementationOnce(() => {
+        throw new Error('blocked');
+      });
+      await expect(save()).resolves.toBe('failed');
+      expect(DownloadURL.revokeObjectURL).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
-  it('opens a connected browser picker with normalized filters and multiple selection', async () => {
+  it('opens and cleans up the browser picker after selection or cancellation', async () => {
     const click = vi
       .spyOn(HTMLInputElement.prototype, 'click')
       .mockImplementation(() => {});
@@ -182,18 +222,17 @@ describe('createWebHost', () => {
     await expect(result.files[0].toFile()).resolves.toBe(first);
     await expect(result.files[1].toFile()).resolves.toBe(second);
     expect(document.querySelector('input[type="file"]')).toBeNull();
-  });
 
-  it('reports browser picker cancellation and removes the transient input', async () => {
-    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
-    const pending = createWebHost().files.pickFiles({ selection: 'single' });
-    const input =
+    const cancelled = host.files.pickFiles({ selection: 'single' });
+    const reopened =
       document.querySelector<HTMLInputElement>('input[type="file"]');
+    expect(reopened).toBeInstanceOf(HTMLInputElement);
+    expect(reopened?.multiple).toBe(false);
+    expect(reopened).not.toBe(input);
+    reopened?.dispatchEvent(new Event('cancel'));
 
-    input?.dispatchEvent(new Event('cancel'));
-
-    await expect(pending).resolves.toEqual({ status: 'cancelled' });
-    expect(input?.isConnected).toBe(false);
+    await expect(cancelled).resolves.toEqual({ status: 'cancelled' });
+    expect(reopened?.isConnected).toBe(false);
   });
 });
 
@@ -205,15 +244,17 @@ it('removes the invitation query before the first authentication network dispatc
   const historyLength = window.history.length;
   const host = createWebHost();
   const restoreHost = installClientHost(host);
-  const requests: string[] = [];
+  const requests: Array<{ url: string; query: string; hash: string }> = [];
   const session = createBrowserAuthSession({
     baseUrl: 'https://crystal.test',
     sessionCarrier: () => host.sessionCarrier,
     fetch: async (url) => {
-      expect(window.location.search).toBe('');
-      expect(window.location.hash).toBe('#token=protected-proof');
-      requests.push(String(url));
-      return new Promise<Response>(() => {});
+      requests.push({
+        url: String(url),
+        query: window.location.search,
+        hash: window.location.hash,
+      });
+      return new Response(null, { status: 401 });
     },
   });
   const container = document.createElement('div');
@@ -222,22 +263,26 @@ it('removes the invitation query before the first authentication network dispatc
   try {
     await act(async () =>
       root.render(
-        createElement(
-          RouterProvider,
-          null,
-          createElement(
-            AuthServicesProvider,
-            { session },
-            createElement(
-              AuthBoundary,
-              null,
-              createElement('p', null, 'product'),
-            ),
-          ),
-        ),
+        createElement(RouterProvider, {
+          children: createElement(ApiProvider, {
+            children: createElement(AuthServicesProvider, {
+              session,
+              children: createElement(AuthBoundary, {
+                children: createElement('p', null, 'product'),
+              }),
+            }),
+          }),
+        }),
       ),
     );
-    expect(requests.length).toBeGreaterThan(0);
+    await vi.waitFor(() => {
+      expect(requests[0]).toEqual({
+        url: 'https://crystal.test/auth/session',
+        query: '',
+        hash: '#token=protected-proof',
+      });
+      expect(container.textContent).toContain('Log in to Crystal');
+    });
     expect(window.history.length).toBe(historyLength);
     expect(createWebHost().navigation.currentHash()).toBe(
       '#token=protected-proof',

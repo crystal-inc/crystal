@@ -60,17 +60,9 @@ const connected: AiDeviceConnection = {
 };
 const editorContext = { pageId: 'p1', selectedIds: ['n1'] };
 
-function setup(
-  connection: AiDeviceConnection = connected,
-  discoverDeviceModels?: () => Promise<readonly []>,
-  localFile?: import('@/platform').LocalAiHost['localFile'],
-  connectionEvents?: Pick<
-    import('@/features/agent/application/agentSessionService').AgentSessionServiceDependencies,
-    'connectDevice' | 'subscribeDeviceConnected'
-  >,
-) {
+function mockAgentApi() {
   const events = vi.fn();
-  const agent = {
+  return {
     listModels: vi.fn(
       async (input: {
         device?: { deviceId: string; connectionId: string };
@@ -104,6 +96,18 @@ function setup(
     events,
     eventsMany: fakeAgentEventsMany(events),
   };
+}
+
+function setup(
+  connection: AiDeviceConnection = connected,
+  discoverDeviceModels?: () => Promise<readonly []>,
+  localFile?: import('@/platform').LocalAiHost['localFile'],
+  connectionEvents?: Pick<
+    import('@/features/agent/application/agentSessionService').AgentSessionServiceDependencies,
+    'connectDevice' | 'subscribeDeviceConnected'
+  >,
+) {
+  const agent = mockAgentApi();
   const service = createAgentSessionService({
     api: { agent } as unknown as Pick<ApiClient, 'agent'>,
     connectDevice: async () => connection,
@@ -400,7 +404,7 @@ describe('agent session service', () => {
     }
   });
 
-  it('preserves composer aliases when uploaded links and local files are interleaved', async () => {
+  it('attaches hosted links before sending and preserves aliases for mixed device attachments', async () => {
     const file = {
       deviceId: 'mac',
       path: '/Users/test/brief.txt',
@@ -416,13 +420,68 @@ describe('agent session service', () => {
     );
     agent.createSession.mockResolvedValueOnce({
       ...summary,
+      sessionId: 'mixed-session',
       model: { id: device.id, executionLocation: 'device' },
     });
     try {
-      await service.createSession({ documentId: 'd1', model: device });
+      agent.sendMessage.mockResolvedValueOnce({ turnId: 'link-turn' });
+      const hostedMentions = [
+        {
+          id: 'F1',
+          name: 'stripe.com/pricing',
+          kind: 'link',
+          source: { kind: 'attachment', attachmentId: 'att-1' },
+        },
+      ];
       await service.sendMessage({
         documentId: 'd1',
         sessionId: 's1',
+        text: 'Like this',
+        editorContext,
+        attachments: [
+          {
+            id: 'x',
+            name: 'stripe.com/pricing',
+            kind: 'link',
+            url: 'https://stripe.com/pricing',
+          },
+        ],
+      });
+      expect(agent.attachUrl).toHaveBeenCalledExactlyOnceWith({
+        sessionId: 's1',
+        url: 'https://stripe.com/pricing',
+      });
+      expect(agent.sendMessage).toHaveBeenCalledExactlyOnceWith({
+        sessionId: 's1',
+        text: 'Like this',
+        attachmentIds: ['att-1'],
+        editorContext,
+        fileMentions: hostedMentions,
+      });
+      expect(agent.attachUrl.mock.invocationCallOrder[0]).toBeLessThan(
+        agent.sendMessage.mock.invocationCallOrder[0]!,
+      );
+      expect(service.timelines.getSnapshot('s1').pending).toEqual([
+        {
+          turnId: 'link-turn',
+          text: 'Like this',
+          attachmentIds: ['att-1'],
+          fileMentions: hostedMentions,
+        },
+      ]);
+
+      const defaultAttachment = agent.attachUrl.getMockImplementation()!;
+      agent.attachUrl.mockImplementationOnce(async () => ({
+        ...(await defaultAttachment()),
+        attachmentId: 'mixed-attachment',
+        name: 'example.com',
+        url: 'https://example.com',
+      }));
+
+      await service.createSession({ documentId: 'd1', model: device });
+      await service.sendMessage({
+        documentId: 'd1',
+        sessionId: 'mixed-session',
         text: 'Compare [F2] with [F1]',
         editorContext,
         attachments: [
@@ -440,7 +499,7 @@ describe('agent session service', () => {
           id: 'F1',
           name: 'example.com',
           kind: 'link',
-          source: { kind: 'attachment', attachmentId: 'att-1' },
+          source: { kind: 'attachment', attachmentId: 'mixed-attachment' },
         },
         {
           id: 'F2',
@@ -449,15 +508,24 @@ describe('agent session service', () => {
           source: { kind: 'local-file', path: file.path },
         },
       ];
-      expect(agent.sendMessage).toHaveBeenCalledWith(
+      expect(agent.sendMessage).toHaveBeenNthCalledWith(
+        2,
         expect.objectContaining({
+          sessionId: 'mixed-session',
           text: 'Compare [F2] with [F1]',
           localFiles: [file],
-          attachmentIds: ['att-1'],
+          attachmentIds: ['mixed-attachment'],
           fileMentions,
         }),
       );
-      expect(service.timelines.getSnapshot('s1').pending[0]).toMatchObject({
+      expect(agent.attachUrl).toHaveBeenNthCalledWith(2, {
+        sessionId: 'mixed-session',
+        url: 'https://example.com',
+      });
+      expect(
+        service.timelines.getSnapshot('mixed-session').pending[0],
+      ).toMatchObject({
+        attachmentIds: ['mixed-attachment'],
         fileMentions,
         localFiles: [file],
       });
@@ -615,84 +683,46 @@ describe('agent session service', () => {
     }
   });
 
-  it('attaches links before sending the message', async () => {
-    const { agent, service } = setup();
-    await service.sendMessage({
-      documentId: 'd1',
-      sessionId: 's1',
-      text: 'Like this',
-      editorContext,
-      attachments: [
-        {
-          id: 'x',
-          name: 'stripe.com/pricing',
-          kind: 'link',
-          url: 'https://stripe.com/pricing',
-        },
-      ],
-    });
-    expect(agent.attachUrl).toHaveBeenCalledWith({
-      sessionId: 's1',
-      url: 'https://stripe.com/pricing',
-    });
-    expect(agent.sendMessage).toHaveBeenCalledWith({
-      sessionId: 's1',
-      text: 'Like this',
-      attachmentIds: ['att-1'],
-      fileMentions: [
-        {
-          id: 'F1',
-          name: 'stripe.com/pricing',
-          kind: 'link',
-          source: { kind: 'attachment', attachmentId: 'att-1' },
-        },
-      ],
-      editorContext,
-    });
-    service.dispose();
-  });
-  it('lists device models through the live connection', async () => {
-    const discoverDeviceModels = vi.fn(async () => [] as const);
-    const { agent, service } = setup(connected, discoverDeviceModels);
-    await expect(service.listModels()).resolves.toEqual({
-      models: [device, crystal],
-      diagnostics: [],
-    });
-    expect(discoverDeviceModels).toHaveBeenCalledOnce();
-    expect(discoverDeviceModels.mock.invocationCallOrder[0]).toBeLessThan(
-      agent.listModels.mock.invocationCallOrder[0]!,
-    );
-    expect(agent.listModels).toHaveBeenCalledWith(
-      {
-        device: { deviceId: 'mac', connectionId: 'c1' },
-      },
-      { signal: expect.any(AbortSignal) },
-    );
-    service.dispose();
-  });
-
-  it('says why device models are missing', async () => {
+  it('preserves the unavailable-device explanation and falls back when a connected catalogue disappears', async () => {
     const diagnostic = {
       code: 'agent.device-required' as const,
       message: 'Local AI requires the macOS app.',
     };
-    const { service } = setup({ kind: 'unavailable', diagnostic });
-    await expect(service.listModels()).resolves.toEqual({
-      models: [crystal],
-      diagnostics: [diagnostic],
+    const connectDevice = vi
+      .fn<() => Promise<AiDeviceConnection>>()
+      .mockResolvedValueOnce({ kind: 'unavailable', diagnostic })
+      .mockResolvedValue(connected);
+    const { agent, service } = setup(connected, undefined, undefined, {
+      connectDevice,
+      subscribeDeviceConnected: () => () => {},
     });
-  });
+    try {
+      await expect(service.listModels()).resolves.toEqual({
+        models: [crystal],
+        diagnostics: [diagnostic],
+      });
+      expect(agent.listModels).toHaveBeenCalledExactlyOnceWith(
+        {},
+        { signal: expect.any(AbortSignal) },
+      );
 
-  it('falls back to Crystal models when the device went away while listing', async () => {
-    const { agent, service } = setup();
-    agent.listModels.mockImplementationOnce(async () => {
-      throw new ORPCError('AGENT_MODEL_UNAVAILABLE', { status: 409 });
-    });
-    const catalog = await service.listModels();
-    expect(catalog.models).toEqual([crystal]);
-    expect(catalog.diagnostics.map((item) => item.code)).toEqual([
-      'agent.device-disconnected',
-    ]);
+      await service.queries.invalidateModels();
+      agent.listModels.mockImplementationOnce(async () => {
+        throw new ORPCError('AGENT_MODEL_UNAVAILABLE', { status: 409 });
+      });
+      const catalog = await service.listModels();
+      expect(catalog.models).toEqual([crystal]);
+      expect(catalog.diagnostics.map(({ code }) => code)).toEqual([
+        'agent.device-disconnected',
+      ]);
+      expect(agent.listModels.mock.calls.map(([input]) => input)).toEqual([
+        {},
+        { device: { deviceId: 'mac', connectionId: 'c1' } },
+        {},
+      ]);
+    } finally {
+      service.dispose();
+    }
   });
 
   it('pins a device session to the live connection and a Crystal session to its id', async () => {
@@ -847,43 +877,52 @@ describe('agent session service', () => {
     service.dispose();
   });
 
-  it('starts a chat as one operation and shows its message while it is queued', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'd1' });
-    setCurrentDoc(doc);
+  it('returns durable Undo results from a cold session and shows an independently queued new chat', async () => {
     const { agent, service } = setup();
-    await expect(
-      startAgentChat(service, {
-        documentId: 'd1',
-        model: crystal,
-        text: 'Make a hero',
-        editorContext,
-      }),
-    ).resolves.toEqual({ sessionId: 's1', turnId: 't1' });
-    expect(agent.sendMessage).toHaveBeenCalledWith({
-      sessionId: 's1',
-      text: 'Make a hero',
-      attachmentIds: [],
-      editorContext,
-    });
-    expect(service.timelines.getSnapshot('s1').pending).toEqual([
-      { turnId: 't1', text: 'Make a hero' },
-    ]);
-    service.dispose();
-    setCurrentDoc(null);
-    await doc.destroy();
-  });
+    let doc: Awaited<ReturnType<typeof WorkspaceTesting.open>> | undefined;
+    try {
+      agent.listUndoableTurns.mockResolvedValueOnce({
+        turnIds: ['prior-turn'],
+      });
+      await expect(service.listUndoableTurns('prior-session')).resolves.toEqual(
+        ['prior-turn'],
+      );
+      await expect(service.undoTurn('prior-turn')).resolves.toEqual({
+        result: 'partial',
+        reverted: 1,
+        skipped: 2,
+      });
+      expect(agent.listUndoableTurns).toHaveBeenCalledWith({
+        sessionId: 'prior-session',
+      });
+      expect(agent.undoTurn).toHaveBeenCalledWith({ turnId: 'prior-turn' });
 
-  it('forwards durable Undo eligibility and returns the server result', async () => {
-    const { agent, service } = setup();
-    await expect(service.listUndoableTurns('s1')).resolves.toEqual(['t1']);
-    await expect(service.undoTurn('t1')).resolves.toEqual({
-      result: 'partial',
-      reverted: 1,
-      skipped: 2,
-    });
-    expect(agent.listUndoableTurns).toHaveBeenCalledWith({ sessionId: 's1' });
-    expect(agent.undoTurn).toHaveBeenCalledWith({ turnId: 't1' });
-    service.dispose();
+      doc = await WorkspaceTesting.open({ workspaceId: 'd1' });
+      setCurrentDoc(doc);
+      await expect(
+        startAgentChat(service, {
+          documentId: 'd1',
+          model: crystal,
+          text: 'Make a hero',
+          editorContext,
+        }),
+      ).resolves.toEqual({ sessionId: 's1', turnId: 't1' });
+      expect(agent.sendMessage).toHaveBeenCalledWith({
+        sessionId: 's1',
+        text: 'Make a hero',
+        attachmentIds: [],
+        editorContext,
+      });
+      expect(service.timelines.getSnapshot('s1').pending).toEqual([
+        { turnId: 't1', text: 'Make a hero' },
+      ]);
+    } finally {
+      service.dispose();
+      if (doc) {
+        setCurrentDoc(null);
+        await doc.destroy();
+      }
+    }
   });
 });
 
@@ -1073,7 +1112,8 @@ it('does not cancel its own first discovery or stale refresh when connecting pub
     | ((device: Extract<AiDeviceConnection, { kind: 'connected' }>) => void)
     | undefined;
   let current = connected;
-  const { service, agent } = setup(connected, undefined, undefined, {
+  const discoverDeviceModels = vi.fn(async () => [] as const);
+  const { service, agent } = setup(connected, discoverDeviceModels, undefined, {
     subscribeDeviceConnected(listener) {
       notify = listener;
       return () => {};
@@ -1084,9 +1124,18 @@ it('does not cancel its own first discovery or stale refresh when connecting pub
     },
   });
   try {
-    await expect(service.listModels()).resolves.toMatchObject({
+    await expect(service.listModels()).resolves.toEqual({
       models: [device, crystal],
+      diagnostics: [],
     });
+    expect(discoverDeviceModels).toHaveBeenCalledOnce();
+    expect(discoverDeviceModels.mock.invocationCallOrder[0]).toBeLessThan(
+      agent.listModels.mock.invocationCallOrder[0]!,
+    );
+    expect(agent.listModels).toHaveBeenCalledExactlyOnceWith(
+      { device: { deviceId: 'mac', connectionId: 'c1' } },
+      { signal: expect.any(AbortSignal) },
+    );
     current = { ...connected, connectionId: 'c2' };
     await service.queries.invalidateModels();
     await expect(service.listModels()).resolves.toMatchObject({
@@ -1441,70 +1490,60 @@ it('does not resolve a helper-produced file without an installed native host', a
   }
 });
 
-it('shares imperative model reads while separating hosted and on-device catalogues', async () => {
-  const h = setup();
-  h.service.dispose();
+it('shares hosted model reads, keeps the local catalogue separate and retires a stale hosted owner', async () => {
+  const agent = mockAgentApi();
   const localModels = vi.fn(async () => ({ models: [device] }));
-  const hosted = { agent: h.agent } as unknown as Pick<ApiClient, 'agent'>;
+  const hosted = { agent } as unknown as Pick<ApiClient, 'agent'>;
   const local = {
-    agent: { ...h.agent, listModels: localModels },
+    agent: { ...agent, listModels: localModels },
   } as unknown as Pick<ApiClient, 'agent'>;
-  const owner = new AbortController();
+  let owner = new AbortController();
   const connectDevice = vi.fn(async () => connected);
-  const service = createAgentSessionService({
-    api: hosted,
-    captureRequest: (documentId) => ({
-      api: documentId ? local : hosted,
-      ...(documentId ? { onDevice: true as const } : {}),
+  const captureRequest = vi.fn((documentId?: string) => {
+    const onDevice = documentId === 'local-document';
+    return {
+      api: onDevice ? local : hosted,
+      ...(onDevice ? { onDevice: true as const } : {}),
       signal: owner.signal,
       getAuthorization: vi.fn(),
-    }),
+    };
+  });
+  const service = createAgentSessionService({
+    api: hosted,
+    captureRequest,
     connectDevice,
     getAuthorization: vi.fn(),
     uploadBaseUrl: '',
   });
   try {
-    const hostedCatalog = await service.listModels();
-    const localCatalog = await service.listModels('local-document');
+    const hostedCatalog = await service.listModels('hosted-document');
+    expect(captureRequest).toHaveBeenLastCalledWith(
+      'hosted-document',
+      undefined,
+    );
     expect(hostedCatalog.models).toEqual([device, crystal]);
-    expect(localCatalog.models).toEqual([device]);
     expect(await service.queries.models()).toBe(hostedCatalog);
+    expect(await service.listModels()).toBe(hostedCatalog);
+    expect(service.queries.modelsOptions('hosted-document').queryKey).toEqual(
+      service.queries.modelsOptions().queryKey,
+    );
+
+    const localCatalog = await service.listModels('local-document');
+    expect(localCatalog.models).toEqual([device]);
     expect(
       await service.queries.models('local-document', undefined, true),
     ).toBe(localCatalog);
     expect(await service.listModels()).toBe(hostedCatalog);
-    expect(h.agent.listModels).toHaveBeenCalledOnce();
+    expect(agent.listModels).toHaveBeenCalledOnce();
     expect(localModels).toHaveBeenCalledOnce();
     expect(connectDevice).toHaveBeenCalledOnce();
     expect(service.queries.ownerRevision()).toBe(0);
-  } finally {
-    service.dispose();
-  }
-});
 
-it('acquires the current hosted owner before serving an otherwise fresh model cache hit', async () => {
-  const h = setup();
-  h.service.dispose();
-  const api = { agent: h.agent } as unknown as Pick<ApiClient, 'agent'>;
-  let owner = new AbortController();
-  const service = createAgentSessionService({
-    api,
-    captureRequest: () => ({
-      api,
-      signal: owner.signal,
-      getAuthorization: vi.fn(),
-    }),
-    connectDevice: async () => connected,
-    getAuthorization: vi.fn(),
-    uploadBaseUrl: '',
-  });
-  try {
-    await service.listModels();
     const draft = service.drafts.get('doc', null, 'Old owner');
     owner = new AbortController();
-    h.agent.listModels.mockResolvedValueOnce({ models: [crystal] });
+    agent.listModels.mockResolvedValueOnce({ models: [crystal] });
     expect((await service.listModels()).models).toEqual([crystal]);
-    expect(h.agent.listModels).toHaveBeenCalledTimes(2);
+    expect(agent.listModels).toHaveBeenCalledTimes(2);
     expect(draft.store.getState().text).toBe('');
     expect(service.queries.ownerRevision()).toBe(1);
   } finally {
@@ -1553,39 +1592,6 @@ it('routes cached sessions with the same raw document ID to their captured local
     expect(capture).toHaveBeenCalledWith('d1', 'first');
     expect(capture).toHaveBeenCalledWith('d1', 'second');
     expect(waitForDocument).toHaveBeenCalledTimes(2);
-  } finally {
-    service.dispose();
-  }
-});
-
-it('shares explicit hosted-document model reads with the hosted UI cache while retaining request routing', async () => {
-  const h = setup();
-  h.service.dispose();
-  const api = { agent: h.agent } as unknown as Pick<ApiClient, 'agent'>;
-  const owner = new AbortController();
-  const captureRequest = vi.fn((_documentId?: string) => ({
-    api,
-    signal: owner.signal,
-    getAuthorization: vi.fn(),
-  }));
-  const service = createAgentSessionService({
-    api,
-    captureRequest,
-    connectDevice: async () => connected,
-    getAuthorization: vi.fn(),
-    uploadBaseUrl: '',
-  });
-  try {
-    const explicit = await service.listModels('hosted-document');
-    expect(captureRequest).toHaveBeenLastCalledWith(
-      'hosted-document',
-      undefined,
-    );
-    expect(await service.queries.models()).toBe(explicit);
-    expect(h.agent.listModels).toHaveBeenCalledOnce();
-    expect(service.queries.modelsOptions('hosted-document').queryKey).toEqual(
-      service.queries.modelsOptions().queryKey,
-    );
   } finally {
     service.dispose();
   }

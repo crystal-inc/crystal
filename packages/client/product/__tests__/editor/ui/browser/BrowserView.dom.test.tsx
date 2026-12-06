@@ -268,9 +268,8 @@ async function renderBrowser(
   };
 }
 
-it('shows the feature list before any page is open', async () => {
-  await renderBrowser({ url: null });
-  screen.getByRole('search');
+it('navigates from the start screen with page actions disabled until a page opens', async () => {
+  const { user, navigate } = await renderBrowser({ url: null });
   screen.getByText('Insert page');
   screen.getByText('Select element');
   expect(
@@ -281,10 +280,7 @@ it('shows the feature list before any page is open', async () => {
     screen.getByRole<HTMLButtonElement>('button', { name: 'Insert page' })
       .disabled,
   ).toBe(true);
-});
 
-it('goes where the start screen search says', async () => {
-  const { user, navigate } = await renderBrowser({ url: null });
   const field = within(screen.getByRole('search')).getByRole('textbox', {
     name: 'Search or enter a URL',
   });
@@ -407,8 +403,18 @@ it('toggles select mode from the toolbar', async () => {
   expect(session.setPicking).toHaveBeenCalledWith(true);
 });
 
-it('has no picked-element row; the actions live in the page', async () => {
-  await renderBrowser({ url: 'https://ex.com', selection: PICKED });
+it('uses the page pill for selection inserts and releases its listener on unmount', async () => {
+  capture.mockResolvedValue({
+    ok: true,
+    ir: IR,
+    name: 'Get started',
+    warnings: [],
+  });
+  const { actionListeners, main, press, unmount } = await renderBrowser({
+    url: 'https://ex.com',
+    selection: PICKED,
+  });
+  expect(actionListeners.size).toBe(1);
   expect(
     screen.queryByRole('toolbar', { name: 'Selected element' }),
   ).toBeNull();
@@ -417,19 +423,6 @@ it('has no picked-element row; the actions live in the page', async () => {
   expect(screen.queryByRole('button', { name: 'Clear selection' })).toBeNull();
   screen.getByRole('button', { name: 'Insert page' });
   screen.getByRole('button', { name: 'Select element' });
-});
-
-it('inserts the selection at the pane size when the page pill asks', async () => {
-  capture.mockResolvedValue({
-    ok: true,
-    ir: IR,
-    name: 'Get started',
-    warnings: [],
-  });
-  const { press, main } = await renderBrowser({
-    url: 'https://ex.com',
-    selection: PICKED,
-  });
   await press('insert');
   await waitFor(() =>
     expect(toast).toHaveBeenCalledWith('Inserted “Get started”', {}),
@@ -437,6 +430,9 @@ it('inserts the selection at the pane size when the page pill asks', async () =>
   expect(capture).toHaveBeenCalledWith(...pageCaptureArgs('selection'));
   expect(capture.mock.calls[0]![1].selection).toEqual(PICKED);
   expect(insert).toHaveBeenCalledWith(main, IR);
+
+  unmount();
+  expect(actionListeners.size).toBe(0);
 });
 
 it('says nothing was inserted when the held frame was deleted meanwhile', async () => {
@@ -505,11 +501,11 @@ it('says it is still working when a pill press arrives during a capture', async 
   expect(copy).not.toHaveBeenCalled();
 });
 
-it('marks the pill busy around a pill copy and the toolbar Insert page too', async () => {
+it('copies through the native pill and brackets both copy and toolbar insert with busy state', async () => {
   capture.mockResolvedValue({
     ok: true,
     ir: IR,
-    name: 'Example',
+    name: 'Get started',
     warnings: [],
   });
   const { session, press, user } = await renderBrowser({
@@ -517,7 +513,16 @@ it('marks the pill busy around a pill copy and the toolbar Insert page too', asy
     selection: PICKED,
   });
   await press('copy');
-  await waitFor(() => expect(copy).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(toast).toHaveBeenCalledWith(
+      'Copied “Get started” — paste with ⌘V',
+      expect.anything(),
+    ),
+  );
+  // Native already emptied the system pasteboard for this press.
+  expect(begin).not.toHaveBeenCalled();
+  expect(capture).toHaveBeenCalledWith(...pageCaptureArgs('selection'));
+  expect(copy).toHaveBeenCalledWith(IR);
   await waitFor(() =>
     expect(session.setPickerBusy.mock.calls).toEqual([[true], [false]]),
   );
@@ -530,16 +535,6 @@ it('marks the pill busy around a pill copy and the toolbar Insert page too', asy
       [false],
     ]),
   );
-});
-
-it('stops listening to the pill once the browser is gone', async () => {
-  const { actionListeners, unmount } = await renderBrowser({
-    url: 'https://ex.com',
-    selection: PICKED,
-  });
-  expect(actionListeners.size).toBe(1);
-  unmount();
-  expect(actionListeners.size).toBe(0);
 });
 
 it('inserts the whole page from the toolbar', async () => {
@@ -566,30 +561,6 @@ it('cannot insert a page on a host without hidden capture', async () => {
     screen.getByRole<HTMLButtonElement>('button', { name: 'Insert page' })
       .disabled,
   ).toBe(true);
-});
-
-it('copies the selection when the page pill asks, without touching the web clipboard', async () => {
-  capture.mockResolvedValue({
-    ok: true,
-    ir: IR,
-    name: 'Get started',
-    warnings: [],
-  });
-  const { press } = await renderBrowser({
-    url: 'https://ex.com',
-    selection: PICKED,
-  });
-  await press('copy');
-  await waitFor(() =>
-    expect(toast).toHaveBeenCalledWith(
-      'Copied “Get started” — paste with ⌘V',
-      expect.anything(),
-    ),
-  );
-  // Native already emptied the system pasteboard for this press.
-  expect(begin).not.toHaveBeenCalled();
-  expect(capture).toHaveBeenCalledWith(...pageCaptureArgs('selection'));
-  expect(copy).toHaveBeenCalledWith(IR);
 });
 
 it('keeps the selection when the element is not on a fresh load', async () => {

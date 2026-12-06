@@ -22,33 +22,13 @@ describe('figma.showUI — inline html mount', () => {
     expect(fake.shown).toHaveLength(1);
     expect(fake.shown[0]!.source).toBe('<html>hi</html>');
     expect(fake.shown[0]!.opts).toEqual({ kind: 'html', width: 320, height: 200, title: 'X' });
-  });
 
-  it('defaults to kind:"html" with no opts', () => {
-    const { fake, figma } = setup();
     figma.showUI('<b>hi</b>');
-    expect(fake.shown[0]!.opts).toEqual({ kind: 'html' });
+    expect(fake.shown[1]).toEqual({ source: '<b>hi</b>', opts: { kind: 'html' } });
   });
 });
 
 describe('figma.ui — { pluginMessage } envelope', () => {
-  it('postMessage WRAPS the payload in { pluginMessage } (main→UI outbound)', () => {
-    const { fake, figma } = setup();
-    figma.ui.postMessage({ type: 'x', n: 1 });
-    // exactly what crosses the neutral seam → what the iframe reads as event.data.pluginMessage
-    expect(fake.posted).toEqual([{ pluginMessage: { type: 'x', n: 1 } }]);
-  });
-
-  it('onmessage UNWRAPS an inbound { pluginMessage } (UI→main inbound)', () => {
-    const { fake, figma } = setup();
-    const seen: unknown[] = [];
-    figma.ui.onmessage = (msg) => {
-      seen.push(msg);
-    };
-    // the raw payload the neutral bridge delivers is the iframe's { pluginMessage } post
-    fake.deliver({ pluginMessage: { type: 'y' } });
-    expect(seen).toEqual([{ type: 'y' }]);
-  });
 
   it('round-trips: main posts wrapped, the UI reply is unwrapped back to onmessage', () => {
     const { fake, figma } = setup();

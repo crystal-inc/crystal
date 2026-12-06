@@ -3,16 +3,12 @@ import { neutralHexToPenpot, penpotColorToNeutralHex } from '../../../src/conver
 import { InvalidPaintError } from '../../../src/paint';
 
 describe('neutralHexToPenpot', () => {
-  it('splits a 6-digit hex into fillColor with fillOpacity 1', () => {
-    expect(neutralHexToPenpot('#ff0000')).toEqual({ fillColor: '#ff0000', fillOpacity: 1 });
-  });
-
-  it('expands #rgb shorthand to the same result as its 6-digit form', () => {
-    expect(neutralHexToPenpot('#f00')).toEqual(neutralHexToPenpot('#ff0000'));
-  });
-
-  it('is case-insensitive and lowercases the output', () => {
+  it('normalizes opaque hex, shorthand, and uppercase input', () => {
+    const red = { fillColor: '#ff0000', fillOpacity: 1 };
+    expect(neutralHexToPenpot('#ff0000')).toEqual(red);
+    expect(neutralHexToPenpot('#f00')).toEqual(red);
     expect(neutralHexToPenpot('#00FF00')).toEqual({ fillColor: '#00ff00', fillOpacity: 1 });
+    expect(neutralHexToPenpot('#0000ffff')).toEqual({ fillColor: '#0000ff', fillOpacity: 1 });
   });
 
   it('reads the alpha pair from an 8-digit hex as fillOpacity', () => {
@@ -21,27 +17,22 @@ describe('neutralHexToPenpot', () => {
     expect(fillOpacity).toBeCloseTo(0.5019, 3);
   });
 
-  it('treats a fully-opaque 8-digit hex as fillOpacity 1', () => {
-    expect(neutralHexToPenpot('#0000ffff')).toEqual({ fillColor: '#0000ff', fillOpacity: 1 });
-  });
-
-  it.each(['red', '#12', '#1234567', ''])('throws InvalidPaintError on %j', (bad) => {
-    expect(() => neutralHexToPenpot(bad)).toThrow(InvalidPaintError);
+  it('rejects invalid hex colors', () => {
+    for (const bad of ['red', '#12', '#1234567', '']) {
+      expect(() => neutralHexToPenpot(bad), JSON.stringify(bad)).toThrow(InvalidPaintError);
+    }
   });
 });
 
 describe('penpotColorToNeutralHex', () => {
-  it('returns the 6-digit hex unchanged when fully opaque', () => {
+  it('emits normalized 6-digit hex when fully opaque', () => {
     expect(penpotColorToNeutralHex('#ff0000')).toBe('#ff0000');
     expect(penpotColorToNeutralHex('#00ff00', 1)).toBe('#00ff00');
+    expect(penpotColorToNeutralHex('#F00')).toBe('#ff0000');
   });
 
   it('appends the alpha pair when fillOpacity < 1 (0.5 → 0x80)', () => {
     expect(penpotColorToNeutralHex('#000000', 0.5)).toBe('#00000080');
-  });
-
-  it('normalizes #rgb shorthand and casing', () => {
-    expect(penpotColorToNeutralHex('#F00')).toBe('#ff0000');
   });
 
   it('is the inverse of neutralHexToPenpot for a clean opaque hex', () => {

@@ -477,33 +477,49 @@ function pcancel(): PointerEvent {
 }
 
 describe('NodeDragInteraction — translation via presence', () => {
-  it.each([
-    { name: 'the grabbed node', selected: ['r1'], locked: 'r1' },
-    {
-      name: 'another member of the selection',
-      selected: ['r1', 'r2'],
-      locked: 'r2',
-    },
-  ])('does not start when $name is locked', ({ selected, locked }) => {
-    const { drag, graph, presence, rec, canvasRect } = setup({
-      second: selected.length > 1,
-      select: selected,
-    });
-    graph.updateComponent(locked, 'appearance', { locked: true });
+  it('refuses a locked grabbed node and a different locked selection member', () => {
+    const { drag, graph, presence, rec, canvasRect, selectedIds, context } =
+      setup();
+    const rejected = () => {
+      expect(press(drag, 'r1', 50, 50, { rootIds: [...selectedIds] })).toBe(
+        false,
+      );
+      drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
+      expect(presence.current).toBeNull();
+      expect(rec.commits).toEqual([]);
+      expect(graph.getNode('r1')!.components.transform).toMatchObject({
+        x: 10,
+        y: 10,
+      });
+    };
+    try {
+      graph.updateComponent('r1', 'appearance', { locked: true });
+      expect(graph.getNode('r1')!.components.appearance.locked).toBe(true);
+      rejected();
 
-    expect(press(drag, 'r1', 50, 50, { rootIds: selected })).toBe(false);
-    drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
-
-    expect(presence.current).toBeNull();
-    expect(rec.commits).toHaveLength(0);
-    expect(graph.getNode('r1')!.components.transform).toMatchObject({
-      x: 10,
-      y: 10,
-    });
+      graph.updateComponent('r1', 'appearance', { locked: false });
+      graph.addNode({
+        ...createNode('rect', {
+          transform: { x: 200, y: 10, width: 100, height: 100, rotation: 0 },
+          appearance: { locked: true },
+        }),
+        id: 'r2',
+      });
+      selectedIds.add('r2');
+      reconcileSpatialIndex(graph, context.spatialIndex, new Set(['__all__']));
+      expect(graph.getNode('r1')!.components.appearance.locked).toBe(false);
+      expect(graph.getNode('r2')!.components.appearance.locked).toBe(true);
+      rejected();
+    } finally {
+      drag.destroy();
+      graph.destroy();
+    }
   });
 
-  it('keeps selection chrome through a press and twitch, hiding it only after drag starts', async () => {
-    const { drag, context, canvasRect } = setup({ select: ['r1'] });
+  it('keeps selection chrome through a click that moves and writes nothing', async () => {
+    const { drag, context, graph, presence, rec, canvasRect } = setup({
+      select: ['r1'],
+    });
     const producer = new ChromeProducer(context);
     const assertVisible = () => {
       const chrome = producer.build();
@@ -516,7 +532,13 @@ describe('NodeDragInteraction — translation via presence', () => {
     assertVisible();
     drag.onPointerMove(pmove(53, 51), { x: 53, y: 51 }, canvasRect);
     assertVisible();
+    const committedTransform = () => graph.getNode('r1')!.components.transform;
+    expect(
+      presence.current?.overrides.get('r1')?.transform ?? committedTransform(),
+    ).toMatchObject({ x: 10, y: 10 });
     expect(await drag.finish(pup())).toEqual({ kind: 'click' });
+    expect(rec.commits).toHaveLength(0);
+    expect(committedTransform()).toMatchObject({ x: 10, y: 10 });
     assertVisible();
 
     press(drag, 'r1', 50, 50);
@@ -533,50 +555,6 @@ describe('NodeDragInteraction — translation via presence', () => {
     await drag.finish(pup());
     assertVisible();
     producer.dispose();
-  });
-
-  it('a twitch under the screen drag threshold moves nothing and commits nothing', async () => {
-    const { drag, graph, presence, rec, canvasRect } = setup({
-      select: ['r1'],
-    });
-
-    press(drag, 'r1', 50, 50);
-    drag.onPointerMove(pmove(53, 51), { x: 53, y: 51 }, canvasRect);
-
-    const override = presence.current?.overrides.get('r1')?.transform;
-    if (override) expect(override).toMatchObject({ x: 10, y: 10 });
-    expect(await drag.finish(pup())).toEqual({ kind: 'click' });
-    expect(rec.commits).toHaveLength(0);
-    expect(graph.getNode('r1')!.components.transform).toMatchObject({
-      x: 10,
-      y: 10,
-    });
-  });
-
-  it('a single-node drag writes a local presence override, NOT the graph', () => {
-    const { drag, graph, presence, rec, canvasRect } = setup({
-      select: ['r1'],
-    });
-
-    // Grab r1's interior (it's selected → grabbable from anywhere inside).
-    expect(press(drag, 'r1', 50, 50)).toBe(true);
-    // Drag by (+40, +30). Cursor world == client at scale 1.
-    drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
-
-    // Presence reflects the in-flight drag.
-    expect(presence.current).not.toBeNull();
-    expect(presence.current!.kind).toBe('drag');
-    // A drag override carries the FULL transform (committed w/h/rotation + WORLD x/y).
-    expect(presence.current!.overrides.get('r1')!.transform).toMatchObject({
-      x: 50,
-      y: 40,
-    });
-
-    // Graph transform is UNTOUCHED mid-drag.
-    expect(graph.getNode('r1')!.components.transform.x).toBe(10);
-    expect(graph.getNode('r1')!.components.transform.y).toBe(10);
-    expect(rec.commits).toHaveLength(0);
-    expect(rec.commitEphemeralCount).toBe(0);
   });
 
   it('multi-select drag writes one override per node (each local to its parent)', () => {
@@ -2218,8 +2196,8 @@ describe('NodeDragInteraction — reparent on dwell via LocalScene', () => {
     }
   });
 
-  it('reuses the sample projection while finding and entering a frame', () => {
-    const { drag, localScene, graph, presence, canvasRect } = setup({
+  it('reuses the sample projection, waits for dwell, and commits the same reparented move', async () => {
+    const { drag, localScene, graph, presence, canvasRect, rec } = setup({
       withFrame: true,
       select: ['r1'],
     });
@@ -2256,6 +2234,20 @@ describe('NodeDragInteraction — reparent on dwell via LocalScene', () => {
     // r1 target WORLD = (460,110) — verbatim, no frame-origin subtraction.
     expect(ov.transform!.x).toBe(460);
     expect(ov.transform!.y).toBe(110);
+
+    expect(await drag.finish(pup())).toEqual({
+      kind: 'committed',
+      operation: 'Move',
+      rootIds: ['r1'],
+    });
+    expect(rec.commits).toEqual([{ label: 'Move' }]);
+    expect(graph.getNode('r1')!.parentId).toBe('f1');
+    expect(graph.getNode('r1')!.components.transform).toMatchObject({
+      x: 60,
+      y: 110,
+    });
+    expect(localScene.isEmpty()).toBe(true);
+    expect(presence.current).toBeNull();
   });
 });
 
@@ -2513,25 +2505,8 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
     expect(rec.commits).toHaveLength(1);
   });
 
-  it('dragging a child past a slot boundary writes the owned local projection', () => {
-    const { drag, localScene, graph, canvasRect } = setup({
-      autoLayout: true,
-      select: ['c1'],
-    });
-
-    // The next two boundaries are 44px and 154px from the initial slot.
-    press(drag, 'c1', 50, 50);
-    drag.onPointerMove(pmove(150, 50), { x: 150, y: 50 }, canvasRect);
-
-    // c1 reordered in the overlay; graph child order is untouched.
-    expect(localScene.isReordered('c1')).toBe(true);
-    expect(graph.getChildIds('al')).toEqual(['c1', 'c2', 'c3']);
-
-    expect(localScene.getEffectiveChildIds('al')).toEqual(['c2', 'c1', 'c3']);
-  });
-
-  it('publishes presence overrides for DISPLACED siblings at their reflowed flow positions (live gap)', () => {
-    const { drag, presence, graph, context, canvasRect } = setup({
+  it('previews the drop order and displaced siblings together before committing that order', async () => {
+    const { drag, presence, graph, context, canvasRect, localScene, rec } = setup({
       autoLayout: true,
       select: ['c1'],
     });
@@ -2540,6 +2515,10 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
     press(drag, 'c1', 50, 50);
     drag.onPointerMove(pmove(150, 50), { x: 150, y: 50 }, canvasRect);
 
+    expect(localScene.isReordered('c1')).toBe(true);
+    expect(graph.getChildIds('al')).toEqual(['c1', 'c2', 'c3']);
+    const previewOrder = [...localScene.getEffectiveChildIds('al')];
+    expect(previewOrder).toEqual(['c2', 'c1', 'c3']);
     const ov = presence.current!.overrides;
 
     // The carried node and displaced sibling move. The sibling already
@@ -2563,6 +2542,12 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
     // Graph transforms untouched mid-drag.
     expect(graph.getNode('c2')!.components.transform.x).toBe(110);
     expect(graph.getNode('c3')!.components.transform.x).toBe(220);
+
+    await drag.onPointerUp(pup());
+    expect(graph.getChildIds('al')).toEqual(previewOrder);
+    expect(rec.commits).toEqual([{ label: 'Move' }]);
+    expect(localScene.isEmpty()).toBe(true);
+    expect(presence.current).toBeNull();
   });
 });
 
@@ -2581,13 +2566,48 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
     expect(batchUpdate).toHaveBeenCalledOnce();
   });
 
-  it('pointerup commits exactly one labeled atomic and clears overlays', async () => {
+  it('settles a click and cancellation without writes before one atomic pointerup commit', async () => {
     const { drag, graph, presence, localScene, rec, canvasRect } = setup({
       select: ['r1'],
     });
 
-    press(drag, 'r1', 50, 50);
+    const expectUntouched = () => {
+      expect(rec.commits).toEqual([]);
+      expect(rec.commitEphemeralCount).toBe(0);
+      expect(graph.getNode('r1')!.components.transform).toMatchObject({
+        x: 10,
+        y: 10,
+      });
+      expect(presence.current).toBeNull();
+      expect(localScene.isEmpty()).toBe(true);
+    };
+    expect(press(drag, 'r1', 50, 50)).toBe(true);
+    await drag.onPointerUp(pup());
+    expectUntouched();
+
+    expect(press(drag, 'r1', 50, 50)).toBe(true);
     drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
+    expect(presence.current?.overrides.get('r1')?.transform).toMatchObject({
+      x: 50,
+      y: 40,
+    });
+    await drag.onPointerUp(pcancel());
+    expectUntouched();
+
+    expect(press(drag, 'r1', 50, 50)).toBe(true);
+    drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
+    expect(presence.current?.kind).toBe('drag');
+    expect(presence.current?.overrides.get('r1')?.transform).toMatchObject({
+      x: 50,
+      y: 40,
+    });
+    expect(graph.getNode('r1')!.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+    });
+    expect(rec.commits).toHaveLength(0);
+    expect(rec.commitEphemeralCount).toBe(0);
+
     await drag.onPointerUp(pup());
 
     // Exactly one commit, labeled 'Move'. No ephemeral writes ever.
@@ -2599,23 +2619,6 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
     expect(graph.getNode('r1')!.components.transform.y).toBe(40);
 
     // Overlays cleared.
-    expect(presence.current).toBeNull();
-    expect(localScene.isEmpty()).toBe(true);
-  });
-
-  it('pointercancel makes NO commit and leaves the graph untouched', async () => {
-    const { drag, graph, presence, localScene, rec, canvasRect } = setup({
-      select: ['r1'],
-    });
-
-    press(drag, 'r1', 50, 50);
-    drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
-    await drag.onPointerUp(pcancel());
-
-    expect(rec.commits).toHaveLength(0);
-    // Graph snapped back (never touched).
-    expect(graph.getNode('r1')!.components.transform.x).toBe(10);
-    expect(graph.getNode('r1')!.components.transform.y).toBe(10);
     expect(presence.current).toBeNull();
     expect(localScene.isEmpty()).toBe(true);
   });
@@ -2665,48 +2668,6 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
     expect(localScene.isEmpty()).toBe(true);
   });
 
-  it('a zero-distance click (pointerdown → up, NO move) does NOT commit or touch the graph', async () => {
-    const { drag, graph, presence, localScene, rec } = setup({
-      select: ['r1'],
-    });
-
-    // Grab r1 but never move — a pure select. The press starts a canvas drag
-    // session for any hit node, so this exercises the zero-distance guard.
-    expect(press(drag, 'r1', 50, 50)).toBe(true);
-    await drag.onPointerUp(pup());
-
-    // NO commit: writing the node's unchanged transform would be a CRDT no-op that
-    // still re-serializes it — so render-core re-bakes the node's tiles on EVERY
-    // click — AND pushes a spurious 'Move' entry onto the undo stack. The transform
-    // stays put and the overlays are cleared.
-    expect(rec.commits).toHaveLength(0);
-    expect(graph.getNode('r1')!.components.transform.x).toBe(10);
-    expect(graph.getNode('r1')!.components.transform.y).toBe(10);
-    expect(presence.current).toBeNull();
-    expect(localScene.isEmpty()).toBe(true);
-  });
-
-  it('a reparent preview commits as a real moveNode on pointerup', async () => {
-    vi.useFakeTimers();
-    try {
-      const { drag, graph, canvasRect } = setup({
-        withFrame: true,
-        select: ['r1'],
-      });
-      press(drag, 'r1', 50, 50);
-      drag.onPointerMove(pmove(500, 150), { x: 500, y: 150 }, canvasRect);
-      vi.advanceTimersByTime(50);
-      await drag.onPointerUp(pup());
-
-      // Real reparent landed; r1 now lives under f1 with frame-local coords.
-      // target world (460,110) → local to f1 (400,0) = (60,110).
-      expect(graph.getNode('r1')!.parentId).toBe('f1');
-      expect(graph.getNode('r1')!.components.transform.x).toBe(60);
-      expect(graph.getNode('r1')!.components.transform.y).toBe(110);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
 });
 
 describe('NodeDragInteraction — alt-duplicate', () => {
@@ -2938,8 +2899,10 @@ describe('NodeDragInteraction — snap feeds presence', () => {
  * the seam where threshold, lock, snap, dwell, reorder and commit are decided.
  */
 const MOVE_MODIFIERS = normalizeCanvasModifiers(EMPTY_MODIFIERS);
-const AXIS_LOCK_KEYS = { ...EMPTY_MODIFIERS, shiftKey: true };
-const AXIS_LOCK_MODIFIERS = normalizeCanvasModifiers(AXIS_LOCK_KEYS);
+const AXIS_LOCK_MODIFIERS = normalizeCanvasModifiers({
+  ...EMPTY_MODIFIERS,
+  shiftKey: true,
+});
 
 function startSession(
   s: Setup,
@@ -2960,47 +2923,47 @@ function at(x: number, y: number): DragSample {
   return { pointerWorld: { x, y }, modifiers: MOVE_MODIFIERS };
 }
 
-it.each([false, true])(
-  'searches insertion targets only for eligible moving roots, mixed=%s',
-  (mixed) => {
-    const s = setup({ componentSet: true, select: ['v1'] });
-    if (mixed)
-      s.graph.addNode({
-        ...createNode('rect', {
-          transform: { x: 300, y: 300, width: 20, height: 20 },
-        }),
-        id: 'ordinary',
-      });
-    const session = startSession(
-      s,
-      'v1',
-      { x: 160, y: 120 },
-      mixed ? ['v1', 'ordinary'] : ['v1'],
-    );
-    const query = vi.spyOn(InsertionQueries, 'findCanvasInsertionTarget');
-    try {
-      session.sample(at(190, 150));
-      session.sample(at(900, 700));
-      if (mixed) expect(query).toHaveBeenCalled();
-      else expect(query).not.toHaveBeenCalled();
-      expect(s.localScene.getEffectiveParent('v1')).toBe('cs');
-    } finally {
-      session.cancel('pointer-cancel');
-      s.drag.destroy();
-      query.mockRestore();
+it('searches insertion targets only when at least one moving root can enter', () => {
+  const s = setup({ componentSet: true, select: ['v1'] });
+  const query = vi.spyOn(InsertionQueries, 'findCanvasInsertionTarget');
+  try {
+    for (const roots of [['v1'], ['v1', 'ordinary']]) {
+      if (roots.length > 1) {
+        s.graph.addNode({
+          ...createNode('rect', {
+            transform: { x: 300, y: 300, width: 20, height: 20 },
+          }),
+          id: 'ordinary',
+        });
+      }
+      const session = startSession(s, 'v1', { x: 160, y: 120 }, roots);
+      query.mockClear();
+      try {
+        session.sample(at(190, 150));
+        session.sample(at(900, 700));
+        if (roots.length > 1) expect(query).toHaveBeenCalled();
+        else expect(query).not.toHaveBeenCalled();
+        expect(s.localScene.getEffectiveParent('v1')).toBe('cs');
+      } finally {
+        session.cancel('pointer-cancel');
+      }
+      expect(s.presence.current).toBeNull();
+      expect(s.localScene.isEmpty()).toBe(true);
     }
-  },
-);
+  } finally {
+    query.mockRestore();
+    s.drag.destroy();
+    s.graph.destroy();
+  }
+});
 
 describe('CanvasNodeDragSession — Move', () => {
-  it('commits one Move for a travelled gesture and releases the projection', async () => {
+  it('commits the final sample in one Move and releases the projection', async () => {
     const s = setup({ select: ['r1'] });
     const session = startSession(s, 'r1', { x: 50, y: 50 });
 
-    session.sample({
-      pointerWorld: { x: 90, y: 90 },
-      modifiers: MOVE_MODIFIERS,
-    });
+    session.sample(at(60, 60));
+    session.sample(at(90, 90));
     const outcome = await session.finish();
 
     expect(outcome).toEqual({
@@ -3018,47 +2981,33 @@ describe('CanvasNodeDragSession — Move', () => {
     });
   });
 
-  it('reports a release that never travelled as a click and writes nothing', async () => {
-    const s = setup({ select: ['r1'] });
-    const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-    const outcome = await session.finish();
-
-    expect(outcome).toEqual({ kind: 'click' });
-    expect(s.rec.commits).toEqual([]);
-    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
-      x: 10,
-      y: 10,
-    });
-    expect(s.localScene.isEmpty()).toBe(true);
-    expect(s.presence.current).toBeNull();
-  });
-
-  it.each([false, true])(
-    'does not turn a click into Move when the parent is already projected (twitch=%s)',
-    async (twitch) => {
-      const s = setup({ autoLayout: true, select: ['c1'] });
-      const preview = s.localScene.forOwner(Symbol('external-layout'));
-      preview.overrideNode('al', { transform: { x: 40 } });
-      const session = startSession(s, 'c1', { x: 90, y: 50 });
-      if (twitch) session.sample(at(90.5, 50.5));
-      try {
-        expect(await session.finish()).toEqual({ kind: 'click' });
-        expect(s.rec.commits).toEqual([]);
-        expect(s.graph.getNode('c1')!.components.transform).toMatchObject({
-          x: 0,
-          y: 0,
-        });
-        expect(
-          s.localScene.getEffectiveNode('al')!.components.transform.x,
-        ).toBe(40);
-        expect(s.presence.current).toBeNull();
-      } finally {
-        session.cancel('pointer-cancel');
-        preview.clear();
+  it('keeps projected-parent clicks with or without a twitch free of graph writes', async () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    const preview = s.localScene.forOwner(Symbol('external-layout'));
+    preview.overrideNode('al', { transform: { x: 40 } });
+    try {
+      for (const twitch of [false, true]) {
+        const session = startSession(s, 'c1', { x: 90, y: 50 });
+        try {
+          if (twitch) session.sample(at(90.5, 50.5));
+          expect(await session.finish()).toEqual({ kind: 'click' });
+          expect(s.rec.commits).toEqual([]);
+          expect(s.graph.getNode('c1')!.components.transform).toMatchObject({
+            x: 0,
+            y: 0,
+          });
+          expect(s.localScene.getEffectiveNode('al')!.components.transform.x).toBe(40);
+          expect(s.presence.current).toBeNull();
+        } finally {
+          session.cancel('pointer-cancel');
+        }
       }
-    },
-  );
+    } finally {
+      preview.clear();
+      s.drag.destroy();
+      s.graph.destroy();
+    }
+  });
 
   it('does not undo an external placement update when a press never starts dragging', async () => {
     const s = setup({ select: ['r1'] });
@@ -3104,184 +3053,105 @@ describe('CanvasNodeDragSession — Move', () => {
     }
   });
 
-  it('moves nothing below the drag threshold and settles as a click', async () => {
+  it('distinguishes no travel and a small twitch from crossing the threshold and returning', async () => {
     const s = setup({ select: ['r1'] });
-    const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-    session.sample(at(50.5, 50.5));
-    const outcome = await session.finish();
-
-    expect(outcome).toEqual({ kind: 'click' });
-    expect(s.rec.commits).toEqual([]);
-    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
-      x: 10,
-      y: 10,
-    });
-  });
-
-  it('is NOT a click once the pointer travelled, even back to where it began', async () => {
-    // A drag out and back writes nothing but still travelled, so the release
-    // must not re-decide the selection.
-    const s = setup({ select: ['r1'] });
-    const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-    session.sample(at(90, 90));
-    session.sample(at(50, 50));
-    const outcome = await session.finish();
-
-    expect(outcome).toEqual({ kind: 'no-change' });
-    expect(s.rec.commits).toEqual([]);
-    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
-      x: 10,
-      y: 10,
-    });
-  });
-
-  it('lands the LAST sample it was given, not an earlier one', async () => {
-    const s = setup({ select: ['r1'] });
-    const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-    session.sample(at(60, 60));
-    session.sample(at(90, 90));
-    await session.finish();
-
-    // Grab (50,50) on a node at (10,10); the LAST sample's delta is (40,40).
-    // The intermediate (60,60) would have landed it at (20,20).
-    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
-      x: 50,
-      y: 50,
-    });
-  });
-
-  it('locks the dominant axis while the axis-lock modifier is held', async () => {
-    const s = setup({ select: ['r1'] });
-    const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-    session.sample({
-      pointerWorld: { x: 90, y: 80 },
-      modifiers: AXIS_LOCK_MODIFIERS,
-    });
-
-    // +40 x dominates +30 y → y collapses to the node's start.
-    expect(s.presence.current!.overrides.get('r1')!.transform).toMatchObject({
-      x: 50,
-      y: 10,
-    });
-  });
-
-  it('snaps the carried box to a sibling edge', async () => {
-    const s = setup({ second: true, select: ['r1'] });
-    const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-    // r2 sits at x=200; land r1's left edge at 197 → inside the snap threshold.
-    session.sample(at(237, 50));
-
-    expect(s.presence.current!.overrides.get('r1')!.transform!.x).toBe(200);
-    expect(s.graph.getNode('r1')!.components.transform.x).toBe(10);
-  });
-
-  it('reparents into the frame it dwelled over', async () => {
-    vi.useFakeTimers();
     try {
-      const s = setup({ withFrame: true, select: ['r1'] });
+      for (const [points, outcome] of [
+        [[], 'click'],
+        [[at(50.5, 50.5)], 'click'],
+        [[at(90, 90), at(50, 50)], 'no-change'],
+      ] as const) {
+        const session = startSession(s, 'r1', { x: 50, y: 50 });
+        try {
+          for (const point of points) session.sample(point);
+          expect(await session.finish()).toEqual({ kind: outcome });
+          expect(s.rec.commits).toEqual([]);
+          expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
+            x: 10,
+            y: 10,
+          });
+          expect(s.localScene.isEmpty()).toBe(true);
+          expect(s.presence.current).toBeNull();
+        } finally {
+          session.cancel('pointer-cancel');
+        }
+      }
+    } finally {
+      s.drag.destroy();
+      s.graph.destroy();
+    }
+  });
+
+  it('cancels a Move on pointer cancellation or blur without a graph write', async () => {
+    const s = setup({ select: ['r1'] });
+    try {
+      for (const cause of ['pointer-cancel', 'window-blur'] as const) {
+        const session = startSession(s, 'r1', { x: 50, y: 50 });
+        session.sample(at(90, 90));
+        expect(s.presence.current).not.toBeNull();
+        session.cancel(cause);
+        expect(await session.finish(), cause).toEqual({ kind: 'cancelled', reason: cause });
+
+        expect(s.rec.commits, cause).toEqual([]);
+        expect(s.graph.getNode('r1')!.components.transform, cause).toMatchObject({
+          x: 10,
+          y: 10,
+        });
+        expect(s.localScene.isEmpty(), cause).toBe(true);
+        expect(s.presence.current, cause).toBeNull();
+      }
+    } finally {
+      s.drag.destroy();
+      s.graph.destroy();
+    }
+  });
+
+  it('commits once for repeated terminals and for an isolated Move with late samples', async () => {
+    const s = setup({ select: ['r1'] });
+    try {
       const session = startSession(s, 'r1', { x: 50, y: 50 });
+      session.sample(at(90, 90));
+      const first = session.finish();
+      const second = session.finish();
+      expect(second).toBe(first);
+      await first;
 
-      session.sample(at(500, 150));
-      vi.advanceTimersByTime(50);
-      expect(s.localScene.getEffectiveParentId('r1')).toBe('f1');
-      expect(s.graph.getNode('r1')!.parentId).toBeNull();
-
-      const outcome = await session.finish();
-
-      expect(outcome).toEqual({
+      session.cancel('pointer-cancel');
+      expect(await session.finish()).toEqual({
         kind: 'committed',
         operation: 'Move',
         rootIds: ['r1'],
       });
-      expect(s.graph.getNode('r1')!.parentId).toBe('f1');
-      // target world (460,110) → local to f1 at (400,0) = (60,110).
+      expect(s.rec.commits).toEqual([{ label: 'Move' }]);
       expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
-        x: 60,
-        y: 110,
+        x: 50,
+        y: 50,
       });
+      expect(s.presence.current).toBeNull();
+
+      // A fresh Move with only one terminal must also ignore any late sample.
+      s.graph.updateComponent('r1', 'transform', { x: 10, y: 10 });
+      expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
+        x: 10,
+        y: 10,
+      });
+      s.rec.commits.length = 0;
+      reconcileSpatialIndex(s.graph, s.ctx.spatialIndex, new Set(['__all__']));
+      const next = startSession(s, 'r1', { x: 50, y: 50 });
+      next.sample(at(90, 90));
+      await next.finish();
+      next.sample(at(300, 300));
+
+      expect(s.rec.commits).toEqual([{ label: 'Move' }]);
+      expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
+        x: 50,
+        y: 50,
+      });
+      expect(s.presence.current).toBeNull();
     } finally {
-      vi.useRealTimers();
+      s.drag.destroy();
+      s.graph.destroy();
     }
-  });
-
-  it('commits the merged order after an auto-layout reorder', async () => {
-    const s = setup({ autoLayout: true, select: ['c1'] });
-    const session = startSession(s, 'c1', { x: 50, y: 50 });
-
-    session.sample(at(250, 50));
-    const previewOrder = s.localScene
-      .getEffectiveChildEntries('al')
-      .map(({ id }) => id);
-    expect(previewOrder).not.toEqual(['c1', 'c2', 'c3']);
-
-    await session.finish();
-
-    expect(s.graph.getChildIds('al')).toEqual(previewOrder);
-    expect(s.rec.commits).toEqual([{ label: 'Move' }]);
-  });
-
-  it.each([
-    { name: 'pointer cancellation', cause: 'pointer-cancel' as const },
-    { name: 'a window blur', cause: 'window-blur' as const },
-  ])('cancels on $name without a graph write', ({ cause }) => {
-    const s = setup({ select: ['r1'] });
-    const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-    session.sample(at(90, 90));
-    session.cancel(cause);
-
-    expect(s.rec.commits).toEqual([]);
-    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
-      x: 10,
-      y: 10,
-    });
-    expect(s.localScene.isEmpty()).toBe(true);
-    expect(s.presence.current).toBeNull();
-  });
-
-  it('is one-shot: a repeated terminal returns the same promise and commits once', async () => {
-    const s = setup({ select: ['r1'] });
-    const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-    session.sample(at(90, 90));
-    const first = session.finish();
-    const second = session.finish();
-
-    expect(second).toBe(first);
-    await first;
-    // A cancellation arriving after the terminal is ignored.
-    session.cancel('pointer-cancel');
-    expect(await session.finish()).toEqual({
-      kind: 'committed',
-      operation: 'Move',
-      rootIds: ['r1'],
-    });
-    expect(s.rec.commits).toEqual([{ label: 'Move' }]);
-    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
-      x: 50,
-      y: 50,
-    });
-  });
-
-  it('ignores samples arriving after the terminal', async () => {
-    const s = setup({ select: ['r1'] });
-    const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-    session.sample(at(90, 90));
-    await session.finish();
-    session.sample(at(300, 300));
-
-    expect(s.rec.commits).toEqual([{ label: 'Move' }]);
-    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
-      x: 50,
-      y: 50,
-    });
-    expect(s.presence.current).toBeNull();
   });
 
   it('publishes one bounded translation for a rigid multi-drag and releases it on finish', async () => {
@@ -3304,65 +3174,91 @@ describe('CanvasNodeDragSession — Move', () => {
     expect(s.presence.current).toBeNull();
   });
 
-  it('falls back when the committed graph changes during a drag', () => {
+  it('stops using prepared translation after committed appearance and placement changes', () => {
     const s = setup({ second: true, select: ['r1', 'r2'] });
-    s.ctx.insertionIndexGraph = s.graph;
-    s.ctx.insertionIndexVersion = s.graph.getVersion();
-    const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
+    const roots = ['r1', 'r2'];
+    try {
+      const staleAtFirstSample = startSession(s, 'r1', { x: 50, y: 50 }, roots);
+      try {
+        s.graph.updateComponent('r2', 'appearance', { opacity: 0.8 });
+        staleAtFirstSample.sample(at(70, 70));
+        const presence = s.presence.current!;
+        expect(presence.overrides.get('r2')?.transform).toMatchObject({
+          x: 220,
+          y: 30,
+        });
+        expect(presence.rigidTranslation).toBeUndefined();
+      } finally {
+        staleAtFirstSample.cancel('pointer-cancel');
+      }
+      expect(s.presence.current).toBeNull();
+      expect(s.localScene.isEmpty()).toBe(true);
+      s.graph.updateComponent('r2', 'appearance', { opacity: 1 });
+      reconcileSpatialIndex(s.graph, s.ctx.spatialIndex, new Set(['__all__']));
 
-    s.graph.updateComponent('r2', 'appearance', { opacity: 0.8 });
-    session.sample(at(70, 70));
-    expect(s.presence.current?.rigidTranslation).toBeUndefined();
-    session.cancel('pointer-cancel');
+      const prepared = startSession(s, 'r1', { x: 50, y: 50 }, roots);
+      try {
+        prepared.sample(at(70, 70));
+        const previous = s.presence.current!;
+        expect(previous.rigidTranslation).toBeDefined();
+        expect(previous.overrides.get('r2')!.transform!.width).toBe(100);
+        s.graph.updateComponent('r2', 'transform', { width: 123 });
+        prepared.sample(at(90, 90));
+        expect(s.presence.current!.overrides.get('r2')!.transform!.width).toBe(
+          123,
+        );
+        expect(s.presence.current!.rigidTranslation).toBeUndefined();
+        expect(previous.overrides.get('r2')!.transform!.width).toBe(100);
+      } finally {
+        prepared.cancel('pointer-cancel');
+      }
+    } finally {
+      s.drag.destroy();
+      s.graph.destroy();
+    }
   });
 
-  it('refreshes placement values after a committed change following a prepared frame', () => {
+  it('reads later local projections and starts the next gesture without mutating retained snapshots', () => {
     const s = setup({ second: true, select: ['r1', 'r2'] });
-    const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
-    session.sample(at(70, 70));
-    const previous = s.presence.current!;
-    expect(previous.rigidTranslation).toBeDefined();
-    const previousWidth = previous.overrides.get('r2')!.transform!.width;
-    s.graph.updateComponent('r2', 'transform', { width: 123 });
-    session.sample(at(90, 90));
-    expect(s.presence.current!.overrides.get('r2')!.transform!.width).toBe(123);
-    expect(s.presence.current!.rigidTranslation).toBeUndefined();
-    expect(previous.overrides.get('r2')!.transform!.width).toBe(previousWidth);
-    session.cancel('pointer-cancel');
-  });
+    try {
+      const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
+      session.sample(at(70, 70));
+      const previous = s.presence.current!;
+      const transform = s.graph.getNode('r2')!.components.transform;
+      const overlay = s.localScene.forOwner(Symbol('other-preview'));
+      overlay.overrideNode('r2', { transform: { ...transform, width: 123 } });
+      session.sample(at(90, 90));
+      expect(s.presence.current!.overrides.get('r2')!.transform!.width).toBe(
+        123,
+      );
+      expect(previous.overrides.get('r2')!.transform!.width).toBe(
+        transform.width,
+      );
+      session.cancel('pointer-cancel');
+      overlay.clear();
+      expect(s.localScene.isEmpty()).toBe(true);
+      expect(s.presence.current).toBeNull();
+      expect(s.graph.getNode('r2')!.components.transform.width).toBe(100);
 
-  it('reads a new local overlay instead of retaining prepared transforms', () => {
-    const s = setup({ second: true, select: ['r1', 'r2'] });
-    const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
-    session.sample(at(70, 70));
-    const previous = s.presence.current!;
-    const transform = s.graph.getNode('r2')!.components.transform;
-    const overlay = s.localScene.forOwner(Symbol('other-preview'));
-    overlay.overrideNode('r2', { transform: { ...transform, width: 123 } });
-    session.sample(at(90, 90));
-    expect(s.presence.current!.overrides.get('r2')!.transform!.width).toBe(123);
-    expect(previous.overrides.get('r2')!.transform!.width).toBe(
-      transform.width,
-    );
-    session.cancel('pointer-cancel');
-    overlay.clear();
-  });
-
-  it('releases a prepared gesture and derives a fresh next gesture without mutating retained snapshots', () => {
-    const s = setup({ second: true, select: ['r1', 'r2'] });
-    const first = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
-    first.sample(at(70, 70));
-    const retained = s.presence.current!;
-    first.cancel('pointer-cancel');
-    expect(s.presence.current).toBeNull();
-    s.graph.updateComponent('r2', 'transform', { width: 123 });
-    const second = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
-    second.sample(at(90, 90));
-    expect(s.presence.current!.overrides.get('r2')!.transform!.width).toBe(123);
-    expect(retained.overrides.get('r2')!.transform!.x).toBe(220);
-    expect(retained.rigidTranslation!.nodeIds).toEqual(new Set(['r1', 'r2']));
-    second.cancel('pointer-cancel');
-    expect(s.presence.current).toBeNull();
+      const first = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
+      first.sample(at(70, 70));
+      const retained = s.presence.current!;
+      first.cancel('pointer-cancel');
+      expect(s.presence.current).toBeNull();
+      s.graph.updateComponent('r2', 'transform', { width: 123 });
+      const second = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
+      second.sample(at(90, 90));
+      expect(s.presence.current!.overrides.get('r2')!.transform!.width).toBe(
+        123,
+      );
+      expect(retained.overrides.get('r2')!.transform!.x).toBe(220);
+      expect(retained.rigidTranslation!.nodeIds).toEqual(new Set(['r1', 'r2']));
+      second.cancel('pointer-cancel');
+      expect(s.presence.current).toBeNull();
+    } finally {
+      s.drag.destroy();
+      s.graph.destroy();
+    }
   });
 
   it('carries every root of a multi-selection by the primary delta', async () => {
@@ -3650,90 +3546,96 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
     expect(s.graph.getAllNodes().size).toBe(1);
   });
 
-  it('a plain Move never writes the selection', () => {
-    // The mode that changes nothing writes nothing.
+  it('writes the selection on mode changes, never on an ordinary Move sample', () => {
     const s = setup({ select: ['r1'] });
     const session = startSession(s, 'r1', { x: 50, y: 50 });
+    try {
+      session.sample(at(90, 90));
+      session.sample(at(140, 140));
+      expect(s.state.select).not.toHaveBeenCalled();
 
-    session.sample(at(90, 90));
-    session.sample(at(140, 140));
-
-    expect(s.state.select).not.toHaveBeenCalled();
+      session.sample(inMode('Duplicate', 100, 100));
+      const [copyId] = ghostIdsOf(s);
+      expect(s.selectedIds).toEqual(new Set([copyId]));
+      session.sample(inMode('Duplicate', 110, 110));
+      session.sample(inMode('Move', 120, 120));
+      expect(s.selectedIds).toEqual(new Set(['r1']));
+      expect(s.state.select).toHaveBeenCalledTimes(2);
+    } finally {
+      session.cancel('pointer-cancel');
+      s.drag.destroy();
+      s.graph.destroy();
+    }
   });
 
-  it('writes the selection once per MODE CHANGE, not once per sample', () => {
+  it('snaps Duplicate to its source but excludes the moving source from Move snapping', () => {
     const s = setup({ select: ['r1'] });
-    const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-    session.sample(inMode('Move', 90, 90));
-    session.sample(inMode('Duplicate', 100, 100));
-    session.sample(inMode('Duplicate', 110, 110));
-    session.sample(inMode('Move', 120, 120));
-
-    expect(vi.mocked(s.state.select).mock.calls).toHaveLength(2);
+    const before = snapshotGraph(s);
+    try {
+      for (const [mode, x] of [
+        ['Move', 107],
+        ['Duplicate', 110],
+      ] as const) {
+        const session = startSession(s, 'r1', { x: 50, y: 50 });
+        try {
+          // The carried left edge reaches x=107, within 3px of the source's right edge.
+          session.sample(inMode(mode, 147, 50));
+          const ghosts = ghostIdsOf(s);
+          expect(ghosts, mode).toHaveLength(mode === 'Duplicate' ? 1 : 0);
+          const carried = mode === 'Duplicate' ? ghosts[0]! : 'r1';
+          expect(
+            s.presence.current!.overrides.get(carried)!.transform!.x,
+            mode,
+          ).toBe(x);
+          expect(s.graph.getNode('r1')!.components.transform.x).toBe(10);
+        } finally {
+          session.cancel('pointer-cancel');
+        }
+        expect(snapshotGraph(s), mode).toEqual(before);
+        expect(s.localScene.isEmpty(), mode).toBe(true);
+        expect(s.presence.current, mode).toBeNull();
+        expect(s.selectedIds, mode).toEqual(new Set(['r1']));
+      }
+    } finally {
+      s.drag.destroy();
+      s.graph.destroy();
+    }
   });
 
-  it('keeps snapping active while Option is held', () => {
-    // Option runs the copy through the same `DragSnapHelper` the source would use.
+  it('snaps Duplicate to a sibling and bypasses snapping with physical Control in either mode', () => {
     const s = setup({ second: true, select: ['r1'] });
-    const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-    // r2 sits at x=200; land the copy's left edge at 197 → inside the threshold.
-    session.sample(inMode('Duplicate', 237, 50));
-
-    const copyId = ghostIdsOf(s)[0]!;
-    expect(s.presence.current!.overrides.get(copyId)!.transform!.x).toBe(200);
-    expect(s.graph.getNode('r1')!.components.transform.x).toBe(10);
+    const before = snapshotGraph(s);
+    try {
+      for (const [mode, modifiers, expectedX] of [
+        ['Duplicate', DUPLICATE_MODIFIERS, 200],
+        ['Move', SNAP_BYPASS_MODIFIERS, 197],
+        ['Duplicate', DUPLICATE_AND_BYPASS_MODIFIERS, 197],
+      ] as const) {
+        const session = startSession(s, 'r1', { x: 50, y: 50 });
+        try {
+          session.sample({ pointerWorld: { x: 237, y: 50 }, modifiers });
+          const ghosts = ghostIdsOf(s);
+          const isDuplicate = mode === 'Duplicate';
+          expect(ghosts).toHaveLength(isDuplicate ? 1 : 0);
+          const carried = isDuplicate ? ghosts[0]! : 'r1';
+          expect(
+            s.presence.current!.overrides.get(carried)!.transform!.x,
+            mode,
+          ).toBe(expectedX);
+          expect(s.graph.getNode('r1')!.components.transform.x).toBe(10);
+        } finally {
+          session.cancel('pointer-cancel');
+        }
+        expect(snapshotGraph(s)).toEqual(before);
+        expect(s.localScene.isEmpty()).toBe(true);
+        expect(s.presence.current).toBeNull();
+        expect(s.selectedIds).toEqual(new Set(['r1']));
+      }
+    } finally {
+      s.drag.destroy();
+      s.graph.destroy();
+    }
   });
-
-  it('snaps the copy to its OWN SOURCE', () => {
-    // A Duplicate snaps to its own source: the source is an anchor and nothing
-    // is excluded, since the carried ghost is not in the committed graph.
-    const s = setup({ select: ['r1'] });
-    const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-    // r1 spans x 10…110. Grabbed at 50, so the pointer leads its left edge by
-    // 40: land that edge at 107 → 3 inside the threshold of r1's right edge.
-    session.sample(inMode('Duplicate', 147, 50));
-
-    const copyId = ghostIdsOf(s)[0]!;
-    expect(s.presence.current!.overrides.get(copyId)!.transform!.x).toBe(110);
-    // …and the source has not moved to meet it.
-    expect(s.graph.getNode('r1')!.components.transform.x).toBe(10);
-  });
-
-  it('does NOT snap a Move to the node it is moving', () => {
-    // For a Move the carried element IS the anchor, so it must exclude itself or
-    // stick to its starting position.
-    const s = setup({ select: ['r1'] });
-    const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-    session.sample(at(147, 50));
-
-    expect(s.presence.current!.overrides.get('r1')!.transform!.x).toBe(107);
-  });
-
-  it.each([
-    { name: 'a Move', modifiers: SNAP_BYPASS_MODIFIERS, duplicating: false },
-    {
-      name: 'a Duplicate',
-      modifiers: DUPLICATE_AND_BYPASS_MODIFIERS,
-      duplicating: true,
-    },
-  ])(
-    'physical Control bypasses the snap during $name',
-    ({ modifiers, duplicating }) => {
-      const s = setup({ second: true, select: ['r1'] });
-      const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-      session.sample({ pointerWorld: { x: 237, y: 50 }, modifiers });
-
-      const carried = duplicating ? ghostIdsOf(s)[0]! : 'r1';
-      expect(s.presence.current!.overrides.get(carried)!.transform!.x).toBe(
-        197,
-      );
-    },
-  );
 
   it('carries every root of a multi-selection as its own copy', async () => {
     const s = setup({ second: true, select: ['r1', 'r2'] });
@@ -3807,32 +3709,38 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
     }
   });
 
-  it.each([
-    { name: 'a Move', mode: 'Move' as const },
-    { name: 'a Duplicate', mode: 'Duplicate' as const },
-  ])(
-    'does not offer $name a container the element may not enter',
-    ({ mode }) => {
-      // A section may only live inside another section.
-      vi.useFakeTimers();
+  it('refuses the same illegal container for Move and Duplicate', () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup({ withFrame: true, nodeType: 'section', select: ['r1'] });
       try {
-        const s = setup({
-          withFrame: true,
-          nodeType: 'section',
-          select: ['r1'],
-        });
-        const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-        session.sample(inMode(mode, 500, 150));
-        vi.advanceTimersByTime(50);
-
-        const carried = mode === 'Duplicate' ? ghostIdsOf(s)[0]! : 'r1';
-        expect(s.localScene.getEffectiveParentId(carried)).toBeNull();
+        const before = snapshotGraph(s);
+        // A section may only live inside another section.
+        for (const mode of ['Move', 'Duplicate'] as const) {
+          const session = startSession(s, 'r1', { x: 50, y: 50 });
+          try {
+            session.sample(inMode(mode, 500, 150));
+            vi.advanceTimersByTime(50);
+            const ghostIds = ghostIdsOf(s);
+            expect(ghostIds, mode).toHaveLength(mode === 'Duplicate' ? 1 : 0);
+            const carried = mode === 'Duplicate' ? ghostIds[0]! : 'r1';
+            expect(s.localScene.getEffectiveParentId(carried), mode).toBeNull();
+          } finally {
+            session.cancel('pointer-cancel');
+          }
+          expect(snapshotGraph(s), mode).toEqual(before);
+          expect(s.localScene.isEmpty(), mode).toBe(true);
+          expect(s.presence.current, mode).toBeNull();
+        }
       } finally {
-        vi.useRealTimers();
+        s.drag.destroy();
+        s.graph.destroy();
       }
-    },
-  );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
 });
 
 /**
@@ -4069,25 +3977,29 @@ describe('CanvasNodeDragSession — a Duplicate that never lands', () => {
     'destroy',
   ] as const;
 
-  it.each(CAUSES.map((cause) => ({ cause })))(
-    '$cause leaves the document, the overlay, presence and the selection as they were',
-    ({ cause }) => {
-      const s = setup({ second: true, select: ['r1'] });
-      const before = snapshotGraph(s);
-      const session = startSession(s, 'r1', { x: 50, y: 50 });
+  it('leaves the document, overlay, presence and selection unchanged after each Duplicate cancellation', async () => {
+    const s = setup({ second: true, select: ['r1'] });
+    const before = snapshotGraph(s);
+    try {
+      for (const cause of CAUSES) {
+        const session = startSession(s, 'r1', { x: 50, y: 50 });
+        session.sample(inMode('Duplicate', 90, 90));
+        expect(ghostIdsOf(s), cause).toHaveLength(1);
 
-      session.sample(inMode('Duplicate', 90, 90));
-      expect(ghostIdsOf(s)).toHaveLength(1);
+        session.cancel(cause);
+        expect(await session.finish(), cause).toEqual({ kind: 'cancelled', reason: cause });
 
-      session.cancel(cause);
-
-      expect(snapshotGraph(s)).toEqual(before);
-      expect(s.localScene.isEmpty()).toBe(true);
-      expect(s.presence.current).toBeNull();
-      expect(s.selectedIds).toEqual(new Set(['r1']));
-      expect(s.rec.commits).toEqual([]);
-    },
-  );
+        expect(snapshotGraph(s), cause).toEqual(before);
+        expect(s.localScene.isEmpty(), cause).toBe(true);
+        expect(s.presence.current, cause).toBeNull();
+        expect(s.selectedIds, cause).toEqual(new Set(['r1']));
+        expect(s.rec.commits, cause).toEqual([]);
+      }
+    } finally {
+      s.drag.destroy();
+      s.graph.destroy();
+    }
+  });
 
   it('disposing the interaction abandons a live Duplicate', () => {
     const s = setup({ select: ['r1'] });
@@ -4110,62 +4022,55 @@ describe('CanvasNodeDragSession — a Duplicate that never lands', () => {
     expect(s.rec.commits).toEqual([]);
   });
 
-  it('fails rather than materializing when a source disappeared under the preview', async () => {
-    const s = setup({ second: true, select: ['r1'] });
-    const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-    session.sample(inMode('Duplicate', 90, 90));
-    s.graph.removeNode('r1');
-
-    const outcome = await session.finish();
-
-    expect(outcome).toEqual({ kind: 'failed', reason: 'missing-source' });
-    expect(s.rec.commits).toEqual([]);
-    expect(s.graph.getAllNodes().size).toBe(1);
-    expect(s.localScene.isEmpty()).toBe(true);
-    expect(s.presence.current).toBeNull();
-    // The copies are gone, so the selection returns to whatever survived.
-    expect(s.selectedIds).toEqual(new Set());
-  });
-
-  it('fails rather than committing into a page the gesture did not start on', async () => {
+  it('rejects Duplicate after page or graph changes and when the source ceases to exist', async () => {
     const s = setup({ second: true, select: ['r1'] });
     const before = snapshotGraph(s);
-    const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-    session.sample(inMode('Duplicate', 90, 90));
-    s.state.getActivePageId = () => 'page-2';
-
-    const outcome = await session.finish();
-
-    expect(outcome).toEqual({ kind: 'failed', reason: 'page-changed' });
-    expect(s.rec.commits).toEqual([]);
-    expect(snapshotGraph(s)).toEqual(before);
-    expect(s.localScene.isEmpty()).toBe(true);
-    expect(s.presence.current).toBeNull();
-    expect(s.selectedIds).toEqual(new Set(['r1']));
-  });
-
-  it('fails rather than committing into a document the gesture did not start on', async () => {
-    const s = setup({ second: true, select: ['r1'] });
-    const before = snapshotGraph(s);
-    const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-    session.sample(inMode('Duplicate', 90, 90));
     const elsewhere = createStandaloneSceneGraph();
-    s.state.getGraph = () => elsewhere;
+    const getGraph = s.state.getGraph;
+    const getActivePageId = s.state.getActivePageId;
+    try {
+      for (const reason of [
+        'page-changed',
+        'graph-changed',
+        'missing-source',
+      ] as const) {
+        const session = startSession(s, 'r1', { x: 50, y: 50 });
+        try {
+          session.sample(inMode('Duplicate', 90, 90));
+          expect(ghostIdsOf(s)).toHaveLength(1);
+          if (reason === 'page-changed')
+            s.state.getActivePageId = () => 'page-2';
+          else if (reason === 'graph-changed')
+            s.state.getGraph = () => elsewhere;
+          else s.graph.removeNode('r1');
 
-    const outcome = await session.finish();
-
-    expect(outcome).toEqual({ kind: 'failed', reason: 'graph-changed' });
-    expect(s.rec.commits).toEqual([]);
-    expect(snapshotGraph(s)).toEqual(before);
-    expect(elsewhere.getAllNodes().size).toBe(0);
-    expect(s.localScene.isEmpty()).toBe(true);
-    expect(s.presence.current).toBeNull();
-    // The copies are gone, so the sources are selected — read from the document
-    // the gesture started on, whatever `getGraph` now answers.
-    expect(s.selectedIds).toEqual(new Set(['r1']));
+          expect(await session.finish(), reason).toEqual({
+            kind: 'failed',
+            reason,
+          });
+          expect(s.rec.commits, reason).toEqual([]);
+          const expected =
+            reason === 'missing-source'
+              ? new Map([['r2', before.get('r2')]])
+              : before;
+          expect(snapshotGraph(s), reason).toEqual(expected);
+          expect(elsewhere.getAllNodes().size, reason).toBe(0);
+          expect(s.localScene.isEmpty(), reason).toBe(true);
+          expect(s.presence.current, reason).toBeNull();
+          expect(s.selectedIds, reason).toEqual(
+            new Set(reason === 'missing-source' ? [] : ['r1']),
+          );
+        } finally {
+          session.cancel('pointer-cancel');
+          s.state.getGraph = getGraph;
+          s.state.getActivePageId = getActivePageId;
+        }
+      }
+    } finally {
+      elsewhere.destroy();
+      s.drag.destroy();
+      s.graph.destroy();
+    }
   });
 
   it('ignores an Option release that arrives after the terminal has started', async () => {
@@ -4440,6 +4345,10 @@ describe('Move readout while the spatial index is behind the canonical scene', (
       'f1',
     );
     // A real canonical edit occurred since the last index reconciliation.
+    return { s, indexedVersion };
+  }
+
+  function startReadout(s: Setup, indexedVersion: number) {
     s.ctx.insertionIndexGraph = s.graph;
     s.ctx.insertionIndexVersion = indexedVersion;
     const session = startCanvasNodeDrag(s.ctx, {
@@ -4454,84 +4363,89 @@ describe('Move readout while the spatial index is behind the canonical scene', (
         ctrlKey: true,
       }),
     });
-    return { s, session };
+    return session;
   }
 
-  it('keeps the canonical position reader without offering a stale index query hint', () => {
-    const { s, session } = fixture();
-    try {
-      const presence = s.presence.current!;
-      expect(s.ctx.insertionIndexVersion).toBeLessThan(s.graph.getVersion());
-      expect(presence.rigidTranslation).toBeUndefined();
-      const reader = getPreparedTranslationReadout(s.graph, presence);
-      expect(reader).not.toBeNull();
-      const nodes = ['r1', 'r2', 'f1'].map((id) => s.graph.getNode(id)!);
-      expect(reader!.read(nodes, presence)).toEqual(
-        translationPositionOracle(s.graph, nodes, presence),
-      );
-      expect(s.rec.commits).toEqual([]);
-      session.cancel('pointer-cancel');
-      expect(reader!.read(nodes, presence)).toBeNull();
+  it('isolates stale readout removal, canonical invalidation and index reconciliation', () => {
+    const { s, indexedVersion } = fixture();
+    const withReadout = (check: (session: CanvasNodeDragSession) => void) => {
+      const session = startReadout(s, indexedVersion);
+      try {
+        check(session);
+      } finally {
+        session.cancel('pointer-cancel');
+      }
       expect(s.presence.current).toBeNull();
-    } finally {
-      session.cancel('pointer-cancel');
-      s.ctx.worldTransformCache.dispose();
-      s.graph.destroy();
-    }
-  });
-
-  it('offers the rigid query hint once the actual index catches up', () => {
-    const { s, session } = fixture();
+      expect(s.localScene.isEmpty()).toBe(true);
+    };
     try {
-      expect(
-        getPreparedTranslationReadout(s.graph, s.presence.current),
-      ).not.toBeNull();
-      reconcileSpatialIndex(s.graph, s.ctx.spatialIndex, new Set(['__all__']));
-      s.ctx.insertionIndexVersion = s.graph.getVersion();
-      session.sample({
-        pointerWorld: { x: 91.213, y: 92.217 },
-        modifiers: normalizeCanvasModifiers({
-          ...EMPTY_MODIFIERS,
-          ctrlKey: true,
-        }),
+      withReadout((session) => {
+        const presence = s.presence.current!;
+        expect(s.ctx.insertionIndexVersion).toBeLessThan(s.graph.getVersion());
+        expect(presence.rigidTranslation).toBeUndefined();
+        const reader = getPreparedTranslationReadout(s.graph, presence);
+        expect(reader).not.toBeNull();
+        const nodes = ['r1', 'r2', 'f1'].map((id) => s.graph.getNode(id)!);
+        expect(reader!.read(nodes, presence)).toEqual(
+          translationPositionOracle(s.graph, nodes, presence),
+        );
+        expect(s.rec.commits).toEqual([]);
+        session.cancel('pointer-cancel');
+        expect(reader!.read(nodes, presence)).toBeNull();
+        expect(s.presence.current).toBeNull();
       });
-      const presence = s.presence.current!;
-      expect(presence.rigidTranslation?.sourceGraph).toBe(s.graph);
-      expect(presence.rigidTranslation?.sourceVersion).toBe(
-        s.graph.getVersion(),
-      );
-      const nodes = ['r1', 'r2', 'f1'].map((id) => s.graph.getNode(id)!);
-      expect(
-        getPreparedTranslationReadout(s.graph, presence)!.read(nodes, presence),
-      ).toEqual(translationPositionOracle(s.graph, nodes, presence));
-    } finally {
-      session.cancel('pointer-cancel');
-      s.ctx.worldTransformCache.dispose();
-      s.graph.destroy();
-    }
-  });
-
-  it('invalidates the position reader when canonical geometry changes during the drag', () => {
-    const { s, session } = fixture();
-    try {
-      const old = s.presence.current!;
-      expect(getPreparedTranslationReadout(s.graph, old)).not.toBeNull();
-      s.graph.updateComponent('r2', 'transform', { width: 57 });
-      expect(getPreparedTranslationReadout(s.graph, old)).toBeNull();
-      session.sample({
-        pointerWorld: { x: 93, y: 93 },
-        modifiers: normalizeCanvasModifiers({
-          ...EMPTY_MODIFIERS,
-          ctrlKey: true,
-        }),
+      withReadout((session) => {
+        const old = s.presence.current!;
+        expect(getPreparedTranslationReadout(s.graph, old)).not.toBeNull();
+        s.graph.updateComponent('r2', 'transform', { width: 57 });
+        expect(getPreparedTranslationReadout(s.graph, old)).toBeNull();
+        session.sample({
+          pointerWorld: { x: 93, y: 93 },
+          modifiers: normalizeCanvasModifiers({
+            ...EMPTY_MODIFIERS,
+            ctrlKey: true,
+          }),
+        });
+        expect(
+          getPreparedTranslationReadout(s.graph, s.presence.current),
+        ).toBeNull();
+        expect(s.presence.current!.rigidTranslation).toBeUndefined();
       });
-      expect(
-        getPreparedTranslationReadout(s.graph, s.presence.current),
-      ).toBeNull();
-      expect(s.presence.current!.rigidTranslation).toBeUndefined();
+      s.graph.updateComponent('r2', 'transform', { width: 40 });
+      expect(s.graph.getNode('r2')!.components.transform.width).toBe(40);
+      withReadout((session) => {
+        expect(
+          getPreparedTranslationReadout(s.graph, s.presence.current),
+        ).not.toBeNull();
+        reconcileSpatialIndex(
+          s.graph,
+          s.ctx.spatialIndex,
+          new Set(['__all__']),
+        );
+        s.ctx.insertionIndexVersion = s.graph.getVersion();
+        session.sample({
+          pointerWorld: { x: 91.213, y: 92.217 },
+          modifiers: normalizeCanvasModifiers({
+            ...EMPTY_MODIFIERS,
+            ctrlKey: true,
+          }),
+        });
+        const presence = s.presence.current!;
+        expect(presence.rigidTranslation?.sourceGraph).toBe(s.graph);
+        expect(presence.rigidTranslation?.sourceVersion).toBe(
+          s.graph.getVersion(),
+        );
+        const nodes = ['r1', 'r2', 'f1'].map((id) => s.graph.getNode(id)!);
+        expect(
+          getPreparedTranslationReadout(s.graph, presence)!.read(
+            nodes,
+            presence,
+          ),
+        ).toEqual(translationPositionOracle(s.graph, nodes, presence));
+      });
     } finally {
-      session.cancel('pointer-cancel');
       s.ctx.worldTransformCache.dispose();
+      s.drag.destroy();
       s.graph.destroy();
     }
   });

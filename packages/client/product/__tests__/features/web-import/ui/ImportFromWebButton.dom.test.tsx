@@ -127,10 +127,13 @@ function renderButton(
   return { ...view, queryClient };
 }
 
+beforeEach(() => {
+  tracked.length = 0;
+  renderWebLayers.mockReset();
+});
+
 describe('ImportFromWebButton', () => {
   beforeEach(() => {
-    tracked.length = 0;
-    renderWebLayers.mockReset();
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
@@ -150,7 +153,24 @@ describe('ImportFromWebButton', () => {
     renderButton(
       <ImportFromWebButton onImported={onImported} location={importLocation} />,
     );
-    await typeAndImport('https://example.com');
+    const user = await openModal();
+    const dialog = screen.getByRole('dialog', { name: 'Import from website' });
+    const importButton = within(dialog).getByRole<HTMLButtonElement>('button', {
+      name: 'Import',
+    });
+    const surface =
+      dialog.closest('.dashboard-surface') ??
+      dialog.querySelector('.dashboard-surface');
+    expect(surface?.classList.contains('max-w-[calc(100vw-32px)]')).toBe(true);
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expect(importButton.disabled).toBe(true);
+    await user.type(
+      within(dialog).getByLabelText('Website URL'),
+      'https://example.com',
+    );
+    expect(importButton.disabled).toBe(false);
+    await user.click(importButton);
 
     // The file opens before the page is captured.
     await waitFor(() =>
@@ -197,34 +217,6 @@ describe('ImportFromWebButton', () => {
     );
     const workspaceId = onImported.mock.calls[0]![0] as string;
     await waitFor(() => expect(importJob(workspaceId)?.status).toBe('failed'));
-  });
-
-  it('disables the Import button until a URL is entered', async () => {
-    renderButton(
-      <ImportFromWebButton onImported={vi.fn()} location={importLocation} />,
-    );
-    await openModal();
-    const button = screen.getByRole('button', { name: 'Import' });
-    expect((button as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it('keeps the modal and its dismissal controls within a narrow viewport gutter', async () => {
-    renderButton(
-      <ImportFromWebButton onImported={vi.fn()} location={importLocation} />,
-    );
-    await openModal();
-
-    const dialog = screen.getByRole('dialog', {
-      name: 'Import from website',
-    });
-    const surface =
-      dialog.closest('.dashboard-surface') ??
-      dialog.querySelector('.dashboard-surface');
-    if (!surface) throw new Error('Import dialog did not render its surface');
-
-    expect(surface.classList.contains('max-w-[calc(100vw-32px)]')).toBe(true);
-    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeTruthy();
-    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeTruthy();
   });
 });
 

@@ -6,7 +6,7 @@ import {
   previewDocumentQueryOptions,
   PREVIEW_CACHE_BYTES,
   PREVIEW_CACHE_RETENTION_MS,
-} from '@/shared/file-preview/filePreviewCache';
+} from '@/shared/file-preview/queries/filePreviewCache';
 
 const clients: QueryClient[] = [];
 afterEach(() => {

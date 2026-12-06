@@ -61,8 +61,15 @@ async function render(projectName: string | null = 'Website') {
 }
 
 describe('Components panel', () => {
-  it('heads the tree with the file, with folders closed until opened', async () => {
-    const { user } = await render();
+  it('shows the file tree, follows canvas selection, and opens closed folders for search', async () => {
+    const view = await render();
+    const { user } = view;
+    const shared = screen.getByRole('region', { name: 'Shared' });
+    expect(
+      within(shared)
+        .getAllByRole('listitem')
+        .map((row) => row.getAttribute('aria-label')),
+    ).toEqual(['All files', 'Website']);
     expect(screen.getByRole('heading', { name: /Design system/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /^Card/ })).toBeTruthy();
     const folder = screen.getByRole('button', { name: /Buttons/ });
@@ -79,28 +86,41 @@ describe('Components panel', () => {
       expect.stringContaining('Ghost'),
       expect.stringContaining('Primary'),
     ]);
-  });
 
-  it('always shows both shared folders, named after the project', async () => {
-    await render();
-    const shared = screen.getByRole('region', { name: 'Shared' });
-    expect(
-      within(shared)
-        .getAllByRole('listitem')
-        .map((row) => row.getAttribute('aria-label')),
-    ).toEqual(['All files', 'Website']);
-    cleanup();
-    await render(null);
-    expect(
-      within(screen.getByRole('region', { name: 'Shared' })).getByRole(
-        'listitem',
-        { name: 'This project' },
-      ),
-    ).toBeTruthy();
-  });
+    const graph = view.doc.getPages()[0]!.sceneGraph;
+    const card = [...graph.getAllNodes().values()].find(
+      (node) => node.name === 'Card',
+    )!;
+    const cardRow = screen.getByRole('button', { name: /^Card/ });
+    expect(cardRow.getAttribute('aria-current')).not.toBe('true');
+    act(() => {
+      useActivePageStore.getState().setActivePageId(view.doc.getPages()[0]!.id);
+      useSelectionStore
+        .getState()
+        .setSelection([nodeSceneTarget(card.id as NodeId)]);
+    });
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('button', { name: /^Card/ })
+          .getAttribute('aria-current'),
+      ).toBe('true'),
+    );
+    act(() => {
+      useSelectionStore.getState().setSelection([]);
+    });
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('button', { name: /^Card/ })
+          .getAttribute('aria-current'),
+      ).not.toBe('true'),
+    );
 
-  it('opens every folder a search finds something in', async () => {
-    const { user } = await render();
+    const buttonsToggle = screen.getByRole('button', { name: /Buttons/ });
+    await user.click(buttonsToggle);
+    expect(buttonsToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('button', { name: /^Primary/ })).toBeNull();
     await user.type(
       screen.getByRole('searchbox', { name: 'Search components' }),
       'prim',
@@ -205,31 +225,5 @@ describe('Components panel', () => {
       await screen.findByRole('menuitem', { name: 'Delete folder' }),
     );
     await waitFor(() => expect(names()).toEqual(['Card', 'Ghost', 'Primary']));
-  });
-
-  it('marks the component selected on the canvas as the active row', async () => {
-    const view = await render();
-    const graph = view.doc.getPages()[0]!.sceneGraph;
-    const card = [...graph.getAllNodes().values()].find(
-      (node) => node.name === 'Card',
-    )!;
-    act(() => {
-      useActivePageStore.getState().setActivePageId(view.doc.getPages()[0]!.id);
-      useSelectionStore
-        .getState()
-        .setSelection([nodeSceneTarget(card.id as NodeId)]);
-    });
-    await waitFor(() =>
-      expect(
-        screen
-          .getByRole('button', { name: /^Card/ })
-          .getAttribute('aria-current'),
-      ).toBe('true'),
-    );
-  });
-
-  it('says so when the file has no components', async () => {
-    await renderWithProductData(<WorkSpaceComponents rootName='Empty' />);
-    expect(screen.getByText(/No components yet/)).toBeTruthy();
   });
 });

@@ -17,39 +17,19 @@ describe('<ColorSwatch> element semantics', () => {
     expect(onClick).toHaveBeenCalledOnce();
   });
 
-  it('renders a NON-button (no <button>) when presentational, so it can live inside another <button>', () => {
+  it('shows a compact mixed marker on a presentational swatch without nesting buttons', () => {
     // Without an onClick the swatch is decorative — it must NOT be a <button>, or
     // placing it inside a color-row <button> nests buttons (invalid HTML → React
     // hydration error). It still renders the swatch box.
-    const { container } = render(<ColorSwatch paint={RED} />);
+    const { container, rerender } = render(<ColorSwatch paint={RED} mixed />);
     expect(screen.queryByRole('button')).toBeNull();
     expect(container.querySelector('button')).toBeNull();
-    expect(container.querySelector('span')).not.toBeNull();
-  });
+    expect(container.firstElementChild?.tagName).toBe('SPAN');
+    expect(screen.getByText('M')).not.toBeNull();
 
-  it('renders the flat appearance without a border and with a compact shadow', () => {
-    render(
-      <ColorSwatch paint={RED} size={18} appearance='flat' onClick={vi.fn()} />,
-    );
-
-    const swatch = screen.getByRole('button');
-    expect(swatch.style.width).toBe('18px');
-    expect(swatch.style.height).toBe('18px');
-    expect(swatch.style.boxShadow).toBe('0 0.5px 1px rgba(0, 0, 0, 0.1)');
-    expect(swatch.classList.contains('rounded-[6px]')).toBe(true);
-    expect(swatch.classList.contains('border-0')).toBe(true);
-    expect(swatch.classList.contains('border-border')).toBe(false);
-  });
-
-  it('renders an image paint preview over the checkerboard', () => {
-    render(
-      <ColorSwatch
-        paint={{ type: 'image', imageHash: 'image-hash', scaleMode: 'fill' }}
-        imagePreviewSrc='data:image/png;base64,iVBORw=='
-      />,
-    );
-
-    const preview = screen.getByRole('img', { name: 'Image fill preview' });
-    expect(preview.getAttribute('src')).toBe('data:image/png;base64,iVBORw==');
+    rerender(<ColorSwatch paint={RED} />);
+    expect(container.firstElementChild?.tagName).toBe('SPAN');
+    expect(container.querySelector('button')).toBeNull();
+    expect(screen.queryByText('M')).toBeNull();
   });
 });

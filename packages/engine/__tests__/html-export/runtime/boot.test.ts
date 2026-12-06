@@ -33,27 +33,6 @@ function exportDocument(js: string | null) {
 }
 
 describe('bootCrystalDocument', () => {
-  it('runs every manifest entry without a layout model, exposes window.crystal and signals ready once', () => {
-    win.__log = [];
-    const html = exportDocument(
-      'window.__log.push(crystal.els(el.parentElement.dataset.crystalId).length)',
-    );
-    loadDocument(html);
-    expect(document.getElementById('crystal-layout')).toBeNull();
-    expect(document.getElementById('crystal-behavior')).not.toBeNull();
-    const host = recordingHost();
-    const booted = bootCrystalDocument({ window: win, document, host });
-    dispose = () => booted.dispose();
-    expect(booted.behavior).not.toBeNull();
-    expect(win.__log).toEqual([1]);
-    expect(win.crystal).toBe(booted.behavior!.crystal);
-    expect(host.readies).toBe(1);
-    expect(host.diagnostics).toEqual([]);
-    booted.dispose();
-    dispose = null;
-    expect(win.crystal).toBeUndefined();
-  });
-
   it('returns no behavior and leaves the DOM alone without a manifest', () => {
     loadDocument(exportDocument(null));
     expect(document.getElementById('crystal-behavior')).toBeNull();
@@ -78,12 +57,23 @@ describe('bootCrystalDocument', () => {
     expect(booted.behavior).toBeNull();
   });
 
-  it('boots a window once: a second boot returns the running runtime without re-running entries', () => {
+  it('boots a manifest without layout once per lifetime and rejects a conflicting host', () => {
     win.__log = [];
-    loadDocument(exportDocument('window.__log.push("run")'));
+    loadDocument(
+      exportDocument(
+        'window.__log.push(crystal.els(el.parentElement.dataset.crystalId).length)',
+      ),
+    );
+    expect(document.getElementById('crystal-layout')).toBeNull();
+    expect(document.getElementById('crystal-behavior')).not.toBeNull();
     const originalSetTimeout = win.setTimeout;
     const host = recordingHost();
     const first = bootCrystalDocument({ window: win, document, host });
+    dispose = () => first.dispose();
+    expect(first.behavior).not.toBeNull();
+    expect(win.crystal).toBe(first.behavior!.crystal);
+    expect(host.readies).toBe(1);
+    expect(host.diagnostics).toEqual([]);
     const patched = win.setTimeout;
     const otherHost = recordingHost();
     const second = bootCrystalDocument({
@@ -91,7 +81,6 @@ describe('bootCrystalDocument', () => {
       document,
       host: otherHost,
     });
-    dispose = () => first.dispose();
     expect(second).toBe(first);
     // A different host is refused, loudly, rather than silently dropped.
     expect(otherHost.diagnostics).toEqual([
@@ -103,16 +92,18 @@ describe('bootCrystalDocument', () => {
     expect(bootCrystalDocument({ window: win, document, host })).toBe(first);
     expect(bootCrystalDocument({ window: win, document })).toBe(first);
     expect(host.diagnostics).toEqual([]);
-    expect(win.__log).toEqual(['run']);
+    expect(win.__log).toEqual([1]);
+    expect(host.readies).toBe(1);
     expect(win.setTimeout).toBe(patched);
     first.dispose();
     dispose = null;
     expect(win.setTimeout).toBe(originalSetTimeout);
+    expect(win.crystal).toBeUndefined();
     // Disposed: a later boot starts afresh.
     const third = bootCrystalDocument({ window: win, document, host });
     dispose = () => third.dispose();
     expect(third).not.toBe(first);
-    expect(win.__log).toEqual(['run', 'run']);
+    expect(win.__log).toEqual([1, 1]);
   });
 
   it('takes its host from the manifest: a standalone document navigates between its pages', () => {

@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createInstanceNode, createNode } from '@repo/engine/nodes';
 import { componentLayerId, type SceneGraph } from '@repo/engine/scene';
 import { listDocumentComponents } from '@/features/editor/core/components/documentComponents';
-import { useComponentThumbnail } from '@/features/editor/core/hooks/useComponentThumbnail';
+import { useComponentThumbnail } from '@/features/editor/core/queries/useComponentThumbnail';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { openEditorDoc } from '../../../_editorDoc';

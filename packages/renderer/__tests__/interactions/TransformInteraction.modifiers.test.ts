@@ -53,9 +53,6 @@ function setup() {
   const selectedIds = new Set<string>(['a']);
   let lastPresence: Presence | null = null;
 
-  // Capture the registered keyboard callbacks so the test can fire a mid-gesture
-  // keydown/keyup without moving the pointer.
-  const keydownCbs = new Set<(e: KeyboardEvent) => void>();
   const keyupCbs = new Set<(e: KeyboardEvent) => void>();
 
   const state = testCanvasStateProvider(graph, {
@@ -72,10 +69,7 @@ function setup() {
     state,
     localScene: new LocalScene(graph),
     keyboard: {
-      onKeydown: (cb: (e: KeyboardEvent) => void) => {
-        keydownCbs.add(cb);
-        return () => keydownCbs.delete(cb);
-      },
+      onKeydown: () => () => {},
       onKeyup: (cb: (e: KeyboardEvent) => void) => {
         keyupCbs.add(cb);
         return () => keyupCbs.delete(cb);
@@ -94,9 +88,6 @@ function setup() {
         : undefined,
   } as unknown as SharedEngineContext;
 
-  const fireKeydown = (e: Partial<KeyboardEvent>) => {
-    for (const cb of keydownCbs) cb(e as KeyboardEvent);
-  };
   const fireKeyup = (e: Partial<KeyboardEvent>) => {
     for (const cb of keyupCbs) cb(e as KeyboardEvent);
   };
@@ -105,7 +96,6 @@ function setup() {
     graph,
     ctx,
     getPresence: () => lastPresence,
-    fireKeydown,
     fireKeyup,
   };
 }
@@ -243,8 +233,8 @@ describe('TransformInteraction resize modifiers', () => {
     expect(prop.height).toBe(129);
   });
 
-  it('Alt resizes from the center (opposite edge moves too)', () => {
-    const { ctx, getPresence } = setup();
+  it('Alt resizes from the center until released without another pointer move', () => {
+    const { ctx, getPresence, fireKeyup } = setup();
     const t = new TransformInteraction(ctx);
     // Grab the e handle at world (200,90).
     t.onPointerDown(ptr('pointerdown', 200, 90), { x: 200, y: 90 }, RECT);
@@ -264,6 +254,18 @@ describe('TransformInteraction resize modifiers', () => {
     const sym = getPresence()!.overrides.get('a')!.transform!;
     expect(sym.width).toBe(180);
     expect(sym.x).toBe(60);
+
+    fireKeyup({
+      key: 'Alt',
+      shiftKey: false,
+      altKey: false,
+      metaKey: false,
+      ctrlKey: false,
+    });
+    expect(getPresence()!.overrides.get('a')!.transform).toMatchObject({
+      x: 100,
+      width: 140,
+    });
   });
 });
 
@@ -328,6 +330,11 @@ describe('TransformInteraction live mid-gesture modifier recompute (snap without
       const read = () => getPresence()!.overrides.get('a')!.transform!;
       expect(read()).toMatchObject({ x: 100, y: 50, width: 200, height: 80 });
 
+      dispatch('keydown', 'Shift', true, false);
+      expect(read()).toMatchObject({ x: 100, y: 50, width: 161, height: 129 });
+      dispatch('keyup', 'Shift', false, false);
+      expect(read()).toMatchObject({ x: 100, y: 50, width: 200, height: 80 });
+
       dispatch('keydown', 'Alt', false, true);
       expect(read()).toMatchObject({ x: 0, y: 50, width: 300, height: 80 });
       dispatch('keydown', 'Shift', true, true);
@@ -341,73 +348,5 @@ describe('TransformInteraction live mid-gesture modifier recompute (snap without
     } finally {
       keyboard.destroy();
     }
-  });
-
-  it('Shift keydown mid-resize recomputes to proportional WITHOUT a pointer move', () => {
-    const { ctx, getPresence, fireKeydown } = setup();
-    const t = new TransformInteraction(ctx);
-    t.onPointerDown(ptr('pointerdown', 200, 130), { x: 200, y: 130 }, RECT);
-    // Free drag to the se: width 200, height 80.
-    t.onPointerMove(ptr('pointermove', 300, 130), { x: 300, y: 130 }, RECT);
-    expect(getPresence()!.overrides.get('a')!.transform!.height).toBe(80);
-
-    // Press Shift WITHOUT moving the pointer → recompute to proportional.
-    fireKeydown({
-      key: 'Shift',
-      shiftKey: true,
-      altKey: false,
-      metaKey: false,
-      ctrlKey: false,
-    });
-    expect(getPresence()!.overrides.get('a')!.transform!.height).toBe(129);
-  });
-
-  it('Shift keyup mid-resize recomputes back to free WITHOUT a pointer move', () => {
-    const { ctx, getPresence, fireKeyup } = setup();
-    const t = new TransformInteraction(ctx);
-    t.onPointerDown(ptr('pointerdown', 200, 130), { x: 200, y: 130 }, RECT);
-    // Drag WITH shift held → proportional (height 129).
-    t.onPointerMove(
-      ptr('pointermove', 300, 130, { shiftKey: true }),
-      { x: 300, y: 130 },
-      RECT,
-    );
-    expect(getPresence()!.overrides.get('a')!.transform!.height).toBe(129);
-
-    // Release Shift WITHOUT moving the pointer. The keyup event reports
-    // shiftKey:false — the old code's `isKey(e, 'shift')` went false and the
-    // physical 'Shift' key was filtered out, so NO recompute fired and the
-    // proportional lock stuck. It must now recompute back to free (height 80).
-    fireKeyup({
-      key: 'Shift',
-      shiftKey: false,
-      altKey: false,
-      metaKey: false,
-      ctrlKey: false,
-    });
-    expect(getPresence()!.overrides.get('a')!.transform!.height).toBe(80);
-  });
-
-  it('Alt keyup mid-resize recomputes back to corner-anchored WITHOUT a pointer move', () => {
-    const { ctx, getPresence, fireKeyup } = setup();
-    const t = new TransformInteraction(ctx);
-    t.onPointerDown(ptr('pointerdown', 200, 90), { x: 200, y: 90 }, RECT);
-    // Drag WITH alt held → symmetric (x 60, width 180).
-    t.onPointerMove(
-      ptr('pointermove', 240, 90, { altKey: true }),
-      { x: 240, y: 90 },
-      RECT,
-    );
-    expect(getPresence()!.overrides.get('a')!.transform!.x).toBe(60);
-
-    // Release Alt without moving → recompute back to corner-anchored (x 100).
-    fireKeyup({
-      key: 'Alt',
-      shiftKey: false,
-      altKey: false,
-      metaKey: false,
-      ctrlKey: false,
-    });
-    expect(getPresence()!.overrides.get('a')!.transform!.x).toBe(100);
   });
 });

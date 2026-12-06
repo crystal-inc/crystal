@@ -35,42 +35,22 @@ function productionFontString(weight: number, sizePx: number, italic = false): s
 }
 
 describe('createFontTableMeasureContextFactory', () => {
-  it('measures real glyph advances from the production font string', () => {
-    const context = createFontTableMeasureContextFactory(faces())();
-    context.font = productionFontString(400, 16);
-    // Real Inter: 85.40625. The 0.6em estimate this replaces says 105.6.
-    expect(context.measureText('Hello world').width).toBeCloseTo(85.4063, 3);
-  });
-
-  it('exposes deterministic vertical metrics from the supplied font table', () => {
-    const context = createFontTableMeasureContextFactory(faces())();
-    context.font = productionFontString(400, 16);
-    const metrics = context.measureText('Hg');
-
-    expect(metrics.fontBoundingBoxAscent).toBeCloseTo(15.5, 3);
-    expect(metrics.fontBoundingBoxDescent).toBeCloseTo(3.859375, 3);
-  });
-
-  it('measures a family whose fallback list names Inter second', () => {
-    const context = createFontTableMeasureContextFactory(faces())();
-    // fontFamilyWithFallback('Lexend Deca') === '"Lexend Deca", "Inter", sans-serif'
-    context.font = '400 16px "Lexend Deca", "Inter", sans-serif';
-    expect(() => context.measureText('Hello')).toThrow(MissingFontFaceError);
-  });
-
-  it('reads weight from the variable axis, not from the matched face', () => {
+  it('measures glyph advances, line metrics, variable weight and kerning from the supplied face', () => {
     const context = createFontTableMeasureContextFactory(faces())();
     context.font = productionFontString(400, 16);
     const regular = context.measureText('Hello world').width;
+    // Real Inter: 85.40625. The 0.6em estimate this replaces says 105.6.
+    expect(regular).toBeCloseTo(85.4063, 3);
+    const metrics = context.measureText('Hg');
+    expect(metrics.fontBoundingBoxAscent).toBeCloseTo(15.5, 3);
+    expect(metrics.fontBoundingBoxDescent).toBeCloseTo(3.859375, 3);
+
     context.font = productionFontString(700, 16);
     const bold = context.measureText('Hello world').width;
     // Only a 400 face is supplied; 700 comes from Inter's wght axis.
     expect(bold).toBeCloseTo(88.1406, 3);
     expect(bold).toBeGreaterThan(regular);
-  });
 
-  it('applies kerning rather than summing isolated advances', () => {
-    const context = createFontTableMeasureContextFactory(faces())();
     context.font = productionFontString(400, 32);
     expect(context.measureText('AVATAR').width).toBeCloseTo(119.75, 2);
   });
@@ -92,17 +72,21 @@ describe('createFontTableMeasureContextFactory', () => {
     expect(preparedFaceCount() - before).toBeLessThanOrEqual(1);
   });
 
-  it('measures an empty string as zero only when the face resolves', () => {
+  it('resolves even empty text against the exact family and valid shorthand', () => {
     const context = createFontTableMeasureContextFactory(faces())();
+    context.font = '400 16px "Helvetica", sans-serif';
+    expect(() => context.measureText('Hello')).toThrow(MissingFontFaceError);
+
     context.font = productionFontString(400, 16);
     expect(context.measureText('').width).toBe(0);
     context.font = '400 16px "Helvetica", sans-serif';
     expect(() => context.measureText('')).toThrow(MissingFontFaceError);
-  });
 
-  it('throws rather than estimating when the family is absent', () => {
-    const context = createFontTableMeasureContextFactory(faces())();
-    context.font = '400 16px "Helvetica", sans-serif';
+    // fontFamilyWithFallback('Lexend Deca') === '"Lexend Deca", "Inter", sans-serif'
+    context.font = '400 16px "Lexend Deca", "Inter", sans-serif';
+    expect(() => context.measureText('Hello')).toThrow(MissingFontFaceError);
+
+    context.font = 'not a font';
     expect(() => context.measureText('Hello')).toThrow(MissingFontFaceError);
   });
 
@@ -122,9 +106,4 @@ describe('createFontTableMeasureContextFactory', () => {
     expect(() => context.measureText('Hello world')).toThrow(UnusableFontFaceError);
   });
 
-  it('rejects a malformed font shorthand instead of guessing', () => {
-    const context = createFontTableMeasureContextFactory(faces())();
-    context.font = 'not a font';
-    expect(() => context.measureText('Hello')).toThrow(MissingFontFaceError);
-  });
 });

@@ -19,70 +19,40 @@ afterEach(() => cleanup());
 // X label is a string in TransformInputs, so PropertyInput forwards it as
 // the input's accessible name → `getByLabelText('X')` works idiomatically.
 describe('TransformInputs — Mixed indicator', () => {
-  it('renders "Mixed" placeholder on X when two rects have different X', async () => {
+  it('updates the X input between mixed and common selections', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: `t-${crypto.randomUUID()}`,
     });
     const page = doc.getPages()[0];
     attachSceneGraph(page.sceneGraph);
-    page.sceneGraph.addNode({
-      ...createNode('rect', {
-        transform: { x: 10, y: 0, width: 100, height: 100, rotation: 0 },
-      }),
-      id: 'a',
-    });
-    page.sceneGraph.addNode({
-      ...createNode('rect', {
-        transform: { x: 50, y: 0, width: 100, height: 100, rotation: 0 },
-      }),
-      id: 'b',
-    });
+    for (const [id, x] of [
+      ['a', 10],
+      ['b', 50],
+      ['c', 99],
+      ['d', 99],
+    ] as const) {
+      page.sceneGraph.addNode({
+        ...createNode('rect', {
+          transform: { x, y: 0, width: 100, height: 100, rotation: 0 },
+        }),
+        id,
+      });
+    }
 
-    render(
+    const section = (ids: readonly string[]) => (
       <WorkspaceDocProvider value={doc}>
-        <PropertyPanelSelectionHarness
-          ids={['a', 'b']}
-          component={TransformInputs}
-        />
-      </WorkspaceDocProvider>,
+        <PropertyPanelSelectionHarness ids={ids} component={TransformInputs} />
+      </WorkspaceDocProvider>
     );
+    const { rerender } = render(section(['a', 'b']));
+    const mixedInput = screen.getByLabelText('X') as HTMLInputElement;
+    expect(mixedInput.value).toBe('');
+    expect(mixedInput.placeholder).toBe('Mixed');
 
-    const xInput = screen.getByLabelText('X') as HTMLInputElement;
-    expect(xInput.value).toBe('');
-    expect(xInput.placeholder).toBe('Mixed');
-  });
-
-  it('renders common value without "Mixed" when two rects share the same X', async () => {
-    const doc = await WorkspaceTesting.open({
-      workspaceId: `t-${crypto.randomUUID()}`,
-    });
-    const page = doc.getPages()[0];
-    attachSceneGraph(page.sceneGraph);
-    page.sceneGraph.addNode({
-      ...createNode('rect', {
-        transform: { x: 99, y: 0, width: 100, height: 100, rotation: 0 },
-      }),
-      id: 'a',
-    });
-    page.sceneGraph.addNode({
-      ...createNode('rect', {
-        transform: { x: 99, y: 0, width: 100, height: 100, rotation: 0 },
-      }),
-      id: 'b',
-    });
-
-    render(
-      <WorkspaceDocProvider value={doc}>
-        <PropertyPanelSelectionHarness
-          ids={['a', 'b']}
-          component={TransformInputs}
-        />
-      </WorkspaceDocProvider>,
-    );
-
-    const xInput = screen.getByLabelText('X') as HTMLInputElement;
-    expect(xInput.value).toBe('99');
-    expect(xInput.placeholder).toBe('');
+    rerender(section(['c', 'd']));
+    const commonInput = screen.getByLabelText('X') as HTMLInputElement;
+    expect(commonInput.value).toBe('99');
+    expect(commonInput.placeholder).toBe('');
   });
 
   it('shows endpoint X values rather than raw linear transforms in mixed details', async () => {
@@ -200,67 +170,71 @@ describe('TransformInputs — Mixed indicator', () => {
 });
 
 describe('TransformInputs — linear position display', () => {
-  it.each([
-    {
-      name: 'horizontal line',
-      type: 'line' as const,
-      start: { x: 10.25, y: 20.75 },
-      end: { x: 110.25, y: 20.75 },
-    },
-    {
-      name: 'vertical arrow',
-      type: 'arrow' as const,
-      start: { x: 40.6, y: 105.2 },
-      end: { x: 40.6, y: 5.2 },
-    },
-    {
-      name: 'diagonal line',
-      type: 'line' as const,
-      start: { x: 90.8, y: 80.3 },
-      end: { x: 20.4, y: 10.6 },
-    },
-    {
-      name: 'diagonal arrow',
-      type: 'arrow' as const,
-      start: { x: 15.2, y: 95.7 },
-      end: { x: 75.9, y: 25.4 },
-    },
-  ])(
-    'renders whole-number endpoint X/Y for a $name',
-    async ({ type, start, end }) => {
-      const doc = await WorkspaceTesting.open({
-        workspaceId: `t-${crypto.randomUUID()}`,
-      });
-      const page = doc.getPages()[0];
-      attachSceneGraph(page.sceneGraph);
+  it('updates whole-number endpoint X/Y and rotation across linear selections', async () => {
+    const cases = [
+      {
+        id: 'horizontal-line',
+        type: 'line',
+        start: { x: 10.25, y: 20.75 },
+        end: { x: 110.25, y: 20.75 },
+        display: { x: '10', y: '21', rotation: '0' },
+      },
+      {
+        id: 'vertical-arrow',
+        type: 'arrow',
+        start: { x: 40.6, y: 105.2 },
+        end: { x: 40.6, y: 5.2 },
+        display: { x: '41', y: '5', rotation: '-90' },
+      },
+      {
+        id: 'diagonal-line',
+        type: 'line',
+        start: { x: 90.8, y: 80.3 },
+        end: { x: 20.4, y: 10.6 },
+        display: { x: '20', y: '11', rotation: '-135' },
+      },
+      {
+        id: 'diagonal-arrow',
+        type: 'arrow',
+        start: { x: 15.2, y: 95.7 },
+        end: { x: 75.9, y: 25.4 },
+        display: { x: '15', y: '25', rotation: '-49' },
+      },
+    ] as const;
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `t-${crypto.randomUUID()}`,
+    });
+    const page = doc.getPages()[0];
+    attachSceneGraph(page.sceneGraph);
+    for (const { id, type, start, end } of cases) {
       const geometry = canonicalLinearSegment(start, end);
-      const node = {
+      page.sceneGraph.addNode({
         ...createNode(type, {
           transform: geometry.transform,
           points: { points: geometry.points },
         }),
-        id: 'linear',
-      };
-      page.sceneGraph.addNode(node);
+        id,
+      });
+    }
 
-      render(
-        <WorkspaceDocProvider value={doc}>
-          <PropertyPanelSelectionHarness
-            ids={[node.id]}
-            component={TransformInputs}
-          />
-        </WorkspaceDocProvider>,
+    const section = (id: string) => (
+      <WorkspaceDocProvider value={doc}>
+        <PropertyPanelSelectionHarness ids={[id]} component={TransformInputs} />
+      </WorkspaceDocProvider>
+    );
+    const { rerender } = render(section(cases[0].id));
+    for (const { id, display } of cases) {
+      if (id !== cases[0].id) rerender(section(id));
+      expect((screen.getByLabelText('X') as HTMLInputElement).value, id).toBe(
+        display.x,
       );
-
-      expect((screen.getByLabelText('X') as HTMLInputElement).value).toBe(
-        String(Math.round(Math.min(start.x, end.x))),
-      );
-      expect((screen.getByLabelText('Y') as HTMLInputElement).value).toBe(
-        String(Math.round(Math.min(start.y, end.y))),
+      expect((screen.getByLabelText('Y') as HTMLInputElement).value, id).toBe(
+        display.y,
       );
       expect(
         (screen.getByLabelText('Rotation') as HTMLInputElement).value,
-      ).toBe(String(Math.round(geometry.transform.rotation)));
-    },
-  );
+        id,
+      ).toBe(display.rotation);
+    }
+  });
 });

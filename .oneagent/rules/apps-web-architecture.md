@@ -3,6 +3,8 @@ name: "web architecture"
 description: "Architecture and API docs for web"
 globs: "apps/web/**"
 applyTo: "apps/web/**"
+paths:
+  - "apps/web/**"
 ---
 
 # apps/web

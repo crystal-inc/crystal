@@ -173,14 +173,17 @@ async function fixture({ count = 0, fractional = false, parent = true } = {}) {
   });
   const point = (type: string, x: number, y: number) =>
     new PointerEvent(type, { clientX: x, clientY: y, ctrlKey: true });
-  const begin = async () => {
+  const begin = async ([x, y]: readonly [number, number] = [310, 240]) => {
     handler.onPointerDown(point('pointerdown', 260, 210), canvas);
     await handler.onPointerMove(point('pointermove', 265, 213), canvas);
     system.update();
-    await handler.onPointerMove(point('pointermove', 310, 240), canvas);
+    await handler.onPointerMove(point('pointermove', x, y), canvas);
   };
-  const finish = async (type = 'pointerup') => {
-    await handler.onPointerUp(point(type, 310, 240), canvas);
+  const finish = async (
+    type = 'pointerup',
+    [x, y]: readonly [number, number] = [310, 240],
+  ) => {
+    await handler.onPointerUp(point(type, x, y), canvas);
     system.update();
   };
   if (fractional)
@@ -208,7 +211,7 @@ async function fixture({ count = 0, fractional = false, parent = true } = {}) {
   };
 }
 
-it('retains the settled Hug size through hide/delete and one exact creation Undo/Redo', async () => {
+it('settles completed and cancelled gestures as distinct reversible Hug changes', async () => {
   const f = await fixture();
   const initial = f.doc.undo.undoStackLength;
   await f.begin();
@@ -251,12 +254,44 @@ it('retains the settled Hug size through hide/delete and one exact creation Undo
   expect(
     f.localScene.getEffectiveNode('parent')!.components.transform,
   ).toMatchObject({ width: 70, height: 50 });
+
+  await f.doc.undo.undoAsync();
+  expect(f.graph.getNode(child.id)).toBeDefined();
+  await f.doc.undo.undoAsync();
+  expect(f.graph.getNode(child.id)).toBeUndefined();
+  expect(f.graph.getNode('parent')!.components.transform).toMatchObject({
+    width: 150,
+    height: 100,
+  });
+  expect(f.doc.undo.undoStackLength).toBe(initial);
+  expect(f.localScene.isEmpty()).toBe(true);
+  f.system.update();
+
+  const end = [322, 247] as const;
+  await f.begin(end);
+  await f.finish('pointercancel', end);
+  const cancelledChild = f.child();
+  expect(cancelledChild.id).not.toBe(child.id);
+  expect(cancelledChild.components.transform).toMatchObject({ width: 62, height: 37 });
+  expect(f.doc.undo.undoStackLength).toBe(initial + 1);
+  expect(f.graph.getNode('parent')!.components.transform).toMatchObject({
+    width: 82,
+    height: 57,
+  });
+  expect(f.localScene.isEmpty()).toBe(true);
+  await f.doc.undo.undoAsync();
+  expect(f.graph.getNode(cancelledChild.id)).toBeUndefined();
+  expect(f.graph.getNode('parent')!.components.transform).toMatchObject({
+    width: 150,
+    height: 100,
+  });
 });
 
-it('restores exact fractional pre-creation outputs without overwriting a later independent canonical field', async () => {
+it('restores exact fractional outputs and refreshes the inverse for each Redo generation', async () => {
   const f = await fixture({ fractional: true });
   await f.begin();
   await f.finish();
+  const child = f.child();
   f.doc.ephemeralLive(() =>
     f.graph.updateComponent(
       'parent',
@@ -265,29 +300,39 @@ it('restores exact fractional pre-creation outputs without overwriting a later i
       { preserveFractionalTransform: true },
     ),
   );
+  const expectUndone = (width: number) => {
+    expect(f.graph.getNode(child.id)).toBeUndefined();
+    expect(f.graph.getNode('parent')!.components.transform).toMatchObject({
+      width,
+      height: 100.75,
+    });
+  };
   await f.doc.undo.undoAsync();
-  expect(f.graph.getNode('parent')!.components.transform).toMatchObject({
-    width: 300.5,
-    height: 100.75,
-  });
-});
+  expectUndone(300.5);
 
-it('settles pointer cancellation on the same receipt, with no surviving preview and a reversible parent', async () => {
-  const f = await fixture();
-  const before = f.doc.undo.undoStackLength;
-  await f.begin();
-  await f.finish('pointercancel');
-  expect(f.doc.undo.undoStackLength).toBe(before + 1);
-  expect(f.graph.getNode('parent')!.components.transform).toMatchObject({
-    width: 70,
-    height: 50,
-  });
-  expect(f.localScene.isEmpty()).toBe(true);
-  await f.doc.undo.undoAsync();
-  expect(f.graph.getNode('parent')!.components.transform).toMatchObject({
-    width: 150,
-    height: 100,
-  });
+  for (const width of [301.25, 303.75]) {
+    f.doc.ephemeralLive(() =>
+      f.graph.updateComponent(
+        'parent',
+        'transform',
+        { width },
+        { preserveFractionalTransform: true },
+      ),
+    );
+    expectUndone(width);
+
+    await f.doc.undo.redoAsync();
+    expect(f.graph.getNode(child.id)?.components.transform).toMatchObject({
+      width: 50,
+      height: 30,
+    });
+    expect(f.graph.getNode('parent')!.components.transform).toMatchObject({
+      width: 70,
+      height: 50,
+    });
+    await f.doc.undo.undoAsync();
+    expectUndone(width);
+  }
 });
 
 it('rolls back the original tracked insertion if birth materialization fails', async () => {
@@ -309,19 +354,29 @@ it('rolls back the original tracked insertion if birth materialization fails', a
   expect(reported).toHaveBeenCalled();
 });
 
-it.each(['non-convergence', 'writer'] as const)(
-  'rolls back a failed terminal %s without losing the original creation inverse',
-  async (failure) => {
-    const f = await fixture();
+it('rolls back each terminal failure and preserves that creation’s own inverse', async () => {
+  const f = await fixture();
+  const baseline = f.doc.undo.undoStackLength;
+  const createdIds = new Set<string>();
+  for (const failure of ['invalid-input', 'writer'] as const) {
     await f.begin();
     const child = f.child();
-    if (failure === 'non-convergence')
-      vi.spyOn(f.projection, 'project').mockReturnValueOnce({
+    expect(createdIds.has(child.id), failure).toBe(false);
+    createdIds.add(child.id);
+    expect(f.doc.undo.undoStackLength, failure).toBe(baseline + 1);
+    const projection = vi.spyOn(f.projection, 'project');
+    if (failure === 'invalid-input')
+      projection.mockReturnValueOnce({
         patches: new Map(),
         passes: 1,
         stageDurations: [],
         diagnostics: [
-          { kind: 'non-convergence', passes: 1, stages: [], affectedIds: [] },
+          {
+            kind: 'invalid-input',
+            passes: 1,
+            stages: [],
+            affectedIds: [child.id],
+          },
         ],
       });
     else {
@@ -344,9 +399,13 @@ it.each(['non-convergence', 'writer'] as const)(
       };
       writer.mockImplementation(failingUpdate);
     }
-    await expect(f.finish()).rejects.toThrow(
-      failure === 'non-convergence' ? 'did not converge' : 'terminal failed',
-    );
+    try {
+      await expect(f.finish()).rejects.toThrow(
+        failure === 'invalid-input' ? 'did not converge' : 'terminal failed',
+      );
+    } finally {
+      projection.mockRestore();
+    }
     expect(f.graph.getNode(child.id)!.components.transform).toMatchObject({
       width: 5,
       height: 3,
@@ -356,13 +415,16 @@ it.each(['non-convergence', 'writer'] as const)(
       height: 23,
     });
     await f.doc.undo.undoAsync();
-    expect(f.graph.getNode(child.id)).toBeUndefined();
+    expect(f.graph.getNode(child.id), failure).toBeUndefined();
+    expect(f.doc.undo.undoStackLength, failure).toBe(baseline);
+    expect(f.localScene.isEmpty(), failure).toBe(true);
     expect(f.graph.getNode('parent')!.components.transform).toMatchObject({
       width: 150,
       height: 100,
     });
-  },
-);
+    f.system.update();
+  }
+});
 
 it.each([
   { count: 0, parent: true },
@@ -464,28 +526,6 @@ it.each(['local', 'remote'] as const)(
     }
   },
 );
-
-it('refreshes the scalar inverse for each Redo generation', async () => {
-  const f = await fixture();
-  await f.begin();
-  await f.finish();
-  f.doc.ephemeralLive(() =>
-    f.graph.updateComponent(
-      'parent',
-      'transform',
-      { width: 300.5 },
-      { preserveFractionalTransform: true },
-    ),
-  );
-  await f.doc.undo.undoAsync();
-  expect(f.graph.getNode('parent')!.components.transform.width).toBe(300.5);
-  for (let i = 0; i < 2; i++) {
-    await f.doc.undo.redoAsync();
-    expect(f.graph.getNode('parent')!.components.transform.width).toBe(70);
-    await f.doc.undo.undoAsync();
-    expect(f.graph.getNode('parent')!.components.transform.width).toBe(300.5);
-  }
-});
 
 it('does not seal an external same-valued field write made by a replaced write capability', async () => {
   const f = await fixture();

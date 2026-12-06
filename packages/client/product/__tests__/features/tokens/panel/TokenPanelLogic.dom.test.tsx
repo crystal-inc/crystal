@@ -60,15 +60,11 @@ afterEach(() => {
 });
 
 describe('Token panel task navigation', () => {
-  it('shows all effective tokens even after a set was inspected', async () => {
+  it('inspects and duplicates a group in a disabled set without switching themes', async () => {
     useActiveTokenSetStore.getState().filter('light');
-    await renderTokensPanel({ setup: seed });
+    const { user, doc } = await renderTokensPanel({ setup: seed });
     expect(screen.getByRole('button', { name: /^md/ })).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Set filter' })).toBeNull();
-  });
-
-  it('inspects a disabled set in management without changing the active theme', async () => {
-    const { user, doc } = await renderTokensPanel({ setup: seed });
     const before = doc.undo.undoStackLength;
     await user.click(screen.getByRole('button', { name: 'Manage' }));
     const sets = within(screen.getByRole('region', { name: 'Token sets' }));
@@ -80,6 +76,15 @@ describe('Token panel task navigation', () => {
       'light-theme',
     );
     expect(doc.undo.undoStackLength).toBe(before);
+
+    await user.click(
+      screen.getByRole('button', { name: 'Actions for group color' }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
+    await waitFor(() =>
+      expect(doc.tokenStore.getSet('dark')?.tokens.size).toBe(2),
+    );
+
     await user.click(screen.getByRole('button', { name: 'Back to Manage' }));
     await user.click(screen.getByRole('button', { name: 'Back to tokens' }));
     expect(screen.getByRole('button', { name: /^md/ })).toBeTruthy();
@@ -337,24 +342,6 @@ describe('Management completeness', () => {
     );
     expect(doc.tokenStore.getActiveTokenThemes().get('appearance')).toBe(
       'light-theme',
-    );
-  });
-
-  it('offers group operations for tokens in a disabled set', async () => {
-    const { user, doc } = await renderTokensPanel({ setup: seed });
-    await user.click(screen.getByRole('button', { name: 'Manage' }));
-    await user.click(
-      within(screen.getByRole('region', { name: 'Token sets' })).getByRole(
-        'button',
-        { name: 'Dark' },
-      ),
-    );
-    await user.click(
-      screen.getByRole('button', { name: 'Actions for group color' }),
-    );
-    await user.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
-    await waitFor(() =>
-      expect(doc.tokenStore.getSet('dark')?.tokens.size).toBe(2),
     );
   });
 

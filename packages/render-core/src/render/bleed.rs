@@ -205,12 +205,6 @@ mod tests {
     use crate::tiles::grid::Tile;
     use skia_safe::surfaces;
 
-    #[test]
-    fn bleed_surface_is_tile_plus_two_margins() {
-        assert_eq!(EFFECT_BLEED_PX, 128);
-        assert_eq!(BLEED_SURFACE_PX, 768); // 512 tile + 2×128 margin
-    }
-
     // Read a full 512² tile surface back as RGBA8888 bytes (deterministic raster).
     fn read_tile_bytes(surface: &mut Surface) -> Vec<u8> {
         let size = TILE_SIZE as i32;

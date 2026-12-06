@@ -128,21 +128,27 @@ describe('buildTokenSections', () => {
     ]);
   });
 
-  it('orders Sections by the registry and omits empty types', () => {
-    const sections = buildTokenSections(ENTRIES, '');
-    expect(sections.map((s) => s.type)).toEqual(['color', 'spacing']);
-    expect(sections[0]!.count).toBe(4);
-    expect(sections[0]!.label).toBe('Color');
-  });
-
-  it('puts root tokens first, then one block per parent path in first-appearance order', () => {
-    const [color] = buildTokenSections(ENTRIES, '');
-    expect(color!.groups.map((g) => g.prefix)).toEqual(['', 'brand', 'text']);
-    expect(color!.groups[1]!.setIds).toEqual(['core', 'acme']);
-    expect(color!.groups[1]!.entries.map((e) => e.token.path)).toEqual([
-      'brand.primary',
-      'brand.secondary',
+  it('orders populated sections and groups without folding a root into its namesake group', () => {
+    const entries = [...ENTRIES, entry('brand', 'color', '#000000ff')];
+    const sections = buildTokenSections(entries, '');
+    expect(sections.map((section) => section.type)).toEqual([
+      'color',
+      'spacing',
     ]);
+    const [color] = sections;
+    expect(color).toMatchObject({ count: 5, label: 'Color' });
+    expect(
+      color!.groups.map((group) => [
+        group.prefix,
+        group.entries.map(({ token }) => token.path),
+      ]),
+    ).toEqual([
+      ['', ['ink', 'brand']],
+      ['brand', ['brand.primary', 'brand.secondary']],
+      ['text', ['text.muted']],
+    ]);
+    expect(color!.groups[1]!.setIds).toEqual(['core', 'acme']);
+    expect(buildTokenSections(entries, '   ')).toEqual(sections);
   });
 
   it('matches path and authored value, hiding Sections without matches', () => {
@@ -159,36 +165,10 @@ describe('buildTokenSections', () => {
     expect(
       buildTokenSections(ENTRIES, 'BRAND').flatMap((s) => s.groups),
     ).toHaveLength(1);
-    expect(() => buildTokenSections(ENTRIES, '(')).not.toThrow();
     expect(buildTokenSections(ENTRIES, '(')).toEqual([]);
     // A regex reading of `?` would make `d` optional and match `branprimary`-like text;
     // a literal reading matches nothing.
     expect(buildTokenSections(ENTRIES, 'brand?primary')).toEqual([]);
     expect(buildTokenSections(ENTRIES, 'd.pr')[0]!.count).toBe(1);
-  });
-
-  it('keeps a token whose path equals a group prefix apart from that group', () => {
-    const sections = buildTokenSections(
-      [
-        entry('brand', 'color', '#000000ff'),
-        entry('brand.primary', 'color', '#3b5bfdff'),
-      ],
-      '',
-    );
-    expect(
-      sections[0]!.groups.map((g) => [
-        g.prefix,
-        g.entries.map((e) => e.token.path),
-      ]),
-    ).toEqual([
-      ['', ['brand']],
-      ['brand', ['brand.primary']],
-    ]);
-  });
-
-  it('treats a whitespace-only query as no query', () => {
-    expect(buildTokenSections(ENTRIES, '   ')).toEqual(
-      buildTokenSections(ENTRIES, ''),
-    );
   });
 });

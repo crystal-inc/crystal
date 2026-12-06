@@ -3,6 +3,8 @@ name: "@repo/crystal-format architecture"
 description: "Architecture and API docs for @repo/crystal-format"
 globs: "packages/crystal-format/**"
 applyTo: "packages/crystal-format/**"
+paths:
+  - "packages/crystal-format/**"
 ---
 
 # @repo/crystal-format

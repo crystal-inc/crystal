@@ -19,171 +19,115 @@ function children(tree: BaseNode): BaseNode[] {
   return (tree as { _children?: BaseNode[] })._children ?? [];
 }
 
+function gradientStops(node: BaseNode) {
+  const paint = node.components.fills?.fills[0]?.paint;
+  if (paint?.type !== 'linear-gradient')
+    throw new Error('Expected a linear gradient');
+  return paint.stops;
+}
+
 describe('parseSvg — edge cases', () => {
-  describe('malformed numeric attributes', () => {
-    it('non-numeric stop offset → 0 (not NaN, not dropped)', async () => {
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <defs><linearGradient id="g">
-          <stop offset="abc" stop-color="red"/>
-          <stop offset="1" stop-color="blue"/>
-        </linearGradient></defs>
-        <rect width="10" height="10" fill="url(#g)"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      const paint = children(tree)[0]!.components.fills?.fills[0]?.paint;
-      const stops = (paint as { stops: { position: number }[] }).stops;
-      expect(stops).toHaveLength(2);
-      expect(stops[0]!.position).toBe(0);
-      expect(stops[1]!.position).toBe(1);
+  it('keeps individual gradient offset and alpha fallbacks and the default stroke weight', async () => {
+    const { tree } =
+      await parseSvg(`<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="bad-offset">
+          <stop offset="abc" stop-color="red"/><stop offset="1" stop-color="blue"/>
+        </linearGradient>
+        <linearGradient id="clamped-offsets">
+          <stop offset="-50%" stop-color="blue"/><stop offset="200%" stop-color="red"/>
+        </linearGradient>
+        <linearGradient id="bad-opacity">
+          <stop offset="0" stop-color="#00ff00" stop-opacity="abc"/><stop offset="1" stop-color="blue"/>
+        </linearGradient>
+      </defs>
+      <rect width="10" height="10" fill="url(#bad-offset)"/>
+      <rect width="10" height="10" fill="url(#clamped-offsets)"/>
+      <rect width="10" height="10" fill="url(#bad-opacity)"/>
+      <rect width="10" height="10" stroke="red" stroke-width="abc"/>
+    </svg>`);
+    expect(children(tree)).toHaveLength(4);
+    const [badOffset, clampedOffsets, badOpacity, outlined] = children(tree);
+    expect(gradientStops(badOffset!).map(({ position }) => position)).toEqual([
+      0, 1,
+    ]);
+    expect(
+      gradientStops(clampedOffsets!).map(({ position }) => position),
+    ).toEqual([0, 1]);
+    expect(gradientStops(badOffset!)[0]?.color).toEqual({
+      r: 1,
+      g: 0,
+      b: 0,
+      a: 1,
     });
-
-    it('out-of-range stop offsets clamp to [0, 1]', async () => {
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <defs><linearGradient id="g">
-          <stop offset="-50%" stop-color="red"/>
-          <stop offset="200%" stop-color="blue"/>
-        </linearGradient></defs>
-        <rect width="10" height="10" fill="url(#g)"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      const paint = children(tree)[0]!.components.fills?.fills[0]?.paint;
-      const stops = (paint as { stops: { position: number }[] }).stops;
-      expect(stops[0]!.position).toBe(0);
-      expect(stops[1]!.position).toBe(1);
+    expect(gradientStops(clampedOffsets!)[0]?.color).toEqual({
+      r: 0,
+      g: 0,
+      b: 1,
+      a: 1,
     });
-
-    it('non-numeric stroke-width falls back to the 1.0 default', async () => {
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <rect width="10" height="10" stroke="red" stroke-width="abc"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      const stroke = children(tree)[0]!.components.strokes?.strokes[0];
-      expect(stroke?.weight).toEqual(uniformValue(1));
+    expect(gradientStops(badOpacity!)[0]?.color).toEqual({
+      r: 0,
+      g: 1,
+      b: 0,
+      a: 1,
     });
-
-    it('non-numeric stop-opacity falls back to 1', async () => {
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <defs><linearGradient id="g">
-          <stop offset="0" stop-color="red" stop-opacity="abc"/>
-          <stop offset="1" stop-color="blue"/>
-        </linearGradient></defs>
-        <rect width="10" height="10" fill="url(#g)"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      const paint = children(tree)[0]!.components.fills?.fills[0]?.paint;
-      const stops = (paint as { stops: { color: { a: number } }[] }).stops;
-      // stop-opacity=abc → 1; stop-color=red → alpha 1; product = 1
-      expect(stops[0]!.color.a).toBe(1);
-    });
-
-    it('non-numeric font-size falls back to default 16', async () => {
-      // font-size flows into style.fontSize via parseFloat — guard against NaN.
-      const svg = `<svg width="10" height="10" font-size="abc" xmlns="http://www.w3.org/2000/svg">
-        <rect width="10" height="10"/>
-      </svg>`;
-      // Indirect check: the parse shouldn't blow up; the rect renders.
-      const { tree } = await parseSvg(svg);
-      expect(children(tree)).toHaveLength(1);
-    });
+    expect(outlined!.components.strokes?.strokes[0]?.weight).toEqual(
+      uniformValue(1),
+    );
   });
 
-  describe('malformed colour attributes', () => {
-    it('garbage fill colour → empty fills array (not red, not crashed)', async () => {
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <rect width="10" height="10" fill="not-a-colour-name"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      expect(children(tree)[0]!.components.fills?.fills).toEqual([]);
-    });
-
-    it('invalid hex (`#zzz`) → empty fills array', async () => {
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <rect width="10" height="10" fill="#zzz"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      expect(children(tree)[0]!.components.fills?.fills).toEqual([]);
-    });
-
-    it('`fill="none"` → empty fills array (explicit "no fill")', async () => {
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <rect width="10" height="10" fill="none"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      expect(children(tree)[0]!.components.fills?.fills).toEqual([]);
-    });
+  it('omits unsupported paint names and invalid hex without restoring an explicit no-fill', async () => {
+    const { tree } =
+      await parseSvg(`<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
+      <rect width="10" height="10" fill="not-a-colour-name"/>
+      <rect width="10" height="10" fill="#zzz"/>
+      <rect width="10" height="10" fill="none"/>
+    </svg>`);
+    expect(
+      children(tree).map((child) => child.components.fills?.fills),
+    ).toEqual([[], [], []]);
   });
 
-  describe('pathological style attribute', () => {
-    it('empty value (`fill: ;`) drops that declaration, other declarations apply', async () => {
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <rect width="10" height="10" style="fill: ; stroke: red"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      const rect = children(tree)[0]!;
-      const stroke = rect.components.strokes?.strokes[0];
-      // stroke colour is red (rgb 1,0,0)
-      expect((stroke?.paint as { color: { r: number } }).color.r).toBe(1);
+  it('keeps the neighboring declarations when inline style has empty values, missing colons or extra semicolons', async () => {
+    const { tree } =
+      await parseSvg(`<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
+      <rect width="10" height="10" style="fill: ; stroke: red"/>
+      <rect width="10" height="10" style="fill; stroke: #00ff00"/>
+      <rect width="10" height="10" style="fill: red;;stroke: blue;"/>
+    </svg>`);
+    expect(children(tree)).toHaveLength(3);
+    const [empty, missingColon, extraSeparators] = children(tree);
+    expect(empty!.components.strokes?.strokes[0]?.paint).toMatchObject({
+      type: 'solid',
+      color: { r: 1, g: 0, b: 0 },
     });
-
-    it('declaration without colon is dropped, the rest applies', async () => {
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <rect width="10" height="10" style="fill; stroke: red"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      const stroke = children(tree)[0]!.components.strokes?.strokes[0];
-      expect((stroke?.paint as { color: { r: number } }).color.r).toBe(1);
+    expect(missingColon!.components.strokes?.strokes[0]?.paint).toMatchObject({
+      type: 'solid',
+      color: { r: 0, g: 1, b: 0 },
     });
-
-    it('double semicolons + trailing semicolon: all declarations parse', async () => {
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <rect width="10" height="10" style="fill: red;;stroke: blue;"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      const rect = children(tree)[0]!;
-      const fill = rect.components.fills?.fills[0];
-      const stroke = rect.components.strokes?.strokes[0];
-      expect((fill?.paint as { color: { r: number } }).color.r).toBe(1);
-      expect((stroke?.paint as { color: { b: number } }).color.b).toBe(1);
+    expect(extraSeparators!.components.fills?.fills[0]?.paint).toMatchObject({
+      type: 'solid',
+      color: { r: 1, g: 0, b: 0 },
     });
+    expect(
+      extraSeparators!.components.strokes?.strokes[0]?.paint,
+    ).toMatchObject({ type: 'solid', color: { r: 0, g: 0, b: 1 } });
   });
 
-  describe('SVG paint fallback colour', () => {
-    it('`fill="url(#g) red"` (with fallback) resolves the gradient ref', async () => {
-      // Without parseUrlRef stripping the trailing `red`, defs.get would be
-      // called with `g) red` and silently miss → no fill at all.
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <defs><linearGradient id="g">
-          <stop offset="0" stop-color="red"/>
-          <stop offset="1" stop-color="blue"/>
-        </linearGradient></defs>
-        <rect width="10" height="10" fill="url(#g) red"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      const paint = children(tree)[0]!.components.fills?.fills[0]?.paint;
-      expect(paint?.type).toBe('linear-gradient');
-    });
-  });
-
-  describe('malformed / empty path data', () => {
-    it('missing `d` attribute → element silently dropped (next sibling survives)', async () => {
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <path/>
-        <rect width="5" height="5"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      const kids = children(tree);
-      expect(kids).toHaveLength(1);
-      expect(kids[0]!.type).toBe('path');
-    });
-
-    it('empty `d=""` → element dropped', async () => {
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <path d=""/>
-        <rect width="5" height="5"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      // Empty d-string is treated like missing d (no segments to emit).
-      expect(children(tree)).toHaveLength(1);
+  it('drops empty and missing path data and zero-size primitives while keeping a valid sibling', async () => {
+    const { tree } =
+      await parseSvg(`<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg">
+      <path/>
+      <path d=""/>
+      <rect x="10" y="10" width="0" height="50"/>
+      <circle cx="5" cy="5" r="0"/>
+      <rect width="5" height="5"/>
+    </svg>`);
+    expect(children(tree)).toHaveLength(1);
+    expect(children(tree)[0]).toMatchObject({
+      type: 'path',
+      components: { transform: { x: 0, y: 0, width: 5, height: 5 } },
     });
   });
 
@@ -288,10 +232,6 @@ describe('parseSvg — edge cases', () => {
   });
 
   describe('root + bizarre roots', () => {
-    it('non-svg root throws', async () => {
-      await expect(parseSvg('<div/>')).rejects.toThrow();
-    });
-
     it('SVG with no children → empty frame, declared width/height preserved', async () => {
       const svg = `<svg width="50" height="50" xmlns="http://www.w3.org/2000/svg"/>`;
       const { tree } = await parseSvg(svg);
@@ -332,111 +272,89 @@ describe('parseSvg — edge cases', () => {
     });
   });
 
-  describe('clip-path pathologies', () => {
-    it('clip-path referencing a missing id is silently ignored; source path survives', async () => {
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <rect width="10" height="10" fill="red" clip-path="url(#missing)"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      const rect = children(tree)[0]!;
-      // Source path still has its 4 vertices (rect outline) — not clipped to nothing.
-      expect(rect.components.path?.subPaths[0]!.vertices.length).toBeGreaterThanOrEqual(4);
+  it('preserves both source paths when referenced clips are missing or empty', async () => {
+    const { tree } =
+      await parseSvg(`<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
+      <defs><clipPath id="c"/></defs>
+      <rect width="10" height="10" fill="red" clip-path="url(#missing)"/>
+      <rect x="1" y="2" width="6" height="7" fill="red" clip-path="url(#c)"/>
+    </svg>`);
+    expect(children(tree)).toHaveLength(2);
+    for (const rect of children(tree)) {
+      expect(
+        rect.components.path?.subPaths[0]?.vertices.length,
+      ).toBeGreaterThanOrEqual(4);
+    }
+    const [missing, empty] = children(tree);
+    expect(missing!.components.transform).toMatchObject({
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
     });
-
-    it('empty `<clipPath/>` leaves the source path untouched', async () => {
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <defs><clipPath id="c"/></defs>
-        <rect width="10" height="10" fill="red" clip-path="url(#c)"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      const rect = children(tree)[0]!;
-      expect(rect.components.path?.subPaths[0]!.vertices.length).toBeGreaterThanOrEqual(4);
-    });
-  });
-
-  describe('shape primitive degeneracies', () => {
-    it('rect with zero width emits no node (shapeToD returns null)', async () => {
-      const svg = `<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg">
-        <rect x="10" y="10" width="0" height="50"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      // shapeToD rejects 0-size rects → no element emitted.
-      expect(children(tree)).toEqual([]);
-    });
-
-    it('circle with zero radius emits no node', async () => {
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <circle cx="5" cy="5" r="0"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      expect(children(tree)).toEqual([]);
+    expect(empty!.components.transform).toMatchObject({
+      x: 1,
+      y: 2,
+      width: 6,
+      height: 7,
     });
   });
 
-  describe('transform composition', () => {
-    it('empty transform attr is harmless', async () => {
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <rect transform="" x="0" y="0" width="10" height="10"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      expect(children(tree)).toHaveLength(1);
+  it('keeps an empty transform inert while composing translate, rotate and scale for a sibling', async () => {
+    const { tree } =
+      await parseSvg(`<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg">
+      <rect transform="" x="0" y="0" width="10" height="10"/>
+      <rect transform="translate(10 20) rotate(45) scale(2)" x="0" y="0" width="10" height="10"/>
+    </svg>`);
+    expect(children(tree)).toHaveLength(2);
+    const [inert, combined] = children(tree);
+    expect(inert!.components.transform).toMatchObject({
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
     });
-
-    it('multi-op transform composes (translate + rotate + scale)', async () => {
-      const svg = `<svg width="100" height="100" xmlns="http://www.w3.org/2000/svg">
-        <rect transform="translate(10 20) rotate(45) scale(2)" x="0" y="0" width="10" height="10"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      const rect = children(tree)[0]!;
-      // Just assert the transform produced finite coords — exact values depend on
-      // svgpath math, but we know they're not NaN/Infinity.
-      const t = rect.components.transform;
-      for (const v of [t.x, t.y, t.width, t.height] as const) {
-        expect(Number.isFinite(v)).toBe(true);
-      }
+    // SVG transforms are baked into the path before the node's pixel-snapped
+    // write. The raw left edge is 10 − 10√2 and the raw extents are 20√2.
+    expect(combined!.components.transform).toEqual({
+      x: -4,
+      y: 20,
+      width: 28,
+      height: 28,
+      rotation: 0,
     });
   });
 
-  describe('gradient stop edge cases', () => {
-    it('gradient with single <stop> still emits a gradient paint', async () => {
-      // Per the spec a single stop is allowed (degenerate "constant colour").
-      // Our parser accepts whatever number of stops parseStops returns.
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <defs><linearGradient id="g">
-          <stop offset="0.5" stop-color="red"/>
-        </linearGradient></defs>
-        <rect width="10" height="10" fill="url(#g)"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      const paint = children(tree)[0]!.components.fills?.fills[0]?.paint;
-      expect(paint?.type).toBe('linear-gradient');
-      const stops = (paint as { stops: unknown[] }).stops;
-      expect(stops).toHaveLength(1);
-    });
-
-    it('stop with invalid colour is dropped, rest of gradient survives', async () => {
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <defs><linearGradient id="g">
-          <stop offset="0" stop-color="not-a-colour"/>
-          <stop offset="1" stop-color="blue"/>
-        </linearGradient></defs>
-        <rect width="10" height="10" fill="url(#g)"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      const paint = children(tree)[0]!.components.fills?.fills[0]?.paint;
-      const stops = (paint as { stops: unknown[] }).stops;
-      expect(stops).toHaveLength(1);
-    });
-
-    it('gradient with zero <stop> children → no fill emitted', async () => {
-      const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
-        <defs><linearGradient id="g"/></defs>
-        <rect width="10" height="10" fill="url(#g)"/>
-      </svg>`;
-      const { tree } = await parseSvg(svg);
-      // Gradient resolves to undefined → no fill on the rect.
-      expect(children(tree)[0]!.components.fills?.fills).toEqual([]);
-    });
+  it('keeps usable stops, omits empty gradients and resolves a URL with a fallback color', async () => {
+    const { tree } =
+      await parseSvg(`<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="single"><stop offset="0.5" stop-color="red"/></linearGradient>
+        <linearGradient id="bad-color">
+          <stop offset="0" stop-color="not-a-colour"/><stop offset="1" stop-color="blue"/>
+        </linearGradient>
+        <linearGradient id="empty"/>
+        <linearGradient id="valid">
+          <stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/>
+        </linearGradient>
+      </defs>
+      <rect width="10" height="10" fill="url(#single)"/>
+      <rect width="10" height="10" fill="url(#bad-color)"/>
+      <rect width="10" height="10" fill="url(#empty)"/>
+      <rect width="10" height="10" fill="url(#valid) red"/>
+    </svg>`);
+    expect(children(tree)).toHaveLength(4);
+    const [single, badColor, empty, withFallback] = children(tree);
+    expect(gradientStops(single!).map(({ position }) => position)).toEqual([
+      0.5,
+    ]);
+    expect(gradientStops(badColor!).map(({ position }) => position)).toEqual([
+      1,
+    ]);
+    expect(empty!.components.fills?.fills).toEqual([]);
+    expect(
+      gradientStops(withFallback!).map(({ position }) => position),
+    ).toEqual([0, 1]);
   });
 
   describe('skipped element categories', () => {

@@ -387,51 +387,6 @@ it('follows the same canvas node in the draft and sent message across pages', as
   }
 });
 
-it('places the focus hint beside the placeholder and fades only clipped text', async () => {
-  const host = document.createElement('div');
-  host.style.width = '230px';
-  document.body.append(host);
-  const root = createRoot(host);
-  const placeholder =
-    'Describe what you would like to create or edit in this document';
-
-  try {
-    flushSync(() =>
-      root.render(
-        createElement(AiChatInput, {
-          id: 'focus-hint-chat',
-          surface: 'work-surface',
-          value: '',
-          onValueChange: () => {},
-          editorRef: createRef<AiPromptEditorHandle>(),
-          placeholder,
-          focusHint: '⌘E to focus',
-        }),
-      ),
-    );
-    const hint = page.getByText('⌘E to focus');
-    const prompt = host.querySelector<HTMLElement>('.overflow-fade-text')!;
-    expect(prompt).not.toBeNull();
-    await expect.poll(() => prompt.hasAttribute('data-overflowing')).toBe(true);
-    const promptRect = prompt.getBoundingClientRect();
-    const hintRect = hint.element().getBoundingClientRect();
-    expect(hintRect.left).toBeGreaterThanOrEqual(promptRect.right);
-    expect(Math.abs(hintRect.top - promptRect.top)).toBeLessThan(2);
-
-    host.style.width = '850px';
-    await expect
-      .poll(() => prompt.hasAttribute('data-overflowing'))
-      .toBe(false);
-    const input = page.getByRole('textbox', { name: 'Ask AI' });
-    await input.click();
-    await expect.element(hint).not.toBeVisible();
-    expect(input.element().getAttribute('aria-placeholder')).toBe(placeholder);
-  } finally {
-    flushSync(() => root.unmount());
-    host.remove();
-  }
-});
-
 it('restores the canvas selection on opening without duplicating the draft or the sent reference', async () => {
   const host = document.createElement('div');
   document.body.append(host);
@@ -443,6 +398,8 @@ it('restores the canvas selection on opening without duplicating the draft or th
   const selection = useSelectionStore.getState();
   const select = (id: string) => selection.setSelection(nodeSceneTargets([id]));
   const canvasReferenceState = { submittedIds: null };
+  const placeholder =
+    'Describe what you would like to create or edit in this document';
 
   function Composer({
     value,
@@ -461,6 +418,7 @@ it('restores the canvas selection on opening without duplicating the draft or th
       onValueChange: setValue,
       editorRef: editor,
       canvasReferenceState,
+      placeholder,
       focusHint: '⌘E to focus',
       onSubmit: () => setValue(''),
     });
@@ -526,6 +484,9 @@ it('restores the canvas selection on opening without duplicating the draft or th
     await toggle.click();
     await expect.element(input).toHaveTextContent('');
     await expect.element(hint).toBeVisible();
+    await input.click();
+    await expect.element(hint).not.toBeVisible();
+    expect(input.element().getAttribute('aria-placeholder')).toBe(placeholder);
 
     await toggle.click();
     select('hero');

@@ -67,19 +67,20 @@ describe('container', () => {
     }
   });
 
-  it.each([
-    ['subsetTag', 10],
-    ['unicodeRanges', null],
-    ['unicodeRanges', [[0]]],
-    ['unicodeRanges', [[-1, 127]]],
-    ['unicodeRanges', [[128, 127]]],
-    ['unicodeRanges', [[0, 0x110000]]],
-    ['axes', null],
-    ['axes', { wght: '400' }],
-    ['axes', { wght: null }],
-    ['bundled', 'yes'],
-    ['isFallback', 1],
-  ])('rejects invalid optional font metadata %s=%j', (key, value) => {
+  it('rejects invalid optional font metadata', () => {
+    const invalidMetadata = [
+      ['subsetTag', 10],
+      ['unicodeRanges', null],
+      ['unicodeRanges', [[0]]],
+      ['unicodeRanges', [[-1, 127]]],
+      ['unicodeRanges', [[128, 127]]],
+      ['unicodeRanges', [[0, 0x110000]]],
+      ['axes', null],
+      ['axes', { wght: '400' }],
+      ['axes', { wght: null }],
+      ['bundled', 'yes'],
+      ['isFallback', 1],
+    ] as const;
     const bytes = pack({
       text: 'x',
       images: new Map(),
@@ -96,15 +97,18 @@ describe('container', () => {
     const entries = unzipSync(bytes);
     const parsed = unpack(bytes);
     if (!parsed.ok) throw Error(parsed.error);
-    const manifest = {
-      ...parsed.manifest,
-      fonts: parsed.manifest.fonts.map((font) => ({
-        ...font,
-        [String(key)]: value,
-      })),
-    };
-    entries['manifest.json'] = strToU8(JSON.stringify(manifest));
-    expect(unpack(zipSync(entries))).toMatchObject({ ok: false });
+
+    for (const [key, value] of invalidMetadata) {
+      const manifest = {
+        ...parsed.manifest,
+        fonts: parsed.manifest.fonts.map((font) => ({ ...font, [key]: value })),
+      };
+      const invalid = zipSync({
+        ...entries,
+        'manifest.json': strToU8(JSON.stringify(manifest)),
+      });
+      expect(unpack(invalid), `${key}=${JSON.stringify(value)}`).toMatchObject({ ok: false });
+    }
   });
 
   it('packs and unpacks text, images and fonts with verified hashes', () => {

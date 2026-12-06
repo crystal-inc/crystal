@@ -83,23 +83,6 @@ describe('DirtyTracker', () => {
     keys.mockRestore();
   });
 
-  it('starts clean', () => {
-    const dt = new DirtyTracker(mockProvider());
-    const flags = dt.flush();
-    expect(flags.isEmpty).toBe(true);
-    expect(flags.nodes.size).toBe(0);
-  });
-
-  it('markAll sets all dirty', () => {
-    const dt = new DirtyTracker(mockProvider());
-    dt.markAll();
-    const flags = dt.flush();
-    expect(flags.isEmpty).toBe(false);
-    expect(flags.nodes.has('__all__')).toBe(true);
-    expect(flags.viewport).toBe(true);
-    expect(flags.selection).toBe(true);
-  });
-
   it('names the ids an overlay alone made dirty', () => {
     const dt = new DirtyTracker(mockProvider());
     dt.markOverlayNode('preview-only');
@@ -115,47 +98,35 @@ describe('DirtyTracker', () => {
     expect(dt.flush().overlayOnlyNodes).toBeUndefined();
   });
 
-  it('flush resets flags', () => {
-    const dt = new DirtyTracker(mockProvider());
-    dt.markAll();
-    dt.flush();
-    const flags = dt.flush();
-    expect(flags.isEmpty).toBe(true);
-    expect(flags.nodes.size).toBe(0);
-  });
+  it('starts clean, drains precise and full marks, and retains later work', () => {
+    const tracker = new DirtyTracker(mockProvider());
+    expect(tracker.hasPending()).toBe(false);
+    const initial = tracker.flush();
+    expect(initial.isEmpty).toBe(true);
+    expect(initial.nodes.size).toBe(0);
 
-  describe('hasPending', () => {
-    it('is false on a fresh tracker', () => {
-      const dt = new DirtyTracker(mockProvider());
-      expect(dt.hasPending()).toBe(false);
-    });
+    tracker.markNode('n1');
+    expect(tracker.hasPending()).toBe(true);
+    const precise = tracker.flush();
+    expect(precise.isEmpty).toBe(false);
+    expect(precise.nodes).toEqual(new Set(['n1']));
+    expect(tracker.hasPending()).toBe(false);
 
-    it('is true after markAll and false again after flush', () => {
-      const dt = new DirtyTracker(mockProvider());
-      dt.markAll();
-      expect(dt.hasPending()).toBe(true);
-      dt.flush();
-      expect(dt.hasPending()).toBe(false);
-    });
+    tracker.markAll();
+    expect(tracker.hasPending()).toBe(true);
+    const full = tracker.flush();
+    expect(full.isEmpty).toBe(false);
+    expect(full.nodes.has('__all__')).toBe(true);
+    expect(full.viewport).toBe(true);
+    expect(full.selection).toBe(true);
+    expect(tracker.hasPending()).toBe(false);
+    const drained = tracker.flush();
+    expect(drained.isEmpty).toBe(true);
+    expect(drained.nodes.size).toBe(0);
 
-    it('is true after markNode and false again after flush', () => {
-      const dt = new DirtyTracker(mockProvider());
-      dt.markNode('n1');
-      expect(dt.hasPending()).toBe(true);
-      dt.flush();
-      expect(dt.hasPending()).toBe(false);
-    });
-
-    it('reflects a markAll fired AFTER a flush (error-recovery path)', () => {
-      const dt = new DirtyTracker(mockProvider());
-      dt.markAll();
-      dt.flush();
-      expect(dt.hasPending()).toBe(false);
-      // Simulate LodSystem.update / error-recovery markAll happening after the
-      // frame's flush — the tracker must report pending so the loop re-arms.
-      dt.markAll();
-      expect(dt.hasPending()).toBe(true);
-    });
+    // Recovery can queue more work after the current frame already flushed.
+    tracker.markAll();
+    expect(tracker.hasPending()).toBe(true);
   });
 
   it('detects scene version change via poll', () => {
@@ -174,15 +145,6 @@ describe('DirtyTracker', () => {
     dt.poll();
     const flags = dt.flush();
     expect(flags.nodes.has('__all__')).toBe(true);
-  });
-
-  it('markNode marks a specific node dirty', () => {
-    const dt = new DirtyTracker(mockProvider());
-    dt.markNode('node_1');
-    const flags = dt.flush();
-    expect(flags.isEmpty).toBe(false);
-    expect(flags.nodes.has('node_1')).toBe(true);
-    expect(flags.nodes.has('__all__')).toBe(false);
   });
 
   it('markNodeComponents queues exact touches that a full update dominates', () => {

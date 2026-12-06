@@ -7,7 +7,7 @@ import {
 } from '@/features/editor/core/browser/browserContent';
 import type { BrowserHost, BrowserState } from '@/platform/BrowserHost';
 
-it('owns a local frame document in a browser tab and releases its guest on close', async () => {
+it('keeps preview HTML ephemeral through native creation, close, and a failed start', async () => {
   const closed = vi.fn(async () => {});
   const state: BrowserState = {
     url: null,
@@ -25,11 +25,15 @@ it('owns a local frame document in a browser tab and releases its guest on close
     picking: false,
     selection: null,
   };
+  let nativeFailure: Error | undefined;
   const host: BrowserHost = {
     openExternal: vi.fn(async () => {}),
     create: vi.fn(() => ({
-      readiness: Promise.resolve(),
-      getSnapshot: () => state,
+      readiness: nativeFailure
+        ? Promise.reject(nativeFailure)
+        : Promise.resolve(),
+      getSnapshot: () =>
+        nativeFailure ? { ...state, error: nativeFailure.message } : state,
       subscribe: () => () => {},
       navigate: async () => {},
       back: async () => {},
@@ -46,14 +50,16 @@ it('owns a local frame document in a browser tab and releases its guest on close
     title: 'Hero',
     html: '<!doctype html><title>Hero</title><main>Text</main>',
   };
-  const content = createBrowserPreviewContent(
-    host,
-    (next) => {
-      request = next;
-      return null;
-    },
-    document,
-  )!;
+  const preview = () =>
+    createBrowserPreviewContent(
+      host,
+      (next) => {
+        request = next;
+        return null;
+      },
+      document,
+    )!;
+  const content = preview();
   expect(content.adapter.descriptor.resource.kind).toBe('browser');
   expect(content.adapter.descriptor.paneId).toBe('side');
   expect(host.create).not.toHaveBeenCalled();
@@ -81,69 +87,33 @@ it('owns a local frame document in a browser tab and releases its guest on close
   content.close();
   expect(closed).toHaveBeenCalledOnce();
   expect(host.openExternal).not.toHaveBeenCalled();
-});
 
-it('keeps a preview ephemeral during initialization and after native creation failure', async () => {
-  const blank: BrowserState = {
-    url: null,
-    title: '',
-    loading: false,
-    canGoBack: false,
-    canGoForward: false,
-    error: 'Guest unavailable',
-    errorUrl: null,
-    notice: null,
-    focused: false,
-    profilePersistent: false,
-    documentId: 0,
-    picking: false,
-    selection: null,
-  };
-  const host: BrowserHost = {
-    openExternal: async () => {},
-    create: () => ({
-      readiness: Promise.reject(new Error('Guest unavailable')),
-      getSnapshot: () => blank,
-      subscribe: () => () => {},
-      navigate: async () => {},
-      back: async () => {},
-      forward: async () => {},
-      reload: async () => {},
-      stop: async () => {},
-      focus: async () => {},
-      updateView: async () => {},
-      close: async () => {},
-    }),
-  };
-  let request!: BrowserContentRequest;
-  const content = createBrowserPreviewContent(
-    host,
-    (next) => {
-      request = next;
-      return null;
-    },
-    { html: '<title>Hero</title>', title: 'Hero' },
-  )!;
+  nativeFailure = new Error('Guest unavailable');
+  const unavailable = preview();
   request.start(() => {});
-  expect(content.adapter.captureViewState!()).toMatchObject({ preview: true });
-  await request.getRuntimeSnapshot().session!.readiness.catch(() => {});
-  const saved = content.adapter.captureViewState!();
-  expect(saved).toMatchObject({ preview: true });
+  expect(unavailable.adapter.captureViewState!()).toMatchObject({
+    preview: true,
+  });
+  await expect(request.getRuntimeSnapshot().session!.readiness).rejects.toBe(
+    nativeFailure,
+  );
+  const failedSaved = unavailable.adapter.captureViewState!();
+  expect(failedSaved).toMatchObject({ preview: true });
   expect(
     restoreBrowserContent(
       {
         descriptor: {
-          ...content.adapter.descriptor,
-          resource: { ...content.adapter.descriptor.resource },
+          ...unavailable.adapter.descriptor,
+          resource: { ...unavailable.adapter.descriptor.resource },
         },
         title: 'Hero',
-        viewState: saved,
+        viewState: failedSaved,
       },
       host,
       () => null,
     ),
   ).toBeNull();
-  content.close();
+  unavailable.close();
 });
 
 it('persists the code project identity without keeping a stale preview URL', async () => {
@@ -201,16 +171,10 @@ it('persists the code project identity without keeping a stale preview URL', asy
   next.close();
 });
 
-it.each([
-  'browser',
-  'project',
-  'canvas-preview',
-  'restored-browser',
-  'restored-project',
-] as const)(
-  'publishes stable metadata for a %s and replaces it only when its displayed fields change',
+it.each(['browser', 'project', 'canvas-preview'] as const)(
+  'publishes stable metadata throughout the %s lifecycle, including supported restoration',
   async (kind) => {
-    let native: BrowserState = {
+    const initialNative: BrowserState = {
       url: null,
       title: 'Page title',
       loading: false,
@@ -225,6 +189,7 @@ it.each([
       picking: false,
       selection: null,
     };
+    let native = initialNative;
     const listeners = new Set<() => void>();
     const host: BrowserHost = {
       async openExternal() {},
@@ -252,8 +217,8 @@ it.each([
       request = next;
       return null;
     };
-    const project = kind === 'project' || kind === 'restored-project';
-    let content =
+    const project = kind === 'project';
+    const content =
       kind === 'canvas-preview'
         ? createBrowserPreviewContent(host, render, {
             title: 'Canvas preview',
@@ -265,7 +230,41 @@ it.each([
               ? { codeProject: { id: 'project', name: 'Storefront' } }
               : {}),
           })!;
-    if (kind === 'restored-browser' || kind === 'restored-project') {
+    const assertMetadata = async (browser: typeof content) => {
+      const initial = browser.adapter.getMetadata!();
+      expect(browser.adapter.getMetadata!()).toBe(initial);
+      request.start(() => {});
+      await request.getRuntimeSnapshot().session!.readiness;
+      const loaded = browser.adapter.getMetadata!();
+      expect(loaded).toEqual({
+        title: project ? 'Storefront' : 'Page title',
+        loading: false,
+      });
+      expect(browser.adapter.getMetadata!()).toBe(loaded);
+      const publish = (change: Partial<BrowserState>) => {
+        native = { ...native, ...change };
+        for (const listener of listeners) listener();
+      };
+      publish({ focused: true });
+      expect(browser.adapter.getMetadata!()).toBe(loaded);
+      publish({ title: 'Renamed page' });
+      const renamed = browser.adapter.getMetadata!();
+      expect(renamed.title).toBe(project ? 'Storefront' : 'Renamed page');
+      if (project) expect(renamed).toBe(loaded);
+      else expect(renamed).not.toBe(loaded);
+      publish({ loading: true });
+      const loading = browser.adapter.getMetadata!();
+      expect(loading).not.toBe(renamed);
+      expect(loading.loading).toBe(true);
+      expect(renamed.loading).toBe(false);
+      expect(browser.adapter.getMetadata!()).toBe(loading);
+      browser.close();
+      expect(listeners.size).toBe(0);
+      expect(browser.adapter.getMetadata!()).toBe(initial);
+      publish({ title: 'Late native update', loading: false });
+      expect(browser.adapter.getMetadata!()).toBe(initial);
+    };
+    try {
       const saved = {
         descriptor: {
           ...content.adapter.descriptor,
@@ -274,42 +273,16 @@ it.each([
         title: content.title,
         viewState: content.adapter.captureViewState!(),
       };
-      content.close();
-      content = restoreBrowserContent(saved, host, render)!;
-    }
-    try {
-      const initial = content.adapter.getMetadata!();
-      expect(content.adapter.getMetadata!()).toBe(initial);
-      request.start(() => {});
-      await request.getRuntimeSnapshot().session!.readiness;
-      const loaded = content.adapter.getMetadata!();
-      expect(loaded).toEqual({
-        title: project ? 'Storefront' : 'Page title',
-        loading: false,
-      });
-      expect(content.adapter.getMetadata!()).toBe(loaded);
-      const publish = (change: Partial<BrowserState>) => {
-        native = { ...native, ...change };
-        for (const listener of listeners) listener();
-      };
-      publish({ focused: true });
-      expect(content.adapter.getMetadata!()).toBe(loaded);
-      publish({ title: 'Renamed page' });
-      const renamed = content.adapter.getMetadata!();
-      expect(renamed.title).toBe(project ? 'Storefront' : 'Renamed page');
-      if (project) expect(renamed).toBe(loaded);
-      else expect(renamed).not.toBe(loaded);
-      publish({ loading: true });
-      const loading = content.adapter.getMetadata!();
-      expect(loading).not.toBe(renamed);
-      expect(loading.loading).toBe(true);
-      expect(renamed.loading).toBe(false);
-      expect(content.adapter.getMetadata!()).toBe(loading);
-      content.close();
-      expect(listeners.size).toBe(0);
-      expect(content.adapter.getMetadata!()).toBe(initial);
-      publish({ title: 'Late native update', loading: false });
-      expect(content.adapter.getMetadata!()).toBe(initial);
+      await assertMetadata(content);
+      if (kind !== 'canvas-preview') {
+        native = initialNative;
+        const restored = restoreBrowserContent(saved, host, render)!;
+        try {
+          await assertMetadata(restored);
+        } finally {
+          restored.close();
+        }
+      }
     } finally {
       content.close();
     }

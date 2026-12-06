@@ -257,29 +257,7 @@ interface Setup {
   pressKeyup(event: KeyboardEvent): void;
 }
 
-function setup(
-  initialSelection: string[] = [],
-  opts: {
-    hitTestLabel?: (x: number, y: number) => string | null;
-    hitTestWorkingIndicator?: (x: number, y: number) => string | null;
-    editingPath?: boolean;
-    initializeHandler?: boolean;
-    undoable?: boolean;
-  } = {},
-): Setup {
-  const ydoc = opts.undoable ? new Y.Doc() : null;
-  const yNodes = ydoc?.getMap<Y.Map<unknown>>('nodes') ?? null;
-  const graphOrigin = { kind: 'selection-handler-test' };
-  const graph =
-    ydoc && yNodes
-      ? new SceneGraph(ydoc, yNodes, graphOrigin)
-      : createStandaloneSceneGraph();
-  const undo = yNodes
-    ? new Y.UndoManager(yNodes, {
-        trackedOrigins: new Set([graphOrigin]),
-        captureTimeout: 0,
-      })
-    : null;
+function addSelectionSceneNodes(graph: SceneGraph): void {
   // Two well-separated rects so a click on (50, 50) hits 'a' and a click on
   // (220, 220) hits 'b'. The marquee handoff in test 2 stays inside 'a'.
   graph.addNode({
@@ -303,6 +281,33 @@ function setup(
     }),
     id: 'f',
   });
+}
+
+function setup(
+  initialSelection: string[] = [],
+  opts: {
+    hitTestLabel?: (x: number, y: number) => string | null;
+    hitTestWorkingIndicator?: (x: number, y: number) => string | null;
+    editingPath?: boolean;
+    initializeHandler?: boolean;
+    undoable?: boolean;
+    graph?: SceneGraph;
+  } = {},
+): Setup {
+  const ydoc = opts.undoable ? new Y.Doc() : null;
+  const yNodes = ydoc?.getMap<Y.Map<unknown>>('nodes') ?? null;
+  const graphOrigin = { kind: 'selection-handler-test' };
+  const graph =
+    ydoc && yNodes
+      ? new SceneGraph(ydoc, yNodes, graphOrigin)
+      : (opts.graph ?? createStandaloneSceneGraph());
+  const undo = yNodes
+    ? new Y.UndoManager(yNodes, {
+        trackedOrigins: new Set([graphOrigin]),
+        captureTimeout: 0,
+      })
+    : null;
+  if (!opts.graph) addSelectionSceneNodes(graph);
   if (opts.editingPath) {
     graph.addNode({
       ...createNode('path', {
@@ -1262,77 +1267,120 @@ describe('SelectionHandler — async transform terminal serialization', () => {
   });
 });
 
+async function withColdShiftHandler(
+  graph: SceneGraph,
+  selectedIds: string[],
+  action: (fixture: Setup) => Promise<void>,
+): Promise<void> {
+  const fixture = setup(selectedIds, { graph });
+  try {
+    await action(fixture);
+  } finally {
+    fixture.handler.destroy();
+  }
+}
+
 describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
-  it('shift-click + pointerup (no movement) → toggleSelect', () => {
-    const { handler, state, canvas, selectedIds } = setup([]);
+  it('shift-click selects on release and toggles only that member back out', async () => {
+    const graph = createStandaloneSceneGraph();
+    addSelectionSceneNodes(graph);
+    try {
+      await withColdShiftHandler(graph, [], async ({ handler, state, canvas, selectedIds }) => {
+        handler.onPointerDown(
+          pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }),
+          canvas,
+        );
+        expect(state.toggleSelect).not.toHaveBeenCalled();
+        expect(state.select).not.toHaveBeenCalled();
 
-    handler.onPointerDown(
-      pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }),
-      canvas,
-    );
-    expect(state.toggleSelect).not.toHaveBeenCalled();
-    expect(state.select).not.toHaveBeenCalled();
+        await handler.onPointerUp(
+          pointerEvent('pointerup', { clientX: 50, clientY: 50, shiftKey: true }),
+          canvas,
+        );
 
-    handler.onPointerUp(
-      pointerEvent('pointerup', { clientX: 50, clientY: 50, shiftKey: true }),
-      canvas,
-    );
+        expect(state.toggleSelect).toHaveBeenCalledTimes(1);
+        expect(state.toggleSelect).toHaveBeenCalledWith(
+          nodeSceneTarget('a'),
+          'preview',
+        );
+        expect(selectedIds.has('a')).toBe(true);
+      });
 
-    expect(state.toggleSelect).toHaveBeenCalledTimes(1);
-    expect(state.toggleSelect).toHaveBeenCalledWith(
-      nodeSceneTarget('a'),
-      'preview',
-    );
-    expect(selectedIds.has('a')).toBe(true);
+      await withColdShiftHandler(graph, ['a', 'b'], async ({ handler, state, canvas, selectedIds }) => {
+        handler.onPointerDown(
+          pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }),
+          canvas,
+        );
+        await handler.onPointerUp(
+          pointerEvent('pointerup', { clientX: 50, clientY: 50, shiftKey: true }),
+          canvas,
+        );
+
+        expect(state.toggleSelect).toHaveBeenCalledWith(
+          nodeSceneTarget('a'),
+          'preview',
+        );
+        expect(selectedIds.has('a')).toBe(false);
+        expect(selectedIds.has('b')).toBe(true);
+      });
+    } finally {
+      graph.destroy();
+    }
   });
 
-  it('shift-click on an already-selected node + pointerup → toggleSelect removes it', () => {
-    const { handler, state, canvas, selectedIds } = setup(['a', 'b']);
+  it('leaves selection alone on Shift cancellation and extends it after real marquee travel', async () => {
+    const graph = createStandaloneSceneGraph();
+    addSelectionSceneNodes(graph);
+    try {
+      await withColdShiftHandler(graph, ['b'], async ({ handler, state, canvas, selectedIds }) => {
+        handler.onPointerDown(
+          pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }),
+          canvas,
+        );
+        await handler.onPointerUp(
+          pointerEvent('pointercancel', {
+            clientX: 50,
+            clientY: 50,
+            shiftKey: true,
+          }),
+          canvas,
+        );
 
-    handler.onPointerDown(
-      pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }),
-      canvas,
-    );
-    handler.onPointerUp(
-      pointerEvent('pointerup', { clientX: 50, clientY: 50, shiftKey: true }),
-      canvas,
-    );
+        expect(state.toggleSelect).not.toHaveBeenCalled();
+        // Selection should be untouched (no select calls either)
+        expect(selectedIds.has('b')).toBe(true);
+        expect(selectedIds.has('a')).toBe(false);
+      });
 
-    expect(state.toggleSelect).toHaveBeenCalledWith(
-      nodeSceneTarget('a'),
-      'preview',
-    );
-    expect(selectedIds.has('a')).toBe(false);
-    expect(selectedIds.has('b')).toBe(true);
-  });
+      await withColdShiftHandler(graph, ['b'], async ({ handler, state, canvas, selectedIds }) => {
+        handler.onPointerDown(
+          pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }),
+          canvas,
+        );
+        // Move past MIN_DRAG_THRESHOLD (1 world unit at viewport scale 1) — still
+        // inside node 'a' (40x40 movement keeps us at (90, 90), well inside the
+        // 100x100 rect). MarqueeInteraction should activate.
+        handler.onPointerMove(
+          pointerEvent('pointermove', { clientX: 90, clientY: 90, shiftKey: true }),
+          canvas,
+        );
+        await handler.onPointerUp(
+          pointerEvent('pointerup', { clientX: 90, clientY: 90, shiftKey: true }),
+          canvas,
+        );
 
-  it('shift-click + drag past threshold → marquee extends prior selection (toggle cancelled)', () => {
-    const { handler, state, canvas, selectedIds } = setup(['b']);
-
-    handler.onPointerDown(
-      pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }),
-      canvas,
-    );
-    // Move past MIN_DRAG_THRESHOLD (1 world unit at viewport scale 1) — still
-    // inside node 'a' (40x40 movement keeps us at (90, 90), well inside the
-    // 100x100 rect). MarqueeInteraction should activate.
-    handler.onPointerMove(
-      pointerEvent('pointermove', { clientX: 90, clientY: 90, shiftKey: true }),
-      canvas,
-    );
-    handler.onPointerUp(
-      pointerEvent('pointerup', { clientX: 90, clientY: 90, shiftKey: true }),
-      canvas,
-    );
-
-    // toggle was NOT fired (the marquee handoff cancels it)
-    expect(state.toggleSelect).not.toHaveBeenCalled();
-    // Marquee called select() with the union — the previously-selected 'b'
-    // (preserved via MarqueeInteraction.previousSelection on shift) is still
-    // there, plus 'a' which intersects the marquee rect (0,0)-(40,40).
-    expect(state.select).toHaveBeenCalled();
-    expect(selectedIds.has('b')).toBe(true);
-    expect(selectedIds.has('a')).toBe(true);
+        // toggle was NOT fired (the marquee handoff cancels it)
+        expect(state.toggleSelect).not.toHaveBeenCalled();
+        // Marquee called select() with the union — the previously-selected 'b'
+        // (preserved via MarqueeInteraction.previousSelection on shift) is still
+        // there, plus 'a' which intersects the marquee rect (0,0)-(40,40).
+        expect(state.select).toHaveBeenCalled();
+        expect(selectedIds.has('b')).toBe(true);
+        expect(selectedIds.has('a')).toBe(true);
+      });
+    } finally {
+      graph.destroy();
+    }
   });
 
   it('shift-drag on an already-selected node → node drag with dominant-axis lock', () => {
@@ -1359,29 +1407,7 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
     });
   });
 
-  it('shift-click + pointercancel → no toggle, no marquee', () => {
-    const { handler, state, canvas, selectedIds } = setup(['b']);
-
-    handler.onPointerDown(
-      pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }),
-      canvas,
-    );
-    handler.onPointerUp(
-      pointerEvent('pointercancel', {
-        clientX: 50,
-        clientY: 50,
-        shiftKey: true,
-      }),
-      canvas,
-    );
-
-    expect(state.toggleSelect).not.toHaveBeenCalled();
-    // Selection should be untouched (no select calls either)
-    expect(selectedIds.has('b')).toBe(true);
-    expect(selectedIds.has('a')).toBe(false);
-  });
-
-  it('Option-click on a hit node selects it exactly as a plain click would', async () => {
+  it('handles Option and plain clicks without toggling or making a copy', async () => {
     // Option changes what a drag does, not what a press picks, so a press
     // that never travels is an ordinary click.
     const { graph, handler, state, canvas, selectedIds } = setup(['b']);
@@ -1408,23 +1434,22 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
     // The copy is created by crossing the drag threshold; this press never did.
     expect(state.toggleSelect).not.toHaveBeenCalled();
     expect(new Set(graph.getAllNodes().keys())).toEqual(before);
-  });
 
-  it('plain click on a hit node → no toggle (existing behaviour preserved)', () => {
-    const { handler, state, canvas } = setup([]);
-
+    selectedIds.clear();
     handler.onPointerDown(
       pointerEvent('pointerdown', { clientX: 50, clientY: 50 }),
       canvas,
     );
-    handler.onPointerUp(
+    await handler.onPointerUp(
       pointerEvent('pointerup', { clientX: 50, clientY: 50 }),
       canvas,
     );
 
     // No toggle — this path goes through the interaction loop (NodeDrag, etc.)
     expect(state.toggleSelect).not.toHaveBeenCalled();
+    handler.destroy();
   });
+
 });
 
 describe('SelectionHandler — container label is a grab surface', () => {
@@ -1446,8 +1471,22 @@ describe('SelectionHandler — container label is a grab surface', () => {
   const hitTestLabel = (x: number, y: number): string | null =>
     y < 400 && x > 380 && x < 520 ? 'f' : null;
 
-  it('dragging a container by its label moves the container', () => {
-    const { handler, state, canvas, presence } = setup([], { hitTestLabel });
+  it('selects by a stationary label press and previews movement only after travel', async () => {
+    const { handler, state, canvas, graph, presence, selectedIds } = setup([], { hitTestLabel });
+
+    handler.onPointerDown(pointerEvent('pointerdown', labelPoint), canvas);
+    await handler.onPointerUp(pointerEvent('pointerup', labelPoint), canvas);
+
+    expect(state.select).toHaveBeenCalledWith(
+      [nodeSceneTarget('f')],
+      'preview',
+    );
+    // a click that never moved leaves the frame exactly where it was
+    expect(graph.getNode('f')!.components.transform.x).toBe(400);
+    expect(graph.getNode('f')!.components.transform.y).toBe(400);
+
+    selectedIds.clear();
+    vi.mocked(state.select).mockClear();
 
     // grab the label...
     handler.onPointerDown(pointerEvent('pointerdown', labelPoint), canvas);
@@ -1472,22 +1511,13 @@ describe('SelectionHandler — container label is a grab surface', () => {
     // A drag override carries the FULL transform; its x/y are WORLD.
     expect(override!.transform!.x).toBeGreaterThan(400);
     expect(override!.transform!.y).toBeGreaterThan(400);
-  });
-
-  it('a plain label click selects but does NOT move the container (zero-move = pure select)', async () => {
-    const { handler, state, canvas, graph } = setup([], { hitTestLabel });
-
-    handler.onPointerDown(pointerEvent('pointerdown', labelPoint), canvas);
-    await handler.onPointerUp(pointerEvent('pointerup', labelPoint), canvas);
-
-    expect(state.select).toHaveBeenCalledWith(
-      [nodeSceneTarget('f')],
-      'preview',
+    await handler.onPointerUp(
+      pointerEvent('pointercancel', { clientX: 460, clientY: 435 }),
+      canvas,
     );
-    // a click that never moved leaves the frame exactly where it was
-    expect(graph.getNode('f')!.components.transform.x).toBe(400);
-    expect(graph.getNode('f')!.components.transform.y).toBe(400);
+    handler.destroy();
   });
+
 });
 
 describe('SelectionHandler — Escape cancels visible gestures', () => {
@@ -2492,6 +2522,13 @@ describe('SelectionHandler Auto Layout spacing', () => {
     test.undo!.clear();
     return test;
   }
+  function disposeSpacing(test: Setup): void {
+    test.handler.destroy();
+    test.ctx.interactionSurface?.remove();
+    test.undo?.destroy();
+    test.graph.destroy();
+    test.ydoc?.destroy();
+  }
   const padding = (test: Setup) =>
     test.ctx.localScene.getEffectiveNode('f')!.components.children!.flexLayout!
       .padding;
@@ -2543,30 +2580,32 @@ describe('SelectionHandler Auto Layout spacing', () => {
       t.handler.destroy();
     },
   );
-  it.each([
-    ['padding:left', 410, 425],
-    ['gap:main:0:1', 500, 425],
-  ] as const)(
-    'rejects a direct spacing press on %s away from its knob',
-    (id, x, y) => {
-      const t = spacing();
-      const interaction = new AutoLayoutSpacingInteraction(t.ctx, () => {});
-      const point = { x, y };
-      const picked = resolveAutoLayoutCanvasState(t.ctx, point)!.hit!;
-      expect(picked.handle.id).toBe(id);
-      expect(
-        interaction.onPointerDown(
-          pointerEvent('pointerdown', { clientX: x, clientY: y }),
-          point,
-          t.canvas.getBoundingClientRect(),
-          picked,
-        ),
-      ).toBe(false);
-      expect(interaction.activeHit).toBeNull();
-      expect(t.undo!.undoStack).toHaveLength(0);
-      t.handler.destroy();
-    },
-  );
+  it('rejects direct spacing presses on either band away from its knob', () => {
+    const t = spacing();
+    try {
+      for (const [id, x, y] of [
+        ['padding:left', 410, 425],
+        ['gap:main:0:1', 500, 425],
+      ] as const) {
+        const interaction = new AutoLayoutSpacingInteraction(t.ctx, () => {});
+        const point = { x, y };
+        const picked = resolveAutoLayoutCanvasState(t.ctx, point)!.hit!;
+        expect(picked.handle.id).toBe(id);
+        expect(
+          interaction.onPointerDown(
+            pointerEvent('pointerdown', { clientX: x, clientY: y }),
+            point,
+            t.canvas.getBoundingClientRect(),
+            picked,
+          ),
+        ).toBe(false);
+        expect(interaction.activeHit).toBeNull();
+        expect(t.undo!.undoStack).toHaveLength(0);
+      }
+    } finally {
+      disposeSpacing(t);
+    }
+  });
   it.each([
     ['padding:left', 410, 425],
     ['gap:main:0:1', 500, 425],
@@ -2602,19 +2641,16 @@ describe('SelectionHandler Auto Layout spacing', () => {
   const paddingAxes = (['horizontal', 'vertical'] as const).flatMap(
     (direction) =>
       (['fixed', 'hug'] as const).flatMap((horizontal) =>
-        (['fixed', 'hug'] as const).flatMap((vertical) =>
-          (['left', 'right', 'top', 'bottom'] as const).map((side) => ({
-            direction,
-            horizontal,
-            vertical,
-            side,
-          })),
-        ),
+        (['fixed', 'hug'] as const).map((vertical) => ({
+          direction,
+          horizontal,
+          vertical,
+        })),
       ),
   );
   it.each(paddingAxes)(
-    '$direction $horizontal/$vertical: $side padding follows its own sizing axis',
-    async ({ direction, horizontal, vertical, side }) => {
+    '$direction $horizontal/$vertical: each padding side follows its own sizing axis',
+    async ({ direction, horizontal, vertical }) => {
       const t = spacing(20, direction);
       const layout = t.graph.getNode('f')!.components.children!.flexLayout!;
       t.graph.updateComponent('f', 'children', {
@@ -2623,45 +2659,57 @@ describe('SelectionHandler Auto Layout spacing', () => {
       materializeSceneGeometry(t.graph, ['f']);
       reconcileSpatialIndex(t.graph, t.ctx.spatialIndex, new Set(['__all__']));
       t.undo!.clear();
-      const knob = () =>
-        resolveSelectedAutoLayoutCanvasState(
-          t.ctx,
-        )!.geometry.paddingHandles.find((handle) => handle.side === side)!
-          .position;
-      const before = knob();
-      const extent = side === 'left' || side === 'right' ? 'width' : 'height';
-      const sizing = extent === 'width' ? horizontal : vertical;
-      const growthDrag = paddingGrowthDrag[side][sizing];
-      const dx = Math.sign(growthDrag.x);
-      const dy = Math.sign(growthDrag.y);
-      const originalSize =
-        t.ctx.localScene.getEffectiveNode('f')!.components.transform[extent];
-      await send(t, 'pointerdown', before.x, before.y);
-      expect(t.handler.autoLayoutPointer?.activeHit?.handle.id).toBe(
-        `padding:${side}`,
-      );
-      await send(t, 'pointermove', before.x + dx * 14, before.y + dy * 14);
-      expect(padding(t)[side]).toBe(34);
-      expect(
-        t.ctx.localScene.getEffectiveNode('f')!.components.transform[extent],
-      ).toBe(originalSize + (sizing === 'hug' ? 14 : 0));
-      const after = knob();
-      expect(Math.sign(after.x - before.x)).toBe(dx);
-      expect(Math.sign(after.y - before.y)).toBe(dy);
-      expect(
-        t.graph.getNode('f')!.components.children!.flexLayout!.padding[side],
-      ).toBe(20);
-      await send(t, 'pointermove', before.x - dx * 8, before.y - dy * 8);
-      expect(padding(t)[side]).toBe(12);
-      await send(t, 'pointermove', before.x + dx * 14, before.y + dy * 14);
-      await send(t, 'pointerup', before.x + dx * 14, before.y + dy * 14);
-      expect(
-        t.graph.getNode('f')!.components.children!.flexLayout!.padding[side],
-      ).toBe(34);
-      expect(t.undo!.undoStack).toHaveLength(1);
-      t.undo!.undo();
-      expect(padding(t)[side]).toBe(20);
-      t.handler.destroy();
+      const startingTransform = {
+        ...t.graph.getNode('f')!.components.transform,
+      };
+      try {
+        for (const side of ['left', 'right', 'top', 'bottom'] as const) {
+          const knob = () =>
+            resolveSelectedAutoLayoutCanvasState(
+              t.ctx,
+            )!.geometry.paddingHandles.find((handle) => handle.side === side)!
+              .position;
+          const before = knob();
+          const extent = side === 'left' || side === 'right' ? 'width' : 'height';
+          const sizing = extent === 'width' ? horizontal : vertical;
+          const growthDrag = paddingGrowthDrag[side][sizing];
+          const dx = Math.sign(growthDrag.x);
+          const dy = Math.sign(growthDrag.y);
+          const originalSize =
+            t.ctx.localScene.getEffectiveNode('f')!.components.transform[extent];
+          await send(t, 'pointerdown', before.x, before.y);
+          expect(t.handler.autoLayoutPointer?.activeHit?.handle.id).toBe(
+            `padding:${side}`,
+          );
+          await send(t, 'pointermove', before.x + dx * 14, before.y + dy * 14);
+          expect(padding(t)[side]).toBe(34);
+          expect(
+            t.ctx.localScene.getEffectiveNode('f')!.components.transform[extent],
+          ).toBe(originalSize + (sizing === 'hug' ? 14 : 0));
+          const after = knob();
+          expect(Math.sign(after.x - before.x)).toBe(dx);
+          expect(Math.sign(after.y - before.y)).toBe(dy);
+          expect(
+            t.graph.getNode('f')!.components.children!.flexLayout!.padding[side],
+          ).toBe(20);
+          await send(t, 'pointermove', before.x - dx * 8, before.y - dy * 8);
+          expect(padding(t)[side]).toBe(12);
+          await send(t, 'pointermove', before.x + dx * 14, before.y + dy * 14);
+          await send(t, 'pointerup', before.x + dx * 14, before.y + dy * 14);
+          expect(
+            t.graph.getNode('f')!.components.children!.flexLayout!.padding[side],
+          ).toBe(34);
+          expect(t.undo!.undoStack).toHaveLength(1);
+          t.undo!.undo();
+          expect(padding(t)).toEqual({ top: 20, right: 20, bottom: 20, left: 20 });
+          expect(t.undo!.undoStack).toHaveLength(0);
+          expect(t.graph.getNode('f')!.components.transform).toEqual(startingTransform);
+          expect(t.handler.autoLayoutPointer?.activeHit ?? null).toBeNull();
+          t.undo!.clear();
+        }
+      } finally {
+        disposeSpacing(t);
+      }
     },
   );
   it.each(['horizontal', 'vertical'] as const)(
@@ -2754,7 +2802,7 @@ describe('SelectionHandler Auto Layout spacing', () => {
     expect(t.undo!.undoStack).toHaveLength(0);
     t.handler.destroy();
   });
-  it('opens a text field with its value selected so typing replaces it', async () => {
+  it('selects the padding input value, commits on Enter, and closes on deselection', async () => {
     const t = spacing();
     await send(t, 'pointerdown', 410, 500);
     await send(t, 'pointerup', 410, 500);
@@ -2765,18 +2813,10 @@ describe('SelectionHandler Auto Layout spacing', () => {
       0,
       input.value.length,
     ]);
-    t.handler.destroy();
-  });
-  it('clicks padding to type, Enter commits and deselection closes the input', async () => {
-    const t = spacing();
-    await send(t, 'pointerdown', 410, 500);
-    await send(t, 'pointerup', 410, 500);
-    const input = t.ctx.interactionSurface!.querySelector('input');
-    expect(input).not.toBeNull();
-    input!.value = '31.25';
-    input!.dispatchEvent(new Event('input', { bubbles: true }));
+    input.value = '31.25';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
     expect(padding(t).left).toBe(31.25);
-    input!.dispatchEvent(
+    input.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
     );
     await t.ctx.interactionTasks.beginReset();
@@ -2993,24 +3033,39 @@ describe('SelectionHandler Auto Layout spacing', () => {
     return cursor;
   }
   it.each([
-    ['horizontal', 'padding:left', 410, 500, 0],
-    ['horizontal', 'padding:top', 550, 410, Math.PI / 2],
-    ['horizontal', 'gap:main:0:1', 500, 450, 0],
-    ['vertical', 'padding:right', 690, 500, 0],
-    ['vertical', 'padding:bottom', 550, 590, Math.PI / 2],
+    {
+      direction: 'horizontal',
+      probes: [
+        ['padding:left', 410, 500, 0],
+        ['padding:top', 550, 410, Math.PI / 2],
+        ['gap:main:0:1', 500, 450, 0],
+      ],
+    },
+    {
+      direction: 'vertical',
+      probes: [
+        ['padding:right', 690, 500, 0],
+        ['padding:bottom', 550, 590, Math.PI / 2],
+      ],
+    },
   ] as const)(
-    '%s layout shows the drag-axis cursor over the %s knob',
-    async (direction, id, x, y, angle) => {
+    '$direction layout shows the drag-axis cursor over each spacing knob',
+    async ({ direction, probes }) => {
       const t = spacing(20, direction);
       const cursor = trackCursor(t);
-      expect(
-        resolveAutoLayoutCanvasState(t.ctx, { x, y })?.editHit?.handle.id,
-      ).toBe(id);
-      await send(t, 'pointermove', x, y);
-      expect(cursor.current).toBe(resizeCursorValue(angle));
-      await send(t, 'pointermove', 550, 300);
-      expect(cursor.current).toBeNull();
-      t.handler.destroy();
+      try {
+        for (const [id, x, y, angle] of probes) {
+          expect(
+            resolveAutoLayoutCanvasState(t.ctx, { x, y })?.editHit?.handle.id,
+          ).toBe(id);
+          await send(t, 'pointermove', x, y);
+          expect(cursor.current, id).toBe(resizeCursorValue(angle));
+          await send(t, 'pointermove', 550, 300);
+          expect(cursor.current, id).toBeNull();
+        }
+      } finally {
+        disposeSpacing(t);
+      }
     },
   );
   it('turns the knob cursor with a rotated frame', async () => {

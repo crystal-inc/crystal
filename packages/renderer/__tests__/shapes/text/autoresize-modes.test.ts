@@ -1,111 +1,104 @@
 import { describe, it, expect } from 'vitest';
 import { layoutTextDoc } from '../../../src/shapes/text/layout';
-import { makeFragmentFromSpec, NO_WRAP_OPTS } from './_fixtures';
-import type { LayoutOptions } from '../../../src/shapes/text/types';
+import { makeFragmentFromParagraphs, NO_WRAP_OPTS } from './_fixtures';
 
-const SHORT = 'Hello';
 const LONG = 'The quick brown fox jumps over the lazy dog';
+const DEFAULT_LINE_HEIGHT = 16 * 1.2;
 
 describe('layoutTextDoc — autoResize modes', () => {
-  describe('fixed', () => {
-    it('wraps content at boxWidth', () => {
-      const fragment = makeFragmentFromSpec([{ type: 'paragraph', runs: [{ text: LONG }] }]);
-      const opts: LayoutOptions = {
-        ...NO_WRAP_OPTS,
-        autoResize: 'fixed',
-        boxWidth: 100,
-        boxHeight: 1000,
-      };
-      const layout = layoutTextDoc(fragment, opts);
-      expect(layout.lines.length).toBeGreaterThan(1);
-      for (const line of layout.lines) {
-        expect(line.inlineSize).toBeLessThanOrEqual(100 + 0.001);
-      }
+  it('wraps fixed and auto-height text at the box width and lets auto-height grow', () => {
+    const fragment = makeFragmentFromParagraphs([LONG]);
+    const fixed = layoutTextDoc(fragment, {
+      ...NO_WRAP_OPTS,
+      autoResize: 'fixed',
+      boxWidth: 100,
+      boxHeight: 1000,
+    });
+    const autoHeight = layoutTextDoc(fragment, {
+      ...NO_WRAP_OPTS,
+      autoResize: 'auto-height',
+      boxWidth: 100,
+      boxHeight: 10,
     });
 
-    it('does NOT slice past boxHeight when textTruncation is none', () => {
-      const fragment = makeFragmentFromSpec([
-        { type: 'paragraph', runs: [{ text: 'Line 1' }] },
-        { type: 'paragraph', runs: [{ text: 'Line 2' }] },
-        { type: 'paragraph', runs: [{ text: 'Line 3' }] },
-      ]);
-      const opts: LayoutOptions = {
-        ...NO_WRAP_OPTS,
-        autoResize: 'fixed',
-        boxWidth: 1000,
-        boxHeight: 20, // only one line fits
-        textTruncation: 'none',
-      };
-      const layout = layoutTextDoc(fragment, opts);
-      expect(layout.lines).toHaveLength(3);
-      expect(layout.truncated).toBe(false);
-    });
+    expect(fixed.lines.length).toBeGreaterThan(1);
+    for (const line of fixed.lines) {
+      expect(line.inlineSize).toBeLessThanOrEqual(100 + 0.001);
+    }
+    expect(autoHeight.lines.length).toBeGreaterThan(1);
+    expect(autoHeight.blockSize).toBeGreaterThan(20);
   });
 
-  describe('auto-height', () => {
-    it('wraps at boxWidth and grows vertically', () => {
-      const fragment = makeFragmentFromSpec([{ type: 'paragraph', runs: [{ text: LONG }] }]);
-      const opts: LayoutOptions = {
-        ...NO_WRAP_OPTS,
-        autoResize: 'auto-height',
-        boxWidth: 100,
-        boxHeight: 10, // box height ignored — height grows with content
-      };
-      const layout = layoutTextDoc(fragment, opts);
-      expect(layout.lines.length).toBeGreaterThan(1);
-      expect(layout.blockSize).toBeGreaterThan(20);
+  it('keeps fixed text intact without truncation and when ending truncation fits exactly', () => {
+    const fragment = makeFragmentFromParagraphs(['A', 'B', 'C']);
+    const fixed = {
+      ...NO_WRAP_OPTS,
+      autoResize: 'fixed',
+      boxWidth: 1000,
+    } as const;
+    const overflow = layoutTextDoc(fragment, { ...fixed, boxHeight: 20 });
+    const exact = layoutTextDoc(fragment, {
+      ...fixed,
+      boxHeight: DEFAULT_LINE_HEIGHT * 3,
+      textTruncation: 'ending',
     });
+
+    expect(overflow.lines).toHaveLength(3);
+    expect(overflow.truncated).toBe(false);
+    expect(exact.lines).toHaveLength(3);
+    expect(exact.truncated).toBe(false);
   });
 
-  describe('auto-width', () => {
-    it('renders single line, ignoring boxWidth', () => {
-      const fragment = makeFragmentFromSpec([{ type: 'paragraph', runs: [{ text: LONG }] }]);
-      const opts: LayoutOptions = {
-        ...NO_WRAP_OPTS,
-        autoResize: 'auto-width',
-        boxWidth: 50, // would force wrap if respected
-      };
-      const layout = layoutTextDoc(fragment, opts);
-      expect(layout.lines).toHaveLength(1);
-      expect(layout.lines[0]!.runs[0]!.text).toBe(LONG);
+  it('grows width without wrapping and limits auto-width to the first paragraph', () => {
+    const fragment = makeFragmentFromParagraphs([LONG, 'B', 'C']);
+    const autoWidth = layoutTextDoc(fragment, {
+      ...NO_WRAP_OPTS,
+      autoResize: 'auto-width',
+      boxWidth: 10,
+    });
+    const autoBoth = layoutTextDoc(fragment, {
+      ...NO_WRAP_OPTS,
+      autoResize: 'auto-both',
+      boxWidth: 10,
     });
 
-    it('clips to first paragraph first line when multiple paragraphs exist', () => {
-      const fragment = makeFragmentFromSpec([
-        { type: 'paragraph', runs: [{ text: SHORT }] },
-        { type: 'paragraph', runs: [{ text: 'Second paragraph not visible' }] },
-      ]);
-      const opts: LayoutOptions = {
-        ...NO_WRAP_OPTS,
-        autoResize: 'auto-width',
-      };
-      const layout = layoutTextDoc(fragment, opts);
-      expect(layout.lines).toHaveLength(1);
-      expect(layout.lines[0]!.runs[0]!.text).toBe(SHORT);
-    });
+    expect(autoWidth.lines).toHaveLength(1);
+    expect(autoWidth.lines[0]!.runs[0]!.text).toBe(LONG);
+    expect(autoBoth.lines.map((line) => line.runs[0]!.text)).toEqual([
+      LONG,
+      'B',
+      'C',
+    ]);
   });
 
-  describe('auto-both', () => {
-    it('does not wrap regardless of boxWidth', () => {
-      const fragment = makeFragmentFromSpec([{ type: 'paragraph', runs: [{ text: LONG }] }]);
-      const opts: LayoutOptions = {
+  it('keeps an empty caret line in every mode and reserves its height before following content', () => {
+    const empty = makeFragmentFromParagraphs(['']);
+    for (const autoResize of [
+      'fixed',
+      'auto-height',
+      'auto-width',
+      'auto-both',
+    ] as const) {
+      const layout = layoutTextDoc(empty, {
         ...NO_WRAP_OPTS,
-        autoResize: 'auto-both',
-        boxWidth: 30,
-      };
-      const layout = layoutTextDoc(fragment, opts);
+        autoResize,
+        boxWidth: 200,
+        boxHeight: autoResize === 'fixed' ? 200 : 0,
+      });
       expect(layout.lines).toHaveLength(1);
-      expect(layout.lines[0]!.runs[0]!.text).toBe(LONG);
-    });
+      expect(layout.lines[0]!.runs).toHaveLength(0);
+      expect(layout.lines[0]!.blockSize).toBeCloseTo(DEFAULT_LINE_HEIGHT, 3);
+    }
 
-    it('grows height for multiple paragraphs', () => {
-      const fragment = makeFragmentFromSpec([
-        { type: 'paragraph', runs: [{ text: 'A' }] },
-        { type: 'paragraph', runs: [{ text: 'B' }] },
-      ]);
-      const opts: LayoutOptions = { ...NO_WRAP_OPTS, autoResize: 'auto-both' };
-      const layout = layoutTextDoc(fragment, opts);
-      expect(layout.lines).toHaveLength(2);
-    });
+    const layout = layoutTextDoc(
+      makeFragmentFromParagraphs(['', 'B']),
+      NO_WRAP_OPTS,
+    );
+    expect(layout.lines).toHaveLength(2);
+    expect(layout.lines[0]!.runs).toHaveLength(0);
+    expect(layout.lines[1]!.runs[0]!.text).toBe('B');
+    expect(layout.lines[1]!.blockStart).toBeGreaterThanOrEqual(
+      layout.lines[0]!.blockSize,
+    );
   });
 });

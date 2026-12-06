@@ -6,13 +6,121 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::{Manager, State};
+use tauri::State;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClientConfiguration {
     client: String,
     status: String,
+}
+
+/// The most clients one choice may name. Which clients exist is the relay's catalogue
+/// (`@repo/api-contracts/mcp-host/client-setup`); it writes only to clients it knows, so the
+/// shell checks a choice's shape and does not keep a copy of that list.
+const MAX_SETUP_CLIENTS: usize = 128;
+
+/// A client id as the catalogue spells them: lowercase words joined by hyphens.
+fn setup_client_id(client: &str) -> bool {
+    (1..=32).contains(&client.len())
+        && client
+            .split('-')
+            .all(|word| !word.is_empty() && word.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit()))
+}
+
+/// What the user chose for this device's MCP setup. Any choice ends the setup here.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "mode", rename_all = "lowercase", deny_unknown_fields)]
+pub enum SetupChoice {
+    Automatic { clients: Vec<String> },
+    // Struct variants, so `deny_unknown_fields` holds for them too.
+    Manual {},
+    Later {},
+}
+
+impl SetupChoice {
+    fn validate(self) -> Result<Self, &'static str> {
+        if let SetupChoice::Automatic { clients } = &self {
+            let mut seen = std::collections::HashSet::new();
+            if clients.len() > MAX_SETUP_CLIENTS
+                || !clients
+                    .iter()
+                    .all(|client| setup_client_id(client) && seen.insert(client.as_str()))
+            {
+                return Err("MCP_SETUP_CHOICE_INVALID");
+            }
+        }
+        Ok(self)
+    }
+}
+
+#[derive(Serialize)]
+pub struct SetupState {
+    offered: bool,
+    choice: Option<SetupChoice>,
+}
+
+/// The choice lives beside the relay's own data, so it belongs to this app identity on this Mac:
+/// every Crystal account here shares it, and each dev slot has its own.
+const SETUP_FILE: &str = "client-setup.json";
+
+fn read_choice(data: &std::path::Path) -> Option<SetupChoice> {
+    let bytes = std::fs::read(data.join(SETUP_FILE)).ok()?;
+    // An unreadable record asks again rather than guessing what was chosen.
+    serde_json::from_slice::<SetupChoice>(&bytes)
+        .ok()
+        .and_then(|choice| choice.validate().ok())
+}
+
+fn write_choice(data: &std::path::Path, choice: &SetupChoice) -> Result<(), &'static str> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::create_dir_all(data).map_err(|_| "MCP_SETUP_WRITE_FAILED")?;
+    let temporary = data.join(format!("{SETUP_FILE}.{}.tmp", uuid::Uuid::new_v4()));
+    let written = (|| {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)?;
+        file.write_all(&serde_json::to_vec(choice).map_err(std::io::Error::other)?)?;
+        file.sync_all()?;
+        std::fs::rename(&temporary, data.join(SETUP_FILE))
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written.map_err(|_| "MCP_SETUP_WRITE_FAILED")
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServerEntry {
+    name: String,
+    url: String,
+    command: String,
+    args: Vec<String>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClientStatus {
+    client: String,
+    installed: bool,
+    status: String,
+    via: Vec<String>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClientInspection {
+    entry: ServerEntry,
+    clients: Vec<ClientStatus>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClientConfigurationResult {
+    clients: Vec<ClientConfiguration>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -74,7 +182,30 @@ enum ControlReply {
     Startup(McpConnection),
     Resolve(ControlResult<McpConnection>),
     Authorization(ControlResult<LocalHostAuthorization>),
+    Inspection(ControlResult<ClientInspection>),
+    Configuration(ControlResult<ClientConfigurationResult>),
     Error(ControlError),
+}
+fn inspection_reply(reply: ControlReply, id: &str) -> Result<ClientInspection, &'static str> {
+    match reply {
+        ControlReply::Inspection(reply) if reply.id == id => Ok(reply.result),
+        ControlReply::Error(reply) if reply.id == id && reply.error == "MCP_CLIENT_SETUP_FAILED" => {
+            Err("MCP_CLIENT_SETUP_FAILED")
+        }
+        _ => Err("MCP_PROCESS_OUTPUT_INVALID"),
+    }
+}
+fn configuration_reply(
+    reply: ControlReply,
+    id: &str,
+) -> Result<ClientConfigurationResult, &'static str> {
+    match reply {
+        ControlReply::Configuration(reply) if reply.id == id => Ok(reply.result),
+        ControlReply::Error(reply) if reply.id == id && reply.error == "MCP_CLIENT_SETUP_FAILED" => {
+            Err("MCP_CLIENT_SETUP_FAILED")
+        }
+        _ => Err("MCP_PROCESS_OUTPUT_INVALID"),
+    }
 }
 fn resolve_reply(reply: ControlReply, id: &str) -> Result<McpConnection, &'static str> {
     match reply {
@@ -127,6 +258,21 @@ fn validate_connection(connection: &McpConnection) -> Result<(), &'static str> {
         return Err("MCP_PROCESS_OUTPUT_INVALID");
     }
     Ok(())
+}
+
+/// The relay port an installation starts from, so agent apps can keep one address for it:
+/// production `23589`, dev slot `n` `23590 + n`. Anything else keeps the relay's default.
+fn relay_default_port(application_id: &str) -> Option<u16> {
+    let canonical = crate::build_identity::CANONICAL_APP_BUNDLE_ID;
+    if application_id == canonical {
+        return Some(23589);
+    }
+    application_id
+        .strip_prefix(&format!("{canonical}.dev.s"))
+        .filter(|slot| !slot.is_empty() && slot.bytes().all(|byte| byte.is_ascii_digit()))
+        .and_then(|slot| slot.parse::<u16>().ok())
+        .filter(|slot| *slot < 100)
+        .map(|slot| 23590 + slot)
 }
 
 // Registration follows the app identity, including dev builds on a hosted backend.
@@ -192,6 +338,7 @@ impl LocalMcpState {
         web_origin: Option<String>,
     ) -> Result<McpConnection, String> {
         let client_name = client_name(&self.application_id, self.binary_name.as_deref())?;
+        let default_port = relay_default_port(&self.application_id);
         // A first start waits for the Node runtime the startup prefetch is installing.
         let node = self.node.ready().await?;
         let root = self.root.clone();
@@ -236,14 +383,28 @@ impl LocalMcpState {
                 .stdout(Stdio::piped())
                 .stderr(Stdio::inherit())
                 .process_group(0);
-            for name in ["CODEX_HOME", "CLAUDE_CONFIG_DIR"] {
+            // Where agent apps keep their configuration when moved from the default.
+            for name in [
+                "CODEX_HOME",
+                "CLAUDE_CONFIG_DIR",
+                "COPILOT_HOME",
+                "DEEPAGENTS_HOME",
+                "GROK_HOME",
+                "HERMES_HOME",
+                "KIMI_CODE_HOME",
+                "QWEN_HOME",
+                "VIBE_HOME",
+                "XDG_CONFIG_HOME",
+            ] {
                 if let Some(value) = std::env::var_os(name) {
                     command.env(name, value);
                 }
             }
             let mut child = command.spawn().map_err(|_| "MCP_PROCESS_START_FAILED")?;
+            // A start only keeps Crystal's existing client entries working; the device's choice
+            // adds Crystal to the chosen clients once, when it is applied.
             let result = (|| -> Result<_, &'static str> {
-                let input = serde_json::json!({
+                let mut input = serde_json::json!({
                     "apiOrigin": api_origin, "hostOrigin": host_origin,
                     "dataDirectory": data,
                     "clientName": client_name,
@@ -253,6 +414,9 @@ impl LocalMcpState {
                             .map(|path| path.to_path_buf())
                     }),
                 });
+                if let Some(port) = default_port {
+                    input["defaultPort"] = serde_json::json!(port);
+                }
                 #[cfg(feature = "e2e-runtime")]
                 let input = {
                     let mut isolated = input;
@@ -335,6 +499,67 @@ impl LocalMcpState {
         }).await.map_err(|_| "MCP_PROCESS_REPLY_FAILED")?
     }
 
+    fn setup_state(&self) -> SetupState {
+        SetupState {
+            // An isolated run never touches client configurations, so it offers no setup.
+            offered: !cfg!(feature = "e2e-runtime"),
+            choice: read_choice(&self.data),
+        }
+    }
+
+    /// One control exchange with the running relay, for the client setup.
+    async fn setup_exchange<T: Send + 'static>(
+        &self,
+        input: serde_json::Value,
+        accept: fn(ControlReply, &str) -> Result<T, &'static str>,
+    ) -> Result<T, String> {
+        if cfg!(feature = "e2e-runtime") {
+            return Err("MCP_CLIENT_SETUP_UNAVAILABLE".into());
+        }
+        let running = self.running.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let mut state = running.lock().unwrap_or_else(|error| error.into_inner());
+            let result = (|| -> Result<T, &'static str> {
+                let existing = state.as_mut().ok_or("MCP_PROCESS_NOT_RUNNING")?;
+                let id = uuid::Uuid::new_v4().to_string();
+                let mut request = input;
+                request["id"] = serde_json::json!(id);
+                accept(exchange(existing, request)?, &id)
+            })();
+            // As for authorization: a broken exchange poisons the pipe, so the relay restarts.
+            if matches!(result, Err(error) if error != "MCP_CLIENT_SETUP_FAILED" && error != "MCP_PROCESS_NOT_RUNNING") {
+                if let Some(previous) = state.take() { crate::local_ai::stop_child(previous.child); }
+            }
+            result.map_err(str::to_owned)
+        })
+        .await
+        .map_err(|_| "MCP_PROCESS_REPLY_FAILED")?
+    }
+
+    async fn apply_setup(&self, choice: SetupChoice) -> Result<ClientConfigurationResult, String> {
+        let choice = choice.validate()?;
+        let result = match &choice {
+            SetupChoice::Automatic { clients } => {
+                self.setup_exchange(
+                    serde_json::json!({"action": "configure-clients", "clients": clients}),
+                    configuration_reply,
+                )
+                .await?
+            }
+            SetupChoice::Manual {} | SetupChoice::Later {} => {
+                if cfg!(feature = "e2e-runtime") {
+                    return Err("MCP_CLIENT_SETUP_UNAVAILABLE".into());
+                }
+                ClientConfigurationResult { clients: Vec::new() }
+            }
+        };
+        // Recorded once the clients were written, also when some could not be: the setup is done
+        // on this device. Later starts repair the entries written here and add none, so an
+        // entry the user removes from an app stays removed.
+        write_choice(&self.data, &choice)?;
+        Ok(result)
+    }
+
     pub fn shutdown(&self) {
         shutdown_running(&self.running);
     }
@@ -382,6 +607,31 @@ pub async fn local_mcp_authorize_host(
     state: State<'_, LocalMcpState>,
 ) -> Result<LocalHostAuthorization, String> {
     state.authorize_host(binding, scope, expires_at).await
+}
+
+/// Whether this device still has to choose how Crystal joins its agents. Reads a file; no relay.
+#[tauri::command]
+pub fn local_mcp_setup_state(state: State<'_, LocalMcpState>) -> SetupState {
+    state.setup_state()
+}
+
+/// The agent apps on this Mac and what each holds for this installation's Crystal.
+#[tauri::command]
+pub async fn local_mcp_inspect_clients(
+    state: State<'_, LocalMcpState>,
+) -> Result<ClientInspection, String> {
+    state
+        .setup_exchange(serde_json::json!({"action": "inspect-clients"}), inspection_reply)
+        .await
+}
+
+/// Record this device's choice; an automatic one first adds Crystal to the chosen clients.
+#[tauri::command]
+pub async fn local_mcp_apply_setup(
+    choice: SetupChoice,
+    state: State<'_, LocalMcpState>,
+) -> Result<ClientConfigurationResult, String> {
+    state.apply_setup(choice).await
 }
 
 #[tauri::command]
@@ -450,6 +700,78 @@ mod tests {
             assert!(client_name(&identifier, label).is_err());
         }
     }
+    #[test]
+    fn a_setup_choice_is_kept_per_installation_and_validated() {
+        use super::{read_choice, write_choice, SetupChoice};
+        let directory = tempfile::tempdir().unwrap();
+        let data = directory.path().join("mcp");
+        assert_eq!(read_choice(&data), None, "a new device has not chosen yet");
+        let automatic = SetupChoice::Automatic { clients: vec!["codex".into(), "cursor".into()] };
+        write_choice(&data, &automatic).unwrap();
+        assert_eq!(read_choice(&data), Some(automatic.clone()));
+        write_choice(&data, &SetupChoice::Later {}).unwrap();
+        assert_eq!(read_choice(&data), Some(SetupChoice::Later {}));
+        let manual: SetupChoice = serde_json::from_value(serde_json::json!({"mode": "manual"})).unwrap();
+        assert_eq!(manual, SetupChoice::Manual {});
+        for invalid in [
+            serde_json::json!({"mode": "automatic", "clients": ["codex", "codex"]}),
+            serde_json::json!({"mode": "automatic", "clients": ["../codex"]}),
+            serde_json::json!({"mode": "automatic", "clients": ["Claude Code"]}),
+            serde_json::json!({"mode": "automatic", "clients": [""]}),
+        ] {
+            let parsed: SetupChoice = serde_json::from_value(invalid).unwrap();
+            assert!(parsed.validate().is_err());
+        }
+        assert!(serde_json::from_value::<SetupChoice>(serde_json::json!({"mode": "manual", "clients": []})).is_err());
+        // A damaged record asks again instead of guessing.
+        std::fs::write(data.join(super::SETUP_FILE), b"{not json").unwrap();
+        assert_eq!(read_choice(&data), None);
+        std::fs::write(data.join(super::SETUP_FILE), br#"{"mode":"automatic","clients":["../codex"]}"#).unwrap();
+        assert_eq!(read_choice(&data), None);
+        // A client a newer build knows is kept; the relay writes only to the clients it knows.
+        std::fs::write(data.join(super::SETUP_FILE), br#"{"mode":"automatic","clients":["some-new-agent"]}"#).unwrap();
+        assert_eq!(
+            read_choice(&data),
+            Some(SetupChoice::Automatic { clients: vec!["some-new-agent".to_string()] })
+        );
+    }
+
+    #[test]
+    fn each_installation_keeps_its_own_relay_address() {
+        let canonical = crate::build_identity::CANONICAL_APP_BUNDLE_ID;
+        assert_eq!(super::relay_default_port(canonical), Some(23589));
+        assert_eq!(super::relay_default_port(&format!("{canonical}.dev.s0")), Some(23590));
+        assert_eq!(super::relay_default_port(&format!("{canonical}.dev.s12")), Some(23602));
+        for other in [
+            format!("{canonical}.dev.wabc123"),
+            format!("{canonical}.dev.s"),
+            format!("{canonical}.dev.s100"),
+            "other.app".to_owned(),
+        ] {
+            assert_eq!(super::relay_default_port(&other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn client_setup_replies_are_told_apart_by_shape() {
+        let inspection: super::ControlReply = serde_json::from_value(serde_json::json!({"id": "request", "result": {
+            "entry": {"name": "crystal", "url": "http://127.0.0.1:23589/mcp", "command": "/node", "args": ["/mcp.mjs", "--stdio", "--connection", "/c.json"]},
+            "clients": [{"client": "codex", "installed": true, "status": "absent", "via": ["Conductor"]}],
+        }})).unwrap();
+        assert!(super::inspection_reply(inspection, "request").is_ok());
+        let configured = || -> super::ControlReply {
+            serde_json::from_value(serde_json::json!({"id": "request", "result": {
+                "clients": [{"client": "codex", "status": "configured"}],
+            }})).unwrap()
+        };
+        assert!(super::inspection_reply(configured(), "request").is_err());
+        assert!(super::configuration_reply(configured(), "request").is_ok());
+        let failed: super::ControlReply = serde_json::from_value(serde_json::json!({"id": "request", "error": "MCP_CLIENT_SETUP_FAILED"})).unwrap();
+        assert_eq!(super::configuration_reply(failed, "request").err(), Some("MCP_CLIENT_SETUP_FAILED"));
+        let other: super::ControlReply = serde_json::from_value(serde_json::json!({"id": "other", "result": {"clients": []}})).unwrap();
+        assert_eq!(super::configuration_reply(other, "request").err(), Some("MCP_PROCESS_OUTPUT_INVALID"));
+    }
+
     #[test]
     fn control_replies_require_matching_ids_and_result_kinds() {
         let connection: super::ControlReply = serde_json::from_value(serde_json::json!({"id":"request", "result":{"origin":"http://127.0.0.1:23589", "clients":[]}})).unwrap();

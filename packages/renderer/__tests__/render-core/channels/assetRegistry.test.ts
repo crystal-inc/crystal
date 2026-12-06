@@ -7,80 +7,64 @@ const PNG_1x1 =
 afterEach(() => vi.unstubAllGlobals());
 
 describe('AssetRegistry', () => {
-  it('keeps entries and listeners isolated by owner', () => {
+  it('replaces bytes only in the owning registry and notifies only its live listener', () => {
     const first = new AssetRegistry();
     const second = new AssetRegistry();
-    const seen: string[] = [];
-    const off = first.subscribe((entry) => seen.push(entry.src));
+    const seen: Array<{ src: string; bytes: number[] }> = [];
+    const off = first.subscribe(({ src, bytes }) =>
+      seen.push({ src, bytes: [...bytes] }),
+    );
 
-    first.register('one', new Uint8Array([1]));
-    second.register('two', new Uint8Array([2]));
-    expect(first.all().map((entry) => entry.src)).toEqual(['one']);
-    expect(second.all().map((entry) => entry.src)).toEqual(['two']);
-    expect(seen).toEqual(['one']);
+    first.register('image', Uint8Array.of(1));
+    second.register('image', Uint8Array.of(2));
+    first.register('image', Uint8Array.of(1, 2, 3));
+    expect(first.all()).toEqual([
+      { src: 'image', bytes: Uint8Array.of(1, 2, 3) },
+    ]);
+    expect(second.all()).toEqual([{ src: 'image', bytes: Uint8Array.of(2) }]);
+    expect(seen).toEqual([
+      { src: 'image', bytes: [1] },
+      { src: 'image', bytes: [1, 2, 3] },
+    ]);
 
     off();
-    first.register('three', new Uint8Array([3]));
-    expect(seen).toEqual(['one']);
+    first.register('three', Uint8Array.of(3));
+    expect(first.get('three')).toEqual(Uint8Array.of(3));
+    expect(seen).toHaveLength(2);
     first.dispose();
     second.dispose();
   });
 
-  it('replaces a source and notifies with its newest bytes', () => {
-    const registry = new AssetRegistry();
-    const lengths: number[] = [];
-    registry.subscribe((entry) => lengths.push(entry.bytes.length));
-    registry.register('image', new Uint8Array([1]));
-    registry.register('image', new Uint8Array([1, 2, 3]));
-    expect(registry.all()).toEqual([
-      { src: 'image', bytes: new Uint8Array([1, 2, 3]) },
-    ]);
-    expect(lengths).toEqual([1, 3]);
-    registry.dispose();
-  });
-
-  it('decodes a data URL without fetching', async () => {
-    const fetchSpy = vi.fn();
-    vi.stubGlobal('fetch', fetchSpy);
-    const registry = new AssetRegistry();
-    await registry.ensureLoaded(PNG_1x1);
-    const [entry] = registry.all();
-    expect(entry?.src).toBe(PNG_1x1);
-    expect(entry?.bytes[0]).toBe(0x89);
-    expect(entry?.bytes[1]).toBe(0x50);
-    expect(fetchSpy).not.toHaveBeenCalled();
-    registry.dispose();
-  });
-
-  it('resolves document bytes before trying a URL', async () => {
-    const fetchSpy = vi.fn();
-    vi.stubGlobal('fetch', fetchSpy);
-    const registry = new AssetRegistry((key) =>
-      key === 'stored-image' ? new Uint8Array([7, 8, 9]) : null,
-    );
-    await registry.ensureLoaded('stored-image');
-    expect(registry.all()).toEqual([
-      { src: 'stored-image', bytes: new Uint8Array([7, 8, 9]) },
-    ]);
-    expect(fetchSpy).not.toHaveBeenCalled();
-    registry.dispose();
-  });
-
-  it('coalesces concurrent loads and caches the result', async () => {
-    const bytes = new Uint8Array([9, 8, 7]);
+  it('decodes inline and document images locally, then coalesces and caches a URL load', async () => {
+    const url = 'https://example.com/a.png';
+    const documentUrl = 'https://example.com/document.png';
+    const bytes = Uint8Array.of(9, 8, 7);
     const fetchSpy = vi.fn().mockResolvedValue({
       ok: true,
       arrayBuffer: async () => bytes.buffer.slice(0),
     });
     vi.stubGlobal('fetch', fetchSpy);
-    const registry = new AssetRegistry();
-    await Promise.all([
-      registry.ensureLoaded('https://example.com/a.png'),
-      registry.ensureLoaded('https://example.com/a.png'),
-    ]);
-    await registry.ensureLoaded('https://example.com/a.png');
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const registry = new AssetRegistry((key) =>
+      key === 'stored-image' || key === documentUrl
+        ? Uint8Array.of(7, 8, 9)
+        : null,
+    );
+    await registry.ensureLoaded(PNG_1x1);
     expect(registry.all()).toHaveLength(1);
+    expect(registry.get(PNG_1x1)?.slice(0, 2)).toEqual(
+      Uint8Array.of(0x89, 0x50),
+    );
+    await registry.ensureLoaded('stored-image');
+    await registry.ensureLoaded(documentUrl);
+    expect(registry.get('stored-image')).toEqual(Uint8Array.of(7, 8, 9));
+    expect(registry.get(documentUrl)).toEqual(Uint8Array.of(7, 8, 9));
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    await Promise.all([registry.ensureLoaded(url), registry.ensureLoaded(url)]);
+    await registry.ensureLoaded(url);
+    expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(url);
+    expect(registry.get(url)).toEqual(Uint8Array.of(9, 8, 7));
+    expect(registry.all()).toHaveLength(4);
     registry.dispose();
   });
 
@@ -106,11 +90,22 @@ describe('AssetRegistry', () => {
     expect(registry.all()).toEqual([]);
   });
 
-  it('leaves failed and empty sources unregistered', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
-    const registry = new AssetRegistry();
+  it('skips empty keys and unknown document hashes, and leaves failed URLs unregistered', async () => {
+    const fetchSpy = vi.fn().mockResolvedValue({ ok: false });
+    vi.stubGlobal('fetch', fetchSpy);
+    const resolveBytes = vi.fn(() => null);
+    const registry = new AssetRegistry(resolveBytes);
+    const missingKey = 'f'.repeat(64);
+    const missingUrl = 'https://example.com/missing.png';
     await registry.ensureLoaded('');
-    await registry.ensureLoaded('https://example.com/missing.png');
+    expect(resolveBytes).not.toHaveBeenCalled();
+    await registry.ensureLoaded(missingKey);
+    expect(resolveBytes).toHaveBeenCalledExactlyOnceWith(missingKey);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(registry.has(missingKey)).toBe(false);
+
+    await registry.ensureLoaded(missingUrl);
+    expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(missingUrl);
     expect(registry.all()).toEqual([]);
     registry.dispose();
   });
@@ -129,16 +124,6 @@ describe('AssetRegistry document images', () => {
     answer(bytes);
     await loading;
     expect(seen).toEqual(['f'.repeat(64)]);
-    registry.dispose();
-  });
-
-  it('never fetches a bare content key as a relative URL', async () => {
-    const fetchSpy = vi.fn();
-    vi.stubGlobal('fetch', fetchSpy);
-    const registry = new AssetRegistry(() => null);
-    await registry.ensureLoaded('f'.repeat(64));
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(registry.has('f'.repeat(64))).toBe(false);
     registry.dispose();
   });
 });

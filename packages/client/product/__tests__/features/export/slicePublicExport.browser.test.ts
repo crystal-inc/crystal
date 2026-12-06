@@ -229,64 +229,32 @@ afterEach(() => {
 });
 
 describe('Slice public raster exports', () => {
-  it('editor PNG preserves a decodable Slice asset through the public channel', async () => {
-    const { slice } = await setup(PNG_RED_BLUE);
+  it.each([
+    ['png', 'image/png', PNG_RED_BLUE, false],
+    ['jpg', 'image/jpeg', JPG_RED_BLUE, true],
+  ] as const)('editor and plugin %s each decode the Slice delivered through the public channel', async (format, mime, encoded, lossy) => {
+    const { doc, slice } = await setup(encoded);
 
     const result = await runExport({
       nodeId: slice.id,
-      setting: { format: 'png', scale: 1, suffix: '', contentsOnly: true },
+      setting: { format, scale: 1, suffix: '', contentsOnly: true },
     });
-
     expect(result.ok).toBe(true);
-    const image = await decode(result.data!.bytes!, 'image/png');
-    expectRedThenBlue(image, false);
-  });
-
-  it('editor JPG preserves a decodable Slice asset through the public channel', async () => {
-    const { slice } = await setup(JPG_RED_BLUE);
-
-    const result = await runExport({
-      nodeId: slice.id,
-      setting: { format: 'jpg', scale: 1, suffix: '', contentsOnly: true },
-    });
-
-    expect(result.ok).toBe(true);
-    const image = await decode(result.data!.bytes!, 'image/jpeg');
-    expectRedThenBlue(image, true);
-  });
-
-  it('plugin PNG preserves a decodable Slice asset through the public channel', async () => {
-    const { doc, slice } = await setup(PNG_RED_BLUE);
+    expectRedThenBlue(await decode(result.data!.bytes!, mime), lossy);
 
     const bytes = await createExportPort(doc).exportNode(slice.id, {
-      format: 'png',
+      format,
       scale: 1,
+      ...(format === 'jpg' ? { quality: 1 } : {}),
       contentsOnly: true,
     });
-
     expect(bytes).toBeInstanceOf(Uint8Array);
-    const image = await decode(bytes as Uint8Array, 'image/png');
-    expectRedThenBlue(image, false);
+    expectRedThenBlue(await decode(bytes as Uint8Array, mime), lossy);
   });
 
-  it('plugin JPG preserves a decodable Slice asset through the public channel', async () => {
-    const { doc, slice } = await setup(JPG_RED_BLUE);
-
-    const bytes = await createExportPort(doc).exportNode(slice.id, {
-      format: 'jpg',
-      scale: 1,
-      quality: 1,
-      contentsOnly: true,
-    });
-
-    expect(bytes).toBeInstanceOf(Uint8Array);
-    const image = await decode(bytes as Uint8Array, 'image/jpeg');
-    expectRedThenBlue(image, true);
-  });
-
-  it('editor PDF preserves bytes through the public export channel', async () => {
+  it('editor and plugin PDF each preserve bytes through the public export channel', async () => {
     const pdf = new TextEncoder().encode('%PDF-1.7\n%%EOF');
-    const { slice } = await setup(pdf);
+    const { doc, slice } = await setup(pdf);
 
     const result = await runExport({
       nodeId: slice.id,
@@ -297,11 +265,6 @@ describe('Slice public raster exports', () => {
     expect(new TextDecoder().decode(result.data!.bytes!)).toBe(
       '%PDF-1.7\n%%EOF',
     );
-  });
-
-  it('plugin PDF returns the same PDF bytes as editor export', async () => {
-    const pdf = new TextEncoder().encode('%PDF-1.7\n%%EOF');
-    const { doc, slice } = await setup(pdf);
 
     const bytes = await createExportPort(doc).exportNode(slice.id, {
       format: 'pdf',
@@ -313,7 +276,7 @@ describe('Slice public raster exports', () => {
     );
   });
 
-  it('editor SVG serializes and renders the composed Slice region', async () => {
+  it('editor and plugin SVG each render the composed Slice region', async () => {
     const { doc, graph, slice } = await setup(PNG_RED_BLUE, {
       x: 0,
       y: 0,
@@ -332,17 +295,6 @@ describe('Slice public raster exports', () => {
     expect(result.data!.svg).not.toContain('data-node-id="slice"');
     const image = await decodeSvg(result.data!.svg!);
     expectRedThenBlue(image, false);
-  });
-
-  it('plugin SVG renders the same composed Slice region as editor export', async () => {
-    const { doc, graph, slice } = await setup(PNG_RED_BLUE, {
-      x: 0,
-      y: 0,
-      width: 2,
-      height: 1,
-      rotation: 0,
-    });
-    await addSvgPixels(doc, graph);
 
     const svg = await createExportPort(doc).exportNode(slice.id, {
       format: 'svg',
@@ -350,8 +302,8 @@ describe('Slice public raster exports', () => {
     });
 
     expect(typeof svg).toBe('string');
-    const image = await decodeSvg(svg as string);
-    expectRedThenBlue(image, false);
+    const pluginImage = await decodeSvg(svg as string);
+    expectRedThenBlue(pluginImage, false);
   });
 
   it('editor SVG keeps a clipping frame shadow outside its descendant clip', async () => {

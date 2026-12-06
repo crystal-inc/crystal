@@ -319,3 +319,48 @@ it('expires local admission on every poll and rejects its pending work', async (
     await f.close();
   }
 });
+
+it('an agent connected by address goes on with the file the user opens next; a bearer session does not', async () => {
+  const f = await fixture();
+  const answer = async (token: string) => {
+    const command = await (await f.poll(token)).json();
+    await f.post(
+      '/host/results',
+      { callId: command.callId, result: { content: [] } },
+      token,
+    );
+  };
+  const call = (connectionId: string) =>
+    f.bridge.execution.execute(
+      'read',
+      {},
+      { connectionId, signal: new AbortController().signal },
+    );
+  try {
+    f.bridge.followCurrentHost('address');
+    const { hostToken: first } = await (await f.register()).json();
+    for (const connectionId of ['bearer', 'address']) {
+      const pending = call(connectionId);
+      await answer(first);
+      await pending;
+    }
+    // The user opens another file: its editor registers as a new host.
+    await f.post('/host/disconnect', {}, first);
+    const hostId = randomUUID();
+    const authorization = signLocalHostAuthorization(
+      'installation',
+      { ...f.binding, hostId },
+      { ...scope, documentId: 'another-document' },
+      Date.now() + 60_000,
+    );
+    const { hostToken: second } = await (
+      await f.post('/host/register', { hostId, surface: 'app', authorization })
+    ).json();
+    await expect(call('bearer')).rejects.toThrow('Start a new MCP session');
+    const followed = call('address');
+    await answer(second);
+    await expect(followed).resolves.toBeDefined();
+  } finally {
+    await f.close();
+  }
+});

@@ -68,17 +68,6 @@ async function openSetRowMenu(
 }
 
 describe('the Token Set row menu', () => {
-  it.each(SURFACES)('offers the same commands on the $name', async ({ ui }) => {
-    const { user } = await renderWithDoc(ui, { setup: seedTwoSets });
-
-    await openSetRowMenu(user, 'core');
-
-    const items = (await screen.findAllByRole('menuitem')).map((node) =>
-      node.textContent?.trim(),
-    );
-    expect(items).toEqual(SET_ROW_COMMANDS);
-  });
-
   /**
    * The duplicate is the canonical command in both places — proven by the copy
    * carrying the source's Tokens under fresh identities, which the inline
@@ -88,6 +77,10 @@ describe('the Token Set row menu', () => {
     const { user, doc } = await renderWithDoc(ui, { setup: seedTwoSets });
 
     await openSetRowMenu(user, 'core');
+    const items = (await screen.findAllByRole('menuitem')).map((node) =>
+      node.textContent?.trim(),
+    );
+    expect(items).toEqual(SET_ROW_COMMANDS);
     await user.click(
       await screen.findByRole('menuitem', { name: 'Duplicate' }),
     );
@@ -139,9 +132,9 @@ describe('the Token Set row menu', () => {
    * of the Set's Tokens is one layer.
    */
   it.each(SURFACES)(
-    'states how many bound layers break on the $name',
+    'warns about broken layers and leaves the Set intact on cancel in $name',
     async ({ ui }) => {
-      const { user } = await renderWithDoc(ui, {
+      const { user, doc } = await renderWithDoc(ui, {
         setup: (doc) => {
           seedTwoSets(doc);
           setTestToken(doc.tokenStore, 'core', 'color.accent', {
@@ -181,27 +174,11 @@ describe('the Token Set row menu', () => {
           'Delete set “core” and its 2 tokens? 2 bound layers will show broken references.',
         ),
       ).toBeTruthy();
-    },
-  );
-
-  it.each(SURFACES)(
-    'keeps the Set when the deletion is cancelled on the $name',
-    async ({ ui }) => {
-      const { user, doc } = await renderWithDoc(ui, { setup: seedTwoSets });
-      await openSetRowMenu(user, 'core');
-      await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
-      const confirmation = await screen.findByRole('dialog', {
-        name: 'Delete set',
-      });
-      expect(
-        within(confirmation).getByText(
-          /Delete set “core” and its \d+ tokens?\?/,
-        ),
-      ).toBeTruthy();
       await user.click(
         within(confirmation).getByRole('button', { name: 'Cancel' }),
       );
       expect(doc.tokenStore.getSetOrder()).toContain('core');
+      expect(screen.queryByRole('dialog', { name: 'Delete set' })).toBeNull();
     },
   );
 });

@@ -262,7 +262,7 @@ describe('SelectionRotationSession', () => {
     expect(third.anchorWorldPivot).toEqual(first.anchorWorldPivot);
   });
 
-  it('deselect/reselect does reset', () => {
+  it('preserves pivots on fresh selection ordering and resets after shrinking or clearing members', () => {
     const driver: MembershipDriver = {
       session: new SelectionRotationSession(),
       graph: seedGraph(),
@@ -270,39 +270,21 @@ describe('SelectionRotationSession', () => {
       current: null,
       lastPublished: null,
     };
-    const before = observeMembership(driver, ['a', 'b'])!;
-    observeMembership(driver, []);
-    const after = observeMembership(driver, ['b', 'a'])!;
+    try {
+      const initial = observeMembership(driver, ['a', 'b'])!;
+      expect(observeMembership(driver, ['b', 'a'])).toEqual(initial);
 
-    expect(after.epoch).toBeGreaterThan(before.epoch);
-  });
+      observeMembership(driver, ['a']);
+      const regrouped = observeMembership(driver, ['a', 'b'])!;
+      expect(regrouped.epoch).toBeGreaterThan(initial.epoch);
 
-  it('starts a new epoch for A,B -> A -> A,B', () => {
-    const driver: MembershipDriver = {
-      session: new SelectionRotationSession(),
-      graph: seedGraph(),
-      previousIds: null,
-      current: null,
-      lastPublished: null,
-    };
-    const before = observeMembership(driver, ['a', 'b'])!;
-    observeMembership(driver, ['a']);
-    const after = observeMembership(driver, ['a', 'b'])!;
-
-    expect(after.epoch).toBeGreaterThan(before.epoch);
-  });
-
-  it('selection Set order does not reset', () => {
-    const graph = seedGraph();
-    const session = new SelectionRotationSession();
-    const boxes = boxesFor(graph, ['a', 'b']);
-    session.observeSelection(graph, new Set(['a', 'b']));
-    const first = session.beginRotation(boxes, 0)!;
-
-    session.observeSelection(graph, new Set(['b', 'a']));
-    const second = session.beginRotation(boxes, 0)!;
-
-    expect(second).toEqual(first);
+      expect(observeMembership(driver, [])).toBeNull();
+      const reselected = observeMembership(driver, ['b', 'a'])!;
+      expect(reselected.epoch).toBeGreaterThan(regrouped.epoch);
+    } finally {
+      driver.session.destroy();
+      driver.graph.destroy();
+    }
   });
 
   it('detects changed members in the same Set without resetting for order alone', () => {

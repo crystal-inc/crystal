@@ -213,47 +213,50 @@ describe('remaining atomic Property source contracts', () => {
       ...(modifier ? { modifier } : {}),
     });
 
-  it.each([
-    [
-      'fontFamily',
-      { kind: 'text', field: 'fontFamily' },
-      'family',
-      { type: 'fontFamily', source: 'Inter' },
-      'Inter',
-    ],
-    [
-      'textCase',
-      { kind: 'text', field: 'textCase' },
-      'case',
-      { type: 'textCase', source: 'upper' },
-      'upper',
-    ],
-    [
-      'textDecoration',
-      { kind: 'text', field: 'textDecoration' },
-      'decoration',
-      { type: 'textDecoration', source: 'underline-strike' },
-      'underline-strike',
-    ],
-  ] as const)(
-    'prepares %s references through the same canonical intent plan',
-    (_type, bindingTarget, path, value, resolvedValue) => {
+  it('prepares exact Font family, Case and Decoration sources against one text node', () => {
+    const cases = [
+      [
+        'fontFamily',
+        { kind: 'text', field: 'fontFamily' },
+        'family',
+        { type: 'fontFamily', source: 'Inter' },
+        'Inter',
+      ],
+      [
+        'textCase',
+        { kind: 'text', field: 'textCase' },
+        'case',
+        { type: 'textCase', source: 'upper' },
+        'upper',
+      ],
+      [
+        'textDecoration',
+        { kind: 'text', field: 'textDecoration' },
+        'decoration',
+        { type: 'textDecoration', source: 'underline-strike' },
+        'underline-strike',
+      ],
+    ] as const;
+    const node = createTestNode('text');
+    for (const [, bindingTarget, path, value, resolvedValue] of cases) {
       const result = atomic(
         bindingTarget as BindingTarget,
         `{${path}}`,
         new Map([[path, value]]),
+        node,
       );
 
-      expect(result).toMatchObject({
+      expect(result, path).toMatchObject({
         ok: true,
         value: {
           resolvedValue,
+          dependencies: [path],
           source: { source: `{${path}}` },
           intents: [{ kind: 'set-property' }, { kind: 'set-binding-source' }],
         },
       });
-    },
-  );
+    }
+  });
 
   it('applies token-owned Color modifiers through direct and alias references exactly once', () => {
     const values = new Map([
@@ -280,15 +283,18 @@ describe('remaining atomic Property source contracts', () => {
     const expectedDirect = resolveFromContext('base', context);
     const expectedAlias = resolveFromContext('alias', context);
 
+    const node = createTestNode('rect');
     const direct = atomic(
       { kind: 'fill', fillKey: 'fill-1', field: 'paint', itemIndex: 0 },
       '{base}',
       values,
+      node,
     );
     const alias = atomic(
       { kind: 'fill', fillKey: 'fill-1', field: 'paint', itemIndex: 0 },
       '{alias}',
       values,
+      node,
     );
 
     expect(expectedDirect).toEqual(expectedAlias);
@@ -347,81 +353,85 @@ describe('remaining atomic Property source contracts', () => {
     });
   });
 
-  it.each(['atomic', 'composite'] as const)(
-    'refuses a Property-owned opacity modifier whose Token became incompatible during %s refresh',
-    (kind) => {
-      const modifier = {
-        type: 'alpha',
-        value: '{alpha}',
-        space: 'srgb',
-      } as const;
-      const node = createTestNode('rect', {
-        effects: {
-          effects: [
-            {
-              referenceId: 'shadow',
-              type: 'dropShadow',
-              radius: 4,
-              visible: true,
-              color: { r: 1, g: 0, b: 0, a: 0.5 },
-              offset: { x: 0, y: 2 },
-              spread: 0,
-            },
-          ],
-        },
-        valueSources: {
-          sources: {
-            'effect:shadow:color': {
-              source: '{effect}',
-              subField: 'color',
-              modifier,
-            },
-          },
-        },
-      });
-      const values = new Map<string, TokenValue>([
-        ['brand', { type: 'color', source: '#ff0000ff' }],
-        ['alpha', { type: 'opacity', source: '0.5' }],
-        [
-          'effect',
+  it('refuses a previously compatible Property-owned opacity modifier in both refresh paths', () => {
+    const modifier = {
+      type: 'alpha',
+      value: '{alpha}',
+      space: 'srgb',
+    } as const;
+    const node = createTestNode('rect', {
+      effects: {
+        effects: [
           {
-            type: 'effect',
-            parts: {
-              type: 'dropShadow',
-              color: '{brand}',
-              radius: '4',
-              x: '0',
-              y: '2',
-              spread: '0',
-            },
+            referenceId: 'shadow',
+            type: 'dropShadow',
+            radius: 4,
+            visible: true,
+            color: { r: 1, g: 0, b: 0, a: 0.5 },
+            offset: { x: 0, y: 2 },
+            spread: 0,
           },
         ],
-      ]);
-      const refresh = () =>
-        preparePropertySource({
-          sceneTarget: { kind: 'node', nodeId: node.id },
-          bindingTarget:
-            kind === 'atomic'
-              ? { kind: 'effect', effectKey: 'shadow', field: 'color' }
-              : {
-                  kind: 'composite',
-                  property: 'effect.all',
-                  effectKey: 'shadow',
-                },
-          authoredSource: kind === 'atomic' ? '{brand}' : '{effect}',
-          tokenSnapshot: { values, enabledPaths: new Set(values.keys()) },
-          environment: { baseFontSize: 16 },
-          currentNode: node,
-          ...(kind === 'atomic' ? { modifier } : { preserveOverrides: true }),
-        });
-      expect(refresh()).toMatchObject({ ok: true });
-      values.set('alpha', { type: 'sizing', source: '0.75' });
-      expect(refresh()).toMatchObject({
+      },
+      valueSources: {
+        sources: {
+          'effect:shadow:color': {
+            source: '{effect}',
+            subField: 'color',
+            modifier,
+          },
+        },
+      },
+    });
+    const values = new Map<string, TokenValue>([
+      ['brand', { type: 'color', source: '#ff0000ff' }],
+      ['alpha', { type: 'opacity', source: '0.5' }],
+      [
+        'effect',
+        {
+          type: 'effect',
+          parts: {
+            type: 'dropShadow',
+            color: '{brand}',
+            radius: '4',
+            x: '0',
+            y: '2',
+            spread: '0',
+          },
+        },
+      ],
+    ]);
+
+    const enabledPaths = new Set(values.keys());
+    const kinds = ['atomic', 'composite'] as const;
+    const refresh = (kind: 'atomic' | 'composite') =>
+      preparePropertySource({
+        sceneTarget: { kind: 'node', nodeId: node.id },
+        bindingTarget:
+          kind === 'atomic'
+            ? { kind: 'effect', effectKey: 'shadow', field: 'color' }
+            : {
+                kind: 'composite',
+                property: 'effect.all',
+                effectKey: 'shadow',
+              },
+        authoredSource: kind === 'atomic' ? '{brand}' : '{effect}',
+        tokenSnapshot: { values, enabledPaths },
+        environment: { baseFontSize: 16 },
+        currentNode: node,
+        ...(kind === 'atomic' ? { modifier } : { preserveOverrides: true }),
+      });
+    for (const kind of kinds) {
+      expect(refresh(kind), kind).toMatchObject({ ok: true });
+    }
+    values.set('alpha', { type: 'sizing', source: '0.75' });
+    for (const kind of kinds) {
+      expect(refresh(kind), kind).toMatchObject({
         ok: false,
         error: { code: 'incompatible-type' },
       });
-    },
-  );
+    }
+  });
 
   it('resolves binding-owned modifier references without treating them as Color sources', () => {
     const node = createTestNode('rect');
@@ -626,26 +636,29 @@ describe('preparePropertySource', () => {
     });
   });
 
-  it.each([
-    ['12', 12, null],
-    ['12px', 12, { source: '12px' }],
-    ['2rem', 32, { source: '2rem' }],
-    ['2em', 32, { source: '2em' }],
-  ] as const)(
-    'materializes authored source %s for Width',
-    (authoredSource, resolvedValue, source) => {
+  it('materializes literal Width sources and retains their exact authored units', () => {
+    const tokenSnapshot: PreparePropertySourceInput['tokenSnapshot'] = {
+      values: new Map(),
+      enabledPaths: new Set(),
+    };
+    for (const [authoredSource, resolvedValue, source] of [
+      ['12', 12, null],
+      ['12px', 12, { source: '12px' }],
+      ['2rem', 32, { source: '2rem' }],
+      ['2em', 32, { source: '2em' }],
+    ] as const) {
       const result = preparePropertySource({
         ...WIDTH_INPUT,
         authoredSource,
-        tokenSnapshot: { values: new Map(), enabledPaths: new Set() },
+        tokenSnapshot,
       });
 
-      expect(result.ok).toBe(true);
-      if (!result.ok) return;
+      expect(result.ok, authoredSource).toBe(true);
+      if (!result.ok) throw new Error('Expected a Width plan');
       expect(result.value.resolvedValue).toBe(resolvedValue);
       expect(result.value.source).toEqual(source);
-    },
-  );
+    }
+  });
 
   it.each(['number', 'dimension'] as const)(
     'binds a direct %s Token to Width through the canonical plan',
@@ -665,29 +678,21 @@ describe('preparePropertySource', () => {
     },
   );
 
-  it.each(['50%', '{card.percent}'])(
-    'rejects raw geometry percentage %s before producing edits',
-    (authoredSource) => {
-      const result = preparePropertySource({
-        ...WIDTH_INPUT,
-        authoredSource,
-        tokenSnapshot: {
-          values: new Map([
-            ['card.percent', { type: 'sizing', source: '50%' }],
-          ]),
-          enabledPaths: new Set(['card.percent']),
-        },
-      });
+  it('rejects raw geometry percentages before producing edits', () => {
+    const result = preparePropertySource({
+      ...WIDTH_INPUT,
+      authoredSource: '50%',
+      tokenSnapshot: {
+        values: new Map([['card.percent', { type: 'sizing', source: '50%' }]]),
+        enabledPaths: new Set(['card.percent']),
+      },
+    });
 
-      expect(result).toMatchObject({
-        ok: false,
-        error: {
-          code: 'missing-basis',
-          propertyTarget: 'geometry.width',
-        },
-      });
-    },
-  );
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: 'missing-basis', propertyTarget: 'geometry.width' },
+    });
+  });
 
   it('normalizes opacity percent to 0..1 and rejects values above its range', () => {
     const opacity = (authoredSource: string) =>
@@ -795,12 +800,16 @@ describe('preparePropertySource', () => {
  * that the long one is refused.
  */
 describe('a no-op arithmetic term cannot step around a Property policy', () => {
+  const tokenSnapshot: PreparePropertySourceInput['tokenSnapshot'] = {
+    values: new Map(),
+    enabledPaths: new Set(),
+  };
   const prepare = (bindingTarget: BindingTarget, authoredSource: string) =>
     preparePropertySource({
       ...WIDTH_INPUT,
       bindingTarget,
       authoredSource,
-      tokenSnapshot: { values: new Map(), enabledPaths: new Set() },
+      tokenSnapshot,
     });
 
   const ROTATION = { kind: 'transform', field: 'rotation' } as const;
@@ -881,21 +890,22 @@ describe('a no-op arithmetic term cannot step around a Property policy', () => {
   it('reads a referenced Token as a term, not as a bare number', () => {
     // A reference is a term like any other: `{card.percent}` puts a percentage
     // into the expression whether or not the user typed a `%` themselves.
+    const percentToken = {
+      values: new Map<string, TokenValue>([
+        ['card.percent', { type: 'sizing', source: '50%' }],
+      ]),
+      enabledPaths: new Set(['card.percent']),
+    };
     const withPercentToken = (authoredSource: string) =>
       preparePropertySource({
         ...WIDTH_INPUT,
         authoredSource,
-        tokenSnapshot: {
-          values: new Map([
-            ['card.percent', { type: 'sizing', source: '50%' }],
-          ]),
-          enabledPaths: new Set(['card.percent']),
-        },
+        tokenSnapshot: percentToken,
       });
 
     expect(withPercentToken('{card.percent}')).toMatchObject({
       ok: false,
-      error: { code: 'missing-basis' },
+      error: { code: 'missing-basis', propertyTarget: 'geometry.width' },
     });
     expect(withPercentToken('{card.percent} * 1')).toMatchObject({
       ok: false,

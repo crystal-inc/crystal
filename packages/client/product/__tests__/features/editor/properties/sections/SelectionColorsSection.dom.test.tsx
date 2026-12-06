@@ -265,7 +265,7 @@ describe('Selection colors inspector', () => {
     );
   });
 
-  it('is offered across layers, not for one layer whose colours are its own Fill / Stroke', async () => {
+  it('is offered across several layers, including layers that share just one color', async () => {
     const { doc } = await setup();
     const graph = doc.getPages()[0]!.sceneGraph;
     const section = () =>
@@ -303,13 +303,10 @@ describe('Selection colors inspector', () => {
         .setSelection([nodeSceneTarget('first'), nodeSceneTarget('outside')]),
     );
     await waitFor(() => expect(section()).toBeTruthy());
-  });
-
-  it('is offered across layers that share a single colour', async () => {
-    const { doc } = await setup();
-    const graph = doc.getPages()[0]!.sceneGraph;
-    const section = () =>
-      screen.queryByRole('button', { name: 'Selection colors' });
+    act(() =>
+      useSelectionStore.getState().setSelection([nodeSceneTarget('outside')]),
+    );
+    await waitFor(() => expect(section()).toBeNull());
 
     // A frame whose layers all paint red: the frame's own Fill row shows
     // none of them, so this is the only place to change them together.
@@ -329,6 +326,11 @@ describe('Selection colors inspector', () => {
       useSelectionStore.getState().setSelection([nodeSceneTarget('mono')]);
     });
     await waitFor(() => expect(section()).toBeTruthy());
+
+    act(() =>
+      useSelectionStore.getState().setSelection([nodeSceneTarget('mono-a')]),
+    );
+    await waitFor(() => expect(section()).toBeNull());
 
     // Two separate layers in the same colour span layers as well.
     act(() =>

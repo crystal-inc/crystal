@@ -22,7 +22,8 @@ function makeBuffer(byteLength: number, fillByte = 0): ArrayBuffer {
 }
 
 function makeEntry(
-  overrides: Partial<CachedFontEntry> & Pick<CachedFontEntry, 'family' | 'weight'>,
+  overrides: Partial<CachedFontEntry> &
+    Pick<CachedFontEntry, 'family' | 'weight'>,
 ): CachedFontEntry {
   return {
     italic: false,
@@ -43,7 +44,7 @@ beforeEach(async () => {
 
 afterEach(() => vi.restoreAllMocks());
 
-describe('fontPersistence — requested tuples', () => {
+describe('fontPersistence', () => {
   it('reads only canonical binaries for the requested tuple across both stores', async () => {
     const tuple = { family: 'Roboto', weight: 500, italic: true };
     for (const source of ['google', 'upload'] as const) {
@@ -95,39 +96,6 @@ describe('fontPersistence — requested tuples', () => {
     ]);
   });
 
-  it('does not open IndexedDB for an empty tuple request', async () => {
-    const open = vi.spyOn(indexedDB, 'open');
-    expect(await loadCachedFonts([])).toEqual([]);
-    expect(open).not.toHaveBeenCalled();
-  });
-
-  it('omits missing tuples and deferred subsets without removing them from the catalog', async () => {
-    const tuple = { family: 'Roboto', weight: 400, italic: false };
-    await persistFont(makeEntry({ ...tuple, subsetTag: 'cyrillic' }));
-    await persistFont(
-      makeEntry({ family: 'MyFont', weight: 400, source: 'upload' }),
-    );
-
-    expect(
-      await loadCachedFonts([tuple, { ...tuple, family: 'Missing' }]),
-    ).toEqual([]);
-    const getAll = vi.spyOn(IDBObjectStore.prototype, 'getAll');
-    expect(await loadCachedFonts()).toHaveLength(2);
-    expect(getAll).toHaveBeenCalledTimes(2);
-  });
-
-  it('reads updated persisted bytes on the next request', async () => {
-    const tuple = { family: 'MyFont', weight: 400, italic: false };
-    await persistFont(
-      makeEntry({ ...tuple, source: 'upload', ttf: makeBuffer(8, 1) }),
-    );
-    expect(new Uint8Array((await loadCachedFonts([tuple]))[0]!.ttf)[0]).toBe(1);
-    await persistFont(
-      makeEntry({ ...tuple, source: 'upload', ttf: makeBuffer(8, 2) }),
-    );
-    expect(new Uint8Array((await loadCachedFonts([tuple]))[0]!.ttf)[0]).toBe(2);
-  });
-
   it('degrades gracefully when a keyed read fails', async () => {
     await persistFont(makeEntry({ family: 'Roboto', weight: 400 }));
     vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(() => {
@@ -139,77 +107,110 @@ describe('fontPersistence — requested tuples', () => {
     ).toEqual([]);
   });
 
-  it('degrades gracefully when IndexedDB is unavailable', async () => {
-    vi.stubGlobal('indexedDB', undefined);
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('reads canonical binaries without loading unrelated tuples or deferred subsets', async () => {
+    const open = vi.spyOn(indexedDB, 'open');
+    expect(await loadCachedFonts([])).toEqual([]);
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
     expect(
-      await loadCachedFonts([{ family: 'Roboto', weight: 400, italic: false }]),
+      await loadCachedFontBinary('MissingFont', 400, false, 'google'),
+    ).toBeNull();
+
+    const deferred = { family: 'Roboto', weight: 400, italic: false };
+    const upload = { family: 'MyFont', weight: 400, italic: false };
+    await persistFont(makeEntry({ ...deferred, subsetTag: 'cyrillic' }));
+    await persistFont(
+      makeEntry({ ...upload, source: 'upload', ttf: makeBuffer(8, 1) }),
+    );
+    expect(
+      await loadCachedFonts([deferred, { ...deferred, family: 'Missing' }]),
     ).toEqual([]);
-  });
-});
-
-describe('fontPersistence — basic round-trip', () => {
-  it('persistFont + loadCachedFonts round-trips a google entry', async () => {
-    await persistFont(
-      makeEntry({ family: 'Roboto', weight: 400, ttf: makeBuffer(2048, 0xab), lastUsed: 1_000 }),
+    const getAll = vi.spyOn(IDBObjectStore.prototype, 'getAll');
+    expect(await loadCachedFonts()).toHaveLength(2);
+    expect(getAll).toHaveBeenCalledTimes(2);
+    expect(new Uint8Array((await loadCachedFonts([upload]))[0]!.ttf)[0]).toBe(
+      1,
     );
+    await persistFont(
+      makeEntry({ ...upload, source: 'upload', ttf: makeBuffer(8, 2) }),
+    );
+    expect(new Uint8Array((await loadCachedFonts([upload]))[0]!.ttf)[0]).toBe(
+      2,
+    );
+  });
 
+  it('keeps exact durable bytes, replacements and touch operations scoped to their store', async () => {
+    await expect(touchFont('Ghost', 400, false, 'google')).resolves.toBeUndefined();
+    expect(await loadCachedFonts()).toEqual([]);
+    const original = makeEntry({
+      family: 'Roboto',
+      weight: 400,
+      ttf: makeBuffer(2048, 0xab),
+      lastUsed: 1_000,
+    });
+    await persistFont(original);
+    await touchFont('Roboto', 400, false, 'upload');
     const entries = await loadCachedFonts();
     expect(entries).toHaveLength(1);
-    expect(entries[0]?.family).toBe('Roboto');
-    expect(entries[0]?.weight).toBe(400);
-    expect(entries[0]?.italic).toBe(false);
-    expect(entries[0]?.source).toBe('google');
-    expect(entries[0]?.ttf.byteLength).toBe(2048);
+    expect(entries[0]).toMatchObject({
+      family: 'Roboto',
+      weight: 400,
+      italic: false,
+      source: 'google',
+      lastUsed: 1_000,
+    });
+    expect(entries[0]!.ttf.byteLength).toBe(2048);
     expect(new Uint8Array(entries[0]!.ttf)[0]).toBe(0xab);
-  });
+    await persistFont({ ...original, lastUsed: 5_000, ttf: makeBuffer(200) });
+    const updated = await loadCachedFonts();
+    expect(updated).toHaveLength(1);
+    expect(updated[0]!.lastUsed).toBe(5_000);
+    expect(updated[0]!.ttf.byteLength).toBe(200);
 
-  it('loadCachedFontBinary returns the TTF when present', async () => {
     await persistFont(
-      makeEntry({ family: 'Montserrat', weight: 700, italic: true, ttf: makeBuffer(512, 0xcd) }),
-    );
-
-    const buf = await loadCachedFontBinary('Montserrat', 700, true, 'google');
-    expect(buf).not.toBeNull();
-    expect(buf?.byteLength).toBe(512);
-    expect(new Uint8Array(buf!)[0]).toBe(0xcd);
-  });
-
-  it('loadCachedFontBinary returns null when entry missing', async () => {
-    const buf = await loadCachedFontBinary('MissingFont', 400, false, 'google');
-    expect(buf).toBeNull();
-  });
-
-  it('loadCachedFonts returns empty array on cold DB', async () => {
-    const entries = await loadCachedFonts();
-    expect(entries).toEqual([]);
-  });
-
-  it('re-persisting same key updates in place + bumps lastUsed (no duplicate entry)', async () => {
-    await persistFont(
-      makeEntry({ family: 'Roboto', weight: 400, lastUsed: 1_000, ttf: makeBuffer(100) }),
+      makeEntry({
+        family: 'Roboto',
+        weight: 400,
+        source: 'google',
+        ttf: makeBuffer(100, 0x11),
+      }),
     );
     await persistFont(
-      makeEntry({ family: 'Roboto', weight: 400, lastUsed: 5_000, ttf: makeBuffer(200) }),
+      makeEntry({
+        family: 'Roboto',
+        weight: 400,
+        source: 'upload',
+        ttf: makeBuffer(200, 0x22),
+      }),
     );
-
-    const entries = await loadCachedFonts();
-    expect(entries).toHaveLength(1);
-    expect(entries[0]?.lastUsed).toBe(5_000);
-    expect(entries[0]?.ttf.byteLength).toBe(200);
+    const bothStores = await loadCachedFonts();
+    expect(bothStores).toHaveLength(2);
+    expect(bothStores.find((entry) => entry.source === 'google')).toBeDefined();
+    expect(bothStores.find((entry) => entry.source === 'upload')).toBeDefined();
+    const google = await loadCachedFontBinary('Roboto', 400, false, 'google');
+    const upload = await loadCachedFontBinary('Roboto', 400, false, 'upload');
+    expect(google?.byteLength).toBe(100);
+    expect(new Uint8Array(google!)[0]).toBe(0x11);
+    expect(upload?.byteLength).toBe(200);
+    expect(new Uint8Array(upload!)[0]).toBe(0x22);
   });
 
-  it('different (family, weight, italic) tuples are distinct entries', async () => {
+  it('keeps canonical family, weight, italic and subset keys independent', async () => {
     await persistFont(makeEntry({ family: 'Roboto', weight: 400 }));
     await persistFont(makeEntry({ family: 'Roboto', weight: 700 }));
-    await persistFont(makeEntry({ family: 'Roboto', weight: 400, italic: true }));
+    await persistFont(
+      makeEntry({ family: 'Roboto', weight: 400, italic: true }),
+    );
     await persistFont(makeEntry({ family: 'Montserrat', weight: 400 }));
-
-    const entries = await loadCachedFonts();
-    expect(entries).toHaveLength(4);
-  });
-
-  it('persists and retrieves entries keyed by subsetTag', async () => {
+    expect(await loadCachedFonts()).toHaveLength(4);
+    await persistFont(
+      makeEntry({
+        family: 'Montserrat',
+        weight: 700,
+        italic: true,
+        ttf: makeBuffer(512, 0xcd),
+      }),
+    );
     await persistFont(
       makeEntry({
         family: 'Roboto',
@@ -226,47 +227,99 @@ describe('fontPersistence — basic round-trip', () => {
         subsetTag: 'cyrillic',
       }),
     );
-
-    const all = await loadCachedFonts();
-    const roboto = all.filter((e) => e.family === 'Roboto');
-    expect(roboto).toHaveLength(2);
-
-    const latin = await loadCachedFontBinary('Roboto', 400, false, 'google', 'latin');
-    const cyrillic = await loadCachedFontBinary('Roboto', 400, false, 'google', 'cyrillic');
+    const robotoSubsets = (await loadCachedFonts()).filter(
+      (e) => e.family === 'Roboto' && e.subsetTag !== undefined,
+    );
+    expect(robotoSubsets).toHaveLength(2);
+    const italic = await loadCachedFontBinary(
+      'Montserrat',
+      700,
+      true,
+      'google',
+    );
+    expect(italic?.byteLength).toBe(512);
+    expect(new Uint8Array(italic!)[0]).toBe(0xcd);
+    const latin = await loadCachedFontBinary(
+      'Roboto',
+      400,
+      false,
+      'google',
+      'latin',
+    );
     expect(latin?.byteLength).toBe(8);
     expect(new Uint8Array(latin!)[0]).toBe(0x11);
+    const cyrillic = await loadCachedFontBinary(
+      'Roboto',
+      400,
+      false,
+      'google',
+      'cyrillic',
+    );
     expect(cyrillic?.byteLength).toBe(16);
     expect(new Uint8Array(cyrillic!)[0]).toBe(0x22);
   });
-});
 
-describe('fontPersistence — LRU eviction (cache store)', () => {
-  it('exactly 150 entries → no eviction', async () => {
-    for (let i = 0; i < 150; i++) {
-      await persistFont(
-        makeEntry({ family: `Font${i}`, weight: 400, lastUsed: i, ttf: makeBuffer(1024) }),
-      );
-    }
-    const entries = await loadCachedFonts();
-    expect(entries).toHaveLength(150);
-  });
-
-  it('151st entry → oldest by lastUsed evicted, count back to 150', async () => {
-    for (let i = 0; i < 150; i++) {
-      await persistFont(
-        makeEntry({ family: `Font${i}`, weight: 400, lastUsed: i, ttf: makeBuffer(1024) }),
-      );
-    }
+  it('keeps cache entries through the exact count limit and evicts by last use without evicting uploads', async () => {
     await persistFont(
-      makeEntry({ family: 'Newcomer', weight: 400, lastUsed: 10_000, ttf: makeBuffer(1024) }),
+      makeEntry({ family: 'MyFont', weight: 400, source: 'upload' }),
     );
+    // The last inserted cache entry is oldest, so insertion order cannot choose eviction.
+    for (let i = 0; i < 150; i++) {
+      await persistFont(
+        makeEntry({ family: `F${i}`, weight: 400, lastUsed: 1_000 - i }),
+      );
+    }
+    const cache = async () =>
+      (await loadCachedFonts()).filter((entry) => entry.source === 'google');
+    const initial = await cache();
+    expect(initial).toHaveLength(150);
+    expect(initial.find((entry) => entry.family === 'F149')).toBeDefined();
+    await persistFont(
+      makeEntry({
+        family: 'F0',
+        weight: 400,
+        lastUsed: 10_000,
+        ttf: makeBuffer(2048),
+      }),
+    );
+    const updated = await cache();
+    expect(updated).toHaveLength(150);
+    expect(updated.find((entry) => entry.family === 'F0')?.ttf.byteLength).toBe(
+      2048,
+    );
+    expect(updated.find((entry) => entry.family === 'F149')).toBeDefined();
+    await persistFont(
+      makeEntry({ family: 'Newcomer', weight: 400, lastUsed: 9_999 }),
+    );
+    const evicted = await cache();
+    expect(evicted).toHaveLength(150);
+    expect(evicted.find((entry) => entry.family === 'F149')).toBeUndefined();
+    expect(evicted.find((entry) => entry.family === 'Newcomer')).toBeDefined();
+    expect(evicted.find((entry) => entry.family === 'F0')).toBeDefined();
 
-    const entries = await loadCachedFonts();
-    expect(entries).toHaveLength(150);
-    // Font0 was oldest (lastUsed = 0) → evicted.
-    expect(entries.find((e) => e.family === 'Font0')).toBeUndefined();
-    expect(entries.find((e) => e.family === 'Newcomer')).toBeDefined();
-    expect(entries.find((e) => e.family === 'Font1')).toBeDefined();
+    // F148 is now the oldest, but an explicit touch keeps it through the next eviction.
+    const touchTime = Date.now();
+    await touchFont('F148', 400, false, 'google');
+    const touched = (await cache()).find((entry) => entry.family === 'F148');
+    expect(touched?.lastUsed).toBeGreaterThanOrEqual(touchTime);
+    expect(touched?.lastUsed).toBeLessThanOrEqual(Date.now());
+    expect(touched?.ttf.byteLength).toBe(1024);
+    await persistFont(
+      makeEntry({ family: 'Another', weight: 400, lastUsed: 9_998 }),
+    );
+    const touchedResult = await cache();
+    expect(touchedResult).toHaveLength(150);
+    expect(
+      touchedResult.find((entry) => entry.family === 'F148'),
+    ).toBeDefined();
+    expect(
+      touchedResult.find((entry) => entry.family === 'F147'),
+    ).toBeUndefined();
+    expect(
+      (await loadCachedFonts())
+        .filter((entry) => entry.source === 'upload')
+        .map((entry) => entry.family),
+    ).toEqual(['MyFont']);
   });
 
   it('size cap triggers eviction before entry-count cap', async () => {
@@ -275,7 +328,12 @@ describe('fontPersistence — LRU eviction (cache store)', () => {
     const ONE_MB = 1024 * 1024;
     for (let i = 0; i < 16; i++) {
       await persistFont(
-        makeEntry({ family: `Big${i}`, weight: 400, lastUsed: i, ttf: makeBuffer(ONE_MB) }),
+        makeEntry({
+          family: `Big${i}`,
+          weight: 400,
+          lastUsed: i,
+          ttf: makeBuffer(ONE_MB),
+        }),
       );
     }
     const entries = await loadCachedFonts();
@@ -286,204 +344,43 @@ describe('fontPersistence — LRU eviction (cache store)', () => {
     expect(entries.find((e) => e.family === 'Big0')).toBeUndefined();
   });
 
-  it('LRU eviction respects lastUsed ordering, not insertion order', async () => {
-    // Insert with high lastUsed values first, low values last — eviction
-    // must pick by lastUsed, not by insertion timestamp.
-    for (let i = 0; i < 150; i++) {
-      await persistFont(
-        makeEntry({
-          family: `F${i}`,
-          weight: 400,
-          // Reverse lastUsed: F0 has highest, F149 has lowest.
-          lastUsed: 1_000 - i,
-          ttf: makeBuffer(1024),
-        }),
-      );
-    }
-    await persistFont(
-      makeEntry({ family: 'New', weight: 400, lastUsed: 9_999, ttf: makeBuffer(1024) }),
-    );
-
-    const entries = await loadCachedFonts();
-    expect(entries).toHaveLength(150);
-    // F149 had lowest lastUsed → evicted.
-    expect(entries.find((e) => e.family === 'F149')).toBeUndefined();
-    expect(entries.find((e) => e.family === 'F0')).toBeDefined();
-  });
-
-  it('re-persist same key (counts as update) does NOT push above cap', async () => {
-    for (let i = 0; i < 150; i++) {
-      await persistFont(
-        makeEntry({ family: `Font${i}`, weight: 400, lastUsed: i, ttf: makeBuffer(1024) }),
-      );
-    }
-    // Update an existing entry — should remain 150 entries, no eviction.
-    await persistFont(
-      makeEntry({ family: 'Font0', weight: 400, lastUsed: 10_000, ttf: makeBuffer(2048) }),
-    );
-
-    const entries = await loadCachedFonts();
-    expect(entries).toHaveLength(150);
-    expect(entries.find((e) => e.family === 'Font0')?.ttf.byteLength).toBe(2048);
-  });
-});
-
-describe('fontPersistence — touchFont', () => {
-  it('bumps lastUsed on existing entry', async () => {
-    await persistFont(
-      makeEntry({ family: 'Roboto', weight: 400, lastUsed: 1_000, ttf: makeBuffer(512) }),
-    );
-
-    const before = Date.now();
-    await touchFont('Roboto', 400, false, 'google');
-    const after = Date.now();
-
-    const entries = await loadCachedFonts();
-    expect(entries).toHaveLength(1);
-    expect(entries[0]?.lastUsed).toBeGreaterThanOrEqual(before);
-    expect(entries[0]?.lastUsed).toBeLessThanOrEqual(after);
-    // TTF unchanged.
-    expect(entries[0]?.ttf.byteLength).toBe(512);
-  });
-
-  it('touchFont on missing entry is a no-op (no throw)', async () => {
-    await expect(touchFont('Ghost', 400, false, 'google')).resolves.toBeUndefined();
-    const entries = await loadCachedFonts();
-    expect(entries).toEqual([]);
-  });
-
-  it('touchFont with mismatched source is a no-op', async () => {
-    await persistFont(makeEntry({ family: 'Roboto', weight: 400, source: 'google' }));
-    // Touch the same tuple under 'upload' source — different store, missing entry.
-    await touchFont('Roboto', 400, false, 'upload');
-    // Original entry unchanged.
-    const entries = await loadCachedFonts();
-    expect(entries).toHaveLength(1);
-    expect(entries[0]?.source).toBe('google');
-  });
-
-  it('touching a hot entry preserves it through eviction', async () => {
-    // Insert 150 fonts with increasing lastUsed, then touch the OLDEST one
-    // before pushing a 151st. Without touch, Font0 would be evicted; with
-    // touch, the touched entry survives.
-    for (let i = 0; i < 150; i++) {
-      await persistFont(
-        makeEntry({ family: `Font${i}`, weight: 400, lastUsed: i, ttf: makeBuffer(1024) }),
-      );
-    }
-    await touchFont('Font0', 400, false, 'google'); // now Font0 has lastUsed = now()
-    await persistFont(
-      makeEntry({ family: 'Newcomer', weight: 400, lastUsed: 100, ttf: makeBuffer(1024) }),
-    );
-
-    const entries = await loadCachedFonts();
-    expect(entries).toHaveLength(150);
-    // Font0 was just touched (lastUsed ≈ Date.now() >> 1), survives.
-    expect(entries.find((e) => e.family === 'Font0')).toBeDefined();
-    // Font1 had lastUsed=1 (oldest now) → evicted.
-    expect(entries.find((e) => e.family === 'Font1')).toBeUndefined();
-  });
-});
-
-describe('fontPersistence — userAssets store ("upload" source)', () => {
-  it('upload entries persist to userAssets store and survive LRU on cache store', async () => {
-    // Fill cache to 150, then insert way more google entries to force
-    // eviction. The upload entry must survive throughout.
-    await persistFont(
-      makeEntry({ family: 'MyFont', weight: 400, source: 'upload', ttf: makeBuffer(1024) }),
-    );
-    for (let i = 0; i < 200; i++) {
-      await persistFont(
-        makeEntry({
-          family: `Cached${i}`,
-          weight: 400,
-          source: 'google',
-          lastUsed: i,
-          ttf: makeBuffer(1024),
-        }),
-      );
-    }
-
-    const entries = await loadCachedFonts();
-    const uploads = entries.filter((e) => e.source === 'upload');
-    const cached = entries.filter((e) => e.source === 'google');
-    expect(uploads).toHaveLength(1);
-    expect(uploads[0]?.family).toBe('MyFont');
-    expect(cached.length).toBeLessThanOrEqual(150);
-  });
-
-  it('upload entry with same (family, weight, italic) as a google entry coexists', async () => {
-    await persistFont(makeEntry({ family: 'Roboto', weight: 400, source: 'google' }));
-    await persistFont(makeEntry({ family: 'Roboto', weight: 400, source: 'upload' }));
-
-    const entries = await loadCachedFonts();
-    expect(entries).toHaveLength(2);
-    expect(entries.find((e) => e.source === 'google')).toBeDefined();
-    expect(entries.find((e) => e.source === 'upload')).toBeDefined();
-  });
-
-  it('loadCachedFontBinary routes by source', async () => {
-    await persistFont(
-      makeEntry({ family: 'Roboto', weight: 400, source: 'google', ttf: makeBuffer(100, 0x11) }),
-    );
-    await persistFont(
-      makeEntry({ family: 'Roboto', weight: 400, source: 'upload', ttf: makeBuffer(200, 0x22) }),
-    );
-
-    const google = await loadCachedFontBinary('Roboto', 400, false, 'google');
-    const upload = await loadCachedFontBinary('Roboto', 400, false, 'upload');
-
-    expect(google?.byteLength).toBe(100);
-    expect(new Uint8Array(google!)[0]).toBe(0x11);
-    expect(upload?.byteLength).toBe(200);
-    expect(new Uint8Array(upload!)[0]).toBe(0x22);
-  });
-
   it('upload entries never trigger LRU eviction even when many uploaded', async () => {
     // Insert 200 upload entries — must all persist.
     for (let i = 0; i < 200; i++) {
       await persistFont(
-        makeEntry({ family: `Upload${i}`, weight: 400, source: 'upload', ttf: makeBuffer(1024) }),
+        makeEntry({
+          family: `Upload${i}`,
+          weight: 400,
+          source: 'upload',
+          ttf: makeBuffer(1024),
+        }),
       );
     }
     const entries = await loadCachedFonts();
     const uploads = entries.filter((e) => e.source === 'upload');
     expect(uploads).toHaveLength(200);
   });
-});
 
-describe('fontPersistence — IDB unavailable fallback', () => {
-  it('loadCachedFonts returns empty array when indexedDB is missing', async () => {
+  it('reports an unavailable IndexedDB for both reads and both writes', async () => {
     vi.stubGlobal('indexedDB', undefined);
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const entries = await loadCachedFonts();
-    expect(entries).toEqual([]);
-    expect(warnSpy).toHaveBeenCalled();
-    warnSpy.mockRestore();
-  });
-
-  it('loadCachedFontBinary returns null when indexedDB is missing', async () => {
-    vi.stubGlobal('indexedDB', undefined);
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const buf = await loadCachedFontBinary('X', 400, false, 'google');
-    expect(buf).toBeNull();
-    expect(warnSpy).toHaveBeenCalled();
-    warnSpy.mockRestore();
-  });
-
-  it('persistFont swallows error when indexedDB is missing', async () => {
-    vi.stubGlobal('indexedDB', undefined);
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await expect(persistFont(makeEntry({ family: 'X', weight: 400 }))).resolves.toBeUndefined();
-    expect(warnSpy).toHaveBeenCalled();
-    warnSpy.mockRestore();
-  });
-
-  it('touchFont swallows error when indexedDB is missing', async () => {
-    vi.stubGlobal('indexedDB', undefined);
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await loadCachedFonts()).toEqual([]);
+    expect(warn).toHaveBeenCalled();
+    warn.mockClear();
+    expect(
+      await loadCachedFonts([{ family: 'Roboto', weight: 400, italic: false }]),
+    ).toEqual([]);
+    expect(warn).toHaveBeenCalled();
+    warn.mockClear();
+    expect(await loadCachedFontBinary('X', 400, false, 'google')).toBeNull();
+    expect(warn).toHaveBeenCalled();
+    warn.mockClear();
+    await expect(
+      persistFont(makeEntry({ family: 'X', weight: 400 })),
+    ).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalled();
+    warn.mockClear();
     await expect(touchFont('X', 400, false, 'google')).resolves.toBeUndefined();
-    expect(warnSpy).toHaveBeenCalled();
-    warnSpy.mockRestore();
+    expect(warn).toHaveBeenCalled();
   });
 });

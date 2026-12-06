@@ -38,8 +38,10 @@ describe.each(engines)('Browser presentation (%s)', (_engine, open) => {
     await expect.poll(() => child.locator('#counter').textContent()).toBe('1');
     const frame = page.frames().find((frame) => frame.parentFrame())!;
     expect(await page.getByLabel('Preview scale').inputValue()).toBe(
-      'fit-viewport',
+      'fit-width',
     );
+    expect(await page.getByLabel('Preview height').isDisabled()).toBe(true);
+    await page.getByLabel('Preview scale').selectOption('fit-viewport');
     await expect.poll(() => frame.evaluate(() => innerHeight)).toBe(700);
     await frame.evaluate(() => scrollTo(0, 300));
     for (const mode of ['actual', 'fit-viewport', 'fit-width']) {

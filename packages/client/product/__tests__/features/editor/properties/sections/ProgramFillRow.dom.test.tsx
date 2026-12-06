@@ -70,53 +70,40 @@ const expand = (user: Awaited<ReturnType<typeof render>>['user']) =>
   user.click(screen.getByRole('button', { name: 'Noise knobs' }));
 
 describe('ProgramFillRow', () => {
-  it('shows the program name in the row', async () => {
-    await render(programFill());
+  it('opens the program inputs and keeps toggle and scrub in separate undo steps', async () => {
+    const { user, doc } = await render(programFill({ amount: 30 }));
     expect(screen.getByText('Noise')).toBeTruthy();
-    expect(
-      screen
-        .getByRole('button', { name: 'Noise knobs' })
-        .getAttribute('aria-expanded'),
-    ).toBe('false');
-  });
-
-  it('expanding shows one control per input in order', async () => {
-    const { user } = await render(programFill({ amount: 30 }));
+    const expandButton = screen.getByRole('button', { name: 'Noise knobs' });
+    expect(expandButton.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByLabelText('Amount')).toBeNull();
     await expand(user);
-    expect((screen.getByLabelText('Amount') as HTMLInputElement).value).toBe(
-      '30',
-    );
-    const labels = [
-      screen.getByLabelText('Amount'),
-      screen.getByRole('checkbox', { name: 'Enabled' }),
-    ];
+    expect(expandButton.getAttribute('aria-expanded')).toBe('true');
+    const amount = screen.getByLabelText('Amount') as HTMLInputElement;
+    expect(amount.value).toBe('30');
+    const enabled = () =>
+      screen.getByRole('checkbox', { name: 'Enabled' }) as HTMLInputElement;
+    expect(enabled().checked).toBe(false);
     expect(
-      labels[0]!.compareDocumentPosition(labels[1]!) &
+      amount.compareDocumentPosition(enabled()) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-  });
 
-  it('toggle knob commits immediately (undo restores)', async () => {
-    const { user, doc } = await render(programFill({ amount: 30 }));
-    await expand(user);
     doc.undo.stopCapturing();
-    const depth = doc.undo.undoStackLength;
-    await user.click(screen.getByRole('checkbox', { name: 'Enabled' }));
-    await waitFor(() =>
-      expect(storedInputs(doc)).toEqual({ amount: 30, on: true }),
-    );
-    expect(doc.undo.undoStackLength).toBe(depth + 1);
+    const toggleDepth = doc.undo.undoStackLength;
+    await user.click(enabled());
+    await waitFor(() => expect(storedInputs(doc)).toEqual({ amount: 30, on: true }));
+    expect(doc.undo.undoStackLength).toBe(toggleDepth + 1);
+    expect(enabled().checked).toBe(true);
     act(() => doc.undo.undo());
     await waitFor(() => expect(storedInputs(doc)).toEqual({ amount: 30 }));
-  });
+    expect(enabled().checked).toBe(false);
+    act(() => doc.undo.redo());
+    await waitFor(() => expect(storedInputs(doc)).toEqual({ amount: 30, on: true }));
+    expect(enabled().checked).toBe(true);
 
-  it('scrubbing a knob previews and commits one undo entry', async () => {
     const requestPointerLock = HTMLElement.prototype.requestPointerLock;
     HTMLElement.prototype.requestPointerLock = vi.fn();
     try {
-      const { user, doc } = await render(programFill({ amount: 30, on: true }));
-      await expand(user);
       doc.undo.stopCapturing();
       const depth = doc.undo.undoStackLength;
       const handle = screen.getByText('Amount');
@@ -139,24 +126,20 @@ describe('ProgramFillRow', () => {
       await waitFor(() =>
         expect(storedInputs(doc)).toEqual({ amount: 30, on: true }),
       );
+      expect(doc.undo.undoStackLength).toBe(depth);
     } finally {
       HTMLElement.prototype.requestPointerLock = requestPointerLock;
     }
   });
 
-  it('missing definition shows a placeholder and knobs appear when it arrives', async () => {
-    const { user, doc } = await render(programFill({ amount: 30 }), null);
+  it('reveals a newly installed program and keeps stored values when its inputs change', async () => {
+    const { user, doc } = await render(programFill({ amount: 30, on: true }), null);
     expect(screen.getByText('Missing program')).toBeTruthy();
     expect(screen.queryByLabelText('Amount')).toBeNull();
     act(() => doc.programs.upsert(NOISE));
     await expand(user);
-    expect(screen.getByLabelText('Amount')).toBeTruthy();
+    expect((screen.getByLabelText('Amount') as HTMLInputElement).value).toBe('30');
     expect(screen.queryByText('Missing program')).toBeNull();
-  });
-
-  it('a redefined program shows its new inputs and keeps unknown stored values', async () => {
-    const { user, doc } = await render(programFill({ amount: 30, on: true }));
-    await expand(user);
     act(() =>
       doc.programs.upsert({
         ...NOISE,

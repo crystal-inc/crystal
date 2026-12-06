@@ -96,15 +96,11 @@ function carousel(left = 300, loop = true) {
   });
 }
 
-it('imports no behaviors: scroll areas, scenes and their controls stay plain layers', async () => {
-  for (const captured of [carousel(), pinnedScene()]) {
-    const ir = await convertWebLayersToSourceIR(captured, {
-      inferAutoLayout: false,
-    });
-    expect(
-      ir.pages[0]!.nodes.filter((node) => node.components.behavior),
-    ).toEqual([]);
-  }
+it('leaves carousel scroll areas and their controls as plain layers', async () => {
+  const ir = await convertWebLayersToSourceIR(carousel(), { inferAutoLayout: false });
+  expect(
+    ir.pages[0]!.nodes.filter((node) => node.components.behavior),
+  ).toEqual([]);
 });
 
 function pinnedScene() {
@@ -181,6 +177,7 @@ it('lowers a pinned owner to one editable instance of its screens, beside the pa
   });
   const page = ir.pages[0]!;
   const root = named(page.nodes, 'page');
+  expect(page.nodes.filter((node) => node.components.behavior)).toEqual([]);
   const owner = named(page.nodes, 'story');
   expect(owner.components.instance?.interactiveVariants).toBeUndefined();
   const family = page.nodes.find(
@@ -267,70 +264,17 @@ function nestedScene(
   return WebImportLayerTreeSchema.parse(captured);
 }
 
-it('takes the pinned distance out at every level up to the page', async () => {
-  const ir = await convertWebLayersToSourceIR(nestedScene(), {
-    inferAutoLayout: false,
-  });
-  const nodes = ir.pages[0]!.nodes;
-  const box = (name: string) => named(nodes, name).components.transform;
-  expect(box('story')).toMatchObject({ y: 100, height: 500 });
-  expect(box('track').height).toBe(600);
-  expect(box('heading').y).toBe(0);
-  expect(box('section footer').y).toBe(700);
-  // A plain frame spanning the band is shortened with it.
-  expect(box('section background').height).toBe(800);
-  expect(box('section').height).toBe(800);
-  expect(box('continuation').y).toBe(1400);
-  expect(box('page').height).toBe(2800);
-  expect(
-    ir.warnings.filter((w) => w.reason.includes('Scroll distance')),
-  ).toEqual([]);
-});
-
-it('lets what paints nothing in the pinned distance move with it', async () => {
-  const ir = await convertWebLayersToSourceIR(
-    nestedScene([
-      // An empty, 1 px element at the bottom (a route announcer).
-      {
-        kind: 'frame',
-        name: 'announcer',
-        rect: { ...bounds, y: 1799, height: 1 },
-        children: [],
-      },
-    ]),
-    { inferAutoLayout: false },
-  );
-  const nodes = ir.pages[0]!.nodes;
-  expect(named(nodes, 'track').components.transform.height).toBe(600);
-  expect(named(nodes, 'announcer').components.transform.y).toBe(600);
-  expect(named(nodes, 'continuation').components.transform.y).toBe(1400);
-});
-
-it('keeps the page as captured when content sits in the pinned distance', async () => {
-  const ir = await convertWebLayersToSourceIR(
-    nestedScene([
-      { kind: 'rect', name: 'scrolls over', rect: { ...bounds, y: 900 } },
-    ]),
-    { inferAutoLayout: false },
-  );
-  const nodes = ir.pages[0]!.nodes;
-  expect(named(nodes, 'track').components.transform.height).toBe(1800);
-  expect(named(nodes, 'continuation').components.transform.y).toBe(2600);
-  expect(
-    ir.warnings.some((w) => w.reason.includes('Scroll distance kept')),
-  ).toBe(true);
-  // Its screens still stand level with it.
-  const story = named(nodes, 'story');
-  const family = nodes.find(
-    (node) => node.id === story.components.instance!.componentSetId,
-  )!;
-  expect(family.components.transform.y).toBe(780);
-});
-
-it('moves what a shortened frame spanning the distance holds below it', async () => {
+it('collapses the pinned distance through nested frames and moves empty and below-band content', async () => {
   const ir = await convertWebLayersToSourceIR(
     nestedScene(
-      [],
+      [
+        {
+          kind: 'frame',
+          name: 'announcer',
+          rect: { ...bounds, y: 1799, height: 1 },
+          children: [],
+        },
+      ],
       [
         { kind: 'rect', name: 'background top', rect: { ...bounds, y: 50 } },
         { kind: 'rect', name: 'background note', rect: { ...bounds, y: 1950 } },
@@ -352,7 +296,16 @@ it('moves what a shortened frame spanning the distance holds below it', async ()
   );
   const nodes = ir.pages[0]!.nodes;
   const box = (name: string) => named(nodes, name).components.transform;
+  expect(box('story')).toMatchObject({ y: 100, height: 500 });
+  expect(box('track').height).toBe(600);
+  expect(box('heading').y).toBe(0);
+  expect(box('section footer').y).toBe(700);
+  // A plain frame spanning the band is shortened with it.
   expect(box('section background').height).toBe(800);
+  expect(box('section').height).toBe(800);
+  expect(box('continuation').y).toBe(1400);
+  expect(box('page').height).toBe(2800);
+  expect(box('announcer').y).toBe(600);
   expect(box('background top').y).toBe(50);
   expect(box('background note').y).toBe(750);
   // A frame nested in it spans the distance too, and is shortened in turn.
@@ -361,6 +314,27 @@ it('moves what a shortened frame spanning the distance holds below it', async ()
   expect(
     ir.warnings.filter((w) => w.reason.includes('Scroll distance')),
   ).toEqual([]);
+});
+
+it('keeps the page as captured when content sits in the pinned distance', async () => {
+  const ir = await convertWebLayersToSourceIR(
+    nestedScene([
+      { kind: 'rect', name: 'scrolls over', rect: { ...bounds, y: 900 } },
+    ]),
+    { inferAutoLayout: false },
+  );
+  const nodes = ir.pages[0]!.nodes;
+  expect(named(nodes, 'track').components.transform.height).toBe(1800);
+  expect(named(nodes, 'continuation').components.transform.y).toBe(2600);
+  expect(
+    ir.warnings.some((w) => w.reason.includes('Scroll distance kept')),
+  ).toBe(true);
+  // Its screens still stand level with it.
+  const story = named(nodes, 'story');
+  const family = nodes.find(
+    (node) => node.id === story.components.instance!.componentSetId,
+  )!;
+  expect(family.components.transform.y).toBe(780);
 });
 
 it('keeps the page as captured when a frame spanning the distance paints inside it', async () => {

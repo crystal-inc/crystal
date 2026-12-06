@@ -92,79 +92,29 @@ function agentUpdate(): Uint8Array {
   return captured;
 }
 
-it('opens the helper replica with the current snapshot when the helper holds none', async () => {
+it('retries catch-up if a streamed update cannot be applied', async () => {
+  vi.useFakeTimers();
   const f = fakeHost();
-  attachLocalAgentDocument(doc, f.host);
-  await flush();
-  expect(f.calls).toEqual([`sync:${doc.id}`, `open:${doc.id}`]);
-  expect(f.host.openDocument).toHaveBeenCalledTimes(1);
-  const [id, snapshot] = f.host.openDocument.mock.calls[0] as unknown as [
-    string,
-    Uint8Array,
-  ];
-  expect(id).toBe(doc.id);
-  const replica = new Y.Doc();
-  Y.applyUpdate(replica, snapshot);
-  expect(Y.encodeStateVector(replica)).toEqual(Y.encodeStateVector(doc.ydoc));
-});
-
-it('forwards a user edit once, after the open', async () => {
-  const f = fakeHost();
-  attachLocalAgentDocument(doc, f.host);
-  await flush();
-  addRect(doc);
-  await flush();
-  expect(f.calls).toEqual([`sync:${doc.id}`, `open:${doc.id}`, `push:${doc.id}`]);
-  expect(Y.encodeStateVector(f.replica()!)).toEqual(Y.encodeStateVector(doc.ydoc));
-});
-
-it('observes one live write around apply and settles recovery silently', async () => {
-  const f = fakeHost();
-  const detach = attachLocalAgentDocument(doc, f.host);
-  const observed: unknown[] = [];
-  const stop = subscribeWorkspaceCanonicalActivity(doc, (event) => {
-    observed.push([event.phase, doc.ydoc.getMap('agent-probe').get('k'), event.serverSequence]);
+  const statuses: string[] = [];
+  const detach = attachLocalAgentDocument(doc, f.host, {
+    onStatus: (status) => statuses.push(status),
   });
   try {
-    await flush();
-    const change = {
-      kind: 'update' as const,
-      documentId: doc.id,
-      update: agentUpdate(),
-      commit: {
-        generation: 0,
-        serverSequence: 1,
-        stateHash: 'sha256:' + '0'.repeat(64),
-        author: { kind: 'agent' as const, runId: 'turn', onBehalfOf: 'user' },
-      },
-    };
-    f.emit(change);
-    f.emit(change);
-    const recovery = new Y.Doc();
-    try {
-      recovery.getMap('agent-probe').set('recovered', true);
-      f.emit({ kind: 'update', documentId: doc.id, update: Y.encodeStateAsUpdate(recovery) });
-    } finally {
-      recovery.destroy();
-    }
-    expect(doc.ydoc.getMap('agent-probe').get('recovered')).toBe(true);
-    expect(observed).toEqual([['before', undefined, 1], ['applied', 1, 1]]);
+    await vi.advanceTimersByTimeAsync(0);
+    f.replica()!.getMap('agent-probe').set('lost', true);
+    f.host.syncDocument.mockImplementationOnce(async () => {
+      f.emit({ kind: 'update', documentId: doc.id, update: new Uint8Array([0]) });
+      return Y.encodeStateVector(f.replica()!);
+    });
+    f.emit({ kind: 'resync', documentId: doc.id });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(statuses).toEqual(['in-sync', 'recovering']);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(statuses).toEqual(['in-sync', 'recovering', 'in-sync']);
+    expect(doc.ydoc.getMap('agent-probe').get('lost')).toBe(true);
   } finally {
-    stop();
     await detach();
   }
-});
-
-it('applies agent updates untracked and never echoes them back', async () => {
-  const f = fakeHost();
-  attachLocalAgentDocument(doc, f.host);
-  await flush();
-  const label = doc.undo.peekUndoLabel();
-  f.emit({ kind: 'update', documentId: doc.id, update: agentUpdate() });
-  await flush();
-  expect(doc.ydoc.getMap('agent-probe').get('k')).toBe(1);
-  expect(f.host.pushEditorUpdate).not.toHaveBeenCalled();
-  expect(doc.undo.peekUndoLabel()).toBe(label);
 });
 
 it('integrates a large local agent deletion in parts and drains later writes before closing', async () => {
@@ -232,15 +182,101 @@ it('integrates a large local agent deletion in parts and drains later writes bef
   }
 });
 
-it('ignores updates for other documents', async () => {
+it('opens the replica, forwards only its own edits, and detaches cleanly', async () => {
   const f = fakeHost();
-  attachLocalAgentDocument(doc, f.host);
+  const detach = attachLocalAgentDocument(doc, f.host);
   await flush();
+  expect(f.calls).toEqual([`sync:${doc.id}`, `open:${doc.id}`]);
+  expect(f.host.openDocument).toHaveBeenCalledTimes(1);
+  const [id, snapshot] = f.host.openDocument.mock.calls[0] as unknown as [
+    string,
+    Uint8Array,
+  ];
+  expect(id).toBe(doc.id);
+  const checked = new Y.Doc();
+  try {
+    Y.applyUpdate(checked, snapshot);
+    expect(Y.encodeStateVector(checked)).toEqual(Y.encodeStateVector(doc.ydoc));
+  } finally {
+    checked.destroy();
+  }
+
   f.emit({ kind: 'update', documentId: 'other', update: agentUpdate() });
   f.emit({ kind: 'resync', documentId: 'other' });
   await flush();
   expect(doc.ydoc.getMap('agent-probe').get('k')).toBeUndefined();
   expect(f.host.closeDocument).not.toHaveBeenCalled();
+
+  addRect(doc);
+  await flush();
+  expect(f.calls).toEqual([`sync:${doc.id}`, `open:${doc.id}`, `push:${doc.id}`]);
+  expect(Y.encodeStateVector(f.replica()!)).toEqual(Y.encodeStateVector(doc.ydoc));
+
+  await detach();
+  expect(f.host.closeDocument).toHaveBeenCalledWith(doc.id, undefined);
+  expect(f.listening()).toBe(false);
+  f.calls.length = 0;
+  addRect(doc);
+  await flush();
+  expect(f.calls).toEqual([]);
+});
+
+it('observes one live write around apply and settles recovery silently', async () => {
+  const f = fakeHost();
+  const detach = attachLocalAgentDocument(doc, f.host);
+  const observed: unknown[] = [];
+  const stop = subscribeWorkspaceCanonicalActivity(doc, (event) => {
+    observed.push([event.phase, doc.ydoc.getMap('agent-probe').get('k'), event.serverSequence]);
+  });
+  try {
+    await flush();
+    const change = {
+      kind: 'update' as const,
+      documentId: doc.id,
+      update: agentUpdate(),
+      commit: {
+        generation: 0,
+        serverSequence: 1,
+        stateHash: 'sha256:' + '0'.repeat(64),
+        author: { kind: 'agent' as const, runId: 'turn', onBehalfOf: 'user' },
+      },
+    };
+    f.emit(change);
+    f.emit(change);
+    const recovery = new Y.Doc();
+    try {
+      recovery.getMap('agent-probe').set('recovered', true);
+      f.emit({ kind: 'update', documentId: doc.id, update: Y.encodeStateAsUpdate(recovery) });
+    } finally {
+      recovery.destroy();
+    }
+    expect(doc.ydoc.getMap('agent-probe').get('recovered')).toBe(true);
+    expect(observed).toEqual([['before', undefined, 1], ['applied', 1, 1]]);
+  } finally {
+    stop();
+    await detach();
+  }
+});
+
+it('applies agent updates untracked and never echoes them back', async () => {
+  const f = fakeHost();
+  attachLocalAgentDocument(doc, f.host);
+  await flush();
+  const label = doc.undo.peekUndoLabel();
+  const origins: unknown[] = [];
+  const observeOrigin = (_update: Uint8Array, origin: unknown) => origins.push(origin);
+  doc.ydoc.on('update', observeOrigin);
+  try {
+    f.emit({ kind: 'update', documentId: doc.id, update: agentUpdate() });
+    await flush();
+  } finally {
+    doc.ydoc.off('update', observeOrigin);
+  }
+  expect(origins).toEqual([{ kind: 'agent' }]);
+  expect(origins[0]).toBe(LOCAL_AGENT_ORIGIN);
+  expect(doc.ydoc.getMap('agent-probe').get('k')).toBe(1);
+  expect(f.host.pushEditorUpdate).not.toHaveBeenCalled();
+  expect(doc.undo.peekUndoLabel()).toBe(label);
 });
 
 it('a helper that still holds the replica is caught up, never replaced', async () => {
@@ -271,45 +307,6 @@ it('resync catches up both ways: a lost agent write reaches the editor and edito
   expect(f.calls[0]).toBe(`sync:${doc.id}`);
   expect(doc.ydoc.getMap('agent-probe').get('lost')).toBe('agent write');
   expect(Y.encodeStateVector(f.replica()!)).toEqual(Y.encodeStateVector(doc.ydoc));
-});
-
-it('retries catch-up if a streamed update cannot be applied', async () => {
-  vi.useFakeTimers();
-  const f = fakeHost();
-  const statuses: string[] = [];
-  const detach = attachLocalAgentDocument(doc, f.host, {
-    onStatus: (status) => statuses.push(status),
-  });
-  try {
-    await vi.advanceTimersByTimeAsync(0);
-    f.replica()!.getMap('agent-probe').set('lost', true);
-    f.host.syncDocument.mockImplementationOnce(async () => {
-      f.emit({ kind: 'update', documentId: doc.id, update: new Uint8Array([0]) });
-      return Y.encodeStateVector(f.replica()!);
-    });
-    f.emit({ kind: 'resync', documentId: doc.id });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(statuses).toEqual(['in-sync', 'recovering']);
-    await vi.advanceTimersByTimeAsync(250);
-    expect(statuses).toEqual(['in-sync', 'recovering', 'in-sync']);
-    expect(doc.ydoc.getMap('agent-probe').get('lost')).toBe(true);
-  } finally {
-    await detach();
-  }
-});
-
-it('detach closes the document and unsubscribes', async () => {
-  const f = fakeHost();
-  const detach = attachLocalAgentDocument(doc, f.host);
-  await flush();
-  detach();
-  await flush();
-  expect(f.host.closeDocument).toHaveBeenCalledWith(doc.id, undefined);
-  expect(f.listening()).toBe(false);
-  f.calls.length = 0;
-  addRect(doc);
-  await flush();
-  expect(f.calls).toEqual([]);
 });
 
 it('a burst of failing pushes pauses pushes and keeps one pending reopen until the helper recovers', async () => {
@@ -408,10 +405,6 @@ it('a new attach opens only after the previous detach closed', async () => {
     `sync:${doc.id}`,
     `open:${doc.id}`,
   ]);
-});
-
-it('exports the agent origin', () => {
-  expect(LOCAL_AGENT_ORIGIN).toEqual({ kind: 'agent' });
 });
 
 it('edits made while a push is in flight are merged into one push', async () => {

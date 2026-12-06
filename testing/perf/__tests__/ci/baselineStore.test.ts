@@ -109,9 +109,11 @@ describe('baseline store', () => {
     expect(() => parseBaseline(v1)).toThrow(/harness version 1/);
   });
 
-  it('accepts a record at the running harness version', () => {
+  it('accepts a current record and rejects a missing baseline identity', () => {
     const record: BaselineRecord = { sha: 'abc123', harnessVersion: PERF_HARNESS_VERSION, results: [measured] };
     expect(parseBaseline(serializeBaseline(record))).toEqual(record);
+    const missingIdentity = JSON.stringify({ harnessVersion: PERF_HARNESS_VERSION, results: [] });
+    expect(() => parseBaseline(missingIdentity)).toThrow('missing string "sha"');
   });
 
   it('computes the baseline path as baselines/<sha>.json', () => {

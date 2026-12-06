@@ -5,7 +5,8 @@
  */
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import * as Y from 'yjs';
-import { screen, cleanup, act } from '@testing-library/react';
+import { screen, cleanup, act, waitFor } from '@testing-library/react';
+import { TokenEditorPopover } from '@/features/tokens/panel/editor/TokenEditorPopover';
 import type userEvent from '@testing-library/user-event';
 import { createTokenId, parseTokenId, type Token } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -20,8 +21,9 @@ type UserEvent = ReturnType<typeof userEvent.setup>;
 
 const SET_ID = 'test-set';
 
-function openModal() {
+function openModal(onClose: () => void) {
   return renderTokenEditor(createTarget({ type: 'sizing' }), {
+    onClose,
     setup: (doc) => {
       addTestSet(doc.tokenStore, { id: SET_ID, name: 'Sizes', tokens: {} });
     },
@@ -48,23 +50,43 @@ async function fillAndCreate(user: UserEvent, name: string, value: string) {
 describe('Token editor — sizing creation flow', () => {
   afterEach(() => cleanup());
 
-  it.each([
-    ['10', '10'],
-    ['10px', '10px'],
-    ['1rem', '1rem'],
-    ['50%', '50%'],
-    ['-5px', '-5px'],
-  ])(
-    'typing %j into the Value field persists source=%j',
-    async (input, expectedSource) => {
-      const { user, doc } = await openModal();
+  it('persists each authored sizing source from a fresh editor in the same workspace', async () => {
+    const onClose = vi.fn();
+    const { user, doc, rerender } = await openModal(onClose);
+    const variants = [
+      ['spacingMd', '10', '10'],
+      ['spacingPx', '10px', '10px'],
+      ['spacingRem', '1rem', '1rem'],
+      ['spacingPercent', '50%', '50%'],
+      ['spacingNegative', '-5px', '-5px'],
+    ] as const;
 
-      await fillAndCreate(user, 'spacingMd', input);
-
-      const stored = getTestToken(doc.tokenStore, SET_ID, 'spacingMd');
-      expect(stored?.value).toEqual({ type: 'sizing', source: expectedSource });
-    },
-  );
+    for (const [index, [path, input, expectedSource]] of variants.entries()) {
+      if (index > 0) {
+        rerender(<></>);
+        expect(screen.queryByRole('dialog', { name: 'New Token' })).toBeNull();
+        const target = createTarget({ key: index + 1, type: 'sizing' });
+        rerender(
+          <TokenEditorPopover
+            key={target.key}
+            target={target}
+            onClose={onClose}
+          />,
+        );
+        await waitFor(() =>
+          expect(document.activeElement).toBe(screen.getByLabelText('Name')),
+        );
+      }
+      expect(getTestToken(doc.tokenStore, SET_ID, path), path).toBeUndefined();
+      onClose.mockClear();
+      await fillAndCreate(user, path, input);
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(getTestToken(doc.tokenStore, SET_ID, path)?.value, input).toEqual({
+        type: 'sizing',
+        source: expectedSource,
+      });
+    }
+  });
 });
 
 const COLORS_SET = 'palette';
@@ -108,6 +130,8 @@ describe('Token editor — edit and rename consumer consent', () => {
       { setup: seedRenamableColor },
     );
 
+    expect(screen.queryByLabelText(/Update .* usages/i)).toBeNull();
+
     const nameInput = screen.getByLabelText('Name') as HTMLInputElement;
     await user.click(nameInput);
     await user.clear(nameInput);
@@ -133,35 +157,6 @@ describe('Token editor — edit and rename consumer consent', () => {
     expect(getTestToken(doc.tokenStore, COLORS_SET, 'primary')).toBeDefined();
   });
 
-  it('keeps stable-ID editing available when the visible path has multiple remote IDs', async () => {
-    await renderTokenEditor(
-      editTarget({ setId: COLORS_SET, tokenId: BRAND_ID, path: 'brand' }),
-      {
-        setup: (doc) => {
-          seedRenamableColor(doc);
-          const set = doc.ydoc
-            .getMap<Y.Map<unknown>>('tokenSets')
-            .get(COLORS_SET)!;
-          const tokens = set.get('tokens') as Y.Map<Y.Map<unknown>>;
-          const duplicate = new Y.Map<unknown>();
-          duplicate.set('path', 'brand');
-          duplicate.set('type', 'color');
-          duplicate.set('value', { type: 'color', source: '#000000ff' });
-          duplicate.set('description', 'remote duplicate');
-          tokens.set(createTokenId(), duplicate);
-        },
-      },
-    );
-
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe(
-      'brand',
-    );
-    expect(
-      (screen.getByLabelText('Description') as HTMLInputElement).value,
-    ).toBe('');
-  });
-
   it('saves the exact ID out of a same-path conflict when consumer updates are disabled', async () => {
     const onClose = vi.fn();
     const remoteId = parseTokenId('var-remote-brand-conflict');
@@ -179,10 +174,15 @@ describe('Token editor — edit and rename consumer consent', () => {
           duplicate.set('path', 'brand');
           duplicate.set('type', 'color');
           duplicate.set('value', { type: 'color', source: '#000000ff' });
+          duplicate.set('description', 'remote duplicate');
           tokens.set(remoteId, duplicate);
         },
       },
     );
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Name')).toHaveProperty('value', 'brand');
+    expect(screen.getByLabelText('Description')).toHaveProperty('value', '');
 
     const name = screen.getByLabelText('Name');
     await user.clear(name);
@@ -322,15 +322,6 @@ describe('Token editor — edit and rename consumer consent', () => {
     expect(
       getTestToken(doc.tokenStore, COLORS_SET, 'hero')?.value,
     ).toMatchObject({ source: '$brand' });
-  });
-
-  it('hides the consent row when the name has not changed', async () => {
-    await renderTokenEditor(
-      editTarget({ setId: COLORS_SET, tokenId: BRAND_ID, path: 'brand' }),
-      { setup: seedRenamableColor },
-    );
-
-    expect(screen.queryByLabelText(/Update .* usages/i)).toBeNull();
   });
 
   it('hides the consent row when the token has zero usages', async () => {

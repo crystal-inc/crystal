@@ -1,7 +1,11 @@
 import { targetSelection } from '../../_sceneSelection';
 import { dragPresence } from '../../_gesturePresence';
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_FLEX_LAYOUT, type FlexLayout } from '@repo/engine/layout';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+  type FlexLayout,
+} from '@repo/engine/layout';
 import {
   componentLayerId,
   LocalScene,
@@ -54,20 +58,23 @@ describe('selected Auto Layout child context', () => {
     { x: 0, y: 120 },
   ];
 
-  it('shows the immediate parent outer dash with no pointer or hover', () => {
+  it('keeps only the selected child parent outline with or without a parent hover', () => {
     const f = fixture();
     f.ctx.state.select([{ kind: 'node', nodeId: f.children[0]!.id }]);
     f.ctx.state.setHovered(null);
-    expect(
-      collectAutoLayoutCanvasChrome({ context: f.ctx, pointer: null }).marks,
-    ).toEqual([
+    const parentOutline = [
       {
         kind: 'content-dash',
         points: outer,
         color: f.ctx.state.getTheme().selectionColor,
         state: 'emphasized',
       },
-    ]);
+    ];
+    expect(
+      collectAutoLayoutCanvasChrome({ context: f.ctx, pointer: null }).marks,
+    ).toEqual(parentOutline);
+    f.ctx.state.setHovered({ kind: 'node', nodeId: f.frame.id });
+    expect(f.collect(190, 80).marks).toEqual(parentOutline);
   });
 
   it('shows only the immediate Auto Layout parent of a nested selected child', () => {
@@ -190,20 +197,6 @@ describe('selected Auto Layout child context', () => {
     ]);
   });
 
-  it('keeps only the selected parent outer dash when that parent is hovered', () => {
-    const f = fixture();
-    f.ctx.state.select([{ kind: 'node', nodeId: f.children[0]!.id }]);
-    f.ctx.state.setHovered({ kind: 'node', nodeId: f.frame.id });
-    expect(f.collect(190, 80).marks).toEqual([
-      {
-        kind: 'content-dash',
-        points: outer,
-        color: f.ctx.state.getTheme().selectionColor,
-        state: 'emphasized',
-      },
-    ]);
-  });
-
   it('keeps a hovered unrelated Auto Layout preview separate', () => {
     const f = fixture();
     const other = createTestNode('frame', {
@@ -238,51 +231,7 @@ describe('selected Auto Layout child context', () => {
 });
 
 describe('contextual Auto Layout chrome', () => {
-  it('shows inner content and each child on unselected hover, and removes them on frame selection', () => {
-    const f = fixture();
-    f.ctx.state.clearSelection();
-    f.ctx.state.setHovered({ kind: 'node', nodeId: f.frame.id });
-    expect(f.collect().marks.map((m) => m.kind)).toEqual([
-      'content-dash',
-      'content-dash',
-      'content-dash',
-      'content-dash',
-    ]);
-    expect(f.collect().marks[1]?.points).toEqual([
-      { x: 12, y: 12 },
-      { x: 52, y: 12 },
-      { x: 52, y: 42 },
-      { x: 12, y: 42 },
-    ]);
-    expect(f.collect().labels).toEqual([]);
-    f.ctx.state.select([{ kind: 'node', nodeId: f.frame.id }]);
-    expect(f.collect().marks.some((m) => m.kind === 'content-dash')).toBe(
-      false,
-    );
-  });
-  it('uses the selection color for the hovered content and child boundaries', () => {
-    const f = fixture();
-    const accent = 0x2878e6ff;
-    const theme = f.ctx.state.getTheme();
-    vi.spyOn(f.ctx.state, 'getTheme').mockReturnValue({
-      ...theme,
-      selectionColor: accent,
-    });
-    f.ctx.state.clearSelection();
-    f.ctx.state.setHovered({ kind: 'node', nodeId: f.frame.id });
-    expect(f.collect().marks).toHaveLength(4);
-    expect(
-      f
-        .collect()
-        .marks.every(
-          (mark) =>
-            mark.kind === 'content-dash' &&
-            mark.color === accent &&
-            mark.state === 'emphasized',
-        ),
-    ).toBe(true);
-  });
-  it('uses the shared selection color for padding and dashed Auto Layout outlines', () => {
+  it('uses the selection color for hovered outlines and selected padding without showing both', () => {
     const f = fixture();
     const accent = 0x3468c8ff;
     const theme = f.ctx.state.getTheme();
@@ -290,25 +239,45 @@ describe('contextual Auto Layout chrome', () => {
       ...theme,
       selectionColor: accent,
     });
-
-    const padding = f.collect(30, 6);
-    expect(
-      padding.marks.filter((mark) => mark.color !== 0xf24eabff),
-    ).not.toHaveLength(0);
-    expect(
-      padding.marks
-        .filter((mark) => mark.color !== 0xf24eabff)
-        .every((mark) => mark.color === accent),
-    ).toBe(true);
-    expect(padding.labels.map((label) => label.color)).toEqual([accent]);
-
     f.ctx.state.clearSelection();
     f.ctx.state.setHovered({ kind: 'node', nodeId: f.frame.id });
+    const outline = f.collect();
+    expect(outline.marks).toHaveLength(4);
+    for (const mark of outline.marks) {
+      expect(mark).toMatchObject({
+        kind: 'content-dash',
+        color: accent,
+        state: 'emphasized',
+      });
+    }
+    expect(outline.marks[1]?.points).toEqual([
+      { x: 12, y: 12 },
+      { x: 52, y: 12 },
+      { x: 52, y: 42 },
+      { x: 12, y: 42 },
+    ]);
+    expect(outline.labels).toEqual([]);
+
+    f.ctx.state.select([{ kind: 'node', nodeId: f.frame.id }]);
+    expect(f.collect().marks.some((mark) => mark.kind === 'content-dash')).toBe(
+      false,
+    );
+    f.ctx.state.setHovered(null);
+
+    const padding = f.collect(30, 6);
+    const paddingMarks = padding.marks.filter(
+      (mark) => mark.color !== 0xf24eabff,
+    );
+    expect(paddingMarks).not.toHaveLength(0);
+    expect(paddingMarks.every((mark) => mark.color === accent)).toBe(true);
+    expect(padding.labels.map((label) => label.color)).toEqual([accent]);
+
+    const topKnob = f.collect(120, 6);
+    expect(topKnob.labels.map((label) => label.text)).toEqual(['12']);
     expect(
-      collectAutoLayoutCanvasChrome({
-        context: f.ctx,
-        pointer: { x: 100, y: 80 },
-      }).marks.every((mark) => mark.color === accent),
+      topKnob.marks
+        .filter((mark) => mark.color === 0xf24eabff)
+        .every((mark) => mark.state === 'quiet'),
     ).toBe(true);
   });
   it('omits only the content boundary at zero padding while keeping child dashes', () => {
@@ -377,63 +346,101 @@ describe('contextual Auto Layout chrome', () => {
       resolveAutoLayoutCanvasState(f.ctx, { x: 58, y: 27 })?.hit?.handle.id,
     ).toBe('gap:main:0:1');
   });
-  it.each([
-    { side: 'top', x: 30, y: 6 },
-    { side: 'right', x: 234, y: 90 },
-    { side: 'bottom', x: 30, y: 114 },
-    { side: 'left', x: 6, y: 90 },
-  ])('reveals only the hovered $side padding area', ({ side, x, y }) => {
+  it('reveals only the hovered padding band at each physical edge and clears it on leave', () => {
     const f = fixture();
-    expect(
-      f.collect().marks.filter((mark) => mark.kind === 'gap-band'),
-    ).toEqual([]);
-    const hovered = f.collect(x, y);
-    const bands = hovered.marks.filter((mark) => mark.kind === 'gap-band');
-    const state = resolveAutoLayoutCanvasState(f.ctx, { x, y });
-    expect(bands).toEqual([
+    const edges = [
       {
-        kind: 'gap-band',
-        points: state?.geometry.paddingBands.find((band) => band.side === side)
-          ?.quad,
-        color: f.ctx.state.getTheme().selectionColor,
-        state: 'emphasized',
+        side: 'top',
+        x: 30,
+        y: 6,
+        points: [
+          [0, 0],
+          [240, 0],
+          [240, 12],
+          [0, 12],
+        ],
       },
-    ]);
-    expect(
-      hovered.marks
-        .filter((mark) => mark.color === 0xf24eabff)
-        .every((mark) => mark.state === 'quiet'),
-    ).toBe(true);
-    expect(hovered.labels.map((label) => label.text)).toEqual(['12']);
-    expect(
-      f.collect().marks.filter((mark) => mark.kind === 'gap-band'),
-    ).toEqual([]);
+      {
+        side: 'right',
+        x: 234,
+        y: 90,
+        points: [
+          [228, 12],
+          [240, 12],
+          [240, 108],
+          [228, 108],
+        ],
+      },
+      {
+        side: 'bottom',
+        x: 30,
+        y: 114,
+        points: [
+          [0, 108],
+          [240, 108],
+          [240, 120],
+          [0, 120],
+        ],
+      },
+      {
+        side: 'left',
+        x: 6,
+        y: 90,
+        points: [
+          [0, 12],
+          [12, 12],
+          [12, 108],
+          [0, 108],
+        ],
+      },
+    ] as const;
+    const idleBands = () =>
+      f.collect().marks.filter((mark) => mark.kind === 'gap-band');
+    expect(idleBands()).toEqual([]);
+    for (const { side, x, y, points } of edges) {
+      const hovered = f.collect(x, y);
+      expect(
+        hovered.marks.filter((mark) => mark.kind === 'gap-band'),
+        side,
+      ).toEqual([
+        {
+          kind: 'gap-band',
+          points: points.map(([x, y]) => ({ x, y })),
+          color: f.ctx.state.getTheme().selectionColor,
+          state: 'emphasized',
+        },
+      ]);
+      expect(
+        hovered.marks
+          .filter((mark) => mark.color === 0xf24eabff)
+          .every((mark) => mark.state === 'quiet'),
+        side,
+      ).toBe(true);
+      expect(
+        hovered.labels.map((label) => label.text),
+        side,
+      ).toEqual(['12']);
+      expect(idleBands(), side).toEqual([]);
+    }
   });
 
-  it.each([
-    { id: 'padding:top', far: { x: 30, y: 6 }, near: { x: 120, y: 6 } },
-    { id: 'gap:main:0:1', far: { x: 65, y: 15 }, near: { x: 92, y: 27 } },
-  ])('keeps $id area hover separate from knob editing', ({ id, far, near }) => {
+  it('distinguishes hovering spacing areas from editing their padding and gap knobs', () => {
     const f = fixture({ distribution: { mode: 'packed', gap: 80 } }, 2);
     f.graph.updateComponent(f.children[1]!.id, 'transform', { x: 132 });
-    const area = resolveAutoLayoutCanvasState(f.ctx, far);
-    expect(area?.hit?.handle.id).toBe(id);
-    expect(area?.editHit).toBeNull();
-    const knob = resolveAutoLayoutCanvasState(f.ctx, near);
-    expect(knob?.hit?.handle.id).toBe(id);
-    expect(knob?.editHit?.handle.id).toBe(id);
+    const handles = [
+      { id: 'padding:top', far: { x: 30, y: 6 }, near: { x: 120, y: 6 } },
+      { id: 'gap:main:0:1', far: { x: 65, y: 15 }, near: { x: 92, y: 27 } },
+    ];
+    for (const { id, far, near } of handles) {
+      const area = resolveAutoLayoutCanvasState(f.ctx, far);
+      expect(area?.hit?.handle.id).toBe(id);
+      expect(area?.editHit).toBeNull();
+      const knob = resolveAutoLayoutCanvasState(f.ctx, near);
+      expect(knob?.hit?.handle.id).toBe(id);
+      expect(knob?.editHit?.handle.id).toBe(id);
+    }
   });
 
-  it('labels only the hovered padding side', () => {
-    const f = fixture();
-    expect(f.collect(120, 6).labels.map((l) => l.text)).toEqual(['12']);
-    expect(
-      f
-        .collect(120, 6)
-        .marks.filter((m) => m.color === 0xf24eabff)
-        .every((m) => m.state === 'quiet'),
-    ).toBe(true);
-  });
   it('uses Auto without a resolved numeric distance', () => {
     const f = fixture({ distribution: { mode: 'between', gap: 12 } });
     // Three 40px children occupy 216px: each resolved gap is 48px.
@@ -927,4 +934,156 @@ it('keeps passive move context only while the logical parent is unchanged', () =
   ).toEqual([]);
   owner.clear();
   f.graph.destroy();
+});
+
+describe('Auto Layout hovered child boundaries', () => {
+  it('does not read children of a plain frame on selection or hover', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { x: 100, y: 50, width: 240, height: 120 },
+    });
+    graph.batchUpdate(() => {
+      graph.addNode(frame);
+      for (let index = 0; index < 1_000; index++)
+        graph.addNode(createTestNode('rect'), frame.id);
+    });
+    const { ctx } = makeHarness(graph);
+    const target = { kind: 'node' as const, nodeId: frame.id };
+    const childReads = vi.spyOn(graph, 'getChildIds');
+
+    try {
+      ctx.state.select([target]);
+      expect(resolveAutoLayoutCanvasState(ctx, { x: 150, y: 80 })).toBeNull();
+      expect(childReads).not.toHaveBeenCalledWith(frame.id);
+
+      ctx.state.select([]);
+      ctx.state.setHovered(target);
+      expect(resolveAutoLayoutCanvasState(ctx, { x: 150, y: 80 })).toBeNull();
+      expect(childReads).not.toHaveBeenCalledWith(frame.id);
+    } finally {
+      childReads.mockRestore();
+      graph.destroy();
+    }
+  });
+
+  it('outlines visible and absolute children from committed and live transforms', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createTestNode('frame', {
+      transform: { x: 100, y: 50, width: 240, height: 120 },
+      children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+    });
+    graph.addNode(parent);
+    const rotated = createTestNode('rect', {
+      transform: { x: 10, y: 20, width: 40, height: 20, rotation: 90 },
+    });
+    const absolute = createTestNode('rect', {
+      transform: { x: 80, y: 30, width: 20, height: 10 },
+      layoutChild: { ...DEFAULT_FLEX_ITEM_LAYOUT, participation: 'absolute' },
+    });
+    const hidden = createTestNode('rect', {
+      appearance: { visible: false },
+      transform: { x: 120, y: 20, width: 20, height: 10 },
+    });
+    graph.addNode(rotated, parent.id);
+    graph.addNode(absolute, parent.id);
+    graph.addNode(hidden, parent.id);
+    const { ctx } = makeHarness(graph);
+    ctx.state.setHovered({ kind: 'node', nodeId: parent.id });
+
+    expect(
+      resolveAutoLayoutCanvasState(ctx, { x: 150, y: 80 })?.childQuads,
+    ).toEqual([
+      [
+        { x: 140, y: 60 },
+        { x: 140, y: 100 },
+        { x: 120, y: 100 },
+        { x: 120, y: 60 },
+      ],
+      [
+        { x: 180, y: 80 },
+        { x: 200, y: 80 },
+        { x: 200, y: 90 },
+        { x: 180, y: 90 },
+      ],
+    ]);
+    ctx.state.select([{ kind: 'node', nodeId: parent.id }]);
+    expect(
+      resolveAutoLayoutCanvasState(ctx, { x: 150, y: 80 })?.childQuads,
+    ).toEqual([]);
+
+    ctx.state.clearSelection();
+    ctx.state.setHovered({ kind: 'node', nodeId: parent.id });
+    const preview = ctx.localScene.forOwner('child-boundary-test');
+    preview.overrideNode(parent.id, { transform: { x: 50, y: 20 } });
+    preview.overrideNode(rotated.id, {
+      transform: { x: 70, y: 10, width: 50, rotation: 0 },
+    });
+    expect(
+      resolveAutoLayoutCanvasState(ctx, { x: 100, y: 40 })?.childQuads,
+    ).toEqual([
+      [
+        { x: 120, y: 30 },
+        { x: 170, y: 30 },
+        { x: 170, y: 50 },
+        { x: 120, y: 50 },
+      ],
+      [
+        { x: 130, y: 50 },
+        { x: 150, y: 50 },
+        { x: 150, y: 60 },
+        { x: 130, y: 60 },
+      ],
+    ]);
+  });
+
+  it('uses exact resolved child layers of an Auto Layout instance', () => {
+    const graph = createStandaloneSceneGraph();
+    const source = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    const variant = createTestNode('frame', {
+      transform: { width: 200, height: 100 },
+      componentVariant: { coordinates: {} },
+      children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+    });
+    variant.id = 'variant';
+    const child = createTestNode('rect', {
+      transform: { x: 20, y: 30, width: 50, height: 40 },
+      componentLayer: { id: componentLayerId('child') },
+    });
+    source.addNode(set);
+    source.addNode(variant, set.id);
+    source.addNode(child, variant.id);
+    const instance = createTestNode('frame', {
+      transform: { x: 100, y: 50, width: 200, height: 100 },
+      instance: { componentSetId: set.id, variantId: variant.id },
+    });
+    graph.addNode(instance);
+    const { ctx } = makeHarness(graph);
+    const index: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) =>
+        nodeId === set.id
+          ? { address: { pageId, nodeId }, node: set, scene: source }
+          : undefined,
+      getComponentSet: () => set,
+      getVariant: () => variant,
+      getVariantLayer: () => child,
+      getInstances: () => [],
+    };
+    ctx.state.getComponentIndex = () => index;
+    ctx.state.getSelection = () =>
+      targetSelection([], { kind: 'node', nodeId: instance.id });
+
+    expect(
+      resolveAutoLayoutCanvasState(ctx, { x: 150, y: 80 })?.childQuads,
+    ).toEqual([
+      [
+        { x: 110, y: 60 },
+        { x: 160, y: 60 },
+        { x: 160, y: 100 },
+        { x: 110, y: 100 },
+      ],
+    ]);
+  });
 });

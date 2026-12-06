@@ -43,6 +43,7 @@ describe('runPenpotPlugin', () => {
       r.resize(200, 100);
       r.borderRadius = 8;
       r.hidden = true;
+      r.blocked = true;
       r.fills = [{ fillColor: '#ff0000', fillOpacity: 1 }];
     });
 
@@ -58,26 +59,9 @@ describe('runPenpotPlugin', () => {
     expect(ops).toContainEqual(expect.objectContaining({ kind: 'set-corner', value: 8 }));
     // INBOUND POLARITY: hidden = true → neutral visible set to false
     expect(ops).toContainEqual(expect.objectContaining({ kind: 'set-scalar', prop: 'visible', value: false }));
+    expect(ops).toContainEqual(expect.objectContaining({ kind: 'set-scalar', prop: 'locked', value: true }));
     // INBOUND: penpot solid #ff0000 → neutral solid('#ff0000')
     expect(ops).toContainEqual(expect.objectContaining({ kind: 'set-fills', value: [solid('#ff0000')] }));
-  });
-
-  it('maps blocked → neutral locked (inbound polarity, non-inverting)', async () => {
-    const { backend, committed } = fakeBackend();
-    await runPenpotPlugin(backend, (penpot) => {
-      penpot.createRectangle().blocked = true;
-    });
-    expect(committed[0]!.ops).toContainEqual(
-      expect.objectContaining({ kind: 'set-scalar', prop: 'locked', value: true }),
-    );
-  });
-
-  it('createBoard maps to a neutral frame create', async () => {
-    const { backend, committed } = fakeBackend();
-    await runPenpotPlugin(backend, (penpot) => {
-      penpot.createBoard();
-    });
-    expect(committed[0]!.ops).toContainEqual(expect.objectContaining({ kind: 'create', nodeKind: 'frame' }));
   });
 
   it('converts a linear gradient penpot fill inbound to a neutral linear-gradient op', async () => {
@@ -175,6 +159,10 @@ describe('runPenpotPlugin', () => {
     });
 
     const ops = committed[0]!.ops;
+    expect(ops.find((op) => op.kind === 'create' && op.ref === nodeId('t1'))).toMatchObject({
+      kind: 'create',
+      nodeKind: 'frame',
+    });
     expect(ops.filter((op) => op.kind === 'place-node')).toEqual([
       expect.objectContaining({ ref: nodeId('t2'), parent: nodeId('t1') }),
       expect.objectContaining({ ref: nodeId('t3'), parent: nodeId('t1'), index: 0 }),

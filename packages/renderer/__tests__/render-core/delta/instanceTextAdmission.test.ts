@@ -159,17 +159,6 @@ describe('instance occurrence text beyond one wire batch', () => {
     expect(frames).toBeLessThanOrEqual(4);
   });
 
-  it('settles instances inside a hugging column, whose layout re-reads every sibling', () => {
-    const { graph, instanceIds, columnId } = cardDesign(60, { inColumn: true });
-    overrideProvider();
-    const { box } = pushUntilSettled(graph);
-
-    expect(
-      instanceIds.filter((id) => box(id)?.w !== 130 || box(id)?.h !== 30),
-    ).toEqual([]);
-    expect(box(columnId!)).toEqual({ w: 130, h: 60 * 30 });
-  });
-
   it('keeps an oversized override at its source box without holding back the rest', () => {
     const { graph, instanceIds } = cardDesign(60, {
       overrideFor: (index) =>

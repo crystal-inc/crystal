@@ -462,7 +462,7 @@ describe('ContinuousProfileRecorder', () => {
     expect(subject.getSnapshot().status).toBe('idle');
   });
 
-  it('stays starting until begin resolves, then records with the returned path', async () => {
+  it('waits for native session creation and appends the first batch at 250 ms', async () => {
     // This catches arming collection before native persistence has created and
     // flushed the session file.
     const host = fakeHost();
@@ -489,14 +489,6 @@ describe('ContinuousProfileRecorder', () => {
       status: 'recording',
       path: '/tmp/profile-1.ndjson',
     });
-  });
-
-  it('queues commits and frames without appending until the 250 ms cadence', async () => {
-    // This catches native invocation inside measurement callbacks and an
-    // off-by-one cadence that flushes before the documented interval.
-    const host = fakeHost();
-    const subject = recorder(host);
-    await subject.start(START);
 
     subject.recordReactCommit(commit(10));
     subject.recordRenderFrame(frame(11));
@@ -506,7 +498,10 @@ describe('ContinuousProfileRecorder', () => {
     expect(host.append).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(1);
-    expect(host.append).toHaveBeenCalledTimes(1);
+    expect(host.append).toHaveBeenCalledExactlyOnceWith(
+      'session-1',
+      expect.any(String),
+    );
     expect(
       recordsIn(vi.mocked(host.append).mock.calls[0]![1]).map(
         (record) => record.kind,
@@ -514,23 +509,7 @@ describe('ContinuousProfileRecorder', () => {
     ).toEqual(['react-commit', 'render-frame']);
   });
 
-  it('requests an early append after maxBatchRecords without invoking native synchronously', async () => {
-    // This catches a threshold that either waits for the timer or performs
-    // filesystem work directly inside an enqueue method.
-    const host = fakeHost();
-    const subject = recorder(host);
-    await subject.start(START);
-
-    subject.recordReactCommit(commit(1));
-    subject.recordReactCommit(commit(2));
-    subject.recordReactCommit(commit(3));
-    expect(host.append).not.toHaveBeenCalled();
-
-    await Promise.resolve();
-    expect(host.append).toHaveBeenCalledTimes(1);
-  });
-
-  it('allows only one append in flight across later timer ticks', async () => {
+  it('starts a full batch asynchronously and keeps one append in flight across later ticks', async () => {
     // This catches promise fan-out when the filesystem is slower than the flush
     // cadence.
     const host = fakeHost();
@@ -542,6 +521,7 @@ describe('ContinuousProfileRecorder', () => {
     subject.recordReactCommit(commit(1));
     subject.recordReactCommit(commit(2));
     subject.recordReactCommit(commit(3));
+    expect(host.append).not.toHaveBeenCalled();
     await Promise.resolve();
     expect(host.append).toHaveBeenCalledTimes(1);
 

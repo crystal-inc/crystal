@@ -17,21 +17,14 @@ async function requestReset(email: string, server = createFakeAuthServer()) {
 }
 
 describe('ForgotPasswordScreen', () => {
-  it('mails a reset link to a known account', async () => {
-    const server = createFakeAuthServer();
-    server.addAccount('ada@crystal.test', 'correct horse battery');
-
-    await requestReset('ada@crystal.test', server);
-
-    expect(server.mailbox).toEqual([
-      expect.objectContaining({ kind: 'reset', email: 'ada@crystal.test' }),
-    ]);
-  });
-
-  it('answers an unknown address exactly as it answers a known one', async () => {
+  it('mails a reset link to a known address and gives an unknown address the same answer', async () => {
     const server = createFakeAuthServer();
     server.addAccount('ada@crystal.test', 'correct horse battery');
     const known = await requestReset('ada@crystal.test', server);
+    expect(server.mailbox).toEqual([
+      expect.objectContaining({ kind: 'reset', email: 'ada@crystal.test' }),
+    ]);
+
     cleanup();
     const unknownServer = createFakeAuthServer();
     const unknown = await requestReset('nobody@crystal.test', unknownServer);

@@ -1,6 +1,6 @@
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it, afterEach } from 'vitest';
-import { screen, waitFor, cleanup } from '@testing-library/react';
+import { act, screen, waitFor, cleanup } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { ConstraintsSection } from '@/features/editor/ui/properties/sections/ConstraintsSection';
@@ -63,14 +63,15 @@ async function renderChildInFrame(
 afterEach(() => cleanup());
 
 describe('ConstraintsSection', () => {
-  it('clicking the pin widget right edge sets horizontal = max', async () => {
-    const { user, readConstraints } = await renderChildInFrame();
+  it('writes and undoes the right pin, then applies stretch through the Horizontal menu', async () => {
+    const { user, doc, readConstraints } = await renderChildInFrame();
+    const initial = readConstraints();
+    doc.undo.stopCapturing();
     await user.click(screen.getByLabelText('Constrain right'));
     await waitFor(() => expect(readConstraints()?.horizontal).toBe('max'));
-  });
+    act(() => doc.undo.undo());
+    await waitFor(() => expect(readConstraints()).toEqual(initial));
 
-  it('selecting "stretch" in the Horizontal dropdown writes the component', async () => {
-    const { user, readConstraints } = await renderChildInFrame();
     // Open the Horizontal select and choose "Left & right" (stretch).
     await user.click(screen.getByLabelText('Horizontal'));
     await user.click(await screen.findByText('Left & right'));

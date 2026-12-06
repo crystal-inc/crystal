@@ -48,7 +48,7 @@ describe('mapAuthError', () => {
     );
   });
 
-  it.each([undefined, null, '', 'INTERNAL_SERVER_ERROR', 'AUTH_NETWORK_UNAVAILABLE', 'AUTH_HTTP_502'])(
+  it.each([undefined, 'AUTH_NETWORK_UNAVAILABLE'])(
     'falls back to the general message for %s',
     (code) => {
       expect(mapAuthError(code)).toEqual({

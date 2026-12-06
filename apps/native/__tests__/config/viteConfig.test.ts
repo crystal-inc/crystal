@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { isFileLoadingAllowed, resolveConfig } from 'vite';
-import nativeViteConfig, { browserPreviewEnv } from '../../vite.config';
+import { browserPreviewEnv } from '../../vite.config';
 import {
   DEV_STACK_ENV,
   devStack,
@@ -53,32 +53,15 @@ describe('native Vite runtime dependency boundary', () => {
     },
   );
 
-  it('deduplicates React singletons across linked workspace packages', () => {
-    expect(nativeViteConfig).not.toBeTypeOf('function');
-    if (typeof nativeViteConfig === 'function') {
-      throw new Error('Expected a static Vite configuration');
-    }
-
-    expect(nativeViteConfig.resolve?.dedupe).toEqual(
-      expect.arrayContaining(['react', 'react-dom']),
-    );
-  });
-
-  it('serves development modules to the packaged native origin', () => {
-    if (typeof nativeViteConfig === 'function') {
-      throw new Error('Expected a static Vite configuration');
-    }
-    expect(nativeViteConfig.server?.cors).toEqual({
-      origin: ['http://localhost:5172', 'tauri://localhost'],
-    });
-    expect(nativeViteConfig.server?.origin).toBe('http://localhost:5172');
-  });
-
   it.each([0, 1, 19])(
     'matches slot %i ports, origins and installed callback scheme in development',
     async (slot) => {
       const stack = devStack(slot);
-      const keys = [DEV_STACK_ENV, ...Object.keys(browserPreviewEnv)];
+      const keys = [
+        DEV_STACK_ENV,
+        'VITE_NATIVE_AUTH_SCHEME',
+        ...Object.keys(browserPreviewEnv),
+      ];
       const saved = new Map(keys.map((key) => [key, process.env[key]]));
       const configFile = resolve(__dirname, '../../vite.config.ts');
       const root = resolve(__dirname, '../..');
@@ -89,11 +72,6 @@ describe('native Vite runtime dependency boundary', () => {
           { configFile, root },
           'serve',
           'development',
-        );
-        const release = await resolveConfig(
-          { configFile, root },
-          'build',
-          'production',
         );
         expect(dev.server.port).toBe(stack.nativePort);
         expect(dev.server.origin).toBe(stack.nativeOrigin);
@@ -108,9 +86,44 @@ describe('native Vite runtime dependency boundary', () => {
         expect(dev.define['import.meta.env.VITE_NATIVE_AUTH_SCHEME']).toBe(
           JSON.stringify(stack.nativeAuthScheme),
         );
-        expect(
-          release.define['import.meta.env.VITE_NATIVE_AUTH_SCHEME'],
-        ).toBeUndefined();
+        if (slot === 0) {
+          expect(dev.resolve.dedupe).toEqual(
+            expect.arrayContaining(['react', 'react-dom']),
+          );
+          expect(dev.server.origin).toBe('http://localhost:5172');
+          expect(dev.server.cors).toEqual({
+            origin: ['http://localhost:5172', 'tauri://localhost'],
+          });
+          expect(dev.server.proxy?.['/auth']).toMatchObject({
+            target: 'http://localhost:3011',
+          });
+          expect(dev.env.VITE_API_URL).toBe('http://localhost:5172');
+          const rendererRequire = createRequire(
+            resolve(__dirname, '../../../../packages/renderer/package.json'),
+          );
+          const harfbuzzWasm = resolve(
+            dirname(rendererRequire.resolve('harfbuzzjs')),
+            'harfbuzz.wasm',
+          );
+          const renderCoreWasm = realpathSync(
+            resolve(
+              __dirname,
+              '../../../../packages/render-core/dist/render_core.wasm',
+            ),
+          );
+          expect(isFileLoadingAllowed(dev, harfbuzzWasm)).toBe(true);
+          expect(isFileLoadingAllowed(dev, renderCoreWasm)).toBe(true);
+        }
+        if (slot === 19) {
+          const release = await resolveConfig(
+            { configFile, root },
+            'build',
+            'production',
+          );
+          expect(
+            release.define['import.meta.env.VITE_NATIVE_AUTH_SCHEME'],
+          ).toBeUndefined();
+        }
       } finally {
         for (const [key, value] of saved) {
           if (value === undefined) delete process.env[key];
@@ -120,90 +133,29 @@ describe('native Vite runtime dependency boundary', () => {
     },
   );
 
-  it('uses the hosted API callback scheme in hosted native development', async () => {
-    const saved = process.env.VITE_NATIVE_AUTH_SCHEME;
-    try {
-      process.env.VITE_NATIVE_AUTH_SCHEME = 'crystal-auth';
-      const config = await resolveConfig(
+  it('defaults browser preview env only for dev serving, below explicit env', async () => {
+    const keys = [...Object.keys(browserPreviewEnv), 'VITE_NATIVE_AUTH_SCHEME'];
+    const saved = new Map(keys.map((key) => [key, process.env[key]]));
+    const load = (command: 'serve' | 'build', mode: string) =>
+      resolveConfig(
         {
           configFile: resolve(__dirname, '../../vite.config.ts'),
           root: resolve(__dirname, '../..'),
         },
-        'serve',
-        'development',
+        command,
+        mode,
       );
-      expect(config.define['import.meta.env.VITE_NATIVE_AUTH_SCHEME']).toBe(
-        '"crystal-auth"',
-      );
-    } finally {
-      if (saved === undefined) delete process.env.VITE_NATIVE_AUTH_SCHEME;
-      else process.env.VITE_NATIVE_AUTH_SCHEME = saved;
-    }
-  });
-
-  it('serves linked renderer WASM files from a worktree', async () => {
-    const rendererRequire = createRequire(
-      resolve(__dirname, '../../../../packages/renderer/package.json'),
-    );
-    const harfbuzzWasm = resolve(
-      dirname(rendererRequire.resolve('harfbuzzjs')),
-      'harfbuzz.wasm',
-    );
-    const renderCoreWasm = realpathSync(
-      resolve(
-        __dirname,
-        '../../../../packages/render-core/dist/render_core.wasm',
-      ),
-    );
-    const config = await resolveConfig(
-      {
-        configFile: resolve(__dirname, '../../vite.config.ts'),
-        root: resolve(__dirname, '../..'),
-      },
-      'serve',
-      'development',
-    );
-
-    expect(isFileLoadingAllowed(config, harfbuzzWasm)).toBe(true);
-    expect(isFileLoadingAllowed(config, renderCoreWasm)).toBe(true);
-  });
-
-  it('returns local OIDC callbacks to the native app through the API proxy', () => {
-    if (typeof nativeViteConfig === 'function') {
-      throw new Error('Expected a static Vite configuration');
-    }
-    expect(browserPreviewEnv.VITE_API_URL).toBe('http://localhost:5172');
-    expect(nativeViteConfig.server?.proxy?.['/auth']).toMatchObject({
-      target: 'http://localhost:3011',
-    });
-  });
-
-  it('defaults browser preview env only for dev serving, below explicit env', async () => {
-    const keys = Object.keys(browserPreviewEnv);
-    const saved = new Map(keys.map((key) => [key, process.env[key]]));
-    const resolveEnv = async (command: 'serve' | 'build', mode: string) =>
-      (
-        await resolveConfig(
-          {
-            configFile: resolve(__dirname, '../../vite.config.ts'),
-            root: resolve(__dirname, '../..'),
-          },
-          command,
-          mode,
-        )
-      ).env;
     try {
       for (const key of keys) delete process.env[key];
-      expect(await resolveEnv('serve', 'development')).toMatchObject(
+      expect((await load('serve', 'development')).env).toMatchObject(
         browserPreviewEnv,
       );
 
       for (const key of keys) delete process.env[key];
       process.env.VITE_API_URL = 'http://localhost:9999';
-      expect(
-        (await resolveEnv('serve', 'development')).VITE_PUBLIC_APP_URL,
-      ).toBeUndefined();
-      expect(await resolveEnv('serve', 'development')).toMatchObject({
+      const explicitApi = (await load('serve', 'development')).env;
+      expect(explicitApi.VITE_PUBLIC_APP_URL).toBeUndefined();
+      expect(explicitApi).toMatchObject({
         VITE_API_URL: 'http://localhost:9999',
         VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
         // A Teams (catalog v2) account can open only files the server's
@@ -212,11 +164,16 @@ describe('native Vite runtime dependency boundary', () => {
       });
 
       process.env.VITE_PUBLIC_APP_URL = 'https://design.example.test';
-      expect(
-        (await resolveEnv('serve', 'development')).VITE_PUBLIC_APP_URL,
-      ).toBe('https://design.example.test');
+      process.env.VITE_NATIVE_AUTH_SCHEME = 'crystal-auth';
+      const hosted = await load('serve', 'development');
+      expect(hosted.env.VITE_PUBLIC_APP_URL).toBe(
+        'https://design.example.test',
+      );
+      expect(hosted.define['import.meta.env.VITE_NATIVE_AUTH_SCHEME']).toBe(
+        '"crystal-auth"',
+      );
       for (const key of keys) delete process.env[key];
-      const build = await resolveEnv('build', 'production');
+      const build = (await load('build', 'production')).env;
       expect(build.VITE_API_URL).toBeUndefined();
       expect(build.VITE_LOCAL_DOCUMENT_CONNECTION).toBeUndefined();
       expect(build.VITE_HOSTED_WORKSPACE_CATALOG).toBeUndefined();

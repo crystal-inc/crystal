@@ -69,7 +69,7 @@ function setup(commit?: CanvasStateProvider['commit']) {
 }
 
 describe('NodeLiveEditSession', () => {
-  it('publishes one coherent presence frame for multiple nodes', () => {
+  it('publishes each complete frame once and keeps prior snapshots intact after replacement and cancel', () => {
     const { localScene, presence, state } = setup();
     const publish = vi.spyOn(presence, 'setLocalPresence');
     const session = new NodeLiveEditSession({
@@ -80,54 +80,9 @@ describe('NodeLiveEditSession', () => {
       gestureId: 'batch-preview',
       kind: 'drag',
     });
-
-    session.begin();
-    session.previewPresenceFrame({
-      nodeIds: ['rect-a', 'rect-b'],
-      overrides: new Map([
-        [
-          'rect-a',
-          { transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 } },
-        ],
-        [
-          'rect-b',
-          { transform: { x: 30, y: 40, width: 100, height: 100, rotation: 0 } },
-        ],
-      ]),
-      transformSpace: 'world',
-    });
-
-    expect(publish).toHaveBeenCalledOnce();
-    expect(presence.getLocalPresence()?.nodeIds).toEqual(['rect-a', 'rect-b']);
-    expect(
-      presence.getLocalPresence()?.overrides.get('rect-a')?.transform,
-    ).toMatchObject({
-      x: 10,
-      y: 20,
-    });
-    expect(
-      presence.getLocalPresence()?.overrides.get('rect-b')?.transform,
-    ).toMatchObject({
-      x: 30,
-      y: 40,
-    });
-
-    session.cancel();
-  });
-
-  it('replaces a coherent frame so omitted nodes cannot keep stale overrides', () => {
-    const { localScene, presence, state } = setup();
-    const session = new NodeLiveEditSession({
-      presence,
-      state,
-      localScene: localScene.forOwner(Symbol('shrinking-batch')),
-      overlay: 'presence',
-      gestureId: 'shrinking-batch',
-      kind: 'drag',
-    });
-    const transform = (x: number) => ({
+    const transform = (x: number, y: number) => ({
       x,
-      y: 0,
+      y,
       width: 100,
       height: 100,
       rotation: 0,
@@ -137,28 +92,49 @@ describe('NodeLiveEditSession', () => {
     session.previewPresenceFrame({
       nodeIds: ['rect-a', 'rect-b'],
       overrides: new Map([
-        ['rect-a', { transform: transform(10) }],
-        ['rect-b', { transform: transform(20) }],
+        ['rect-a', { transform: transform(10, 20) }],
+        ['rect-b', { transform: transform(30, 40) }],
       ]),
       transformSpace: 'world',
     });
-    const firstFrame = presence.getLocalPresence();
+    expect(publish).toHaveBeenCalledOnce();
+    const first = presence.getLocalPresence();
+    expect(first?.nodeIds).toEqual(['rect-a', 'rect-b']);
+    expect(first?.overrides.get('rect-a')?.transform).toEqual(
+      transform(10, 20),
+    );
+    expect(first?.overrides.get('rect-b')?.transform).toEqual(
+      transform(30, 40),
+    );
+
     session.previewPresenceFrame({
       nodeIds: ['rect-a'],
-      overrides: new Map([['rect-a', { transform: transform(30) }]]),
+      overrides: new Map([['rect-a', { transform: transform(30, 0) }]]),
       transformSpace: 'world',
     });
+    expect(publish).toHaveBeenCalledTimes(2);
+    const current = presence.getLocalPresence();
+    expect(current?.nodeIds).toEqual(['rect-a']);
+    expect(current?.overrides.has('rect-b')).toBe(false);
+    expect(current?.overrides.get('rect-a')?.transform).toEqual(
+      transform(30, 0),
+    );
+    expect(first?.nodeIds).toEqual(['rect-a', 'rect-b']);
+    expect(first?.overrides.get('rect-a')?.transform).toEqual(
+      transform(10, 20),
+    );
+    expect(first?.overrides.get('rect-b')?.transform).toEqual(
+      transform(30, 40),
+    );
 
-    expect(presence.getLocalPresence()?.nodeIds).toEqual(['rect-a']);
-    expect(presence.getLocalPresence()?.overrides.has('rect-b')).toBe(false);
-    expect(
-      presence.getLocalPresence()?.overrides.get('rect-a')?.transform?.x,
-    ).toBe(30);
-    expect(firstFrame?.nodeIds).toEqual(['rect-a', 'rect-b']);
-    expect(firstFrame?.overrides.get('rect-a')?.transform?.x).toBe(10);
-    expect(firstFrame?.overrides.get('rect-b')?.transform?.x).toBe(20);
     session.cancel();
-    expect(firstFrame?.overrides.get('rect-a')?.transform?.x).toBe(10);
+    expect(presence.getLocalPresence()).toBeNull();
+    expect(first?.overrides.get('rect-a')?.transform).toEqual(
+      transform(10, 20),
+    );
+    expect(first?.overrides.get('rect-b')?.transform).toEqual(
+      transform(30, 40),
+    );
   });
 
   it('rejects a frame atomically before publishing any partial preview', async () => {

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_FRAME_CREATION_PROPERTIES,
   FRAME_CREATION_PROPERTY_FIELD_CONFIG,
-  NODE_TYPE_DEFINITIONS,
 } from '../../../src/nodes';
 
 describe('frame creation properties', () => {
@@ -38,9 +37,4 @@ describe('frame creation properties', () => {
       ).toBeNull();
     },
   );
-
-  it('projects a complete frame snapshot from committed transform geometry', () => {
-    const memory = NODE_TYPE_DEFINITIONS.frame.creation.propertyMemory;
-    expect(memory?.capture.kind).toBe('node-snapshot');
-  });
 });

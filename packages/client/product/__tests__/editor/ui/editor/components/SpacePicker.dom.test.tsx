@@ -126,20 +126,13 @@ describe('SpacePicker page cards', () => {
     expect(reader.list).toHaveBeenCalledWith(WORKSPACE_ID);
   });
 
-  it('shows only the name on a page with content and no preview yet', async () => {
-    const { reader } = fakeReader([]);
-    await renderPicker(reader);
-    await waitFor(() => expect(reader.list).toHaveBeenCalled());
-    expect(card('Landing').querySelector('img')).toBeNull();
-    expect(within(card('Landing')).queryByText('Empty page')).toBeNull();
-    expect(card('Landing').querySelector('svg')).toBeNull();
-  });
-
   it('re-reads the records when the catalog reports this file changed', async () => {
     const fake = fakeReader([]);
     await renderPicker(fake.reader);
     await waitFor(() => expect(fake.reader.list).toHaveBeenCalledTimes(1));
     expect(card('Landing').querySelector('img')).toBeNull();
+    expect(within(card('Landing')).queryByText('Empty page')).toBeNull();
+    expect(card('Landing').querySelector('svg')).toBeNull();
 
     fake.replace([record(PAGE_B, 'pf1:two')]);
 

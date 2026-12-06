@@ -491,7 +491,7 @@ export interface FigmaNodeChange {
   [key: string]: unknown;
 }
 
-// ---- Figma Archive Parser (ported from fig-kiwi) ----
+// ---- Figma archive container (fig-kiwi prelude + size-prefixed chunks) ----
 
 const FIG_KIWI_PRELUDE = 'fig-kiwi';
 const ZIP_SIGNATURE = 0x504b; // "PK"

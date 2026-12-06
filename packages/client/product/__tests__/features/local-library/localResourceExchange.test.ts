@@ -228,38 +228,40 @@ function addText(
   });
 }
 
-it.each(['editor', 'dashboard'] as const)(
-  'exports a native text document with prepared fonts through the %s action',
-  async (action) => {
-    fontPorts();
-    const lib = localLibraryFixture();
-    const documents = createWorkspaceDocumentService({
-      localLibrary: lib.host,
-    });
-    const opened = await documents.open(lib.ref, new AbortController().signal);
-    try {
-      await addText(opened.doc);
-      expect(opened.doc.getFonts()).toHaveLength(1);
-      const exporting =
-        action === 'editor'
-          ? exportCrystalDocument(opened.doc, 'Text')
-          : exportCrystalWorkspace(lib.ref, 'Text', documents);
-      await expect(exporting).resolves.toBe('saved');
-      const bytes = vi.mocked(saveFile).mock.calls.at(-1)?.[0];
-      expect(bytes).toBeInstanceOf(Uint8Array);
+it('exports prepared native fonts through the dashboard and editor actions from one open workspace', async () => {
+  fontPorts();
+  const lib = localLibraryFixture();
+  const documents = createWorkspaceDocumentService({ localLibrary: lib.host });
+  const opened = await documents.open(lib.ref, new AbortController().signal);
+  try {
+    await addText(opened.doc);
+    expect(opened.doc.getFonts()).toHaveLength(1);
+
+    const save = vi.mocked(saveFile);
+    let saveCount = save.mock.calls.length;
+    for (const [action, exportFile] of [
+      // Give the dashboard a freshly prepared workspace while the editor holds its borrow.
+      ['dashboard', () => exportCrystalWorkspace(lib.ref, 'Text', documents)],
+      ['editor', () => exportCrystalDocument(opened.doc, 'Text')],
+    ] as const) {
+      await expect(exportFile(), action).resolves.toBe('saved');
+      saveCount += 1;
+      expect(save, action).toHaveBeenCalledTimes(saveCount);
+      const bytes = save.mock.calls[saveCount - 1]?.[0];
+      expect(bytes, action).toBeInstanceOf(Uint8Array);
       if (!(bytes instanceof Uint8Array)) throw Error('No archive saved');
       const parsed = unpack(bytes);
-      expect(parsed.ok).toBe(true);
+      expect(parsed.ok, action).toBe(true);
       if (!parsed.ok) throw Error(parsed.error);
-      expect(parsed.bundle.fonts[0]?.bytes).toEqual(
+      expect(parsed.bundle.fonts[0]?.bytes, action).toEqual(
         new Uint8Array([0, 255, 1]),
       );
-    } finally {
-      await opened.close();
-      await documents.flush();
     }
-  },
-);
+  } finally {
+    await opened.close();
+    await documents.flush();
+  }
+});
 
 it('publishes a native import with required font bytes before any editor or preview opens, then reopens offline', async () => {
   const fonts = fontPorts();

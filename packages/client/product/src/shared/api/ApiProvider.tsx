@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { QueryClientProvider, focusManager } from '@tanstack/react-query';
 import { useMountEffect } from '@repo/shared/react';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
-import { attachFilePreviewCachePolicy } from '@/shared/file-preview/filePreviewCache';
+import { attachFilePreviewCachePolicy } from '@/shared/file-preview/queries/filePreviewCache';
 import { env } from '@/env';
 import { createQueryClient } from './queryClient';
 

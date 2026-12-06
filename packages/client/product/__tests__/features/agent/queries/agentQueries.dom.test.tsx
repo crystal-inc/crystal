@@ -40,37 +40,9 @@ describe('agent queries', () => {
     expect(sessions.result.current.data).toEqual([]);
     fake.service.dispose();
   });
-
-  it('only loads an image for a session and returns a data URL', async () => {
-    const fake = createFakeAgentSessionService();
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>
-        <AgentSessionProvider service={fake.service}>
-          {children}
-        </AgentSessionProvider>
-      </QueryClientProvider>
-    );
-    const { result, rerender } = renderHook(
-      ({ sessionId }: { sessionId: string | null }) =>
-        useAgentLookImage(sessionId, 'sha256:abc'),
-      {
-        initialProps: { sessionId: null as string | null },
-        wrapper,
-      },
-    );
-    expect(result.current.fetchStatus).toBe('idle');
-    rerender({ sessionId: 'session-1' });
-    await waitFor(() =>
-      expect(result.current.data).toBe('data:image/png;base64,iVBORw0KGgo='),
-    );
-    fake.service.dispose();
-  });
 });
 
-it('retires cached images on explicit reader reset and across service/account lifetimes', async () => {
+it('loads an image only for a session and retires it on reader reset or account change', async () => {
   const first = createFakeAgentSessionService();
   const second = createFakeAgentSessionService();
   const client = new QueryClient({
@@ -82,9 +54,14 @@ it('retires cached images on explicit reader reset and across service/account li
       <AgentSessionProvider service={current}>{children}</AgentSessionProvider>
     </QueryClientProvider>
   );
-  const view = renderHook(() => useAgentLookImage('chat', 'same-asset'), {
-    wrapper,
-  });
+  const view = renderHook(
+    ({ sessionId }: { sessionId: string | null }) =>
+      useAgentLookImage(sessionId, 'sha256:abc'),
+    { initialProps: { sessionId: null as string | null }, wrapper },
+  );
+  expect(view.result.current.fetchStatus).toBe('idle');
+  expect(first.service.readLookImage).not.toHaveBeenCalled();
+  view.rerender({ sessionId: 'chat' });
   await waitFor(() =>
     expect(view.result.current.data).toBe('data:image/png;base64,iVBORw0KGgo='),
   );
@@ -105,7 +82,7 @@ it('retires cached images on explicit reader reset and across service/account li
       finish = resolve;
     }),
   );
-  const next = renderHook(() => useAgentLookImage('chat', 'same-asset'), {
+  const next = renderHook(() => useAgentLookImage('chat', 'sha256:abc'), {
     wrapper,
   });
   expect(next.result.current.data).toBeUndefined();

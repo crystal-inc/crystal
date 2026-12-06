@@ -11,9 +11,10 @@ const request = () =>
   })!;
 
 describe('admitCompletion — interrupted insert', () => {
-  it('keeps complete additions when a provider labels an unfinished tail as stop', () => {
+  it('under a stop label, keeps only complete additions and never invents one', () => {
+    const window = request();
     const verdict = admitCompletion(
-      request(),
+      window,
       {
         text:
           '      <Rect id="d" name="d" x={360} y={0} w={100} h={80} radius={8} />\n' +
@@ -23,17 +24,17 @@ describe('admitCompletion — interrupted insert', () => {
       new Set(),
     );
     expect(verdict).toMatchObject({ kind: 'patch', addedIds: ['d'] });
-  });
 
-  it('does not invent an addition when no complete prefix passes validation', () => {
-    const verdict = admitCompletion(
-      request(),
+    const incomplete = admitCompletion(
+      window,
       {
         text: '      <Rect id="d" name="d" x={360}',
         finishReason: 'stop',
       },
       new Set(),
     );
-    expect(verdict).toMatchObject({ kind: 'rejected', reason: 'unparseable' });
+    expect(incomplete).toMatchObject({ kind: 'rejected', reason: 'unparseable' });
   });
+
+
 });

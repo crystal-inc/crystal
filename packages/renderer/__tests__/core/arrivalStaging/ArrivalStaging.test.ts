@@ -218,10 +218,13 @@ describe('ArrivalStaging', () => {
     harness.dispose();
   });
 
-  it('a settle still stages what an open scope claimed, and only that', () => {
+  it('keeps unclaimed work visible while the writer holds its own landing', async () => {
     const graph = createStandaloneSceneGraph();
     const harness = createStagingHarness(graph, { threshold: 10 });
-    const scope = harness.staging.beginLanding({ pageId: 'page' });
+    const scope = harness.staging.beginLanding({
+      pageId: 'page',
+      holdReveal: true,
+    });
     const imported = frame(500);
     scope.claim([imported.id]);
     addSite(graph, 3, null, imported);
@@ -231,23 +234,9 @@ describe('ArrivalStaging', () => {
     expect(onWire(harness, imported.id)).toBe(false);
     expect(harness.staging.isStaged(pasted)).toBe(false);
     expect(wireVisible(harness, pasted)).toBe(true);
-    harness.dispose();
-  });
 
-  it('leaves new nodes its writer did not claim on the ordinary path', async () => {
-    const graph = createStandaloneSceneGraph();
-    const harness = createStagingHarness(graph, { threshold: 1000 });
-    const scope = harness.staging.beginLanding({
-      pageId: 'page',
-      holdReveal: true,
-    });
-    const imported = frame(500);
-    scope.claim([imported.id]);
-    addSite(graph, 3, null, imported);
-    // Drawn by the user (or a peer) while the import is being written.
     const drawn = rect(900);
     graph.addNode(drawn, null);
-    harness.frame();
     harness.frame();
     expect(harness.staging.isStaged(imported.id)).toBe(true);
     expect(harness.staging.isStaged(drawn.id)).toBe(false);
@@ -284,9 +273,12 @@ describe('ArrivalStaging', () => {
     harness.dispose();
   });
 
-  it('keeps prepared content off screen until the writer releases it', async () => {
+  it('keeps a prepared landing hidden and asleep until release, then publishes its updated position', async () => {
     const graph = createStandaloneSceneGraph();
-    const harness = createStagingHarness(graph, { threshold: 1000 });
+    const harness = createStagingHarness(graph, {
+      threshold: 1000,
+      positionWitness: true,
+    });
     const scope = harness.staging.beginLanding({
       pageId: 'page',
       holdReveal: true,
@@ -303,69 +295,19 @@ describe('ArrivalStaging', () => {
       await Promise.resolve();
     }
     expect(ready).toBe(true);
-    // Held: prepared, still staged, never on the canvas.
     for (let i = 0; i < 5; i += 1) harness.frame();
     expect(harness.staging.isStaged(root)).toBe(true);
     expect(wireVisible(harness, root)).toBe(false);
-    scope.release();
-    harness.settle();
-    expect(await scope.settled).toBe('revealed');
-    expect(wireVisible(harness, root)).toBe(true);
-    harness.dispose();
-  });
-
-  it('lets the loop sleep while prepared content waits for its release', async () => {
-    const graph = createStandaloneSceneGraph();
-    const harness = createStagingHarness(graph, { threshold: 1000 });
-    const scope = harness.staging.beginLanding({
-      pageId: 'page',
-      holdReveal: true,
-    });
-    const root = addSite(graph, 3);
-    scope.claim([root]);
-    harness.frame();
-    scope.end();
-    let ready: boolean | null = null;
-    scope.ready.then((value) => (ready = value));
-    for (let i = 0; i < 20 && ready === null; i += 1) {
-      harness.frame();
-      await Promise.resolve();
-    }
-    expect(ready).toBe(true);
     expect(harness.staging.needsFrames()).toBe(false);
-    scope.release();
-    expect(harness.staging.needsFrames()).toBe(true);
-    harness.settle();
-    expect(await scope.settled).toBe('revealed');
-    harness.dispose();
-  });
 
-  it('shows a root nudged on the frame its landing reveals', async () => {
-    const graph = createStandaloneSceneGraph();
-    const harness = createStagingHarness(graph, {
-      threshold: 1000,
-      positionWitness: true,
-    });
-    const scope = harness.staging.beginLanding({
-      pageId: 'page',
-      holdReveal: true,
-    });
-    const root = addSite(graph, 3);
-    scope.claim([root]);
-    harness.frame();
-    scope.end();
-    let ready: boolean | null = null;
-    scope.ready.then((value) => (ready = value));
-    for (let i = 0; i < 20 && ready === null; i += 1) {
-      harness.frame();
-      await Promise.resolve();
-    }
-    for (let i = 0; i < 3; i += 1) harness.frame();
-    expect(wireVisible(harness, root)).toBe(false);
     graph.updateComponent(root, 'transform', { x: 40 });
     scope.release();
-    harness.settle();
-    expect(wireVisible(harness, root)).toBe(true);
+    expect(harness.staging.needsFrames()).toBe(true);
+    for (let i = 0; i < 20 && wireVisible(harness, root) !== true; i += 1)
+      harness.frame();
+    const visible = harness.pool.get(harness.serializer.internedId(root)!);
+    expect(visible).toMatchObject({ visible: true, x: 40 });
+    expect(await scope.settled).toBe('revealed');
     harness.dispose();
   });
 
@@ -432,7 +374,7 @@ describe('ArrivalStaging', () => {
     harness.dispose();
   });
 
-  it('completes a landing when a visible node moves into it', () => {
+  it('finishes landings after a move from a visible node without readmitting their members', () => {
     const graph = createStandaloneSceneGraph();
     const harness = createStagingHarness(graph, { threshold: 10 });
     const outsider = rect(500);
@@ -447,15 +389,14 @@ describe('ArrivalStaging', () => {
     expect(harness.staging.isStaged(root)).toBe(false);
     expect(wireVisible(harness, root)).toBe(true);
     expect(wireVisible(harness, outsider.id)).toBe(true);
-    harness.dispose();
-  });
 
-  it('does not stage again the members an escalation just showed', () => {
-    const graph = createStandaloneSceneGraph();
-    const harness = createStagingHarness(graph, { threshold: 10 });
-    const outsider = rect(500);
-    graph.addNode(outsider, null);
+    graph.moveNode(outsider.id, null);
+    graph.removeNode(root);
     harness.frame();
+    expect(harness.staging.hasLandings()).toBe(false);
+    expect(wireVisible(harness, outsider.id)).toBe(true);
+    expect(onWire(harness, root)).toBe(false);
+
     const roots: string[] = [];
     graph.batchUpdate(() => {
       for (let i = 0; i < 20; i += 1)

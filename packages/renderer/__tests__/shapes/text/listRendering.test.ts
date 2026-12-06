@@ -1,49 +1,92 @@
-import { describe, it, expect } from 'vitest';
-import * as Y from 'yjs';
-import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
-import { textSchema } from '@repo/engine/nodes';
+import { expect, it } from 'vitest';
 import { layoutTextDoc } from '../../../src/shapes/text/layout';
-import type { LayoutOptions } from '../../../src/shapes/text/types';
+import {
+  makeFragmentFromSpec,
+  NO_WRAP_OPTS,
+  type ParagraphSpec,
+} from './_fixtures';
 
-const NO_WRAP_OPTS: LayoutOptions = {
-  boxWidth: 1000,
-  boxHeight: 1000,
-  autoResize: 'auto-both',
-  verticalAlign: 'top',
-  textTruncation: 'none',
-  maxLines: null,
-};
+const paragraph = (
+  text: string,
+  attrs?: ParagraphSpec['attrs'],
+): ParagraphSpec => ({
+  type: 'paragraph',
+  attrs,
+  runs: [{ text }],
+});
 
-describe('layoutTextDoc with lists', () => {
-  it('attaches a bullet prefix to list_item lines', () => {
-    const ydoc = new Y.Doc();
-    const fragment = ydoc.get('t', Y.XmlFragment);
-    const docNode = textSchema.nodes.doc!.create(null, [
-      textSchema.nodes.bullet_list!.create(null, [
-        textSchema.nodes.list_item!.create(null, [
-          textSchema.nodes.paragraph!.create(null, textSchema.text('Item one')),
-        ]),
-      ]),
-    ]);
-    prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
+it('starts each list at its own first item and keeps ordinary paragraphs unmarked', () => {
+  const layout = layoutTextDoc(
+    makeFragmentFromSpec([
+      paragraph('Intro'),
+      {
+        type: 'bullet_list',
+        items: [{ paragraphs: [paragraph('Only bullet')] }],
+      },
+      {
+        type: 'ordered_list',
+        items: [{ paragraphs: [paragraph('Only number')] }],
+      },
+      paragraph('Outro'),
+    ]),
+    NO_WRAP_OPTS,
+  );
+  expect(layout.lines[0]!.listPrefix).toBeNull();
+  expect(layout.lines[3]!.listPrefix).toBeNull();
+  expect(layout.lines.map((line) => line.listPrefix?.glyph ?? null)).toEqual([
+    null,
+    '\u2022',
+    '1.',
+    null,
+  ]);
+});
 
-    const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
-    expect(layout.lines[0]!.listPrefix?.glyph).toBe('\u2022');
-  });
-
-  it('attaches numbered prefix to ordered_list items', () => {
-    const ydoc = new Y.Doc();
-    const fragment = ydoc.get('t', Y.XmlFragment);
-    const docNode = textSchema.nodes.doc!.create(null, [
-      textSchema.nodes.ordered_list!.create(null, [
-        textSchema.nodes.list_item!.create(null, [textSchema.nodes.paragraph!.create(null, textSchema.text('first'))]),
-        textSchema.nodes.list_item!.create(null, [textSchema.nodes.paragraph!.create(null, textSchema.text('second'))]),
-      ]),
-    ]);
-    prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
-
-    const layout = layoutTextDoc(fragment, NO_WRAP_OPTS);
-    expect(layout.lines[0]!.listPrefix?.glyph).toBe('1.');
-    expect(layout.lines[1]!.listPrefix?.glyph).toBe('2.');
-  });
+it('uses one prefix per item and keeps paragraph and list spacing independent', () => {
+  const layout = layoutTextDoc(
+    makeFragmentFromSpec([
+      {
+        type: 'bullet_list',
+        items: [
+          {
+            attrs: { listSpacing: 5 },
+            paragraphs: [
+              paragraph('First'),
+              paragraph('Continuation', { paragraphSpacing: 10 }),
+            ],
+          },
+          {
+            attrs: { listSpacing: 5 },
+            paragraphs: [paragraph('Second bullet')],
+          },
+        ],
+      },
+      {
+        type: 'ordered_list',
+        items: [
+          {
+            attrs: { listSpacing: 20 },
+            paragraphs: [paragraph('First number')],
+          },
+          {
+            attrs: { listSpacing: 20 },
+            paragraphs: [paragraph('Second number')],
+          },
+        ],
+      },
+    ]),
+    NO_WRAP_OPTS,
+  );
+  expect(layout.lines[1]!.listPrefix).toBeNull();
+  expect(
+    layout.lines.map((line) => [
+      line.listPrefix?.glyph ?? null,
+      line.spacingAbove,
+    ]),
+  ).toEqual([
+    ['\u2022', 0],
+    [null, 10],
+    ['\u2022', 5],
+    ['1.', 0],
+    ['2.', 20],
+  ]);
 });

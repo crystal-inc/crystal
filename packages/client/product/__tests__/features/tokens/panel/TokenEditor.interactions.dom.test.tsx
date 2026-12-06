@@ -121,30 +121,49 @@ function EditTokens() {
 }
 
 describe('token editor overlay interactions', () => {
-  it.each([
-    ['region', 'Outside panel', 1],
-    ['button', 'Canvas surface', 0],
-  ] as const)(
-    'dismisses creation from %s %s without creating the draft (underlying clicks=%s)',
-    async (role, name, clicks) => {
-      const onOutsideClick = vi.fn();
-      const { user, doc } = await renderWithDoc(
-        <OverlayProvider>
-          <Editor onOutsideClick={onOutsideClick} />
-        </OverlayProvider>,
-      );
+  it('dismisses new drafts with or without a nested color picker from each outside surface', async () => {
+    const onOutsideClick = vi.fn();
+    const { user, doc } = await renderWithDoc(
+      <OverlayProvider>
+        <Editor onOutsideClick={onOutsideClick} />
+      </OverlayProvider>,
+    );
+    const scenarios = [
+      { role: 'region', name: 'Outside panel', clicks: 1 },
+      { role: 'button', name: 'Canvas surface', clicks: 0 },
+      { role: 'button', name: 'Canvas surface', nested: true },
+      { role: 'region', name: 'Outside panel', nested: true },
+    ] as const;
+    const editor = () => screen.queryByRole('dialog', { name: 'New Token' });
+    let previousName: HTMLElement | null = null;
+    for (const scenario of scenarios) {
+      expect(editor()).toBeNull();
+      expect(screen.queryByRole('slider', { name: 'Hue' })).toBeNull();
+      onOutsideClick.mockClear();
       await user.click(screen.getByRole('button', { name: 'New variable' }));
       const input = await screen.findByLabelText('Name');
+      expect(input).not.toBe(previousName);
       await waitFor(() => expect(document.activeElement).toBe(input));
-      await user.type(input, 'pending.color');
-      await user.click(screen.getByRole(role, { name }));
-      await waitFor(() =>
-        expect(screen.queryByRole('dialog', { name: 'New Token' })).toBeNull(),
+      previousName = input;
+      if ('nested' in scenario) {
+        await user.click(
+          screen.getByRole('button', { name: 'Edit token color' }),
+        );
+        expect(await screen.findByRole('slider', { name: 'Hue' })).toBeTruthy();
+        expect(editor()).toBeTruthy();
+      } else {
+        await user.type(input, 'pending.color');
+      }
+      await user.click(
+        screen.getByRole(scenario.role, { name: scenario.name }),
       );
-      expect(onOutsideClick).toHaveBeenCalledTimes(clicks);
+      await waitFor(() => expect(editor()).toBeNull());
+      expect(screen.queryByRole('slider', { name: 'Hue' })).toBeNull();
+      if ('clicks' in scenario)
+        expect(onOutsideClick).toHaveBeenCalledTimes(scenario.clicks);
       expect(doc.tokenStore.getSets().size).toBe(0);
-    },
-  );
+    }
+  });
 
   it.each([
     ['Canvas surface', false],
@@ -289,29 +308,4 @@ describe('token editor overlay interactions', () => {
     expect(screen.getByLabelText('Name')).toBe(name);
     expect(name).toHaveProperty('value', 'pending.color');
   });
-
-  it.each([
-    ['button', 'Canvas surface'],
-    ['region', 'Outside panel'],
-  ] as const)(
-    'keeps nested colour controls inside the editor and dismisses the family from %s %s',
-    async (role, name) => {
-      const { user } = await renderWithDoc(
-        <OverlayProvider>
-          <Editor />
-        </OverlayProvider>,
-      );
-      await user.click(screen.getByRole('button', { name: 'New variable' }));
-      await screen.findByLabelText('Name');
-      await user.click(
-        screen.getByRole('button', { name: 'Edit token color' }),
-      );
-      expect(screen.getByRole('dialog', { name: 'New Token' })).toBeTruthy();
-      await user.click(screen.getByRole(role, { name }));
-      await waitFor(() =>
-        expect(screen.queryByRole('dialog', { name: 'New Token' })).toBeNull(),
-      );
-      expect(screen.queryByRole('slider', { name: 'Hue' })).toBeNull();
-    },
-  );
 });

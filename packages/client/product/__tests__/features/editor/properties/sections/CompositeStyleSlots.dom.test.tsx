@@ -100,20 +100,6 @@ async function pickStyle(
 }
 
 describe('composite style slots on section headers', () => {
-  it("Effects binds a Shadow Token to the node's shadows", async () => {
-    const { doc, user } = await renderSections();
-    await pickStyle(user, 'Effect 1', 'shadow.lg');
-
-    await waitFor(() =>
-      expect((node(doc).components.effects?.effects[0] as BuiltinEffect | undefined)?.radius).toBe(16),
-    );
-    expect(
-      screen
-        .getByRole('button', { name: 'Token binding: Effect 1' })
-        .getAttribute('value'),
-    ).toBe('shadow.lg');
-  });
-
   it.each(['effect', 'color'] as const)(
     'overrides %s token alpha independently and restores it after clearing opacity',
     async (kind) => {
@@ -232,20 +218,23 @@ describe('composite style slots on section headers', () => {
     },
   );
 
-  it('the Stroke header offers no style slot — stroke settings live in the section', async () => {
-    await renderSections();
+  it('binds a shadow, renders its inherited hex, and detaches the style on a kind change', async () => {
+    const { doc, user } = await renderSections();
     expect(
       screen.queryByRole('button', { name: 'Token binding: Stroke style' }),
     ).toBeNull();
-  });
-
-  it('a shadow colour driven by the Effect 1 shows its hex, not a pill', async () => {
-    const { doc, user } = await renderSections();
     await pickStyle(user, 'Effect 1', 'shadow.lg');
     await waitFor(() =>
-      expect((node(doc).components.effects?.effects[0] as BuiltinEffect | undefined)?.radius).toBe(16),
+      expect(
+        (node(doc).components.effects?.effects[0] as BuiltinEffect | undefined)
+          ?.radius,
+      ).toBe(16),
     );
-
+    expect(
+      screen
+        .getByRole('button', { name: 'Token binding: Effect 1' })
+        .getAttribute('value'),
+    ).toBe('shadow.lg');
     await user.click(screen.getByRole('button', { name: 'Effect 1 details' }));
     const colour = screen.getByRole('button', {
       name: 'Token binding: Effect 1 color',
@@ -262,14 +251,7 @@ describe('composite style slots on section headers', () => {
         name: 'Detach token from Effect 1 color',
       }),
     ).toBeNull();
-  });
-
-  it('detaches a bound effect when the user changes its kind in Properties', async () => {
-    const { doc, user } = await renderSections();
-    await pickStyle(user, 'Effect 1', 'shadow.lg');
-    await waitFor(() =>
-      expect((node(doc).components.effects?.effects[0] as BuiltinEffect | undefined)?.radius).toBe(16),
-    );
+    await user.click(screen.getByRole('button', { name: 'Effect 1 details' }));
     await user.click(screen.getByRole('combobox', { name: 'Effect 1 type' }));
     await user.click(screen.getByRole('option', { name: 'Blur' }));
     await waitFor(() =>

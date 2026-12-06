@@ -1,10 +1,11 @@
 import { useState, type JSX, type KeyboardEvent } from 'react';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
+import type { CustomFramePresetInput } from '@/features/editor/core/stores/customFramePresets';
 import {
-  useCustomFramePresetsStore,
-  type CustomFramePresetInput,
-} from '@/features/editor/core/stores/customFramePresets';
+  useCustomFramePresetActions,
+  useCustomFramePresets,
+} from '@/features/editor/core/hooks/useCustomFramePresets';
 import { Properties } from '../../index';
 import { FramePresetRow } from './FramePresetRow';
 import { matchesFramePreset } from './framePresetSearch';
@@ -31,11 +32,8 @@ export function CustomFramePresetsSection({
   onOpenChange,
   query,
 }: CustomFramePresetsSectionProps): JSX.Element | null {
-  const presets = useCustomFramePresetsStore((state) => state.presets);
-  const addPreset = useCustomFramePresetsStore((state) => state.addPreset);
-  const removePreset = useCustomFramePresetsStore(
-    (state) => state.removePreset,
-  );
+  const presets = useCustomFramePresets();
+  const { addPreset, removePreset } = useCustomFramePresetActions();
   const [draftOpen, setDraftOpen] = useState(false);
 
   // An empty query means "not searching", so the list is passed through

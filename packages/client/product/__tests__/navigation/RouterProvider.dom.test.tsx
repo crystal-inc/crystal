@@ -14,7 +14,7 @@ describe('RouterProvider', () => {
     window.history.replaceState(null, '', '/');
   });
 
-  it('reads a mailed link token from the address the page was opened on', () => {
+  it('reads the mailed token on initial load and updates it on history navigation', () => {
     window.history.replaceState(null, '', '/auth/confirm?token=from-mail');
 
     renderWithRouter(<CurrentRoute />);
@@ -23,12 +23,6 @@ describe('RouterProvider', () => {
       screen: 'confirm',
       token: 'from-mail',
     });
-  });
-
-  it('reads the query again when history moves back to a mailed link', () => {
-    window.history.replaceState(null, '', '/auth/reset?token=first');
-    window.history.pushState(null, '', '/auth/sign-in');
-    renderWithRouter(<CurrentRoute />);
 
     act(() => {
       window.history.replaceState(null, '', '/auth/reset?token=second');

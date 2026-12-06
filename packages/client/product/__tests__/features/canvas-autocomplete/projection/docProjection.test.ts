@@ -4,7 +4,7 @@ import { createNode } from '@repo/engine/nodes';
 import { acquireProjection } from '@/features/canvas-autocomplete/projection/docProjection';
 
 describe('acquireProjection', () => {
-  it('shares one projection per document and destroys it on the last release', async () => {
+  it('shares one projection, ignores repeated handle release and destroys on the last release', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'proj-1' });
     const a = acquireProjection(doc);
     const b = acquireProjection(doc);
@@ -16,6 +16,10 @@ describe('acquireProjection', () => {
     });
     expect(a.projection.current().nodes.has('r1')).toBe(true);
     a.release();
+    const retained = acquireProjection(doc);
+    expect(retained.projection).toBe(b.projection);
+    retained.release();
+    a.release();
     const again = acquireProjection(doc);
     expect(again.projection).toBe(b.projection);
     again.release();
@@ -26,16 +30,5 @@ describe('acquireProjection', () => {
     await doc.destroy();
   });
 
-  it('treats a second release of the same handle as a no-op', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'proj-2' });
-    const a = acquireProjection(doc);
-    const b = acquireProjection(doc);
-    a.release();
-    a.release();
-    const again = acquireProjection(doc);
-    expect(again.projection).toBe(b.projection);
-    again.release();
-    b.release();
-    await doc.destroy();
-  });
+
 });

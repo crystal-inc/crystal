@@ -5,7 +5,49 @@ import {
   isJsonObject,
   MCP_LOCAL_PORT,
 } from '@repo/api-contracts/mcp-host/relay';
-import { configureLocalClients } from './clientConfiguration.js';
+import {
+  configureLocalClients,
+  inspectLocalClients,
+  localServerEntry,
+  searchPlaces,
+  type SearchPlaces,
+} from './clientConfiguration.js';
+import {
+  MCP_SETUP_CLIENTS,
+  type McpClientConfiguration,
+  type McpServerEntry,
+  type McpSetupClient,
+} from '@repo/api-contracts/mcp-host/client-setup';
+
+/**
+ * The clients of a choice this build knows. A choice is the device's, kept across updates, so it
+ * may name a client a newer build added; that one is left to the build that knows it.
+ */
+function knownClients(value: unknown): McpSetupClient[] {
+  if (!Array.isArray(value) || value.length > 256)
+    throw new Error('MCP_PROCESS_INPUT_INVALID');
+  return value.filter((client): client is McpSetupClient =>
+    (MCP_SETUP_CLIENTS as readonly unknown[]).includes(client),
+  );
+}
+
+const paths = (value: unknown, limit: number): string[] => {
+  if (
+    !Array.isArray(value) ||
+    value.length > limit ||
+    !value.every((path) => typeof path === 'string' && path.length <= 4096)
+  )
+    throw new Error('MCP_STARTUP_INPUT_INVALID');
+  return value as string[];
+};
+
+function parseSearchPlaces(value: unknown): SearchPlaces {
+  if (!isJsonObject(value)) throw new Error('MCP_STARTUP_INPUT_INVALID');
+  return {
+    applications: paths(value.applications, 16),
+    commands: paths(value.commands, 64),
+  };
+}
 import { startLocalServer } from './localServer.js';
 import {
   acquireLocalRelay,
@@ -43,7 +85,10 @@ async function start() {
     .filter(Boolean);
   const credential = process.env.CRYSTAL_MCP_CLIENT_TOKEN;
   let port = Number(process.env.CRYSTAL_MCP_PORT ?? MCP_LOCAL_PORT);
-  let configureClients = true;
+  // An isolated run (E2E, `configureClients: false`) never touches client configurations.
+  // Otherwise a start keeps Crystal's existing entries working and adds none.
+  let isolated = false;
+  let places: SearchPlaces = searchPlaces();
   let configuration: LocalConfiguration | undefined;
   let connectionPath: string | undefined;
   let nativeLines: Interface | undefined;
@@ -64,12 +109,10 @@ async function start() {
       typeof input.clientName !== 'string'
     )
       throw new Error('MCP_STARTUP_INPUT_INVALID');
-    if (
-      input.configureClients !== undefined &&
-      typeof input.configureClients !== 'boolean'
-    )
-      throw new Error('MCP_STARTUP_INPUT_INVALID');
-    configureClients = input.configureClients !== false;
+    if (input.configureClients === false) isolated = true;
+    // Where to look for installed apps; the shell leaves it to the defaults, a test confines it.
+    if (input.searchPlaces !== undefined)
+      places = parseSearchPlaces(input.searchPlaces);
     const backend = new URL(input.apiOrigin);
     if (
       backend.username ||
@@ -92,7 +135,22 @@ async function start() {
         throw new Error('MCP_WEB_ORIGIN_INVALID');
       hostOrigins.push(web.origin);
     }
-    port = typeof input.port === 'number' ? input.port : MCP_LOCAL_PORT;
+    if (
+      input.defaultPort !== undefined &&
+      (typeof input.defaultPort !== 'number' ||
+        !Number.isInteger(input.defaultPort) ||
+        input.defaultPort < 1024 ||
+        input.defaultPort > 65535)
+    )
+      throw new Error('MCP_STARTUP_INPUT_INVALID');
+    // Each installation has its own address, so agents can keep one URL for it; a relay that
+    // found its port taken by something else moves on, and keeps its saved address after.
+    port =
+      typeof input.port === 'number'
+        ? input.port
+        : typeof input.defaultPort === 'number'
+          ? input.defaultPort
+          : MCP_LOCAL_PORT;
     connectionPath = join(input.dataDirectory, 'connection.json');
     clientName = input.clientName;
     useSavedOrigin = input.port === undefined;
@@ -103,6 +161,8 @@ async function start() {
       ...(typeof input.applicationPath === 'string'
         ? { applicationPath: input.applicationPath }
         : {}),
+      // Lets a stdio client that has to move the relay keep agent apps pointing at it.
+      ...(!isolated && typeof clientName === 'string' ? { clientName } : {}),
     };
   }
   if (!Number.isInteger(port) || port < 0 || port > 65535)
@@ -137,19 +197,47 @@ async function start() {
   if (native) {
     process.stdin.once('end', close);
     process.stdin.resume();
-    const clients = configureClients
-      ? await configureLocalClients(
-          resolve(process.argv[1]!),
+    // An isolated run has no entry: it never touches client configurations. The entry follows
+    // the relay this process uses, which a resolve can move.
+    const entryFor = (): McpServerEntry | undefined =>
+      isolated
+        ? undefined
+        : localServerEntry(
+            resolve(process.argv[1]!),
+            connectionPath!,
+            clientName!,
+            localRelay!.origin,
+          );
+    const entry = entryFor();
+    // Agent apps connected by address follow the relay this process uses: when it moved, or when
+    // another process (an older stdio bridge) moved discovery and the apps away from it.
+    const followRelay = async () => {
+      const current = entryFor();
+      if (current)
+        await configureLocalClients(
+          current,
           connectionPath!,
-          clientName!,
-        )
-      : [];
+          'existing',
+          places,
+        ).catch(() => undefined);
+    };
+    // A start only keeps the entries already in clients working (a moved port, an older bridge).
+    // It never writes a new one: the user's choice is applied once, through the control pipe, so
+    // an entry the user removed from an app afterwards stays removed.
+    // The relay is ready before any client file is touched, so a slow or locked configuration
+    // never holds the desktop's start; control requests wait behind the repair.
+    const clients: McpClientConfiguration[] = [];
     process.stdout.write(
       JSON.stringify({ origin: server.origin, clients }) + '\n',
     );
     // The desktop asks again after losing its host connection. Its helper may
     // still be alive while a borrowed stdio-owned relay has exited or moved.
-    let refreshing = Promise.resolve();
+    let refreshing: Promise<unknown> =
+      isolated || !entry
+        ? Promise.resolve()
+        : configureLocalClients(entry, connectionPath!, 'existing', places).catch(
+            () => undefined,
+          );
     nativeLines!.on('line', (line) => {
       refreshing = refreshing
         .then(async () => {
@@ -192,8 +280,60 @@ async function start() {
               );
               // Registration and renewals identify the relay actually used by
               // the desktop, even if an empty stdio relay displaced discovery.
-              if (binding.relayOrigin === localRelay!.origin)
-                await publishLocalRelay(connectionPath!, localRelay!.config);
+              const displaced =
+                binding.relayOrigin === localRelay!.origin &&
+                (await publishLocalRelay(connectionPath!, localRelay!.config));
+              process.stdout.write(
+                JSON.stringify({ id: request.id, result }) + '\n',
+              );
+              // The answer goes first: agent apps follow after, never holding the editor.
+              if (displaced) await followRelay();
+            } catch {
+              process.stdout.write(
+                JSON.stringify({
+                  id: request.id,
+                  error: 'MCP_LOCAL_AUTHORIZATION_FAILED',
+                }) + '\n',
+              );
+            }
+            return;
+          }
+          if (
+            request.action === 'inspect-clients' ||
+            request.action === 'configure-clients'
+          ) {
+            if (
+              typeof request.id !== 'string' ||
+              !mcpHostBindingSchema.shape.hostId.safeParse(request.id).success
+            )
+              throw new Error('MCP_PROCESS_INPUT_INVALID');
+            try {
+              const allowed =
+                request.action === 'inspect-clients'
+                  ? ['id', 'action']
+                  : ['id', 'action', 'clients'];
+              if (Object.keys(request).some((key) => !allowed.includes(key)))
+                throw new Error('MCP_PROCESS_INPUT_INVALID');
+              const current = entryFor();
+              if (!current) throw new Error('MCP_CLIENT_SETUP_UNAVAILABLE');
+              const result =
+                request.action === 'inspect-clients'
+                  ? {
+                      entry: current,
+                      clients: await inspectLocalClients(
+                        current,
+                        connectionPath!,
+                        places,
+                      ),
+                    }
+                  : {
+                      clients: await configureLocalClients(
+                        current,
+                        connectionPath!,
+                        knownClients(request.clients),
+                        places,
+                      ),
+                    };
               process.stdout.write(
                 JSON.stringify({ id: request.id, result }) + '\n',
               );
@@ -201,7 +341,7 @@ async function start() {
               process.stdout.write(
                 JSON.stringify({
                   id: request.id,
-                  error: 'MCP_LOCAL_AUTHORIZATION_FAILED',
+                  error: 'MCP_CLIENT_SETUP_FAILED',
                 }) + '\n',
               );
             }
@@ -219,14 +359,18 @@ async function start() {
           )
             throw new Error('MCP_PROCESS_INPUT_INVALID');
           if (!localRelay!.owned) {
+            const previous = localRelay!.origin;
             localRelay = await acquireLocalRelay(connectionPath!, saveCatalog, {
               configuration: configuration!,
               useSavedOrigin: true,
             });
+            // A borrowed relay that went away leaves agent apps at its address.
+            if (localRelay.origin !== previous) await followRelay();
           } else {
             // Keep this owned listener and its callers alive, but make it
             // discoverable again when the desktop reconnects its workspace.
-            await publishLocalRelay(connectionPath!, localRelay!.config);
+            if (await publishLocalRelay(connectionPath!, localRelay!.config))
+              await followRelay();
           }
           const result = { origin: localRelay!.origin, clients };
           process.stdout.write(

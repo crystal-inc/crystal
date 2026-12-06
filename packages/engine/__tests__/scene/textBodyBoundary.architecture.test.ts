@@ -130,38 +130,35 @@ interface Violation {
   readonly rule: string;
 }
 
-function scan(): Violation[] {
+function scan(paths: readonly string[]): Violation[] {
   const violations: Violation[] = [];
   const opCall = new RegExp(
     String.raw`\b(${FRAGMENT_WRITE_OPS.join('|')})\s*\(`,
   );
-  for (const root of productionRoots()) {
-    for (const path of sourceFiles(root)) {
-      const file = relative(REPO_ROOT, path).split('\\').join('/');
-      const code = stripComments(readFileSync(path, 'utf8'));
-      const op = opCall.exec(code);
-      if (op && !owned(file, FRAGMENT_WRITE_OWNERS))
-        violations.push({ file, rule: `calls ${op[1]}()` });
-      if (
-        WRITE_THROUGH_NODE_BODY.test(code) &&
-        !owned(file, FRAGMENT_WRITE_OWNERS)
-      )
-        violations.push({ file, rule: 'mutates components.text.doc' });
-      if (
-        /\bySyncPlugin\s*\(/.test(code) &&
-        !owned(file, EDITOR_BINDING_OWNERS)
-      )
-        violations.push({ file, rule: 'binds ySyncPlugin to a body' });
-    }
+  for (const path of paths) {
+    const file = relative(REPO_ROOT, path).split('\\').join('/');
+    const code = stripComments(readFileSync(path, 'utf8'));
+    const op = opCall.exec(code);
+    if (op && !owned(file, FRAGMENT_WRITE_OWNERS))
+      violations.push({ file, rule: `calls ${op[1]}()` });
+    if (
+      WRITE_THROUGH_NODE_BODY.test(code) &&
+      !owned(file, FRAGMENT_WRITE_OWNERS)
+    )
+      violations.push({ file, rule: 'mutates components.text.doc' });
+    if (
+      /\bySyncPlugin\s*\(/.test(code) &&
+      !owned(file, EDITOR_BINDING_OWNERS)
+    )
+      violations.push({ file, rule: 'binds ySyncPlugin to a body' });
   }
   return violations;
 }
 
 describe('text-body write boundary', () => {
-  it('scans the production sources it guards', () => {
-    const files = productionRoots().flatMap((root) =>
-      sourceFiles(root).map((path) => relative(REPO_ROOT, path)),
-    );
+  it('scans production sources for writes outside the text-body capability', () => {
+    const paths = productionRoots().flatMap((root) => sourceFiles(root));
+    const files = paths.map((path) => relative(REPO_ROOT, path));
     // The rule is only as good as its reach: the scan must see the modules
     // that edit bodies through the capability today.
     expect(files).toEqual(
@@ -173,10 +170,7 @@ describe('text-body write boundary', () => {
         'packages/renderer/src/systems/sceneGeometry/textIntrinsicSize.ts',
       ]),
     );
-  });
-
-  it('edits text bodies only through the text-body capability', () => {
-    expect(scan()).toEqual([]);
+    expect(scan(paths)).toEqual([]);
   });
 
   it('recognises each forbidden shape', () => {

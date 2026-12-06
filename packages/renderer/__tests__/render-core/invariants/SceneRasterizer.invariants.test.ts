@@ -1,10 +1,10 @@
 import { fc, it } from '@fast-check/vitest';
+import { sparseByteArray } from '../_sparseByteArray';
 import { expect } from 'vitest';
 import { preflightSceneRasterizerRequest } from '../../../src/render-core/SceneRasterizer';
 import {
   createRasterizerRequest,
   exactPixelBoundaryArb,
-  hostileResourceBoundaryArb,
   invalidScalarArb,
   resourceBytesArb,
   selectedRootOrderArb,
@@ -48,48 +48,94 @@ it.prop([exactPixelBoundaryArb], { numRuns: 24 })(
   },
 );
 
-it.prop([hostileResourceBoundaryArb], { numRuns: 30 })(
-  'enforces generated resource count, entry-byte, and aggregate-byte boundaries before byte entry scans',
-  ({ boundary, delta }) => {
+it('enforces resource count, entry-byte, and aggregate-byte boundaries before byte entry scans', () => {
+  const aggregateRemainder = MAX_INPUT_BYTES - 3 * MAX_ENTRY_BYTES;
+  const cases = [
+    {
+      label: 'count at the limit reaches image validation',
+      imageCount: MAX_RESOURCES,
+      fontByteLengths: [],
+      error: {
+        kind: 'invalid-input',
+        field: 'request.materialization.resources.images[0]',
+      },
+      byteShapeScans: 0,
+    },
+    {
+      label: 'count above the limit skips image validation',
+      imageCount: MAX_RESOURCES + 1,
+      fontByteLengths: [],
+      error: {
+        kind: 'resource-limit',
+        limit: 'resource-count',
+        actual: MAX_RESOURCES + 1,
+        maximum: MAX_RESOURCES,
+      },
+      byteShapeScans: 0,
+    },
+    {
+      label: 'entry bytes at the limit reach the byte shape scan',
+      imageCount: 0,
+      fontByteLengths: [MAX_ENTRY_BYTES],
+      error: { kind: 'invalid-input', field: 'request' },
+      byteShapeScans: 1,
+    },
+    {
+      label: 'entry bytes above the limit skip the byte shape scan',
+      imageCount: 0,
+      fontByteLengths: [MAX_ENTRY_BYTES + 1],
+      error: {
+        kind: 'invalid-input',
+        field: 'request.materialization.resources.fonts[0].bytes',
+      },
+      byteShapeScans: 0,
+    },
+    {
+      label: 'aggregate bytes at the limit reach the byte shape scan',
+      imageCount: 0,
+      fontByteLengths: [
+        MAX_ENTRY_BYTES,
+        MAX_ENTRY_BYTES,
+        MAX_ENTRY_BYTES,
+        aggregateRemainder,
+      ],
+      error: { kind: 'invalid-input', field: 'request' },
+      byteShapeScans: 1,
+    },
+    {
+      label: 'aggregate bytes above the limit skip the byte shape scan',
+      imageCount: 0,
+      fontByteLengths: [
+        MAX_ENTRY_BYTES,
+        MAX_ENTRY_BYTES,
+        MAX_ENTRY_BYTES,
+        aggregateRemainder + 1,
+      ],
+      error: {
+        kind: 'resource-limit',
+        limit: 'input-resource-bytes',
+        actual: MAX_INPUT_BYTES + 1,
+        maximum: MAX_INPUT_BYTES,
+      },
+      byteShapeScans: 0,
+    },
+  ];
+  for (const testCase of cases) {
     const request = createRasterizerRequest(['root-a']);
     let byteShapeScans = 0;
-    const hostileBytes = (length: number): number[] =>
-      new Proxy(new Array<number>(length), {
+    const fonts = testCase.fontByteLengths.map((length, index) => ({
+      id: `font-${index}`,
+      family: `Boundary ${index}`,
+      weight: 400,
+      style: 'normal',
+      bytes: new Proxy(sparseByteArray(length), {
         ownKeys: () => {
           byteShapeScans += 1;
           throw new Error('byte shape scan reached');
         },
-      });
-    let fonts: unknown[] = [];
-    let images: unknown[] = [];
-    if (boundary === 'count') {
-      images = new Array(MAX_RESOURCES + delta).fill(null);
-    } else if (boundary === 'entry-bytes') {
-      fonts = [{
-        id: 'font-0',
-        family: 'Boundary',
-        weight: 400,
-        style: 'normal',
-        bytes: hostileBytes(MAX_ENTRY_BYTES + delta),
-        contentHash: `sha256:${'0'.repeat(64)}`,
-      }];
-    } else {
-      const lengths = [
-        MAX_ENTRY_BYTES,
-        MAX_ENTRY_BYTES,
-        MAX_ENTRY_BYTES,
-        MAX_INPUT_BYTES - 3 * MAX_ENTRY_BYTES + delta,
-      ];
-      fonts = lengths.map((length, index) => ({
-        id: `font-${index}`,
-        family: `Boundary ${index}`,
-        weight: 400,
-        style: 'normal',
-        bytes: hostileBytes(length),
-        contentHash: `sha256:${'0'.repeat(64)}`,
-      }));
-    }
-
+      }),
+      contentHash: `sha256:${'0'.repeat(64)}`,
+    }));
     const result = preflightSceneRasterizerRequest({
       ...request,
       materialization: {
@@ -97,35 +143,17 @@ it.prop([hostileResourceBoundaryArb], { numRuns: 30 })(
         resources: {
           ...request.materialization.resources,
           fonts,
-          images,
+          images: Array<null>(testCase.imageCount).fill(null),
         },
       },
     });
-
-    expect(result.ok).toBe(false);
-    if (boundary === 'count' && delta === 1) {
-      expect(result).toMatchObject({
-        error: {
-          kind: 'resource-limit',
-          limit: 'resource-count',
-          actual: MAX_RESOURCES + 1,
-        },
-      });
-    } else if (boundary === 'aggregate-bytes' && delta === 1) {
-      expect(result).toMatchObject({
-        error: {
-          kind: 'resource-limit',
-          limit: 'input-resource-bytes',
-          actual: MAX_INPUT_BYTES + 1,
-        },
-      });
-    }
-    if (boundary === 'entry-bytes' || boundary === 'aggregate-bytes') {
-      expect(byteShapeScans).toBe(delta === 0 ? 1 : 0);
-    }
-  },
-  15_000,
-);
+    expect(result, testCase.label).toMatchObject({
+      ok: false,
+      error: testCase.error,
+    });
+    expect(byteShapeScans, testCase.label).toBe(testCase.byteShapeScans);
+  }
+});
 
 it.prop([resourceBytesArb, selectedRootOrderArb], { numRuns: 100 })(
   'is deterministic, preserves selected-root order, owns data, and never mutates generated valid requests',

@@ -71,16 +71,21 @@ export function definePagePreviewReaderContract(
   open: (scope: string) => Promise<PagePreviewReaderSession>,
 ): void {
   describe('PagePreviewReader contract', () => {
-    it('lists nothing for a file without page previews', async () => {
-      await within(open, 'reader-empty', async ({ reader }) => {
-        expect(await reader.list(workspaceId('reader-empty'))).toEqual([]);
-      });
-    });
+    it('reads and publishes a newly stored page preview and its asset', async () => {
+      await within(open, 'reader-preview', async ({ reader, seed }) => {
+        const id = workspaceId('reader-preview');
+        expect(await reader.list(id)).toEqual([]);
 
-    it('lists a stored record with its fixed preset and size', async () => {
-      await within(open, 'reader-list', async ({ reader, seed }) => {
-        const id = workspaceId('reader-list');
-        const stored = await seed(seedInput({ workspaceId: id, incomplete: true }));
+        const seen: WorkspaceId[] = [];
+        const stop = reader.subscribe((changed) => seen.push(changed));
+        const stored = await seed(
+          seedInput({
+            workspaceId: id,
+            incomplete: true,
+            asset: asset(9, 8, 7),
+          }),
+        ).finally(stop);
+        expect(seen).toContain(id);
         expect(stored).toMatchObject({
           workspaceId: id,
           pageId: 'page-1',
@@ -92,29 +97,14 @@ export function definePagePreviewReaderContract(
           renderedAt: 10,
         });
         expect(await reader.list(id)).toEqual([stored]);
-        expect(await reader.list(workspaceId('reader-list-other'))).toEqual([]);
-      });
-    });
-
-    it('reads back the stored bytes by reference', async () => {
-      await within(open, 'reader-asset', async ({ reader, seed }) => {
-        const id = workspaceId('reader-asset');
-        const stored = await seed(seedInput({ workspaceId: id, asset: asset(9, 8, 7) }));
+        expect(await reader.list(workspaceId('reader-preview-other'))).toEqual(
+          [],
+        );
         const read = await reader.readAsset(stored.reference);
         expect(read?.mimeType).toBe('image/jpeg');
         expect(Array.from(read?.bytes ?? [])).toEqual([9, 8, 7]);
         expect(await reader.readAsset('unknown-reference')).toBeNull();
-      });
-    });
 
-    it('reports the file whose page records changed', async () => {
-      await within(open, 'reader-subscribe', async ({ reader, seed }) => {
-        const id = workspaceId('reader-subscribe');
-        const seen: WorkspaceId[] = [];
-        const stop = reader.subscribe((changed) => seen.push(changed));
-        await seed(seedInput({ workspaceId: id }));
-        stop();
-        expect(seen).toContain(id);
         const before = seen.length;
         await seed(seedInput({ workspaceId: id, fingerprint: 'fp-2' }));
         expect(seen).toHaveLength(before);
@@ -127,7 +117,7 @@ export function definePagePreviewWriterContract(
   open: (scope: string) => Promise<PagePreviewWriterSession>,
 ): void {
   describe('PagePreviewWriter contract', () => {
-    it('replaces a record only when its fingerprint is still the expected one', async () => {
+    it('checks a replacement fingerprint then prunes other pages and preserves the replacement', async () => {
       await within(open, 'writer-cas', async ({ repository }) => {
         const id = workspaceId('writer-cas');
         const first = await repository.commit({
@@ -143,14 +133,46 @@ export function definePagePreviewWriterContract(
         expect(stale).toBeNull();
         expect(await repository.list(id)).toEqual([first]);
 
-        const second = await repository.commit({
+        const replacement = await repository.commit({
           ...seedInput({ workspaceId: id, fingerprint: 'fp-2', asset: asset(4), at: 20 }),
           expected: 'fp-1',
         });
-        expect(second).toMatchObject({ fingerprint: 'fp-2', renderedAt: 20 });
-        expect(await repository.list(id)).toEqual([second]);
+        expect(replacement).toMatchObject({ fingerprint: 'fp-2', renderedAt: 20 });
+        expect(await repository.list(id)).toEqual([replacement]);
         expect(await repository.readAsset(first!.reference)).toBeNull();
-        expect(Array.from((await repository.readAsset(second!.reference))?.bytes ?? [])).toEqual([4]);
+        expect(Array.from((await repository.readAsset(replacement!.reference))?.bytes ?? [])).toEqual([4]);
+
+        const secondPage = seedInput({
+          workspaceId: id,
+          pageId: 'page-2',
+          fingerprint: 'fp-b',
+        });
+        const excluded = await repository.commit({
+          ...secondPage,
+          expected: null,
+        });
+        const listed = [...(await repository.list(id))].sort((l, r) =>
+          l.pageId.localeCompare(r.pageId),
+        );
+        expect(listed).toEqual([replacement, excluded]);
+
+        await repository.retain(id, ['page-1']);
+        expect(await repository.list(id)).toEqual([replacement]);
+        expect(await repository.readAsset(excluded!.reference)).toBeNull();
+        expect(await repository.readAsset(replacement!.reference)).not.toBeNull();
+
+        const restored = await repository.commit({
+          ...secondPage,
+          expected: null,
+        });
+        expect(restored).not.toBeNull();
+        await repository.remove(id, 'page-2');
+        expect(await repository.list(id)).toEqual([replacement]);
+        expect(await repository.readAsset(restored!.reference)).toBeNull();
+        expect(await repository.readAsset(replacement!.reference)).not.toBeNull();
+        // A page without a record is left as it is.
+        await repository.remove(id, 'page-3');
+        expect(await repository.list(id)).toEqual([replacement]);
       });
     });
 
@@ -172,54 +194,6 @@ export function definePagePreviewWriterContract(
         expect(await repository.list(id)).toEqual([winner]);
         const bytes = Array.from((await repository.readAsset(winner!.reference))?.bytes ?? []);
         expect(bytes).toEqual(winner!.incomplete ? [2] : [1]);
-      });
-    });
-
-    it('keeps records of different pages side by side', async () => {
-      await within(open, 'writer-pages', async ({ repository }) => {
-        const id = workspaceId('writer-pages');
-        const a = await repository.commit({ ...seedInput({ workspaceId: id }), expected: null });
-        const b = await repository.commit({
-          ...seedInput({ workspaceId: id, pageId: 'page-2', fingerprint: 'fp-b' }),
-          expected: null,
-        });
-        const listed = [...(await repository.list(id))].sort((l, r) =>
-          l.pageId.localeCompare(r.pageId),
-        );
-        expect(listed).toEqual([a, b]);
-      });
-    });
-
-    it('retain deletes the records and pictures of every page not listed', async () => {
-      await within(open, 'writer-retain', async ({ repository }) => {
-        const id = workspaceId('writer-retain');
-        const kept = await repository.commit({ ...seedInput({ workspaceId: id }), expected: null });
-        const gone = await repository.commit({
-          ...seedInput({ workspaceId: id, pageId: 'page-2', fingerprint: 'fp-b' }),
-          expected: null,
-        });
-        await repository.retain(id, ['page-1']);
-        expect(await repository.list(id)).toEqual([kept]);
-        expect(await repository.readAsset(gone!.reference)).toBeNull();
-        expect(await repository.readAsset(kept!.reference)).not.toBeNull();
-      });
-    });
-
-    it('remove deletes one page\'s record and picture and keeps the others', async () => {
-      await within(open, 'writer-remove', async ({ repository }) => {
-        const id = workspaceId('writer-remove');
-        const kept = await repository.commit({ ...seedInput({ workspaceId: id }), expected: null });
-        const gone = await repository.commit({
-          ...seedInput({ workspaceId: id, pageId: 'page-2', fingerprint: 'fp-b' }),
-          expected: null,
-        });
-        await repository.remove(id, 'page-2');
-        expect(await repository.list(id)).toEqual([kept]);
-        expect(await repository.readAsset(gone!.reference)).toBeNull();
-        expect(await repository.readAsset(kept!.reference)).not.toBeNull();
-        // A page without a record is left as it is.
-        await repository.remove(id, 'page-3');
-        expect(await repository.list(id)).toEqual([kept]);
       });
     });
 

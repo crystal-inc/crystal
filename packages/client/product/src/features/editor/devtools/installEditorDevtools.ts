@@ -8,7 +8,7 @@ export const EDITOR_DEVTOOLS_INSTALL_SENTINEL = 'CRYSTAL_EDITOR_DEVTOOLS_TRACE_I
  * outlive the tab that asked for it. A reload while reproducing keeps tracing
  * on; tomorrow's session starts clean.
  */
-export const EDITOR_TRACE_PREFERENCE_KEY = 'glaze.devtools.trace';
+export const EDITOR_TRACE_PREFERENCE_KEY = 'crystal.devtools.trace';
 
 const listeners = new Set<() => void>();
 

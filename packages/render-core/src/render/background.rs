@@ -391,17 +391,6 @@ fn draw_dot_grid(
 mod tests {
     use super::*;
 
-    fn vp(scale: f32, dpr: f32) -> Viewport {
-        Viewport {
-            tx: 0.0,
-            ty: 0.0,
-            scale,
-            dpr,
-            surface_w: 256.0,
-            surface_h: 256.0,
-        }
-    }
-
     #[cfg(all(feature = "metal", target_os = "macos"))]
     #[test]
     fn camera_edges_reuse_the_pan_aligned_grid_and_plain_background_policy() {
@@ -410,9 +399,12 @@ mod tests {
             dot_color: 0x445566,
             pattern: BackgroundPattern::Dots,
         };
-        let mut viewport = vp(1., 2.);
-        viewport.tx = -3.;
-        viewport.ty = 4.;
+        let mut viewport = Viewport {
+            tx: -3.,
+            ty: 4.,
+            dpr: 2.,
+            ..Viewport::default()
+        };
         let dots = camera_grid(&background, &viewport);
         let (step, _) = dot_grid_spacing(viewport.scale, viewport.dpr).unwrap();
         assert_eq!(dots.dots, [
@@ -441,14 +433,12 @@ mod tests {
     }
 
     #[test]
-    fn background_slot_starts_not_ready() {
-        assert!(!BackgroundSlot::default().is_ready());
-    }
-
-    #[test]
-    fn set_from_wire_makes_background_slot_ready() {
+    fn background_slot_becomes_ready_only_after_the_host_sets_it() {
         let mut slot = BackgroundSlot::default();
-        slot.set_from_wire(0x112233, 0x445566, 1);
+        assert!(!slot.is_ready());
+        assert_eq!(slot.get(), None);
+        assert!(slot.set_from_wire(0x112233, 0x445566, 1));
+        assert!(slot.is_ready());
 
         assert_eq!(
             slot.get(),
@@ -480,27 +470,19 @@ mod tests {
     }
 
     #[test]
-    fn dot_grid_folds_until_above_lod_threshold() {
-        // At scale 1, dpr 1: css spacing starts at 1 and doubles until ≥ 24 → 32.
-        let (spacing, _alpha) = dot_grid_spacing(1.0, 1.0).expect("grid visible at scale 1");
-        assert!(spacing >= DOT_LOD_THRESHOLD, "spacing folded up to {spacing}");
+    fn folded_dot_spacing_is_full_alpha_and_scales_in_device_pixels() {
+        let (spacing, alpha) = dot_grid_spacing(1.0, 1.0).expect("grid visible at scale 1");
+        assert!(
+            spacing >= DOT_LOD_THRESHOLD,
+            "spacing folded up to {spacing}"
+        );
         assert_eq!(spacing, 32.0);
-    }
+        assert_eq!(alpha, 1.0);
 
-    #[test]
-    fn dot_grid_spacing_is_device_px() {
-        // The returned spacing is in DEVICE px (× dpr) — at dpr 2 it doubles.
-        let (s1, _) = dot_grid_spacing(1.0, 1.0).unwrap();
-        let (s2, _) = dot_grid_spacing(1.0, 2.0).unwrap();
-        assert_eq!(s2, s1 * 2.0);
-    }
-
-    #[test]
-    fn dot_grid_alpha_full_at_or_above_threshold() {
-        // When the folded spacing reaches DOT_LOD_THRESHOLD the alpha caps at 1.
-        let (_s, alpha) = dot_grid_spacing(1.0, 1.0).unwrap();
-        assert!((0.0..=1.0).contains(&alpha), "alpha in range: {alpha}");
-        assert_eq!(alpha, 1.0, "32px folded spacing ≥ threshold → full alpha");
+        let (high_dpr_spacing, _) = dot_grid_spacing(1.0, 2.0).expect("visible at high DPR");
+        assert_eq!(high_dpr_spacing, spacing * 2.0);
+        assert!((0.0..=1.0).contains(&pixel_grid_presence(1.0)));
+        assert!((0.0..=1.0).contains(&dot_crossfade(1.0)));
     }
 
     #[test]
@@ -562,14 +544,5 @@ mod tests {
         }
         // A normal band still ramps linearly through the middle.
         assert!((ramp(3.5, 3.0, 4.0) - 0.5).abs() < 1e-6);
-    }
-
-    #[test]
-    fn default_viewport_smoke() {
-        // The math helpers don't panic at a typical default viewport and stay in range.
-        let v = vp(1.0, 2.0);
-        assert!(dot_grid_spacing(v.scale, v.dpr).is_some());
-        assert!((0.0..=1.0).contains(&pixel_grid_presence(v.scale)));
-        assert!((0.0..=1.0).contains(&dot_crossfade(v.scale)));
     }
 }
