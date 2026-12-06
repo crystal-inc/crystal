@@ -1,4 +1,8 @@
-import { LocalScene, type SceneGraph } from '@repo/engine/scene';
+import {
+  LocalScene,
+  type SceneChangeSourceKind,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import type { NodeComponents } from '@repo/engine/nodes';
 import {
   ArrivalStaging,
@@ -41,6 +45,8 @@ export function createStagingHarness(
     onSystems?: (flags: DirtyFlags) => void;
     /** Hand the serializer the engine's position witness (POSITION records). */
     positionWitness?: boolean;
+    /** Who every change comes from (a peer's arrival may stage in Flex). */
+    arrivalSource?: SceneChangeSourceKind;
   } = {},
 ): StagingHarness {
   const serializer = new DeltaSerializerV2(graph, new LocalScene(graph));
@@ -65,6 +71,15 @@ export function createStagingHarness(
         ? { sliceNodes: options.sliceNodes }
         : {}),
     },
+  );
+  // The graph binding's causal subscription.
+  const stopSources = graph.subscribeAll(
+    (_ids, batch) =>
+      staging.noteChanges(
+        batch.facts,
+        options.arrivalSource ? { kind: options.arrivalSource } : batch.source,
+      ),
+    { causal: true },
   );
   serializer.setStagedArrivals(staging);
   const pool = new DecodedPoolV2();
@@ -128,6 +143,7 @@ export function createStagingHarness(
       return frames;
     },
     dispose() {
+      stopSources();
       staging.dispose();
       reader.dispose();
       serializer.dispose();

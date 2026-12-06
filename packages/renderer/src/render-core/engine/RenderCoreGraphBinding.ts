@@ -3,7 +3,11 @@ import type { SceneReveal, SceneRevealPort } from '../SceneReveal';
 import { screenToWorld } from '@repo/engine/geometry';
 import { devTrace, getDevTraceStore } from '@repo/shared';
 import type { ExportRegionOptions } from '../readback/ExportChannel';
-import { LocalScene, type SceneGraph } from '@repo/engine/scene';
+import {
+  LocalScene,
+  type SceneGraph,
+  type SceneGraphCausalSubscription,
+} from '@repo/engine/scene';
 import type { DirtyFlags } from '../../types';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { GesturePresence } from '../../core/PresenceProvider';
@@ -176,6 +180,8 @@ export class RenderCoreGraphBinding {
   private bridge: ReturnType<typeof createPresenceModifierBridge> | null = null;
   private needsBulk = true;
   private disposeFontPush: (() => void) | null = null;
+  /** Tells staging who added each node (a peer's arrival may stage). */
+  private disposeArrivalSources: (() => void) | null = null;
   private disposeAssetPush: (() => void) | null = null;
   private disposeProgramPush: (() => void) | null = null;
   private readonly pendingDeltaApplications = new Set<Promise<void>>();
@@ -432,6 +438,12 @@ export class RenderCoreGraphBinding {
     this.canvasAnimations.retireLeases();
     // Whatever was staged belonged to the previous graph.
     this.staging.reset();
+    this.disposeArrivalSources?.();
+    this.disposeArrivalSources =
+      (graph as Partial<SceneGraphCausalSubscription>).subscribeAll?.(
+        (_ids, batch) => this.staging.noteChanges(batch.facts, batch.source),
+        { causal: true },
+      ) ?? null;
     this.sourceGeneration = {};
     this.resourceGeneration = {};
     this.reveals = [];
@@ -843,6 +855,8 @@ export class RenderCoreGraphBinding {
   }
 
   destroy(): void {
+    this.disposeArrivalSources?.();
+    this.disposeArrivalSources = null;
     this.staging.dispose();
     this.canvasAnimations.dispose();
     this.assetPushChannel.dispose();

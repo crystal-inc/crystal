@@ -8,7 +8,11 @@ import type {
   StagedGeometryPort,
   StagedGeometryStep,
 } from '../../../src/core/arrivalStaging/types';
-import { LANDING_BUDGET_MS } from '../../../src/core/arrivalStaging/ArrivalStaging';
+import {
+  FLEX_LANDING_MIN_WEIGHT,
+  LANDING_BUDGET_MS,
+  LANDING_MIN_NODES,
+} from '../../../src/core/arrivalStaging/ArrivalStaging';
 import { canonicalDump, fullBulkDump } from '../../render-core/delta/_poolDump';
 import { applyDeltaV2ToPool } from '../../render-core/delta/_deltaDecodeV2';
 import { createStagingHarness, type StagingHarness } from './_stagingHarness';
@@ -764,5 +768,67 @@ describe('ArrivalStaging', () => {
     harness.frame();
     expect(wireVisible(harness, root)).toBe(true);
     harness.dispose();
+  });
+
+  describe('a card added into a fixed-width Flex column', () => {
+    function column(graph: SceneGraph): string {
+      const parent = createNode('frame', {
+        transform: { x: 0, y: 0, width: 400, height: 300 },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            direction: 'vertical',
+            sizing: { horizontal: 'fixed', vertical: 'hug' },
+          },
+        },
+      });
+      graph.addNode(parent, null);
+      return parent.id;
+    }
+    /** One transaction, as Cmd+D / paste / an agent's edit writes it. */
+    function addCard(graph: SceneGraph, parentId: string): string {
+      let id = '';
+      graph.batchUpdate(() => {
+        id = addSite(graph, FLEX_LANDING_MIN_WEIGHT + 6, parentId);
+      });
+      return id;
+    }
+
+    it("shows this client's own copy on the next frame, unstaged", () => {
+      const graph = createStandaloneSceneGraph();
+      const harness = createStagingHarness(graph, {
+        threshold: LANDING_MIN_NODES,
+      });
+      const parent = column(graph);
+      harness.frame();
+      const card = addCard(graph, parent);
+      harness.frame();
+      expect(harness.staging.isStaged(card)).toBe(false);
+      expect(harness.staging.hasLandings()).toBe(false);
+      expect(wireVisible(harness, card)).toBe(true);
+      expect(harness.systemsSaw.at(-1)?.has(card)).toBe(true);
+      harness.dispose();
+    });
+
+    it.each(['remote', 'agent'] as const)(
+      "stages a %s arrival and reveals it laid out",
+      (arrivalSource) => {
+        const graph = createStandaloneSceneGraph();
+        const harness = createStagingHarness(graph, {
+          threshold: LANDING_MIN_NODES,
+          arrivalSource,
+        });
+        const parent = column(graph);
+        harness.frame();
+        const card = addCard(graph, parent);
+        harness.frame();
+        expect(harness.staging.isStaged(card)).toBe(true);
+        harness.settle();
+        expect(harness.staging.isStaged(card)).toBe(false);
+        expect(wireVisible(harness, card)).toBe(true);
+        harness.dispose();
+      },
+    );
   });
 });

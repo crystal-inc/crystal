@@ -411,6 +411,11 @@ function withStaging(
   });
   const staged = current = owner(undefined, staging);
   geometry = wrapGeometry(staged.system.stagedGeometry);
+  // These landings are an agent's writes, as the binding would classify them.
+  const stopSources = staged.graph.subscribeAll(
+    (_ids, batch) => staging.noteChanges(batch.facts, { kind: 'agent' }),
+    { causal: true },
+  );
   return {
     ...staged,
     staging,
@@ -421,6 +426,7 @@ function withStaging(
       return staging.takeReveal();
     },
     close: () => {
+      stopSources();
       staging.dispose();
       staged.close();
     },

@@ -1,4 +1,5 @@
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
+import type { SceneChangeFact, SceneChangeSource } from '@repo/engine/scene';
 import { hasComponent, isAutoFittingContainer } from '@repo/engine/nodes';
 import type { DirtyFlags } from '../../types';
 import {
@@ -32,8 +33,8 @@ const EMPTY_IDS: ReadonlySet<string> = new Set();
  */
 export const LANDING_MIN_NODES = 400;
 /**
- * The same for content added into a Flex parent (a section an agent adds to a
- * screen), weighed in nodes: geometry, delta and spatial cost about 0.15 ms a
+ * The same for content a peer or an agent adds into a Flex parent (a section
+ * added to a screen), weighed in nodes: geometry, delta and spatial cost about 0.15 ms a
  * node on a desktop, so this is about 10 ms of work. Its siblings move when it
  * shows, so it is the arrival most worth showing at once.
  */
@@ -194,6 +195,11 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   /** Members this frame's release showed, which detection must not stage again. */
   private readonly releasedThisFrame = new Set<string>();
   private readonly memberOf = new Map<string, Landing>();
+  /**
+   * Nodes a peer or an agent added since the last frame. Only those take the
+   * Flex path: this client's own copies show (and can be dragged) at once.
+   */
+  private readonly foreignArrivals = new Set<string>();
   /** Subtrees a writer is removing: off the canvas until it ends. */
   private readonly departures = new Set<Departure>();
   private readonly progressListeners = new Set<
@@ -365,6 +371,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     if (removedLandingNodes)
       touched = this.maintain(graph, dirty, removedLandingNodes) || touched;
     touched = this.detect(graph, dirty, admission) || touched;
+    this.foreignArrivals.clear();
     this.closeEndedScopes();
     const cancelled = this.landings.filter(
       (landing) => landing.cancelRequested,
@@ -598,8 +605,23 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     return landing !== undefined && isCompletable(landing);
   }
 
+  /** One causal batch of the bound graph: remembers who added each node. */
+  noteChanges(
+    facts: readonly SceneChangeFact[],
+    source: SceneChangeSource,
+  ): void {
+    const foreign = source.kind === 'remote' || source.kind === 'agent';
+    for (const fact of facts) {
+      if (fact.kind !== 'node') continue;
+      if (foreign && fact.change !== 'removed')
+        this.foreignArrivals.add(fact.nodeId);
+      else this.foreignArrivals.delete(fact.nodeId);
+    }
+  }
+
   /** The bound graph changed: whatever was staged belongs to another view. */
   reset(): void {
+    this.foreignArrivals.clear();
     const landings = [...this.landings];
     this.landings.length = 0;
     this.memberOf.clear();
@@ -946,7 +968,11 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     const claims = scope !== null && scope.claimed.size > 0;
     if (admission === 'claimed' && !claims) return false;
     // Instances weigh more than a node: the fewest nodes that can reach it.
-    const fewest = claims ? 1 : Math.ceil(this.flexThreshold / INSTANCE_WEIGHT);
+    const fewest = claims
+      ? 1
+      : this.foreignArrivals.size > 0
+        ? Math.ceil(this.flexThreshold / INSTANCE_WEIGHT)
+        : this.threshold;
     if (dirty.nodes.size < fewest) return false;
     if (!this.host.canAdmit()) return false;
     const candidates = new Set<string>();
@@ -973,8 +999,12 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         continue;
       if (node.parentId !== null && replacesDrawnContent(dirty, node.parentId))
         continue;
-      const members = stageableSubtree(graph, node, editing, (member) =>
-        this.host.isEmitted(member),
+      const members = stageableSubtree(
+        graph,
+        node,
+        editing,
+        (member) => this.host.isEmitted(member),
+        this.foreignArrivals.has(id),
       );
       if (members === null) continue;
       const sets = members.filter((member) =>
@@ -995,6 +1025,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     for (const { root, members } of detected) {
       const parentId = graph.getNode(root)?.parentId;
       const flex =
+        this.foreignArrivals.has(root) &&
         parentId != null &&
         graph.getNode(parentId)?.components.children?.flexLayout !== undefined;
       for (const member of members) {
@@ -1367,8 +1398,8 @@ function subtreeOrder(
 /**
  * The subtree under a new arrival root, parents first, or `null` when Phase 1
  * cannot stage it: its parent's geometry depends on it in a way the reveal
- * cannot settle alone (a Flex flow child whose allocation is not known
- * ahead, an auto-fitting parent), it sits in a component set, it holds the node being
+ * cannot settle alone (a Flex flow child, unless `flexAllocationKnown` admits
+ * one whose allocation is known ahead; an auto-fitting parent), it sits in a component set, it holds the node being
  * text-edited, or a node already on the canvas moved into it. A component set
  * it holds is new with it; who draws from it is the caller's check.
  */
@@ -1377,6 +1408,8 @@ export function stageableSubtree(
   root: BaseNode,
   editingNodeId: string | null,
   isShown: (id: string) => boolean = () => false,
+  /** A peer's or an agent's arrival: a known Flex allocation may stage. */
+  flexAllocationKnown = false,
 ): string[] | null {
   if (root.parentId !== null) {
     const parent = graph.getNode(root.parentId);
@@ -1385,7 +1418,7 @@ export function stageableSubtree(
     if (
       parent.components.children?.flexLayout &&
       root.components.layoutChild?.participation !== 'absolute' &&
-      !flexAllocationIsKnown(parent, root)
+      !(flexAllocationKnown && flexAllocationIsKnown(parent, root))
     )
       return null;
     if (isAutoFittingContainer(parent)) return null;
