@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { installDevTrace } from '@repo/shared';
 import * as Y from 'yjs';
 import { createNode, nodeSurfaceImageUses } from '@repo/engine/nodes';
+import { parseTokenId } from '@repo/engine/tokens';
 import { FILLS, NODES, SceneSchemaError, STROKES } from '@repo/engine/scene';
 import { WorkspaceTesting } from '../../src/testing';
 import { bindWorkspaceRoots } from '../../src/design-document/workspaceRoots';
@@ -20,6 +21,33 @@ function shape(doc: Awaited<ReturnType<typeof WorkspaceTesting.open>>) {
 }
 
 describe('workspace update parts', () => {
+  it('keeps each record outside the scene whole, so a part never leaves a Token without its Set', async () => {
+    const base = await WorkspaceTesting.open({ workspaceId: 'parts-tokens-base' });
+    const seed = Y.encodeStateAsUpdate(base.ydoc);
+    const writer = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-tokens-writer' }, seed);
+    const reader = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-tokens-reader' }, seed);
+    try {
+      const before = Y.encodeStateVector(writer.ydoc);
+      writer.ydoc.transact(() => {
+        writer.tokenStore.addSet({ id: 'oxide', name: 'OXIDE', tokens: {} });
+        for (let i = 0; i < 60; i += 1)
+          writer.tokenStore.setToken('oxide', parseTokenId(`t${i}`), { path: `color.c${i}`, name: `color.c${i}`, setId: 'oxide', type: 'color', value: { type: 'color', source: '#112233' } });
+      });
+      const parts = createWorkspaceUpdateParts(reader.ydoc, Y.encodeStateAsUpdate(writer.ydoc, before));
+      let applied = 0;
+      for (let part = parts.next(16); part; part = parts.next(16)) {
+        if (!part.apply) continue;
+        // The Token store decodes every record a part writes: a record cut in two throws here.
+        part.apply({});
+        applied += 1;
+      }
+      expect(applied).toBeGreaterThan(1);
+      expect(reader.tokenStore.getToken(parseTokenId('t59'))).toEqual(writer.tokenStore.getToken(parseTokenId('t59')));
+    } finally {
+      await Promise.all([base.destroy(), writer.destroy(), reader.destroy()]);
+    }
+  });
+
   it('reports a part whose closure takes far more than it was asked for', async () => {
     const base = await WorkspaceTesting.open({ workspaceId: 'parts-oversized-base' });
     const seed = Y.encodeStateAsUpdate(base.ydoc);

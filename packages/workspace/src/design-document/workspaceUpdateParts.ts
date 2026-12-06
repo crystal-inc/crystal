@@ -48,7 +48,8 @@ export interface WorkspaceUpdateParts {
  * same state the whole update gives, so a large remote write can be integrated
  * over several tasks.
  *
- * Every part is a coherent state for each scene node: everything the update
+ * Every part is a coherent state for each scene node, and for each record
+ * outside the scene (a top-level entry of any other root): everything the update
  * writes into or deletes from a node id — its entries on any page, fields,
  * collection rows and text body — lands in one part, so between parts a node
  * shows either what it was or what the update makes it, never a mix, and a
@@ -107,6 +108,8 @@ const OTHER: ItemRole = { owner: undefined, kind: 'other' };
 const PENDING = null;
 
 const nodeOwner = (nodeId: string): Owner => nodeId;
+/** A record outside the scene (a Token, a Set, a Theme…): kept whole like a node. */
+const entryOwner = (root: string, key: string): Owner => `\u0001${root}\u0001${key}`;
 
 /** What the update deletes of one owner, or outside every owner. */
 interface Deletes {
@@ -301,8 +304,12 @@ class UpdateParts implements WorkspaceUpdateParts {
   private roleOf(struct: Struct): ItemRole | typeof PENDING {
     if (!(struct instanceof Y.Item)) return OTHER;
     const parent = struct.parent as unknown;
-    if (typeof parent === 'string')
-      return parent === PAGES && struct.parentSub !== null ? { owner: undefined, kind: 'page' } : OTHER;
+    if (typeof parent === 'string') {
+      if (struct.parentSub === null) return OTHER;
+      return parent === PAGES
+        ? { owner: undefined, kind: 'page' }
+        : { owner: entryOwner(parent, struct.parentSub), kind: 'other' };
+    }
     if (parent instanceof Y.ID) {
       const container = this.roleOfId(parent);
       if (container === PENDING) return PENDING;
@@ -358,21 +365,34 @@ class UpdateParts implements WorkspaceUpdateParts {
     else if (item.parentSub !== null && pageOfNodes(this.pagesRoot, parent) !== undefined)
       role = { owner: nodeOwner(item.parentSub), kind: 'node' };
     else {
-      for (let type = parent; type instanceof Y.AbstractType; ) {
-        const holder = type._item;
-        if (!holder) break;
-        if (
-          holder.parentSub !== null &&
-          pageOfNodes(this.pagesRoot, holder.parent) !== undefined
-        ) {
-          role = { owner: nodeOwner(holder.parentSub), kind: 'other' };
-          break;
+      for (let entry: Y.Item | null = item; entry; ) {
+        const container = entry.parent as Y.AbstractType<unknown>;
+        if (entry.parentSub !== null) {
+          if (entry !== item && pageOfNodes(this.pagesRoot, container) !== undefined) {
+            role = { owner: nodeOwner(entry.parentSub), kind: 'other' };
+            break;
+          }
+          const root = container._item ? undefined : this.rootName(container);
+          if (root !== undefined && container !== this.pagesRoot) {
+            role = { owner: entryOwner(root, entry.parentSub), kind: 'other' };
+            break;
+          }
         }
-        type = holder.parent;
+        entry = container._item;
       }
     }
     this.storeRoles.set(item, role);
     return role;
+  }
+
+  private rootNames: Map<unknown, string> | null = null;
+
+  private rootName(type: unknown): string | undefined {
+    if (!this.rootNames) {
+      this.rootNames = new Map();
+      for (const [name, root] of this.ydoc.share) this.rootNames.set(root, name);
+    }
+    return this.rootNames.get(type);
   }
 
   /**
