@@ -15,6 +15,7 @@ import {
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
 import { useWorkspaceProjects } from '@/features/editor/core/code-projects/useWorkspaceProjects';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useWorkspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import { useOptionalAuthServices } from '@/features/auth/core/authServices';
 import type { CurrentChatComponentArtifact } from '@/features/agent/domain/agentArtifacts';
@@ -40,6 +41,7 @@ function WorkspaceAction({
 }: Readonly<{ artifact: CurrentChatComponentArtifact }>) {
   const document = useWorkspaceDoc();
   const identity = useWorkspaceViewIdentity();
+  const editor = useEditorSpace();
   const owner = useEditorTabsOwner();
   const auth = useOptionalAuthServices();
   const projects = useWorkspaceProjects(document.id);
@@ -100,17 +102,20 @@ function WorkspaceAction({
       case 'open-browser':
         if (projectId) {
           const project = await resolveProject(projectId);
-          if (
-            !tabs.openCodeProject({
-              id: project.id,
-              name: project.name,
-              workspaceId: document.id,
-            })
-          )
+          const ref = {
+            id: project.id,
+            name: project.name,
+            workspaceId: document.id,
+          };
+          const external = editor && tabs.openCodeProjectExternally(ref);
+          const opened = external
+            ? (await external).ok
+            : tabs.openCodeProject(ref);
+          if (!opened)
             throw new Error('The project preview could not be opened.');
           return;
         }
-        if (!tabs.openBrowserPreview(action.url))
+        if (!(await tabs.openBrowserPreview(action.url)))
           throw new Error('The browser is unavailable.');
         return;
     }

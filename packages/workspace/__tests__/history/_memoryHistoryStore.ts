@@ -186,11 +186,6 @@ export class MemoryStore implements HistoryTarget {
 export const remote = { kind: 'remote' };
 
 export function setup(now = { value: 1000 }, limit?: number) {
-  const manager = new HistoryManager({
-    mergeText: (first: TextChange) => first,
-    now: () => now.value,
-    limit,
-  });
   /** Every retention handed out, and whether it was released. */
   const retentions: Array<{ released: number }> = [];
   const retention = () => {
@@ -208,6 +203,12 @@ export function setup(now = { value: 1000 }, limit?: number) {
     else if (origin === manager.origin)
       manager.recordHistory({ origin, steps, retention: retention() });
     else manager.recordTracked({ origin, steps, retention: retention() });
+  });
+  const manager: HistoryManager = new HistoryManager({
+    mergeText: (first: TextChange) => first,
+    target: store,
+    now: () => now.value,
+    limit,
   });
   return { manager, store, now, retentions, routes };
 }

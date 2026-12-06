@@ -74,8 +74,7 @@ import {
   deleteSetCovers,
   type CatchUpBasis,
 } from './documentSync/updateCoverage';
-import { isAgentOrigin, releaseAgentOrigins } from './agentOrigins';
-import { beginAgentTurnWrite } from './agentTurnHistory';
+import { canonicalWorkspaceOrigin, isCanonicalWorkspaceOrigin } from './documentSync/canonicalWorkspaceOrigin';
 import { MAX_DOCUMENT_BYTES_CEILING } from './documentSync/documentByteCeiling';
 import type {
   AppliedWorkspaceAuthorityV1,
@@ -99,10 +98,6 @@ const MAX_INLINE_HEAD_UPDATE_BYTES = 1_000_000;
  */
 const MAX_HELD_UPDATE_BYTES = 64 * 1024 * 1024;
 const MAX_INLINE_UPDATE_BYTES = (MAX_WEBSOCKET_UPDATE_CHARACTERS / 4) * 3;
-const REMOTE_WORKSPACE_ORIGIN = Object.freeze({
-  kind: 'workspace-realtime-remote',
-});
-
 const idSchema = z.string().regex(/^[A-Za-z0-9_-][A-Za-z0-9._:-]{0,511}$/);
 const digestSchema = z.string().regex(SHA_256);
 const sequenceSchema = z.number().int().nonnegative().safe();
@@ -385,11 +380,6 @@ export interface WorkspaceRealtimeClientOptions {
   readonly fetch?: AuthorizedFetch;
   /** Timer for the stall, dwell and handshake deadlines; defaults to setTimeout. */
   readonly setTimer?: (callback: () => void, delayMs: number) => () => void;
-  /**
-   * The signed-in user, read when an agent-authored update arrives: only the user a run acts
-   * for tracks its updates in undo. Absent or `null`, every update applies as remote.
-   */
-  readonly currentUserId?: () => string | null;
   /**
    * The server holds this document in the compact format (a v3 hello closed
    * `4426 'document format compact'`). Present: the host reopens the document
@@ -1197,35 +1187,6 @@ export function createWorkspaceRealtimeClient(
     );
   };
 
-  /** The run a row's agent wrote for THIS user, whose turn owns the row's undo step. */
-  const ownRun = (author: RealtimeAuthor | undefined): string | null => {
-    const me = options.currentUserId?.() ?? null;
-    return author?.kind === 'agent' && me !== null && author.onBehalfOf === me
-      ? author.runId
-      : null;
-  };
-
-  /**
-   * Applies one canonical row. A row an agent wrote for THIS user joins its turn's undo step
-   * (see `agentTurnHistory`); everything else stays remote.
-   */
-  const applyCanonicalUpdate = (
-    update: Uint8Array,
-    author: RealtimeAuthor | undefined,
-  ): void => {
-    const runId = ownRun(author);
-    if (runId === null) {
-      Y.applyUpdate(options.document.ydoc, update, REMOTE_WORKSPACE_ORIGIN);
-      return;
-    }
-    const write = beginAgentTurnWrite(options.document, runId);
-    try {
-      Y.applyUpdate(options.document.ydoc, update, write.origin);
-    } finally {
-      write.end();
-    }
-  };
-
   /** The live write being integrated in parts, if any. */
   let partedApply: PartedWorkspaceApply | null = null;
 
@@ -1239,29 +1200,17 @@ export function createWorkspaceRealtimeClient(
     commit: WorkspaceCanonicalCommit,
     applied: () => void,
   ): PartedWorkspaceApply => {
-    const runId = ownRun(commit.author);
-    // Its parts join the turn's step however many tasks they span.
-    const write =
-      runId === null ? null : beginAgentTurnWrite(options.document, runId);
-    try {
-      const handle = applyWorkspaceUpdateInParts({
-        document: options.document,
-        parts,
-        origin: write?.origin ?? REMOTE_WORKSPACE_ORIGIN,
-        commit,
-        settled: () => {
-          if (partedApply === handle) partedApply = null;
-          // A write that stopped midway is in as far as it got: the turn lands by its own
-          // rules (and a destroyed document's turns by agentTurnHistory's).
-          write?.end();
-        },
-        applied,
-      });
-      return handle;
-    } catch (error) {
-      write?.end();
-      throw error;
-    }
+    const handle = applyWorkspaceUpdateInParts({
+      document: options.document,
+      parts,
+      origin: canonicalWorkspaceOrigin(commit.author),
+      commit,
+      settled: () => {
+        if (partedApply === handle) partedApply = null;
+      },
+      applied,
+    });
+    return handle;
   };
 
   const applyVerifiedCanonicalUpdate = (
@@ -1276,7 +1225,7 @@ export function createWorkspaceRealtimeClient(
       return partedApply.done;
     }
     const apply = () => {
-      applyCanonicalUpdate(update, commit.author);
+      Y.applyUpdate(options.document.ydoc, update, canonicalWorkspaceOrigin(commit.author));
       applied();
     };
     if (live) observeWorkspaceCanonicalApply(options.document, commit, apply);
@@ -1844,7 +1793,7 @@ export function createWorkspaceRealtimeClient(
         sync,
         stateVector,
       );
-      Y.applyUpdate(options.document.ydoc, sync, REMOTE_WORKSPACE_ORIGIN);
+      Y.applyUpdate(options.document.ydoc, sync, canonicalWorkspaceOrigin());
       queueCachedStateMissingFromServer(stateVector, frame.generation, sync);
       publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
     } else if (frame.kind === 'needsFullSnapshot') {
@@ -1861,7 +1810,7 @@ export function createWorkspaceRealtimeClient(
         snapshot,
         stateVector,
       );
-      Y.applyUpdate(options.document.ydoc, snapshot, REMOTE_WORKSPACE_ORIGIN);
+      Y.applyUpdate(options.document.ydoc, snapshot, canonicalWorkspaceOrigin());
       queueCachedStateMissingFromServer(
         stateVector,
         frame.generation,
@@ -2145,7 +2094,7 @@ export function createWorkspaceRealtimeClient(
       bytes,
       stateVector,
     );
-    Y.applyUpdate(options.document.ydoc, bytes, REMOTE_WORKSPACE_ORIGIN);
+    Y.applyUpdate(options.document.ydoc, bytes, canonicalWorkspaceOrigin());
     access = frame.access;
     queueCachedStateMissingFromServer(stateVector, frame.generation, bytes);
     publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
@@ -2357,8 +2306,7 @@ export function createWorkspaceRealtimeClient(
     // schema upgrade of authoritative state is this copy's own conversion of
     // it: kept local, never published (the server migrates its stored copy).
     if (
-      origin === REMOTE_WORKSPACE_ORIGIN ||
-      isAgentOrigin(origin) ||
+      isCanonicalWorkspaceOrigin(origin) ||
       isWorkspaceSchemaUpgradeOrigin(origin) ||
       disposed ||
       (!outgoingReady && !options.freezeRealtimeUpdate)
@@ -2909,8 +2857,8 @@ export function createWorkspaceRealtimeClient(
           rejectHandshake(
             new WorkspaceRealtimeProtocolError('REALTIME_CLIENT_DISPOSED'),
           );
-          // A verified row now belongs to the document. Its persistence and
-          // history receive the rest before the caller can destroy it, in
+          // A verified row now belongs to the document. Its remaining parts
+          // reach persistence before the caller can destroy it, in
           // slices paced by no presentation, since nobody will see one.
           if (applying) {
             applying.hurry();
@@ -2920,7 +2868,6 @@ export function createWorkspaceRealtimeClient(
             });
           }
         } finally {
-          releaseAgentOrigins(options.document);
           options.head.setConnectivity('offline');
         }
       });

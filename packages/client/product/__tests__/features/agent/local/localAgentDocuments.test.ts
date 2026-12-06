@@ -9,7 +9,7 @@ import { CrystalProjection, fromWorkspace } from '@repo/crystal-format';
 import { createTestNode } from '@repo/engine/testing';
 import type { LocalAgentHost } from '@/platform';
 import { createLocalAgentDocuments, hostedAgentLibraryId } from '@/features/agent/local/localAgentDocuments';
-import { applyWorkspaceUpdateInParts } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
+import { applyWorkspaceUpdateInParts, trackWorkspaceWrite } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
 import { bindWorkspaceEditAuthority, createWorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
 import { workspaceHeadRegistry } from '@/features/editor/core/workspace/workspaceHeadRegistry';
@@ -535,6 +535,47 @@ it('waits only for requests that need the current canvas during a local write', 
   } finally {
     await close();
     await writer.destroy();
+  }
+});
+
+it('keeps snapshot reads independent of a failed pending write', async () => {
+  const host = fakeHost();
+  const geometry = {
+    op: 'geometry' as const, boxes: [], textExtents: [], substitutedFontIds: [], diagnostics: [],
+  };
+  const render = { op: 'render', ok: false, reason: 'nothing-painted', detail: 'Empty canvas' } as const;
+  let pendingAssets: Promise<void> | undefined;
+  const documents = createLocalAgentDocuments({
+    editorRequestHandler: () => async (request, _signal, _observer, options) => {
+      expect(options?.requestSnapshotOnly).toBe(true);
+      if (request.op !== 'render') return geometry;
+      pendingAssets = options?.pendingAssets;
+      return render;
+    },
+  });
+  retain(documents, doc);
+  const close = documents.register(bindLocalAgentTestDocument(doc), host);
+  try {
+    let rejectWrite!: (error: Error) => void;
+    const write = new Promise<void>((_resolve, reject) => {
+      rejectWrite = reject;
+    });
+    trackWorkspaceWrite(doc, write);
+    const [handle] = host.handleEditorRequests.mock.calls[0]!;
+    const request = {
+      documentId: doc.id, libraryId: 'library', crystal: '<Crystal />', rootIds: [], revision: 'snapshot',
+    };
+    const signal = new AbortController().signal;
+    const geometryRead = handle({ ...request, op: 'geometry' }, signal);
+    const renderRead = handle({ ...request, op: 'render', maxEdgePx: 64, maxScale: 1, background: null }, signal);
+    const failure = new Error('Pending write failed');
+    rejectWrite(failure);
+    await expect(geometryRead).resolves.toEqual(geometry);
+    await expect(renderRead).resolves.toEqual(render);
+    expect(pendingAssets).toBeDefined();
+    await expect(pendingAssets).rejects.toBe(failure);
+  } finally {
+    await close();
   }
 });
 

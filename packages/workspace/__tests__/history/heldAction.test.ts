@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
 import type { BaseNode } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '../../src/testing';
 import type { WorkspaceDoc } from '../../src/design-document/WorkspaceDoc';
@@ -25,8 +26,65 @@ const open = () => WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
 const graphOf = (doc: WorkspaceDoc) => doc.getPages()[0]!.sceneGraph;
 const ids = (doc: WorkspaceDoc) =>
   [...graphOf(doc).getAllNodes().keys()].sort();
+const sync = (from: WorkspaceDoc, to: WorkspaceDoc) =>
+  Y.applyUpdate(to.ydoc, Y.encodeStateAsUpdate(from.ydoc, Y.encodeStateVector(to.ydoc)));
+
+it('preserves a peer rename between two coalesced local graph renames', async () => {
+  const doc = await open();
+  const graph = graphOf(doc);
+  await doc.atomic('Seed', () => graph.addNode({ ...rect('a'), name: 'Original' }));
+  const peer = await WorkspaceTesting.openFromUpdate(
+    { workspaceId: crypto.randomUUID() },
+    Y.encodeStateAsUpdate(doc.ydoc),
+  );
+  try {
+    doc.undo.clear();
+    graph.updateNode('a', { name: 'Mine1' });
+    sync(doc, peer);
+    graphOf(peer).updateNode('a', { name: 'Agent' });
+    sync(peer, doc);
+    graph.updateNode('a', { name: 'Mine2' });
+    expect(doc.undo.history.undoDepth).toBe(1);
+    await doc.undo.undoAsync();
+    expect(graph.getNode('a')?.name).toBe('Agent');
+    await doc.undo.redoAsync();
+    expect(graph.getNode('a')?.name).toBe('Mine2');
+  } finally {
+    await peer.destroy();
+    await doc.destroy();
+  }
+});
 
 describe('held action', () => {
+  it('keeps a peer’s value through undo when it returns to the held write’s value', async () => {
+    const doc = await open();
+    const graph = graphOf(doc);
+    await doc.atomic('Seed', () => graph.addNode({ ...rect('a'), name: 'Original' }));
+    const peer = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: crypto.randomUUID() },
+      Y.encodeStateAsUpdate(doc.ydoc),
+    );
+    try {
+      doc.undo.clear();
+      await doc.atomic('Rename', () => graph.updateNode('a', { name: 'User' }));
+      const held = doc.holdAction('Import');
+      held.write(() => graph.updateNode('a', { name: 'Imported' }));
+      sync(doc, peer);
+      for (const name of ['Peer interim', 'Imported']) {
+        graphOf(peer).updateNode('a', { name });
+        sync(peer, doc);
+      }
+      held.commit();
+      await doc.undo.undoAsync();
+      expect(graph.getNode('a')?.name).toBe('Imported');
+      await doc.undo.undoAsync();
+      expect(graph.getNode('a')?.name).toBe('Imported');
+    } finally {
+      await peer.destroy();
+      await doc.destroy();
+    }
+  });
+
   it('lands its writes as one undo entry when committed, above actions made meanwhile', async () => {
     const doc = await open();
     const graph = graphOf(doc);
@@ -89,35 +147,4 @@ describe('held action', () => {
     expect(ids(doc)).toEqual(['a']);
     await doc.destroy();
   });
-
-  it.each(['takeback-first', 'forget-first'] as const)(
-    'after Undo turn, Cmd+Z undoes the user’s own edit the turn wrote over (%s)',
-    async (order) => {
-      const doc = await open();
-      const graph = graphOf(doc);
-      await doc.atomic('Add', () => graph.addNode(rect('a')));
-      const x = () => graph.getNode('a')!.components.transform.x;
-      const setX = (value: number) => graph.updateComponent('a', 'transform', { x: value });
-      const agent = { kind: 'agent', label: 'Agent' };
-      doc.undo.addTrackedOrigin(agent);
-      // User x=1, agent x=2, user x=3, agent x=4; the turn lands on top.
-      await doc.atomic('Edit 1', () => setX(1));
-      const turn = doc.undo.holdAction(agent, { includeExcluded: false });
-      doc.ydoc.transact(() => setX(2), agent);
-      await doc.atomic('Edit 3', () => setX(3));
-      doc.ydoc.transact(() => setX(4), agent);
-      turn.commit({ keepRedo: true });
-      // The server's compensation arrives as a write outside history.
-      const takeBack = () => doc.ydoc.transact(() => setX(3), { kind: 'remote' });
-      if (order === 'takeback-first') takeBack();
-      expect(doc.undo.forgetHeld(turn)).toBe(true);
-      if (order === 'forget-first') takeBack();
-      expect(doc.undo.peekUndoLabel()).toBe('Edit 3');
-      await doc.undo.undoAsync();
-      expect(x()).toBe(1);
-      await doc.undo.undoAsync();
-      expect(x()).toBe(0);
-      await doc.destroy();
-    },
-  );
 });

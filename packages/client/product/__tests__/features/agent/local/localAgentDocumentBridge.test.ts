@@ -4,17 +4,9 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { createTestNode } from '@repo/engine/testing';
 import type { LocalAgentHost, LocalAgentUpdate } from '@/platform';
-import {
-  attachLocalAgentDocument,
-  LOCAL_AGENT_ORIGIN,
-} from '@/features/agent/local/localAgentDocumentBridge';
+import { attachLocalAgentDocument } from '@/features/agent/local/localAgentDocumentBridge';
 
 import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
-import {
-  AGENT_TURN_LANDING_GRACE_MS,
-  attachAgentTurnLifecycle,
-  reportAgentTurn,
-} from '@/features/editor/core/workspace/agentTurnHistory';
 import { workspaceWritesLanded } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
 
 type Listener = (update: LocalAgentUpdate) => void;
@@ -161,11 +153,10 @@ it('observes one live write around apply and settles recovery silently', async (
   }
 });
 
-it('lands a turn’s writes as one undo step once it ends, never echoing them back', async () => {
-  const graph = doc.getPages()[0]!.sceneGraph;
+it('keeps new sections out of local Undo and preserves a pending user Redo', async () => {
+  const page = doc.getPages()[0]!;
+  const graph = page.sceneGraph;
   const f = fakeHost();
-  const release = attachAgentTurnLifecycle(doc);
-  reportAgentTurn(doc, 'turn', 'running', 'live');
   const detach = attachLocalAgentDocument(doc, f.host);
   const writer = await WorkspaceTesting.openFromUpdate(
     { workspaceId: 'writer' },
@@ -173,12 +164,11 @@ it('lands a turn’s writes as one undo step once it ends, never echoing them ba
   );
   try {
     await flush();
-    const pushed = f.host.pushEditorUpdate.mock.calls.length;
-    const entries = doc.undo.undoEntries().length;
-    const writerGraph = writer.getPage(doc.getPages()[0]!.id)!.sceneGraph;
-    const emit = (sequence: number, id: string) => {
+    graph.addNode({ ...createTestNode('rect'), id: 'my-node' });
+    const writerGraph = writer.getPage(page.id)!.sceneGraph;
+    const emitSection = (sequence: number, id: string) => {
       const before = Y.encodeStateVector(writer.ydoc);
-      writerGraph.addNode({ ...createTestNode('rect'), id });
+      writerGraph.addNode({ ...createTestNode('frame'), id });
       f.emit({
         kind: 'update',
         documentId: doc.id,
@@ -191,24 +181,31 @@ it('lands a turn’s writes as one undo step once it ends, never echoing them ba
         },
       });
     };
-    emit(1, 'first');
-    emit(2, 'second');
-    await flush();
-    expect(graph.getNode('first')).toBeDefined();
-    expect(graph.getNode('second')).toBeDefined();
-    expect(doc.undo.undoEntries()).toHaveLength(entries);
-    expect(f.host.pushEditorUpdate.mock.calls.length).toBe(pushed);
-
-    reportAgentTurn(doc, 'turn', 'ended', 'live');
-    await vi.waitFor(
-      () => expect(doc.undo.undoEntries()).toHaveLength(entries + 1),
-      { timeout: AGENT_TURN_LANDING_GRACE_MS * 4 },
-    );
+    emitSection(1, 'first');
     await doc.undo.undoAsync();
-    expect(graph.getNode('first')).toBeUndefined();
-    expect(graph.getNode('second')).toBeUndefined();
+    expect(graph.getNode('my-node')).toBeUndefined();
+    expect(graph.getNode('first')).toBeDefined();
+    expect(doc.undo.canUndo()).toBe(false);
+
+    await flush();
+    const pushes = f.host.pushEditorUpdate.mock.calls.length;
+    emitSection(2, 'second');
+    await flush();
+    expect(f.host.pushEditorUpdate).toHaveBeenCalledTimes(pushes);
+    expect(doc.undo.canRedo()).toBe(true);
+    await doc.undo.redoAsync();
+    for (const id of ['my-node', 'first', 'second'])
+      expect(graph.getNode(id)).toBeDefined();
+
+    const originalName = graph.getNode('second')!.name;
+    await doc.atomic('Rename section', () => {
+      graph.updateNode('second', { name: 'My title' });
+    });
+    await doc.undo.undoAsync();
+    expect(graph.getNode('second')?.name).toBe(originalName);
+    await doc.undo.redoAsync();
+    expect(graph.getNode('second')?.name).toBe('My title');
   } finally {
-    release();
     await detach();
     await writer.destroy();
   }
@@ -498,10 +495,6 @@ it('a new attach opens only after the previous detach closed', async () => {
     `sync:${doc.id}`,
     `open:${doc.id}`,
   ]);
-});
-
-it('exports the agent origin', () => {
-  expect(LOCAL_AGENT_ORIGIN).toEqual({ kind: 'agent' });
 });
 
 it('edits made while a push is in flight are merged into one push', async () => {

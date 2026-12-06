@@ -38,7 +38,7 @@ function revert(target: HistoryTarget, steps: readonly HistoryStep[]): void {
         const holds =
           step.after === null
             ? current === null
-            : current !== null && target.sameInstance(current, step.after);
+            : current !== null && target.sameInstance(current, step.after, step.entity);
         if (!holds) continue;
         if (step.after) target.removeInstance(step.entity);
         if (step.before)

@@ -7,7 +7,6 @@ import type {
   AgentModelSummary,
   AgentSessionNoticeCode,
   AgentTurnFailureCode,
-  AgentUndoTurnResult,
 } from '@repo/api-contracts';
 import { orpcErrorCode } from '@/shared/api/orpcError';
 import type { AgentSubagentStatus } from '@/features/agent/domain/agentTimeline';
@@ -665,77 +664,6 @@ export function agentChildCardLabel(index: number): string {
   return `Subagent ${index + 1}`;
 }
 
-/** What an Undo turn that could not undo everything says; `null` when it undid the whole turn. */
-export function agentUndoNotice(
-  result: Readonly<{ undone: number; remaining: number }>,
-): AiNotice | null {
-  if (result.remaining > 0)
-    return {
-      id: 'agent-undo:partial',
-      severity: 'info',
-      message:
-        'Part of this turn was undone. The remaining changes conflict with your later edits.',
-    };
-  if (result.undone === 0)
-    return {
-      id: 'agent-undo:none',
-      severity: 'info',
-      message: 'This turn can no longer be undone in this tab.',
-    };
-  return null;
-}
-
-/** Server Undo describes inverse patch operations, never layers or a tab-local stack. */
-export function agentServerUndoNotice(
-  result: Readonly<{
-    result: AgentUndoTurnResult['result'];
-    reverted: number;
-    skipped: number;
-  }>,
-): AiNotice {
-  switch (result.result) {
-    case 'undone':
-      return {
-        id: 'agent-undo:undone',
-        severity: 'info',
-        message: 'Changes from this turn were undone.',
-      };
-    case 'partial':
-      return {
-        id: 'agent-undo:partial',
-        severity: 'warning',
-        message:
-          'Some changes were undone. The rest conflict with later edits.',
-      };
-    case 'conflict':
-      return {
-        id: 'agent-undo:conflict',
-        severity: 'warning',
-        message:
-          'The changes could not be undone because they conflict with later edits. You can try again.',
-      };
-    case 'already-undone':
-      return {
-        id: 'agent-undo:already-undone',
-        severity: 'info',
-        message: 'Changes from this turn were already undone.',
-      };
-    case 'no-writes':
-      return {
-        id: 'agent-undo:no-writes',
-        severity: 'info',
-        message: 'This turn made no changes to the document.',
-      };
-  }
-}
-
-export const AGENT_UNDO_FAILED_NOTICE: AiNotice = {
-  id: 'agent-undo:failed',
-  severity: 'error',
-  message: 'Could not undo this turn. Try again.',
-  action: 'dismiss',
-};
-
 export const AGENT_STREAM_RECONNECTING_NOTICE: AiNotice = {
   id: 'agent-stream:reconnecting',
   severity: 'info',
@@ -756,7 +684,6 @@ export const AGENT_STREAM_CLOSED_NOTICE: AiNotice = {
 };
 
 export const AGENT_TURN_ACTION_LABELS = {
-  undo: 'Undo turn',
   retry: 'Retry',
   showChanges: 'Show changes',
   zoomToFrame: AGENT_ZOOM_FRAME_LABEL,

@@ -377,43 +377,14 @@ reads as running during a reload. A turn's outcome reads as the agent's closing
 line (an alert when it failed); per-turn activity notices and look screenshots
 stay inside the collapsed activity history.
 
-A failed turn the server can retry offers **Try again**, beside **Undo turn**
-when both apply. A completed turn with server eligibility offers **Undo turn**. The server replays that
-turn's writes, applies one safe compensation and records a receipt. Reloads and
-other tabs see the same result. If a later edit overlaps, the server preserves
-that edit and reports the skipped changes; a full conflict leaves the turn
-eligible to retry.
+A failed turn the server can retry offers **Try again**. The server and local helper
+retain the write history for turn-level recovery independently of the chat.
 
-**Cmd+Z and a running turn.** The agent's writes land in the document as they
-come, but stay out of the user's undo history while their turn runs: Cmd+Z and
-Cmd+Shift+Z act only on the user's own edits. An edit the turn wrote over is
-undone (or redone) as its own step: its selection comes back, the agent's value
-stays, and the step never reaches past it to an older edit. Once the turn is not
-running (ended, paused, or never reported) and no write of it has been in flight
-for `AGENT_TURN_LANDING_GRACE_MS`, everything it wrote lands on top as ONE step
-labelled `Agent`, so the next Cmd+Z undoes the whole turn; a landing never takes
-the user's redo. A write that comes after the landing (a late row, a resumed
-turn) joins that step wherever it is on the undo stack, unless the user undid
-it, in which case it is a step of its own. `agentTurnHistory`
-(`features/editor/core/workspace`) owns this per document and run id, for the
-document's lifetime, so a reconnect neither lands nor splits a turn. The
-document's agent activity observer reports turn states from the session log; a
-session listing fills in a turn the log never reported and can end a turn whose
-log closed, but never decides a turn the log reported while that log is there (a
-listing can be older than a turn it does not name). Once the log is gone
-(disconnected, or no longer observed) the listing decides again; and a turn the
-log started ends the session's earlier turns the log carried, so a turn whose end
-never reached this client does not stay held. With no observer at all each write
-lands as soon as it is in. When a turn's **Undo turn** lands (`turn.undone`, or the
-chat's own Undo turn), every step of it leaves the user's history (undone ones
-too, so redo never brings its values back), and writes of it still in flight or
-arriving later are forgotten as they land; Cmd+Z never finds it changing nothing
-and undoes an older edit instead, and then undoes the
-user's own edits as they were, never back to the turn's values, whether the
-compensation reaches the document before or after. Undo turn's own compensation is
-a user-authored row and is never held. When the document is destroyed its open
-turns are discarded; callers only end their writes. Hosted and on-device turns
-behave the same.
+**Canvas undo and redo.** Cmd+Z and Cmd+Shift+Z apply to the user's own edits.
+Agent writes update the shared document as they arrive. They preserve the user's
+redo branch and stay outside canvas history throughout live delivery and replay,
+including when a large edit arrives in parts. The same rule applies on device and
+on the server. Canonical commits retain their author for activity and animation.
 
 The agent writes the document live through canonical server commands. Each tool
 call has a card in the chat and each write appears on the canvas through realtime.
@@ -460,10 +431,9 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   helper only while the AI panel shows it (`useLocalAgentDocumentStatus`) or
   once an agent request needed it (until it closes); opening a file costs the
   helper nothing. `localAgentDocumentBridge` keeps the mirror in sync: editor
-  edits are merged (`Y.mergeUpdates`) into one push at a time, agent writes
-  join their turn's undo step (see "Cmd+Z and a running turn"; a catch-up write
-  naming no turn stays outside history) and are never echoed back, and any gap
-  is closed by a two-way catch-up (`syncDocument`) that
+  edits are merged (`Y.mergeUpdates`) into one push at a time. Agent writes
+  carry their own origin so the bridge can skip echoing them. A two-way
+  catch-up (`syncDocument`) closes gaps and
   never replaces the helper's replica. Requests that read or write the
   document wait until its mirror is in sync.
 - **Look and measured geometry.** The helper never imports the renderer; when

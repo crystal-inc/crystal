@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import type { WorkspaceDoc } from '@repo/workspace';
+import { AGENT_WRITE_ORIGIN, type WorkspaceDoc } from '@repo/workspace';
 import type { LocalAgentHost, LocalAgentUpdate } from '@/platform';
 import {
   applyWorkspaceUpdateInParts,
@@ -7,18 +7,6 @@ import {
   trackWorkspaceWrite,
 } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
 import { observeWorkspaceCanonicalApply } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
-import { isAgentOrigin } from '@/features/editor/core/workspace/agentOrigins';
-import { beginAgentTurnWrite } from '@/features/editor/core/workspace/agentTurnHistory';
-
-/**
- * Origin of an on-device agent write that names no turn (a catch-up of writes the editor
- * missed). It is not a tracked origin of the document's undo, so such writes never land on the
- * user's undo stack; a write that names its turn joins that turn's undo step instead (see
- * `agentTurnHistory`). The bridge echoes neither back to the helper. Its declared kind
- * classifies the change as the agent's; without a `runId` it is not a run origin.
- */
-export const LOCAL_AGENT_ORIGIN = { kind: 'agent' } as const;
-
 export type LocalAgentSyncStatus =
   | 'in-sync'
   | 'recovering'
@@ -194,8 +182,7 @@ export function attachLocalAgentDocument(
   /** Editor edits not yet pushed; merged into one push, so a drag sends one update, not one per frame. */
   let unpushed: Uint8Array[] = [];
   const onUpdate = (update: Uint8Array, origin: unknown): void => {
-    if (detached || origin === LOCAL_AGENT_ORIGIN || isAgentOrigin(origin))
-      return;
+    if (detached || origin === AGENT_WRITE_ORIGIN) return;
     unpushed.push(update);
     if (unpushed.length > 1) return; // a push step is already queued for these
     enqueue(async () => {
@@ -224,41 +211,27 @@ export function attachLocalAgentDocument(
     { commit, update }: AgentWrite,
     present: boolean,
   ): Promise<void> | undefined => {
-    // A write naming its turn joins that turn's undo step, applied in parts or not.
-    const author = commit?.author;
-    const write =
-      author?.kind === 'agent' ? beginAgentTurnWrite(doc, author.runId) : null;
-    let parted = false;
     try {
-      const origin = write?.origin ?? LOCAL_AGENT_ORIGIN;
-      const apply = () => Y.applyUpdate(doc.ydoc, update, origin);
-      const parts =
-        !present || outOfSync || !commit || commit.serverSequence <= lastPresentedSequence
-          ? null
-          : partedWorkspaceUpdate(doc, update);
+      const apply = () => Y.applyUpdate(doc.ydoc, update, AGENT_WRITE_ORIGIN);
       if (!present || outOfSync || !commit || commit.serverSequence <= lastPresentedSequence) {
         apply();
-      } else if (parts) {
-        const handle = applyWorkspaceUpdateInParts({
+        return;
+      }
+      const parts = partedWorkspaceUpdate(doc, update);
+      if (parts) {
+        return applyWorkspaceUpdateInParts({
           document: doc,
           parts,
-          origin,
+          origin: AGENT_WRITE_ORIGIN,
           commit,
-          settled: () => write?.end(),
           applied: () => { lastPresentedSequence = commit.serverSequence; },
-        });
-        parted = true;
-        return handle.done.catch(failIncoming);
-      } else {
-        observeWorkspaceCanonicalApply(doc, commit, apply);
-        lastPresentedSequence = commit.serverSequence;
+        }).done.catch(failIncoming);
       }
+      observeWorkspaceCanonicalApply(doc, commit, apply);
+      lastPresentedSequence = commit.serverSequence;
     } catch (error) {
       failIncoming(error);
-    } finally {
-      if (!parted) write?.end();
     }
-    return undefined;
   };
 
   const receive = (message: AgentWrite) => {

@@ -198,9 +198,15 @@ export function createLocalAgentDocuments(
           // without reading a partially integrated canvas.
           const requestSnapshotOnly =
             pending !== undefined && readsCanvas && request.revision !== undefined;
-          if (pending && !requestSnapshotOnly) {
-            await untilAborted(pending, lifetime);
-            lifetime.throwIfAborted();
+          if (pending) {
+            if (requestSnapshotOnly) {
+              // A snapshot read may never need the write, or need it only for a later image lookup.
+              // Observe rejection now while preserving it for that lookup.
+              pending.catch(() => undefined);
+            } else {
+              await untilAborted(pending, lifetime);
+              lifetime.throwIfAborted();
+            }
           }
           return handler((documentId) => {
             const current = registered.get(documentId);

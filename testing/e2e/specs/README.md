@@ -17,9 +17,9 @@ Deeper background for a group lives in a README beside its specs — currently
 The auth stack serves a deterministic agent model on loopback. The test drives the real session,
 event stream, document writes and realtime canvas without an external model.
 
-| test                                                                                      | what it checks                                                                                                                          |
-| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `AGENT-TURN-001 — streams a design and undoes its layers after reload and in another tab` | the turn writes editable layers; after reload, Undo removes the turn's writes in both open tabs and the other tab loses the Undo action |
+| Test | What it checks |
+| --- | --- |
+| `AGENT-TURN-001 — streams a design and reopens its conversation and layers` | The agent's layers survive reload and appear in a second tab. The reopened chat shows the turn without offering a turn-level undo action. |
 
 ## editor / creation — making a shape
 

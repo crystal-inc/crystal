@@ -64,6 +64,7 @@ export type AgentStreamObservation =
       readonly delivery: 'history' | 'live';
     }
   | { readonly kind: 'ready' }
+  | { readonly kind: 'closed' }
   | { readonly kind: 'disconnected' };
 
 export interface AgentTimelineStream {
@@ -387,7 +388,6 @@ export function createAgentTimelineStream(input: {
         if (controller.signal.aborted) return;
         const code = orpcErrorCode(error);
         if (code !== undefined && FINAL_CODES.has(code)) {
-          notify({ kind: 'disconnected' });
           if (code === 'AGENT_NOT_FOUND' || code === 'NOT_FOUND') {
             current.clear();
             terminals.clear();
@@ -398,6 +398,7 @@ export function createAgentTimelineStream(input: {
               activeCanvasTargets: EMPTY_CANVAS_TARGETS,
             });
           } else setConnection('closed');
+          notify({ kind: 'closed' });
           return;
         }
       }
@@ -437,7 +438,8 @@ export function createAgentTimelineStream(input: {
         ).values(),
       ].sort((a, b) => a.seq - b.seq))
         deliver(listener, { kind: 'event', event, delivery: 'history' });
-      if (caughtUp) deliver(listener, { kind: 'ready' });
+      if (snapshot.connection === 'closed') deliver(listener, { kind: 'closed' });
+      else if (caughtUp) deliver(listener, { kind: 'ready' });
       return () => {
         observers.delete(listener);
       };

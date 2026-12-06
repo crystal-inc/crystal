@@ -54,7 +54,6 @@ const actions: AgentChatContextValue['actions'] = {
   syncDraftAttachments: vi.fn(),
   attachLink: vi.fn(),
   removeAttachment: vi.fn(),
-  undoTurn: vi.fn(async () => {}),
   retryConnection: vi.fn(),
   retryTurn: vi.fn(async () => true),
   selectModel: vi.fn(),
@@ -84,7 +83,6 @@ function value(): AgentChatContextValue {
     meta: {
       sessionId: 's1',
       retryableTurnId: null,
-      undoableTurnIds: new Set(),
       renderLookImage: (ref) => <span>{ref}</span>,
     },
   };
@@ -2950,7 +2948,7 @@ describe('AgentChat compounds', () => {
         },
       ],
     };
-    const view = render(
+    render(
       <AgentChat.Provider
         value={{ ...chat, state: { ...chat.state, turns: [turn] } }}
       >
@@ -2975,18 +2973,6 @@ describe('AgentChat compounds', () => {
         name: 'Select changed layers: Editing: Hero',
       }),
     ).toBeNull();
-    view.rerender(
-      <AgentChat.Provider
-        value={{
-          ...chat,
-          state: { ...chat.state, turns: [turn] },
-          meta: { ...chat.meta, undoableTurnIds: new Set(['t1']) },
-        }}
-      >
-        <AgentChat.Timeline />
-      </AgentChat.Provider>,
-    );
-    expect(screen.queryByRole('button', { name: 'Undo turn' })).toBeNull();
   });
 
   it('shows a loading thumbnail and later its image', () => {
@@ -3090,45 +3076,7 @@ describe('AgentChat compounds', () => {
     expect(alert.textContent).toBe('Model unavailable');
   });
 
-  it('offers Try again even when the turn can be undone', async () => {
-    const user = userEvent.setup();
-    const chat = value();
-    const turn: AgentChatContextValue['state']['turns'][number] = {
-      turnId: 't1',
-      userText: 'Make a hero',
-      attachmentCount: 0,
-      pending: false,
-      phase: 'failed',
-      timing: null,
-      items: [],
 
-      outcome: {
-        id: 'failed',
-        severity: 'error',
-        message: 'Model unavailable',
-        action: 'retry-turn',
-      },
-    };
-    render(
-      <AgentChat.Provider
-        value={{
-          ...chat,
-          state: { ...chat.state, turns: [turn] },
-          meta: {
-            ...chat.meta,
-            retryableTurnId: 't1',
-            undoableTurnIds: new Set(['t1']),
-          },
-        }}
-      >
-        <AgentChat.Timeline />
-      </AgentChat.Provider>,
-    );
-    const retry = screen.getByRole('button', { name: 'Try again' });
-    expect(screen.queryByRole('button', { name: 'Undo turn' })).toBeNull();
-    await user.click(retry);
-    expect(actions.retryTurn).toHaveBeenCalledWith('t1');
-  });
 });
 
 it('keeps completed tools under one Thinking disclosure until later assistant text starts', async () => {

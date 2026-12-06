@@ -332,22 +332,8 @@ the earlier `Y.UndoManager.deleteFilter` / remote-dependency / metadata-journal 
 over time in the background (authored, outside the action queue) without touching
 either stack; `commit()` lands everything it wrote as one labelled entry on top, as if
 made at that moment (redo is dropped, as by any new action), and `discard()` leaves the
-writes outside history. `Undo.holdAction(origin)` is the same for a writer's own
-origin (an agent turn); its `commit({ continues, keepRedo })` joins the entry an
-earlier held action landed in, wherever it is on the undo stack and while it is not
-undone, so an action landed in several holds stays one step, and keeps the redo
-stack, so a background landing never takes the user's redo (nor does it count as
-another writer when an atomic action open meanwhile rolls back). `Undo.forgetHeld`
-takes that entry out of history when its action was taken back outside it (an agent
-turn the server undid): its writes leave the write timelines as a rolled-back action's,
-so undoing an edit the turn wrote over, or a later edit over the turn's write, never
-brings the turn's value back. The takeback arrives as another writer's write, before or
-after `forgetHeld`, and either order gives the same result. While a
-held action is open, or after one landed (still counting), an undo or redo whose
-entry changes nothing because that action wrote over it is consumed as that entry's
-own step rather than reaching past it; a timeline the held action starts
-lists every stack entry's write to the property in the order made (undone ones
-included), so those undos still count once it lands. `doc.keepNodesOutOfHistory(ids)` (by node id, on any page)
+writes outside history. During a held action, manual edits remain independently
+undoable. `doc.keepNodesOutOfHistory(ids)` (by node id, on any page)
 drops the steps on those nodes, whoever writes them, so undo and redo can neither take
 them back nor bring them back. Their appearing and disappearing never enters history;
 their other changes do only when the same transaction changed other nodes, so that
@@ -368,16 +354,14 @@ rollback takes only the action's entries: the typing entries stay.
 
 **Write timelines.** While an atomic or held action is open, writes of several entries
 to one property can interleave in an order their stack positions do not tell (an
-action's entry is older than typing it wrote over; a sliced agent write sits at its
-first write, below the edits made between its parts). For every property a second
+action's entry can be older than typing it later wrote over). For every property a second
 writer meets meanwhile, history keeps the order of the writes: each entry's latest
 write, over a base no entry can take back. Undoing an entry removes only its writes,
 and the property takes the newest remaining write (or the base); redo puts them back;
 a rollback removes the action's writes for good. Writes outside history — a peer's, a
 discarded held action's, an entry trimmed off the bottom — are permanent and win over
 everything older, and a value the store holds that the timeline does not expect is
-such a write. So: you x=1, agent x=2, you x=3, agent x=4 (agent entry on top) undoes
-to 3, then 1, then the original. A timeline lives in memory only while the entries
+such a write. A timeline lives in memory only while the entries
 that wrote it are in history, holds at most one write per entry, and one left with a
 single entry's write is dropped when the last action settles (its step says the same).
 Entity lifecycle and text-body steps keep plain stack order.

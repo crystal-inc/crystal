@@ -14,8 +14,7 @@ import { LocalMutationDeniedError } from '@repo/engine/scene';
  * Tracking. A transaction is tracked (undoable) when its origin — or the
  * origin's constructor — is registered with {@link addTrackedOrigin}. The
  * document registers itself; atomic actions register their `LocalOrigin`
- * while open; the product registers the ProseMirror binding key and agent
- * origins.
+ * while open; the product registers the ProseMirror binding key for typing.
  */
 
 import { NODES } from '@repo/engine/scene';
@@ -29,7 +28,6 @@ import {
   HISTORY_LIMIT,
   HistoryManager,
   type HeldHistoryAction,
-  type HeldHistoryPlacement,
   type HistoryEntry,
   type HistoryEvent,
   type HistoryScope,
@@ -159,11 +157,6 @@ export class Undo {
   private readonly followUpOrigins = new Set<unknown>();
   private readonly receipts = new WeakMap<object, HistoryReceipt>();
   private readonly held = new Map<unknown, HeldHistoryAction>();
-  /** The history's own action behind each held action handed out. */
-  private readonly heldActions = new WeakMap<
-    HeldHistoryAction,
-    HeldHistoryAction
-  >();
   /** Node id → how many holders keep it out of history. */
   private readonly excluded = new Map<string, number>();
   private currentHistoryAction: UndoHistoryAction | null = null;
@@ -237,31 +230,16 @@ export class Undo {
    * Hold the transactions written under `writeOrigin` for one action that
    * enters history only on `commit` as one entry (see `HistoryManager.holdAction`).
    */
-  holdAction(
-    writeOrigin: object,
-    {
-      includeExcluded = true,
-      placement,
-    }: { includeExcluded?: boolean; placement?: HeldHistoryPlacement } = {},
-  ): HeldHistoryAction {
+  holdAction(writeOrigin: object): HeldHistoryAction {
     if (this.held.has(writeOrigin))
       throw new Error('This origin already holds an action');
-    const action = this.history.holdAction(writeOrigin, placement);
+    const action = this.history.holdAction(writeOrigin);
     const release = () => this.held.delete(writeOrigin);
     const owned: HeldHistoryAction = {
-      record: (batch) =>
-        action.record(
-          includeExcluded || this.excluded.size === 0
-            ? batch
-            : this.withoutExcluded(batch),
-        ),
-      commit: (options) => {
+      record: action.record,
+      commit: () => {
         release();
-        const continues =
-          options?.continues && this.heldActions.get(options.continues);
-        return action.commit(
-          options && { ...options, continues: continues || undefined },
-        );
+        return action.commit();
       },
       discard: () => {
         release();
@@ -269,7 +247,6 @@ export class Undo {
       },
     };
     this.held.set(writeOrigin, owned);
-    this.heldActions.set(owned, action);
     return owned;
   }
 
@@ -360,7 +337,7 @@ export class Undo {
         ))
     )
       return 'tracked';
-    if (!transaction.local && this.history.activeScope !== null)
+    if (!transaction.local && this.history.tracksForeignWrites)
       return 'foreign';
     return null;
   }
@@ -554,22 +531,6 @@ export class Undo {
       throw new Error('Atomic history scope is already settled');
   }
 
-  /** The entry a held action landed in, while it is in history. */
-  heldEntry(held: HeldHistoryAction): HistoryEntry | undefined {
-    const action = this.heldActions.get(held);
-    return action ? this.history.heldEntry(action) : undefined;
-  }
-
-  /**
-   * Take the entry a held action landed in out of history: the action was
-   * taken back outside it (see `HistoryManager.forget`). False when it has
-   * no entry on either stack.
-   */
-  forgetHeld(held: HeldHistoryAction): boolean {
-    const action = this.heldActions.get(held);
-    return action ? this.history.forgetHeld(action) : false;
-  }
-
   /** Drop all redo entries without touching undo history. */
   clearRedo(): void {
     this.history.clearRedo();
@@ -609,51 +570,9 @@ export class Undo {
     return this.history.peekUndo()?.label;
   }
 
-  /** Origin the top undo entry was written under, when it was a labelled one. */
-  peekUndoOrigin(): unknown {
-    return this.history.peekUndo()?.origin;
-  }
-
-  /** How many undo entries were written under an origin `matches` accepts. */
-  countUndoEntries(matches: (origin: unknown) => boolean): number {
-    return this.history.undoEntries().filter((entry) => matches(entry.origin))
-      .length;
-  }
-
-  /**
-   * Undo entries while the top one's origin `matches`; resolves with how many.
-   * The check and the undos run as ONE history action, so behind an in-flight
-   * atomic the top is read only once that atomic has landed.
-   */
-  async undoWhile(matches: (origin: unknown) => boolean): Promise<number> {
-    let undone = 0;
-    await this.scheduleHistoryAction(() => {
-      while (this.canUndo() && matches(this.peekUndoOrigin())) {
-        this.runHistoryAction('undo');
-        undone += 1;
-      }
-    });
-    return undone;
-  }
-
   /** Label of the item currently at the top of the redo stack. */
   peekRedoLabel(): string | undefined {
     return this.history.peekRedo()?.label;
-  }
-
-  /** The entry at the top of the undo stack, to address that exact entry later. */
-  peekUndoEntry(): UndoStackItem | undefined {
-    return this.history.peekUndo();
-  }
-
-  /**
-   * Give an entry the label that became known only after it was written.
-   * False when the entry has left the undo stack (undone or trimmed).
-   */
-  relabel(entry: UndoStackItem, label: string): boolean {
-    if (!this.history.relabel(entry as HistoryEntry, label)) return false;
-    entry.meta.set('label', label);
-    return true;
   }
 
   /**

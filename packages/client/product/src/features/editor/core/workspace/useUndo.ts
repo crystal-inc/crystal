@@ -46,7 +46,6 @@ import {
   type SelectionSnapshot,
 } from './selectionSnapshot';
 import { captureSelectionSnapshot } from './captureSelection';
-import { isAgentOrigin } from './agentOrigins';
 
 interface UndoSnapshot {
   canUndo: boolean;
@@ -172,13 +171,6 @@ function currentHistoryOwner(doc: WorkspaceDoc): HistoryOwner | undefined {
   if (action !== 'undo' && action !== 'redo') return;
   return historyOwners.get(doc)?.find((owner) => !owner.consumed);
 }
-/** Per document, the selection before each agent step's first write, by its origin. */
-const preApplySelections = new WeakMap<
-  WorkspaceDoc,
-  Map<unknown, SelectionSnapshot>
->();
-let legacyPreApplySelection: SelectionSnapshot | null = null;
-
 function selectionOwner(doc: WorkspaceDoc): SelectionOwner | undefined {
   const owners = sidecars.get(doc)?.owners;
   const history = currentHistoryOwner(doc)?.binding;
@@ -208,62 +200,16 @@ export async function withCanvasHistoryOwner(
   }
 }
 
-/**
- * Capture the receiving document's view before an agent update can prune it, for the step
- * written under `origin` (one per agent turn, so concurrent turns keep their own).
- */
-export function rememberPreApplySelection(
-  doc?: WorkspaceDoc,
-  origin?: unknown,
-): void {
-  if (!doc) {
-    legacyPreApplySelection = captureSelectionSnapshot();
-    return;
-  }
-  const owner = selectionOwner(doc);
-  if (!owner) return;
-  let byOrigin = preApplySelections.get(doc);
-  if (!byOrigin) preApplySelections.set(doc, (byOrigin = new Map()));
-  byOrigin.set(
-    origin,
-    captureSelectionSnapshot(owner.binding?.state.selection.getState()),
-  );
-}
-
-/**
- * The step written under `origin` will not be added (it joined an earlier step, or was
- * discarded): drop the selection remembered for it.
- */
-export function forgetPreApplySelection(doc: WorkspaceDoc, origin: unknown): void {
-  const byOrigin = preApplySelections.get(doc);
-  if (!byOrigin?.delete(origin) || byOrigin.size > 0) return;
-  preApplySelections.delete(doc);
-}
-
 function createSelectionSidecar(doc: WorkspaceDoc): SelectionSidecar {
   const owners = new Set<SelectionOwner>();
   const onAdded = (event: UndoEvent) => {
     const owner = selectionOwner(doc);
     if (!owner || event.stackItem.meta.get(SKIP_GLOBAL_SELECTION_KEY) === true)
       return;
-    const byOrigin = preApplySelections.get(doc);
-    const preApply =
-      byOrigin?.get(event.origin) ??
-      byOrigin?.get(undefined) ??
-      legacyPreApplySelection;
-    if (isAgentOrigin(event.origin) && preApply) {
-      event.stackItem.meta.set(SELECTION_KEY, preApply);
-      if (byOrigin?.has(event.origin)) byOrigin.delete(event.origin);
-      else byOrigin?.delete(undefined);
-      legacyPreApplySelection = null;
-    } else {
-      // Capture on both stacks, including the counterpart Yjs creates during
-      // Undo/Redo. Explicit pre-write metadata remains authoritative above.
-      event.stackItem.meta.set(
-        SELECTION_KEY,
-        captureSelectionSnapshot(owner.binding?.state.selection.getState()),
-      );
-    }
+    event.stackItem.meta.set(
+      SELECTION_KEY,
+      captureSelectionSnapshot(owner.binding?.state.selection.getState()),
+    );
   };
   const onPopped = (event: UndoEvent) => {
     const owner = selectionOwner(doc);
@@ -282,7 +228,6 @@ function createSelectionSidecar(doc: WorkspaceDoc): SelectionSidecar {
     dispose() {
       offAdded();
       offPopped();
-      preApplySelections.delete(doc);
     },
   };
 }

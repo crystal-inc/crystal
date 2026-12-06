@@ -59,12 +59,12 @@ describe('HistoryManager (store-agnostic)', () => {
     store.write(user, () => store.set(node, 'y', 2));
     // A writer with a label of its own keeps an entry of its own.
     now.value += 2_000;
-    store.write({ kind: 'agent', label: 'Agent edit' }, () => store.set(node, 'z', 2));
+    store.write({ kind: 'local', label: 'Other edit' }, () => store.set(node, 'z', 2));
     manager.commitScope(scope);
     expect(manager.undoEntries().map((entry) => entry.label)).toEqual([
       undefined,
       'Duplicate page',
-      'Agent edit',
+      'Other edit',
     ]);
     manager.undo(store);
     manager.undo(store);
@@ -262,6 +262,22 @@ describe('HistoryManager (store-agnostic)', () => {
     manager.undo(store);
     expect(store.get(node, 'x')).toBe(UNRESOLVED);
     expect(manager.undoDepth).toBe(0);
+  });
+
+  it('undoes coalesced edits to the value an untracked writer changed in between', () => {
+    const { manager, store } = setup();
+    store.write(remote, () => store.create(node, { name: 'Original', x: 0 }));
+    store.write(user, () => {
+      store.set(node, 'name', 'Mine1');
+      store.set(node, 'x', 1);
+    });
+    store.write(remote, () => store.set(node, 'name', 'Agent'));
+    store.write(user, () => store.set(node, 'name', 'Mine2'));
+    expect(manager.undoDepth).toBe(1);
+    manager.undo(store);
+    expect([store.get(node, 'name'), store.get(node, 'x')]).toEqual(['Agent', 0]);
+    manager.redo(store);
+    expect([store.get(node, 'name'), store.get(node, 'x')]).toEqual(['Mine2', 1]);
   });
 
   it('detaches redo for an atomic scope and restores it on rollback', () => {
@@ -544,33 +560,20 @@ describe('HistoryManager (store-agnostic)', () => {
   });
   describe('held actions', () => {
     const importing = { kind: 'local', label: 'Import' };
-    const agent = { kind: 'agent', label: 'Agent' };
     const held = (manager: HistoryManager, routes: Map<object, (batch: HistoryBatch) => void>) => {
       const action = manager.holdAction(importing);
       routes.set(importing, (batch) => action.record(batch));
       return action;
     };
-    const sliced = (manager: HistoryManager, routes: Map<object, (batch: HistoryBatch) => void>) => {
-      const action = manager.holdAction(agent, 'first-write');
-      routes.set(agent, (batch) => action.record(batch));
-      return action;
-    };
-
-    describe('an agent turn still running', () => {
-      const turn = (manager: HistoryManager, routes: Map<object, (batch: HistoryBatch) => void>) => {
-        const action = manager.holdAction(agent);
-        routes.set(agent, (batch) => action.record(batch));
-        return action;
-      };
-
-      it('keeps the turn out of reach: undo and redo act only on the user’s edits', () => {
+    describe('while an import is open', () => {
+      it('keeps the import out of reach: undo and redo act only on the user’s edits', () => {
         const { manager, store, routes } = setup();
         store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-        const action = turn(manager, routes);
-        store.write(agent, () => store.set(node, 'x', 1));
+        const action = held(manager, routes);
+        store.write(importing, () => store.set(node, 'x', 1));
         manager.stopCapturing();
         store.write({ label: 'Edit' }, () => store.set(node, 'y', 1));
-        store.write(agent, () => store.set(node, 'x', 2));
+        store.write(importing, () => store.set(node, 'x', 2));
 
         expect(manager.undo(store)?.label).toBe('Edit');
         expect(manager.undo(store)).toBeNull();
@@ -580,21 +583,21 @@ describe('HistoryManager (store-agnostic)', () => {
         expect(store.get(node, 'x')).toBe(2);
 
         action.commit();
-        expect(manager.undo(store)?.label).toBe('Agent');
+        expect(manager.undo(store)?.label).toBe('Import');
         expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([0, 1]);
       });
 
-      it('consumes the undo of an edit the turn wrote over, without reaching an older edit', () => {
+      it('consumes the undo of an edit the import wrote over, without reaching an older edit', () => {
         const { manager, store, routes } = setup();
         store.write(remote, () => store.create(node, { x: 0, y: 0 }));
         store.write({ label: 'Older' }, () => store.set(node, 'y', 1));
-        turn(manager, routes);
+        held(manager, routes);
         manager.stopCapturing();
         let reverted = 0;
         const edit = { label: 'Edit' };
         store.write(edit, () => store.set(node, 'x', 1));
         manager.recordLocalEffect({ apply: () => {}, revert: () => (reverted += 1) }, edit);
-        store.write(agent, () => store.set(node, 'x', 2));
+        store.write(importing, () => store.set(node, 'x', 2));
 
         const popped: (string | undefined)[] = [];
         manager.on('popped', (event) => popped.push(event.entry.label));
@@ -606,20 +609,20 @@ describe('HistoryManager (store-agnostic)', () => {
         expect(store.get(node, 'y')).toBe(0);
       });
 
-      it('consumes it without local effects too, and the landed turn undoes past the undone edit', () => {
+      it('consumes it without local effects too, and the completed import undoes past the undone edit', () => {
         const { manager, store, routes } = setup();
         store.write(remote, () => store.create(node, { x: 0, y: 0 }));
         store.write({ label: 'Older' }, () => store.set(node, 'y', 1));
-        const action = turn(manager, routes);
+        const action = held(manager, routes);
         manager.stopCapturing();
         store.write({ label: 'Edit' }, () => store.set(node, 'x', 1));
-        store.write(agent, () => store.set(node, 'x', 2));
+        store.write(importing, () => store.set(node, 'x', 2));
 
         expect(manager.undo(store)?.label).toBe('Edit');
         expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([2, 1]);
 
         action.commit();
-        expect(manager.undo(store)?.label).toBe('Agent');
+        expect(manager.undo(store)?.label).toBe('Import');
         expect(store.get(node, 'x')).toBe(0);
         expect(manager.undo(store)?.label).toBe('Older');
         expect(store.get(node, 'y')).toBe(0);
@@ -628,7 +631,7 @@ describe('HistoryManager (store-agnostic)', () => {
         expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([2, 1]);
       });
 
-      it('keeps the edits made before the turn began in its timeline', () => {
+      it('keeps the edits made before the import began in its timeline', () => {
         const { manager, store, routes, now } = setup();
         store.write(remote, () => store.create(node, { x: 0 }));
         const edit = (label: string, value: number) => {
@@ -641,9 +644,9 @@ describe('HistoryManager (store-agnostic)', () => {
         edit('Edit 3', 3);
         manager.undo(store);
         expect(store.get(node, 'x')).toBe(2);
-        // The turn begins only now, over both edits and the undone one.
-        const action = turn(manager, routes);
-        store.write(agent, () => store.set(node, 'x', 4));
+        // The import begins only now, over both edits and the undone one.
+        const action = held(manager, routes);
+        store.write(importing, () => store.set(node, 'x', 4));
         expect(manager.redo(store)?.label).toBe('Edit 3');
         expect(manager.undo(store)?.label).toBe('Edit 3');
         expect(manager.undo(store)?.label).toBe('Edit 2');
@@ -655,271 +658,27 @@ describe('HistoryManager (store-agnostic)', () => {
         expect(store.get(node, 'x')).toBe(4);
       });
 
-      it('consumes the undo of an edit whose node the turn removed', () => {
+      it('consumes the undo of an edit whose node the import removed', () => {
         const { manager, store, routes } = setup();
         store.write({ label: 'Older' }, () => store.create(['nodes', 'b']));
         manager.stopCapturing();
         store.write({ label: 'Create' }, () => store.create(node, { x: 0 }));
-        const action = turn(manager, routes);
-        store.write(agent, () => store.remove(node));
+        const action = held(manager, routes);
+        store.write(importing, () => store.remove(node));
 
         expect(manager.undo(store)?.label).toBe('Create');
         expect(store.currentInstance(['nodes', 'b'])).not.toBeNull();
         action.commit();
-        expect(manager.undo(store)?.label).toBe('Agent');
+        expect(manager.undo(store)?.label).toBe('Import');
       });
 
-      it('lands a turn written over several holds as one step, an edit between included', () => {
-        const { manager, store, routes } = setup();
-        store.write(remote, () => store.create(node, { x: 0, y: 0, z: 0 }));
-        const first = turn(manager, routes);
-        store.write(agent, () => store.set(node, 'x', 1));
-        first.commit({ keepRedo: true });
-        manager.stopCapturing();
-        store.write({ label: 'Edit' }, () => store.set(node, 'y', 1));
-        // The turn's tail arrives after it landed and after the edit.
-        const tail = turn(manager, routes);
-        store.write(agent, () => store.set(node, 'x', 2));
-        store.write(agent, () => store.set(node, 'z', 2));
-        tail.commit({ continues: first, keepRedo: true });
-        expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Agent', 'Edit']);
-        manager.undo(store);
-        manager.undo(store);
-        expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 'z')]).toEqual([0, 0, 0]);
-        manager.redo(store);
-        manager.redo(store);
-        expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 'z')]).toEqual([2, 1, 2]);
-
-        // Once undone, a later write of the turn is a step of its own.
-        manager.undo(store);
-        manager.undo(store);
-        const late = turn(manager, routes);
-        store.write(agent, () => store.set(node, 'z', 3));
-        late.commit({ continues: tail, keepRedo: true });
-        expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Agent']);
-        expect(manager.redoEntries()).toHaveLength(2);
-      });
-
-      it('keeps the user’s redo across a turn landing, still exact', () => {
-        const { manager, store, routes } = setup();
-        store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-        const action = turn(manager, routes);
-        manager.stopCapturing();
-        store.write({ label: 'Edit' }, () => store.set(node, 'x', 1));
-        store.write({ label: 'Other' }, () => store.set(node, 'y', 1));
-        manager.undo(store);
-        manager.undo(store);
-        store.write(agent, () => store.set(node, 'x', 2));
-        action.commit({ keepRedo: true });
-        expect(manager.redoEntries()).toHaveLength(1);
-        // Redoing the edit the turn wrote over is its own step and keeps the turn's value.
-        expect(manager.redo(store)?.label).toBe('Edit');
-        expect(store.get(node, 'x')).toBe(2);
-        expect(manager.undo(store)?.label).toBe('Edit');
-        expect(manager.undo(store)?.label).toBe('Agent');
-        expect(store.get(node, 'x')).toBe(0);
-      });
-
-      it('undoes an edit made after the turn landed that its tail overwrote as its own step', () => {
-        const { manager, store, routes } = setup();
-        store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-        store.write({ label: 'Older' }, () => store.set(node, 'y', 1));
-        const first = turn(manager, routes);
-        store.write(agent, () => store.set(node, 'x', 1));
-        first.commit({ keepRedo: true });
-        manager.stopCapturing();
-        store.write({ label: 'Edit' }, () => store.set(node, 'x', 2));
-        const tail = turn(manager, routes);
-        store.write(agent, () => store.set(node, 'x', 3));
-        tail.commit({ continues: first, keepRedo: true });
-
-        expect(manager.undo(store)?.label).toBe('Edit');
-        expect(store.get(node, 'x')).toBe(3);
-        expect(manager.undo(store)?.label).toBe('Agent');
-        expect(store.get(node, 'x')).toBe(0);
-        expect(store.get(node, 'y')).toBe(1);
-      });
-
-      it('forgets a turn taken back outside history without undoing an older edit', () => {
-        const { manager, store, routes } = setup();
-        store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-        store.write({ label: 'Older' }, () => store.set(node, 'y', 1));
-        const action = turn(manager, routes);
-        store.write(agent, () => store.set(node, 'x', 1));
-        action.commit({ keepRedo: true });
-        // The server's undo of the turn arrives as another writer's.
-        store.write(remote, () => store.set(node, 'x', 0));
-        expect(manager.forgetHeld(action)).toBe(true);
-        expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Older']);
-        expect(manager.forgetHeld(action)).toBe(false);
-      });
-
-      describe('after the server took the turn back (Undo turn)', () => {
-        // User x=1, agent x=2, user x=3, agent x=4; the turn lands on top.
-        const landedTurn = () => {
-          const world = setup();
-          const { manager, store, routes, now } = world;
-          store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-          const edit = (label: string, value: number) => {
-            manager.stopCapturing();
-            now.value += 1_000;
-            store.write({ label }, () => store.set(node, 'x', value));
-          };
-          edit('Edit 1', 1);
-          const action = turn(manager, routes);
-          store.write(agent, () => store.set(node, 'x', 2));
-          edit('Edit 3', 3);
-          store.write(agent, () => store.set(node, 'x', 4));
-          action.commit({ keepRedo: true });
-          return { ...world, action, edit };
-        };
-        const undoAll = ({ manager, store }: ReturnType<typeof setup>) => {
-          const steps: [string | undefined, unknown][] = [];
-          for (let entry; (entry = manager.undo(store)); )
-            steps.push([entry.label, store.get(node, 'x')]);
-          return steps;
-        };
-
-        it.each([
-          ['the takeback arrives first', 'takeback-first'],
-          ['the turn is forgotten first', 'forget-first'],
-        ] as const)('Cmd+Z undoes the user’s own edit when %s', (_, order) => {
-          const world = landedTurn();
-          const { manager, store, action } = world;
-          // The server's compensation restores what the user's x=3 left.
-          const takeBack = () => store.write(remote, () => store.set(node, 'x', 3));
-          if (order === 'takeback-first') takeBack();
-          expect(manager.forgetHeld(action)).toBe(true);
-          if (order === 'forget-first') takeBack();
-          expect(undoAll(world)).toEqual([
-            ['Edit 3', 1],
-            ['Edit 1', 0],
-          ]);
-        });
-
-        it('Cmd+Z made before the takeback arrives still undoes the user’s edit', () => {
-          const world = landedTurn();
-          const { manager, store, action } = world;
-          manager.forgetHeld(action);
-          expect(store.get(node, 'x')).toBe(4);
-          expect(manager.undo(store)?.label).toBe('Edit 3');
-          expect(store.get(node, 'x')).toBe(1);
-        });
-
-        it('never undoes a later overlapping edit back to the turn’s value', () => {
-          const world = landedTurn();
-          const { manager, action, edit } = world;
-          edit('Edit 5', 5);
-          // The server skips x: the user's later edit wins over the turn.
-          manager.forgetHeld(action);
-          expect(undoAll(world)).toEqual([
-            ['Edit 5', 3],
-            ['Edit 3', 1],
-            ['Edit 1', 0],
-          ]);
-        });
-
-        it('never undoes a later edit of a property only the turn wrote back to its value', () => {
-          const { manager, store, routes, now } = setup();
-          store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-          const action = turn(manager, routes);
-          store.write(agent, () => store.set(node, 'y', 4));
-          action.commit({ keepRedo: true });
-          manager.stopCapturing();
-          now.value += 1_000;
-          store.write({ label: 'Edit' }, () => store.set(node, 'y', 5));
-          manager.forgetHeld(action);
-          expect(manager.undo(store)?.label).toBe('Edit');
-          expect(store.get(node, 'y')).toBe(0);
-        });
-      });
-
-      it('keeps the user’s redo when an atomic action open while a turn landed rolls back', () => {
-        const { manager, store, routes, now } = setup();
-        store.write(remote, () => store.create(node, { x: 0, y: 0, z: 0 }));
-        store.write({ label: 'Edit' }, () => store.set(node, 'x', 1));
-        manager.undo(store);
-        const scope = manager.beginScope('Action', { label: 'Action' }, [user]);
-        store.write(user, () => store.set(node, 'y', 1));
-        const action = turn(manager, routes);
-        store.write(agent, () => store.set(node, 'z', 1));
-        action.commit({ keepRedo: true });
-        now.value += 1_000;
-        manager.rollbackScope(scope, store);
-        expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Agent']);
-        expect(manager.redo(store)?.label).toBe('Edit');
-        expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 'z')]).toEqual([1, 0, 1]);
-      });
-
-      it('forgets a turn during an open atomic action that then rolls back', () => {
-        const { manager, store, routes, now } = setup();
-        store.write(remote, () => store.create(node, { x: 0, y: 0, z: 0 }));
-        const landed = turn(manager, routes);
-        store.write(agent, () => store.set(node, 'x', 1));
-        landed.commit({ keepRedo: true });
-        const undone = turn(manager, routes);
-        store.write(agent, () => store.set(node, 'z', 1));
-        undone.commit({ keepRedo: true });
-        manager.undo(store);
-        now.value += 1_000;
-        const scope = manager.beginScope('Action', { label: 'Action' }, [user]);
-        store.write(user, () => store.set(node, 'y', 1));
-        expect(manager.forgetHeld(landed)).toBe(true);
-        expect(manager.forgetHeld(undone)).toBe(true);
-        manager.rollbackScope(scope, store);
-        expect(store.get(node, 'y')).toBe(0);
-        expect(manager.undoEntries()).toEqual([]);
-        expect(manager.redoDepth).toBe(0);
-      });
-
-      it('bounds the redo stack that landings keep, releasing what trimmed entries retain', () => {
-        const { manager, store, routes, retentions } = setup({ value: 1000 }, 3);
-        store.write(remote, () => store.create(node, { x: 0 }));
-        for (let value = 1; value <= 6; value += 1) {
-          const action = turn(manager, routes);
-          store.write(agent, () => store.set(node, 'x', value));
-          action.commit({ keepRedo: true });
-          manager.undo(store);
-        }
-        expect(manager.redoDepth).toBe(3);
-        expect(manager.retainedCount).toBe(
-          retentions.filter((retention) => retention.released === 0).length,
-        );
-        expect(retentions.every((retention) => retention.released <= 1)).toBe(true);
-        expect(manager.redo(store)).not.toBeNull();
-      });
-
-      it('trims the redo stack without touching a joined step still on the undo stack', () => {
-        const { manager, store, routes } = setup({ value: 1000 }, 3);
-        store.write(remote, () => store.create(node, { x: 0, y: 0, z: 0 }));
-        const first = turn(manager, routes);
-        store.write(agent, () => store.set(node, 'x', 1));
-        first.commit({ keepRedo: true });
-        const tail = turn(manager, routes);
-        store.write(agent, () => store.set(node, 'z', 1));
-        tail.commit({ continues: first, keepRedo: true });
-        const other = { kind: 'agent', label: 'Other' };
-        for (let value = 1; value <= 5; value += 1) {
-          const action = manager.holdAction(other);
-          routes.set(other, (batch) => action.record(batch));
-          store.write(other, () => store.set(node, 'y', value));
-          action.commit({ keepRedo: true });
-          manager.undo(store);
-        }
-        expect(manager.redoDepth).toBe(3);
-        expect(manager.undo(store)?.label).toBe('Agent');
-        expect([store.get(node, 'x'), store.get(node, 'z')]).toEqual([0, 0]);
-        expect(manager.redo(store)?.label).toBe('Agent');
-        expect([store.get(node, 'x'), store.get(node, 'z')]).toEqual([1, 1]);
-      });
-
-      it('keeps no per-property state for edits that left history while a turn runs', () => {
+      it('keeps no per-property state for edits that left history while an import runs', () => {
         const { manager, store, routes, now } = setup({ value: 1000 }, 3);
         const keys = Array.from({ length: 50 }, (_, index) => `k${index}`);
         store.write(remote, () =>
           store.create(node, Object.fromEntries(keys.map((key) => [key, 0]))),
         );
-        turn(manager, routes);
+        held(manager, routes);
         for (const key of keys) {
           manager.stopCapturing();
           now.value += 1_000;
@@ -942,22 +701,21 @@ describe('HistoryManager (store-agnostic)', () => {
         store.write({ label }, () => store.set(node, 'x', value));
       };
 
-      it('undoes an agent turn the user edited between its parts by removing only its writes', () => {
+      it('undoes an import with edits between its parts by removing only its writes', () => {
         const world = setup();
         const { manager, store, routes } = world;
         store.write(remote, () => store.create(node, { x: 0 }));
-        const action = manager.holdAction(agent);
-        routes.set(agent, (batch) => action.record(batch));
+        const action = held(manager, routes);
         edit(world, 'Edit 1', 1);
-        store.write(agent, () => store.set(node, 'x', 2));
+        store.write(importing, () => store.set(node, 'x', 2));
         edit(world, 'Edit 2', 3);
-        store.write(agent, () => store.set(node, 'x', 4));
+        store.write(importing, () => store.set(node, 'x', 4));
         action.commit();
 
         const steps: [string | undefined, unknown][] = [];
         for (let entry; (entry = manager.undo(store)); ) steps.push([entry.label, x(store)]);
         expect(steps).toEqual([
-          ['Agent', 3],
+          ['Import', 3],
           ['Edit 2', 1],
           ['Edit 1', 0],
         ]);
@@ -966,101 +724,8 @@ describe('HistoryManager (store-agnostic)', () => {
         expect(steps).toEqual([
           ['Edit 1', 1],
           ['Edit 2', 3],
-          ['Agent', 4],
+          ['Import', 4],
         ]);
-      });
-
-      it('undoes a sliced turn kept at its first write together with an edit it wrote over later', () => {
-        const world = setup();
-        const { manager, store, routes } = world;
-        store.write(remote, () => store.create(node, { x: 0 }));
-        const action = sliced(manager, routes);
-        edit(world, 'Edit 1', 1);
-        store.write(agent, () => store.set(node, 'x', 2));
-        edit(world, 'Edit 2', 3);
-        store.write(agent, () => store.set(node, 'x', 4));
-        action.commit();
-        expect(manager.undoEntries().map((entry) => entry.label)).toEqual([
-          'Edit 1',
-          'Agent',
-          'Edit 2',
-        ]);
-
-        // Removing Edit 2's write leaves the agent's later 4: Edit 2 is
-        // dropped and the same Cmd+Z undoes the agent's turn.
-        expect(manager.undo(store)?.label).toBe('Agent');
-        expect(x(store)).toBe(1);
-        expect(manager.undo(store)?.label).toBe('Edit 1');
-        expect(x(store)).toBe(0);
-        manager.redo(store);
-        expect(x(store)).toBe(1);
-        manager.redo(store);
-        expect(x(store)).toBe(4);
-      });
-
-      it('undoes a slice back to the newest surviving write, not the first one of the entry below', () => {
-        const world = setup();
-        const { manager, store, routes, now } = world;
-        store.write(remote, () => store.create(node, { x: 0 }));
-        const action = sliced(manager, routes);
-        const scope = manager.beginScope('Action', { label: 'Action' }, [user]);
-        store.write(user, () => store.set(node, 'x', 1));
-        store.write(agent, () => store.set(node, 'x', 2));
-        now.value += 1_000;
-        edit(world, 'Edit 1', 3);
-        now.value += 1_000;
-        store.write(user, () => store.set(node, 'x', 4));
-        now.value += 1_000;
-        edit(world, 'Edit 2', 5);
-        store.write(agent, () => store.set(node, 'x', 6));
-        manager.commitScope(scope);
-        action.commit();
-
-        // Both edits are older than the slice's 6: dropped with it.
-        expect(manager.undo(store)?.label).toBe('Agent');
-        expect(x(store)).toBe(4);
-        expect(manager.undo(store)?.label).toBe('Action');
-        expect(x(store)).toBe(0);
-        manager.redo(store);
-        expect(x(store)).toBe(4);
-        manager.redo(store);
-        expect(x(store)).toBe(6);
-      });
-
-      it('redoes a write that a later write hid when it was undone, once that later write is gone', () => {
-        const world = setup();
-        const { manager, store, routes, now } = world;
-        store.write(remote, () => store.create(node, { x: 0, z: 0 }));
-        const action = sliced(manager, routes);
-        const scope = manager.beginScope('Action', { label: 'Action' }, [user]);
-        store.write(user, () => store.set(node, 'x', 1));
-        store.write(agent, () => store.set(node, 'x', 2));
-        now.value += 1_000;
-        edit(world, 'Edit 1', 1);
-        now.value += 1_000;
-        store.write(user, () => store.set(node, 'x', 3));
-        now.value += 1_000;
-        manager.stopCapturing();
-        store.write({ label: 'Edit 2' }, () => {
-          store.set(node, 'z', 1);
-          store.set(node, 'x', 1);
-        });
-        store.write(agent, () => store.set(node, 'x', 3));
-        manager.commitScope(scope);
-        action.commit();
-
-        // The agent's later 3 hides Edit 2's x: only its z is undone.
-        expect(manager.undo(store)?.label).toBe('Edit 2');
-        expect([x(store), store.get(node, 'z')]).toEqual([3, 0]);
-        // Edit 1 and then the agent change nothing (the action wrote 3 too):
-        // both are dropped, and the action is undone.
-        expect(manager.undo(store)?.label).toBe('Action');
-        expect(x(store)).toBe(0);
-        manager.redo(store);
-        expect(x(store)).toBe(3);
-        // Nothing newer hides Edit 2's write any more.
-        expect(manager.redo(store)?.label).toBe('Edit 2');
-        expect([x(store), store.get(node, 'z')]).toEqual([1, 1]);
       });
 
       it('undoes and redoes an edit made before the timeline began, under it', () => {
@@ -1068,31 +733,31 @@ describe('HistoryManager (store-agnostic)', () => {
         const { manager, store, routes } = world;
         store.write(remote, () => store.create(node, { x: 0 }));
         edit(world, 'Before', 1);
-        const action = sliced(manager, routes);
-        store.write(agent, () => store.set(node, 'x', 2));
+        const action = held(manager, routes);
+        store.write(importing, () => store.set(node, 'x', 2));
         edit(world, 'Edit', 3);
         action.commit();
 
         const values: unknown[] = [];
         while (manager.undo(store)) values.push(x(store));
         while (manager.redo(store)) values.push(x(store));
-        expect(values).toEqual([2, 1, 0, 1, 2, 3]);
+        // The import's earlier value was entirely replaced before commit.
+        expect(values).toEqual([1, 0, 1, 3]);
       });
 
       it('does not let an action storing the value another writer left hide that writer', () => {
         const world = setup();
         const { manager, store, routes } = world;
         store.write(remote, () => store.create(node, { x: 0 }));
-        const action = sliced(manager, routes);
-        store.write(agent, () => store.set(node, 'x', 1));
+        const action = held(manager, routes);
+        store.write(importing, () => store.set(node, 'x', 1));
         edit(world, 'Typing', 2);
-        store.write(agent, () => store.set(node, 'x', 2));
+        store.write(importing, () => store.set(node, 'x', 2));
         action.commit();
 
         expect(manager.undo(store)?.label).toBe('Typing');
-        expect(x(store)).toBe(1);
-        expect(manager.undo(store)?.label).toBe('Agent');
         expect(x(store)).toBe(0);
+        expect(manager.undo(store)).toBeNull();
         manager.redo(store);
         manager.redo(store);
         expect(x(store)).toBe(2);
@@ -1102,8 +767,8 @@ describe('HistoryManager (store-agnostic)', () => {
         const world = setup();
         const { manager, store, routes, now } = world;
         store.write(remote, () => store.create(node, { x: 0 }));
-        const action = sliced(manager, routes);
-        store.write(agent, () => store.set(node, 'x', 1));
+        const action = held(manager, routes);
+        store.write(importing, () => store.set(node, 'x', 1));
         manager.clear();
         const scope = manager.beginScope('Action', { label: 'Action' }, [user]);
         store.write(user, () => store.set(node, 'x', 2));
@@ -1115,9 +780,11 @@ describe('HistoryManager (store-agnostic)', () => {
 
         expect(manager.undo(store)?.label).toBe('Typing');
         expect(manager.undo(store)?.label).toBe('Action');
-        expect(manager.undo(store)?.label).toBe('Agent');
-        expect(x(store)).toBe(0);
+        expect(manager.undo(store)).toBeNull();
+        expect(x(store)).toBe(1);
         manager.redo(store);
+        expect(x(store)).toBe(2);
+        expect(manager.undo(store)?.label).toBe('Action');
         expect(x(store)).toBe(1);
         // A new edit drops what is left to redo: nothing keeps the timeline.
         edit(world, 'Later', 5);
@@ -1129,8 +796,8 @@ describe('HistoryManager (store-agnostic)', () => {
           const world = setup();
           const { manager, store, routes } = world;
           store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-          const action = sliced(manager, routes);
-          store.write(agent, () => store.set(node, 'y', 1));
+          const action = held(manager, routes);
+          store.write(importing, () => store.set(node, 'y', 1));
           action[end]();
           edit(world, 'Edit 1', 1);
           edit(world, 'Edit 2', 2);
@@ -1143,40 +810,40 @@ describe('HistoryManager (store-agnostic)', () => {
           const world = setup();
           const { manager, store, routes } = world;
           store.write(remote, () => store.create(node, { x: 0 }));
-          const action = sliced(manager, routes);
-          store.write(agent, () => store.set(node, 'x', 1));
+          const action = held(manager, routes);
+          store.write(importing, () => store.set(node, 'x', 1));
           edit(world, 'Edit 1', 2);
           expect(manager.timelineCount, end).toBe(1);
           manager[end]();
           expect(manager.timelineCount, end).toBe(0);
           // Its later parts and other writers start nothing.
-          store.write(agent, () => store.set(node, 'x', 3));
+          store.write(importing, () => store.set(node, 'x', 3));
           edit(world, 'Edit 2', 4);
           edit(world, 'Edit 3', 5);
           expect(manager.timelineCount, end).toBe(0);
           expect(action.commit(), end).toBe(true);
           expect(manager.timelineCount, end).toBe(0);
           if (end === 'clear') {
-            // Its step alone (from before its first part) undoes it.
+            // Writes before clear stay outside the new user history.
             expect(manager.undo(store)?.label).toBe('Edit 3');
             expect(manager.undo(store)?.label).toBe('Edit 2');
-            expect(manager.undo(store)?.label).toBe('Agent');
-            expect(x(store)).toBe(0);
+            expect(manager.undo(store)).toBeNull();
+            expect(x(store)).toBe(3);
           }
         }
       });
 
       it('does not let a write storing the value already there hide an edit', () => {
-        for (const writer of ['agent', 'peer'] as const) {
+        for (const writer of ['import', 'peer'] as const) {
           const world = setup();
           const { manager, store, routes } = world;
           store.write(remote, () => store.create(node, { x: 0, fill: 'red' }));
-          const action = sliced(manager, routes);
+          const action = held(manager, routes);
           edit(world, 'Older', 1);
           manager.stopCapturing();
           store.write({ label: 'Fill' }, () => store.set(node, 'fill', 'blue'));
           // The Yjs recorder reports a set to an equal value as a change.
-          store.write(writer === 'agent' ? agent : remote, () =>
+          store.write(writer === 'import' ? importing : remote, () =>
             store.set(node, 'fill', 'blue'),
           );
           expect(manager.undo(store)?.label, writer).toBe('Fill');
@@ -1189,70 +856,19 @@ describe('HistoryManager (store-agnostic)', () => {
         const world = setup();
         const { manager, store, routes } = world;
         store.write(remote, () => store.create(node, { x: 0 }));
-        const action = sliced(manager, routes);
-        store.write(agent, () => store.set(node, 'x', 1));
+        const action = held(manager, routes);
+        store.write(importing, () => store.set(node, 'x', 1));
         edit(world, 'Edit', 2);
         store.write(remote, () => store.set(node, 'x', 9));
-        store.write(agent, () => store.set(node, 'x', 3));
+        store.write(importing, () => store.set(node, 'x', 3));
         action.commit();
 
-        expect(manager.undo(store)?.label).toBe('Agent');
+        expect(manager.undo(store)?.label).toBe('Import');
         expect(x(store)).toBe(9);
         // The peer's write is newer than the edit's: nothing left to undo.
         expect(manager.undo(store)).toBeNull();
         expect(x(store)).toBe(9);
       });
-    });
-
-    it('rebases a later slice over a user write whose entry is above it', () => {
-      const { manager, store, routes } = setup();
-      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'x', 1));
-      store.write(user, () => store.set(node, 'y', 2));
-      store.write(agent, () => store.set(node, 'y', 3));
-      expect(manager.undoDepth).toBe(1);
-      action.commit();
-      expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Agent', undefined]);
-
-      manager.undo(store);
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([0, 0]);
-    });
-
-    it('keeps a reserved entry below an atomic action opened after its first write', () => {
-      const { manager, store, routes } = setup();
-      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'x', 1));
-      const edit = manager.beginScope('Edit', user);
-      store.write(user, () => store.set(node, 'y', 2));
-      action.commit();
-      manager.rollbackScope(edit, store);
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([1, 0]);
-      expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Agent']);
-      manager.undo(store);
-      expect(store.get(node, 'x')).toBe(0);
-    });
-
-    it.each([false, true])('invalidates redo predating a sliced write when an edit rolls back (agent commits first: %s)', (agentFirst) => {
-      const { manager, store, routes } = setup();
-      store.write(remote, () => store.create(node, { x: 0, y: 0, z: 0 }));
-      store.write(user, () => store.set(node, 'z', 1));
-      manager.undo(store);
-      expect(manager.redoDepth).toBe(1);
-
-      const edit = manager.beginScope('Edit', user);
-      store.write(user, () => store.set(node, 'y', 2));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'x', 1));
-      if (agentFirst) action.commit();
-      manager.rollbackScope(edit, store);
-      expect(manager.redoDepth).toBe(0);
-      expect(manager.redo(store)).toBeNull();
-      if (!agentFirst) action.commit();
-
-      expect(manager.redoDepth).toBe(0);
-      expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 'z')]).toEqual([1, 0, 0]);
     });
 
     it('can restore detached redo when the held action never wrote a step', () => {
@@ -1262,8 +878,8 @@ describe('HistoryManager (store-agnostic)', () => {
       manager.undo(store);
       const edit = manager.beginScope('Properties', user);
       store.write(user, () => store.set(node, 'y', 2));
-      const action = sliced(manager, routes);
-      action.record({ origin: agent, steps: [] });
+      const action = held(manager, routes);
+      action.record({ origin: importing, steps: [] });
       manager.rollbackScope(edit, store);
       expect(action.commit()).toBe(false);
 
@@ -1272,80 +888,41 @@ describe('HistoryManager (store-agnostic)', () => {
       expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([1, 0]);
     });
 
-    it.each([false, true])('undoes a sliced write without restoring a canceled edit (agent commits first: %s)', (agentFirst) => {
+    it.each([false, true])('undoes an import without restoring a canceled edit (import commits first: %s)', (importFirst) => {
       const { manager, store, routes } = setup();
       store.write(remote, () => store.create(node, { x: 0 }));
       const edit = manager.beginScope('Edit', user);
       store.write(user, () => store.set(node, 'x', 2));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'x', 3));
-      if (agentFirst) action.commit();
+      const action = held(manager, routes);
+      store.write(importing, () => store.set(node, 'x', 3));
+      if (importFirst) action.commit();
       manager.rollbackScope(edit, store);
-      if (!agentFirst) action.commit();
+      if (!importFirst) action.commit();
 
       expect(store.get(node, 'x')).toBe(3);
-      expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Agent']);
+      expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Import']);
       manager.undo(store);
       expect(store.get(node, 'x')).toBe(0);
       manager.redo(store);
       expect(store.get(node, 'x')).toBe(3);
     });
 
-    it('keeps the first before value when a later agent part overwrites an open edit', () => {
-      const { manager, store, routes } = setup();
-      store.write(remote, () => store.create(node, { x: 0 }));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'x', 1));
-      const edit = manager.beginScope('Edit', user);
-      store.write(user, () => store.set(node, 'x', 2));
-      store.write(agent, () => store.set(node, 'x', 3));
-      action.commit();
-      manager.rollbackScope(edit, store);
-
-      expect(store.get(node, 'x')).toBe(3);
-      manager.undo(store);
-      expect(store.get(node, 'x')).toBe(0);
-    });
-
-    it.each([false, true])('undoes a later slice across a split edit that rolls back (agent commits first: %s)', (agentFirst) => {
+    it.each([false, true])('undoes an import across a split edit that rolls back (import commits first: %s)', (importFirst) => {
       const { manager, store, routes } = setup();
       store.write(remote, () => store.create(node, { x: 0, y: 0 }));
       const edit = manager.beginScope('Edit', user);
       store.write(user, () => store.set(node, 'x', 2));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'y', 1));
+      const action = held(manager, routes);
+      store.write(importing, () => store.set(node, 'y', 1));
       store.write(user, () => store.set(node, 'x', 3));
-      store.write(agent, () => store.set(node, 'x', 4));
-      if (agentFirst) action.commit();
+      store.write(importing, () => store.set(node, 'x', 4));
+      if (importFirst) action.commit();
       manager.rollbackScope(edit, store);
-      if (!agentFirst) action.commit();
+      if (!importFirst) action.commit();
 
       expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([4, 1]);
       manager.undo(store);
       expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([0, 0]);
-    });
-
-    it('does not undo a surviving writer before a later slice reservation', () => {
-      const { manager, store, routes } = setup();
-      const typing = { kind: 'local', label: 'Typing' };
-      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-      const edit = manager.beginScope('Edit', user);
-      store.write(user, () => store.set(node, 'x', 2));
-      store.write(typing, () => store.set(node, 'x', 5));
-      manager.stopCapturing();
-      store.write(user, () => store.set(node, 'x', 3));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'y', 1));
-      store.write(user, () => store.set(node, 'x', 8));
-      store.write(agent, () => store.set(node, 'x', 4));
-      action.commit();
-      manager.rollbackScope(edit, store);
-
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([4, 1]);
-      manager.undo(store);
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([5, 0]);
-      manager.undo(store);
-      expect(store.get(node, 'x')).toBe(0);
     });
 
     it('keeps an independent older entry that wrote the same value as the canceled edit', () => {
@@ -1357,8 +934,8 @@ describe('HistoryManager (store-agnostic)', () => {
       store.write(typing, () => store.set(node, 'x', 5));
       manager.stopCapturing();
       store.write(typing, () => store.set(node, 'x', 2));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'x', 3));
+      const action = held(manager, routes);
+      store.write(importing, () => store.set(node, 'x', 3));
       action.commit();
       manager.rollbackScope(edit, store);
 
@@ -1371,111 +948,20 @@ describe('HistoryManager (store-agnostic)', () => {
       expect(store.get(node, 'x')).toBe(0);
     });
 
-    it.each([
-      { agentFirst: false, agentValue: 4 },
-      { agentFirst: true, agentValue: 4 },
-      { agentFirst: false, agentValue: 2 },
-      { agentFirst: true, agentValue: 2 },
-    ])('undoes typing through a canceled edit back to agent value $agentValue (agent commits first: $agentFirst)', ({ agentFirst, agentValue }) => {
-      const { manager, store, routes } = setup();
-      const typing = { kind: 'local', label: 'Typing' };
-      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-      const edit = manager.beginScope('Properties', user);
-      store.write(user, () => store.set(node, 'x', 2));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'y', 1));
-      store.write(user, () => store.set(node, 'x', 3));
-      store.write(agent, () => store.set(node, 'x', agentValue));
-      store.write(user, () => store.set(node, 'x', 5));
-      store.write(typing, () => store.set(node, 'x', 6));
-      if (agentFirst) action.commit();
-      manager.rollbackScope(edit, store);
-      if (!agentFirst) action.commit();
-
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([6, 1]);
-      expect(manager.undo(store)?.label).toBe('Typing');
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([agentValue, 1]);
-      expect(manager.undo(store)?.label).toBe('Agent');
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([0, 0]);
-    });
-
-    it.each([false, true])('keeps the typing baseline when a canceled edit writes again (agent commits first: %s)', (agentFirst) => {
-      const { manager, store, routes } = setup();
-      const typing = { kind: 'local', label: 'Typing' };
-      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'y', 1));
-      const edit = manager.beginScope('Properties', user);
-      store.write(user, () => store.set(node, 'x', 2));
-      store.write(agent, () => store.set(node, 'x', 3));
-      store.write(user, () => store.set(node, 'x', 4));
-      store.write(typing, () => store.set(node, 'x', 5));
-      store.write(user, () => store.set(node, 'x', 6));
-      if (agentFirst) action.commit();
-      manager.rollbackScope(edit, store);
-      if (!agentFirst) action.commit();
-
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([5, 1]);
-      expect(manager.undo(store)?.label).toBe('Typing');
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([3, 1]);
-      expect(manager.undo(store)?.label).toBe('Agent');
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([0, 0]);
-    });
-
-    it.each([['agent', agent], ['peer', remote]] as const)('uses the newer %s value as the typing baseline after a rollback', (_writer, origin) => {
-      const { manager, store, routes } = setup();
-      const typing = { kind: 'local', label: 'Typing' };
-      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'y', 1));
-      const edit = manager.beginScope('Properties', user);
-      store.write(user, () => store.set(node, 'x', 2));
-      store.write(agent, () => store.set(node, 'x', 3));
-      store.write(user, () => store.set(node, 'x', 4));
-      store.write(typing, () => store.set(node, 'x', 5));
-      store.write(origin, () => store.set(node, 'x', 7));
-      store.write(typing, () => store.set(node, 'x', 8));
-      manager.rollbackScope(edit, store);
-      action.commit();
-
-      expect(manager.undo(store)?.label).toBe('Typing');
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([7, 1]);
-    });
-
-    it.each([false, true])('undoes a slice past a coalesced canceled edit above its reservation (agent commits first: %s)', (agentFirst) => {
-      const { manager, store, routes } = setup();
-      const typing = { kind: 'local', label: 'Typing' };
-      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'y', 1));
-      const edit = manager.beginScope('Properties', user);
-      store.write(user, () => store.set(node, 'x', 2));
-      store.write(typing, () => store.set(node, 'x', 3));
-      store.write(user, () => store.set(node, 'x', 4));
-      store.write(agent, () => store.set(node, 'x', 5));
-      if (agentFirst) action.commit();
-      manager.rollbackScope(edit, store);
-      if (!agentFirst) action.commit();
-
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([5, 1]);
-      expect(manager.undo(store)?.label).toBe('Agent');
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([0, 0]);
-    });
-
-    it.each([false, true])('undoes the coalesced edit that actually wrote a repeated value (agent commits first: %s)', (agentFirst) => {
+    it.each([false, true])('undoes the coalesced edit that actually wrote a repeated value (import commits first: %s)', (importFirst) => {
       const { manager, store, routes } = setup();
       const typing = { kind: 'local', label: 'Typing' };
       store.write(remote, () => store.create(node, { x: 0 }));
       const edit = manager.beginScope('Properties', user);
       store.write(user, () => store.set(node, 'x', 1));
       store.write(typing, () => store.set(node, 'x', 2));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'x', 0));
+      const action = held(manager, routes);
+      store.write(importing, () => store.set(node, 'x', 0));
       store.write(typing, () => store.set(node, 'x', 1));
       store.write(user, () => store.set(node, 'x', 2));
-      if (agentFirst) action.commit();
+      if (importFirst) action.commit();
       manager.commitScope(edit);
-      if (!agentFirst) action.commit();
+      if (!importFirst) action.commit();
 
       expect(manager.undo(store)?.label).toBe('Properties');
       expect(store.get(node, 'x')).toBe(0);
@@ -1487,15 +973,15 @@ describe('HistoryManager (store-agnostic)', () => {
     it('undoes text typing and then the owner of the repeated property value', () => {
       const { manager, store, routes } = setup();
       const typing = { kind: 'local', label: 'Typing' };
-      const earlierAgent = { kind: 'agent', label: 'Earlier agent write' };
+      const earlierImport = { kind: 'importing', label: 'Earlier importing write' };
       store.write(remote, () => store.create(node, { x: 0, text: '' }));
       const edit = manager.beginScope('Properties', user);
       store.write(user, () => store.set(node, 'x', 1));
       manager.stopCapturing();
-      store.write(earlierAgent, () => store.set(node, 'x', 2));
+      store.write(earlierImport, () => store.set(node, 'x', 2));
       manager.stopCapturing();
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'x', 0));
+      const action = held(manager, routes);
+      store.write(importing, () => store.set(node, 'x', 0));
       action.commit();
       store.write(typing, () => store.setText(node, 'Typing'));
       store.write(user, () => store.set(node, 'x', 2));
@@ -1508,14 +994,14 @@ describe('HistoryManager (store-agnostic)', () => {
       expect(manager.undo(store)).toBeNull();
     });
 
-    it('can attribute a repeated value before the overwritten slice enters history', () => {
+    it('can attribute a repeated value before the import enters history', () => {
       const { manager, store, routes } = setup();
       const typing = { kind: 'local', label: 'Typing' };
       store.write(remote, () => store.create(node, { x: 0, text: '' }));
       const edit = manager.beginScope('Properties', user);
       store.write(user, () => store.set(node, 'x', 1));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'x', 2));
+      const action = held(manager, routes);
+      store.write(importing, () => store.set(node, 'x', 2));
       store.write(typing, () => store.setText(node, 'Typing'));
       store.write(user, () => store.set(node, 'x', 3));
       store.write(user, () => store.set(node, 'x', 2));
@@ -1527,267 +1013,25 @@ describe('HistoryManager (store-agnostic)', () => {
       expect([store.get(node, 'x'), store.get(node, 'text')]).toEqual([0, '']);
     });
 
-    it('undoes typing across slices back to the last agent value', () => {
-      const { manager, store, routes } = setup();
-      const typing = { kind: 'local', label: 'Typing' };
-      store.write(remote, () => store.create(node, { x: 0, y: 0, z: 0 }));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'x', 1));
-      const edit = manager.beginScope('Properties', user);
-      store.write(user, () => store.set(node, 'z', 1));
-      store.write(typing, () => store.set(node, 'y', 2));
-      store.write(agent, () => store.set(node, 'y', 3));
-      store.write(typing, () => store.set(node, 'y', 4));
-      action.commit();
-      manager.commitScope(edit);
-      expect(manager.undoEntries().map((entry) => entry.label)).toEqual([
-        'Agent', 'Properties', 'Typing',
-      ]);
-
-      manager.undo(store);
-      expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 'z')]).toEqual([1, 3, 1]);
-      manager.undo(store);
-      manager.undo(store);
-      expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 'z')]).toEqual([0, 0, 0]);
-    });
-
-    it('undoes a committed edit across slices back to the last agent value', () => {
-      const { manager, store, routes } = setup();
-      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'y', 1));
-      const edit = manager.beginScope('Properties', user);
-      store.write(user, () => store.set(node, 'x', 2));
-      store.write(agent, () => store.set(node, 'x', 3));
-      store.write(user, () => store.set(node, 'x', 4));
-      action.commit();
-      manager.commitScope(edit);
-      expect(manager.undoEntries().map((entry) => entry.label)).toEqual([
-        'Agent', 'Properties',
-      ]);
-
-      manager.undo(store);
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([3, 1]);
-      manager.undo(store);
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([0, 0]);
-      manager.redo(store);
-      manager.redo(store);
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([4, 1]);
-    });
-
-    it('skips a newer edit when a later slice already supplies its value', () => {
-      const { manager, store, routes } = setup();
-      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'x', 1));
-      store.write(user, () => store.set(node, 'y', 2));
-      store.write(agent, () => store.set(node, 'y', 3));
-      store.write(agent, () => store.set(node, 'y', 2));
-      action.commit();
-
-      expect(manager.undo(store)?.label).toBe('Agent');
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([0, 0]);
-    });
-
-    const edited = (manager: HistoryManager, origin: object, log: string[], name: string) =>
-      manager.recordLocalEffect(
-        { apply: () => log.push(`${name}+`), revert: () => log.push(`${name}-`) },
-        origin,
-      );
-
-    it('keeps the effects of an absorbed edit as their own step when an older entry is in between', () => {
-      const { manager, store, routes } = setup();
-      const origin = { label: 'Edit' };
-      const log: string[] = [];
-      const popped: unknown[] = [];
-      manager.on('popped', (event) => popped.push(event.entry.label));
-      store.write(remote, () => store.create(node, { x: 0, y: 0, z: 0 }));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'x', 1));
-      store.write({ label: 'Other' }, () => store.set(node, 'z', 5));
-      manager.stopCapturing();
-      store.write(origin, () => store.set(node, 'y', 2));
-      edited(manager, origin, log, 'edit');
-      store.write(agent, () => store.set(node, 'y', 3));
-      action.commit();
-      expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Agent', 'Other', 'Edit']);
-
-      // The edit changes nothing any more: Cmd+Z restores its own local
-      // state, and the unrelated edit below keeps its own step.
-      expect(manager.undo(store)?.label).toBe('Edit');
-      expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 'z')]).toEqual([1, 3, 5]);
-      expect(log).toEqual(['edit-']);
-      expect(manager.undo(store)?.label).toBe('Other');
-      expect(store.get(node, 'z')).toBe(0);
-      expect(log).toEqual(['edit-']);
-      expect(manager.undo(store)?.label).toBe('Agent');
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([0, 0]);
-      expect(log).toEqual(['edit-']);
-      expect(popped).toEqual(['Edit', 'Other', 'Agent']);
-      // Each comes back on its own step.
-      expect(manager.redo(store)?.label).toBe('Agent');
-      expect(manager.redo(store)?.label).toBe('Other');
-      expect(manager.redo(store)?.label).toBe('Edit');
-      expect(log).toEqual(['edit-', 'edit+']);
-    });
-
-    it('keeps the effects of an absorbed edit when the write that absorbed it changes nothing either', () => {
-      const { manager, store, routes } = setup();
-      const origin = { label: 'Edit' };
-      const log: string[] = [];
-      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'x', 1));
-      store.write(origin, () => store.set(node, 'y', 2));
-      edited(manager, origin, log, 'edit');
-      store.write(agent, () => store.set(node, 'y', 3));
-      action.commit();
-      // A peer overwrites everything the agent left.
-      store.write(remote, () => {
-        store.set(node, 'x', 8);
-        store.set(node, 'y', 9);
-      });
-
-      expect(manager.undo(store)?.label).toBe('Edit');
-      expect(log).toEqual(['edit-']);
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([8, 9]);
-      expect(manager.undo(store)).toBeNull();
-      expect(manager.redo(store)?.label).toBe('Edit');
-      expect(log).toEqual(['edit-', 'edit+']);
-    });
-
-    it('keeps an absorbed edit on the stack when the undo it rides with fails', () => {
-      const { manager, store, routes } = setup();
-      const origin = { label: 'Edit' };
-      const log: string[] = [];
-      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'x', 1));
-      store.write(origin, () => store.set(node, 'y', 2));
-      edited(manager, origin, log, 'edit');
-      store.write(agent, () => store.set(node, 'y', 3));
-      action.commit();
-      const failing = Object.create(store) as typeof store;
-      failing.writeProperty = () => {
-        throw new Error('store failed');
-      };
-
-      expect(() => manager.undo(failing)).toThrow('store failed');
-      expect(log).toEqual([]);
-      expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Edit']);
-      expect(manager.undo(store)?.label).toBe('Edit');
-      expect(log).toEqual(['edit-']);
-    });
-
-    it('carries the effects of an edit a later slice replaced into the next undo step', () => {
-      const { manager, store, routes } = setup();
-      const origin = { label: 'Edit' };
-      const log: string[] = [];
-      let applied = true;
-      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'x', 1));
-      store.write(origin, () => store.set(node, 'y', 2));
-      manager.recordLocalEffect(
-        {
-          apply: () => ((applied = true), log.push('edit+')),
-          revert: () => ((applied = false), log.push('edit-')),
-        },
-        origin,
-      );
-      store.write(agent, () => store.set(node, 'y', 3));
-      store.write(agent, () => store.set(node, 'y', 2));
-      action.commit();
-
-      // The edit changes nothing any more, so Cmd+Z is no step of its own:
-      // it undoes the agent and reverts the edit's effects with it.
-      expect(manager.undo(store)?.label).toBe('Agent');
-      expect(applied).toBe(false);
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([0, 0]);
-      expect(manager.undoDepth).toBe(0);
-      expect(manager.redo(store)?.label).toBe('Agent');
-      expect(applied).toBe(true);
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([1, 2]);
-      expect(manager.redoDepth).toBe(0);
-      expect(manager.undo(store)?.label).toBe('Agent');
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([0, 0]);
-      expect(log).toEqual(['edit-', 'edit+', 'edit-']);
-    });
-
-    it('reaches an action under a slice still held when the action overwrites it', () => {
-      const { manager, store, routes } = setup();
-      store.write(remote, () => store.create(node, { x: 0, z: 0 }));
-      const edit = manager.beginScope('Properties', user);
-      store.write(user, () => store.set(node, 'x', 1));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'z', 2));
-      store.write({ label: 'Typing' }, () => store.set(node, 'x', 3));
-      store.write(user, () => store.set(node, 'z', 4));
-      manager.commitScope(edit);
-      action.commit();
-      expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Properties', 'Agent', 'Typing']);
-
-      expect(manager.undo(store)?.label).toBe('Typing');
-      expect([store.get(node, 'x'), store.get(node, 'z')]).toEqual([1, 4]);
-      // The agent's z was overwritten, so the action's undo reaches past it.
-      expect(manager.undo(store)?.label).toBe('Properties');
-      expect([store.get(node, 'x'), store.get(node, 'z')]).toEqual([0, 0]);
-      expect(manager.undo(store)).toBeNull();
-    });
-
     it('reaches under the writer that came last in time, not the newest on the stack', () => {
       const { manager, store, routes } = setup();
       store.write(remote, () => store.create(node, { x: 0, y: 0 }));
       const edit = manager.beginScope('Properties', user);
       store.write(user, () => store.set(node, 'y', 1));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'x', 2));
+      const action = held(manager, routes);
+      store.write(importing, () => store.set(node, 'x', 2));
       store.write({ label: 'Typing' }, () => store.set(node, 'x', 3));
-      store.write(agent, () => store.set(node, 'x', 4));
+      store.write(importing, () => store.set(node, 'x', 4));
       store.write(user, () => store.set(node, 'x', 5));
       manager.commitScope(edit);
       action.commit();
 
-      // Typing and the agent were both overwritten by the action's x.
+      // Typing and the importing were both overwritten by the action's x.
       expect(manager.undo(store)?.label).toBe('Properties');
       expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([0, 0]);
     });
 
-    it('undoes a slice back to the value an action below it wrote in between', () => {
-      const { manager, store, routes } = setup();
-      store.write(remote, () => store.create(node, { x: 0, z: 0 }));
-      const edit = manager.beginScope('Properties', user);
-      store.write(user, () => store.set(node, 'x', 1));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'x', 2));
-      store.write({ label: 'Typing' }, () => store.set(node, 'x', 3));
-      store.write(user, () => store.set(node, 'x', 4));
-      store.write(agent, () => store.set(node, 'x', 5));
-      store.write(user, () => store.set(node, 'z', 6));
-      manager.commitScope(edit);
-      action.commit();
-
-      expect(manager.undo(store)?.label).toBe('Agent');
-      expect([store.get(node, 'x'), store.get(node, 'z')]).toEqual([4, 6]);
-      expect(manager.undo(store)?.label).toBe('Properties');
-      expect([store.get(node, 'x'), store.get(node, 'z')]).toEqual([0, 0]);
-    });
-
-    it('keeps redo created by undoing a later user edit during a sliced write', () => {
-      const { manager, store, routes } = setup();
-      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'x', 1));
-      store.write(user, () => store.set(node, 'y', 2));
-      manager.undo(store);
-      action.commit();
-
-      expect(manager.redoDepth).toBe(1);
-      manager.redo(store);
-      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([1, 2]);
-    });
-
-    it('keeps discarded slice writes outside history when the open edit rolls back', () => {
+    it('keeps discarded import writes outside history when the open edit rolls back', () => {
       const { manager, store, routes, retentions } = setup();
       store.write(remote, () => store.create(node, { x: 0, y: 0 }));
       store.write(user, () => store.set(node, 'y', 1));
@@ -1795,14 +1039,17 @@ describe('HistoryManager (store-agnostic)', () => {
       expect(manager.redoDepth).toBe(1);
       const edit = manager.beginScope('Edit', user);
       store.write(user, () => store.set(node, 'x', 2));
-      const action = sliced(manager, routes);
-      store.write(agent, () => store.set(node, 'x', 3));
+      const action = held(manager, routes);
+      store.write(importing, () => store.set(node, 'x', 3));
       action.discard();
       manager.rollbackScope(edit, store);
 
       expect(store.get(node, 'x')).toBe(3);
       expect(manager.undoDepth).toBe(0);
-      expect(manager.redoDepth).toBe(0);
+      expect(manager.redoDepth).toBe(1);
+      manager.redo(store);
+      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([3, 1]);
+      manager.clear();
       expect(retentions.every((retention) => retention.released === 1)).toBe(true);
     });
 
@@ -1842,6 +1089,46 @@ describe('HistoryManager (store-agnostic)', () => {
       action.commit();
       store.write(user, () => store.create(node));
       expect(manager.undoDepth).toBe(2);
+    });
+
+    it('keeps resize writes in one action when the import commits between them', () => {
+      const { manager, store, routes } = setup();
+      store.write(remote, () => store.create(node, { width: 100, height: 80 }));
+      const action = held(manager, routes);
+      store.write(importing, () => store.set(node, 'image', 1));
+      const resize = manager.beginScope('Resize', { label: 'Resize' }, [user]);
+      store.write(user, () => store.set(node, 'width', 240));
+      action.commit();
+      store.write(user, () => store.set(node, 'height', 120));
+      manager.commitScope(resize);
+      expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Resize', 'Import']);
+      expect(manager.undo(store)?.label).toBe('Import');
+      expect(store.get(node, 'image')).toBe(ABSENT);
+      expect(manager.undo(store)?.label).toBe('Resize');
+      expect([store.get(node, 'width'), store.get(node, 'height')]).toEqual([100, 80]);
+      expect(manager.redo(store)?.label).toBe('Resize');
+      expect([store.get(node, 'width'), store.get(node, 'height')]).toEqual([240, 120]);
+    });
+
+    it('respects write order when two imports of the same property commit in reverse', () => {
+      const { manager, store, routes } = setup();
+      store.write(remote, () => store.create(node, { x: 0 }));
+      const first = held(manager, routes);
+      const other = { kind: 'local', label: 'Second import' };
+      const second = manager.holdAction(other);
+      routes.set(other, second.record);
+      store.write(importing, () => store.set(node, 'x', 1));
+      store.write(other, () => store.set(node, 'x', 2));
+      second.commit();
+      first.commit();
+      expect(manager.undo(store)?.label).toBe('Import');
+      expect(store.get(node, 'x')).toBe(2);
+      expect(manager.undo(store)?.label).toBe('Second import');
+      expect(store.get(node, 'x')).toBe(0);
+      expect(manager.redo(store)?.label).toBe('Second import');
+      expect(store.get(node, 'x')).toBe(2);
+      expect(manager.redo(store)?.label).toBe('Import');
+      expect(store.get(node, 'x')).toBe(2);
     });
 
     it('adds no entry when nothing was written, and releases a discarded hold', () => {

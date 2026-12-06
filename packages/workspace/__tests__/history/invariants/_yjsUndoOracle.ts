@@ -390,25 +390,6 @@ export class YjsOracleUndo extends Undo {
     return this.manager.redoStack.at(-1)?.meta.get('label') as string | undefined;
   }
 
-  override peekUndoOrigin(): unknown {
-    return this.manager.undoStack.at(-1)?.meta.get('origin');
-  }
-
-  override peekUndoEntry(): UndoStackItem | undefined {
-    return this.manager.undoStack.at(-1);
-  }
-
-  override countUndoEntries(matches: (origin: unknown) => boolean): number {
-    return this.manager.undoStack.filter((item) => matches(item.meta.get('origin')))
-      .length;
-  }
-
-  override relabel(entry: UndoStackItem, label: string): boolean {
-    if (!this.manager.undoStack.includes(entry as NativeItem)) return false;
-    entry.meta.set('label', label);
-    return true;
-  }
-
   override on(event: UndoEventType, handler: UndoEventHandler): () => void {
     const listener = handler as unknown as (e: unknown) => void;
     this.manager.on(event, listener);
