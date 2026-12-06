@@ -667,6 +667,15 @@ export class DeltaSerializerV2 {
         ? { wireHidden: this.stagedArrivals.isWireHidden.bind(this.stagedArrivals) }
         : {}),
       maxInstanceTextMeasurementBytes: this.maxInstanceTextMeasurementBytes,
+      // A reflowed node is re-sent only where the batch could have sent it:
+      // nothing staged (it stays off the systems and arrives with its
+      // landing) and nothing in a part of the page still streaming in.
+      admitsReflow: (id) =>
+        !this.stagedArrivals?.isStaged(id) &&
+        (this.deferredUnits.size === 0 ||
+          this.deferredUnits.unitOf(this.graph, id, (other) =>
+            this.registry.isEmitted(other),
+          ) === undefined),
       onDeferredInstanceText: (ids) => {
         for (const id of ids) this.collectingDeferred?.add(id);
       },
@@ -1461,18 +1470,32 @@ export class DeltaSerializerV2 {
         changedIds ?? this.drainGraphChanges(),
       );
       this.refreshBlockedConsumers(graphChanged);
-      const committedChanged = this.withOuterAutoLayoutDependents(
-        this.withDependentInstances(graphChanged),
-      );
+      const dependents = this.withDependentInstances(graphChanged);
+      const committedChanged = this.withOuterAutoLayoutDependents(dependents);
       const overlayAffected = new Set([...this.invalidatedOverlayIds]);
+      const sources = this.withOverlayComponentConsumers(
+        new Set([...committedChanged, ...overlayAffected]),
+        committedChanged,
+      );
+      // Islands around what changed, in the effective hierarchy. A committed
+      // island's member is a seed only where the preview placed it elsewhere:
+      // it is encoded under that effective parent, which must lay it out. An
+      // island whose solve reallocates a nested container pulls that one in
+      // during the encode.
+      const seeds = new Set([...dependents, ...overlayAffected]);
+      for (const id of sources)
+        if (
+          !committedChanged.has(id) ||
+          this.localScene.getEffectiveParentId(id) !==
+            (this.graph.getNode(id)?.parentId ?? null)
+        )
+          seeds.add(id);
       const effectiveChanged = withRevealed(
         this.withoutWithheld(
-          this.withEffectiveAutoLayoutDependents(
-            this.withOverlayComponentConsumers(
-              new Set([...committedChanged, ...overlayAffected]),
-              committedChanged,
-            ),
-          ),
+          new Set([
+            ...sources,
+            ...this.withEffectiveAutoLayoutDependents(seeds),
+          ]),
         ),
       );
       const sourceVersion = this.graph.getVersion();
@@ -1636,36 +1659,19 @@ export class DeltaSerializerV2 {
     return expanded;
   }
 
-  /** A transient occurrence-size change is also a layout input for each
-   * enclosing physical Flex container. Re-emit the complete direct island so
-   * sibling placement and Hug container geometry stay atomic on the mirror. */
+  /** Re-emit each enclosing Flex island (the container and its direct
+   * children) so sibling positions change in the same frame as the edit. An
+   * island whose solve changes a nested container's allocation pulls that
+   * container's island in during the encode (`projectWireAutoLayout`). */
   private withOuterAutoLayoutDependents(
     changedIds: ReadonlySet<string>,
   ): ReadonlySet<string> {
-    let expanded: Set<string> | undefined;
-    const expandedIslands = new Set<string>();
-    const addIsland = (containerId: string): void => {
-      if (expandedIslands.has(containerId)) return;
-      expandedIslands.add(containerId);
-      expanded ??= new Set(changedIds);
-      expanded.add(containerId);
-      for (const childId of this.graph.getChildIds(containerId)) {
-        expanded.add(childId);
-      }
-    };
-    for (const changedId of changedIds) {
-      let child = this.graph.getNode(changedId);
-      if (child?.components.children?.flexLayout !== undefined) {
-        addIsland(child.id);
-      }
-      while (child?.parentId !== null && child?.parentId !== undefined) {
-        const parent = this.graph.getNode(child.parentId);
-        if (parent?.components.children?.flexLayout === undefined) break;
-        addIsland(parent.id);
-        child = parent;
-      }
-    }
-    return expanded ?? changedIds;
+    return this.withAutoLayoutDependents(
+      changedIds,
+      (id) => this.graph.getNode(id),
+      (_id, node) => node?.parentId,
+      (id) => this.graph.getChildren(id),
+    );
   }
 
   /** Overlay counterpart of `withOuterAutoLayoutDependents`, reading the
@@ -1673,30 +1679,47 @@ export class DeltaSerializerV2 {
   private withEffectiveAutoLayoutDependents(
     changedIds: ReadonlySet<string>,
   ): ReadonlySet<string> {
-    const expanded = new Set(changedIds);
-    const expandedIslands = new Set<string>();
-    const addIsland = (parentId: string): void => {
-      if (expandedIslands.has(parentId)) return;
-      expandedIslands.add(parentId);
-      expanded.add(parentId);
-      for (const entry of this.localScene.getEffectiveChildEntries(parentId)) {
-        expanded.add(entry.id);
+    return this.withAutoLayoutDependents(
+      changedIds,
+      (id) => this.localScene.getEffectiveNode(id),
+      (id) => this.localScene.getEffectiveParentId(id),
+      (id) =>
+        this.localScene.getEffectiveChildEntries(id).map(({ node }) => node),
+    );
+  }
+
+  private withAutoLayoutDependents(
+    changedIds: ReadonlySet<string>,
+    getNode: (id: string) => BaseNode | undefined,
+    parentOf: (id: string, node: BaseNode | undefined) => string | null | undefined,
+    childrenOf: (id: string) => readonly BaseNode[],
+  ): ReadonlySet<string> {
+    const containers = new Map<string, BaseNode>();
+    const climb = (start: string | null | undefined) => {
+      for (let id = start; id != null; ) {
+        if (containers.has(id)) break;
+        const parent = getNode(id);
+        if (!parent?.components.children?.flexLayout) break;
+        containers.set(id, parent);
+        id = parentOf(id, parent);
       }
     };
     for (const changedId of changedIds) {
-      let childId: string | null | undefined = changedId;
-      const child = this.localScene.getEffectiveNode(changedId);
-      if (child?.components.children?.flexLayout !== undefined) {
-        addIsland(child.id);
-      }
-      while (childId !== null && childId !== undefined) {
-        const parentId = this.localScene.getEffectiveParentId(childId);
-        if (parentId === null || parentId === undefined) break;
-        const parent = this.localScene.getEffectiveNode(parentId);
-        if (parent?.components.children?.flexLayout === undefined) break;
-        addIsland(parentId);
-        childId = parentId;
-      }
+      const child = getNode(changedId);
+      if (child?.components.children?.flexLayout)
+        containers.set(child.id, child);
+      const parentId = parentOf(changedId, child);
+      climb(parentId);
+      // A node removed or moved away leaves the layout it was emitted in.
+      const wireParent = this.registry.parentOf.get(changedId);
+      if (wireParent !== undefined && wireParent !== parentId) climb(wireParent);
+    }
+    if (containers.size === 0) return changedIds;
+
+    const expanded = new Set(changedIds);
+    for (const id of containers.keys()) {
+      expanded.add(id);
+      for (const child of childrenOf(id)) expanded.add(child.id);
     }
     return expanded;
   }

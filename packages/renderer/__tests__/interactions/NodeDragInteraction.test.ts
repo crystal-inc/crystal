@@ -577,6 +577,71 @@ describe('NodeDragInteraction — translation via presence', () => {
 });
 
 describe('NodeDragInteraction — drop-aware snap guides', () => {
+  it('uses the shrunken Hug frame for snap on departure and later samples', () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    s.graph.removeNode('c3');
+    const layout = s.graph.getNode('al')!.components.children!.flexLayout!;
+    s.graph.updateComponent('al', 'children', {
+      flexLayout: {
+        ...layout,
+        sizing: { horizontal: 'hug', vertical: 'hug' },
+        padding: { ...layout.padding, right: 17 },
+      },
+    });
+    materializeSceneGeometry(s.graph, ['c1', 'c2', 'al']);
+    expect(s.graph.getNode('al')?.components.transform.width).toBe(227);
+    const drag = startSession(s, 'c1', { x: 50, y: 50 });
+    const xGuides = () =>
+      s.snapGuides.getGuides().filter(({ axis }) => axis === 'x');
+    const dragX = () => s.presence.current?.overrides.get('c1')?.transform?.x;
+
+    for (const x of [276, 278, 280]) {
+      drag.sample(at(x, 160));
+      expect(s.localScene.getEffectiveParentId('c1')).toBeNull();
+      expect(xGuides()).toEqual([]);
+      expect(dragX()).toBe(x - 50);
+    }
+
+    drag.sample(at(166, 165));
+    expect(dragX()).toBe(117);
+    expect(xGuides()).toEqual([
+      expect.objectContaining({ sourceId: 'al', value: 117 }),
+    ]);
+    const remote = s.localScene.forOwner(Symbol('remote resize'));
+    remote.overrideNode('c2', { transform: { width: 130 } });
+    drag.sample(at(196, 165));
+    expect(dragX()).toBe(147);
+    expect(xGuides()).toEqual([
+      expect.objectContaining({ sourceId: 'al', value: 147 }),
+    ]);
+    remote.clear();
+    drag.sample(at(166, 165));
+    expect(dragX()).toBe(117);
+    expect(xGuides()).toEqual([
+      expect.objectContaining({ sourceId: 'al', value: 117 }),
+    ]);
+    s.graph.batchUpdate(() => {
+      s.graph.updateComponent('c1', 'transform', { width: 70 });
+      s.graph.updateComponent('c2', 'transform', { width: 130 });
+    });
+    expect(s.graph.getNode('al')?.components.transform.width).toBe(227);
+    expect(xGuides()).toEqual([]);
+    drag.cancel('pointer-cancel');
+  });
+
+  it('drops the old sibling snap point when a fixed Auto Layout reflows', () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    s.graph.removeNode('c3');
+    const drag = startSession(s, 'c1', { x: 50, y: 50 });
+    drag.sample(at(159, 250));
+    expect(s.localScene.getEffectiveParentId('c1')).toBeNull();
+    expect(s.snapGuides.getGuides()).not.toContainEqual(
+      expect.objectContaining({ sourceId: 'c2' }),
+    );
+    expect(s.presence.current?.overrides.get('c1')?.transform?.x).toBe(109);
+    drag.cancel('pointer-cancel');
+  });
+
   it.each(['flow', 'absolute'] as const)(
     'publishes guides only for a freely positioned Auto Layout child (participation=%s)',
     (participation) => {
@@ -1125,13 +1190,15 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
   });
 
   it.each([
-    { point: { x: 240, y: 70 }, expected: null, fill: false },
-    { point: { x: 85, y: 70 }, expected: 'destination', fill: false },
-    { point: { x: 85, y: 70 }, expected: 'nested', fill: true },
+    { point: { x: 240, y: 70 }, expected: null, fillDepth: 0 },
+    { point: { x: 85, y: 70 }, expected: 'destination', fillDepth: 0 },
+    { point: { x: 85, y: 70 }, expected: 'nested', fillDepth: 1 },
+    { point: { x: 85, y: 70 }, expected: 'nested', fillDepth: 2 },
   ])(
-    'uses live insertion hit bounds after departure ($expected)',
-    async ({ point, expected, fill }) => {
+    'uses live insertion hit bounds after departure ($expected, Fill=$fillDepth)',
+    async ({ point, expected, fillDepth }) => {
       const s = setup({ autoLayout: true, select: ['c1'] });
+      const fill = fillDepth > 0;
       const layout = {
         ...DEFAULT_FLEX_LAYOUT,
         direction: 'vertical' as const,
@@ -1178,6 +1245,29 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
         },
         'al',
       );
+      if (fillDepth === 2) {
+        s.graph.addNode(
+          {
+            ...createNode('frame', {
+              transform: { width: 100, height: 35 },
+              layoutChild: {
+                ...DEFAULT_FLEX_ITEM_LAYOUT,
+                sizing: { horizontal: 'fill', vertical: 'fixed' },
+              },
+              children: {
+                flexLayout: {
+                  ...layout,
+                  direction: 'horizontal',
+                  alignment: { horizontal: 'end', vertical: 'start' },
+                  sizing: { horizontal: 'fixed', vertical: 'fixed' },
+                },
+              },
+            }),
+            id: 'middle-fill',
+          },
+          'destination',
+        );
+      }
       if (fill) {
         s.graph.addNode(
           {
@@ -1192,7 +1282,7 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
             }),
             id: 'nested',
           },
-          'destination',
+          fillDepth === 2 ? 'middle-fill' : 'destination',
         );
       }
       s.graph.reorderChildren('al', ['inner', 'destination', 'c3']);
@@ -1239,6 +1329,9 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
           const destination = pool.get(serializer.internedId('destination')!);
           const child = pool.get(serializer.internedId('nested')!);
           expect(destination).toMatchObject({ y: 60, w: 100 });
+          if (fillDepth === 2) {
+            expect(pool.get(serializer.internedId('middle-fill')!)).toMatchObject({ w: 100 });
+          }
           expect(child).toMatchObject({ x: 60, y: 0, w: 40 });
           expect(marker?.segment).toEqual([
             { x: 60, y: 60 },

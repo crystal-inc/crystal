@@ -16,6 +16,7 @@ import {
   isComponentIndexChangeSource,
   type ComponentIndexReader,
   type LocalScene,
+  type SceneChangeReader,
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../core/EnginePlugin';
@@ -422,12 +423,24 @@ function appendStagedSubtree(
  * settled (derived) bounds, and that system refeeds the ids it derived into
  * the same frame's dirty flags.
  */
+const MAX_INSERTION_INDEX_CHANGES = 4096;
+
 export class SpatialIndexSystem implements EngineSystem {
   readonly name = 'spatialIndex';
   private context!: SharedEngineContext;
   private unsubscribeComponents: () => void = () => {};
   private unsubscribeStaging: () => void = () => {};
   private readonly cacheScope = createCacheScope();
+  /**
+   * Committed ids changed since the insertion index was stamped: pending
+   * delivery from one change reader on the indexed graph, emptied at every
+   * stamp, so bounded by the edits that land between two frames.
+   */
+  private insertionChanges: {
+    readonly graph: SceneGraphLike;
+    readonly reader: SceneChangeReader;
+    readonly ids: Set<string>;
+  } | null = null;
   /**
    * Boxes of landings still staged, derived over the frames before their
    * reveal so it inserts them instead of deriving them. Owner: this system;
@@ -504,8 +517,8 @@ export class SpatialIndexSystem implements EngineSystem {
       context.insertionIndex,
       new Set([ALL_SENTINEL]),
     );
-    context.insertionIndexGraph = graph;
-    context.insertionIndexVersion = graph.getVersion();
+    context.insertionIndexChanges = () => this.insertionChangesSinceStamp();
+    this.stampInsertionIndex(graph);
     // A staged landing is not pointable; it joins the indexes when revealed.
     const unsubscribeRevealed =
       context.staging?.onRevealed((rootIds) => this.indexRevealed(rootIds)) ??
@@ -638,8 +651,7 @@ export class SpatialIndexSystem implements EngineSystem {
         if (resync && isComponentIndexChangeSource(components))
           this.recordFullBuild(graph, pageId, components, this.overlayIds());
       }
-      this.context.insertionIndexGraph = graph;
-      this.context.insertionIndexVersion = graph.getVersion();
+      this.stampInsertionIndex(graph);
       fold?.finish();
       // A hot update keeps the interactive admission ceiling. Revisit roots
       // whose text did not fit rather than leaving their broad-phase boxes stale.
@@ -860,5 +872,35 @@ export class SpatialIndexSystem implements EngineSystem {
     this.context?.insertionIndex.clear();
     this.context.insertionIndexGraph = null;
     this.context.insertionIndexVersion = -1;
+    this.context.insertionIndexChanges = undefined;
+    this.insertionChanges?.reader.dispose();
+    this.insertionChanges = null;
+  }
+
+  /** The insertion index now answers for `graph` as it stands. */
+  private stampInsertionIndex(graph: SceneGraphLike): void {
+    const changes = this.insertionChanges;
+    if (changes?.graph === graph) {
+      // Everything up to now is in the index; drop its delivery unread.
+      changes.reader.read();
+      changes.ids.clear();
+    } else {
+      changes?.reader.dispose();
+      const reader = graph.createChangeReader?.();
+      this.insertionChanges = reader
+        ? { graph, reader, ids: new Set() }
+        : null;
+    }
+    this.context.insertionIndexGraph = graph;
+    this.context.insertionIndexVersion = graph.getVersion();
+  }
+
+  private insertionChangesSinceStamp(): ReadonlySet<string> | null {
+    const changes = this.insertionChanges;
+    if (!changes || changes.graph !== this.context.insertionIndexGraph)
+      return null;
+    for (const id of changes.reader.read().keys()) changes.ids.add(id);
+    // Past this many, visiting each changed subtree costs what a full walk does.
+    return changes.ids.size > MAX_INSERTION_INDEX_CHANGES ? null : changes.ids;
   }
 }

@@ -22,16 +22,18 @@ export interface AutoLayoutDepartureProjection {
 }
 
 /** Use the canvas's flex projection for the branches affected by departures.
- * A fixed source frame only needs projecting if reflow could move a drop target. */
+ * Skip fixed sources without moving drop targets unless their items can snap. */
 export function projectAutoLayoutDeparture(
   graph: SceneGraphLike,
   sourceParents: ReadonlySet<string>,
+  { includeFixed = false }: { readonly includeFixed?: boolean } = {},
 ): AutoLayoutDepartureProjection | null {
   const containers = new Map<string, BaseNode>();
   for (const sourceId of sourceParents) {
     const source = graph.getNode(sourceId);
     if (!source?.components.children?.flexLayout) continue;
     if (
+      !includeFixed &&
       !canHug(source) &&
       !graph
         .getChildren(sourceId)
@@ -56,32 +58,14 @@ export function projectAutoLayoutDeparture(
   }
   if (containers.size === 0) return null;
 
-  const settle = () => {
-    const input = [...containers.values()]
-      .map((node) => ({ node, depth: graph.getAncestors(node.id).length }))
-      .sort((a, b) => a.depth - b.depth)
-      .map(({ node }) => node);
-    return projectWireAutoLayout(input, graph, undefined);
-  };
   try {
-    let projection = settle();
-    if (!projection.converged) return null;
-    const branchCount = containers.size;
-    for (const [id, node] of projection.nodes) {
-      if (containers.has(id) || !node.components.children?.flexLayout) continue;
-      const previous = graph.getNode(id);
-      if (!previous) continue;
-      const { width, height } = node.components.transform;
-      if (
-        width !== previous.components.transform.width ||
-        height !== previous.components.transform.height
-      ) {
-        // A changed allocation reflows its own children. Include the same
-        // direct branches the canvas sends with the changed outer layouts.
-        containers.set(id, previous);
-      }
-    }
-    if (containers.size !== branchCount) projection = settle();
+    // The projection itself descends into each container whose allocation
+    // the departure changes.
+    const projection = projectWireAutoLayout(
+      [...containers.values()],
+      graph,
+      undefined,
+    );
     if (!projection.converged) return null;
     const settled = projectedSceneGraph(
       graph,
@@ -129,7 +113,8 @@ export function projectAutoLayoutDeparture(
     index.bulkLoad(bounds);
     return {
       graph: settled,
-      affects: (id) => changed.has(id) || visited.has(id) || containers.has(id),
+      affects: (id) =>
+        changed.has(id) || visited.has(id) || projection.containerIds.has(id),
       query: (window) => index.search(window),
     };
   } catch {

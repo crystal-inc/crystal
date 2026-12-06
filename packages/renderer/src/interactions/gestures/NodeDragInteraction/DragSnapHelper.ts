@@ -2,6 +2,7 @@ import { withStagedRoots } from '../../../core/arrivalStaging/snapExclusions';
 import { createCacheScope, measureDevWork } from '@repo/shared';
 import {
   getSnapTargets,
+  getSnapTarget,
   getObjectSnapThreshold,
   SnapTargetIndex,
   type SnapConstraints,
@@ -10,6 +11,7 @@ import {
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import type { SnapGuideStore } from '../../../render-core/chrome/SnapGuideStore';
+import type { AutoLayoutDepartureProjection } from './AutoLayoutDeparture';
 
 /**
  * Computes snap for dragged nodes (single or multi-selection).
@@ -46,10 +48,11 @@ export class DragSnapSession {
   private readonly excludeIds: readonly string[];
   private readonly scope = createCacheScope();
   // Capacity: one index bounded by the prepared graph's snap candidates.
-  // Graph identity/revision invalidates it; terminal disposal falls back to no snap.
+  // Graph identity/revision and the settled departure invalidate it.
   private readonly prepared = this.scope.slot<{
     readonly graph: SceneGraphLike;
     readonly version: number;
+    readonly departure: AutoLayoutDepartureProjection | null;
     readonly index: SnapTargetIndex;
   } | null>(null);
 
@@ -73,6 +76,7 @@ export class DragSnapSession {
     movingBounds: { x: number; y: number; width: number; height: number },
     graph: SceneGraphLike,
     constraints?: SnapConstraints,
+    departure: AutoLayoutDepartureProjection | null = null,
   ): { dx: number; dy: number; guides: SnapLine[] } {
     return measureDevWork(
       'drag.snap',
@@ -82,9 +86,10 @@ export class DragSnapSession {
         if (
           !prepared ||
           prepared.graph !== graph ||
-          prepared.version !== graph.getVersion()
+          prepared.version !== graph.getVersion() ||
+          prepared.departure !== departure
         ) {
-          prepared = this.rebuild(graph);
+          prepared = this.rebuild(graph, departure);
         }
         const viewport = this.context.state.getViewport();
         const threshold = getObjectSnapThreshold(viewport);
@@ -108,26 +113,41 @@ export class DragSnapSession {
     this.scope.dispose();
   }
 
-  private rebuild(graph: SceneGraphLike) {
+  private rebuild(
+    graph: SceneGraphLike,
+    departure: AutoLayoutDepartureProjection | null = null,
+  ) {
     const prepared = {
       graph,
       version: graph.getVersion(),
-      index: this.buildIndex(graph),
+      departure,
+      index: this.buildIndex(graph, departure),
     };
     this.prepared.current = prepared;
     return prepared;
   }
 
-  private buildIndex(graph: SceneGraphLike): SnapTargetIndex {
+  private buildIndex(
+    graph: SceneGraphLike,
+    departure: AutoLayoutDepartureProjection | null,
+  ): SnapTargetIndex {
     return measureDevWork(
       'drag.snap-index',
       () => {
+        // The carried roots may have temporary parents. Preserve the source
+        // candidate set and update only the geometry that visibly reflowed.
+        const targets = getSnapTargets(
+          graph,
+          [...this.anchorIds],
+          withStagedRoots(this.context, this.excludeIds),
+        );
+        if (!departure) return new SnapTargetIndex(targets);
         return new SnapTargetIndex(
-          getSnapTargets(
-            graph,
-            [...this.anchorIds],
-            withStagedRoots(this.context, this.excludeIds),
-          ),
+          targets.flatMap((target) => {
+            if (!departure.affects(target.id)) return [target];
+            const current = getSnapTarget(departure.graph, target.id);
+            return current ? [current] : [];
+          }),
         );
       },
       () => ({

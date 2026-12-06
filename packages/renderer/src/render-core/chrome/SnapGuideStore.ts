@@ -25,6 +25,7 @@ export class SnapGuideStore implements EngineSystem {
   private graph: ReturnType<SharedEngineContext['state']['getGraph']> | null =
     null;
   private graphVersion = -1;
+  private sourcesAreCurrent: (() => boolean) | undefined;
   // Owned by this store, bounded by current guide sources; refreshed on publish,
   // revalidated on graph identity/version changes, released on clear/destroy.
   private readonly sourceSnapshots = createCacheScope();
@@ -52,6 +53,7 @@ export class SnapGuideStore implements EngineSystem {
       return;
     if (
       graph !== this.graph ||
+      this.sourcesAreCurrent?.() === false ||
       [...this.targets].some(([id, prior]) => {
         const current = getSnapTarget(graph, id);
         return (
@@ -68,8 +70,10 @@ export class SnapGuideStore implements EngineSystem {
     this.graphVersion = graph.getVersion();
   }
 
-  setGuides(guides: SnapLine[]): void {
+  /** A gesture with projected targets can also validate its own dependencies. */
+  setGuides(guides: SnapLine[], sourcesAreCurrent?: () => boolean): void {
     this.guides = guides;
+    this.sourcesAreCurrent = guides.length > 0 ? sourcesAreCurrent : undefined;
     this.graph = this.context?.state.getGraph() ?? null;
     this.graphVersion = this.graph?.getVersion() ?? -1;
     this.sourceSnapshots.clear();
@@ -86,6 +90,7 @@ export class SnapGuideStore implements EngineSystem {
   clearGuides(): void {
     if (this.guides.length === 0) return;
     this.guides = [];
+    this.sourcesAreCurrent = undefined;
     this.sourceSnapshots.clear();
     this.context?.requestRender();
   }
@@ -98,6 +103,7 @@ export class SnapGuideStore implements EngineSystem {
 
   destroy(): void {
     this.guides = [];
+    this.sourcesAreCurrent = undefined;
     this.context = null;
     this.graph = null;
     this.sourceSnapshots.dispose();

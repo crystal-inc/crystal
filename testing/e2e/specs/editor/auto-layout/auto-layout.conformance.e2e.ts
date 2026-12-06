@@ -7,6 +7,7 @@ import {
   waitForAbsentByAccessibleName,
   waitForUniqueByAccessibleName,
 } from '../../../harness/core/accessibility/element.ts';
+import type { Point } from '../../../harness/core/input/input.ts';
 import { observedValue, waitUntilValue } from '../../../harness/core/wait.ts';
 import {
   waitForSpacing,
@@ -531,51 +532,112 @@ describe('Auto Layout current-contract product conformance', () => {
     const loose = await bounds(h, child);
     await select(h, [child]);
 
-    // Keep samples off the insertion marker through the dragged box centre.
-    const sampleAt = { x: 0.75, y: 0.75 };
-    const childPaint = await h.editor.canvas.rectPixel(loose, sampleAt);
-    const framePaint = await h.editor.canvas.pointPixel({
-      x: a.x + 5,
-      y: a.y + 5,
-    });
+    const canvas = h.editor.canvas;
+    const childPaint = await canvas.rectPixel(loose);
+    const markerBlue = { r: 13, g: 153, b: 255, a: 255 };
+    const tolerance = 6;
+    // Both growth samples are on flat paint. White frame fill differs from the
+    // default light canvas by five channel values.
+    const growthTolerance = 2;
     const dragTo = async (
-      x: number,
-      y: number,
-      previewGrowth?: { x: number; y: number },
+      { x, y }: Point,
+      arrival?: { frame: Point; marker: Point; normal: Point; growth: Point },
     ) => {
       const node = await h.editor.node(child);
       const start = await node.bounds();
-      const destination = { x: x - 20, y: y - 15, width: 40, height: 30 };
-      // The destination must not already look like the child: this must detect
-      // a missing/misplaced preview, not merely an updated accessibility mirror.
-      expect(
-        channelDistance(
-          await h.editor.canvas.rectPixel(destination, sampleAt),
-          childPaint,
-        ),
-      ).toBeGreaterThan(6);
+      const destination = {
+        x: x - start.width / 2,
+        y: y - start.height / 2,
+        width: start.width,
+        height: start.height,
+      };
+      const background = await canvas.rectPixel(destination);
+      const expectedCarry = arrival
+        ? {
+            r: Math.round((background.r + childPaint.r) / 2),
+            g: Math.round((background.g + childPaint.g) / 2),
+            b: Math.round((background.b + childPaint.b) / 2),
+            a: 255,
+          }
+        : childPaint;
+      expect(channelDistance(background, expectedCarry)).toBeGreaterThan(
+        tolerance,
+      );
+      if (arrival)
+        expect(channelDistance(childPaint, expectedCarry)).toBeGreaterThan(
+          tolerance,
+        );
+
+      const growth = arrival && {
+        rect: {
+          x: arrival.growth.x - 1,
+          y: arrival.growth.y - 1,
+          width: 2,
+          height: 2,
+        },
+        fill: await canvas.pointPixel(arrival.frame),
+        before: await canvas.pointPixel(arrival.growth),
+      };
+      if (growth)
+        expect(channelDistance(growth.before, growth.fill)).toBeGreaterThan(
+          2 * growthTolerance,
+        );
+
       const held = await node.beginDragBy({
         x: x - start.x - start.width / 2,
         y: y - start.y - start.height / 2,
       });
       try {
-        if (previewGrowth) {
-          // Growth is the observable acknowledgement that the hover dwell has
-          // entered the AL. Only then check the carried child, before release.
-          await h.editor.canvas.waitForRectPixel(
-            { ...previewGrowth, width: 1, height: 1 },
-            framePaint,
-          );
-        }
-        await h.editor.canvas.waitForRectPixel(destination, childPaint, {
-          at: sampleAt,
+        await canvas.waitForRectPixel(destination, expectedCarry, {
+          tolerance,
         });
+        if (arrival && growth) {
+          // Either side of the centre can carry the full 2 px stroke after
+          // screen coordinates are quantized by the capture and readback paths.
+          const { marker, normal } = arrival;
+          const markerPixel = (offset: number) =>
+            canvas.rectPixel(
+              {
+                x: marker.x + offset * normal.x,
+                y: marker.y + offset * normal.y,
+                width: 1,
+                height: 1,
+              },
+              { x: 0, y: 0 },
+            );
+          await waitUntilValue(
+            async () =>
+              observedValue([await markerPixel(0), await markerPixel(-0.5)]),
+            (pixels) =>
+              pixels.some(
+                (pixel) => channelDistance(pixel, markerBlue) <= tolerance,
+              ),
+            { description: 'the blue Auto Layout insertion line while held' },
+          );
+          expect(
+            channelDistance(await canvas.rectPixel(growth.rect), growth.before),
+          ).toBeLessThanOrEqual(growthTolerance);
+        }
       } finally {
         await held.release();
       }
+      if (growth)
+        await canvas.waitForRectPixel(growth.rect, growth.fill, {
+          tolerance: growthTolerance,
+        });
     };
 
-    await dragTo(a.x + 95, a.y + 30, { x: a.x + 145, y: a.y + 55 });
+    // The carried body's centre is in the receiving frame's trailing padding,
+    // five pixels past the insertion mark in each direction.
+    await dragTo(
+      { x: a.x + 95, y: a.y + 30 },
+      {
+        frame: { x: a.x + 5, y: a.y + 5 },
+        marker: { x: a.x + 90, y: a.y + 30 },
+        normal: { x: 1, y: 0 },
+        growth: { x: a.x + 145, y: a.y + 55 },
+      },
+    );
     await evidence('AL-DRAG-INTO', async () => {
       await select(h, ['AL Drop A', child]);
       await waitForNodeBounds(h, child, {
@@ -587,7 +649,15 @@ describe('Auto Layout current-contract product conformance', () => {
       expect(await size(h, 'AL Drop A')).toEqual({ width: 150, height: 60 });
     });
 
-    await dragTo(b.x + 40, b.y + 65, { x: b.x + 75, y: b.y + 105 });
+    await dragTo(
+      { x: b.x + 40, y: b.y + 65 },
+      {
+        frame: { x: b.x + 5, y: b.y + 5 },
+        marker: { x: b.x + 40, y: b.y + 60 },
+        normal: { x: 0, y: 1 },
+        growth: { x: b.x + 75, y: b.y + 105 },
+      },
+    );
     await evidence('AL-DRAG-BETWEEN', async () => {
       await select(h, ['AL Drop Host', 'AL Drop B', child]);
       await waitForNodeBounds(h, child, { x: b.x + 10, y: b.y + 70 });
@@ -595,7 +665,10 @@ describe('Auto Layout current-contract product conformance', () => {
       expect(await size(h, 'AL Drop B')).toEqual({ width: 80, height: 110 });
     });
 
-    await dragTo(loose.x + loose.width / 2, loose.y + loose.height / 2);
+    await dragTo({
+      x: loose.x + loose.width / 2,
+      y: loose.y + loose.height / 2,
+    });
     await evidence('AL-DRAG-OUT', async () => {
       await select(h, [child]);
       await waitForNodeBounds(h, child, { x: loose.x, y: loose.y });
