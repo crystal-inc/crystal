@@ -379,7 +379,7 @@ describe('SceneGeometrySystem semantic invalidation', () => {
     },
   );
 
-  it.each(['instance', 'instanceOverrides'] as const)(
+  it.each(['instance', 'instanceOverrides', 'componentProperties'] as const)(
     'reopens an instance box when its %s changes',
     (component) => {
       const graph = createStandaloneSceneGraph();

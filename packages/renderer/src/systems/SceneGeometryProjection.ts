@@ -445,10 +445,11 @@ export function geometryInvalidationsForDirty(
             'child-size',
           );
           break;
-        // An instance's box follows the source it resolves and its overrides,
-        // not its own transform: a change to either resizes it like one.
+        // An instance's box follows the source it resolves, its overrides and
+        // its property values, not its own transform: each resizes it like one.
         case 'instance':
         case 'instanceOverrides':
+        case 'componentProperties':
           add(
             nodeId,
             [
