@@ -486,6 +486,8 @@ impl RenderState {
                 plan.keep_across_edit(previous_scene, &self.pool, &self.grid, applied.changes.keys().copied());
             }
         }
+        self.resource_needs
+            .note_scene_edit(&self.pool, previous_scene, &applied, self.direct_modifier_paint);
         Ok(!applied.upserted.is_empty()
             || !applied.removed.is_empty()
             || !applied.reordered_moved.is_empty())
