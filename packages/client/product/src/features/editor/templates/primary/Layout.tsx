@@ -678,7 +678,7 @@ function PrimaryEditorBody({
                         aria-hidden={canvasChromeHidden || undefined}
                         inert={canvasChromeHidden}
                       >
-                        {/* Holds the empty page's mark, which the renderer draws. */}
+                        {/* The empty page's mark, laid over the canvas. */}
                         {showEmptyCanvasIntro ? <EmptyCanvasIntro /> : null}
                         {/* The column belongs to whichever canvas is on
                             screen: Main's, or the side canvas beside a browser
