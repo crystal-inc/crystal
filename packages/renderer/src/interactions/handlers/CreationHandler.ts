@@ -56,6 +56,7 @@ import { MIN_SIZE, LINE_ANGLE_SNAP_DEGREES } from '../../config';
 import { resolveCreationStart } from '../helpers/resolveCreationStart';
 import { applyFramePlacementDefaults } from '../helpers/applyFramePlacementDefaults';
 import { CreationSnapSession } from '../helpers/CreationSnapSession';
+import { CreationInsertion } from '../helpers/CreationInsertion';
 import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
 import { DragTracker } from '../helpers/DragTracker';
 import { parentPlacement } from '../helpers/parentPlacement';
@@ -85,11 +86,9 @@ import { selectedNodeIds } from '../../selection/projectSceneSelection';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import {
   autoLayoutWorldAffine,
-  chooseAutoLayoutInsertion,
   findCanvasInsertionTarget,
   publishAutoLayoutInsertion,
   watchAutoLayoutInsertion,
-  type AutoLayoutInsertionPreview,
 } from '../../render-core/chrome/AutoLayoutInsertionPreview';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
 
@@ -104,8 +103,6 @@ interface ElementConfig {
 }
 
 interface DiscreteCreateOptions {
-  insertionPreview: AutoLayoutInsertionPreview | null;
-  interactionId?: string | null;
   preserveFractionalPosition?: boolean;
   creationProperties?: TextCreationProperties;
   returnToMove: boolean;
@@ -229,7 +226,7 @@ export class CreationHandler extends BaseInputHandler {
   private startY = 0;
   private authoredCreation: AuthoredCreationLifecycle | null = null;
   private parentFrameId: string | null = null;
-  private insertionPreview: AutoLayoutInsertionPreview | null = null;
+  private insertion = new CreationInsertion();
   private interactionId: string | null = null;
   /** Monotonic token used to suppress stale post-commit selection/tool UX. */
   private interactionGeneration = 0;
@@ -323,7 +320,7 @@ export class CreationHandler extends BaseInputHandler {
       this.context.keyboard.onKeyup(this.onModifierChange),
       watchAutoLayoutInsertion(
         this.context,
-        () => this.insertionPreview?.parentId ?? null,
+        () => this.insertion.parentId,
         (parentId) => this.updateInsertionPreview(parentId),
       ),
     ];
@@ -566,7 +563,7 @@ export class CreationHandler extends BaseInputHandler {
     };
     this.authoredCreation = lifecycle;
 
-    const insertionPreview = this.insertionPreview;
+    const insertion = this.insertion;
     const task = state.commitWithHistoryReceipt(
       `Create ${config.type}`,
       (mutationGraph) => {
@@ -574,7 +571,7 @@ export class CreationHandler extends BaseInputHandler {
         mutationGraph.addNode(
           authoredNode,
           parentId ?? undefined,
-          (this.authoredCreation === lifecycle ? this.insertionPreview : insertionPreview)?.structuralIndex,
+          insertion.indexIn(mutationGraph, parentId),
         );
         materializeEngineGeometry(this.context, mutationGraph, [nodeId], {
           facts: [{ kind: 'node', nodeId, change: 'added' }],
@@ -583,7 +580,7 @@ export class CreationHandler extends BaseInputHandler {
         lifecycle.geometryHistory.complete(graph);
         // The node now occupies its slot; the pre-placement line would sit at
         // a stale offset under center/end, space-between or wrap.
-        if (this.authoredCreation === lifecycle) this.updateInsertionPreview(null);
+        if (this.authoredCreation === lifecycle) this.clearInsertionPreview();
         if (containedSiblingCaptureActivation) {
           overlay.overrideNode(nodeId, { fills: { fills: [] } });
         }
@@ -982,7 +979,6 @@ export class CreationHandler extends BaseInputHandler {
     >,
     finishOptions: CreationFinishOptions,
   ): Promise<void> {
-    const interactionId = this.interactionId;
     const view = this.context.canvas.ownerDocument.defaultView;
     if (!view) {
       throw new Error('Shape click creation requires an application window');
@@ -1022,11 +1018,7 @@ export class CreationHandler extends BaseInputHandler {
     };
     const parentId = this.resolveParent(node);
     const localNode = this.toLocalNode(node, parentId);
-    const insertionPreview = this.insertionPreview;
-    this.reset();
     await this.discreteCreate(localNode, parentId, false, {
-      insertionPreview,
-      interactionId,
       preserveFractionalPosition: true,
       returnToMove: finishOptions.returnToMove,
     });
@@ -1041,7 +1033,6 @@ export class CreationHandler extends BaseInputHandler {
     >,
     finishOptions: CreationFinishOptions,
   ): Promise<void> {
-    const interactionId = this.interactionId;
     const { width, height } = interaction.click.size;
     const geometry = canonicalLinearSegment(
       { x: worldPoint.x - width / 2, y: worldPoint.y },
@@ -1056,11 +1047,7 @@ export class CreationHandler extends BaseInputHandler {
     });
     const parentId = this.resolveParent(node);
     const localNode = this.toLocalNode(node, parentId);
-    const insertionPreview = this.insertionPreview;
-    this.reset();
     await this.discreteCreate(localNode, parentId, false, {
-      insertionPreview,
-      interactionId,
       returnToMove: finishOptions.returnToMove,
     });
   }
@@ -1088,12 +1075,7 @@ export class CreationHandler extends BaseInputHandler {
     }
     const parentId = this.resolveParent(node);
     const localNode = this.toLocalNode(node, parentId);
-    const interactionId = this.interactionId;
-    const insertionPreview = this.insertionPreview;
-    this.reset();
     await this.discreteCreate(localNode, parentId, true, {
-      insertionPreview,
-      interactionId,
       creationProperties,
       returnToMove: finishOptions.returnToMove,
     });
@@ -1109,7 +1091,9 @@ export class CreationHandler extends BaseInputHandler {
     textEditable: boolean,
     options: DiscreteCreateOptions,
   ): Promise<void> {
-    const interactionId = options.interactionId ?? this.interactionId;
+    const interactionId = this.interactionId;
+    const insertion = this.insertion;
+    this.reset();
     const interactionGeneration = this.interactionGeneration;
     const state = this.context.state;
     applyFramePlacementDefaults(localNode, parentId, state.getGraph());
@@ -1122,12 +1106,7 @@ export class CreationHandler extends BaseInputHandler {
       parentId,
       transform: localNode.components.transform,
     }));
-    const insertionPreview =
-      options.insertionPreview?.parentId === parentId
-        ? options.insertionPreview
-        : null;
-    await state.commit(label, () => {
-      const graph = state.getGraph();
+    await state.commit(label, (graph) => {
       devTrace('creation.discrete-finalize-entered', () => ({
         interactionId,
         nodeId: localNode.id,
@@ -1137,7 +1116,7 @@ export class CreationHandler extends BaseInputHandler {
       graph.addNode(
         localNode,
         parentId ?? undefined,
-        insertionPreview?.structuralIndex,
+        insertion.indexIn(graph, parentId),
         {
           preserveFractionalPosition: options.preserveFractionalPosition,
         },
@@ -1247,10 +1226,12 @@ export class CreationHandler extends BaseInputHandler {
   }
 
   private updateInsertionPreview(parentId: string | null): void {
-    this.insertionPreview = parentId
-      ? chooseAutoLayoutInsertion(this.context, parentId, { x: this.startX, y: this.startY })
-      : null;
-    publishAutoLayoutInsertion(this.context, this.insertionPreview);
+    this.insertion.show(this.context, parentId, { x: this.startX, y: this.startY });
+  }
+
+  private clearInsertionPreview(): void {
+    this.insertion = new CreationInsertion();
+    publishAutoLayoutInsertion(this.context, null);
   }
 
   private reset(): void {
@@ -1261,8 +1242,7 @@ export class CreationHandler extends BaseInputHandler {
     this.snapBypass = false;
     this.shiftConstrained = false;
     this.context.getPlugin<SnapGuideStore>('snap')?.clearGuides();
-    publishAutoLayoutInsertion(this.context, null);
-    this.insertionPreview = null;
+    this.clearInsertionPreview();
     if (this.interactionId !== null) {
       devTrace('creation.reset', () => ({
         interactionId: this.interactionId,

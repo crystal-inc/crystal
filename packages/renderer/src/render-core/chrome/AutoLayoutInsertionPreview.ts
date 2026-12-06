@@ -58,6 +58,11 @@ export interface AutoLayoutInsertionPreview {
   readonly enteringParent?: true;
 }
 
+interface AutoLayoutInsertionChoice extends AutoLayoutInsertionPreview {
+  /** Visible flow order at the time the slot was chosen. */
+  readonly flowIds: readonly string[];
+}
+
 // Context lifetime bounds this transient channel; gestures own its terminal clear.
 // Chrome reads the exact published decision without running insertion policy.
 const previews = new WeakMap<SharedEngineContext, AutoLayoutInsertionPreview>();
@@ -478,7 +483,7 @@ export function prepareAutoLayoutInsertion(
   parentId: string,
   excluded: ReadonlySet<string> = new Set(),
   settledGraph?: SceneGraphLike,
-): ((point: Point) => AutoLayoutInsertionPreview | null) | null {
+): ((point: Point) => AutoLayoutInsertionChoice | null) | null {
   const input = autoLayoutInsertionInput(context, parentId, { excluded, settledGraph });
   if (!input) return null;
   let toLocal: Affine2D;
@@ -506,7 +511,7 @@ export function prepareAutoLayoutInsertion(
     const structuralIndex = resolveAutoLayoutStructuralIndex(childIds, flowIds, slot.index);
     const segment = segmentAt(slot);
     return segment
-      ? { parentId, flowSlot: slot.index, structuralIndex, segment }
+      ? { parentId, flowSlot: slot.index, flowIds, structuralIndex, segment }
       : null;
   };
 }

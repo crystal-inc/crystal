@@ -1217,7 +1217,7 @@ describe('CreationHandler — authored viewport-box creation', () => {
     }
   });
 
-  it('keeps the click creation marker and structural slot current while a flow sibling departs', async () => {
+  function createStagedFlowRow() {
     h.graph.addNode({
       ...createNode('frame', {
         transform: { x: 0, y: 0, width: 400, height: 200 },
@@ -1230,6 +1230,11 @@ describe('CreationHandler — authored viewport-box creation', () => {
     h.setTool('shapes', 'rect');
     const staging = createStagingHarness(h.graph, { host: { getActivePageId: () => 'page-1' } });
     h.context.staging = staging.staging;
+    return staging;
+  }
+
+  it('keeps the click creation marker and structural slot current while a flow sibling departs', async () => {
+    const staging = createStagedFlowRow();
     try {
       h.handler.onPointerDown(down(150, 50), canvas);
       expect(readAutoLayoutInsertion(h.context)?.structuralIndex).toBe(1);
@@ -1239,6 +1244,59 @@ describe('CreationHandler — authored viewport-box creation', () => {
       expect(h.graph.getChildIds('target')).toEqual(['first', 'middle', expect.any(String), 'last']);
       departure.end();
       expect(readAutoLayoutInsertion(h.context)).toBeNull();
+    } finally { staging.dispose(); }
+  });
+
+  it('inserts before the shown sibling after the departing node is removed', async () => {
+    const staging = createStagedFlowRow();
+    try {
+      h.handler.onPointerDown(down(150, 50), canvas);
+      const departure = staging.staging.beginDeparture({ pageId: 'page-1', rootIds: ['middle'] });
+      expect(readAutoLayoutInsertion(h.context)?.structuralIndex).toBe(2);
+      h.graph.removeNode('middle');
+      departure.end();
+      await h.handler.onPointerUp(up(150, 50), canvas);
+      expect(h.graph.getChildIds('target')).toEqual(['first', expect.any(String), 'last']);
+    } finally { staging.dispose(); }
+  });
+
+  it('keeps the last shown sibling boundary for a drawn creation admitted after release', async () => {
+    const pending = deferred();
+    h = makeHarness({ commitImplementation: async (_label, apply, graph) => { await pending.promise; apply(graph); } });
+    const staging = createStagedFlowRow();
+    try {
+      h.handler.onPointerDown(down(150, 50), canvas);
+      const drawing = h.handler.onPointerMove(move(180, 90), canvas);
+      const departure = staging.staging.beginDeparture({ pageId: 'page-1', rootIds: ['middle'] });
+      expect(readAutoLayoutInsertion(h.context)?.structuralIndex).toBe(2);
+      const release = h.handler.onPointerUp(up(180, 90), canvas);
+      expect(readAutoLayoutInsertion(h.context)).toBeNull();
+      // A new gesture may publish another insertion while the old one is queued.
+      h.handler.onPointerDown(down(5, 50), canvas);
+      expect(readAutoLayoutInsertion(h.context)?.structuralIndex).toBe(0);
+      pending.resolve();
+      await Promise.all([drawing, release]);
+      expect(h.graph.getChildIds('target')).toEqual(['first', 'middle', expect.any(String), 'last']);
+      expect(readAutoLayoutInsertion(h.context)?.structuralIndex).toBe(0);
+      await h.handler.onCancel('context-changed', cancel(5, 50), canvas);
+      departure.end();
+    } finally { staging.dispose(); }
+  });
+
+  it('applies a queued click to the page captured by its command after navigation', async () => {
+    const pending = deferred();
+    h = makeHarness({ commitImplementation: async (_label, apply, graph) => { await pending.promise; apply(graph); } });
+    const staging = createStagedFlowRow();
+    try {
+      h.handler.onPointerDown(down(150, 50), canvas);
+      const release = h.handler.onPointerUp(up(150, 50), canvas);
+      const other = createStandaloneSceneGraph();
+      h.setGraph(other);
+      pending.resolve();
+      await release;
+      expect(h.graph.getChildIds('target')).toEqual(['first', expect.any(String), 'middle', 'last']);
+      expect(other.getAllNodes().size).toBe(0);
+      expect(h.select).not.toHaveBeenCalled();
     } finally { staging.dispose(); }
   });
 
