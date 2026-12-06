@@ -44,11 +44,7 @@ import {
   createInstanceTreeWorkBudget,
   isComponentIndexChangeSource,
 } from '@repo/engine/scene';
-import type {
-  CanvasStateProvider,
-  DirtyFlags,
-  GeometryTokenChangeReader,
-} from '../types';
+import type { CanvasStateProvider, DirtyFlags } from '../types';
 import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from './SystemLayer';
 import {
@@ -1997,7 +1993,6 @@ export class SceneGeometrySystem implements EngineSystem {
   private context!: SharedEngineContext;
   private readonly projection: SceneGeometryProjection;
   private graph: SceneGraphLike | null = null;
-  private tokenChanges?: GeometryTokenChangeReader;
   private readonly inputLedger = new GeometryInputLedger();
   private readonly pendingConstraints = new PendingConstraintBaselines();
   private causalUnsubscribe: (() => void) | null = null;
@@ -2310,20 +2305,6 @@ export class SceneGeometrySystem implements EngineSystem {
     const dirty = committedDirty(frameDirty);
     const graph = this.context.state.getGraph();
     if (graph !== this.graph) this.rebind(graph, dirty);
-    // Consume every Token frame, including a resync or a suspended frame. A
-    // later landing cannot claim Token changes already seen by another frame.
-    const stagedTokensOnly =
-      dirty?.tokens &&
-      this.tokenChanges?.consume(
-        this.version >= 0 &&
-          dirty.nodes.size === 0 &&
-          !dirty.editing &&
-          !this.geometryDeferred &&
-          !this.hasDeferredWork() &&
-          this.diagnostics.length === 0
-          ? dirty.stagedNodes
-          : undefined,
-      );
     // Only the first update after a rebind may read through its view.
     const rebindRead = this.rebindRead.current;
     this.releaseRebindRead();
@@ -2335,7 +2316,6 @@ export class SceneGeometrySystem implements EngineSystem {
       restoredVersion !== null &&
       restoredVersion === graph.getVersion() &&
       frameDirty !== undefined &&
-      !frameDirty.tokens &&
       !frameDirty.editing &&
       [...frameDirty.nodes].every((id) => id === ALL_SENTINEL)
     ) {
@@ -2378,7 +2358,6 @@ export class SceneGeometrySystem implements EngineSystem {
       dirty !== undefined &&
       dirty.nodes.size === 0 &&
       (dirty.stagedNodes?.size ?? 0) > 0 &&
-      (!dirty.tokens || stagedTokensOnly) &&
       !dirty.editing &&
       !this.geometryDeferred &&
       owedTextIds.length === 0
@@ -2432,7 +2411,6 @@ export class SceneGeometrySystem implements EngineSystem {
     const settledDefaultLayout =
       SceneGeometryProjection.hasCanonicalDefaultStages(this.projection) &&
       !dirty?.editing &&
-      !dirty?.tokens &&
       !dirty?.viewport &&
       this.diagnostics.length === 0;
     const dirtyInvalidations =
@@ -2504,7 +2482,6 @@ export class SceneGeometrySystem implements EngineSystem {
       transformOnly &&
       invalidations?.length === 0 &&
       !dirty?.editing &&
-      !dirty?.tokens &&
       !dirty?.viewport &&
       this.diagnostics.length === 0
     ) {
@@ -3187,7 +3164,6 @@ export class SceneGeometrySystem implements EngineSystem {
   ): string[] | null {
     if (
       frameDirty === undefined ||
-      frameDirty.tokens ||
       frameDirty.editing ||
       this.geometryDeferred ||
       graph.getVersion() !== this.version
@@ -3459,8 +3435,6 @@ export class SceneGeometrySystem implements EngineSystem {
   }
 
   destroy(): void {
-    this.tokenChanges?.dispose();
-    this.tokenChanges = undefined;
     this.stagedRuns.clear();
     this.unsubscribeDependencyPreparer?.();
     this.unsubscribeDependencyPreparer = null;
@@ -3492,9 +3466,6 @@ export class SceneGeometrySystem implements EngineSystem {
   }
 
   private rebind(graph: SceneGraphLike, dirty?: DirtyFlags): void {
-    this.tokenChanges?.dispose();
-    this.tokenChanges =
-      this.context.state.createGeometryTokenChangeReader?.(graph);
     this.stagedRuns.clear();
     this.preparedDependencies.clear();
     this.rememberSettledPage();
@@ -3822,7 +3793,6 @@ export class SceneGeometrySystem implements EngineSystem {
   private hasSettledFixedFreeContext(dirty: DirtyFlags | undefined): boolean {
     return (
       !dirty?.editing &&
-      !dirty?.tokens &&
       !dirty?.viewport &&
       this.hasSettledCanonicalContext()
     );

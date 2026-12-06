@@ -10,7 +10,6 @@ export { nodeUsesComponentAccent } from './rendering/helpers/componentAccent';
 // Types
 export type {
   CanvasStateProvider,
-  GeometryTokenChangeReader,
   SelectionInteractionCompletion,
   DirtyFlags,
   InteractionMode,

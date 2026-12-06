@@ -46,13 +46,6 @@ export interface ProgramDefinitionSource {
   subscribe(listener: (changedIds: readonly string[]) => void): () => void;
 }
 
-/** Page-bound reader of Token changes since the previous dirty Token frame. */
-export interface GeometryTokenChangeReader {
-  /** Drain this frame. True only when every possible consumer belongs to the staged nodes. */
-  consume(stagedNodes?: ReadonlySet<string>): boolean;
-  dispose(): void;
-}
-
 type StickyCreationPropertySources = {
   [Type in NodeType as CreationPropertiesFor<Type> extends null
     ? never
@@ -349,7 +342,6 @@ export interface CanvasStateProvider {
   subscribe(listener: () => void): () => void;
 
   // Tokens
-  createGeometryTokenChangeReader?(graph: SceneGraphLike): GeometryTokenChangeReader | undefined;
   getTokenStore?(): {
     getVersion(): number;
     /**

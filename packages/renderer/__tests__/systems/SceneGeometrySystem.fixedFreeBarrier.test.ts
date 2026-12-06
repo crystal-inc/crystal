@@ -192,7 +192,6 @@ describe('fixed FREE parent barrier full-output oracle', () => {
   });
   it.each([
     'editing',
-    'tokens',
     'viewport',
     'presence',
     'localScene',
@@ -206,7 +205,6 @@ describe('fixed FREE parent barrier full-output oracle', () => {
       a.graph.updateComponent('c', 'transform', { x: 201 });
       const dirty = drain(a.graph);
       if (cause === 'editing') a.setEditing('c');
-      if (cause === 'tokens') Object.assign(dirty, { tokens: true });
       if (cause === 'viewport') Object.assign(dirty, { viewport: true });
       if (cause === 'presence') {
         a.setPresence(true);

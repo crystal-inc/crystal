@@ -340,55 +340,76 @@ describe('SceneGeometrySystem deletion', () => {
 });
 
 describe('SceneGeometrySystem semantic invalidation', () => {
-  it.each([
-    { confined: true, resume: false },
-    { confined: false, resume: false },
-    { confined: true, resume: true },
-  ])('classifies a staged-only Token frame (confined $confined, resuming deferred layout $resume)', ({ confined, resume }) => {
-    const graph = createStandaloneSceneGraph();
-    graph.addNode(createNode('rect'));
-    let canProject = true;
-    const reader = {
-      consume: vi.fn((staged?: ReadonlySet<string>) => !!staged && confined),
-      dispose: vi.fn(),
-    };
-    const system = new SceneGeometrySystem();
-    system.init({
-      localScene: geometryTestScene(graph),
-      state: {
-        getGraph: () => graph,
-        getEditingState: () => ({ nodeId: null }),
-        commitEphemeral: (write: () => void) => write(),
-        createGeometryTokenChangeReader: () => reader,
-        canProjectDerivedGeometry: () => canProject,
-      },
-    } as never);
-    try {
-      system.update();
-      system.takeFrameStats();
-      if (resume) {
-        canProject = false;
+  // Scene Geometry reads no Token: a Token change reaches it only as the
+  // value writes propagation makes, which the node journal names.
+  it.each([false, true])(
+    'projects nothing for a frame that only staged an arrival (Tokens changed: %s)',
+    (tokens) => {
+      const graph = createStandaloneSceneGraph();
+      graph.addNode(createNode('rect'));
+      const system = new SceneGeometrySystem();
+      system.init(context(graph));
+      try {
         system.update();
-        canProject = true;
-      }
-      const landed = createNode('rect');
-      graph.addNode(landed);
-      const stagedNodes = new Set([landed.id]);
-      const flags = { ...allDirty(), tokens: true, stagedNodes, nodes: new Set<string>() };
-      const scan = vi.spyOn(graph, 'getAllNodes');
-      system.update(flags);
-      expect(reader.consume).toHaveBeenCalledWith(resume ? undefined : stagedNodes);
-      if (confined && !resume) {
+        system.takeFrameStats();
+        const landed = createNode('rect');
+        graph.addNode(landed);
+        const scan = vi.spyOn(graph, 'getAllNodes');
+        system.update({
+          ...allDirty(),
+          tokens,
+          stagedNodes: new Set([landed.id]),
+          nodes: new Set<string>(),
+        });
         expect(scan).not.toHaveBeenCalled();
         expect(system.takeFrameStats().passes).toBe(0);
-      } else {
-        expect(system.takeFrameStats().passes).toBeGreaterThan(0);
+      } finally {
+        system.destroy();
+        graph.destroy();
       }
-    } finally {
-      system.destroy();
-      graph.destroy();
+    },
+  );
+
+  it('re-projects only the containers a Token change wrote, not the page', () => {
+    const { graph, system, close } = hugRow();
+    for (let i = 0; i < 2000; i++) {
+      graph.addNode(
+        createNode('rect', {
+          transform: { x: 1000 + i, y: 0, width: 10, height: 10 },
+        }),
+      );
     }
-    expect(reader.dispose).toHaveBeenCalledTimes(1);
+    system.update(allDirty());
+    system.takeFrameStats();
+    drain(graph);
+    const project = vi.spyOn(SceneGeometryProjection.prototype, 'projectSteps');
+    try {
+      // Propagation writes the bound width of one item and the row's gap.
+      graph.batchUpdate(() => {
+        graph.updateComponent('a', 'transform', { width: 64 });
+        graph.updateComponent('row', 'children', {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            distribution: { mode: 'packed', gap: 12 },
+            sizing: { horizontal: 'hug', vertical: 'hug' },
+          },
+        });
+      });
+      system.update({ ...drain(graph), tokens: true });
+      const scoped = project.mock.calls.map(([, options]) => options?.invalidations);
+      expect(scoped.length).toBeGreaterThan(0);
+      for (const invalidations of scoped)
+        expect(new Set(invalidations?.map(({ nodeId }) => nodeId))).toEqual(
+          new Set(['a', 'row']),
+        );
+      expect(
+        effectiveSceneGraph(graph, geometryTestScene(graph)).getNode('row')!
+          .components.transform.width,
+      ).toBe(10 + 64 + 12 + 40 + 12 + 40 + 10);
+    } finally {
+      project.mockRestore();
+      close();
+    }
   });
 
   it.each([
