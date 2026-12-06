@@ -183,7 +183,12 @@ struct OutputHistory {
 }
 
 impl OutputHistory {
-    fn permits(&self, output: FrameOutput, latest: Option<ProjectionRequest>) -> bool {
+    fn permits(
+        &self,
+        output: FrameOutput,
+        latest: Option<ProjectionRequest>,
+        fixed_chrome: bool,
+    ) -> bool {
         use OutputKind::{Exact, Projection};
         let scope = output.snapshot.scope;
         let latest = latest.filter(|latest| latest.scope == scope);
@@ -230,13 +235,23 @@ impl OutputHistory {
         }
         match output.kind {
             Exact => latest.is_none_or(|latest| {
-                latest.order <= output.order && !latest.native_motion_after(output.snapshot)
+                // Keep showing completed zooms when scaling would distort baked overlays.
+                // The submission order above still rules out going back to an older camera.
+                !latest.native_motion_after(output.snapshot)
+                    && (latest.order <= output.order
+                        || (!latest.order.native_tail
+                            && !compatible_camera_projection(
+                                output.pose,
+                                latest.pose,
+                                fixed_chrome,
+                            )))
             }),
             Projection { revision } => latest.is_some_and(|latest| {
                 latest.revision == revision
                     && latest.order == output.order
                     && (output.order >= output.snapshot.order
                         || latest.native_motion_after(output.snapshot))
+                    && compatible_camera_projection(output.snapshot.pose, output.pose, fixed_chrome)
             }),
         }
     }
@@ -248,9 +263,7 @@ impl OutputHistory {
         fixed_chrome: bool,
     ) -> Option<[f32; 3]> {
         let output = FrameOutput::projection(snapshot, request);
-        if !self.permits(output, Some(request))
-            || !compatible_camera_projection(snapshot.pose, request.pose, fixed_chrome)
-        {
+        if !self.permits(output, Some(request), fixed_chrome) {
             return None;
         }
         let visible = self
@@ -423,7 +436,7 @@ impl Shared {
             .as_ref()
             .filter(|frame| frame.snapshot.scope == scope)?;
         let exact = FrameOutput::exact(source.snapshot, latest);
-        if frames.output.permits(exact, latest) {
+        if frames.output.permits(exact, latest, source.fixed_chrome) {
             return Some(OutputCandidate {
                 source: Arc::clone(source),
                 output: exact,
@@ -863,9 +876,11 @@ impl Presentation {
             if shared.stopped.load(Ordering::Acquire)
                 || candidate.output.snapshot.ordinal <= frames.retired_through
                 || shared.camera.ready_output_scope() != Some(candidate.output.snapshot.scope)
-                || !frames
-                    .output
-                    .permits(candidate.output, ProjectionRequest::latest(&shared.camera))
+                || !frames.output.permits(
+                    candidate.output,
+                    ProjectionRequest::latest(&shared.camera),
+                    frame.fixed_chrome,
+                )
             {
                 return PresentResult::Superseded;
             }
@@ -1081,16 +1096,47 @@ mod tests {
         let mut history = OutputHistory::default();
         history.submit(FrameOutput::exact(first, None));
         let fallback = FrameOutput::projection(first, newer);
-        assert!(history.permits(fallback, Some(newer)));
+        assert!(history.permits(fallback, Some(newer), false));
         history.submit(fallback);
 
         let late = FrameOutput::exact(snapshot(2, 1, 0.), None);
-        assert!(!history.permits(late, None));
+        assert!(!history.permits(late, None, false));
 
         let exact = FrameOutput::exact(snapshot(3, 2, 20.), Some(newer));
-        assert!(history.permits(exact, Some(newer)));
+        assert!(history.permits(exact, Some(newer), false));
         history.submit(exact);
         assert!(history.projection(first, newer, false).is_none());
+    }
+
+    #[test]
+    fn zoom_with_fixed_chrome_keeps_presenting_completed_frames() {
+        let zoom = |scale| CameraPose::new([0., 0., scale, 16., 16., 1.]).unwrap();
+        let first = snapshot(1, 1, 0.);
+        let intermediate = SceneSnapshot {
+            pose: zoom(1.05),
+            ..snapshot(2, 2, 0.)
+        };
+        let latest = ProjectionRequest {
+            pose: zoom(1.1),
+            ..request(3, 0.)
+        };
+        let final_frame = SceneSnapshot {
+            pose: latest.pose,
+            ..snapshot(3, 3, 0.)
+        };
+        let mut history = OutputHistory::default();
+        let first = history.submit(FrameOutput::exact(first, None));
+        history.complete(first, true);
+
+        assert!(history.projection(intermediate, latest, true).is_none());
+        let intermediate = FrameOutput::exact(intermediate, Some(latest));
+        assert!(history.permits(intermediate, Some(latest), true));
+        assert!(!history.permits(intermediate, Some(latest), false));
+        history.submit(intermediate);
+        let final_frame = FrameOutput::exact(final_frame, Some(latest));
+        assert!(history.permits(final_frame, Some(latest), true));
+        history.submit(final_frame);
+        assert!(!history.permits(intermediate, Some(latest), true));
     }
 
     #[test]
@@ -1122,14 +1168,14 @@ mod tests {
         history.submit(FrameOutput::exact(first, None));
         history.submit(FrameOutput::projection(first, tail));
         let next = FrameOutput::exact(exact, Some(tail));
-        assert!(!history.permits(next, Some(tail)));
+        assert!(!history.permits(next, Some(tail), false));
         assert!(history.projection(exact, tail, false).is_some());
-        assert!(history.permits(next, None));
+        assert!(history.permits(next, None, false));
 
         let terminal = request(3, 12.);
         let next = FrameOutput::exact(exact, Some(terminal));
         assert_eq!(next.order, terminal.order);
-        assert!(history.permits(next, Some(terminal)));
+        assert!(history.permits(next, Some(terminal), false));
 
         // The clocks are too close to prove the WebKit frame is newer.
         let close = SceneSnapshot {
@@ -1138,7 +1184,7 @@ mod tests {
         };
         tail.native_frontier_ms = Some(101.5);
         let next = FrameOutput::exact(close, Some(tail));
-        assert!(!history.permits(next, Some(tail)));
+        assert!(!history.permits(next, Some(tail), false));
     }
 
     #[test]
@@ -1149,8 +1195,8 @@ mod tests {
         let mut history = OutputHistory::default();
         history.submit(FrameOutput::exact(exact, None));
         history.submit(FrameOutput::projection(exact, tail));
-        assert!(history.permits(FrameOutput::exact(exact, None), None));
-        assert!(!history.permits(FrameOutput::exact(exact, Some(tail)), Some(tail)));
+        assert!(history.permits(FrameOutput::exact(exact, None), None, false));
+        assert!(!history.permits(FrameOutput::exact(exact, Some(tail)), Some(tail), false));
     }
 
     #[test]
@@ -1206,14 +1252,18 @@ mod tests {
             let anchor = ProjectionRequest::latest(&camera).unwrap();
             assert_eq!(anchor.pose, pose(anchor_x));
             if anchor_x == 0. {
-                assert!(history.permits(FrameOutput::exact(exact, Some(anchor)), Some(anchor)));
+                assert!(history.permits(
+                    FrameOutput::exact(exact, Some(anchor)),
+                    Some(anchor),
+                    false,
+                ));
             } else {
                 assert_eq!(
                     history.projection(exact, anchor, false),
                     Some([1., -anchor_x, 0.])
                 );
             }
-            assert!(!history.permits(FrameOutput::projection(exact, tail), Some(anchor)));
+            assert!(!history.permits(FrameOutput::projection(exact, tail), Some(anchor), false));
         }
     }
 
@@ -1226,11 +1276,11 @@ mod tests {
         let mut history = OutputHistory::default();
         history.submit(FrameOutput::exact(exact, None));
         // Merely acknowledging the same viewport does not copy already exact pixels.
-        assert!(!history.permits(FrameOutput::exact(exact, Some(settled)), Some(settled)));
+        assert!(!history.permits(FrameOutput::exact(exact, Some(settled)), Some(settled), false));
         history.submit(FrameOutput::projection(exact, tail));
         let restore = FrameOutput::exact(exact, Some(settled));
         assert_eq!(restore.order, settled.order);
-        assert!(history.permits(restore, Some(settled)));
+        assert!(history.permits(restore, Some(settled), false));
     }
 
     #[test]
