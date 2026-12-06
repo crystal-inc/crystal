@@ -575,12 +575,6 @@ function ProductEditorLifetime({
         fetchDocument: documentFetch,
         resolveDocumentConfiguration: (id) =>
           createEditorResourceOrigin(auth.session, id),
-        currentUserId: () => {
-          const snapshot = auth.session.getSnapshot();
-          return snapshot.status === 'authenticated'
-            ? snapshot.principal.userId
-            : null;
-        },
       }}
     >
       {cacheOwner && (

@@ -48,7 +48,7 @@ const actions: AgentChatContextValue['actions'] = {
   syncDraftAttachments: vi.fn(),
   attachLink: vi.fn(),
   removeAttachment: vi.fn(),
-  undoTurn: vi.fn(async () => {}),
+
   retryConnection: vi.fn(),
   retryTurn: vi.fn(async () => true),
   selectModel: vi.fn(),
@@ -78,7 +78,7 @@ function value(): AgentChatContextValue {
     meta: {
       sessionId: 's1',
       retryableTurnId: null,
-      undoableTurnIds: new Set(),
+
       renderLookImage: (ref) => <span>{ref}</span>,
     },
   };
@@ -2888,7 +2888,6 @@ describe('AgentChat compounds', () => {
         value={{
           ...chat,
           state: { ...chat.state, turns: [turn] },
-          meta: { ...chat.meta, undoableTurnIds: new Set(['t1']) },
         }}
       >
         <AgentChat.Timeline />
@@ -2920,13 +2919,12 @@ describe('AgentChat compounds', () => {
     const content = (
       severity: 'info' | 'error',
       retryableTurnId: string | null = null,
-      undoableTurnIds = new Set<string>(),
     ) => (
       <AgentChat.Provider
         value={{
           ...chat,
           state: { ...chat.state, turns: [turn(severity)] },
-          meta: { ...chat.meta, retryableTurnId, undoableTurnIds },
+          meta: { ...chat.meta, retryableTurnId },
         }}
       >
         <AgentChat.Timeline />
@@ -2950,7 +2948,6 @@ describe('AgentChat compounds', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(actions.retryTurn).toHaveBeenNthCalledWith(1, 't1');
 
-    rerender(content('error', 't1', new Set(['t1'])));
     expect(screen.queryByRole('button', { name: 'Undo turn' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(actions.retryTurn).toHaveBeenNthCalledWith(2, 't1');

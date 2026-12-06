@@ -28,7 +28,9 @@ afterEach(async () => {
 async function open(
   server: FakeServer,
   cacheKey: string,
-  extra: { reopenFrom?: CompactSnapshotLoad | null } = {},
+  extra: {
+    reopenFrom?: CompactSnapshotLoad | null;
+  } = {},
 ) {
   const head = createWorkspaceHeadController(DOC);
   const replaced: CompactSnapshotLoad[] = [];
@@ -80,7 +82,7 @@ const snapshotFetches = (server: FakeServer) =>
 
 describe('compact document session', () => {
   it.each(['inline', 'coalesced', 'mixed'] as const)(
-    'observes live agent writes in order with %s heads and loads missed writes silently',
+    'preserves %s live agent attribution and silently resumes without an echo or undo entry',
     async (delivery) => {
       const { server, pageId } = await serverWithWorkspace();
       server.inlineHeads = delivery === 'inline';
@@ -90,15 +92,19 @@ describe('compact document session', () => {
       await a.session.connect();
       const author = { kind: 'agent' as const, runId: 'turn', onBehalfOf: 'user' };
       const nodeName = () => doc.getPage(pageId)!.sceneGraph.getNode('server-node')?.name;
-      const rename = (name: string) => server.commit({
-        opId: name,
+      const rename = (name: string, who = author) => server.commit({
+        opId: name.replaceAll(' ', '-'),
         baseSeq: server.seq,
         ops: [{ op: 'set', kind: 'node', id: 'server-node', key: 'sys:name', value: name }],
-      }, author);
+      }, who);
+      const kinds: string[] = [];
+      const stopScene = doc.getPage(pageId)!.sceneGraph.subscribeAll(
+        (_dirty, batch) => kinds.push(batch.source.kind), { causal: true },
+      );
       const observed: unknown[] = [];
       const stop = subscribeWorkspaceCanonicalActivity(doc, (event) => {
         if (event.author?.kind !== 'agent') return;
-        observed.push([event.phase, nodeName(), event.delivery, event.serverSequence, event.targets]);
+        observed.push([event.phase, nodeName(), event.delivery, event.serverSequence, event.author, event.targets]);
       });
       try {
         const initial = nodeName();
@@ -110,20 +116,68 @@ describe('compact document session', () => {
         await until(() => nodeName() === 'Second');
         const target = { pageId, nodeId: 'server-node' };
         expect(observed).toEqual([
-          ['before', initial, 'live', first.seq, undefined],
-          ['applied', 'First', 'live', first.seq, expect.arrayContaining([target])],
-          ['before', 'First', 'live', second.seq, undefined],
-          ['applied', 'Second', 'live', second.seq, expect.arrayContaining([target])],
+          ['before', initial, 'live', first.seq, author, undefined],
+          ['applied', 'First', 'live', first.seq, author, expect.arrayContaining([target])],
+          ['before', 'First', 'live', second.seq, author, undefined],
+          ['applied', 'Second', 'live', second.seq, author, expect.arrayContaining([target])],
         ]);
         a.sockets.at(-1)!.close(1006);
-        rename('Missed');
+        rename('Missed', { ...author, onBehalfOf: 'other-user' });
         await until(() => nodeName() === 'Missed');
         expect(observed).toHaveLength(4);
+        expect(doc.undo.undoEntries()).toHaveLength(0);
+        expect(doc.compactDocument!.pendingBatches).toEqual([]);
+        expect(server.batchFrames).toEqual([]);
+        expect(kinds).toEqual(['agent', 'agent', 'agent']);
+        expect(doc.undo.canRedo()).toBe(false);
       } finally {
         stop();
+        stopScene();
       }
     },
   );
+
+  it.each(['undo', 'redo'] as const)('preserves an agent rename when user %s is pending', async (pending) => {
+    const { server, pageId } = await serverWithWorkspace();
+    const { session } = await open(server, crypto.randomUUID());
+    const doc = await session.document;
+    documents.push(doc);
+    await session.connect();
+    const graph = doc.getPage(pageId)!.sceneGraph;
+    await doc.atomic('Edit section', () => {
+      graph.addNode(rect('user-rect'));
+      graph.updateNode('server-node', { name: 'Mine' });
+    });
+    await until(() => doc.compactDocument!.pendingBatches.length === 0);
+    if (pending === 'redo') {
+      await doc.undo.undoAsync();
+      await until(() => doc.compactDocument!.pendingBatches.length === 0);
+    }
+    const sent = server.batchFrames.length;
+    expect(sent).toBeGreaterThan(0);
+    server.commit({
+      opId: 'agent-rename',
+      baseSeq: server.seq,
+      ops: [{ op: 'set', kind: 'node', id: 'server-node', key: 'sys:name', value: 'Agent' }],
+    }, { kind: 'agent', runId: 'turn', onBehalfOf: 'user' });
+    const name = () => graph.getNode('server-node')?.name;
+    await until(() => name() === 'Agent');
+    expect(server.batchFrames).toHaveLength(sent);
+    if (pending === 'undo') {
+      expect(doc.undo.peekUndoLabel()).toBe('Edit section');
+      await doc.undo.undoAsync();
+      await until(() => doc.compactDocument!.pendingBatches.length === 0);
+    }
+    expect(doc.undo.canUndo()).toBe(false);
+    expect(doc.undo.peekRedoLabel()).toBe('Edit section');
+    expect(name()).toBe('Agent');
+    expect(graph.getNode('user-rect')).toBeUndefined();
+    await doc.undo.redoAsync();
+    await until(() => doc.compactDocument!.pendingBatches.length === 0);
+    expect(name()).toBe('Agent');
+    expect(graph.getNode('user-rect')).toBeDefined();
+    expect(server.state.get('node', 'server-node', 'sys:name')).toBe('Agent');
+  });
 
   it('hands over a hydrated document before acquisition cancellation can strand it', async () => {
     const { server } = await serverWithWorkspace();

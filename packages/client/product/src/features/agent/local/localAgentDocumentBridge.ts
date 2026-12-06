@@ -1,19 +1,11 @@
 import * as Y from 'yjs';
-import type { WorkspaceDoc } from '@repo/workspace';
+import { AGENT_WRITE_ORIGIN, type WorkspaceDoc } from '@repo/workspace';
 import type { LocalAgentHost, LocalAgentUpdate } from '@/platform';
 import {
   applyWorkspaceUpdateInParts,
   needsPartedWorkspaceApply,
 } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
 import { observeWorkspaceCanonicalApply } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
-
-/**
- * Origin of every write the on-device agent makes into a document. It is not a tracked
- * origin of the document's undo, so agent writes never land on the user's undo stack;
- * the bridge also uses it to avoid echoing them back to the helper. Its declared kind
- * classifies the change as the agent's; without a `runId` it is not a hosted run origin.
- */
-export const LOCAL_AGENT_ORIGIN = { kind: 'agent' } as const;
 
 export type LocalAgentSyncStatus =
   | 'in-sync'
@@ -193,7 +185,7 @@ export function attachLocalAgentDocument(
   /** Editor edits not yet pushed; merged into one push, so a drag sends one update, not one per frame. */
   let unpushed: Uint8Array[] = [];
   const onUpdate = (update: Uint8Array, origin: unknown): void => {
-    if (detached || origin === LOCAL_AGENT_ORIGIN) return;
+    if (detached || origin === AGENT_WRITE_ORIGIN) return;
     unpushed.push(update);
     if (unpushed.length > 1) return; // a push step is already queued for these
     enqueue(async () => {
@@ -223,14 +215,14 @@ export function attachLocalAgentDocument(
     present: boolean,
   ): Promise<void> | undefined => {
     try {
-      const apply = () => Y.applyUpdate(doc.ydoc, update, LOCAL_AGENT_ORIGIN);
+      const apply = () => Y.applyUpdate(doc.ydoc, update, AGENT_WRITE_ORIGIN);
       if (!present || outOfSync || !commit || commit.serverSequence <= lastPresentedSequence) {
         apply();
       } else if (needsPartedWorkspaceApply(doc, update)) {
         return applyWorkspaceUpdateInParts({
           document: doc,
           update,
-          origin: LOCAL_AGENT_ORIGIN,
+          origin: AGENT_WRITE_ORIGIN,
           commit,
           applied: () => { lastPresentedSequence = commit.serverSequence; },
         }).done.catch(failIncoming);

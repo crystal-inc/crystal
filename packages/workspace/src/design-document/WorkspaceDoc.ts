@@ -383,6 +383,9 @@ export interface WorkspaceRuntimeAttachmentState {
 
 let nextInstanceId = 0;
 const IMPORTED_IMAGE_ORIGIN = Symbol('imported-image-resources');
+/** Agent writes carry descriptive scene provenance and never register with user history. */
+export const AGENT_WRITE_ORIGIN = { kind: 'agent' } as const;
+
 const DRAG_ORIGIN: LocalOrigin = { kind: 'drag' };
 /** Seeding writes of a compact document: never tracked by history. */
 const COMPACT_BOOTSTRAP_ORIGIN: LocalOrigin = { kind: 'bootstrap' };

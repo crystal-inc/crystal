@@ -87,6 +87,7 @@ export type {
 } from './preview';
 
 export {
+  AGENT_WRITE_ORIGIN,
   WorkspaceAuthoritativeStateEmptyError,
   WorkspaceDoc,
   type HeldAction,

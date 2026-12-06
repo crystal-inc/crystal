@@ -46,7 +46,6 @@ import {
   type SelectionSnapshot,
 } from './selectionSnapshot';
 import { captureSelectionSnapshot } from './captureSelection';
-import { isAgentOrigin } from './agentOrigins';
 
 interface UndoSnapshot {
   canUndo: boolean;
@@ -172,9 +171,6 @@ function currentHistoryOwner(doc: WorkspaceDoc): HistoryOwner | undefined {
   if (action !== 'undo' && action !== 'redo') return;
   return historyOwners.get(doc)?.find((owner) => !owner.consumed);
 }
-const preApplySelections = new WeakMap<WorkspaceDoc, SelectionSnapshot>();
-let legacyPreApplySelection: SelectionSnapshot | null = null;
-
 function selectionOwner(doc: WorkspaceDoc): SelectionOwner | undefined {
   const owners = sidecars.get(doc)?.owners;
   const history = currentHistoryOwner(doc)?.binding;
@@ -204,39 +200,16 @@ export async function withCanvasHistoryOwner(
   }
 }
 
-/** Capture the receiving document's view before an agent update can prune it. */
-export function rememberPreApplySelection(doc?: WorkspaceDoc): void {
-  if (!doc) {
-    legacyPreApplySelection = captureSelectionSnapshot();
-    return;
-  }
-  const owner = selectionOwner(doc);
-  if (owner)
-    preApplySelections.set(
-      doc,
-      captureSelectionSnapshot(owner.binding?.state.selection.getState()),
-    );
-}
-
 function createSelectionSidecar(doc: WorkspaceDoc): SelectionSidecar {
   const owners = new Set<SelectionOwner>();
   const onAdded = (event: UndoEvent) => {
     const owner = selectionOwner(doc);
     if (!owner || event.stackItem.meta.get(SKIP_GLOBAL_SELECTION_KEY) === true)
       return;
-    const preApply = preApplySelections.get(doc) ?? legacyPreApplySelection;
-    if (isAgentOrigin(event.origin) && preApply) {
-      event.stackItem.meta.set(SELECTION_KEY, preApply);
-      preApplySelections.delete(doc);
-      legacyPreApplySelection = null;
-    } else {
-      // Capture on both stacks, including the counterpart Yjs creates during
-      // Undo/Redo. Explicit pre-write metadata remains authoritative above.
-      event.stackItem.meta.set(
-        SELECTION_KEY,
-        captureSelectionSnapshot(owner.binding?.state.selection.getState()),
-      );
-    }
+    event.stackItem.meta.set(
+      SELECTION_KEY,
+      captureSelectionSnapshot(owner.binding?.state.selection.getState()),
+    );
   };
   const onPopped = (event: UndoEvent) => {
     const owner = selectionOwner(doc);
@@ -255,7 +228,6 @@ function createSelectionSidecar(doc: WorkspaceDoc): SelectionSidecar {
     dispose() {
       offAdded();
       offPopped();
-      preApplySelections.delete(doc);
     },
   };
 }

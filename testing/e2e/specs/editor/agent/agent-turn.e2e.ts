@@ -55,23 +55,8 @@ async function toolCardLabels(): Promise<readonly string[]> {
   return labels;
 }
 
-async function layerAbsent(): Promise<void> {
-  await waitForAbsentByAccessibleName(
-    harness.target,
-    harness.automationProfile,
-    SCRIPTED_FRAME,
-    { timeout: 30_000 },
-  );
-  await waitForAbsentByAccessibleName(
-    harness.target,
-    harness.automationProfile,
-    SCRIPTED_CHILD,
-    { timeout: 30_000 },
-  );
-}
-
-describe('editor agent — durable turn Undo', () => {
-  it('AGENT-TURN-001 — streams a design and undoes its layers after reload and in another tab', async () => {
+describe('editor agent — completed turn', () => {
+  it('AGENT-TURN-001 — streams a design and preserves its layers after reload and in another tab', async () => {
     await harness.app.prepareScenario('empty');
     await harness.editor.setPanels('open');
 
@@ -116,7 +101,6 @@ describe('editor agent — durable turn Undo', () => {
     });
     await harness.editor.selectLayerPath([SCRIPTED_FRAME, SCRIPTED_CHILD]);
     await harness.editor.waitForSelectedNames([SCRIPTED_CHILD]);
-    await named('Undo turn', TURN_TIMEOUT_MS);
     await named('Response complete', TURN_TIMEOUT_MS);
     const completedRunTime = (
       await (await chatElement('[role="timer"]')).getText()
@@ -148,7 +132,6 @@ describe('editor agent — durable turn Undo', () => {
     await browser.refresh();
     await named('New chat');
     await harness.input.clickControl(await named('Add a card'));
-    await named('Undo turn', TURN_TIMEOUT_MS);
     await named('Response complete', TURN_TIMEOUT_MS);
     const replayedRunTime = (
       await (await chatElement('[role="timer"]')).getText()
@@ -168,16 +151,9 @@ describe('editor agent — durable turn Undo', () => {
       await browser.url(workspaceUrl);
       await named('New chat');
       await harness.input.clickControl(await named('Add a card'));
-      await named('Undo turn', TURN_TIMEOUT_MS);
-
-      await harness.app.session.contexts.switchTo(first);
-      await harness.input.clickControl(
-        await named('Undo turn', TURN_TIMEOUT_MS),
-      );
-      await layerAbsent();
-
-      await harness.app.session.contexts.switchTo(second);
-      await layerAbsent();
+      await named('Response complete', TURN_TIMEOUT_MS);
+      await harness.editor.selectLayerPath([SCRIPTED_FRAME, SCRIPTED_CHILD]);
+      await harness.editor.waitForSelectedNames([SCRIPTED_CHILD]);
       await waitForAbsentByAccessibleName(
         harness.target,
         harness.automationProfile,

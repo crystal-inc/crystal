@@ -1,12 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import type { WorkspaceDoc } from '@repo/workspace';
+import { AGENT_WRITE_ORIGIN, type WorkspaceDoc } from '@repo/workspace';
 import { createTestNode } from '@repo/engine/testing';
 import type { LocalAgentHost, LocalAgentUpdate } from '@/platform';
 import {
   attachLocalAgentDocument,
-  LOCAL_AGENT_ORIGIN,
 } from '@/features/agent/local/localAgentDocumentBridge';
 
 import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
@@ -258,6 +257,64 @@ it('observes one live write around apply and settles recovery silently', async (
   }
 });
 
+it('keeps new sections out of local Undo and preserves a pending user Redo', async () => {
+  const page = doc.getPages()[0]!;
+  const graph = page.sceneGraph;
+  const f = fakeHost();
+  const detach = attachLocalAgentDocument(doc, f.host);
+  const writer = await WorkspaceTesting.openFromUpdate(
+    { workspaceId: 'writer' },
+    Y.encodeStateAsUpdate(doc.ydoc),
+  );
+  try {
+    await flush();
+    graph.addNode({ ...createTestNode('rect'), id: 'my-node' });
+    const writerGraph = writer.getPage(page.id)!.sceneGraph;
+    const emitSection = (sequence: number, id: string) => {
+      const before = Y.encodeStateVector(writer.ydoc);
+      writerGraph.addNode({ ...createTestNode('frame'), id });
+      f.emit({
+        kind: 'update',
+        documentId: doc.id,
+        update: Y.encodeStateAsUpdate(writer.ydoc, before),
+        commit: {
+          generation: 0,
+          serverSequence: sequence,
+          stateHash: 'sha256:' + '0'.repeat(64),
+          author: { kind: 'agent', runId: 'turn', onBehalfOf: 'user' },
+        },
+      });
+    };
+    emitSection(1, 'first');
+    await doc.undo.undoAsync();
+    expect(graph.getNode('my-node')).toBeUndefined();
+    expect(graph.getNode('first')).toBeDefined();
+    expect(doc.undo.canUndo()).toBe(false);
+
+    await flush();
+    const pushes = f.host.pushEditorUpdate.mock.calls.length;
+    emitSection(2, 'second');
+    await flush();
+    expect(f.host.pushEditorUpdate).toHaveBeenCalledTimes(pushes);
+    expect(doc.undo.canRedo()).toBe(true);
+    await doc.undo.redoAsync();
+    for (const id of ['my-node', 'first', 'second'])
+      expect(graph.getNode(id)).toBeDefined();
+
+    const originalName = graph.getNode('second')!.name;
+    await doc.atomic('Rename section', () => {
+      graph.updateNode('second', { name: 'My title' });
+    });
+    await doc.undo.undoAsync();
+    expect(graph.getNode('second')?.name).toBe(originalName);
+    await doc.undo.redoAsync();
+    expect(graph.getNode('second')?.name).toBe('My title');
+  } finally {
+    await detach();
+    await writer.destroy();
+  }
+});
+
 it('applies agent updates untracked and never echoes them back', async () => {
   const f = fakeHost();
   attachLocalAgentDocument(doc, f.host);
@@ -273,7 +330,7 @@ it('applies agent updates untracked and never echoes them back', async () => {
     doc.ydoc.off('update', observeOrigin);
   }
   expect(origins).toEqual([{ kind: 'agent' }]);
-  expect(origins[0]).toBe(LOCAL_AGENT_ORIGIN);
+  expect(origins[0]).toBe(AGENT_WRITE_ORIGIN);
   expect(doc.ydoc.getMap('agent-probe').get('k')).toBe(1);
   expect(f.host.pushEditorUpdate).not.toHaveBeenCalled();
   expect(doc.undo.peekUndoLabel()).toBe(label);

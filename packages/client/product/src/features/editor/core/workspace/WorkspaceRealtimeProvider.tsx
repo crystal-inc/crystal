@@ -125,8 +125,6 @@ export interface WorkspaceRealtimeProviderProps {
   readonly reauthorizeWebSocketProtocols?: WorkspaceRealtimeClientOptions['reauthorizeWebSocketProtocols'];
   /** Authorized document reads (snapshot and replay), forwarded to the client. */
   readonly fetchDocument?: WorkspaceRealtimeClientOptions['fetch'];
-  /** The signed-in user, forwarded to the client to track that user's agent runs in undo. */
-  readonly currentUserId?: WorkspaceRealtimeClientOptions['currentUserId'];
   /** Test seam: client options of a compact document's v4 session (socket factory, timers, …). */
   readonly compactClientOptions?: CompactDocumentSessionInput['clientOptions'];
 }
@@ -771,7 +769,6 @@ export async function openHostedWorkspaceResource(
           head,
           reauthorizeWebSocketProtocols: props.reauthorizeWebSocketProtocols,
           fetch: props.fetchDocument,
-          currentUserId: props.currentUserId,
           refreshAccess,
           onRoomAccess,
           onCompactDocument: () => requestReopen('compact'),

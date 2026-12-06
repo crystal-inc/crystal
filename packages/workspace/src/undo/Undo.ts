@@ -14,8 +14,7 @@ import { LocalMutationDeniedError } from '@repo/engine/scene';
  * Tracking. A transaction is tracked (undoable) when its origin — or the
  * origin's constructor — is registered with {@link addTrackedOrigin}. The
  * document registers itself; atomic actions register their `LocalOrigin`
- * while open; the product registers the ProseMirror binding key and agent
- * origins.
+ * while open; the product registers the ProseMirror binding key for typing.
  */
 
 import { NODES } from '@repo/engine/scene';

@@ -925,14 +925,14 @@ export class CompactDocument {
   }
 
   /** Another client's (or this client's echoed) accepted batch. */
-  applyRemote(batch: BroadcastBatch): void {
+  applyRemote(batch: BroadcastBatch, origin: unknown = null): void {
     this.assertIdle('applyRemote');
     if (this.pending.some((own) => own.opId === batch.opId)) {
       this.acknowledge(batch.opId, batch.seq);
       return;
     }
     const clientBatch: ClientBatch = { opId: batch.opId, baseSeq: batch.seq - 1, ops: batch.ops };
-    this.reconcile({ local: false, origin: null }, batch.ops, 'cell', () => {
+    this.reconcile({ local: false, origin }, batch.ops, 'cell', () => {
       replayBatch(this.committed, clientBatch, batch.seq);
       this.committedChain = foldRevision(this.committedChain, batch.opId);
       for (const op of batch.ops) {
