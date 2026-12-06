@@ -2760,6 +2760,7 @@ export class WorkspaceDoc {
       ? this.undoFactory(this, binding, this.ydoc, historyRoots)
       : new Undo(this, binding);
     this._undo = undo;
+    undo.addOutsideOrigin(AGENT_WRITE_ORIGIN);
     // The kind is decided once per transaction and handed to the batch.
     const kinds = new WeakMap<Y.Transaction, HistoryTransactionKind>();
     const kindOf = (transaction: Y.Transaction) => {
@@ -2775,6 +2776,8 @@ export class WorkspaceDoc {
       accepts: (transaction) => kindOf(transaction) !== null,
       onBatch: (batch, transaction) =>
         undo.recordHistoryBatch(batch, kindOf(transaction)),
+      keepProperty: (transaction) =>
+        kindOf(transaction) === 'foreign' ? undo.history.foreignWriteFilter() : null,
       // What undo may bring back stays collectable only once history lets go.
       retainDeletions: (transaction) => {
         const kind = kindOf(transaction);
@@ -3069,6 +3072,7 @@ export class WorkspaceDoc {
       ? this.undoFactory(this, binding, this.ydoc, resourceRoots)
       : new Undo(this, binding);
     this._undo = undo;
+    undo.addOutsideOrigin(AGENT_WRITE_ORIGIN);
     const kinds = new WeakMap<object, HistoryTransactionKind>();
     const kindOf = (transaction: {
       readonly origin: unknown;
@@ -3091,6 +3095,8 @@ export class WorkspaceDoc {
       accepts: (transaction) => kindOf(transaction) !== null,
       onBatch: (batch, transaction) =>
         undo.recordHistoryBatch(batch, kindOf(transaction)),
+      keepProperty: (transaction) =>
+        kindOf(transaction) === 'foreign' ? undo.history.foreignWriteFilter() : null,
       retainDeletions: (transaction) => {
         const kind = kindOf(transaction);
         return kind === 'tracked' || kind === 'history' || kind === 'held';

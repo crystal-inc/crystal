@@ -84,6 +84,8 @@ import {
 
 export const HISTORY_LIMIT = 100;
 export const CAPTURE_TIMEOUT = 500;
+/** Outside writes kept before keys history no longer follows are pruned. */
+const OUTSIDE_WRITES_LIMIT = 4096;
 
 /** A reversible change to state outside the document, carried by an entry. */
 export interface HistoryEffect {
@@ -230,11 +232,14 @@ function labelOf(origin: unknown): string | undefined {
   return typeof label === 'string' && label.length > 0 ? label : undefined;
 }
 
+function propertyKey(entity: HistoryEntityPath, key: string): string {
+  return `p\u0002${entityPathKey(entity)}\u0002${key}`;
+}
+
 function stepKey(step: HistoryStep): string {
-  const entity = entityPathKey(step.entity);
   return step.kind === 'property'
-    ? `p\u0002${entity}\u0002${step.key}`
-    : `${step.kind === 'lifecycle' ? 'l' : 't'}\u0002${entity}`;
+    ? propertyKey(step.entity, step.key)
+    : `${step.kind === 'lifecycle' ? 'l' : 't'}\u0002${entityPathKey(step.entity)}`;
 }
 
 function releaseAll(retained: readonly HistoryRetention[]): void {
@@ -263,6 +268,9 @@ export class HistoryManager {
   /** Values the last inversion found over its steps' writes (null: one a
    * writer outside history is known to have left). */
   private overwrites: Array<{ key: string; value: unknown } | null> = [];
+  /** Property step key → the value a writer outside history (a peer, the
+   * agent) last wrote there, kept only for keys history still follows. */
+  private readonly outsideWrites = new Map<string, unknown>();
   /** Property step key → its write timeline. */
   private readonly timelines = new Map<string, Timeline>();
   /** Held actions open (see `recording`) → the entry each writes into. */
@@ -398,8 +406,39 @@ export class HistoryManager {
    */
   recordForeign(batch: HistoryBatch): void {
     batch.retention?.release();
+    this.noteOutsideWrites(batch.steps);
     this.noteForeign(batch.steps);
     this.observeForeign(batch.steps);
+  }
+
+  private noteOutsideWrites(steps: readonly HistoryStep[]): void {
+    for (const step of steps) {
+      if (step.kind !== 'property') continue;
+      const key = stepKey(step);
+      if (this.followsProperty(key)) this.outsideWrites.set(key, step.after);
+    }
+    // Bounded: forget keys no entry or timeline follows any more.
+    if (this.outsideWrites.size > OUTSIDE_WRITES_LIMIT)
+      for (const key of this.outsideWrites.keys())
+        if (!this.followsProperty(key)) this.outsideWrites.delete(key);
+  }
+
+  /** Can a write to this property still change what undo, redo or a
+   * rollback does? */
+  private followsProperty(key: string): boolean {
+    if (this.timelines.has(key) || this.firstWriters.has(key)) return true;
+    for (const entry of this.undoStack) if (entry.index.has(key)) return true;
+    for (const entry of this.redoStack) if (entry.index.has(key)) return true;
+    return false;
+  }
+
+  /**
+   * Which properties a foreign transaction must be recorded for, or null for
+   * everything (an open action also keeps what peers create inside it).
+   */
+  foreignWriteFilter(): ((entity: HistoryEntityPath, key: string) => boolean) | null {
+    if (this.scope) return null;
+    return (entity, key) => this.followsProperty(propertyKey(entity, key));
   }
 
   private observeForeign(steps: readonly HistoryStep[]): void {
@@ -748,7 +787,7 @@ export class HistoryManager {
       }
       if (historyValuesEqual(current, this.timelineValue(timeline))) return { write: next };
       // A writer outside history wrote last: theirs wins, for good.
-      this.overwrites.push(null);
+      this.overwrites.push({ key: stepKey(step), value: current });
       this.settleTimeline(timeline, current);
       return null;
     }
@@ -882,6 +921,13 @@ export class HistoryManager {
     this.overwrites = [];
     return found.some((overwrite) => {
       if (!overwrite) return true;
+      // Only a peer's or the agent's write is consumed; this client's own
+      // untracked writes (derived geometry) leave a dead entry, skipped.
+      if (
+        !this.outsideWrites.has(overwrite.key) ||
+        !historyValuesEqual(this.outsideWrites.get(overwrite.key), overwrite.value)
+      )
+        return false;
       return !stack.some((entry) => {
         const at = entry.index.get(overwrite.key);
         const step = at === undefined ? undefined : entry.steps[at];
@@ -1101,7 +1147,13 @@ export class HistoryManager {
 
   /** A peer write may affect an open rollback or a property tracked across writes. */
   get tracksForeignWrites(): boolean {
-    return this.scope !== null || this.timelines.size > 0 || this.firstWriters.size > 0;
+    return (
+      this.scope !== null ||
+      this.timelines.size > 0 ||
+      this.firstWriters.size > 0 ||
+      this.undoStack.length > 0 ||
+      this.redoStack.length > 0
+    );
   }
 
   private settle(scope: HistoryScope): void {
@@ -1320,6 +1372,7 @@ export class HistoryManager {
     const entries = [...this.undoStack, ...this.redoStack];
     this.undoStack = [];
     this.redoStack = [];
+    this.outsideWrites.clear();
     for (const entry of entries) releaseAll(entry.retained.splice(0));
     if (this.scope) {
       for (const entry of this.scope.detachedRedo) {

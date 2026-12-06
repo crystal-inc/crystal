@@ -155,6 +155,8 @@ export class Undo {
   readonly target: HistoryTarget;
   private readonly trackedOrigins = new Set<unknown>();
   private readonly followUpOrigins = new Set<unknown>();
+  /** Local origins that write as a writer outside history (the agent). */
+  private readonly outsideOrigins = new Set<unknown>();
   private readonly receipts = new WeakMap<object, HistoryReceipt>();
   private readonly held = new Map<unknown, HeldHistoryAction>();
   /** Node id → how many holders keep it out of history. */
@@ -302,6 +304,11 @@ export class Undo {
     this.followUpOrigins.add(origin);
   }
 
+  /** Register a local origin whose writes count as an outside writer's. */
+  addOutsideOrigin(origin: unknown): void {
+    this.outsideOrigins.add(origin);
+  }
+
   /** Unregister a previously-added origin. */
   removeTrackedOrigin(origin: unknown): void {
     this.trackedOrigins.delete(origin);
@@ -337,7 +344,10 @@ export class Undo {
         ))
     )
       return 'tracked';
-    if (!transaction.local && this.history.tracksForeignWrites)
+    if (
+      (!transaction.local || this.outsideOrigins.has(origin)) &&
+      this.history.tracksForeignWrites
+    )
       return 'foreign';
     return null;
   }

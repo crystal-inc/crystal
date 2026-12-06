@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import * as Y from 'yjs';
 import { UNDO_STACK_LIMIT } from '../src/undo/Undo';
 import { WorkspaceTesting } from '../src/testing';
 import { AGENT_WRITE_ORIGIN } from '../src/design-document/WorkspaceDoc';
@@ -47,6 +48,70 @@ describe('Undo', () => {
       await doc.undo.redoAsync();
       expect([opacity(), graph.getNode('a')?.components.transform.x]).toEqual([0.2, 50]);
     } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('skips an edit a local untracked write replaced, reaching the previous edit', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-local-overwrite' });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    try {
+      await doc.atomic('Add', () => {
+        graph.addNode(rect('a'));
+        graph.addNode(rect('b'));
+      });
+      await doc.atomic('Move', () => graph.updateComponent('a', 'transform', { x: 50 }));
+      await doc.atomic('Fade', () => graph.updateComponent('b', 'appearance', { opacity: 0.5 }));
+      // Derived geometry republishes the field outside history, as on main.
+      doc.ephemeralLive(() => graph.updateComponent('b', 'appearance', { opacity: 0.2 }));
+
+      await doc.undo.undoAsync();
+      expect(graph.getNode('b')?.components.appearance.opacity).toBe(0.2);
+      expect(graph.getNode('a')?.components.transform.x).toBe(0);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('decodes from a later peer write only the properties history follows', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-peer-filter' });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const typing = { key: 'y-sync$' };
+    doc.undo.addTrackedOrigin(typing);
+    let clock = Date.now();
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      await doc.atomic('Add', () => {
+        graph.addNode(rect('a'));
+        graph.addNode(rect('b'));
+      });
+      clock += 2_000;
+      // Two writers interleave on a.x: its timeline outlives the action.
+      await doc.atomic('Long', async () => {
+        graph.updateComponent('a', 'transform', { x: 10 });
+        clock += 2_000;
+        await Promise.resolve();
+        doc.ydoc.transact(() => graph.updateComponent('a', 'transform', { x: 20 }), typing);
+        clock += 2_000;
+        await Promise.resolve();
+        graph.updateComponent('a', 'transform', { x: 30 });
+      });
+      const peer = await WorkspaceTesting.openFromUpdate(
+        { workspaceId: 'undo-peer-filter-peer' },
+        Y.encodeStateAsUpdate(doc.ydoc),
+      );
+      peer.getPages()[0]!.sceneGraph.updateComponent('b', 'appearance', { opacity: 0.2 });
+      const record = vi.spyOn(doc.undo, 'recordHistoryBatch');
+      Y.applyUpdate(
+        doc.ydoc,
+        Y.encodeStateAsUpdate(peer.ydoc, Y.encodeStateVector(doc.ydoc)),
+        'peer',
+      );
+      await peer.destroy();
+      expect(graph.getNode('b')?.components.appearance.opacity).toBe(0.2);
+      expect(record.mock.calls.flatMap(([batch]) => batch.steps)).toEqual([]);
+    } finally {
+      now.mockRestore();
       await doc.destroy();
     }
   });
