@@ -21,6 +21,34 @@ function shape(doc: Awaited<ReturnType<typeof WorkspaceTesting.open>>) {
 }
 
 describe('workspace update parts', () => {
+  it('keeps a new page whole, so a receiver never writes a page record of its own', async () => {
+    const base = await WorkspaceTesting.open({ workspaceId: 'parts-page-base' });
+    const seed = Y.encodeStateAsUpdate(base.ydoc);
+    const writer = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-page-writer' }, seed);
+    const reader = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-page-reader' }, seed);
+    try {
+      const before = Y.encodeStateVector(writer.ydoc);
+      writer.ydoc.transact(() => {
+        writer.tokenStore.addSet({ id: 'oxide', name: 'OXIDE', tokens: {} });
+        for (let i = 0; i < 40; i += 1)
+          writer.tokenStore.setToken('oxide', parseTokenId(`t${i}`), { path: `c${i}`, name: `c${i}`, setId: 'oxide', type: 'color', value: { type: 'color', source: '#112233' } });
+        writer.addPage('Agent page', { id: 'agent-page' });
+      });
+      const page = writer.getPage('agent-page')!;
+      for (let i = 0; i < 20; i += 1) page.sceneGraph.addNode({ ...createNode('rect'), id: `on-page-${i}` });
+      const readerClient = reader.ydoc.clientID;
+      const parts = createWorkspaceUpdateParts(reader.ydoc, Y.encodeStateAsUpdate(writer.ydoc, before));
+      for (let part = parts.next(16); part; part = parts.next(16)) {
+        part.apply?.({});
+        // A page seen without its fields or nodes map would make the reader write one.
+        expect(Y.getState(reader.ydoc.store, readerClient)).toBe(0);
+      }
+      expect(shape(reader)).toEqual(shape(writer));
+    } finally {
+      await Promise.all([base.destroy(), writer.destroy(), reader.destroy()]);
+    }
+  });
+
   it('keeps each record outside the scene whole, so a part never leaves a Token without its Set', async () => {
     const base = await WorkspaceTesting.open({ workspaceId: 'parts-tokens-base' });
     const seed = Y.encodeStateAsUpdate(base.ydoc);

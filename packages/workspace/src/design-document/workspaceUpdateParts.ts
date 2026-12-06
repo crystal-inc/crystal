@@ -48,8 +48,9 @@ export interface WorkspaceUpdateParts {
  * same state the whole update gives, so a large remote write can be integrated
  * over several tasks.
  *
- * Every part is a coherent state for each scene node, and for each record
- * outside the scene (a top-level entry of any other root): everything the update
+ * Every part is a coherent state for each scene node, for each page record it
+ * writes, and for each record outside the scene (a top-level entry of any other
+ * root): everything the update
  * writes into or deletes from a node id — its entries on any page, fields,
  * collection rows and text body — lands in one part, so between parts a node
  * shows either what it was or what the update makes it, never a mix, and a
@@ -307,7 +308,7 @@ class UpdateParts implements WorkspaceUpdateParts {
     if (typeof parent === 'string') {
       if (struct.parentSub === null) return OTHER;
       return parent === PAGES
-        ? { owner: undefined, kind: 'page' }
+        ? { owner: entryOwner(PAGES, struct.parentSub), kind: 'page' }
         : { owner: entryOwner(parent, struct.parentSub), kind: 'other' };
     }
     if (parent instanceof Y.ID) {
@@ -317,7 +318,7 @@ class UpdateParts implements WorkspaceUpdateParts {
         if (container.kind === 'nodes')
           return { owner: nodeOwner(struct.parentSub), kind: 'node' };
         if (container.kind === 'page' && struct.parentSub === NODES)
-          return { owner: undefined, kind: 'nodes' };
+          return { owner: container.owner, kind: 'nodes' };
       }
       return container.kind === 'node' || container.owner !== undefined
         ? { owner: container.owner, kind: 'other' }
@@ -332,7 +333,7 @@ class UpdateParts implements WorkspaceUpdateParts {
     // A node's entry is overwritten only under its own id: the same node.
     if (sibling.kind === 'node') return sibling;
     if (sibling.kind === 'other') return sibling.owner !== undefined ? sibling : OTHER;
-    return { owner: undefined, kind: sibling.kind };
+    return { owner: sibling.owner, kind: sibling.kind };
   }
 
   /** The role of the item at `id`, in the document or earlier in this update. */
