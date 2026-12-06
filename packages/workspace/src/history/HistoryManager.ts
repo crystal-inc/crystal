@@ -260,6 +260,9 @@ export class HistoryManager {
   private scope: HistoryScope | null = null;
   /** Collects the store's record of the writes an undo/redo is making. */
   private counterpart: MutableEntry | null = null;
+  /** Values the last inversion found over its steps' writes (null: one a
+   * writer outside history is known to have left). */
+  private overwrites: Array<{ key: string; value: unknown } | null> = [];
   /** Property step key → its write timeline. */
   private readonly timelines = new Map<string, Timeline>();
   /** Held actions open (see `recording`) → the entry each writes into. */
@@ -734,6 +737,9 @@ export class HistoryManager {
       decided.add(timeline);
       const next = this.writeValue(timeline, this.countingWrite(timeline, rules.flip));
       if (historyValuesEqual(next, current)) {
+        // A permanent write took the place of the owner's own.
+        if (!timeline.writes.some((write) => write.lineage === owner))
+          this.overwrites.push(null);
         // Nothing to write, but the way back reconsiders the property: what
         // it leaves then depends on which other writes still count.
         if (this.counterpart)
@@ -742,6 +748,7 @@ export class HistoryManager {
       }
       if (historyValuesEqual(current, this.timelineValue(timeline))) return { write: next };
       // A writer outside history wrote last: theirs wins, for good.
+      this.overwrites.push(null);
       this.settleTimeline(timeline, current);
       return null;
     }
@@ -866,6 +873,21 @@ export class HistoryManager {
       }
     }
     return false;
+  }
+
+  /** Did the last inversion meet a value no entry left on `stack` explains,
+   * i.e. one a writer outside history wrote over its own? */
+  private foreignOverwrote(stack: readonly MutableEntry[]): boolean {
+    const found = this.overwrites;
+    this.overwrites = [];
+    return found.some((overwrite) => {
+      if (!overwrite) return true;
+      return !stack.some((entry) => {
+        const at = entry.index.get(overwrite.key);
+        const step = at === undefined ? undefined : entry.steps[at];
+        return step?.kind === 'property' && historyValuesEqual(step.after, overwrite.value);
+      });
+    });
   }
 
   /** Close the open entry: the next tracked write starts a new one. */
@@ -1121,7 +1143,8 @@ export class HistoryManager {
 
   // --- undo / redo -------------------------------------------------------
 
-  /** Undo the newest entry that still changes something. */
+  /** Undo the newest entry that still changes something, or that a write
+   * outside history replaced (consumed as its own step). */
   undo(target: HistoryTarget): HistoryEntry | null {
     return this.pop('undo', target);
   }
@@ -1130,8 +1153,8 @@ export class HistoryManager {
     return this.pop('redo', target);
   }
 
-  /** Undo or redo the next effective entry. A held import can temporarily cover
-   * an edit. That edit still consumes its own step without reaching past it. */
+  /** Undo or redo the next effective entry. An edit a held import, or a writer
+   * outside history, covers still consumes its own step without reaching past it. */
   private pop(
     kind: 'undo' | 'redo',
     target: HistoryTarget,
@@ -1163,7 +1186,9 @@ export class HistoryManager {
         }
         entry.lineage.active = active;
         const dropped = !entry.localOnly && !performed;
-        if (dropped && !entry.effects.length &&
+        // An edit a later write outside history replaced is consumed as its
+        // own step rather than reaching past it.
+        if (dropped && !entry.effects.length && !this.foreignOverwrote(from) &&
           !this.heldActionOverwrote(entry) && !this.backgroundOverwrote(entry)) {
           this.retireLineage(entry.lineage, false);
           dead.push(entry, counterpart);
@@ -1199,6 +1224,7 @@ export class HistoryManager {
     rules: InvertRules,
   ): boolean {
     let performed = false;
+    this.overwrites = [];
     const decided = new Set<Timeline>();
     target.transact(this.origin, () => {
       const pending: InstanceRestore[] = [];
@@ -1230,6 +1256,8 @@ export class HistoryManager {
             : historyValuesEqual(current, step.after)
               ? { write: step.before }
               : null;
+          if (!timeline && !value)
+            this.overwrites.push({ key: stepKey(step), value: current });
           if (!value) continue;
           target.writeProperty(step.entity, step.key, value.write);
           performed = true;

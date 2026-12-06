@@ -257,6 +257,12 @@ function run({ events: sequence, importEnd, opens }: Scenario): void {
   /** Properties the held import wrote, and entries it consumed. */
   const importKeys = new Set<string>();
   const consumed = new Set<number>();
+  const overwrittenPermanently = (entry: number) =>
+    log.some(
+      (w, at) =>
+        w.entry === entry &&
+        log.slice(at + 1).some((later) => later.key === w.key && later.entry === PERMANENT),
+    );
   const overwrittenByImport = (entry: number) =>
     [...log, ...equal].some((w) => w.entry === entry && importKeys.has(w.key));
 
@@ -287,6 +293,8 @@ function run({ events: sequence, importEnd, opens }: Scenario): void {
     const importCounts =
       manager.undoEntries().some((other) => other.label === 'Import');
     if ((importHeld || importCounts) && overwrittenByImport(key)) consumed.add(key);
+    // And one a writer outside history (a peer, a discarded import) wrote over.
+    if (overwrittenPermanently(key)) consumed.add(key);
     // While the import is held, an undo or redo never reaches past
     // an entry it wrote over.
     if (!cleared && importHeld && top && overwrittenByImport(keyOf(top)))

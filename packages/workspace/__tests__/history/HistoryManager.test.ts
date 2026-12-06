@@ -30,6 +30,30 @@ describe('HistoryManager (store-agnostic)', () => {
     expect(store.get(node, 'x')).toBe(2);
   });
 
+  it('consumes an edit a foreign write replaced as its own step, without reaching past it', () => {
+    const { manager, store, now } = setup();
+    const rect = ['nodes', 'rect'];
+    const frame = ['nodes', 'frame'];
+    store.write(remote, () => {
+      store.create(rect, { x: 0 });
+      store.create(frame, { fill: 'white' });
+    });
+    store.write({ label: 'Move' }, () => store.set(rect, 'x', 10));
+    manager.stopCapturing();
+    now.value += 10;
+    store.write({ label: 'Fill' }, () => store.set(frame, 'fill', 'red'));
+    // The agent (outside history) writes over the user's fill.
+    store.write(remote, () => store.set(frame, 'fill', 'blue'));
+
+    expect(manager.undo(store)?.label).toBe('Fill');
+    expect([store.get(frame, 'fill'), store.get(rect, 'x')]).toEqual(['blue', 10]);
+    expect(manager.undo(store)?.label).toBe('Move');
+    expect(store.get(rect, 'x')).toBe(0);
+    expect(manager.redo(store)?.label).toBe('Move');
+    expect(manager.redo(store)?.label).toBe('Fill');
+    expect([store.get(frame, 'fill'), store.get(rect, 'x')]).toEqual(['blue', 10]);
+  });
+
   it('undoes one atomic resize even when layout outlasts the typing capture window', () => {
     const { manager, store, now } = setup();
     store.write(user, () => store.create(node, { width: 100, height: 80 }));
@@ -248,7 +272,7 @@ describe('HistoryManager (store-agnostic)', () => {
     expect(manager.undoDepth).toBe(3);
   });
 
-  it('leaves a value another writer changed, and skips an entry that no longer changes anything', () => {
+  it('leaves a value another writer changed, consuming that entry as its own step', () => {
     const { manager, store, now } = setup();
     store.write(user, () => store.create(node, { x: 1, y: 1 }));
     manager.stopCapturing();
@@ -258,10 +282,12 @@ describe('HistoryManager (store-agnostic)', () => {
     // Another writer (not tracked) overwrites our x.
     store.transact(remote, () => store.set(node, 'x', 9));
 
-    // The x entry is dead, so the undo reaches the creation instead.
+    // The x entry changes nothing, but it is the step undone: not the creation.
+    manager.undo(store);
+    expect(store.get(node, 'x')).toBe(9);
+    expect(manager.undoDepth).toBe(1);
     manager.undo(store);
     expect(store.get(node, 'x')).toBe(UNRESOLVED);
-    expect(manager.undoDepth).toBe(0);
   });
 
   it('undoes coalesced edits to the value an untracked writer changed in between', () => {
@@ -865,8 +891,9 @@ describe('HistoryManager (store-agnostic)', () => {
 
         expect(manager.undo(store)?.label).toBe('Import');
         expect(x(store)).toBe(9);
-        // The peer's write is newer than the edit's: nothing left to undo.
-        expect(manager.undo(store)).toBeNull();
+        // The peer's write is newer than the edit's: the edit is consumed
+        // as its own step and changes nothing.
+        expect(manager.undo(store)?.label).toBe('Edit');
         expect(x(store)).toBe(9);
       });
     });

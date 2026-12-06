@@ -298,9 +298,10 @@ by history, or — while an atomic is open — another writer's) reaches it thro
 `attachYjsHistoryRecorder`.
 
 Undo inverts an entry's steps newest first, each only while the store still holds what
-that step left ("theirs wins"); an entry that changes nothing is dropped and the next one
-undone. A deleted entity comes back as the SAME incarnation (a Yjs redo of its original
-items today, a cleared tombstone in the compact store), so text edits recorded before the
+that step left ("theirs wins"); an entry a write outside history (a peer, the agent) replaced
+is consumed as its own step, changing nothing, rather than reaching past it;
+any other entry that changes nothing is dropped and the next one undone. A deleted
+entity comes back as the SAME incarnation (a Yjs redo of its original items today, a cleared tombstone in the compact store), so text edits recorded before the
 delete still apply. The writes undo makes are recorded like any others and become the
 redo entry.
 

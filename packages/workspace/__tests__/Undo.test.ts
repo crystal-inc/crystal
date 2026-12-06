@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { UNDO_STACK_LIMIT } from '../src/undo/Undo';
 import { WorkspaceTesting } from '../src/testing';
+import { AGENT_WRITE_ORIGIN } from '../src/design-document/WorkspaceDoc';
 import type { BaseNode } from '@repo/engine/nodes';
 
 function rect(id: string): BaseNode {
@@ -22,6 +23,34 @@ function rect(id: string): BaseNode {
 }
 
 describe('Undo', () => {
+  it('consumes an edit an agent write replaced as its own step', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-agent-overwrite' });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const opacity = () => graph.getNode('b')?.components.appearance.opacity;
+    try {
+      await doc.atomic('Add', () => {
+        graph.addNode(rect('a'));
+        graph.addNode(rect('b'));
+      });
+      await doc.atomic('Move', () => graph.updateComponent('a', 'transform', { x: 50 }));
+      await doc.atomic('Fade', () => graph.updateComponent('b', 'appearance', { opacity: 0.5 }));
+      doc.ydoc.transact(
+        () => graph.updateComponent('b', 'appearance', { opacity: 0.2 }),
+        AGENT_WRITE_ORIGIN,
+      );
+
+      await doc.undo.undoAsync();
+      expect([opacity(), graph.getNode('a')?.components.transform.x]).toEqual([0.2, 50]);
+      await doc.undo.undoAsync();
+      expect(graph.getNode('a')?.components.transform.x).toBe(0);
+      await doc.undo.redoAsync();
+      await doc.undo.redoAsync();
+      expect([opacity(), graph.getNode('a')?.components.transform.x]).toEqual([0.2, 50]);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
   it("keeps a tracked editor binding out of a long action's entry", async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'undo-long-action-typing',
