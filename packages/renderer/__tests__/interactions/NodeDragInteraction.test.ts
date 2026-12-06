@@ -224,8 +224,8 @@ function setup(
     nodeType?: 'rect' | 'text' | 'section' | 'frame';
     select: string[];
   } = { select: ['r1'] },
+  graph = createStandaloneSceneGraph(),
 ): Setup {
-  const graph = createStandaloneSceneGraph();
 
   if (opts.componentSet) {
     // A ComponentSet `cs` at the page root holding one variant `v1`, at a
@@ -1097,6 +1097,56 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
       vi.useRealTimers();
     }
   });
+
+  it.each(['visible', 'departing', 'removed'] as const)(
+    'places and undoes an external child with a %s middle sibling',
+    async (middle) => {
+      const doc = new NoopNativeY.Doc();
+      const nodes = doc.getMap<NoopNativeY.Map<unknown>>('nodes');
+      const user = { kind: 'drag' };
+      const graph = new NoopNativeSceneGraph(doc, nodes, user);
+      const s = setup({ autoLayout: true, select: ['external'] }, graph);
+      graph.addNode({
+        ...createNode('rect', { transform: { x: 500, y: 0, width: 90, height: 90 } }),
+        id: 'external',
+      });
+      const harness = createStagingHarness(graph, { host: { getActivePageId: () => 'page-1' } });
+      s.context.staging = harness.staging;
+      const undo = new NoopNativeY.UndoManager(nodes, { trackedOrigins: new Set([user]) });
+      const session = startSession(s, 'external', { x: 545, y: 45 });
+      try {
+        session.sample(at(150, 50));
+        expect(readAutoLayoutInsertion(s.context)?.segment[0].x).toBe(105);
+        if (middle !== 'visible') {
+          const version = graph.getVersion();
+          harness.staging.beginDeparture({ pageId: 'page-1', rootIds: ['c2'] });
+          expect(graph.getVersion()).toBe(version);
+          session.sample(at(150, 50));
+          expect(readAutoLayoutInsertion(s.context)).toMatchObject({
+            parentId: 'al', flowSlot: 1, structuralIndex: 2,
+            segment: [{ x: 160, y: 0 }, { x: 160, y: 100 }],
+          });
+        }
+        if (middle === 'removed')
+          doc.transact(() => graph.removeNode('c2'), 'agent');
+        expect((await session.finish()).kind).toBe('committed');
+        const order = middle === 'visible' ? ['c1', 'external', 'c2', 'c3']
+          : middle === 'departing' ? ['c1', 'c2', 'external', 'c3']
+          : ['c1', 'external', 'c3'];
+        expect(graph.getChildIds('al')).toEqual(order);
+        expect(undo.undoStack).toHaveLength(1);
+        undo.undo();
+        expect(graph.getNode('external')?.parentId).toBeNull();
+        expect(graph.getChildIds('al')).toEqual(order.filter((id) => id !== 'external'));
+      } finally {
+        session.cancel('pointer-cancel');
+        undo.destroy();
+        harness.dispose();
+        graph.destroy();
+        doc.destroy();
+      }
+    },
+  );
 
   it('uses the current insertion slot when a destination child changes before release', async () => {
     const s = setup({ autoLayout: true, select: ['external'] });

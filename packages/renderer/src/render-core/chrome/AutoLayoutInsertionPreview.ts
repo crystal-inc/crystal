@@ -28,6 +28,7 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
+import { canvasLayoutChildren } from '../../core/arrivalStaging/canvasLayoutChildren';
 import type { ArrivalStagingRead } from '../../core/arrivalStaging/types';
 import {
   createEffectiveTransformFrame,
@@ -356,8 +357,7 @@ export function autoLayoutInsertionInput(
     presence,
     frame,
   );
-  const children =
-    layout?.children ??
+  const children = layout?.children ?? canvasLayoutChildren(
     graph.getChildIds(parentId).flatMap((id) => {
       const child = graph.getNode(id);
       return child
@@ -373,7 +373,9 @@ export function autoLayoutInsertionInput(
                 ),
           ]
         : [];
-    });
+    }),
+    context.staging,
+  );
   const resolved =
     layout?.resolution ??
     solveDrawnLayout(
