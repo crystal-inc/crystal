@@ -107,6 +107,31 @@ async function largeWrite(workspaceId: string, count = 2000) {
   return { doc, graph: doc.getPages()[0]!.sceneGraph, update };
 }
 
+it('lands every part when an observer throws on one, and reports that error at the end', async () => {
+  const { doc, graph, update } = await largeWrite('parted-observer-throws');
+  const failure = new Error('observer failed');
+  let thrown = 0;
+  const throwOnce = () => {
+    if (thrown++ === 0) throw failure;
+  };
+  doc.ydoc.on('afterTransaction', throwOnce);
+  try {
+    const apply = applyWorkspaceUpdateInParts({
+      document: doc,
+      parts: createWorkspaceUpdateParts(doc.ydoc, update),
+      origin: {},
+      commit,
+    });
+    await expect(apply.done).rejects.toBe(failure);
+    expect(thrown).toBeGreaterThan(1);
+    expect(graph.getNode('agent-1999')).toBeDefined();
+    expect(workspaceWritesLanded(doc)).toBeUndefined();
+  } finally {
+    doc.ydoc.off('afterTransaction', throwOnce);
+    await doc.destroy();
+  }
+});
+
 /** Every reading of the clock costs 5 ms, so a paced apply takes one part per task. */
 function slowParts() {
   const now = performance.now.bind(performance);

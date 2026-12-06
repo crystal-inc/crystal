@@ -208,6 +208,9 @@ export function applyWorkspaceUpdateInParts({
     }
   };
   let minStructs: number = PART_STRUCTS.initial;
+  // Yjs integrates a part before its observers run, so an observer's throw
+  // loses nothing: the rest still lands, and the error is reported at the end.
+  let observerFailure: { error: unknown } | undefined;
   let finished = false;
   let hurried = false;
   let settle!: () => void;
@@ -276,7 +279,12 @@ export function applyWorkspaceUpdateInParts({
                 for (const port of ports)
                   departures.push(port.beginDeparture({ pageId, rootIds }));
             if (part.apply) {
-              part.apply(origin);
+              try {
+                part.apply(origin);
+              } catch (error) {
+                if (finished) throw error;
+                observerFailure ??= { error };
+              }
               const ms = performance.now() - started;
               // Paced by the work the part did, which can exceed what was
               // asked where one node's writes span further. At most double:
@@ -312,7 +320,8 @@ export function applyWorkspaceUpdateInParts({
           observation.finish();
           applied?.();
         });
-        settle();
+        if (observerFailure) fail(observerFailure.error);
+        else settle();
         return;
       }
       schedule();
