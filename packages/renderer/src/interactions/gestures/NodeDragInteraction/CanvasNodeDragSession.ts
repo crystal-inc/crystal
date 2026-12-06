@@ -1301,7 +1301,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         worldPoint,
         targetParentId,
         graph,
-        targetParentId === sameParent ? delta : null,
+        targetParentId === sameParent ? { x: dx, y: dy } : null,
       );
     } else {
       const reorder = active.reorderIntent;

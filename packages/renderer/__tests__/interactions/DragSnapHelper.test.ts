@@ -1,6 +1,6 @@
 /**
- * DragSnapHelper computes the snap-corrected drag delta and feeds its guides to
- * the snap-guide store. Modifier normalization is tested by @repo/shared.
+ * DragSnapHelper returns a correction and candidate guides. The active drag
+ * publishes the visible guides after resolving the destination. Modifier normalization is tested by @repo/shared.
  */
 import { describe, it, expect, onTestFinished, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
@@ -49,7 +49,7 @@ function setup() {
 }
 
 describe('DragSnapHelper.computeSnap', () => {
-  it('publishes the visible guide while snapping and removes it when cleared', () => {
+  it('returns candidate guides without publishing them and clears the published guide', () => {
     const { graph, ctx, guides } = setup();
     const helper = new DragSnapHelper(ctx);
 
@@ -60,9 +60,12 @@ describe('DragSnapHelper.computeSnap', () => {
     // Left edge 153 snaps to sibling right edge 150 → dx -3.
     expect(delta.dx).toBe(-3);
     expect(delta.dy).toBe(0);
-    expect(guides.getGuides()).toMatchObject([
+    expect(guides.getGuides()).toEqual([]);
+    expect(delta.guides).toMatchObject([
       { axis: 'x', value: 150, sourceId: 's1' },
     ]);
+    guides.setGuides(delta.guides);
+    expect(guides.getGuides()).toEqual(delta.guides);
     helper.clearGuides();
     expect(guides.getGuides()).toEqual([]);
     session.dispose();
@@ -90,7 +93,7 @@ describe('DragSnapHelper.computeSnap', () => {
     const setGuides = vi.spyOn(guides, 'setGuides');
     session.dispose();
     session.dispose();
-    expect(session.computeSnap(bounds, graph)).toEqual({ dx: 0, dy: 0 });
+    expect(session.computeSnap(bounds, graph)).toEqual({ dx: 0, dy: 0, guides: [] });
     expect(reads).not.toHaveBeenCalled();
     expect(setGuides).not.toHaveBeenCalled();
   });

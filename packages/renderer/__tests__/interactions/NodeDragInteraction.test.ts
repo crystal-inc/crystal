@@ -44,6 +44,7 @@ import { oracle as translationPositionOracle } from './_translationReadoutFixtur
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
+import { fitsAutoLayoutDrop } from '../../src/interactions/gestures/NodeDragInteraction/DragTargetFit';
 import { NodeDragInteraction } from '../../src/interactions/gestures/NodeDragInteraction/_NodeDragInteraction';
 import { DUPLICATE_CURSOR } from '../../src/interactions/cursors';
 import { ChromeProducer } from '../../src/render-core/chrome/ChromeProducer';
@@ -651,6 +652,47 @@ describe('NodeDragInteraction — drop-aware snap guides', () => {
 });
 
 describe('NodeDragInteraction — Auto Layout structural drag', () => {
+  it('crosses 40% using physical travel even when a hidden snap would reorder early', () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    s.graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 45, y: 140, width: 22, height: 20 },
+          layoutChild: { ...DEFAULT_FLEX_ITEM_LAYOUT, participation: 'absolute' },
+        }),
+        id: 'absolute',
+      },
+      'al',
+    );
+    const drag = startSession(s, 'c1', { x: 50, y: 50 });
+    drag.sample(at(92, 50));
+    expect(s.localScene.getEffectiveChildIds('al').slice(0, 3)).toEqual([
+      'c1', 'c2', 'c3',
+    ]);
+    drag.sample(at(94, 50));
+    expect(s.localScene.getEffectiveChildIds('al').slice(0, 3)).toEqual([
+      'c2', 'c1', 'c3',
+    ]);
+    drag.cancel('pointer-cancel');
+  });
+
+  it.each([
+    { width: 80, height: 140, fits: false },
+    { width: 140, height: 80, fits: true },
+  ])(
+    'checks the rotated footprint of a card entering vertical flow ($width × $height)',
+    ({ width, height, fits }) => {
+      const card = createNode('rect', {
+        transform: { width, height, rotation: 90 },
+      });
+      const destination = createNode('frame', {
+        transform: { width: 100, height: 100 },
+        children: { flexLayout: { ...DEFAULT_FLEX_LAYOUT, direction: 'vertical' } },
+      });
+      expect(fitsAutoLayoutDrop(card, destination)).toBe(fits);
+    },
+  );
+
   it.each([
     { grab: 10, card: 'c1', delta: 1, step: 44, next: ['c2', 'c1', 'c3'] },
     { grab: 90, card: 'c1', delta: 1, step: 44, next: ['c2', 'c1', 'c3'] },

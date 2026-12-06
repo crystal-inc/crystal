@@ -4,7 +4,10 @@ import {
   invertAffine,
   nodeWorldAffine,
 } from '@repo/engine/geometry';
-import { isCurrentFlexFlowChild } from '@repo/engine/layout';
+import {
+  isCurrentFlexFlowChild,
+  resolveTransformedFlowReservation,
+} from '@repo/engine/layout';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { DragStartBox } from './MultiSelectDrag';
@@ -63,10 +66,13 @@ export function fitsOrdinaryFrameDrop(
 
 /** A linear flow has a cross-axis fit limit and can extend along its main axis. */
 export function fitsAutoLayoutDrop(child: BaseNode, target: BaseNode): boolean {
-  const { width, height } = child.components.transform;
+  const { width, height } = resolveTransformedFlowReservation(
+    child.components.transform,
+  );
   const bounds = target.components.transform;
-  const fitsWidth = width <= bounds.width;
-  const fitsHeight = height <= bounds.height;
+  const tolerance = 1e-6;
+  const fitsWidth = width <= bounds.width + tolerance;
+  const fitsHeight = height <= bounds.height + tolerance;
   if (fitsWidth && fitsHeight) return true;
   const layout = target.components.children?.flexLayout;
   if (!layout || layout.wrap || !isCurrentFlexFlowChild(child)) return false;
