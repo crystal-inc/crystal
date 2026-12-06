@@ -426,7 +426,7 @@ export function createNativeHost(
           retainAgentLook() {
             let release: (() => void) | undefined;
             let released = false;
-            void import('./agent-look/nativeAgentLook').then(({ nativeAgentLook }) => {
+            import('./agent-look/nativeAgentLook').then(({ nativeAgentLook }) => {
               if (!released) release = nativeAgentLook.retain();
             }, () => {});
             return () => { released = true; release?.(); };

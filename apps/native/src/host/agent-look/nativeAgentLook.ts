@@ -79,7 +79,7 @@ export function createNativeAgentLook(
               try { observe?.(data.event); } catch { /* Diagnostics do not control the request. */ }
               break;
             case 'call':
-              void answerLookCall(ports[0]!, () => service(data.operation),
+              answerLookCall(ports[0]!, () => service(data.operation),
                 value => value instanceof ArrayBuffer ? [value] : []);
               break;
           }
