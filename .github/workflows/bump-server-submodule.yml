@@ -54,7 +54,7 @@ jobs:
           echo "FULL_SHA=$PAYLOAD_SHA" >> "$GITHUB_ENV"
 
       - name: Checkout crystal
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           submodules: false
@@ -70,7 +70,7 @@ jobs:
 
       - name: Generate App token (for crystal-server access)
         id: app-token
-        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           # Still GLAZE_*: GitHub cannot rename a secret, and its value is write-only.
           app-id: ${{ secrets.GLAZE_SYNC_BOT_APP_ID }}
@@ -168,7 +168,7 @@ jobs:
       # it opens triggers workflows normally.
       - name: Generate App token (for opening the PR in crystal)
         id: pr-token
-        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           # Still GLAZE_*: GitHub cannot rename a secret, and its value is write-only.
           app-id: ${{ secrets.GLAZE_SYNC_BOT_APP_ID }}
@@ -179,7 +179,7 @@ jobs:
           permission-pull-requests: write
 
       - name: Create bump PR
-        uses: peter-evans/create-pull-request@c5a7806660adbe173f04e3e038b0ccdcd758773c # v6
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           token: ${{ steps.pr-token.outputs.token }}
           branch: submodule-bump/crystal-server/${{ env.SHORT_SHA }}
