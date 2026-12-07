@@ -372,6 +372,14 @@ export async function runNativeLifecycle(
       cwd: nativeRoot,
     });
   };
+  // Every bundle carries the third-party notices of what it distributes; the Tauri config
+  // maps the generated file into Contents/Resources, so it must exist before any build.
+  const prepareThirdPartyLicenses = (): Promise<void> =>
+    runBuildStep('third-party-licenses', {
+      command: 'pnpm',
+      args: ['prepare:third-party-licenses'],
+      cwd: nativeRoot,
+    });
 
   if (mode === 'release') {
     const profile = createNativeWorktreeProfile(
@@ -397,6 +405,7 @@ export async function runNativeLifecycle(
     const symbols = symbolConfig(env);
     await prepareFrontend();
     await prepareLocalAi();
+    await prepareThirdPartyLicenses();
     await runBuildStep('frontend', {
       command: 'pnpm',
       args: ['build:frontend'],
@@ -478,6 +487,7 @@ export async function runNativeLifecycle(
     const signing = credentialSigning(artifact.profile.identifier);
     await prepareFrontend();
     await prepareLocalAi();
+    await prepareThirdPartyLicenses();
     await deps.run({
       command: 'pnpm',
       args: ['--filter', '@repo/render-core', 'build:font-oracle'],
@@ -564,6 +574,7 @@ export async function runNativeLifecycle(
     ),
   );
   await prepareLocalAi();
+  await prepareThirdPartyLicenses();
   remove(sourceBundlePath);
   await deps.run({
     command: 'cargo',
