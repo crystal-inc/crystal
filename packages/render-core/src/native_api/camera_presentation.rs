@@ -53,6 +53,16 @@ impl CameraPose {
         }
     }
 
+    /// Every value within the range the two poses span: moving here from
+    /// `from` brings the camera no farther from `to` on any axis.
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    pub(crate) fn lies_between(self, from: Self, to: Self) -> bool {
+        self.0
+            .iter()
+            .zip(from.0.iter().zip(to.0))
+            .all(|(&value, (&from, to))| from.min(to) <= value && value <= from.max(to))
+    }
+
     #[cfg(target_os = "macos")]
     pub(super) fn same_surface(self, other: Self) -> bool {
         self.0[3..] == other.0[3..]

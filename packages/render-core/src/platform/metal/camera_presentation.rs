@@ -292,9 +292,17 @@ impl OutputHistory {
                 if mode.transform(output.pose, latest.pose).is_some() {
                     return latest.order <= output.order && !latest.native_motion_after(output.snapshot);
                 }
+                // Shown as completed, a frame must not carry the display away
+                // from the requested camera: a late frame of a reversed zoom
+                // would pulse it.
+                if !latest.order.native_tail {
+                    return visible.is_none_or(|previous| {
+                        output.pose.lies_between(previous.pose, latest.pose)
+                    });
+                }
                 // Only a native position already shown or submitted can be
                 // rewound. A later mailbox request did not move those pixels.
-                !latest.order.native_tail || latest.pose == output.pose || !visible.is_some_and(|previous| {
+                latest.pose == output.pose || !visible.is_some_and(|previous| {
                     matches!(previous.kind, Projection { native_frontier_ms, .. }
                         if output.snapshot.precedes_native_position(previous.pose, native_frontier_ms))
                 })
@@ -1190,6 +1198,41 @@ mod tests {
     }
 
     #[test]
+    fn a_late_zoom_frame_cannot_pulse_away_from_a_reversed_request() {
+        let zoom = |scale| CameraPose::new([0., 0., scale, 16., 16., 1.]).unwrap();
+        for mode in [PanOnly, Unavailable] {
+            let mut history = OutputHistory::default();
+            let first = history.submit(FrameOutput::exact(snapshot(1, 1, 0.), None));
+            history.complete(first, true);
+            // 1.0 is shown; the user zooms to 1.1 and straight back to 1.0.
+            let back = ProjectionRequest {
+                pose: zoom(1.),
+                ..request(3, 0.)
+            };
+            let late = SceneSnapshot {
+                pose: zoom(1.1),
+                ..snapshot(2, 2, 0.)
+            };
+            assert!(history.projection(late, back, mode).is_none());
+            assert!(!history.permits(FrameOutput::exact(late, Some(back)), Some(back), mode));
+            // A frame between the shown and the requested scale still advances.
+            let ahead = ProjectionRequest {
+                pose: zoom(1.2),
+                ..request(3, 0.)
+            };
+            assert!(history.permits(FrameOutput::exact(late, Some(ahead)), Some(ahead), mode));
+            let settled = FrameOutput::exact(
+                SceneSnapshot {
+                    pose: back.pose,
+                    ..snapshot(3, 3, 0.)
+                },
+                Some(back),
+            );
+            assert!(history.permits(settled, Some(back), mode));
+        }
+    }
+
+    #[test]
     fn late_preview_can_neither_follow_a_newer_exact_nor_use_newer_pixels() {
         let newer = snapshot(3, 3, 40.);
         let late = request(2, 20.);
@@ -1527,10 +1570,17 @@ mod tests {
                     observer: None,
                 };
                 shared.frames.lock().unwrap().ready = Some(Arc::new(frame));
+                let projects = pipeline && !resizing;
+                // The frame at 20 completes after the camera turned back to the
+                // 10 already shown; drawn as is, it would pulse the display.
+                if index == 2 && !projects {
+                    assert!(shared.candidate(pipeline).is_none());
+                    continue;
+                }
                 let candidate = shared
                     .candidate(pipeline)
                     .expect("a completed frame can advance");
-                assert_eq!(candidate.projection.is_some(), pipeline && !resizing);
+                assert_eq!(candidate.projection.is_some(), projects);
                 let mut frames = shared.frames.lock().unwrap();
                 let submission = frames.output.submit(candidate.output);
                 frames.output.complete(submission, true);
