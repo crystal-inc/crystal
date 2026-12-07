@@ -17,7 +17,7 @@ const node = (id: string, parentId: string | null): CrystalNode => ({
 });
 
 describe('write scope', () => {
-  it('requires a named grant and checks live existence for additive token writes', () => {
+  it('adds to any Token Set, changes only a granted one, and checks live existence', () => {
     const tokenScope = {
       grants: [{ id: 'brand' }],
       hasSet: (id: string) => id === 'brand',
@@ -26,7 +26,8 @@ describe('write scope', () => {
     const token = (setId: string, path: string): CrystalPatchOp => ({ op: 'token', action: 'set', setId, token: { path, type: 'spacing', value: { type: 'spacing', source: '8' } } });
     expect(writeScopeAllows(token('brand', 'new'), [], parentOf, tokenScope)).toBe(true);
     expect(writeScopeAllows(token('brand', 'existing'), [], parentOf, tokenScope)).toBe(false);
-    expect(writeScopeAllows(token('other', 'new'), [], parentOf, tokenScope)).toBe(false);
+    expect(writeScopeAllows(token('other', 'new'), [], parentOf, tokenScope)).toBe(true);
+    expect(writeScopeAllows({ op: 'token', action: 'remove', setId: 'other', path: 'existing' }, [], parentOf, tokenScope)).toBe(false);
     expect(writeScopeAllows(token('brand', 'new'), [], parentOf)).toBe(false);
     const changes = { ...tokenScope, grants: [{ id: 'brand', allowChanges: true }] };
     expect(writeScopeAllows(token('brand', 'existing'), [], parentOf, changes)).toBe(true);
@@ -36,7 +37,7 @@ describe('write scope', () => {
     expect(writeScopeAllows({ op: 'baseFontSize', value: 32 }, [], parentOf, changes)).toBe(false);
     expect(writeScopeAllows({ op: 'tokenSet', action: 'reorder', order: ['brand'] }, [], parentOf, changes)).toBe(false);
     expect(writeScopeAllows({ op: 'tokenSet', action: 'add', set: { id: 'brand', name: 'Brand', status: 'enabled', tokens: [] }, index: 0 }, [], parentOf, changes)).toBe(false);
-    expect(writeScopeAllows({ op: 'tokenSet', action: 'add', set: { id: 'new', name: 'New', status: 'enabled', tokens: [] }, index: 0 }, [], parentOf, { ...tokenScope, grants: [{ id: 'new' }] })).toBe(true);
+    expect(writeScopeAllows({ op: 'tokenSet', action: 'add', set: { id: 'new', name: 'New', status: 'enabled', tokens: [] }, index: 0 }, [], parentOf, { ...tokenScope, grants: [] })).toBe(true);
   });
 
   it('unites frame scopes while protecting every assigned root, including nested roots', () => {

@@ -219,7 +219,7 @@ class Writer {
     const store = this.workspace.tokenStore;
     const programs = this.workspace.programs;
     return {
-      // No Token Set grants means no token write is allowed; the scope still answers for programs.
+      // Without grants every Token Set still takes additions; the scope also answers for programs.
       grants: this.authority.scopeTokenSets ?? [],
       hasProgram: id => programs.has(id),
       hasSet: id => store.getSet(id) !== undefined,
