@@ -134,6 +134,18 @@ export const WorkSpaceContext = createContext<WorkSpaceValue | null>(null);
 
 const NEW_CHAT: WorkSpaceView = { kind: 'new-chat', modelId: null };
 
+/** A document's presentation as this device last left it. */
+function restoredPresentation(
+  documentKey: string,
+  available: boolean,
+): WorkSpacePresentation {
+  return {
+    ...restoreAgentsPanels(documentKey, available),
+    documentKey,
+    view: restoreWorkSpaceView(documentKey),
+  };
+}
+
 export function useWorkSpaceValue({
   open,
   toggle,
@@ -147,41 +159,30 @@ export function useWorkSpaceValue({
   const modelsQuery = useAgentModels();
   const sessionsQuery = useAgentSessions(documentId);
   const captureEditorContext = useAgentEditorContext();
-  // The view and its panel presentation form one publication generation.
-  // Reconcile an external close/reopen during render, before children commit,
-  // so pending requests cannot replace the reader's newer presentation.
-  const [presentationOwner] = useState(() =>
-    createWorkSpacePresentation({
-      ...restoreAgentsPanels(documentKey, service !== null),
-      documentId,
-      documentKey,
-      ...(service && initialSessionId ? { chatOpen: true } : {}),
-      view:
-        service && initialSessionId
-          ? { kind: 'chat', sessionId: initialSessionId }
-          : restoreWorkSpaceView(documentKey),
-    }),
+  // The view and its panel presentation form one publication generation, owned
+  // per document: another document gets its own owner, restored from storage,
+  // during render, so a pending request publishes only to its own document.
+  const available = service !== null;
+  const [presentationOwner, setPresentationOwner] = useState(() =>
+    createWorkSpacePresentation(
+      service && initialSessionId
+        ? {
+            ...restoredPresentation(documentKey, available),
+            chatOpen: true,
+            view: { kind: 'chat', sessionId: initialSessionId },
+          }
+        : restoredPresentation(documentKey, available),
+    ),
   );
-  const snapshot = useSyncExternalStore(
+  if (presentationOwner.getSnapshot().documentKey !== documentKey)
+    setPresentationOwner(
+      createWorkSpacePresentation(restoredPresentation(documentKey, available)),
+    );
+  const presentation = useSyncExternalStore(
     presentationOwner.subscribe,
     presentationOwner.getSnapshot,
   );
   const setPresentation = presentationOwner.set;
-  const presentation = useMemo<WorkSpacePresentation>(() => {
-    if (snapshot.documentKey !== documentKey)
-      return {
-        ...restoreAgentsPanels(documentKey, service !== null),
-        documentId,
-        documentKey,
-        view: restoreWorkSpaceView(documentKey),
-      };
-    return snapshot.documentId !== documentId
-      ? { ...snapshot, documentId }
-      : snapshot;
-  }, [snapshot, documentKey, documentId, service]);
-  useLayoutEffect(() => {
-    setPresentation(presentation);
-  }, [presentation, setPresentation]);
   const view = presentation.view;
   useLayoutEffect(() => {
     if (!service || view.kind !== 'new-chat' || !view.draft) return;
@@ -324,7 +325,6 @@ export function useWorkSpaceValue({
         const admission: WorkSpacePresentation = {
           listOpen,
           chatOpen: true,
-          documentId,
           documentKey,
           view: { kind: 'new-chat', modelId: model.id },
         };
