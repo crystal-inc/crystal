@@ -56,6 +56,8 @@ export function createBrowserToolExecution(deps: {
       capturer: BrowserTabCapturer | null;
       /** `selection` places `state.selection`; `selector` its first match; else the page. */
       element: { kind: 'selection' } | { kind: 'selector'; selector: string } | null;
+      /** The canvas page to place it on; the page the user is on when absent. */
+      pageId?: string;
     },
     signal: AbortSignal,
   ): Promise<BrowserPagePlacement>;
@@ -211,6 +213,7 @@ export function createBrowserToolExecution(deps: {
             : 'point' in element
               ? { kind: 'selection' }
               : { kind: 'selector', selector: element.selector },
+          ...(input.pageId !== undefined ? { pageId: input.pageId } : {}),
         },
         bounded,
       );

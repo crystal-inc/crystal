@@ -44,22 +44,31 @@ export function useBrowserTool(document: WorkspaceDoc) {
         getFocusedViewId: () => editor.space.getFocusedViewId(),
       },
       assertAccess,
-      // The page lands on this workspace's main canvas, exactly as Insert page lands it.
-      placeOnCanvas: ({ state, capturer, element }, signal) =>
+      // The page lands on a page of this workspace exactly as Insert page lands it.
+      placeOnCanvas: ({ state, capturer, element, pageId }, signal) =>
         placeBrowserPageOnCanvas(
-          () => {
-            const session = mainCanvasSession.read()?.session;
-            return session?.document === document ? session : null;
-          },
+          () => ({
+            doc: document,
+            activePageId: () => {
+              const session = mainCanvasSession.read()?.session;
+              return session?.document === document
+                ? session.binding.state.page.getState().activePageId
+                : null;
+            },
+          }),
           { state, capturer: capturer ?? browserHost },
-          element?.kind === 'selection' ? 'selection' : 'page',
-          // An element lays out at its tab's pane, else at the Insert page viewport.
-          capturer?.pane() ?? {
-            ...INSERT_PAGE_VIEWPORT,
-            pixelRatio: window.devicePixelRatio || 1,
+          {
+            target: element?.kind === 'selection' ? 'selection' : 'page',
+            // An element lays out at its tab's pane, else at the Insert page viewport.
+            pane: capturer?.pane() ?? {
+              ...INSERT_PAGE_VIEWPORT,
+              pixelRatio: window.devicePixelRatio || 1,
+            },
+            ...(element?.kind === 'selector'
+              ? { selector: element.selector }
+              : {}),
           },
-          signal,
-          element?.kind === 'selector' ? element.selector : undefined,
+          { signal, ...(pageId !== undefined ? { pageId } : {}) },
         ),
       create: (url, viewId, paneId) =>
         createBrowserContent(
