@@ -4,9 +4,8 @@ import { childrenOf, documentPrograms, parentKey } from '../model/document';
 import { elideDocumentInlineData } from '../model/inlineData';
 import { nodeProgramIds } from '../model/programs';
 import type { CrystalDocument, CrystalNode, CrystalPage } from '../model/types';
-import { print, printedSubtreeLength, printSubtree } from '../text/print';
+import { pageWrapper, print, printedSubtreeLength, printSubtree } from '../text/print';
 import { printProgram } from '../text/programsSection';
-import { printAttrValue } from '../text/values';
 
 export interface WindowOptions {
   readonly pageId: string;
@@ -76,11 +75,11 @@ function indentFor(doc: CrystalDocument, node: CrystalNode): string {
   return `    ${'  '.repeat(depthOf(doc, node))}`;
 }
 
-/** The exact overhead of the `<Page>` open/close wrapper alone — not the cost of any
+/** The exact overhead of the page's open/close wrapper alone — not the cost of any
  * sibling root the page happens to already carry, which stays collapsed either way. */
 function pageWrapperAllowance(page: CrystalPage): number {
-  const head = `  <Page id=${printAttrValue(page.id)} name=${printAttrValue(page.name)}`;
-  return `${head}>\n`.length + '  </Page>\n'.length;
+  const { head, close } = pageWrapper(page, { inlineReferences: true });
+  return `${head}>\n`.length + close.length;
 }
 
 /** `node.attrs.ofSet`, narrowed, or `null` when the node isn't an instance (or the id is unknown). */
