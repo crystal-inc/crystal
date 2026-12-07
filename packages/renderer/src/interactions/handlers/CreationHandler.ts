@@ -122,6 +122,26 @@ type AuthoredGeometryPatch = NodeComponentOverride & {
   readonly transform: NonNullable<NodeComponentOverride['transform']>;
 };
 
+/**
+ * Run a creation commit whose write may refuse at admission (its parent began
+ * departing meanwhile), answering `null` then. An action that writes nothing
+ * has no undo item, so its failure to produce a receipt is expected there.
+ */
+async function commitUnlessRefused<T>(
+  commit: (refuse: () => void) => Promise<T>,
+): Promise<T | null> {
+  let refused = false;
+  try {
+    const result = await commit(() => {
+      refused = true;
+    });
+    return refused ? null : result;
+  } catch (error) {
+    if (refused) return null;
+    throw error;
+  }
+}
+
 /** One threshold-authored node and every capability needed to settle it. */
 interface AuthoredCreationLifecycle {
   readonly nodeId: string;
@@ -129,7 +149,8 @@ interface AuthoredCreationLifecycle {
   readonly gesture: NodeLiveEditSession;
   readonly geometryHistory: CreationGeometryHistory;
   readonly selectionKeysBeforeInsertion: ReadonlySet<SceneTargetKey>;
-  insertion: Promise<CanvasHistoryReceipt> | null;
+  /** `null` once settled: the creation was refused and wrote nothing. */
+  insertion: Promise<CanvasHistoryReceipt | null> | null;
   gestureReady: boolean;
   readonly containedSiblingCaptureActivation: ContainedSiblingCaptureActivation | null;
   /** Persists the settled node's creation defaults, as a transform commit does. */
@@ -498,7 +519,7 @@ export class CreationHandler extends BaseInputHandler {
    */
   private beginAuthoredCreation(
     worldPoint: Point,
-  ): Promise<CanvasHistoryReceipt> | null {
+  ): Promise<CanvasHistoryReceipt | null> | null {
     const config = this.config;
     if (!config) return null;
 
@@ -565,13 +586,13 @@ export class CreationHandler extends BaseInputHandler {
     this.authoredCreation = lifecycle;
 
     const insertion = this.insertion;
-    const task = state.commitWithHistoryReceipt(
+    const task = commitUnlessRefused((refuse) => state.commitWithHistoryReceipt(
       `Create ${config.type}`,
       (mutationGraph) => {
         // Admission can wait behind another action; a parent departing since
         // the placement was decided would take the new node with it.
         if (!isLiveDestination(mutationGraph, this.context.staging, parentId))
-          return;
+          return refuse();
         assignNumberedNodeNames(mutationGraph, [authoredNode]);
         mutationGraph.addNode(
           authoredNode,
@@ -609,7 +630,7 @@ export class CreationHandler extends BaseInputHandler {
         lifecycle.gestureReady = true;
         this.publishAuthoredGeometry(lifecycle);
       },
-    );
+    ));
     lifecycle.insertion = task;
     const tracked = this.context.interactionTasks.track(task);
     void tracked.catch((error: unknown) => {
@@ -737,102 +758,107 @@ export class CreationHandler extends BaseInputHandler {
     // this closure owns the exact one-shot settlement and its captured target.
     this.reset();
 
+    let created = false;
     try {
       const receipt = await task;
-      let firstApplication = true;
-      let reparentPrepared = false;
-      let reversibleSiblingReparent: ReversibleSiblingReparent | null = null;
-      gesture.runAuthoredCommit(() =>
-        receipt.amend({
-          apply: () => {
-            const includesBirth = firstApplication;
-            firstApplication = false;
-            if (!graph.getNode(nodeId)) return;
-            const before = graph.getNode(nodeId)!;
-            const geometry = new CreationGeometryHistory(
-              graph,
-              lifecycle.geometryHistory,
-            );
-            try {
-              graph.updateComponent(nodeId, 'transform', patch.transform);
-              if (patch.points)
-                graph.updateComponent(nodeId, 'points', patch.points);
-              if (!reparentPrepared) {
-                const prepared = lifecycle.containedSiblingCaptureActivation
-                  ? prepareContainedSiblingCapture(
-                      graph,
-                      nodeId,
-                      lifecycle.containedSiblingCaptureActivation,
-                    )
-                  : prepareSiblingAbsorption(graph, nodeId);
-                reversibleSiblingReparent = prepared
-                  ? prepareReversibleSiblingReparent(graph, prepared)
-                  : null;
-                reparentPrepared = true;
+      // Refused at admission: nothing was written to settle.
+      if (receipt !== null) {
+        created = true;
+        let firstApplication = true;
+        let reparentPrepared = false;
+        let reversibleSiblingReparent: ReversibleSiblingReparent | null = null;
+        gesture.runAuthoredCommit(() =>
+          receipt.amend({
+            apply: () => {
+              const includesBirth = firstApplication;
+              firstApplication = false;
+              if (!graph.getNode(nodeId)) return;
+              const before = graph.getNode(nodeId)!;
+              const geometry = new CreationGeometryHistory(
+                graph,
+                lifecycle.geometryHistory,
+              );
+              try {
+                graph.updateComponent(nodeId, 'transform', patch.transform);
+                if (patch.points)
+                  graph.updateComponent(nodeId, 'points', patch.points);
+                if (!reparentPrepared) {
+                  const prepared = lifecycle.containedSiblingCaptureActivation
+                    ? prepareContainedSiblingCapture(
+                        graph,
+                        nodeId,
+                        lifecycle.containedSiblingCaptureActivation,
+                      )
+                    : prepareSiblingAbsorption(graph, nodeId);
+                  reversibleSiblingReparent = prepared
+                    ? prepareReversibleSiblingReparent(graph, prepared)
+                    : null;
+                  reparentPrepared = true;
+                }
+                if (reversibleSiblingReparent) {
+                  applyReversibleSiblingReparent(
+                    graph,
+                    reversibleSiblingReparent,
+                  );
+                }
+                // The exact receipt also owns this node's birth. Native redo may
+                // already restore the final scalars, but still replays that membership.
+                const facts: SceneChangeFact[] = [
+                  { kind: 'node', nodeId, change: 'added' },
+                  ...canonicalTransformWriteFacts(before, graph.getNode(nodeId)),
+                ];
+                materializeEngineGeometry(this.context, graph, [nodeId], {
+                  facts,
+                  beforeWrite: geometry.capture,
+                });
+                geometry.complete(graph);
+                if (includesBirth) lifecycle.geometryHistory.merge(geometry);
+                else lifecycle.geometryHistory.replace(geometry);
+              } catch (error) {
+                geometry.rollback(graph, lifecycle.geometryHistory);
+                if (graph.getNode(nodeId))
+                  graph.updateComponent(
+                    nodeId,
+                    'transform',
+                    before.components.transform,
+                    {
+                      preserveFractionalTransform: true,
+                    },
+                  );
+                if (reversibleSiblingReparent)
+                  revertReversibleSiblingReparent(
+                    graph,
+                    reversibleSiblingReparent,
+                  );
+                if (patch.points && before.components.points)
+                  graph.updateComponent(
+                    nodeId,
+                    'points',
+                    before.components.points,
+                  );
+                throw error;
               }
+            },
+            revert: () => {
+              lifecycle.geometryHistory.revert(graph);
               if (reversibleSiblingReparent) {
-                applyReversibleSiblingReparent(
-                  graph,
-                  reversibleSiblingReparent,
-                );
+                revertReversibleSiblingReparent(graph, reversibleSiblingReparent);
               }
-              // The exact receipt also owns this node's birth. Native redo may
-              // already restore the final scalars, but still replays that membership.
-              const facts: SceneChangeFact[] = [
-                { kind: 'node', nodeId, change: 'added' },
-                ...canonicalTransformWriteFacts(before, graph.getNode(nodeId)),
-              ];
-              materializeEngineGeometry(this.context, graph, [nodeId], {
-                facts,
-                beforeWrite: geometry.capture,
-              });
-              geometry.complete(graph);
-              if (includesBirth) lifecycle.geometryHistory.merge(geometry);
-              else lifecycle.geometryHistory.replace(geometry);
-            } catch (error) {
-              geometry.rollback(graph, lifecycle.geometryHistory);
-              if (graph.getNode(nodeId))
-                graph.updateComponent(
-                  nodeId,
-                  'transform',
-                  before.components.transform,
-                  {
-                    preserveFractionalTransform: true,
-                  },
-                );
-              if (reversibleSiblingReparent)
-                revertReversibleSiblingReparent(
-                  graph,
-                  reversibleSiblingReparent,
-                );
-              if (patch.points && before.components.points)
-                graph.updateComponent(
-                  nodeId,
-                  'points',
-                  before.components.points,
-                );
-              throw error;
-            }
-          },
-          revert: () => {
-            lifecycle.geometryHistory.revert(graph);
-            if (reversibleSiblingReparent) {
-              revertReversibleSiblingReparent(graph, reversibleSiblingReparent);
-            }
-          },
-        }),
-      );
-      // Selection captured the threshold geometry; the settled size is the
-      // one the user drew.
-      if (graph.getNode(nodeId)) {
-        lifecycle.creationPropertyCapture?.([nodeSceneTarget(nodeId)]);
+            },
+          }),
+        );
+        // Selection captured the threshold geometry; the settled size is the
+        // one the user drew.
+        if (graph.getNode(nodeId)) {
+          lifecycle.creationPropertyCapture?.([nodeSceneTarget(nodeId)]);
+        }
       }
     } finally {
       gesture.cancel();
     }
     if (interactionGeneration !== this.interactionGeneration) return;
     if (returnToMove) state.setActiveTool('move');
-    if (textEditable && state.getGraph() === graph) {
+    if (created && textEditable && state.getGraph() === graph) {
       this.context.textEditing?.enterEditing(nodeId, creationProperties);
     }
   }
@@ -1111,13 +1137,14 @@ export class CreationHandler extends BaseInputHandler {
       parentId,
       transform: localNode.components.transform,
     }));
-    await state.commit(label, (graph) => {
+    const settled = await commitUnlessRefused((refuse) => state.commit(label, (graph) => {
       devTrace('creation.discrete-finalize-entered', () => ({
         interactionId,
         nodeId: localNode.id,
         graph: devTraceObjectId(graph as object, 'graph'),
       }));
-      if (!isLiveDestination(graph, this.context.staging, parentId)) return;
+      if (!isLiveDestination(graph, this.context.staging, parentId))
+        return refuse();
       assignNumberedNodeNames(graph, [localNode]);
       graph.addNode(
         localNode,
@@ -1140,7 +1167,16 @@ export class CreationHandler extends BaseInputHandler {
       if (parent && hasAutoLayout(parent)) {
         materializeEngineGeometry(this.context, graph, [localNode.id]);
       }
-    });
+    }));
+    if (settled === null) {
+      // Refused at admission: the gesture still finished.
+      if (
+        interactionGeneration === this.interactionGeneration &&
+        options.returnToMove
+      )
+        state.setActiveTool('move');
+      return;
+    }
     const committedNode = state.getGraph().getNode(localNode.id);
     devTrace('creation.discrete-commit-resolved', () => ({
       interactionId,

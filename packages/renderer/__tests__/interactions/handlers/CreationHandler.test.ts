@@ -1286,18 +1286,34 @@ describe('CreationHandler — authored viewport-box creation', () => {
   it('does not create into a parent that began departing while the creation was queued', async () => {
     for (const drag of [false, true]) {
       const pending = deferred();
-      h = makeHarness({ commitImplementation: async (_label, apply, graph) => { await pending.promise; apply(graph); } });
+      // Like the workspace: an action that writes nothing has no undo item.
+      h = makeHarness({
+        commitImplementation: async (_label, apply, graph) => {
+          await pending.promise;
+          const version = graph.getVersion();
+          apply(graph);
+          if (graph.getVersion() === version)
+            throw new Error('Expected exactly one undo item, found 0');
+        },
+      });
       const staging = createStagedFlowRow();
+      const error = vi.spyOn(console, 'error');
       try {
         h.handler.onPointerDown(down(150, 50), canvas);
         const drawing = drag ? h.handler.onPointerMove(move(180, 90), canvas) : undefined;
         const release = h.handler.onPointerUp(up(drag ? 180 : 150, drag ? 90 : 50), canvas);
         const departure = staging.staging.beginDeparture({ pageId: 'page-1', rootIds: ['target'] });
         pending.resolve();
-        await Promise.allSettled([drawing, release]);
+        await Promise.all([drawing, release]);
         expect(h.graph.getChildIds('target')).toEqual(['first', 'middle', 'last']);
+        expect(error).not.toHaveBeenCalled();
+        expect(h.setActiveTool).toHaveBeenCalledWith('move');
+        expect(readAutoLayoutInsertion(h.context)).toBeNull();
         departure.end();
-      } finally { staging.dispose(); }
+      } finally {
+        error.mockRestore();
+        staging.dispose();
+      }
     }
   });
 
