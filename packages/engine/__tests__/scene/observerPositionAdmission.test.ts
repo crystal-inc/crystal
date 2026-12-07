@@ -49,6 +49,7 @@ describe('local position event admission', () => {
       expect(reads).toEqual([0]);
       expect(batch.nodeChanges.get(f.node.id)).toEqual({
         op: 'touched',
+        placementOnly: false,
         touched: new Set(['transform']),
         positionOnly: true,
       });
@@ -95,6 +96,7 @@ describe('local position event admission', () => {
         expect(event.keys.size).toBe(0);
         expect(batch.nodeChanges.get(f.node.id)).toEqual({
           op: 'touched',
+          placementOnly: false,
           touched: new Set(),
           positionOnly: undefined,
         });
