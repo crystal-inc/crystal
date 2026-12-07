@@ -42,6 +42,7 @@ export function SelectionColorRows({
     [colors.length, focusedIndex, pinnedIndex],
   );
   // The slot height is fixed, so its measurement belongs to the index.
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual keeps mutable state the compiler cannot memoize.
   const virtual = useVirtualizer({
     count: colors.length,
     enabled: windowed,

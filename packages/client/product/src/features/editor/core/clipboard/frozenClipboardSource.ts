@@ -252,7 +252,7 @@ function restoreFrozenTokens(
   doc: WorkspaceDoc,
   input: ReturnType<typeof serializeCapturedTokenStore>,
 ): void {
-  let store = structuredClone(input);
+  const store = structuredClone(input);
   for (let pass = 1; ; pass++) {
     const prepared = prepareTokenStoreImport(doc.tokenStore, store, 'replace');
     if (prepared.ok) {

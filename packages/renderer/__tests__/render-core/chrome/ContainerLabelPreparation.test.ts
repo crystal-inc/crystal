@@ -30,7 +30,6 @@ import type {
   BoxLabelPlacement,
   BoxLabelBounds,
 } from '../../../src/rendering/helpers/boxLabelPlacement';
-import { FULL_DETAIL } from '../../../src/core/lod';
 import { emptyComponentIndex } from '../../_sceneSelection';
 import { dragPresenceMany, boxGesturePresence } from '../../_gesturePresence';
 import type { SharedEngineContext } from '../../../src/core/EnginePlugin';

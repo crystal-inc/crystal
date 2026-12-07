@@ -1,7 +1,7 @@
 import { createElement, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { commands, page, userEvent } from '@vitest/browser/context';
+import { commands, userEvent } from '@vitest/browser/context';
 import { expect, it, vi } from 'vitest';
 import { compile } from 'tailwindcss';
 import appCss from '@/styles/index.css?raw';

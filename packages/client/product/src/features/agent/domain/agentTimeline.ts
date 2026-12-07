@@ -659,7 +659,7 @@ function applyToTurn(
         recovering: false,
         items: settleItems(turn.items),
       };
-    case 'turn.resumed':
+    case 'turn.resumed': {
       if (turn.phase !== 'paused') return turn;
       const resumedAtMs = eventTimeMs(createdAt);
       const pauseDuration = turn.startedAtMs !== null &&
@@ -673,6 +673,7 @@ function applyToTurn(
         pausedAtMs: null,
         pausedDurationMs: (turn.pausedDurationMs ?? 0) + pauseDuration,
       };
+    }
     case 'turn.completed':
       return {
         ...turn,
