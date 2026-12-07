@@ -7,6 +7,7 @@ import {
   trackWorkspaceWrite,
 } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
 import { observeWorkspaceCanonicalApply } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
+
 export type LocalAgentSyncStatus =
   | 'in-sync'
   | 'recovering'
@@ -211,40 +212,44 @@ export function attachLocalAgentDocument(
     { commit, update }: AgentWrite,
     present: boolean,
   ): Promise<void> | undefined => {
-    try {
-      const apply = () => Y.applyUpdate(doc.ydoc, update, AGENT_WRITE_ORIGIN);
-      if (!present || outOfSync || !commit || commit.serverSequence <= lastPresentedSequence) {
-        apply();
-        return;
-      }
-      const parts = partedWorkspaceUpdate(doc, update);
-      if (parts) {
-        return applyWorkspaceUpdateInParts({
-          document: doc,
-          parts,
-          origin: AGENT_WRITE_ORIGIN,
-          commit,
-          applied: () => { lastPresentedSequence = commit.serverSequence; },
-        }).done.catch(failIncoming);
-      }
-      observeWorkspaceCanonicalApply(doc, commit, apply);
-      lastPresentedSequence = commit.serverSequence;
-    } catch (error) {
-      failIncoming(error);
+    const apply = () => Y.applyUpdate(doc.ydoc, update, AGENT_WRITE_ORIGIN);
+    if (!present || outOfSync || !commit || commit.serverSequence <= lastPresentedSequence) {
+      apply();
+      return undefined;
     }
+    const parts = partedWorkspaceUpdate(doc, update);
+    if (parts) {
+      return applyWorkspaceUpdateInParts({
+        document: doc,
+        parts,
+        origin: AGENT_WRITE_ORIGIN,
+        commit,
+        applied: () => { lastPresentedSequence = commit.serverSequence; },
+      }).done;
+    }
+    observeWorkspaceCanonicalApply(doc, commit, apply);
+    lastPresentedSequence = commit.serverSequence;
+    return undefined;
   };
 
   const receive = (message: AgentWrite) => {
     const present = !detached && !outOfSync;
-    const next = incoming
-      ? incoming.then(() => applyIncoming(message, present))
-      : applyIncoming(message, present);
+    let next: Promise<void> | undefined;
+    try {
+      next = incoming
+        ? incoming.then(() => applyIncoming(message, present))
+        : applyIncoming(message, present);
+    } catch (error) {
+      failIncoming(error);
+      return;
+    }
     if (!next) return;
-    // Readers of the canvas wait for it through the document's one registry.
+    // Readers need the outcome of this write. Recovery lets the delivery queue continue.
     trackWorkspaceWrite(doc, next);
-    incoming = next;
-    next.then(() => {
-      if (incoming === next) incoming = undefined;
+    const drained = next.catch(failIncoming);
+    incoming = drained;
+    drained.then(() => {
+      if (incoming === drained) incoming = undefined;
     });
   };
 

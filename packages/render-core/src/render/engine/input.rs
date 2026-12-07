@@ -242,7 +242,14 @@ impl RenderState {
         &self,
     ) -> (crate::render::Viewport, Option<crate::render::BackgroundState>, bool) {
         let chrome = &self.chrome;
-        let fixed_chrome = self.debug_tiles
+        let background = self.background.get().copied();
+        let fixed_dots = background.is_some_and(|bg| {
+            bg.pattern == crate::render::background::BackgroundPattern::Dots
+                && bg.bg_color != bg.dot_color
+                && crate::render::background::camera_grid(&bg, &self.viewport).opacity[0] > 0.
+        });
+        let fixed_chrome = fixed_dots
+            || self.debug_tiles
             || (self.lod_flags.show_labels && !chrome.labels.is_empty())
             || !chrome.selection.is_empty()
             || !chrome.snap_lines.is_empty()
@@ -256,11 +263,8 @@ impl RenderState {
             || !chrome.pen_guides.is_empty()
             || !chrome.component_set_outlines.is_empty()
             || !chrome.auto_layout_marks.is_empty()
-            || chrome.animations.iter().any(|animation| matches!(
-                animation.placement,
-                crate::render::animations::player::Placement::Screen { .. }
-            ));
-        (self.viewport, self.background.get().copied(), fixed_chrome)
+            || self.animation_player.painted_fixed_pixels;
+        (self.viewport, background, fixed_chrome)
     }
 
     /// The persistent screen a presenting target copies from. Its content is the

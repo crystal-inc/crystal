@@ -25,6 +25,7 @@ export class SnapGuideStore implements EngineSystem {
   private graph: ReturnType<SharedEngineContext['state']['getGraph']> | null =
     null;
   private graphVersion = -1;
+  private stagingRevision: number | undefined;
   private sourcesAreCurrent: (() => boolean) | undefined;
   // Owned by this store, bounded by current guide sources; refreshed on publish,
   // revalidated on graph identity/version changes, released on clear/destroy.
@@ -40,7 +41,7 @@ export class SnapGuideStore implements EngineSystem {
 
   /**
    * Validate published sources when the graph changes, even if the pointer
-   * stays still. Stable frames only compare graph identity and version.
+   * stays still. A gesture can also mark its published projection stale on a local edit.
    */
   update(): void {
     this.validateTargets();
@@ -49,12 +50,20 @@ export class SnapGuideStore implements EngineSystem {
   private validateTargets(): void {
     if (!this.context || this.guides.length === 0) return;
     const graph = this.context.state.getGraph();
-    if (graph === this.graph && graph.getVersion() === this.graphVersion)
+    if (this.sourcesAreCurrent?.() === false) {
+      this.clearGuides();
       return;
+    }
+    const staging = this.context.staging;
+    if (
+      graph === this.graph &&
+      graph.getVersion() === this.graphVersion &&
+      staging?.revision === this.stagingRevision
+    ) return;
     if (
       graph !== this.graph ||
-      this.sourcesAreCurrent?.() === false ||
       [...this.targets].some(([id, prior]) => {
+        if (staging?.isStaged(id)) return true;
         const current = getSnapTarget(graph, id);
         return (
           !prior ||
@@ -68,6 +77,7 @@ export class SnapGuideStore implements EngineSystem {
     )
       this.clearGuides();
     this.graphVersion = graph.getVersion();
+    this.stagingRevision = staging?.revision;
   }
 
   /** A gesture with projected targets can also validate its own dependencies. */
@@ -76,8 +86,13 @@ export class SnapGuideStore implements EngineSystem {
     this.sourcesAreCurrent = guides.length > 0 ? sourcesAreCurrent : undefined;
     this.graph = this.context?.state.getGraph() ?? null;
     this.graphVersion = this.graph?.getVersion() ?? -1;
+    this.stagingRevision = this.context?.staging?.revision;
     this.sourceSnapshots.clear();
     for (const guide of guides) {
+      if (this.context?.staging?.isStaged(guide.sourceId)) {
+        this.clearGuides();
+        return;
+      }
       if (this.targets.has(guide.sourceId)) continue;
       this.targets.set(
         guide.sourceId,

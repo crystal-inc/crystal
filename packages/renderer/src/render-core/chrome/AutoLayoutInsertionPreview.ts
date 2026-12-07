@@ -28,6 +28,7 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
+import { canvasLayoutChildren } from '../../core/arrivalStaging/canvasLayoutChildren';
 import type { ArrivalStagingRead } from '../../core/arrivalStaging/types';
 import {
   createEffectiveTransformFrame,
@@ -57,6 +58,11 @@ export interface AutoLayoutInsertionPreview {
   readonly enteringParent?: true;
 }
 
+interface AutoLayoutInsertionChoice extends AutoLayoutInsertionPreview {
+  /** Visible flow order at the time the slot was chosen. */
+  readonly flowIds: readonly string[];
+}
+
 // Context lifetime bounds this transient channel; gestures own its terminal clear.
 // Chrome reads the exact published decision without running insertion policy.
 const previews = new WeakMap<SharedEngineContext, AutoLayoutInsertionPreview>();
@@ -80,6 +86,32 @@ export function readAutoLayoutInsertion(
     )
     ? preview
     : null;
+}
+
+/** A held insertion depends on the visible flow children of its target.
+ * The gesture owns the placement; only its affected decision is replayed. */
+export function watchAutoLayoutInsertion(
+  context: SharedEngineContext,
+  getParent: () => string | null,
+  refresh: (parentId: string) => void,
+): () => void {
+  return context.staging?.subscribeStaging?.((roots) => {
+    const parent = getParent();
+    if (parent === null || context.staging?.isStaged(parent)) return;
+    if (roots !== undefined) {
+      const ancestors = context.state.getGraph().getAncestors(parent);
+      let affected = false;
+      for (const root of roots) {
+        if (root === parent || context.localScene.getEffectiveParentId(root) === parent ||
+          ancestors.some(({ id }) => id === root)) {
+          affected = true;
+          break;
+        }
+      }
+      if (!affected) return;
+    }
+    refresh(parent);
+  }) ?? (() => {});
 }
 
 export function canInsertAutoLayoutChild(
@@ -356,8 +388,7 @@ export function autoLayoutInsertionInput(
     presence,
     frame,
   );
-  const children =
-    layout?.children ??
+  const children = layout?.children ?? canvasLayoutChildren(
     graph.getChildIds(parentId).flatMap((id) => {
       const child = graph.getNode(id);
       return child
@@ -373,7 +404,9 @@ export function autoLayoutInsertionInput(
                 ),
           ]
         : [];
-    });
+    }),
+    context.staging,
+  );
   const resolved =
     layout?.resolution ??
     solveDrawnLayout(
@@ -450,7 +483,7 @@ export function prepareAutoLayoutInsertion(
   parentId: string,
   excluded: ReadonlySet<string> = new Set(),
   settledGraph?: SceneGraphLike,
-): ((point: Point) => AutoLayoutInsertionPreview | null) | null {
+): ((point: Point) => AutoLayoutInsertionChoice | null) | null {
   const input = autoLayoutInsertionInput(context, parentId, { excluded, settledGraph });
   if (!input) return null;
   let toLocal: Affine2D;
@@ -478,7 +511,7 @@ export function prepareAutoLayoutInsertion(
     const structuralIndex = resolveAutoLayoutStructuralIndex(childIds, flowIds, slot.index);
     const segment = segmentAt(slot);
     return segment
-      ? { parentId, flowSlot: slot.index, structuralIndex, segment }
+      ? { parentId, flowSlot: slot.index, flowIds, structuralIndex, segment }
       : null;
   };
 }

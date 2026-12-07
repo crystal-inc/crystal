@@ -345,6 +345,10 @@ impl AnimationPlayer {
         show_labels: bool,
     ) {
         self.frame_demand = false;
+        #[cfg(all(feature = "metal", target_os = "macos"))]
+        {
+            self.painted_fixed_pixels = false;
+        }
         for playing in &self.instances {
             let i = &playing.instance;
             if i.labels && !show_labels {
@@ -435,6 +439,14 @@ impl AnimationPlayer {
                 let m = mul(base, s.transform);
                 if s.opacity <= 0. || !visible(p, m, vp, effective_clip.as_ref()) {
                     continue;
+                }
+                #[cfg(all(feature = "metal", target_os = "macos"))]
+                {
+                    // Stroke width is in CSS pixels even for a world placement.
+                    // An untinted image uses its own alpha independently of tint.
+                    self.painted_fixed_pixels |= (p.kind == 2
+                        || matches!(sampled.as_ref(), Placement::Screen { .. }))
+                        && (p.kind == 0 || tint as u8 != 0);
                 }
                 let mut paint = Paint::default();
                 paint.set_anti_alias(true);

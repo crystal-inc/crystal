@@ -1,3 +1,4 @@
+import { createStagingHarness } from '../core/arrivalStaging/_stagingHarness';
 import { canvasStateFixture } from '../_canvasStateFixture';
 import * as InsertionQueries from '../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import * as WireAutoLayout from '../../src/render-core/delta/projectWireAutoLayout';
@@ -44,13 +45,12 @@ import { oracle as translationPositionOracle } from './_translationReadoutFixtur
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
+import { fitsAutoLayoutDrop } from '../../src/interactions/gestures/NodeDragInteraction/DragTargetFit';
 import { NodeDragInteraction } from '../../src/interactions/gestures/NodeDragInteraction/_NodeDragInteraction';
 import { DUPLICATE_CURSOR } from '../../src/interactions/cursors';
-import { fitsAutoLayoutDrop } from '../../src/interactions/gestures/NodeDragInteraction/DragTargetFit';
 import { ChromeProducer } from '../../src/render-core/chrome/ChromeProducer';
 import { SnapGuideStore } from '../../src/render-core/chrome/SnapGuideStore';
 import { ContainerLabelPreparation } from '../../src/render-core/chrome/ContainerLabelPreparation';
-import { createStagingHarness } from '../core/arrivalStaging/_stagingHarness';
 import { readAutoLayoutInsertion } from '../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import { collectAutoLayoutCanvasChrome } from '../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
 import { DeltaSerializerV2 } from '../../src/render-core/delta/DeltaSerializerV2';
@@ -224,8 +224,8 @@ function setup(
     nodeType?: 'rect' | 'text' | 'section' | 'frame';
     select: string[];
   } = { select: ['r1'] },
+  graph = createStandaloneSceneGraph(),
 ): Setup {
-  const graph = createStandaloneSceneGraph();
 
   if (opts.componentSet) {
     // A ComponentSet `cs` at the page root holding one variant `v1`, at a
@@ -870,6 +870,60 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     expect(graph.getNode('c1')?.parentId).toBeNull();
   });
 
+  it('updates the visible insertion line as a sibling leaves and returns without pointer input', async () => {
+    const s = setup({ autoLayout: true, select: ['external'] });
+    s.graph.addNode({
+      ...createNode('rect', { transform: { x: 500, y: 0, width: 90, height: 90 } }),
+      id: 'external',
+    });
+    const harness = createStagingHarness(s.graph, { host: { getActivePageId: () => 'page-1' } });
+    s.context.staging = harness.staging;
+    const drag = startSession(s, 'external', { x: 545, y: 45 });
+    const line = () => collectAutoLayoutCanvasChrome({ context: s.context, pointer: { x: 150, y: 50 } })
+      .marks.find(({ kind }) => kind === 'insertion-slot')?.points[0].x;
+    try {
+      drag.sample(at(150, 50));
+      expect(line()).toBe(105);
+      const departure = harness.staging.beginDeparture({ pageId: 'page-1', rootIds: ['c2'] });
+      expect(line()).toBe(160);
+      expect(s.localScene.getEffectiveParentId('external')).toBeNull();
+      departure.end();
+      expect(line()).toBe(105);
+      expect((await drag.finish()).kind).toBe('committed');
+      expect(s.graph.getChildIds('al')).toEqual(['c1', 'external', 'c2', 'c3']);
+      expect(line()).toBeUndefined();
+    } finally { drag.cancel('pointer-cancel'); harness.dispose(); }
+  });
+
+  it('reflows a held reorder on membership changes and ignores unrelated subtrees', async () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    s.graph.addNode({
+      ...createNode('frame', { transform: { x: 900, y: 0, width: 100, height: 100 } }), id: 'outside',
+    });
+    const harness = createStagingHarness(s.graph, { host: { getActivePageId: () => 'page-1' } });
+    s.context.staging = harness.staging;
+    const drag = startSession(s, 'c1', { x: 50, y: 50 });
+    const position = (id: string) => s.presence.current?.overrides.get(id)?.transform?.x;
+    try {
+      drag.sample(at(150, 50));
+      expect(position('c2')).toBe(0);
+      expect(position('c3')).toBeUndefined();
+      const resolve = vi.spyOn(s.context.state, 'tryReleaseLocks');
+      const unrelated = harness.staging.beginDeparture({ pageId: 'page-1', rootIds: ['outside'] });
+      expect(harness.staging.isStaged('outside')).toBe(true);
+      unrelated.end();
+      expect(resolve).not.toHaveBeenCalled();
+      const departure = harness.staging.beginDeparture({ pageId: 'page-1', rootIds: ['c2'] });
+      expect(position('c3')).toBe(0);
+      expect(readAutoLayoutInsertion(s.context)).toBeNull();
+      departure.end();
+      expect(position('c2')).toBe(0);
+      expect(position('c3')).toBeUndefined();
+      expect((await drag.finish()).kind).toBe('committed');
+      expect(s.graph.getChildIds('al')).toEqual(['c2', 'c1', 'c3']);
+    } finally { drag.cancel('pointer-cancel'); harness.dispose(); }
+  });
+
   it('shows no insertion line for a move within the same parent', async () => {
     const { drag, context, canvasRect } = setup({
       autoLayout: true,
@@ -1097,6 +1151,56 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
       vi.useRealTimers();
     }
   });
+
+  it.each(['visible', 'departing', 'removed'] as const)(
+    'places and undoes an external child with a %s middle sibling',
+    async (middle) => {
+      const doc = new NoopNativeY.Doc();
+      const nodes = doc.getMap<NoopNativeY.Map<unknown>>('nodes');
+      const user = { kind: 'drag' };
+      const graph = new NoopNativeSceneGraph(doc, nodes, user);
+      const s = setup({ autoLayout: true, select: ['external'] }, graph);
+      graph.addNode({
+        ...createNode('rect', { transform: { x: 500, y: 0, width: 90, height: 90 } }),
+        id: 'external',
+      });
+      const harness = createStagingHarness(graph, { host: { getActivePageId: () => 'page-1' } });
+      s.context.staging = harness.staging;
+      const undo = new NoopNativeY.UndoManager(nodes, { trackedOrigins: new Set([user]) });
+      const session = startSession(s, 'external', { x: 545, y: 45 });
+      try {
+        session.sample(at(150, 50));
+        expect(readAutoLayoutInsertion(s.context)?.segment[0].x).toBe(105);
+        if (middle !== 'visible') {
+          const version = graph.getVersion();
+          harness.staging.beginDeparture({ pageId: 'page-1', rootIds: ['c2'] });
+          expect(graph.getVersion()).toBe(version);
+          session.sample(at(150, 50));
+          expect(readAutoLayoutInsertion(s.context)).toMatchObject({
+            parentId: 'al', flowSlot: 1, structuralIndex: 2,
+            segment: [{ x: 160, y: 0 }, { x: 160, y: 100 }],
+          });
+        }
+        if (middle === 'removed')
+          doc.transact(() => graph.removeNode('c2'), 'agent');
+        expect((await session.finish()).kind).toBe('committed');
+        const order = middle === 'visible' ? ['c1', 'external', 'c2', 'c3']
+          : middle === 'departing' ? ['c1', 'c2', 'external', 'c3']
+          : ['c1', 'external', 'c3'];
+        expect(graph.getChildIds('al')).toEqual(order);
+        expect(undo.undoStack).toHaveLength(1);
+        undo.undo();
+        expect(graph.getNode('external')?.parentId).toBeNull();
+        expect(graph.getChildIds('al')).toEqual(order.filter((id) => id !== 'external'));
+      } finally {
+        session.cancel('pointer-cancel');
+        undo.destroy();
+        harness.dispose();
+        graph.destroy();
+        doc.destroy();
+      }
+    },
+  );
 
   it('uses the current insertion slot when a destination child changes before release', async () => {
     const s = setup({ autoLayout: true, select: ['external'] });
@@ -5171,5 +5275,78 @@ it('publishes a single coherent reorder for Auto Layout siblings', () => {
     expect(publish.mock.calls[0]![0].reorders).toHaveLength(3);
   } finally {
     session.cancel('pointer-cancel');
+  }
+});
+
+it('drops the active guide when a snap target departs and restores it when the target returns', () => {
+  const s = setup();
+  s.graph.addNode({
+    ...createNode('rect', {
+      transform: { x: 200, y: 180, width: 100, height: 100 },
+    }),
+    id: 'target',
+  });
+  const harness = createStagingHarness(s.graph, {
+    host: { getActivePageId: () => 'page-1' },
+  });
+  s.context.staging = harness.staging;
+  const session = startSession(s, 'r1', { x: 50, y: 50 });
+  try {
+    const sources = () =>
+      s.snapGuides.getGuides().filter((x) => x.sourceId === 'target');
+    session.sample(at(239, 52));
+    expect(sources().length).toBeGreaterThan(0);
+    const old = s.graph.getVersion();
+    const departing = harness.staging.beginDeparture({
+      pageId: 'page-1',
+      rootIds: ['target'],
+    });
+    expect(harness.staging.isStaged('target')).toBe(true);
+    expect(s.graph.getVersion()).toBe(old);
+    const staleAtRest = sources();
+    session.sample(at(238, 53));
+    const staleAfterMotion = sources();
+    expect([staleAtRest, staleAfterMotion]).toEqual([[], []]);
+    departing.end();
+    session.sample(at(239, 52));
+    expect(sources().length).toBeGreaterThan(0);
+  } finally {
+    session.cancel('pointer-cancel');
+    harness.dispose();
+  }
+});
+it('drops a projected Hug guide when another owner resizes a layout input', () => {
+  const s = setup({ autoLayout: true, select: ['c1'] });
+  s.graph.removeNode('c3');
+  const layout = s.graph.getNode('al')!.components.children!.flexLayout!;
+  s.graph.updateComponent('al', 'children', {
+    flexLayout: {
+      ...layout,
+      sizing: { horizontal: 'hug', vertical: 'hug' },
+      padding: { ...layout.padding, right: 17 },
+    },
+  });
+  materializeSceneGeometry(s.graph, ['c1', 'c2', 'al']);
+  const drag = startSession(s, 'c1', { x: 50, y: 50 });
+  const remote = s.localScene.forOwner(Symbol('remote resize'));
+  const guides = () =>
+    s.snapGuides
+      .getGuides()
+      .filter(({ axis, sourceId }) => axis === 'x' && sourceId === 'al')
+      .map((g) => g.value);
+  try {
+    drag.sample(at(276, 160));
+    drag.sample(at(166, 165));
+    expect(guides()).toEqual([117]);
+    remote.overrideNode('c1', { appearance: { opacity: 0.9 } });
+    expect(guides()).toEqual([117]);
+    remote.overrideNode('c2', { transform: { width: 130 } });
+    const immediatelyAfterResize = guides();
+    drag.sample(at(196, 165));
+    expect(guides()).toEqual([147]);
+    expect(immediatelyAfterResize).not.toContain(117);
+  } finally {
+    remote.clear();
+    drag.cancel('pointer-cancel');
   }
 });

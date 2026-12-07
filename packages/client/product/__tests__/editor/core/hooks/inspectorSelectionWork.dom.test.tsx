@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { createBehaviorEntry, createNode } from '@repo/engine/nodes';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { expect, it, vi } from 'vitest';
@@ -286,5 +286,31 @@ it('completes a walk whose request moves meanwhile, then reruns it, and stops af
   } finally {
     clock.mockRestore();
     schedule.mockRestore();
+  }
+});
+
+it('keeps a repaired navigation while the displayed warning is being refreshed', async () => {
+  const entry = createBehaviorEntry({ kind: 'navigate', navigate: { frameId: 'restored' } });
+  const fixture = await renderEditorFixture(<PrimaryPropertiesPanel />, {
+    ids: ['frame'],
+    nodes: [
+      ...largeSelection(400),
+      { ...createNode('rect', { behavior: { entries: [entry] } }), id: 'link', name: 'Link', parentId: 'frame' },
+    ],
+  });
+  try {
+    const button = await screen.findByRole('button', { name: 'Remove broken behavior on Link' });
+    const slices = sliceByHand();
+    try {
+      act(() => fixture.graph.addNode({ ...createNode('frame'), id: 'restored' }));
+      expect(slices.tasks.length).toBeGreaterThan(0);
+      expect(button).toHaveProperty('disabled', true);
+      fireEvent.click(button);
+      expect(fixture.graph.getNode('link')?.components.behavior?.entries).toMatchObject([{ id: entry.id }]);
+    } finally {
+      slices.restore();
+    }
+  } finally {
+    await fixture.close();
   }
 });

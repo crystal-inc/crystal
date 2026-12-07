@@ -3,10 +3,12 @@ import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   DEFAULT_FLEX_LAYOUT,
 } from '@repo/engine/layout';
+import { SpatialIndex } from '@repo/engine/geometry';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { DirtyTracker } from '../../src/core/DirtyTracker';
+import { reconcileSpatialIndex, settledSceneGraph } from '../../src/systems/SpatialIndexSystem';
+import { ALL_SENTINEL, DirtyTracker } from '../../src/core/DirtyTracker';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 import { canvasStateFixture } from '../_canvasStateFixture';
 
@@ -85,6 +87,7 @@ function fixture(wrap = false) {
     tracker,
     system,
     flush,
+    settled: () => settledSceneGraph(graph, scene),
     boxOf: (id: string) => scene.getEffectiveNode(id)!.components.transform,
     close() {
       system.destroy();
@@ -98,6 +101,11 @@ it('repositions siblings without resolving their unchanged child layouts', () =>
   const f = fixture();
   try {
     const before = f.boxOf('a-leaf');
+    const index = new SpatialIndex();
+    const hit = (x: number) => index.search({ x, y: 5, width: 0, height: 0 });
+    reconcileSpatialIndex(f.settled(), index, new Set([ALL_SENTINEL]));
+    expect(hit(5)).toContain('a-leaf');
+    expect(hit(140)).not.toContain('a-leaf');
     f.graph.reorderChildren('root', ['c', 'b', 'a']);
     const dirty = f.flush();
     expect(dirty.siblingOrderOnlyNodes).toEqual(new Set(['a', 'b', 'c']));
@@ -107,6 +115,9 @@ it('repositions siblings without resolving their unchanged child layouts', () =>
     expect(solved).toEqual(new Set(['root']));
     expect(['c', 'b', 'a'].map((id) => f.boxOf(id).x)).toEqual([0, 105, 135]);
     expect(f.boxOf('a-leaf')).toEqual(before);
+    reconcileSpatialIndex(f.settled(), index, dirty.nodes, undefined, undefined, dirty.nodeTouches);
+    expect(hit(5)).not.toContain('a-leaf');
+    expect(hit(140)).toContain('a-leaf');
   } finally {
     f.close();
   }

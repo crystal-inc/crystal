@@ -655,12 +655,6 @@ mod tests {
                 }
                 peak.1 = peak.1.max(state.zoom_preview.tiles.len());
             }
-            eprintln!(
-                "4096 visits, {} MiB tile pool: peak {} candidates, {} archived cells",
-                budget.tile_pool_bytes() / TILE_BYTES,
-                peak.0,
-                peak.1
-            );
             assert_eq!(peak.0, state.textures.capacity());
             assert_eq!(
                 peak.1,
@@ -838,10 +832,6 @@ mod tests {
         assert!(after.0.iter().zip(&before.0).all(|(a, b)| a >= b));
         assert_eq!(after.1, before.1);
         assert!(after.2 == before.2);
-        eprintln!(
-            "5% → 33% → 5%, sampled coverage {:?} → {:?}; sharp frame {}",
-            before.0, after.0, after.1
-        );
     }
 
     #[test]
@@ -928,12 +918,6 @@ mod tests {
         assert!(
             preview.iter().zip(&base).any(|(p, b)| p.0 > b.0),
             "preview must fill a real gap: {base:?} / {preview:?}"
-        );
-        eprintln!(
-            "first frame coverage {:?} -> {:?}; first complete sharp frame {}",
-            base[0],
-            preview[0],
-            fully_sharp(&base) + 1
         );
     }
 

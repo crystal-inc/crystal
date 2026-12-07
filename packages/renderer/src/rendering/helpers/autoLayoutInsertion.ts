@@ -217,11 +217,21 @@ export function resolveAutoLayoutStructuralIndex(
 ): number {
   if (flowIds.length === 0) return structuralIds.length;
   const slot = Math.max(0, Math.min(flowSlot, flowIds.length));
-  const nextFlowId = flowIds[slot];
-  if (nextFlowId !== undefined) {
-    const nextIndex = structuralIds.indexOf(nextFlowId);
-    return nextIndex === -1 ? structuralIds.length : nextIndex;
+  const before = slot < flowIds.length;
+  const anchor = flowIds[before ? slot : slot - 1]!;
+  const index = structuralIds.indexOf(anchor);
+  if (index >= 0) return before ? index : index + 1;
+
+  // The chosen sibling can disappear before a queued creation is admitted.
+  // Insert before the next surviving flow child, or after the last survivor.
+  const positions = new Map(structuralIds.map((id, i) => [id, i]));
+  for (let i = slot + 1; i < flowIds.length; i++) {
+    const next = positions.get(flowIds[i]!);
+    if (next !== undefined) return next;
   }
-  const lastIndex = structuralIds.indexOf(flowIds[flowIds.length - 1]!);
-  return lastIndex === -1 ? structuralIds.length : lastIndex + 1;
+  for (let i = slot - 1; i >= 0; i--) {
+    const previous = positions.get(flowIds[i]!);
+    if (previous !== undefined) return previous + 1;
+  }
+  return structuralIds.length;
 }

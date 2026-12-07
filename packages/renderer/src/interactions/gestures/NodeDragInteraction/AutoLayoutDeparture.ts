@@ -18,6 +18,11 @@ function canHug(node: BaseNode): boolean {
 export interface AutoLayoutDepartureProjection {
   readonly graph: SceneGraphLike;
   readonly affects: (id: string) => boolean;
+  /** The solve read this node, or its new parent supplies a changed child list. */
+  readonly readsLayout: (
+    id: string,
+    parentId: string | null | undefined,
+  ) => boolean;
   readonly query: (bounds: Bounds) => readonly string[];
 }
 
@@ -113,6 +118,9 @@ export function projectAutoLayoutDeparture(
     index.bulkLoad(bounds);
     return {
       graph: settled,
+      readsLayout: (id, parentId) =>
+        projection.entered.has(id) ||
+        (parentId != null && projection.containerIds.has(parentId)),
       affects: (id) =>
         changed.has(id) || visited.has(id) || projection.containerIds.has(id),
       query: (window) => index.search(window),

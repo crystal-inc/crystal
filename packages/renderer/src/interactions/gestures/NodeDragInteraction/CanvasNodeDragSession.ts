@@ -1,3 +1,4 @@
+import { canvasLayoutChildren } from '../../../core/arrivalStaging/canvasLayoutChildren';
 import { createAuthoredLocalScenePublisher } from '../../../core/AuthoredLocalScenePublisher';
 import { generateId } from '@repo/shared';
 /**
@@ -90,6 +91,7 @@ import {
   prepareAutoLayoutInsertion,
   prepareAutoLayoutReorderSlot,
   publishAutoLayoutInsertion,
+  watchAutoLayoutInsertion,
   type AutoLayoutInsertionLayout,
   type AutoLayoutInsertionPreview,
 } from '../../../render-core/chrome/AutoLayoutInsertionPreview';
@@ -239,6 +241,8 @@ interface DragActive {
   pendingParents: Map<string, string>;
   /** A different Auto Layout displays this slot before any entry is made. */
   pendingAutoLayout: AutoLayoutInsertionPreview | null;
+  /** The container deciding the current insertion or live sibling reflow. */
+  flowTarget: string | null;
   /** Scene revisions after publishing the last pointer sample, including its own preview writes. */
   targetGraphVersion: number;
   targetOverlayRevision: number;
@@ -317,6 +321,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     version: number;
     parentId: string;
     inputs: ReadonlySet<string>;
+    stagingRevision: number | undefined;
     chooseSlot: ReturnType<typeof prepareAutoLayoutReorderSlot>;
   } | null>(null);
   private readonly previewAutoLayout = this.terminalScope.slot<{
@@ -325,6 +330,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     overlayRevision: number;
     parentId: string;
     carried: readonly string[];
+    stagingRevision: number | undefined;
     layout: AutoLayoutInsertionLayout;
     reflow: Map<string, Point>;
   } | null>(null);
@@ -340,6 +346,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private readonly departureInsertion = this.terminalScope.slot<{
     projection: AutoLayoutDepartureProjection;
     parentId: string;
+    stagingRevision: number | undefined;
     choose: ReturnType<typeof prepareAutoLayoutInsertion>;
   } | null>(null);
   private readonly cursor = new DragTracker();
@@ -348,6 +355,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private readonly beginGraphVersion: number;
   private readonly beginPageId: string;
   private readonly authoredScenePreviewId = generateId();
+  private readonly autoFitOwner = Symbol('drag-auto-fit');
   private readonly authoredScene: ReturnType<
     typeof createAuthoredLocalScenePublisher
   >;
@@ -379,14 +387,20 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.context = context;
     this.terminalScope.own(
       context.localScene.subscribe(({ owner, affectedIds }) => {
+        if (owner === this.active?.owner || owner === this.duplicate?.owner) return;
+        const projection = this.departureProjection.current?.projection;
+        if (
+          owner !== this.autoFitOwner &&
+          projection &&
+          affectedIds.some((id) =>
+            projection.readsLayout(id, context.localScene.getEffectiveParentId(id)),
+          )
+        ) {
+          this.departureProjection.current = null;
+        }
         const settled = this.settledAutoLayout.current;
         if (
-          !settled ||
-          owner === this.active?.owner ||
-          owner === this.duplicate?.owner
-        )
-          return;
-        if (
+          settled &&
           affectedIds.some(
             (id) =>
               settled.inputs.has(id) ||
@@ -397,6 +411,15 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         }
       }),
     );
+    this.terminalScope.own(watchAutoLayoutInsertion(
+      context,
+      () => this.active?.flowTarget ?? null,
+      () => {
+        const active = this.active;
+        if (!this.ended && active?.lastSample && this.dropDecisionIsStale(active))
+          this.previewSample(active.lastSample);
+      },
+    ));
     this.authoredScene = createAuthoredLocalScenePublisher(
       context.presence,
       this.authoredScenePreviewId,
@@ -404,7 +427,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.autoFitPreview = new DragAutoFitPreview(
       context,
       this.authoredScene.wrap(
-        context.localScene.forOwner(Symbol('drag-auto-fit')),
+        context.localScene.forOwner(this.autoFitOwner),
       ),
     );
     this.terminalScope.own(() => this.autoFitPreview.clear());
@@ -1338,6 +1361,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
             );
           })
         : undefined;
+    active.flowTarget = arrival || reorderId ? targetParentId : null;
     if (reorderId && targetParentId) {
       this.reorderInAutoLayout(
         reorderId,
@@ -1481,7 +1505,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   ): ReturnType<typeof prepareAutoLayoutInsertion> {
     if (!projection?.affects(parentId)) return null;
     const prepared = this.departureInsertion.current;
-    if (prepared?.projection === projection && prepared.parentId === parentId) {
+    const stagingRevision = this.context.staging?.revision;
+    if (prepared?.projection === projection && prepared.parentId === parentId &&
+      prepared.stagingRevision === stagingRevision) {
       return prepared.choose;
     }
     const choose = prepareAutoLayoutInsertion(
@@ -1490,7 +1516,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       undefined,
       projection.graph,
     );
-    this.departureInsertion.current = { projection, parentId, choose };
+    this.departureInsertion.current = { projection, parentId, stagingRevision, choose };
     return choose;
   }
 
@@ -1718,7 +1744,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         ? this.context.getPlugin<SnapGuideStore>('snap')
         : undefined;
     // Guides measured against a departure projection go stale with it: the
-    // store revalidates on a committed edit, which the projection does not survive.
+    // store checks this token on read, including after another owner edits a layout input.
     const departure = guideStore && this.departureProjection.current;
     const sourcesAreCurrent = departure?.projection
       ? () =>
@@ -2062,10 +2088,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         (id) => this.context.localScene.getEffectiveParentId(id) === parentId,
       ),
     );
-    const flowIds = siblings.filter((id) => {
-      const sibling = this.context.localScene.getEffectiveNode(id);
-      return sibling ? isCurrentFlexFlowChild(sibling) : false;
-    });
+    // Off-canvas siblings keep their structural slots, just like absolute children.
+    const staging = this.context.staging;
+    const flowIds = canvasLayoutChildren(entries, staging)
+      .filter(({ node }) => isCurrentFlexFlowChild(node))
+      .map(({ id }) => id);
     const flowIdSet = new Set(flowIds);
     const draggedIds = flowIds.filter((id) => selected.has(id));
     const draggedIdSet = new Set(draggedIds);
@@ -2076,6 +2103,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       if (
         prepared?.graph !== graph ||
         prepared.version !== version ||
+        prepared.stagingRevision !== staging?.revision ||
         prepared.parentId !== parentId
       ) {
         const scene = this.context.localScene;
@@ -2096,9 +2124,10 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
           version,
           parentId,
           inputs,
+          stagingRevision: staging?.revision,
           chooseSlot: prepareAutoLayoutReorderSlot(
             readNode(parentId),
-            children,
+            canvasLayoutChildren(children, staging),
             ancestor?.components.children?.flexLayout ?? null,
           ),
         };
@@ -2224,15 +2253,17 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       previous?.graph === graph &&
       previous.version === version &&
       previous.overlayRevision === overlayRevision &&
+      previous.stagingRevision === this.context.staging?.revision &&
       previous.parentId === parentId &&
       previous.carried === carriedIds
     ) {
       active.siblingReflow = previous.reflow;
       return previous.layout;
     }
-    const children = this.context.localScene
-      .getEffectiveChildEntries(parentId)
-      .map((entry) => entry.node);
+    const children = canvasLayoutChildren(
+      this.context.localScene.getEffectiveChildEntries(parentId),
+      this.context.staging,
+    ).map(({ node }) => node);
     const authored = createRuntimeFlexState(
       frame,
       children,
@@ -2277,6 +2308,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       graph,
       version,
       overlayRevision,
+      stagingRevision: this.context.staging?.revision,
       parentId,
       carried: carriedIds,
       layout,
@@ -2449,6 +2481,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       ),
       pendingParents: new Map(),
       pendingAutoLayout: null,
+      flowTarget: null,
       targetGraphVersion: -1,
       targetOverlayRevision: -1,
       targetStagingRevision: undefined,

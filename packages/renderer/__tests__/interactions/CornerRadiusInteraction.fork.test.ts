@@ -1,3 +1,5 @@
+import { createStagingHarness } from '../core/arrivalStaging/_stagingHarness';
+import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { cardDesign } from '../render-core/delta/_instanceTextDesign';
 import { createTestComponentIndex } from '@repo/engine/testing';
 import { createInstanceLayoutNodeProjector } from '../../src/systems/sceneGeometry/instanceTextLayoutProjection';
@@ -30,8 +32,6 @@ import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import { CornerRadiusInteraction } from '../../src/interactions/gestures/CornerRadiusInteraction';
-import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
-import { createStagingHarness } from '../core/arrivalStaging/_stagingHarness';
 import {
   buildCornerRadiusHitHandles,
   buildResolvedCornerRadiusHitHandles,
@@ -137,6 +137,37 @@ function pe(type: string, screenX: number, screenY: number): PointerEvent {
 }
 
 describe('CornerRadiusInteraction under the fork (BUG#1)', () => {
+  it('hides transform and corner handles as soon as the selected node departs', () => {
+    const { ctx, graph } = setup();
+    const harness = createStagingHarness(graph);
+    ctx.staging = harness.staging;
+    const corner = new CornerRadiusInteraction(ctx);
+    const transform = new TransformInteraction(ctx);
+    try {
+      expect(corner.hitDistance(16, 16)).toBe(0);
+      expect(transform.hitDistance(0, 0)).not.toBeNull();
+
+      const departure = harness.staging.beginDeparture({
+        pageId: 'page',
+        rootIds: ['a'],
+      });
+      expect(corner.hitDistance(16, 16)).toBeNull();
+      expect(transform.hitDistance(0, 0)).toBeNull();
+      expect(
+        corner.onPointerDown(pe('pointerdown', 16, 16), { x: 16, y: 16 }, RECT),
+      ).toBe(false);
+      expect(
+        transform.onPointerDown(pe('pointerdown', 0, 0), { x: 0, y: 0 }, RECT),
+      ).toBe(false);
+
+      departure.end();
+      expect(corner.hitDistance(16, 16)).toBe(0);
+      expect(transform.hitDistance(0, 0)).not.toBeNull();
+    } finally {
+      harness.dispose();
+    }
+  });
+
   it.each([0, 45])('hits the measured instance corner knobs at rotation %s without changing stored geometry', (rotation) => {
     const { ctx } = setup();
     const { graph, instanceIds } = cardDesign(1);
@@ -180,37 +211,6 @@ describe('CornerRadiusInteraction under the fork (BUG#1)', () => {
       expect(graph.getNode(instanceId)!.components.transform).toMatchObject({ width: 30, height: 20 });
     } finally {
       graph.destroy();
-    }
-  });
-
-  it('hides transform and corner handles as soon as the selected node departs', () => {
-    const { ctx, graph } = setup();
-    const harness = createStagingHarness(graph);
-    ctx.staging = harness.staging;
-    const corner = new CornerRadiusInteraction(ctx);
-    const transform = new TransformInteraction(ctx);
-    try {
-      expect(corner.hitDistance(16, 16)).toBe(0);
-      expect(transform.hitDistance(0, 0)).not.toBeNull();
-
-      const departure = harness.staging.beginDeparture({
-        pageId: 'page',
-        rootIds: ['a'],
-      });
-      expect(corner.hitDistance(16, 16)).toBeNull();
-      expect(transform.hitDistance(0, 0)).toBeNull();
-      expect(
-        corner.onPointerDown(pe('pointerdown', 16, 16), { x: 16, y: 16 }, RECT),
-      ).toBe(false);
-      expect(
-        transform.onPointerDown(pe('pointerdown', 0, 0), { x: 0, y: 0 }, RECT),
-      ).toBe(false);
-
-      departure.end();
-      expect(corner.hitDistance(16, 16)).toBe(0);
-      expect(transform.hitDistance(0, 0)).not.toBeNull();
-    } finally {
-      harness.dispose();
     }
   });
 

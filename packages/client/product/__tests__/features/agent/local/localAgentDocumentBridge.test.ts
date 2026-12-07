@@ -6,8 +6,8 @@ import { createTestNode } from '@repo/engine/testing';
 import type { LocalAgentHost, LocalAgentUpdate } from '@/platform';
 import { attachLocalAgentDocument } from '@/features/agent/local/localAgentDocumentBridge';
 
-import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 import { workspaceWritesLanded } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
+import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 
 type Listener = (update: LocalAgentUpdate) => void;
 
@@ -89,6 +89,131 @@ function agentUpdate(): Uint8Array {
   replica.getMap('agent-probe').set('k', 1);
   return captured;
 }
+
+it('retries catch-up if a streamed update cannot be applied', async () => {
+  vi.useFakeTimers();
+  const f = fakeHost();
+  const statuses: string[] = [];
+  const detach = attachLocalAgentDocument(doc, f.host, {
+    onStatus: (status) => statuses.push(status),
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    f.replica()!.getMap('agent-probe').set('lost', true);
+    f.host.syncDocument.mockImplementationOnce(async () => {
+      f.emit({ kind: 'update', documentId: doc.id, update: new Uint8Array([0]) });
+      return Y.encodeStateVector(f.replica()!);
+    });
+    f.emit({ kind: 'resync', documentId: doc.id });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(statuses).toEqual(['in-sync', 'recovering']);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(statuses).toEqual(['in-sync', 'recovering', 'in-sync']);
+    expect(doc.ydoc.getMap('agent-probe').get('lost')).toBe(true);
+  } finally {
+    await detach();
+  }
+});
+
+it('integrates a large local agent deletion in parts and drains later writes before closing', async () => {
+  const graph = doc.getPages()[0]!.sceneGraph;
+  doc.ydoc.transact(() => {
+    graph.addNode({ ...createTestNode('frame'), id: 'bulk' });
+    for (let i = 0; i < 180; i++) {
+      graph.addNode({ ...createTestNode('rect'), id: `bulk-${i}` }, 'bulk');
+    }
+  });
+  const f = fakeHost();
+  const detach = attachLocalAgentDocument(doc, f.host);
+  const writer = await WorkspaceTesting.openFromUpdate(
+    { workspaceId: 'writer' },
+    Y.encodeStateAsUpdate(doc.ydoc),
+  );
+  const phases: string[] = [];
+  const stop = subscribeWorkspaceCanonicalActivity(doc, (event) => {
+    phases.push(`${event.phase}:${event.serverSequence}`);
+  });
+  const counts: number[] = [];
+  const unsubscribe = graph.subscribeAll(() => counts.push(graph.getAllNodes().size));
+  const releaseCompaction = vi.fn(() => expect(graph.getNode('bulk')).toBeUndefined());
+  const deferCompaction = vi.spyOn(doc, 'deferJournalCompaction').mockReturnValue(releaseCompaction);
+  try {
+    await flush();
+    const writerGraph = writer.getPage(doc.getPages()[0]!.id)!.sceneGraph;
+    const emit = (sequence: number, mutate: () => void) => {
+      const before = Y.encodeStateVector(writer.ydoc);
+      mutate();
+      f.emit({
+        kind: 'update',
+        documentId: doc.id,
+        update: Y.encodeStateAsUpdate(writer.ydoc, before),
+        commit: {
+          generation: 0,
+          serverSequence: sequence,
+          stateHash: 'sha256:' + '0'.repeat(64),
+          author: { kind: 'agent', runId: 'turn', onBehalfOf: 'user' },
+        },
+      });
+    };
+    emit(1, () => writerGraph.removeNode('bulk'));
+    emit(2, () => writer.ydoc.transact(() => {
+      writerGraph.addNode({ ...createTestNode('rect'), id: 'after-bulk' });
+    }));
+    expect(writerGraph.getNode('after-bulk')).toBeDefined();
+    expect(graph.getNode('bulk')).toBeDefined();
+    expect(graph.getNode('after-bulk')).toBeUndefined();
+    expect(workspaceWritesLanded(doc)).toBeDefined();
+    expect(deferCompaction).toHaveBeenCalledOnce();
+    expect(releaseCompaction).not.toHaveBeenCalled();
+    await detach();
+    expect(releaseCompaction).toHaveBeenCalledOnce();
+    expect(phases).toEqual(['before:1', 'applied:1', 'before:2', 'applied:2']);
+    expect(counts.some((count) => count > 0 && count < 180)).toBe(true);
+    expect(graph.getNode('bulk')).toBeUndefined();
+    expect(graph.getNode('after-bulk')).toBeDefined();
+    expect(f.host.pushEditorUpdate).not.toHaveBeenCalled();
+  } finally {
+    unsubscribe();
+    stop();
+    await detach();
+    await writer.destroy();
+  }
+});
+
+it('rejects a reader waiting for a failed queued write and still drains later deliveries', async () => {
+  const f = fakeHost();
+  const statuses: string[] = [];
+  const detach = attachLocalAgentDocument(doc, f.host, { onStatus: (status) => statuses.push(status) });
+  const writer = new Y.Doc();
+  try {
+    await flush();
+    const map = writer.getMap('agent-probe');
+    writer.transact(() => {
+      for (let i = 0; i < 160; i++) map.set(`key-${i}`, i);
+    });
+    f.emit({
+      kind: 'update', documentId: doc.id, update: Y.encodeStateAsUpdate(writer),
+      commit: {
+        generation: 0, serverSequence: 1, stateHash: 'sha256:' + '0'.repeat(64),
+        author: { kind: 'agent', runId: 'turn', onBehalfOf: 'user' },
+      },
+    });
+    f.emit({ kind: 'update', documentId: doc.id, update: new Uint8Array([0]) });
+    const landed = workspaceWritesLanded(doc);
+    expect(landed).toBeDefined();
+    const rejected = expect(landed).rejects.toThrow();
+    const vector = Y.encodeStateVector(writer);
+    map.set('after-failure', true);
+    f.emit({ kind: 'update', documentId: doc.id, update: Y.encodeStateAsUpdate(writer, vector) });
+    await rejected;
+    await detach();
+    expect(statuses).toContain('recovering');
+    expect(doc.ydoc.getMap('agent-probe').get('after-failure')).toBe(true);
+  } finally {
+    await detach();
+    writer.destroy();
+  }
+});
 
 it('opens the replica, forwards only its own edits, and detaches cleanly', async () => {
   const f = fakeHost();
@@ -245,71 +370,6 @@ it('applies a write naming no turn untracked and never echoes it back', async ()
   expect(doc.undo.peekUndoLabel()).toBe(label);
 });
 
-it('integrates a large local agent deletion in parts and drains later writes before closing', async () => {
-  const graph = doc.getPages()[0]!.sceneGraph;
-  doc.ydoc.transact(() => {
-    graph.addNode({ ...createTestNode('frame'), id: 'bulk' });
-    for (let i = 0; i < 180; i++) {
-      graph.addNode({ ...createTestNode('rect'), id: `bulk-${i}` }, 'bulk');
-    }
-  });
-  const f = fakeHost();
-  const detach = attachLocalAgentDocument(doc, f.host);
-  const writer = await WorkspaceTesting.openFromUpdate(
-    { workspaceId: 'writer' },
-    Y.encodeStateAsUpdate(doc.ydoc),
-  );
-  const phases: string[] = [];
-  const stop = subscribeWorkspaceCanonicalActivity(doc, (event) => {
-    phases.push(`${event.phase}:${event.serverSequence}`);
-  });
-  const counts: number[] = [];
-  const unsubscribe = graph.subscribeAll(() => counts.push(graph.getAllNodes().size));
-  const releaseCompaction = vi.fn(() => expect(graph.getNode('bulk')).toBeUndefined());
-  const deferCompaction = vi.spyOn(doc, 'deferJournalCompaction').mockReturnValue(releaseCompaction);
-  try {
-    await flush();
-    const writerGraph = writer.getPage(doc.getPages()[0]!.id)!.sceneGraph;
-    const emit = (sequence: number, mutate: () => void) => {
-      const before = Y.encodeStateVector(writer.ydoc);
-      mutate();
-      f.emit({
-        kind: 'update',
-        documentId: doc.id,
-        update: Y.encodeStateAsUpdate(writer.ydoc, before),
-        commit: {
-          generation: 0,
-          serverSequence: sequence,
-          stateHash: 'sha256:' + '0'.repeat(64),
-          author: { kind: 'agent', runId: 'turn', onBehalfOf: 'user' },
-        },
-      });
-    };
-    emit(1, () => writerGraph.removeNode('bulk'));
-    emit(2, () => writer.ydoc.transact(() => {
-      writerGraph.addNode({ ...createTestNode('rect'), id: 'after-bulk' });
-    }));
-    expect(writerGraph.getNode('after-bulk')).toBeDefined();
-    expect(graph.getNode('bulk')).toBeDefined();
-    expect(graph.getNode('after-bulk')).toBeUndefined();
-    expect(workspaceWritesLanded(doc)).toBeDefined();
-    expect(deferCompaction).toHaveBeenCalledOnce();
-    expect(releaseCompaction).not.toHaveBeenCalled();
-    await detach();
-    expect(releaseCompaction).toHaveBeenCalledOnce();
-    expect(phases).toEqual(['before:1', 'applied:1', 'before:2', 'applied:2']);
-    expect(counts.some((count) => count > 0 && count < 180)).toBe(true);
-    expect(graph.getNode('bulk')).toBeUndefined();
-    expect(graph.getNode('after-bulk')).toBeDefined();
-    expect(f.host.pushEditorUpdate).not.toHaveBeenCalled();
-  } finally {
-    unsubscribe();
-    stop();
-    await detach();
-    await writer.destroy();
-  }
-});
-
 it('a helper that still holds the replica is caught up, never replaced', async () => {
   const f = fakeHost();
   attachLocalAgentDocument(doc, f.host);
@@ -338,31 +398,6 @@ it('resync catches up both ways: a lost agent write reaches the editor and edito
   expect(f.calls[0]).toBe(`sync:${doc.id}`);
   expect(doc.ydoc.getMap('agent-probe').get('lost')).toBe('agent write');
   expect(Y.encodeStateVector(f.replica()!)).toEqual(Y.encodeStateVector(doc.ydoc));
-});
-
-it('retries catch-up if a streamed update cannot be applied', async () => {
-  vi.useFakeTimers();
-  const f = fakeHost();
-  const statuses: string[] = [];
-  const detach = attachLocalAgentDocument(doc, f.host, {
-    onStatus: (status) => statuses.push(status),
-  });
-  try {
-    await vi.advanceTimersByTimeAsync(0);
-    f.replica()!.getMap('agent-probe').set('lost', true);
-    f.host.syncDocument.mockImplementationOnce(async () => {
-      f.emit({ kind: 'update', documentId: doc.id, update: new Uint8Array([0]) });
-      return Y.encodeStateVector(f.replica()!);
-    });
-    f.emit({ kind: 'resync', documentId: doc.id });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(statuses).toEqual(['in-sync', 'recovering']);
-    await vi.advanceTimersByTimeAsync(250);
-    expect(statuses).toEqual(['in-sync', 'recovering', 'in-sync']);
-    expect(doc.ydoc.getMap('agent-probe').get('lost')).toBe(true);
-  } finally {
-    await detach();
-  }
 });
 
 it('stays out of sync when a streamed update fails while the catch-up pushes', async () => {

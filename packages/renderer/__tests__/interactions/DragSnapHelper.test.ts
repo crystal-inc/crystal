@@ -1,6 +1,8 @@
+import { createStagingHarness } from '../core/arrivalStaging/_stagingHarness';
+import { CreationSnapSession } from '../../src/interactions/helpers/CreationSnapSession';
 /**
- * DragSnapHelper computes the snap-corrected drag delta and its guides; the drag
- * session publishes them. Modifier normalization is tested by @repo/shared.
+ * DragSnapHelper returns a correction and candidate guides. The active drag
+ * publishes the visible guides after resolving the destination. Modifier normalization is tested by @repo/shared.
  */
 import { describe, it, expect, onTestFinished, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
@@ -49,7 +51,7 @@ function setup() {
 }
 
 describe('DragSnapHelper.computeSnap', () => {
-  it('snaps the moving node and returns its guide without publishing it', () => {
+  it('returns candidate guides without publishing them and clears the published guide', () => {
     const { graph, ctx, guides } = setup();
     const helper = new DragSnapHelper(ctx);
 
@@ -60,10 +62,13 @@ describe('DragSnapHelper.computeSnap', () => {
     // Left edge 153 snaps to sibling right edge 150 → dx -3.
     expect(delta.dx).toBe(-3);
     expect(delta.dy).toBe(0);
+    expect(guides.getGuides()).toEqual([]);
     expect(delta.guides).toMatchObject([
       { axis: 'x', value: 150, sourceId: 's1' },
     ]);
-    // The drag session publishes guides once it has resolved the drop.
+    guides.setGuides(delta.guides);
+    expect(guides.getGuides()).toEqual(delta.guides);
+    helper.clearGuides();
     expect(guides.getGuides()).toEqual([]);
     session.dispose();
   });
@@ -109,4 +114,25 @@ describe('object snap reach after zoom changes', () => {
     expect(session.computeSnap({ ...bounds, x: 155.1 }, graph).dx).toBe(0);
     expect(session.computeSnap({ ...bounds, x: 155 }, graph).dx).toBe(-5);
   });
+});
+
+it('refreshes creation snap targets when membership changes without a graph write', () => {
+  const { graph, ctx, guides } = setup();
+  const harness = createStagingHarness(graph);
+  ctx.staging = harness.staging;
+  const session = new CreationSnapSession(ctx, graph, null, 'moving');
+  const point = { x: 153, y: 300 };
+  try {
+    expect(session.snap(point, false).x).toBe(150);
+    const departure = harness.staging.beginDeparture({
+      pageId: 'page',
+      rootIds: ['s1'],
+    });
+    expect(guides.getGuides()).toEqual([]);
+    expect(session.snap(point, false).x).toBe(153);
+    departure.end();
+    expect(session.snap(point, false).x).toBe(150);
+  } finally {
+    harness.dispose();
+  }
 });

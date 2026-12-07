@@ -572,6 +572,7 @@ it('keeps snapshot reads independent of a failed pending write', async () => {
     rejectWrite(failure);
     await expect(geometryRead).resolves.toEqual(geometry);
     await expect(renderRead).resolves.toEqual(render);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     expect(pendingAssets).toBeDefined();
     await expect(pendingAssets).rejects.toBe(failure);
   } finally {

@@ -392,18 +392,6 @@ mod tests {
     use super::*;
 
     #[cfg(all(feature = "metal", target_os = "macos"))]
-    fn vp(scale: f32, dpr: f32) -> Viewport {
-        Viewport {
-            tx: 0.0,
-            ty: 0.0,
-            scale,
-            dpr,
-            surface_w: 256.0,
-            surface_h: 256.0,
-        }
-    }
-
-    #[cfg(all(feature = "metal", target_os = "macos"))]
     #[test]
     fn camera_edges_reuse_the_pan_aligned_grid_and_plain_background_policy() {
         let background = BackgroundState {
@@ -411,9 +399,12 @@ mod tests {
             dot_color: 0x445566,
             pattern: BackgroundPattern::Dots,
         };
-        let mut viewport = vp(1., 2.);
-        viewport.tx = -3.;
-        viewport.ty = 4.;
+        let mut viewport = Viewport {
+            tx: -3.,
+            ty: 4.,
+            dpr: 2.,
+            ..Viewport::default()
+        };
         let dots = camera_grid(&background, &viewport);
         let (step, _) = dot_grid_spacing(viewport.scale, viewport.dpr).unwrap();
         assert_eq!(dots.dots, [

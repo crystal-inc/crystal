@@ -135,6 +135,7 @@ fn decode_header(buf: &[u8]) -> Result<(u32, bool), DeltaError> {
     Ok((count, flags & HEADER_FLAG_BULK != 0))
 }
 
+#[cfg(all(feature = "metal", not(target_os = "emscripten")))]
 pub(crate) fn replaces_scene(buf: &[u8]) -> bool {
     decode_header(buf).is_ok_and(|(_, bulk)| bulk)
 }

@@ -126,6 +126,14 @@ describe('Auto Layout structural insertion index', () => {
     expect(resolveAutoLayoutStructuralIndex(structural, flow, 2)).toBe(4);
     expect(resolveAutoLayoutStructuralIndex(structural, [], 0)).toBe(structural.length);
   });
+
+  it('keeps a queued slot among surviving flow children when siblings are removed or reparented', () => {
+    const shown = ['a', 'b', 'c', 'd'];
+    const current = ['absolute-1', 'a', 'd', 'absolute-2'];
+    expect(resolveAutoLayoutStructuralIndex(current, shown, 1)).toBe(2);
+    expect(resolveAutoLayoutStructuralIndex(['a', 'absolute'], shown, 4)).toBe(1);
+    expect(resolveAutoLayoutStructuralIndex(['absolute'], shown, 1)).toBe(1);
+  });
 });
 
 describe('shared Auto Layout visual lines', () => {

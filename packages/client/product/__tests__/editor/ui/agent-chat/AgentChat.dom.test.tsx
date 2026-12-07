@@ -2939,7 +2939,11 @@ describe('AgentChat compounds', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     rerender(content('error', 't1'));
     await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(actions.retryTurn).toHaveBeenCalledWith('t1');
+    expect(actions.retryTurn).toHaveBeenNthCalledWith(1, 't1');
+
+    expect(screen.queryByRole('button', { name: 'Undo turn' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(actions.retryTurn).toHaveBeenNthCalledWith(2, 't1');
   });
 });
 

@@ -326,7 +326,7 @@ describe('attachFontLoadObserver', () => {
     }
   });
 
-  it('ignores later edits and pending font completions after unsubscribe', async () => {
+  it('cancels queued probes and ignores later edits and font completions after unsubscribe', async () => {
     let finishCanonicalLoad!: () => void;
     const canonicalLoad = new Promise<void>((resolve) => {
       finishCanonicalLoad = resolve;
@@ -346,6 +346,8 @@ describe('attachFontLoadObserver', () => {
       400,
       false,
     );
+    scene.addNode(makeTextNode('queued', 'Queued', 400, false));
+    scene.fire(['queued']);
     unsubscribe();
     scene.addNode(makeTextNode('t2', 'Pacifico', 400, false));
     scene.fire(['t2']);
@@ -374,8 +376,7 @@ describe('attachFontLoadObserver', () => {
     scene.addNode(makeTextNode('a', 'Pacifico', 400, false));
     scene.addNode(makeTextNode('b', 'Lobster', 400, false));
     scene.fire(['a', 'b']);
-    await yieldToFontProbe();
-    expect(loader.ensureFontLoaded).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(loader.ensureFontLoaded).toHaveBeenCalledTimes(2));
     expect(loader.ensureFontLoaded).toHaveBeenCalledWith(
       'Pacifico',
       400,
@@ -395,6 +396,8 @@ describe('attachFontLoadObserver', () => {
     });
     scene.addNode(makeTextNode('t1', 'Pacifico', 400, false));
     scene.fire(['t1']);
+    await yieldToFontProbe();
+    expect(loader.ensureFontLoaded).toHaveBeenCalledTimes(1);
     scene.fire(['t1']);
     scene.fire(['t1']);
     await yieldToFontProbe();

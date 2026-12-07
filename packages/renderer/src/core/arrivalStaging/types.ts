@@ -104,8 +104,12 @@ export interface LandingPort {
   revision(): number;
 }
 
+/** The roots whose canvas membership changed, or all roots after a reset. */
+export type CanvasMembershipListener = (roots?: Iterable<string>) => void;
+
 /** What systems, interactions and chrome read: one predicate, one answer. */
 export interface ArrivalStagingRead {
+  subscribeStaging?(listener: CanvasMembershipListener): () => void;
   isStaged(id: string): boolean;
   /** Arrival membership changes can add or remove a label candidate. */
   readonly arrivalRevision?: number;

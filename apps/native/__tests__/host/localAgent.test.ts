@@ -590,30 +590,6 @@ function editorResponses(invoke: ReturnType<typeof nativeBridge>['invoke']) {
     });
 }
 
-it.each([true, false])('uses worker JSON for the same look result only (same result %s)', async (sameResult) => {
-  const { host, invoke, channels } = nativeBridge();
-  host.subscribeAgentUpdates(() => undefined);
-  const checked = { op: 'render', ok: false, reason: 'busy', detail: 'busy' } as const;
-  const json = new TextEncoder().encode(JSON.stringify(checked));
-  let deliveryOpen: (() => boolean) | undefined;
-  host.handleEditorRequests(async (request) => {
-    if (request.op !== 'render') throw new Error('Expected a look request');
-    deliveryOpen = () => wantsLookResponseBytes(request);
-    expect(deliveryOpen()).toBe(true);
-    receiveLookResponseBytes(request, checked, json);
-    return sameResult ? checked : { ...checked, detail: 'replacement' };
-  });
-  frames(channels[0]!, 'look-subscription', [{
-    kind: 'editor-request', requestToken: 'look-token',
-    request: { op: 'render', documentId: 'doc', crystal: '<Page id="p"/>', rootIds: ['p'], maxEdgePx: 64, maxScale: 1, background: null },
-  }]);
-  await vi.waitFor(() => expect(editorResponses(invoke)).toHaveLength(1));
-  const response = invoke.mock.calls.find(([command]) => command === 'local_agent_editor_response');
-  expect(response?.[1] === (json as unknown)).toBe(sameResult);
-  expect(editorResponses(invoke)[0]?.result).toEqual(sameResult ? checked : { ...checked, detail: 'replacement' });
-  expect(deliveryOpen?.()).toBe(false);
-});
-
 async function subscribeEditorProbe(
   bridge: ReturnType<typeof nativeBridge>,
   listener: () => void = () => {},
@@ -633,6 +609,36 @@ async function subscribeEditorProbe(
       }),
   };
 }
+
+it.each([true, false])('uses worker JSON for the same look result only (same result %s)', async (sameResult) => {
+  const bridge = nativeBridge();
+  const { host, invoke } = bridge;
+  const { send, stop } = await subscribeEditorProbe(bridge);
+  const checked = { op: 'render', ok: false, reason: 'busy', detail: 'busy' } as const;
+  const json = new TextEncoder().encode(JSON.stringify(checked));
+  let deliveryOpen: (() => boolean) | undefined;
+  const unsubscribe = host.handleEditorRequests(async (request) => {
+    if (request.op !== 'render') throw new Error('Expected a look request');
+    deliveryOpen = () => wantsLookResponseBytes(request);
+    expect(deliveryOpen()).toBe(true);
+    receiveLookResponseBytes(request, checked, json);
+    return sameResult ? checked : { ...checked, detail: 'replacement' };
+  });
+  try {
+    send({
+      kind: 'editor-request', requestToken: 'look-token',
+      request: { op: 'render', documentId: 'doc', crystal: '<Page id="p"/>', rootIds: ['p'], maxEdgePx: 64, maxScale: 1, background: null },
+    });
+    await vi.waitFor(() => expect(editorResponses(invoke)).toHaveLength(1));
+    const response = invoke.mock.calls.find(([command]) => command === 'local_agent_editor_response');
+    expect(response?.[1] === (json as unknown)).toBe(sameResult);
+    expect(editorResponses(invoke)[0]?.result).toEqual(sameResult ? checked : { ...checked, detail: 'replacement' });
+    expect(deliveryOpen?.()).toBe(false);
+  } finally {
+    unsubscribe();
+    stop();
+  }
+});
 
 it('answers only the current editor handler while document updates keep their order', async () => {
   const bridge = nativeBridge();

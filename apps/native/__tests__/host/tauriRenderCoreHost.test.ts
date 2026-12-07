@@ -964,7 +964,7 @@ describe('createTauriRenderCoreHost — ordered camera', () => {
 
 });
 
-describe('createTauriRenderCoreHost — render / context / resize', () => {
+describe('createTauriRenderCoreHost — frame scheduling', () => {
   it('sends the latest viewport over IPC while WebKit stops dispatching animation frames', () => {
     vi.useFakeTimers();
     const webkitFrame = vi.fn<(callback: FrameRequestCallback) => number>().mockReturnValue(1);
