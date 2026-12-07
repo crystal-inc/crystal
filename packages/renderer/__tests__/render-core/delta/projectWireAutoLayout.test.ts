@@ -143,6 +143,62 @@ describe('projectWireAutoLayout', () => {
       graph.destroy();
     }
   });
+
+  // A plain frame lays nothing out, so a Flex island under it neither reads
+  // nor writes the enclosing island: their solve order cannot matter.
+  it('settles Flex islands separated by a plain frame alike in either order', () => {
+    const graph = createStandaloneSceneGraph();
+    const padding = { top: 0, right: 0, bottom: 0, left: 0 };
+    const hug = {
+      clipContent: false,
+      flexLayout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        sizing: { horizontal: 'hug', vertical: 'hug' },
+        padding,
+      },
+    } as const;
+    const outer = createNode('frame', { children: hug });
+    graph.addNode(outer);
+    const plain = createNode('frame', {
+      transform: { width: 120, height: 80 },
+      layoutChild: {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        sizing: { horizontal: 'fill', vertical: 'fixed' },
+      },
+      children: { clipContent: false },
+    });
+    graph.addNode(plain, outer.id);
+    const inner = createNode('frame', { children: hug });
+    graph.addNode(inner, plain.id);
+    const content = createNode('rect', {
+      transform: { width: 33, height: 20 },
+    });
+    graph.addNode(content, inner.id);
+    const sibling = createNode('rect', {
+      transform: { width: 44, height: 20 },
+    });
+    graph.addNode(sibling, outer.id);
+
+    const project = (ids: readonly string[]) => {
+      const projection = projectWireAutoLayout(inputs(graph, ids), graph, undefined);
+      return {
+        converged: projection.converged,
+        passes: projection.passes,
+        boxes: new Map(
+          [...projection.nodes].map(([id, node]) => [
+            id,
+            node.components.transform,
+          ]),
+        ),
+      };
+    };
+    const outerFirst = project([outer.id, plain.id, inner.id, content.id, sibling.id]);
+    const innerFirst = project([inner.id, content.id, outer.id, plain.id, sibling.id]);
+    expect(outerFirst.converged).toBe(true);
+    expect(outerFirst.passes).toBe(2);
+    expect(innerFirst).toEqual(outerFirst);
+    expect(outerFirst.boxes.get(inner.id)).toMatchObject({ width: 33, height: 20 });
+  });
 });
 
 const fillRow = {
