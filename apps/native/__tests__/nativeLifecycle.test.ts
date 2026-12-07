@@ -157,7 +157,7 @@ describe('native lifecycle', () => {
       },
     });
 
-    expect(steps.slice(0, 5)).toEqual([
+    expect(steps.slice(0, 6)).toEqual([
       {
         command: 'pnpm',
         args: ['prepare:wasm'],
@@ -181,6 +181,11 @@ describe('native lifecycle', () => {
       {
         command: 'pnpm',
         args: ['prepare:local-ai'],
+        cwd: '/workspace/crystal/apps/native',
+      },
+      {
+        command: 'pnpm',
+        args: ['prepare:third-party-licenses'],
         cwd: '/workspace/crystal/apps/native',
       },
       {
@@ -475,6 +480,11 @@ describe('native lifecycle', () => {
       },
       {
         command: 'pnpm',
+        args: ['prepare:third-party-licenses'],
+        cwd: '/workspace/crystal/apps/native',
+      },
+      {
+        command: 'pnpm',
         args: ['build:frontend'],
         cwd: '/workspace/crystal/apps/native',
       },
@@ -572,7 +582,7 @@ describe('native lifecycle', () => {
         return Promise.resolve();
       },
     });
-    expect(steps[4]).toEqual({
+    expect(steps[5]).toEqual({
       command: 'pnpm',
       args: ['build:frontend'],
       cwd: '/workspace/crystal/apps/native',
@@ -639,7 +649,7 @@ describe('native lifecycle', () => {
       'mkdir /tmp/crystal-e2e-app-bundles/898c3b4ab794',
       'copy /workspace/crystal/apps/native/src-tauri/target/release/bundle/macos/Crystal.app /tmp/crystal-e2e-app-bundles/898c3b4ab794/Crystal.app',
     ]);
-    expect(steps.slice(0, 7)).toEqual([
+    expect(steps.slice(0, 8)).toEqual([
       {
         command: 'pnpm',
         args: ['prepare:wasm'],
@@ -663,6 +673,11 @@ describe('native lifecycle', () => {
       {
         command: 'pnpm',
         args: ['prepare:local-ai'],
+        cwd: '/workspace/crystal/apps/native',
+      },
+      {
+        command: 'pnpm',
+        args: ['prepare:third-party-licenses'],
         cwd: '/workspace/crystal/apps/native',
       },
       {
@@ -691,7 +706,7 @@ describe('native lifecycle', () => {
       },
     ]);
     expect(steps[6]?.args).not.toContain('--debug');
-    expect(steps.slice(7).map(({ command }) => command)).toEqual([
+    expect(steps.slice(8).map(({ command }) => command)).toEqual([
       '/bin/cp',
       '/usr/bin/xattr',
       'codesign',
@@ -779,7 +794,7 @@ it('binds the code-owned provider catalog to the actual release bundle before si
   expect(events.indexOf('signed')).toBeGreaterThan(0);
 });
 
-it.each([undefined, 5])(
+it.each([undefined, 6])(
   'reports fixed release build boundaries and stops at a failed build (%s)',
   async (failedIndex) => {
     const messages: string[] = [];
@@ -788,6 +803,7 @@ it.each([undefined, 5])(
       'mcp',
       'local-ai-server',
       'local-ai-resources',
+      'third-party-licenses',
       'frontend',
       'native-app',
     ];
@@ -825,7 +841,7 @@ it.each([undefined, 5])(
     if (failedIndex === undefined) {
       await pending;
       expect(copied).toBe(true);
-      expect(messages.slice(0, 14)).toEqual([
+      expect(messages.slice(0, 16)).toEqual([
         'Release step: wasm started',
         'Release step: wasm finished',
         'Release step: mcp started',
@@ -834,6 +850,8 @@ it.each([undefined, 5])(
         'Release step: local-ai-server finished',
         'Release step: local-ai-resources started',
         'Release step: local-ai-resources finished',
+        'Release step: third-party-licenses started',
+        'Release step: third-party-licenses finished',
         'Release step: frontend started',
         'Release step: frontend finished',
         'Release step: native-app started',
@@ -845,7 +863,7 @@ it.each([undefined, 5])(
       await expect(pending).rejects.toBe(failure);
       expect(copied).toBe(false);
       expect(messages.at(-1)).toBe('Release step: native-app failed');
-      expect(messages).toHaveLength(12);
+      expect(messages).toHaveLength(14);
     }
   },
 );

@@ -258,6 +258,29 @@ product permission source; its additional test grants cannot establish that the
 ordinary app can boot. `src-tauri/tests/native_permissions.rs` exercises the compiled Tauri
 runtime authority without opening a window or touching Keychain.
 
+### Third-party notices
+
+Every macOS bundle (`dev`, `e2e`, `release`) carries
+`Contents/Resources/THIRD_PARTY_LICENSES`: the third-party software the app
+distributes, with each license text. Nothing in the app shows it.
+`pnpm --filter native prepare:third-party-licenses`
+(`scripts/build/thirdPartyLicenses.ts`) generates it before the Tauri build into
+the ignored `src-tauri/resources/THIRD_PARTY_LICENSES`, from:
+
+- the Rust crates the app ships for both macOS targets (`cargo metadata`, normal
+  dependencies only, this repository's own crates excluded; render-core and the
+  plugin host are path dependencies, so their crates are included);
+- the production npm packages of the native frontend and the bundled MCP server
+  (`pnpm licenses list --prod`);
+- the C/C++ libraries compiled into the prebuilt Skia binaries, which no package
+  manager reports: `third-party-notices/native/` (one file each, a short header
+  then the upstream license text). Update these when the `skia-bindings` version
+  or its enabled features change.
+
+A package without a license file gets the standard text of its declared SPDX
+license from `third-party-notices/licenses/`; the generator names any package it
+still has no text for. Packages with identical license texts share one copy.
+
 ## Local files and product editions
 
 Free and Pro are account capabilities in the same installed application. Pro retains hosted defaults from `hosted.env`. The Free edition uses the native library regardless of those hosted feature flags; only auth and signed updates use the server. Provider preparation and CLI authentication discovery serve local documents after either Free or Pro admission. The hosted device connection and external MCP registrations follow their own Pro lifetime. Account retirement cancels work and releases its bindings.

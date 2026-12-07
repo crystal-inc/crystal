@@ -6,3 +6,5 @@
 /macos/plugin-host-build/
 /gen/schemas
 /resources/local-ai/
+# Generated at build time by scripts/build/thirdPartyLicenses.ts.
+/resources/THIRD_PARTY_LICENSES
