@@ -17,6 +17,7 @@ import {
 import type { CrystalLocalBox } from '@repo/design-render/types';
 import type { UsedFontUsage } from '@repo/engine/nodes';
 import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
+import type { WriteSlices } from '@repo/workspace/operations';
 import { LocalAgentEditorRequestError } from '../../../../platform/localAgentEditorRequestError';
 import { localAgentEditorWork } from './localAgentEditorWork';
 import {
@@ -65,6 +66,7 @@ export interface IsolatedGeometryDeps {
   ): Promise<GeometryFontContext>;
   signal?: AbortSignal;
   observer?: LocalAgentEditorWorkObserver;
+  buildSlices?: WriteSlices;
 }
 
 export function boundedDiagnostics(diagnostics: Iterable<string>): string[] {
@@ -90,10 +92,11 @@ type ReadGeometryScene = (
   scope: RasterSceneScope,
   maxNodes: number,
   consume: (outcome: GeometrySceneOutcome) => Promise<LocalAgentGeometryResult>,
+  slices?: WriteSlices,
 ) => Promise<LocalAgentGeometryResult>;
 
-const readFreshScene: ReadGeometryScene = async (scope, maxNodes, consume) => {
-  const built = await materializeRasterScene(scope, maxNodes);
+const readFreshScene: ReadGeometryScene = async (scope, maxNodes, consume, slices) => {
+  const built = await materializeRasterScene(scope, maxNodes, slices);
   try {
     return await consume(built);
   } finally {
@@ -105,15 +108,16 @@ const readFreshScene: ReadGeometryScene = async (scope, maxNodes, consume) => {
 export function createIsolatedGeometrySession() {
   const scenes = createRetainedGeometryScene();
   return {
-    measure: (request: LocalGeometryRequest, deps: IsolatedGeometryDeps) =>
-      measureGeometrySource(request, deps, (scope, limit, consume) =>
-        scenes.read(
-          request.documentId,
-          scope,
-          limit,
-          request.crystal.length,
-          consume,
-        ),
+    measure: <Declined = never>(
+      request: LocalGeometryRequest,
+      deps: IsolatedGeometryDeps,
+      declineIncompleteRevision?: () => Declined,
+    ) =>
+      measureGeometrySource(
+        request, deps,
+        (scope, limit, consume) =>
+          scenes.read(request.documentId, scope, limit, request.crystal.length, consume),
+        declineIncompleteRevision,
       ),
     dispose: scenes.dispose,
   };
@@ -127,17 +131,25 @@ export function measureIsolatedGeometry(
   return measureGeometrySource(request, deps, readFreshScene);
 }
 
-async function measureGeometrySource(
+async function measureGeometrySource<Declined = never>(
   request: LocalGeometryRequest,
   deps: IsolatedGeometryDeps,
   read: ReadGeometryScene,
-): Promise<LocalAgentGeometryResult> {
+  declineIncompleteRevision?: () => Declined,
+): Promise<LocalAgentGeometryResult | Declined> {
   const work = localAgentEditorWork(deps.observer, deps.signal);
   try {
     deps.signal?.throwIfAborted();
     work.start('parse', 'sync');
     const parsed = parse(request.crystal, { mode: 'lenient' });
     work.end();
+    // A revision can be answered from the open graph even if its companion
+    // text is missing or only partially parsed. Check once in the worker.
+    if (
+      declineIncompleteRevision && request.revision !== undefined &&
+      (parsed.diagnostics.length > 0 || parsed.doc.nodes.size === 0 ||
+        request.rootIds.some(id => !parsed.doc.nodes.has(id)))
+    ) return declineIncompleteRevision();
     work.start('build', 'async');
     return await measureIsolatedGeometryScope(
       prepareRasterSceneScope(parsed.doc, { rootIds: [...request.rootIds] }),
@@ -191,7 +203,7 @@ export async function measureIsolatedGeometryScope(
       context,
       work,
     );
-  });
+  }, deps.buildSlices);
 }
 
 export async function loadGeometryFonts(

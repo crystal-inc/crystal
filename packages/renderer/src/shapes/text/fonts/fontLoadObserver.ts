@@ -85,14 +85,17 @@ export function attachFontLoadObserver(
   // lifetime (= per-page); page switch attaches a fresh observer + fresh
   // dedup.
   const attempted = cacheScope.set<string>();
-  const latestPendingUsage = cacheScope.map<string, UsedFontUsage>();
+  const pendingCodepoints = cacheScope.map<string, Set<number>>();
   const attemptedCodepoints = cacheScope.set<string>();
 
-  const ensureSubsets = (font: UsedFontUsage): void => {
+  const ensureSubsets = (
+    font: UsedFontUsage,
+    codepoints: Iterable<number> = font.codepoints,
+  ): void => {
     if (disposed) return;
     if (isBundledFont(font.family, font.weight, font.italic)) return;
     const tupleKey = fontTupleKey(font.family, font.weight, font.italic);
-    for (const codepoint of font.codepoints) {
+    for (const codepoint of codepoints) {
       if (isCodepointCovered(font.family, font.weight, font.italic, codepoint))
         continue;
       const attemptKey = `${tupleKey}|${codepoint}`;
@@ -122,6 +125,7 @@ export function attachFontLoadObserver(
     if (disposed) return;
     for (const font of usages) {
       const key = fontTupleKey(font.family, font.weight, font.italic);
+      const pending = pendingCodepoints.get(key);
       // The canonical harfbuzzjs font handle is already registered (e.g. a
       // picker-loaded font, or one the bootstrap already warmed), so avoid
       // loading it again and only inspect the document's codepoints for deferred
@@ -131,23 +135,31 @@ export function attachFontLoadObserver(
       // and leave it stuck on fallback / blank.
       if (getRegistered(font.family, font.weight, font.italic)) {
         attempted.delete(key);
-        latestPendingUsage.delete(key);
-        ensureSubsets(font);
+        pendingCodepoints.delete(key);
+        if (pending) for (const codepoint of font.codepoints) pending.add(codepoint);
+        ensureSubsets(font, pending);
         continue;
       }
-      latestPendingUsage.set(key, font);
+      if (pending) {
+        for (const codepoint of font.codepoints) pending.add(codepoint);
+        continue;
+      }
       if (attempted.has(key)) continue;
+      const requested = new Set(font.codepoints);
+      pendingCodepoints.set(key, requested);
       attempted.add(key);
       // Fire-and-forget — registration wakes the layout/render pipeline. Errors
       // are non-fatal; log + move on so a
       // single bad family doesn't break the observer for all others.
       loader.ensureFontLoaded(font.family, font.weight, font.italic).then(
         () => {
-          if (disposed) return;
-          const latest = latestPendingUsage.get(key);
-          if (latest) ensureSubsets(latest);
+          if (disposed || pendingCodepoints.get(key) !== requested) return;
+          pendingCodepoints.delete(key);
+          ensureSubsets(font, requested);
         },
         (err) => {
+          if (!disposed && pendingCodepoints.get(key) === requested)
+            pendingCodepoints.delete(key);
           console.warn(
             `[fontLoadObserver] font load failed for ${font.family} ${font.weight}${font.italic ? ' italic' : ''}`,
             err,
@@ -169,7 +181,7 @@ export function attachFontLoadObserver(
   // having every text node read a second time.
   if (initialUsages) probeUsages(initialUsages);
   else probe(scene.getAllNodes().values());
-  const detachProbe = subscribeChangedTextNodes(scene, probe);
+  const detachProbe = subscribeChangedTextNodes(scene, (node) => probe([node]));
   return () => {
     if (disposed) return;
     disposed = true;

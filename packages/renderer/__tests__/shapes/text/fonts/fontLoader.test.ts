@@ -741,7 +741,7 @@ describe('FontLoader', () => {
       // Cache hit short-circuits the network path entirely.
       expect(fetcher).not.toHaveBeenCalled();
       expect(textFetcher).not.toHaveBeenCalled();
-      // The cached buffer landed in the registry.
+      // The cached bytes landed in the registry (which admits its own copy).
       const { getRegistered } =
         await import('../../../../src/shapes/text/harfbuzzjs/fontRegistry');
       const entry = getRegistered('Inter', 400, false);

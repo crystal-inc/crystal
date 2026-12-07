@@ -25,7 +25,6 @@ import {
   collectTopLevelSceneTargets,
   nodeSceneTargets,
   sceneTargetKey,
-  type SceneGraphLike,
   type SceneTarget,
   type SceneTargetKey,
 } from '@repo/engine/scene';
@@ -48,11 +47,6 @@ export class MarqueeInteraction implements CanvasInteraction {
   private state: MarqueeState | null = null;
   /** Selection snapshot from before the marquee started (for shift-drag union). */
   private previousSelection: readonly SceneTarget[] = [];
-  /** Authored revision last offered to the selection provider during this gesture. */
-  private lastSelectionSource: {
-    readonly graph: SceneGraphLike;
-    readonly version: number;
-  } | null = null;
   private readonly sceneQuery: MarqueeSceneQuery;
 
   private readonly context: SharedEngineContext;
@@ -73,7 +67,6 @@ export class MarqueeInteraction implements CanvasInteraction {
     const { activeTool } = this.context.state.getActiveTool();
     if (activeTool !== 'move') return false;
     this.sceneQuery.begin();
-    this.lastSelectionSource = null;
 
     if (e.shiftKey) {
       this.previousSelection = [
@@ -123,7 +116,6 @@ export class MarqueeInteraction implements CanvasInteraction {
 
   private clear(): void {
     this.sceneQuery.clear();
-    this.lastSelectionSource = null;
     if (this.state === null) return;
     this.state = null;
     this.previousSelection = [];
@@ -146,8 +138,6 @@ export class MarqueeInteraction implements CanvasInteraction {
 
     const marqueeBounds: Bounds = { x: mx, y: my, width: mw, height: mh };
     const {
-      source,
-      sourceVersion,
       graph,
       projectLayoutNode,
       candidateIds,
@@ -238,20 +228,15 @@ export class MarqueeInteraction implements CanvasInteraction {
       selectionMode,
     );
     const current = this.context.state.getSelection();
-    const lastSource = this.lastSelectionSource;
-    const authoredSourceChanged =
-      lastSource !== null &&
-      (lastSource.graph !== source || lastSource.version !== sourceVersion);
-    // An ordinary preview also lets the provider sample selected authored
-    // values. Repeat that read after a document edit while keeping unchanged
-    // pointer moves and additive selection on the duplicate-skip path.
     if (
-      (this.previousSelection.length > 0 || !authoredSourceChanged) &&
       current.targets.size === selected.length &&
       selected.every((target) => current.targets.has(sceneTargetKey(target)))
-    )
+    ) {
+      // Nothing to publish, but the members may have changed since they were
+      // selected: creation defaults follow them, as `select` would have.
+      this.context.state.followCreationProperties?.();
       return;
+    }
     this.context.state.select(selected, 'preview');
-    this.lastSelectionSource = { graph: source, version: sourceVersion };
   }
 }

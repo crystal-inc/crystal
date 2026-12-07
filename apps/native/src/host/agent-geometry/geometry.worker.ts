@@ -89,7 +89,7 @@ self.onmessage = async ({ data }: MessageEvent<GeometryWorkerCommand>) => {
               event: { ...event, execution: 'async' },
             })
         : undefined,
-    });
+    }, () => null);
     reply({ type: 'result', id, result, cursor: fonts.cursor() });
   } catch (error) {
     failure(id, error, controller.signal);

@@ -1,3 +1,4 @@
+import { holdsStaged } from '../../core/arrivalStaging/holdsStaged';
 import {
   collectRemoteTextChrome,
   remoteOutlineEdges,
@@ -66,7 +67,7 @@ import {
 } from './collectContainerLabelsChrome';
 import {
   hitTestLabel as pickLabelAt,
-  labelHitDistance,
+  type LabelHit,
   type LabelHitInfo,
 } from '../../interactions/helpers/chromeHitTest';
 import type {
@@ -467,11 +468,10 @@ export class ChromeProducer {
 
     // A live transform gesture hides the corner-radius handles.
     const local = presence.getLocalPresence();
-    // A staged landing is not on the canvas yet: nothing describes it.
+    // A staged landing or a departing subtree is off the canvas: nothing describes it.
     const staging = ctx.staging;
     const stagedHover =
-      staging !== undefined &&
-      staging.stagedRoots().length > 0 &&
+      holdsStaged(staging) &&
       staging.isStaged(hoveredNodeId(sceneSelection) ?? '');
     const hoverSuppressed =
       local !== null ||
@@ -531,8 +531,7 @@ export class ChromeProducer {
           });
     // Corner knobs have one target: hidden while that target is staged.
     const stagedCornerTarget =
-      staging !== undefined &&
-      staging.stagedRoots().length > 0 &&
+      holdsStaged(staging) &&
       [...sceneSelection.targets.values()].some((target) =>
         staging.isStaged(
           target.kind === 'node' ? target.nodeId : target.instanceId,
@@ -702,26 +701,23 @@ export class ChromeProducer {
       // gesture preview: the sets its carried nodes touch now, plus the ones
       // the previous frame's preview touched (they return to rest when the
       // gesture ends). Walking the page for every frame of a gesture cost each
-      // of those frames the size of the document. Structural changes keep
-      // walking the page, as before.
+      // of those frames the size of the document. A structural change refreshes
+      // the known sets; only a whole-scene frame walks the page.
       const previous = this.componentSetOutlineMap;
       const classified =
-        dirty !== undefined &&
-        !dirty.nodes.has(ALL_SENTINEL) &&
-        [...dirty.nodes].every(
-          (id) => (dirty.nodeTouches.get(id)?.size ?? 0) > 0,
-        );
+        dirty !== undefined && !dirty.nodes.has(ALL_SENTINEL);
       // The override map itself answers "is this node previewed"; copying its
       // keys would cost the size of the gesture on every frame.
       const previewIds: IdLookup =
         presence.getLocalPresence()?.overrides ?? NO_PREVIEW_IDS;
       let incremental: ComponentSetOutlines | null = null;
       if (previous !== null && dirty !== undefined && classified) {
-        incremental = updateComponentSetOutlines(
-          previous,
-          dirty.nodes,
-          inputs,
-        );
+        const structuralIds = new Set<string>();
+        for (const id of dirty.nodes)
+          if ((dirty.nodeTouches.get(id)?.size ?? 0) === 0) structuralIds.add(id);
+        incremental = updateComponentSetOutlines(previous, dirty.nodes, inputs, {
+          structuralIds,
+        });
         if (incremental !== null && dirty.presence) {
           for (const ids of new Set([previewIds, this.outlinePreviewIds.current])) {
             if (incremental === null || ids.size === 0) continue;
@@ -1099,7 +1095,7 @@ export class ChromeProducer {
   }
 
   readContainerLabel(nodeId: string): ContainerLabelPresentation | null {
-    if (this.disposed) return null;
+    if (this.disposed || this.context.staging?.isStaged(nodeId)) return null;
     const label = this.laidOutLabels.current.find(
       (item) => item.nodeId === nodeId,
     );
@@ -1135,7 +1131,12 @@ export class ChromeProducer {
   }
 
   readWorkingIndicator(nodeId: string): ContainerWorkingIndicator | null {
-    if (this.disposed || !this.workingFrameIds.has(nodeId)) return null;
+    if (
+      this.disposed ||
+      !this.workingFrameIds.has(nodeId) ||
+      this.context.staging?.isStaged(nodeId)
+    )
+      return null;
     return this.workingIndicators.get(nodeId) ?? null;
   }
 
@@ -1144,7 +1145,8 @@ export class ChromeProducer {
     const viewport = this.context.state.getViewport();
     if (viewport.scale !== this.lastScale) return null;
     for (const [id, indicator] of this.workingIndicators) {
-      if (!this.workingFrameIds.has(id)) continue;
+      if (!this.workingFrameIds.has(id) || this.context.staging?.isStaged(id))
+        continue;
       // Use the same fixed offset and world anchor as render-core's animation.
       const origin = indicator.bounds.quad[0];
       const shiftX =
@@ -1169,15 +1171,8 @@ export class ChromeProducer {
     return null;
   }
 
-  hitTestLabel(screenX: number, screenY: number): string | null {
+  hitTestLabel(screenX: number, screenY: number): LabelHit | null {
     return pickLabelAt(screenX, screenY, this.labelHitQuads());
-  }
-
-  hitTestLabelDistance(screenX: number, screenY: number): number | null {
-    const quads = this.labelHitQuads();
-    const id = pickLabelAt(screenX, screenY, quads);
-    const label = quads.find((item) => item.nodeId === id);
-    return label ? labelHitDistance(screenX, screenY, label.quad) : null;
   }
 
   /** Build + encode the per-frame chrome buffer for `core.setChrome(bytes)`. */

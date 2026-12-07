@@ -37,6 +37,7 @@ describe.each(engines)('Browser presentation (%s)', (_engine, open) => {
     await child.locator('#counter').click();
     await expect.poll(() => child.locator('#counter').textContent()).toBe('1');
     const frame = page.frames().find((frame) => frame.parentFrame())!;
+    // Fit width is the default; H applies in Fit viewport.
     expect(await page.getByLabel('Preview scale').inputValue()).toBe(
       'fit-width',
     );

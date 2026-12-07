@@ -1,6 +1,8 @@
 //! Bounded development-only text-preparation diagnostics. The entire module and every
 //! collection call are compiled only in debug builds. No document data is kept.
 pub mod functions;
+pub(crate) mod native_interval;
+pub(crate) mod tile_flush;
 
 use std::cell::{Cell, RefCell};
 use std::time::Instant;
@@ -36,6 +38,10 @@ pub struct TextDiagnosticsSnapshot {
     pub base: TextPassDiagnostics,
     pub overrides: TextPassDiagnostics,
     pub functions: functions::Snapshot,
+    pub(crate) longest_tile_flush: tile_flush::LongestTileFlush,
+    pub(crate) compose_submit: native_interval::NativeInterval,
+    #[cfg(target_os = "macos")]
+    tile_flush_count: u32,
 }
 
 #[derive(Clone, Copy)]

@@ -15,6 +15,7 @@ import { createAgentCanvasActivityStore } from '@/features/agent/application/age
 import { mountAgentCanvasPresentation } from '@/features/agent/ui/agentCanvasPresentation';
 import {
   captureAgentCanvasGeometry,
+  createAgentCanvasGeometrySource,
   readAgentCanvasGeometry,
   readAgentCanvasFrameIds,
   readAgentCanvasRootIds,
@@ -174,7 +175,6 @@ it.each([
         webSocketFactory: () => socket,
         createUpdateId: () => 'local-1',
         scheduleReconnect: () => () => {},
-        currentUserId: () => 'user-1',
       });
       closeDocument = () => client.dispose();
       const started = client.start();
@@ -237,8 +237,10 @@ it.each([
                 .join(' ')
             : '',
         );
+    let canonicalApplied = false;
     const off = subscribeWorkspaceCanonicalActivity(doc, (event) => {
       if (event.phase === 'applied') {
+        canonicalApplied = true;
         const editedFirst = (a: string, b: string) =>
           Number(b.startsWith('existing-')) - Number(a.startsWith('existing-'));
         store.applied(
@@ -258,16 +260,22 @@ it.each([
     }, 'after-presentation');
     const registryCapture = vi.spyOn(doc.componentRegistry, 'captureReader');
     const readPresentation = vi.fn();
+    const geometry = createAgentCanvasGeometrySource(view.session);
     const dispose = mountAgentCanvasPresentation(root, {
       getAnimationPort: () => animationPort,
       getTints: () => [0x123456ff, 0xdcecffff, 0xf3f7ffff],
       getWorkingIndicator: () => null,
       setWorkingFrames: () => {},
       store,
-      getGeometry: (id) => readAgentCanvasGeometry(view.session, id),
+      getGeometry: geometry.read,
       captureGeometry: () => captureAgentCanvasGeometry(view.session),
       captureChanges: (isGrowing, oldGeometry) => {
-        const read = captureScenePresentation(view.session, isGrowing, oldGeometry);
+        const read = captureScenePresentation(
+          view.session,
+          isGrowing,
+          oldGeometry,
+          geometry.read,
+        );
         return (ids) => {
           readPresentation(ids);
           return read(ids);
@@ -282,8 +290,7 @@ it.each([
       getRootIds: () => readAgentCanvasRootIds(view.session),
       getFrameIds: (ids) => readAgentCanvasFrameIds(view.session, ids),
       getPageId: () => page.id,
-      subscribeGeometry: (listener) =>
-        page.sceneGraph.subscribeAll(() => listener()),
+      subscribeGeometry: geometry.subscribeInvalidation,
       subscribeCanonical: (listener) =>
         subscribeWorkspaceCanonicalActivity(doc, listener),
     });
@@ -334,6 +341,11 @@ it.each([
         });
       }
       if (!earlyReceipt) commit();
+      // Larger canonical writes integrate over several tasks. Stop at the
+      // receipt so the first-paint assertions still see the start of growth.
+      for (let elapsed = 0; !canonicalApplied && elapsed < 100; elapsed++)
+        await vi.advanceTimersByTimeAsync(1);
+      expect(canonicalApplied).toBe(true);
       for (const id of contentIds)
         expect(page.sceneGraph.getNode(id)).toBeDefined();
       expect(

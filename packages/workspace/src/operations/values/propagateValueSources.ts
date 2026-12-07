@@ -19,22 +19,26 @@
  */
 
 import { resolveSceneTarget, type SceneGraphLike } from '@repo/engine/scene';
+import { EditIntentRejectedError, planEditIntents } from '@repo/engine/operations';
 import type { ValueSource } from '@repo/engine/nodes';
 import {
   compositePropertySourceTargetForBinding,
   compositePropertySourceTargetForToken,
-  findReferences,
+  diffTokenResolutionEnvironments,
   isPropertySourceTarget,
   preparePropertySource,
   resolvePropertySourceNode,
+  type PropertySourceError,
   type PropertySourceResult,
   resolveAndWriteSource,
   asPureReference,
   type TokenPreviewOwner,
   type TokenPreviewSelection,
+  type TokenResolutionEnvironment,
   type TokenResolutionSnapshot,
   type TokenStore,
-  type TokenValue,
+  type TokenThemePair,
+  propertyTargetForBindingTarget,
 } from '@repo/engine/tokens';
 import { compositeSourceKey } from './compositeSourceKey';
 import type { ValueSourceWorkspace } from '../../design-document/WorkspaceSceneView';
@@ -43,6 +47,7 @@ import {
   type ConsumerAddress,
 } from '../../indexes/ValueSourceIndex';
 import type { WorkspaceMutationContext } from '../../mutations/WorkspaceMutationContext';
+import { writeInSlices, type SliceWriter, type WriteSlices } from '../writeInSlices';
 import { setPropertySource } from './setPropertySource';
 import {
   getNodeAwareResolutionSnapshot,
@@ -60,7 +65,30 @@ export interface ValueSourcePropagationOptions {
   ) => void;
 }
 
-export type ValueSourceResolutionSnapshot = ReadonlyMap<string, string>;
+export type ValueSourceResolutionSnapshot = TokenResolutionEnvironment;
+
+/** A binding the write declared whose layer refused it. */
+export interface DeclaredValueSourceRefusal {
+  readonly address: ConsumerAddress;
+  readonly error: EditIntentRejectedError;
+}
+
+/**
+ * Bindings the write itself declared that their layers refuse. Thrown once
+ * propagation has planned every declared binding, so a caller learns all of
+ * them from one attempt; it is the first refusal, so existing handlers of
+ * {@link EditIntentRejectedError} still see the action refused.
+ */
+export class DeclaredValueSourcesRejectedError extends EditIntentRejectedError {
+  readonly refusals: readonly DeclaredValueSourceRefusal[];
+
+  constructor(refusals: readonly DeclaredValueSourceRefusal[]) {
+    const first = refusals[0]!.error;
+    super(first.intent, first.decision);
+    this.name = 'DeclaredValueSourcesRejectedError';
+    this.refusals = refusals;
+  }
+}
 
 /**
  * Re-resolve every node whose value sources reference one of `changedPaths`.
@@ -90,9 +118,11 @@ export function consumersForChangedPaths(
 }
 
 /**
- * Re-resolve every indexed consumer. Use after a mode or environment switch,
- * where any authored source may resolve differently even without a changed
- * Token path. This walks the reverse index, never the document graph.
+ * Re-resolve every indexed consumer. A Token store change goes through
+ * `captureValueSourceResolutions` + `propagateChangedValueSources`, which fall
+ * back to this only when the change can move every value; this is for settling
+ * a document whose consumers were never resolved. Walks the reverse index,
+ * never the document graph.
  */
 export function propagateAllValueSources(
   doc: ValueSourceWorkspace,
@@ -102,73 +132,124 @@ export function propagateAllValueSources(
   return propagateConsumerValueSources(doc, mutation, doc.valueSourceIndex.getAllConsumers(), options);
 }
 
-/** Settle only the authored slots touched by an external document write. */
+/**
+ * Settle the given bindings. Propagation re-evaluates declarations the
+ * document already carries, so it never refuses the write that moved them: a
+ * binding whose layer no longer takes edits (an override on a layer its new
+ * source does not draw) keeps its last value and records why. Only a binding
+ * DECLARED by the same write, listed in `declared`, refuses it when its layer
+ * cannot take it — the declaration itself is the invalid input.
+ */
 export function propagateConsumerValueSources(
   doc: ValueSourceWorkspace,
   mutation: WorkspaceMutationContext,
   consumers: readonly ConsumerAddress[],
   options: ValueSourcePropagationOptions = {},
+  declared: readonly ConsumerAddress[] = [],
 ): readonly PropertySourceResult[] {
-  const { tokenStore } = doc;
-  const propertySourceResults: PropertySourceResult[] = [];
-  const consumersByPage = new Map<string, Map<string, ConsumerAddress>>();
-  for (const address of consumers) {
-    const consumers = consumersByPage.get(address.pageId);
-    const key = consumerAddressKey(address);
-    if (consumers) consumers.set(key, address);
-    else consumersByPage.set(address.pageId, new Map([[key, address]]));
-  }
-  for (const [pageId, consumers] of consumersByPage) {
-    if (!doc.getPage(pageId)) continue;
-    const graph = mutation.scene(pageId);
-    const preparedComposites = new Set<string>();
-    const resolvedConsumers: ConsumerAddress[] = [];
-    graph.batchUpdate(() => {
-      for (const address of consumers.values()) {
-        const results = resolveAndWriteConsumer(
-          doc,
-          mutation,
-          tokenStore,
-          graph,
-          address,
-          preparedComposites,
-          options,
-        );
-        propertySourceResults.push(...results);
-        if (results.some(({ ok }) => ok)) resolvedConsumers.push(address);
-      }
-    });
-    if (resolvedConsumers.length > 0) {
-      options.onConsumersResolved?.(pageId, graph, resolvedConsumers);
-    }
-  }
-  return propertySourceResults;
+  const work = prepareConsumerPropagation(doc, mutation, consumers, options, declared);
+  work.writeSlice(() => true);
+  return work.results;
 }
 
-/** Capture only the Token dependency state visible at each indexed consumer. */
+/** Resolve complete bindings in batches while keeping the caller's atomic action open. */
+export async function propagateConsumerValueSourcesInSlices(
+  doc: ValueSourceWorkspace,
+  mutation: WorkspaceMutationContext,
+  consumers: readonly ConsumerAddress[],
+  slices: WriteSlices,
+  options: ValueSourcePropagationOptions = {},
+  declared: readonly ConsumerAddress[] = [],
+): Promise<readonly PropertySourceResult[]> {
+  const work = prepareConsumerPropagation(doc, mutation, consumers, options, declared);
+  await writeInSlices(slices, work.writeSlice);
+  return work.results;
+}
+
+function prepareConsumerPropagation(
+  doc: ValueSourceWorkspace,
+  mutation: WorkspaceMutationContext,
+  consumers: readonly ConsumerAddress[],
+  options: ValueSourcePropagationOptions,
+  declared: readonly ConsumerAddress[],
+): { results: PropertySourceResult[]; writeSlice: SliceWriter } {
+  const declaredKeys = new Set(declared.map(consumerAddressKey));
+  const refusals: DeclaredValueSourceRefusal[] = [];
+  const consumersByPage = new Map<string, Map<string, ConsumerAddress>>();
+  for (const address of [...declared, ...consumers]) {
+    const page = consumersByPage.get(address.pageId);
+    const key = consumerAddressKey(address);
+    if (page) page.set(key, address);
+    else consumersByPage.set(address.pageId, new Map([[key, address]]));
+  }
+
+  const results: PropertySourceResult[] = [];
+  function* pageWriters(): Generator<SliceWriter, void, void> {
+    for (const [pageId, page] of consumersByPage) {
+      if (!doc.getPage(pageId)) continue;
+      const graph = mutation.scene(pageId);
+      const source = doc.getPage(pageId)!.sceneGraph;
+      const preparedComposites = new Set<string>();
+      const resolvedConsumers: ConsumerAddress[] = [];
+      const addresses = page.values();
+      let next = addresses.next();
+      yield (more) => {
+        // A peer may remove the page while an earlier slice yields.
+        if (doc.getPage(pageId)?.sceneGraph !== source) return false;
+        graph.batchUpdate(() => {
+          while (!next.done) {
+            const address = next.value;
+            const resolved = resolveAndWriteConsumer(
+              doc, mutation, doc.tokenStore, graph, address, preparedComposites, options,
+              declaredKeys.has(consumerAddressKey(address)) ? refusals : null,
+            );
+            results.push(...resolved);
+            if (resolved.some(({ ok }) => ok)) resolvedConsumers.push(address);
+            next = addresses.next();
+            if (!more()) break;
+          }
+        });
+        if (next.done && resolvedConsumers.length > 0) {
+          options.onConsumersResolved?.(pageId, graph, resolvedConsumers);
+        }
+        return !next.done;
+      };
+    }
+  }
+
+  const pages = pageWriters();
+  let current = pages.next();
+  return {
+    results,
+    writeSlice(more) {
+      while (!current.done) {
+        let hasBudget = true;
+        const remaining = current.value(() => (hasBudget = more()));
+        if (remaining) return true;
+        current = pages.next();
+        if (!hasBudget) break;
+      }
+      // Planning refuses before writing, so the refused bindings left nothing
+      // behind; the caller's atomic rolls back what the others wrote.
+      if (current.done && refusals.length > 0) throw new DeclaredValueSourcesRejectedError(refusals);
+      return !current.done;
+    },
+  };
+}
+
+/**
+ * Capture what every resolution context reads, before a Token Set, Token
+ * Theme, status, order or base-font-size change. O(Tokens), independent of
+ * how many consumers the document holds.
+ */
 export function captureValueSourceResolutions(
   doc: ValueSourceWorkspace,
   options: ValueSourcePropagationOptions = {},
 ): ValueSourceResolutionSnapshot {
-  const captured = new Map<string, string>();
-  for (const address of doc.valueSourceIndex.getAllConsumers()) {
-    const source = doc.valueSourceIndex.getSource(address);
-    if (!source) continue;
-    const snapshot = getNodeAwareResolutionSnapshot(
-      doc,
-      address.pageId,
-      address.sceneTarget,
-      options,
-    );
-    captured.set(
-      consumerAddressKey(address),
-      consumerResolutionFingerprint(source, snapshot),
-    );
-  }
-  return captured;
+  return doc.tokenStore.captureResolutionEnvironment(resolutionLens(options));
 }
 
-/** Re-resolve precisely the consumers whose effective Theme dependency state changed. */
+/** Re-resolve the consumers whose resolution inputs can differ since `before`. */
 export function propagateChangedValueSources(
   doc: ValueSourceWorkspace,
   mutation: WorkspaceMutationContext,
@@ -178,69 +259,120 @@ export function propagateChangedValueSources(
   return propagateConsumerValueSources(doc, mutation, consumersForChangedContext(doc, before, options), options);
 }
 
+/**
+ * The consumers reachable, through the reverse Token reference closure, from
+ * every path the change can make resolve differently in any context. Only a
+ * change that can move every value (the base font size, Token Theme validity)
+ * answers every consumer.
+ */
 export function consumersForChangedContext(
   doc: ValueSourceWorkspace,
   before: ValueSourceResolutionSnapshot,
   options: ValueSourcePropagationOptions = {},
 ): ConsumerAddress[] {
-  return doc.valueSourceIndex.getAllConsumers().filter((address) => {
-    const source = doc.valueSourceIndex.getSource(address);
-    if (!source) return false;
-    const key = consumerAddressKey(address);
-    if (!before.has(key)) return true;
-    const snapshot = getNodeAwareResolutionSnapshot(doc, address.pageId, address.sceneTarget, options);
-    return before.get(key) !== consumerResolutionFingerprint(source, snapshot);
-  });
+  const change = diffTokenResolutionEnvironments(
+    before,
+    doc.tokenStore.captureResolutionEnvironment(resolutionLens(options)),
+  );
+  if (change.kind === 'all') return [...doc.valueSourceIndex.getAllConsumers()];
+  const consumers = change.paths.size === 0 ? [] : consumersForChangedPaths(doc, new Set(change.paths), options);
+  if (change.themes) consumers.push(...consumersInTokenThemeScope(doc, nodesNamingTokenThemes(doc, change.themes)));
+  return consumers;
 }
 
-function consumerResolutionFingerprint(
-  source: ValueSource,
-  snapshot: TokenResolutionSnapshot,
-): string {
-  const dependencies: unknown[] = [];
-  const visited = new Set<string>();
-  const visit = (path: string): void => {
-    if (visited.has(path)) return;
-    visited.add(path);
-    const token = snapshot.flatContext.get(path);
-    dependencies.push([
-      path,
-      snapshot.enabledPaths.has(path),
-      token?.type ?? null,
-      token?.value ?? null,
-    ]);
-    if (!token) return;
-    for (const reference of referencesInTokenValue(token.value))
-      visit(reference);
-  };
-  for (const reference of findReferences(source.source)) visit(reference);
-  if (source.modifier) {
-    for (const value of Object.values(source.modifier)) {
-      if (typeof value === 'string') {
-        for (const reference of findReferences(value)) visit(reference);
-      }
+/**
+ * The nodes whose own Theme override names one of `themes` in its Group, or
+ * that carry an override for a layer's Theme naming one of their ids. Read
+ * from the component index, so pages whose graph is not loaded are not read.
+ */
+function nodesNamingTokenThemes(
+  doc: ValueSourceWorkspace,
+  themes: readonly TokenThemePair[],
+): { pageId: string; nodeId: string }[] {
+  const nodes = new Map<string, { pageId: string; nodeId: string }>();
+  for (const { groupId, themeId } of themes) {
+    for (const address of doc.componentRegistry.getThemeReferences(themeId)) {
+      const node = doc.getPage(address.pageId)?.sceneGraph.getNode(address.nodeId);
+      const own = node?.components.themeOverrides?.overrides[groupId] === themeId;
+      if (own || node?.components.instanceOverrides)
+        nodes.set(`${address.pageId}\u0000${address.nodeId}`, address);
     }
   }
-  return JSON.stringify(dependencies);
+  return [...nodes.values()];
 }
 
-function referencesInTokenValue(value: TokenValue): readonly string[] {
-  const references: string[] = [];
-  const visit = (candidate: unknown): void => {
-    if (typeof candidate === 'string') {
-      references.push(...findReferences(candidate));
-      return;
-    }
-    if (Array.isArray(candidate)) {
-      for (const item of candidate) visit(item);
-      return;
-    }
-    if (candidate && typeof candidate === 'object') {
-      for (const item of Object.values(candidate)) visit(item);
+/**
+ * The consumers whose Token Theme override chain can pass through `roots`:
+ * each root's subtree and, when that subtree sits in or holds a component set,
+ * every instance that renders the set — through its source or a slot swapped
+ * to it — transitively. Use after a node's own override or its place in the
+ * tree changes. Each node and set is visited once per call.
+ */
+export function consumersInTokenThemeScope(
+  doc: ValueSourceWorkspace,
+  roots: Iterable<{ readonly pageId: string; readonly nodeId: string }>,
+): ConsumerAddress[] {
+  const consumers: ConsumerAddress[] = [];
+  const queued = new Set<string>();
+  const covered = new Set<string>();
+  const climbed = new Set<string>();
+  const sets = new Set<string>();
+  const queue: { readonly pageId: string; readonly nodeId: string }[] = [];
+  const key = (pageId: string, nodeId: string) => `${pageId}\u0000${nodeId}`;
+  const enqueue = (address: { readonly pageId: string; readonly nodeId: string }) => {
+    const id = key(address.pageId, address.nodeId);
+    if (queued.has(id)) return;
+    queued.add(id);
+    queue.push(address);
+  };
+  const visitSet = (pageId: string, nodeId: string): void => {
+    const id = key(pageId, nodeId);
+    if (sets.has(id)) return;
+    sets.add(id);
+    for (const instance of doc.componentIndex.getInstances({ pageId, nodeId })) enqueue(instance);
+    for (const reference of doc.componentRegistry.getSwapReferences(nodeId)) {
+      // A set's instanceSwap default reaches every instance of that set.
+      if (doc.componentRegistry.getComponentSet(reference)) visitSet(reference.pageId, reference.nodeId);
+      else enqueue(reference);
     }
   };
-  visit(value);
-  return references;
+  for (const root of roots) enqueue(root);
+  for (let index = 0; index < queue.length; index++) {
+    const { pageId, nodeId } = queue[index]!;
+    const graph = doc.getPage(pageId)?.sceneGraph;
+    const root = graph?.getNode(nodeId);
+    if (!graph || !root) continue;
+    // Climb until an ancestor whose own chain an earlier node already climbed.
+    climbed.add(key(pageId, nodeId));
+    let parent = root.parentId === null ? undefined : graph.getNode(root.parentId);
+    while (parent) {
+      if (parent.components.componentSet) visitSet(pageId, parent.id);
+      if (climbed.has(key(pageId, parent.id))) break;
+      climbed.add(key(pageId, parent.id));
+      parent = parent.parentId === null ? undefined : graph.getNode(parent.parentId);
+    }
+    // Collect the subtree, skipping any part an earlier root already collected.
+    const stack = [nodeId];
+    while (stack.length > 0) {
+      const id = stack.pop()!;
+      if (covered.has(key(pageId, id))) continue;
+      covered.add(key(pageId, id));
+      const node = graph.getNode(id);
+      if (!node) continue;
+      if (node.components.componentSet) visitSet(pageId, id);
+      consumers.push(...doc.valueSourceIndex.getConsumersForNode(pageId, id));
+      const children = graph.getChildIds(id);
+      for (let child = children.length - 1; child >= 0; child--) stack.push(children[child]!);
+    }
+  }
+  return consumers;
+}
+
+function resolutionLens(options: ValueSourcePropagationOptions) {
+  return {
+    ...(options.excludePreviewOwner === undefined ? {} : { excludePreviewOwner: options.excludePreviewOwner }),
+    ...(options.previewSelection === undefined ? {} : { previewSelection: options.previewSelection }),
+  };
 }
 
 /**
@@ -302,11 +434,32 @@ export function reconcileAllPropertySourceDiagnostics(doc: ValueSourceWorkspace)
       authoredSource: source.source,
       tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
       environment: { baseFontSize: store.getBaseFontSize() },
+      preserveOverrides: compositeTarget !== null,
       ...(currentNode ? { currentNode } : {}),
       ...(source.modifier === undefined ? {} : { modifier: source.modifier }),
     });
-    if (result.ok) doc.propertySourceDiagnostics.resolve(address);
-    else doc.propertySourceDiagnostics.record(address, source, result.error);
+    if (!result.ok) {
+      doc.propertySourceDiagnostics.record(address, source, result.error);
+      continue;
+    }
+    // A layer the restored state no longer draws cannot take the value.
+    if (resolvedNode === undefined) {
+      doc.propertySourceDiagnostics.record(address, source, unwritableDiagnostic(address));
+      continue;
+    }
+    // A clean binding stays clean. A diagnosed one is cleared only when its
+    // layer takes the value and already holds what the binding produces, as
+    // the settle's planner decides. Otherwise the diagnostic says what is
+    // wrong now, never the cause the restored state no longer has.
+    if (doc.propertySourceDiagnostics.get(address) === undefined) continue;
+    const plan = planEditIntents(
+      { pageId: address.pageId, graph: page.sceneGraph, components: doc.componentIndex, reevaluation: true },
+      result.value.intents,
+      resolvedNode,
+    );
+    if (!plan.ok) doc.propertySourceDiagnostics.record(address, source, unwritableDiagnostic(address));
+    else if (plan.plans.length === 0) doc.propertySourceDiagnostics.resolve(address);
+    else doc.propertySourceDiagnostics.record(address, source, staleValueDiagnostic(address));
   }
 }
 
@@ -327,7 +480,10 @@ function resolveAndWriteConsumer(
   address: ConsumerAddress,
   preparedComposites: Set<string>,
   options: ValueSourcePropagationOptions,
+  /** Where a binding the write declared reports its refusal; `null` when carried. */
+  refusals: DeclaredValueSourceRefusal[] | null,
 ): readonly PropertySourceResult[] {
+  const declared = refusals !== null;
   const pageId = address.pageId;
   const nodeId =
     address.sceneTarget.kind === 'node'
@@ -362,31 +518,41 @@ function resolveAndWriteConsumer(
     const compositeKey = compositeSourceKey(address, entry.source, compositeTarget);
     if (!preparedComposites.has(compositeKey)) {
       preparedComposites.add(compositeKey);
-      const result = setPropertySource(doc, mutation, {
-        pageId,
-        sceneTarget: address.sceneTarget,
-        bindingTarget: compositeTarget,
-        preserveOverrides: true,
-        authoredSource: entry.source,
-        tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
-        ...(entry.modifier === undefined ? {} : { modifier: entry.modifier }),
-      });
-      propertySourceResults.push(result);
-      updateCompositeDiagnostics(doc, address, entry, result);
+      const result = settleUnlessUnwritable(doc, address, entry, refusals, () =>
+        setPropertySource(doc, mutation, {
+          pageId,
+          sceneTarget: address.sceneTarget,
+          bindingTarget: compositeTarget,
+          preserveOverrides: true,
+          reevaluation: !declared,
+          authoredSource: entry.source,
+          tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
+          ...(entry.modifier === undefined ? {} : { modifier: entry.modifier }),
+        }),
+      );
+      if (result) {
+        propertySourceResults.push(result);
+        updateCompositeDiagnostics(doc, address, entry, result);
+      } else {
+        // Another part of the composite may still be writable.
+        preparedComposites.delete(compositeKey);
+      }
     }
     return propertySourceResults;
   }
   if (propertyTarget && compositeTarget === null) {
-    propertySourceResults.push(
+    const result = settleUnlessUnwritable(doc, address, entry, refusals, () =>
       setPropertySource(doc, mutation, {
         pageId,
         sceneTarget: address.sceneTarget,
-        bindingTarget: propertyTarget!,
+        bindingTarget: propertyTarget,
         authoredSource: entry.source,
+        reevaluation: !declared,
         tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
         ...(entry.modifier === undefined ? {} : { modifier: entry.modifier }),
       }),
     );
+    if (result) propertySourceResults.push(result);
     return propertySourceResults;
   }
 
@@ -407,6 +573,47 @@ function resolveAndWriteConsumer(
     entry.subField,
   );
   return propertySourceResults;
+}
+
+/**
+ * Resolve one binding. A carried binding whose layer no longer takes edits
+ * keeps its last value and records why; a declared one (`refusals` given) is
+ * collected, and refuses the action once every declared binding is planned.
+ * Planning refuses before anything is written, so nothing is half-applied.
+ */
+function settleUnlessUnwritable(
+  doc: ValueSourceWorkspace,
+  address: ConsumerAddress,
+  source: ValueSource,
+  refusals: DeclaredValueSourceRefusal[] | null,
+  write: () => PropertySourceResult,
+): PropertySourceResult | null {
+  try {
+    return write();
+  } catch (error) {
+    if (!(error instanceof EditIntentRejectedError)) throw error;
+    if (refusals !== null) refusals.push({ address, error });
+    else doc.propertySourceDiagnostics.record(address, source, unwritableDiagnostic(address));
+    return null;
+  }
+}
+
+/** Why a carried binding keeps its last value: its layer refuses the write. */
+function unwritableDiagnostic(address: ConsumerAddress): PropertySourceError {
+  return {
+    code: 'incompatible-target-shape',
+    propertyTarget: propertyTargetForBindingTarget(address.bindingTarget),
+    message: 'This layer no longer takes edits; the value is kept as it was.',
+  };
+}
+
+/** Why a binding that resolves on a writable layer is still diagnosed: its value is out of date. */
+function staleValueDiagnostic(address: ConsumerAddress): PropertySourceError {
+  return {
+    code: 'stale-value',
+    propertyTarget: propertyTargetForBindingTarget(address.bindingTarget),
+    message: 'This layer holds an older value than its source; it updates on the next change to the source.',
+  };
 }
 
 function updateCompositeDiagnostics(

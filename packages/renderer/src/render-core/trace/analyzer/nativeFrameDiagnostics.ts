@@ -2,6 +2,8 @@ export interface NativeDiagnosticMetric {
   readonly id: number;
   readonly name: string;
   readonly unit: string;
+  /** Total declared by the first native profile catalog containing this metric. */
+  readonly addedInSampleTotal?: number;
 }
 
 export interface NativeMetricSummary {
@@ -249,7 +251,26 @@ export function analyzeNativeFrameDiagnostics(
   ) {
     throw new TypeError('native diagnostic metric catalog is invalid');
   }
-  const expectedShards = Math.ceil(catalog.length / SAMPLES_PER_SHARD);
+  // V2 published sampleTotal before its catalog acquired new metrics. Recover
+  // those exact catalogs while retaining strict shard and metric validation.
+  const original = catalog.filter(
+    (metric) => metric.addedInSampleTotal === undefined,
+  );
+  const layouts = new Map<number, readonly NativeDiagnosticMetric[]>([
+    [original.length, original],
+    [catalog.length, catalog],
+  ]);
+  for (const total of new Set(
+    catalog.map((metric) => metric.addedInSampleTotal),
+  )) {
+    if (total === undefined) continue;
+    const layout = catalog.filter(
+      (metric) => (metric.addedInSampleTotal ?? 0) <= total,
+    );
+    if (layout.length !== total)
+      throw new TypeError('native diagnostic catalog size is invalid');
+    layouts.set(total, layout);
+  }
   const mutableFrames = new Map<string, MutableFrame>();
   const nativeDurationByKey = new Map<string, number>();
   const summaryCoordinates = new Map<
@@ -325,6 +346,9 @@ export function analyzeNativeFrameDiagnostics(
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([key, frame]): NativeDiagnosticFrame => {
       const issues = [...frame.issues];
+      const declaredTotal = frame.shards.values().next().value?.sampleTotal;
+      const layout = layouts.get(declaredTotal ?? catalog.length) ?? catalog;
+      const expectedShards = Math.ceil(layout.length / SAMPLES_PER_SHARD);
       for (let shard = 1; shard <= expectedShards; shard++) {
         if (!frame.shards.has(shard))
           issues.push(`missing diagnostic shard ${shard}`);
@@ -339,10 +363,10 @@ export function analyzeNativeFrameDiagnostics(
         const expectedSize =
           shard < expectedShards
             ? SAMPLES_PER_SHARD
-            : catalog.length - SAMPLES_PER_SHARD * (expectedShards - 1);
-        if (chunk.sampleTotal !== catalog.length) {
+            : layout.length - SAMPLES_PER_SHARD * (expectedShards - 1);
+        if (chunk.sampleTotal !== layout.length) {
           issues.push(
-            `diagnostic shard ${shard} sampleTotal is ${chunk.sampleTotal ?? 'missing'}; expected ${catalog.length}`,
+            `diagnostic shard ${shard} sampleTotal is ${chunk.sampleTotal ?? 'missing'}; expected ${layout.length}`,
           );
         }
         if (shard <= expectedShards && chunk.samples.length !== expectedSize) {
@@ -361,7 +385,7 @@ export function analyzeNativeFrameDiagnostics(
         }
       }
       if (frame.shards.size > 0) {
-        for (const metric of catalog) {
+        for (const metric of layout) {
           if (!values.has(metric.id))
             issues.push(`missing diagnostic metric id ${metric.id}`);
         }
@@ -385,7 +409,9 @@ export function analyzeNativeFrameDiagnostics(
   const complete = frames.filter((frame) => frame.complete);
   const phasePercentiles = Object.fromEntries(
     catalog.flatMap((metric) => {
-      const values = complete.map((frame) => frame.metrics[metric.name]!);
+      const values = complete
+        .map((frame) => frame.metrics[metric.name])
+        .filter((value) => value !== undefined);
       return values.length
         ? [[metric.name, summarize(values, metric.unit)]]
         : [];

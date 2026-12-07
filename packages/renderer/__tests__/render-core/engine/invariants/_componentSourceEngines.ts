@@ -576,8 +576,19 @@ export function firstDifference(
     const ak = a[key] as Record<string, unknown>;
     const bk = b[key] as Record<string, unknown>;
     for (const id of new Set([...Object.keys(ak), ...Object.keys(bk)]))
-      if (JSON.stringify(ak[id]) !== JSON.stringify(bk[id]))
-        return `${key} ${id}: ${JSON.stringify(ak[id])} vs ${JSON.stringify(bk[id])}`;
+      if (stableJson(ak[id]) !== stableJson(bk[id]))
+        return `${key} ${id}: ${stableJson(ak[id])} vs ${stableJson(bk[id])}`;
   }
   return null;
+}
+
+/** Key order inside a patch is not observable: the engine compares by key. */
+function stableJson(value: unknown): string | undefined {
+  return JSON.stringify(value, (_key, inner: unknown) =>
+    inner && typeof inner === 'object' && !Array.isArray(inner)
+      ? Object.fromEntries(
+          Object.entries(inner).sort(([a], [b]) => (a < b ? -1 : 1)),
+        )
+      : inner,
+  );
 }

@@ -4,13 +4,13 @@ import {
   readTextFillRuns,
   resolveTextRange,
   captureTextRange,
+  type BaseNode,
   type ValueSource,
   type TextRange,
   type TextAbsoluteRange,
 } from '@repo/engine/nodes';
 import {
   resolveInstanceTree,
-  resolveSceneTarget,
   textRangeReferenceForTarget,
   sceneTargetKey,
   type ComponentIndexReader,
@@ -26,6 +26,10 @@ import {
 } from '@repo/engine/tokens';
 import { equalPaint, type Paint } from '@repo/paint';
 import { canonicalJsonStringify, generateId } from '@repo/shared';
+import {
+  finishSelectionWork,
+  walkSelectionSubtree,
+} from '../walkSelectionSubtree';
 
 export interface SelectionColorScope {
   readonly pageId: string;
@@ -115,52 +119,88 @@ export function selectionColorOccurrenceMatches(
   );
 }
 
+interface ColorTarget {
+  readonly target: SceneTarget;
+  readonly node: BaseNode;
+  readonly instance?: ResolvedSceneTarget;
+}
+
 /** Exact selected subtrees, including logical instance descendants, once each. */
-function resolveScope(
+function* resolveScope(
   input: SelectionColorScope,
-): readonly ResolvedSceneTarget[] {
-  const resolved = new Map<string, ResolvedSceneTarget>();
+): Generator<ColorTarget | undefined> {
+  const seenNodes = new Set<string>();
+  const seenLayers = new Set<string>();
   const trees = new Map<string, ReturnType<typeof resolveInstanceTree>>();
   const treeFor = (instanceId: string) => {
     if (!trees.has(instanceId))
       trees.set(instanceId, resolveInstanceTree({ ...input, instanceId }));
     return trees.get(instanceId);
   };
-  const add = (target: ResolvedSceneTarget) => {
-    if (target.node.components.appearance.visible)
-      resolved.set(sceneTargetKey(target.target), target);
+  const add = (target: ColorTarget) => {
+    if (!target.node.components.appearance.visible) return;
+    const address = target.target;
+    const seen = address.kind === 'node' ? seenNodes : seenLayers;
+    const key =
+      address.kind === 'node' ? address.nodeId : sceneTargetKey(address);
+    if (seen.has(key)) return;
+    seen.add(key);
+    return target;
   };
-  const walk = (target: SceneTarget): void => {
-    const key = sceneTargetKey(target);
-    if (resolved.has(key)) return;
+  for (const target of input.targets) {
     if (target.kind === 'instance-layer') {
+      if (seenLayers.has(sceneTargetKey(target))) continue;
+      yield;
       const tree = treeFor(target.instanceId);
       for (const layer of tree?.layers ?? []) {
         if (
           layer.layerPath.length >= target.layerPath.length &&
           target.layerPath.every((segment, i) => layer.layerPath[i] === segment)
         )
-          add(layer);
+          yield add({
+            target: layer.target,
+            node: layer.node,
+            instance: layer,
+          });
+        else yield;
       }
-      return;
+      continue;
     }
-    const node = input.graph.getNode(target.nodeId);
-    if (!node?.components.appearance.visible) return;
-    if (node.components.instance) {
-      const tree = treeFor(node.id);
-      if (tree) {
-        add(tree.root);
-        for (const layer of tree.layers) add(layer);
+    const physical = walkSelectionSubtree(
+      input.graph,
+      [target.nodeId],
+      (node) => {
+        if (!node.components.appearance.visible || seenNodes.has(node.id))
+          return 'skip';
+        return node.components.instance ? 'leaf' : 'branch';
+      },
+    );
+    for (const node of physical) {
+      if (!node) {
+        yield;
+      } else if (node.components.instance) {
+        yield;
+        const tree = treeFor(node.id);
+        if (tree) {
+          yield add({
+            target: tree.root.target,
+            node: tree.root.node,
+            instance: tree.root,
+          });
+          for (const layer of tree.layers)
+            yield add({
+              target: layer.target,
+              node: layer.node,
+              instance: layer,
+            });
+        }
+      } else {
+        // Paint inspection needs the canonical node and its address. Resolving
+        // world geometry for each physical descendant needlessly walks ancestors.
+        yield add({ target: { kind: 'node', nodeId: node.id }, node });
       }
-      return;
     }
-    const result = resolveSceneTarget({ ...input, target });
-    if (result) add(result);
-    for (const id of input.graph.getChildIds(node.id))
-      walk({ kind: 'node', nodeId: id });
-  };
-  for (const target of input.targets) walk(target);
-  return [...resolved.values()];
+  }
 }
 
 /** Ignore occurrence-local gradient stop handles when identifying a paint. */
@@ -217,7 +257,17 @@ function colorBucket(
 export function collectSelectionColors(
   input: SelectionColorScope,
 ): readonly SelectionColor[] {
-  const groups: ColorGroup[] = [];
+  return finishSelectionWork(collectSelectionColorSteps(input));
+}
+
+export function* collectSelectionColorSteps(
+  input: SelectionColorScope,
+): Generator<void, readonly SelectionColor[]> {
+  const groups: Record<SelectionColor['kind'], ColorGroup[]> = {
+    token: [],
+    style: [],
+    paint: [],
+  };
   const buckets = new Map<string, ColorGroup[]>();
   const sourceIdentities = new WeakMap<ValueSource, string>();
   const sameSource = (a: ValueSource | null, b: ValueSource | null) =>
@@ -280,18 +330,27 @@ export function collectSelectionColors(
       stopSources,
     };
     bucket.push(created);
-    groups.push(created);
+    groups[kind].push(created);
   };
   for (const resolved of resolveScope(input)) {
-    const { target, node } = resolved;
+    yield;
+    if (!resolved) continue;
+    const { target, node, instance } = resolved;
     for (const collection of ['fills', 'strokes'] as const) {
       if (collection === 'fills' && node.components.text) continue;
       const items =
         collection === 'fills'
           ? node.components.fills?.fills
           : node.components.strokes?.strokes;
-      items?.forEach((item, itemIndex) => {
-        if (!item.visible || item.paint.type === 'image' || item.paint.type === 'program') return;
+      if (!items) continue;
+      for (const [itemIndex, item] of items.entries()) {
+        yield;
+        if (
+          !item.visible ||
+          item.paint.type === 'image' ||
+          item.paint.type === 'program'
+        )
+          continue;
         const itemId = item.referenceId ?? generateId();
         const paintBinding: BindingTarget =
           collection === 'fills'
@@ -333,11 +392,12 @@ export function collectSelectionColors(
                   ] ?? null,
               ),
         );
-      });
+      }
     }
     const text = node.components.text;
     if (!text) continue;
-    const sourceFragment = textRangeReferenceForTarget(resolved) ?? text.doc;
+    const sourceFragment =
+      (instance && textRangeReferenceForTarget(instance)) ?? text.doc;
     const sourceText = textSchema.nodeFromJSON(
       textFragmentToPmJson(sourceFragment),
     ).textContent;
@@ -348,13 +408,20 @@ export function collectSelectionColors(
       text.doc,
       node.components.fills?.fills ?? [],
     )) {
+      yield;
       const displayedRange = { from: run.from, to: run.to };
       const range: TextRange =
         sourceText === textContent
           ? captureTextRange(sourceFragment, displayedRange)
           : displayedRange;
-      run.fills.forEach((fill, itemIndex) => {
-        if (!fill.visible || fill.paint.type === 'image' || fill.paint.type === 'program') return;
+      for (const [itemIndex, fill] of run.fills.entries()) {
+        yield;
+        if (
+          !fill.visible ||
+          fill.paint.type === 'image' ||
+          fill.paint.type === 'program'
+        )
+          continue;
         const itemId = fill.referenceId ?? generateId();
         const paintBinding: BindingTarget = {
           kind: 'fill',
@@ -420,11 +487,19 @@ export function collectSelectionColors(
                   sourceFor({ ...paintBinding, stopId: stop.id }) ?? null,
               ),
         );
-      });
+      }
     }
   }
-  const order = { token: 0, style: 1, paint: 2 };
-  return groups
-    .sort((a, b) => order[a.kind] - order[b.kind])
-    .map(({ source: _source, stopSources: _stopSources, ...color }) => color);
+  const result: SelectionColor[] = [];
+  for (const group of [groups.token, groups.style, groups.paint]) {
+    for (const {
+      source: _source,
+      stopSources: _stopSources,
+      ...color
+    } of group) {
+      result.push(color);
+      yield;
+    }
+  }
+  return result;
 }

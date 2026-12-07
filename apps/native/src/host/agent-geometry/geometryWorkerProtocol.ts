@@ -32,7 +32,7 @@ export type GeometryWorkerReply =
   | {
       type: 'result';
       id: number;
-      result: LocalAgentGeometryResult;
+      result: LocalAgentGeometryResult | null;
       cursor: NativeGeometryFontCursor | null;
     }
   | { type: 'primed'; id: number; cursor: NativeGeometryFontCursor | null }

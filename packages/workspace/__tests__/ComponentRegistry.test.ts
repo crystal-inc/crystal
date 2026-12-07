@@ -964,3 +964,37 @@ describe('ComponentRegistry', () => {
     });
   });
 });
+
+describe('Theme references', () => {
+  it('follows the Theme overrides a node names, its own or for an instance layer', () => {
+    const { graph } = freshGraph();
+    const registry = new ComponentRegistry();
+    graph.setHooks(registry.createHooksForPage('page', () => graph));
+    const named = (themeId: string) => registry.getThemeReferences(themeId).map(({ nodeId }) => nodeId).sort();
+    graph.addNode({ ...plainRect('own'), components: { ...plainRect('own').components, themeOverrides: { overrides: { scheme: 'dark' } } } });
+    graph.addNode({
+      ...plainRect('carrier'),
+      components: {
+        ...plainRect('carrier').components,
+        instanceOverrides: {
+          properties: [
+            {
+              layerPath: [componentLayerId('layer')],
+              property: { kind: 'component-field', component: 'themeOverrides', path: ['overrides'] },
+              value: { kind: 'value', value: { brand: 'dark' } },
+            },
+          ],
+        },
+      },
+    } as BaseNode);
+    expect(named('dark')).toEqual(['carrier', 'own']);
+
+    graph.updateComponent('own', 'themeOverrides', { overrides: { scheme: 'light' } });
+    expect(named('dark')).toEqual(['carrier']);
+    expect(named('light')).toEqual(['own']);
+    graph.removeComponent('own', 'themeOverrides');
+    graph.removeNode('carrier');
+    expect(named('dark')).toEqual([]);
+    expect(named('light')).toEqual([]);
+  });
+});

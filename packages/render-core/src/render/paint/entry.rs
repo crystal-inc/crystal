@@ -12,16 +12,17 @@ use crate::render::instances::InstanceProvider;
 use crate::render::lod::{path_simplify_threshold, LodFlags};
 use crate::render::programs::ProgramProvider;
 use crate::render::text::TextLayoutProvider;
+use crate::render::transform::local_matrix;
 use crate::render::viewport::Viewport;
 use crate::scene::modifiers::Modifiers;
-use crate::scene::paint_data::BlendMode;
-use crate::scene::shape::Kind;
+use crate::scene::paint_data::{BlendMode, Paint};
+use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
 use crate::scratch::{scratch_pool, Recycled, Reusable};
 use crate::tiles::grid::{Tile, TILE_SIZE};
 
-use super::cull::is_subpixel_leaf;
-use super::walk::{paint_subtree, ActivePath, PaintWalkError};
+use super::cull::{is_subpixel_leaf, rects_touch};
+use super::walk::{paint_subtree, ActivePath, PaintWalkError, RootPaintScope};
 use super::PaintPass;
 
 pub(crate) struct ViewportPaintPlan {
@@ -103,15 +104,48 @@ scratch_pool!(REGION_PENDING: Vec<(u32, Option<usize>)>);
 struct RegionPaintUnit {
     ancestor: Option<usize>,
     target: u32,
+    scope: RootPaintScope,
+    native_filters: bool,
 }
 
 struct RegionAncestor {
     id: u32,
     parent: Option<usize>,
+    native_filters: bool,
+    depth: usize,
+    world: Matrix,
 }
 
+// Every slice reopens its ancestor scopes. Keep the extra work introduced by
+// splitting a painted frame bounded even in deeply nested documents.
+const MAX_PAINTED_FRAME_SCOPE_DEPTH: usize = 16;
+
 impl RegionPaintPlan {
+    #[cfg(test)]
     pub(crate) fn new(relevant: &HashSet<u32>, pool: &ShapesPool) -> Self {
+        Self::build(relevant, pool, true, None)
+    }
+
+    pub(crate) fn for_tile(
+        relevant: &HashSet<u32>,
+        pool: &ShapesPool,
+        modifiers: &Modifiers,
+        origin: Tile,
+        dimensions: (u32, u32),
+        margin_px: i32,
+        factor: f32,
+    ) -> Self {
+        let pixel = 1.0 / factor;
+        let world = region_world(origin, dimensions, margin_px, factor).with_outset((pixel, pixel));
+        Self::build(relevant, pool, true, Some((world, modifiers)))
+    }
+
+    fn build(
+        relevant: &HashSet<u32>,
+        pool: &ShapesPool,
+        split_solid_frames: bool,
+        clipping: Option<(Rect, &Modifiers)>,
+    ) -> Self {
         let mut buffers = REGION_PLANS.acquire();
         let RegionPlanBuffers { tree, ancestors, units } = &mut *buffers;
         tree.rebuild(relevant, pool);
@@ -119,18 +153,56 @@ impl RegionPaintPlan {
         pending.extend(tree.children_of(ROOT_PARENT).iter().rev().map(|&id| (id, None)));
         while let Some((id, ancestor)) = pending.pop() {
             let children = tree.children_of(id);
-            if !region_container_is_sliceable(pool, id, children) {
+            let parent = ancestor.map(|index| &ancestors[index]);
+            let native_filters = parent.is_none_or(|parent| parent.native_filters);
+            let depth = parent.map_or(0, |parent| parent.depth + 1);
+            let can_split_body = split_solid_frames && depth < MAX_PAINTED_FRAME_SCOPE_DEPTH;
+            let shape = pool.get(id);
+            let sliceable = shape.filter(|shape| {
+                (native_filters || can_split_body)
+                    && sliceable_container(shape, children, can_split_body)
+            });
+            let Some(shape) = sliceable else {
                 units.push(RegionPaintUnit {
                     ancestor,
                     target: id,
+                    scope: RootPaintScope::Complete,
+                    native_filters,
                 });
                 continue;
+            };
+            let draw_body = !shape.fills.is_empty();
+            let mut world = Matrix::new_identity();
+            if let Some((tile_world, modifiers)) = clipping {
+                let local = modifiers.effective_local(shape);
+                world = parent.map_or(world, |parent| parent.world) * local_matrix(&local);
+                // A painted frame used to cull every nested clipping scope in
+                // the same walk. Do that before generating units for its children.
+                if (draw_body || !native_filters) && shape.kind == Kind::Frame && shape.clip_content {
+                    let bounds = world.map_rect(Rect::from_wh(local.w, local.h)).0;
+                    if !rects_touch(bounds, tile_world) {
+                        continue;
+                    }
+                }
+            }
+            if draw_body {
+                units.push(RegionPaintUnit {
+                    ancestor,
+                    target: id,
+                    scope: RootPaintScope::BodyOnly,
+                    native_filters: false,
+                });
             }
 
             let next_ancestor = ancestors.len();
             ancestors.push(RegionAncestor {
                 id,
                 parent: ancestor,
+                // Children that used to paint inside an atomic frame keep its
+                // Skia filter route and the region's blur extent.
+                native_filters: native_filters && !draw_body,
+                depth,
+                world,
             });
             pending.extend(
                 children
@@ -157,20 +229,43 @@ impl RegionPaintPlan {
     }
 }
 
-fn region_container_is_sliceable(pool: &ShapesPool, id: u32, children: &[u32]) -> bool {
-    pool.get(id).is_some_and(|shape| {
-        shape.visible
-            && !children.is_empty()
-            && matches!(shape.kind, Kind::Frame | Kind::Section | Kind::Group)
-            && shape.opacity == 1.0
-            && shape.blend_mode == BlendMode::PassThrough
-            && shape.fills.is_empty()
-            && shape.strokes.is_empty()
-            && shape.effects.is_empty()
-            && shape.image.is_none()
-            && shape.text.is_none()
-            && shape.instance_variant.is_none()
-    })
+/// A pass-through scope can restore after its own static background and resume
+/// later with its children under the same transform and clip. Composited scopes
+/// still own an uninterrupted subtree.
+fn sliceable_container(
+    shape: &Shape,
+    children: &[u32],
+    split_solid_frames: bool,
+) -> bool {
+    shape.visible
+        && !children.is_empty()
+        && matches!(shape.kind, Kind::Frame | Kind::Section | Kind::Group)
+        && shape.opacity == 1.0
+        && shape.blend_mode == BlendMode::PassThrough
+        && (shape.fills.is_empty()
+            || (split_solid_frames
+                && shape.fills.iter().all(|fill| matches!(fill.paint, Paint::Solid { .. }))))
+        && shape.strokes.is_empty()
+        && shape.effects.is_empty()
+        && shape.image.is_none()
+        && shape.text.is_none()
+        && shape.instance_variant.is_none()
+}
+
+fn region_unit_at(
+    plan: Option<&RegionPaintPlan>,
+    pool: &dyn ShapeSource,
+    index: usize,
+    ancestors: &mut Vec<u32>,
+) -> (u32, RootPaintScope, bool) {
+    if let Some(plan) = plan {
+        let unit = &plan.buffers.units[index];
+        plan.write_ancestors(unit.ancestor, ancestors);
+        (unit.target, unit.scope, unit.native_filters)
+    } else {
+        ancestors.clear();
+        (pool.children_of(ROOT_PARENT)[index], RootPaintScope::Complete, true)
+    }
 }
 
 /// Paint one tile of the scene into `canvas`.
@@ -251,7 +346,9 @@ pub(crate) fn paint_region(
     fast_mode: bool,
     relevant: Option<&HashSet<u32>>,
 ) {
-    let plan = relevant.map(|ids| RegionPaintPlan::new(ids, pool));
+    // A synchronous paint can keep each filled frame's clip open across all its
+    // children. Only continuations need to reopen it at authored-unit boundaries.
+    let plan = relevant.map(|ids| RegionPaintPlan::build(ids, pool, false, None));
     paint_region_root_slice(
         canvas,
         origin_tile,
@@ -277,9 +374,8 @@ pub(crate) fn paint_region(
 /// Paint an authored-order slice of the region's independent work units. The caller
 /// owns the lifetime of `plan` and the backing surface. Passing `clear = true`
 /// starts a fresh region; later slices use `false` and accumulate onto the same
-/// surface. A unit is either a top-level root or a descendant of an empty,
-/// pass-through container. Every unit restores all of its opacity, blend, clip,
-/// and effect layers before the next one starts.
+/// surface. Units can include a pass-through container's static background and
+/// the children it clips. Every unit restores its canvas scope before yielding.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_region_root_slice(
     canvas: &Canvas,
@@ -422,16 +518,7 @@ fn paint_region_root_slice_inner(
         // ADAPTIVE BLEED (P1): the cull rect covers the tile PLUS the bleed
         // margin — content in the margin band must paint into the scratch so
         // an edge-crossing layer blur samples it (margin 0 = the exact tile).
-        tile_world: {
-            let inv = 1.0 / factor;
-            Rect::new(
-                col as f32 * TILE_SIZE * inv,
-                row as f32 * TILE_SIZE * inv,
-                (col as f32 + tiles_w as f32) * TILE_SIZE * inv,
-                (row as f32 + tiles_h as f32) * TILE_SIZE * inv,
-            )
-            .with_outset((margin_px as f32 / factor, margin_px as f32 / factor))
-        },
+        tile_world: region_world(origin_tile, (tiles_w, tiles_h), margin_px, factor),
         factor,
         // HELD LOD flags (computed once per frame in `render()` WITH hysteresis,
         // see render/lod.rs). The held flags replace the old raw per-tile
@@ -507,14 +594,7 @@ fn paint_region_root_slice_inner(
         // that culling can prove need no pixels. Advance before any early skip
         // so an all-subpixel slice still makes forward progress.
         next = index + 1;
-        let root = if let Some(plan) = plan {
-            let unit = &plan.buffers.units[index];
-            plan.write_ancestors(unit.ancestor, &mut ancestor_ids);
-            unit.target
-        } else {
-            ancestor_ids.clear();
-            pool.children_of(ROOT_PARENT)[index]
-        };
+        let (root, root_scope, _) = region_unit_at(plan, pool, index, &mut ancestor_ids);
         // SUB-PIXEL LEAF SKIP (8c.2) — mirrors the per-child prune in
         // `paint_subtree`: a root-level leaf below one device pixel is dropped
         // before it's visited.
@@ -523,7 +603,7 @@ fn paint_region_root_slice_inner(
                 continue;
             }
         }
-        let _ = paint_region_unit(canvas, &pass, &ancestor_ids, root, &identity, &mut active);
+        let _ = paint_region_unit(canvas, &pass, &ancestor_ids, root, &identity, &mut active, root_scope);
         debug_assert!(active.is_empty());
         if super::save_layer_count().saturating_sub(cost_start) >= max_save_layers {
             break;
@@ -534,6 +614,17 @@ fn paint_region_root_slice_inner(
     next
 }
 
+fn region_world((col, row): Tile, (width, height): (u32, u32), margin_px: i32, factor: f32) -> Rect {
+    let inv = 1.0 / factor;
+    Rect::new(
+        col as f32 * TILE_SIZE * inv,
+        row as f32 * TILE_SIZE * inv,
+        (col as f32 + width as f32) * TILE_SIZE * inv,
+        (row as f32 + height as f32) * TILE_SIZE * inv,
+    )
+    .with_outset((margin_px as f32 / factor, margin_px as f32 / factor))
+}
+
 fn paint_region_unit(
     canvas: &Canvas,
     pass: &PaintPass<'_>,
@@ -541,11 +632,12 @@ fn paint_region_unit(
     target: u32,
     identity: &Matrix,
     active: &mut ActivePath,
+    root_scope: RootPaintScope,
 ) -> Result<(), PaintWalkError> {
     let Some(scope) = super::filtered::UnitScope::new(pass, ancestors, identity) else {
         return Ok(());
     };
-    scope.paint(canvas, pass, target, active)
+    scope.paint(canvas, pass, target, active, root_scope)
 }
 
 /// Paint the visible scene directly into the screen canvas in one ordered pass.
@@ -1192,14 +1284,7 @@ fn paint_filtered_units(
             if cursor > first && started.elapsed() >= slice_time {
                 break;
             }
-            let id = if let Some(plan) = plan {
-                let unit = &plan.buffers.units[cursor];
-                plan.write_ancestors(unit.ancestor, &mut ancestors);
-                unit.target
-            } else {
-                ancestors.clear();
-                pass.pool.children_of(ROOT_PARENT)[cursor]
-            };
+            let (id, root_scope, native_filters) = region_unit_at(plan, pass.pool, cursor, &mut ancestors);
             if pass
                 .pool
                 .get(id)
@@ -1220,17 +1305,22 @@ fn paint_filtered_units(
                 cursor += 1;
                 continue;
             };
-            match super::filtered::prepare(
-                canvas,
-                pass,
-                scope,
-                id,
-                ctx,
-                executor,
-                sources
-                    .first()
-                    .map(|s: &super::filtered::PreparedSource| &s.plan),
-            ) {
+            let preparation = if native_filters {
+                super::filtered::prepare(
+                    canvas,
+                    pass,
+                    scope,
+                    id,
+                    ctx,
+                    executor,
+                    sources
+                        .first()
+                        .map(|s: &super::filtered::PreparedSource| &s.plan),
+                )
+            } else {
+                Ok(Preparation::Ordinary(scope))
+            };
+            match preparation {
                 Ok(Preparation::Filtered(source)) => {
                     if sources.is_empty() {
                         batch_start = cursor;
@@ -1252,7 +1342,7 @@ fn paint_filtered_units(
                     if !sources.is_empty() {
                         break;
                     }
-                    let _ = scope.paint(canvas, pass, id, &mut active);
+                    let _ = scope.paint(canvas, pass, id, &mut active, root_scope);
                     next = cursor + 1;
                     cursor += 1;
                     if super::save_layer_count().saturating_sub(cost_start) >= max_layers {

@@ -136,6 +136,7 @@ it('keeps the chat resize handle reachable from both sides of the boundary', asy
       initialSessionId: 'chat-1',
       children: createElement(Chat),
     }),
+    { routed: true },
   );
   await applyUtilities();
   const chat = screen.getByRole('region', { name: 'Chat' });

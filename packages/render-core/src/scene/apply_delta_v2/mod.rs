@@ -115,11 +115,7 @@ pub fn parse_text_section(buf: &[u8]) -> Result<crate::text::doc::TextData, Delt
     text::parse_text(&mut cursor)
 }
 
-/// Validate the header, then apply every record to `pool`. A BULK header
-/// clears the pool first (full reset). Header-level failures (magic/version)
-/// return `Err` before any mutation; a RECORD-level failure mid-buffer leaves
-/// the records before it applied — fail-fast callers re-bulk after an error.
-pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta, DeltaError> {
+fn decode_header(buf: &[u8]) -> Result<(u32, bool), DeltaError> {
     if buf.len() < HEADER_SIZE {
         return Err(DeltaError::Truncated);
     }
@@ -136,9 +132,20 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
 
     let count = u32_at(buf, HEADER_OFFSET_COUNT);
     let flags = u16_at(buf, HEADER_OFFSET_FLAGS);
+    Ok((count, flags & HEADER_FLAG_BULK != 0))
+}
 
-    // BULK = full reset: drop everything before applying the new buffer.
-    let bulk = flags & HEADER_FLAG_BULK != 0;
+#[cfg(all(feature = "metal", not(target_os = "emscripten")))]
+pub(crate) fn replaces_scene(buf: &[u8]) -> bool {
+    decode_header(buf).is_ok_and(|(_, bulk)| bulk)
+}
+
+/// Validate the header, then apply every record to `pool`. A BULK header
+/// clears the pool first (full reset). Header-level failures (magic/version)
+/// return `Err` before any mutation; a RECORD-level failure mid-buffer leaves
+/// the records before it applied — fail-fast callers re-bulk after an error.
+pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta, DeltaError> {
+    let (count, bulk) = decode_header(buf)?;
     if bulk {
         pool.clear();
     }

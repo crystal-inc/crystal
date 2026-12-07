@@ -1,6 +1,9 @@
 //! Thread-safe native render host and its ordered render-loop protocol.
 
 mod animation_pacing;
+#[cfg(target_os = "macos")]
+mod camera_gesture;
+mod camera_presentation;
 mod export_replies;
 mod frame_commit;
 #[cfg(debug_assertions)]
@@ -22,6 +25,13 @@ mod presentation;
 mod surface_reads;
 mod thread_priority;
 
+#[cfg(target_os = "macos")]
+pub use camera_gesture::{CameraMotion, CAMERA_EVENT_CLOCK_MARGIN_MS};
+pub use camera_presentation::{CameraActivation, CameraPresentation};
+pub(crate) use camera_presentation::{CameraOrder, CameraPose};
+#[cfg(target_os = "macos")]
+pub(crate) use thread_priority::mark_render_thread as mark_presentation_thread;
+
 pub use crate::trace::{
     decode_frame_commit_reply, FrameCommitOutcome, FrameCommitReply, FrameDemand,
     PresentedVisualIdentity, FRAME_COMMIT_REPLY_BYTES, FRAME_COMMIT_REPLY_FLAG_PROGRAM_POINTER_LIVE,
@@ -32,7 +42,10 @@ pub use frame_commit::{
     FRAME_ERR_CONTEXT, FRAME_ERR_MAGIC, FRAME_ERR_TRUNCATED, FRAME_ERR_UNKNOWN_TAG,
     FRAME_ERR_VERSION, FRAME_MAGIC,
 };
-pub use frame_target::{FramePresentOutcome, FrameTarget, OffscreenTarget};
+pub use frame_target::{
+    CameraAdmission, CameraDisplayObserver, CameraFrameAdmission, FramePresentOutcome,
+    FrameTarget, OffscreenTarget,
+};
 pub use gpu_metrics::{
     GpuFrameSpan, GpuTimingDrain, NativeGpuMetrics, GPU_TIMING_MEASURED, GPU_TIMING_UNSUPPORTED,
     GPU_TIMING_WARMING_UP, NATIVE_GPU_METRICS_BYTES, NATIVE_GPU_METRICS_MAGIC,

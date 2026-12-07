@@ -48,7 +48,6 @@ function conversationValue(
       syncDraftAttachments: vi.fn(),
       attachLink: vi.fn(),
       removeAttachment: vi.fn(),
-      undoTurn: vi.fn(async () => {}),
       retryConnection: vi.fn(),
       retryTurn: vi.fn(async () => true),
       selectModel: vi.fn(),
@@ -60,7 +59,6 @@ function conversationValue(
     meta: {
       sessionId: 's1',
       retryableTurnId: null,
-      undoableTurnIds: new Set(),
       renderLookImage: (ref) => ref,
     },
   };

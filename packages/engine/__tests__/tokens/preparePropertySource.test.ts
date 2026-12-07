@@ -917,3 +917,70 @@ describe('a no-op arithmetic term cannot step around a Property policy', () => {
     });
   });
 });
+
+describe('typography refresh', () => {
+  const values = new Map<string, TokenValue>([
+    ['font', { type: 'fontFamily', source: 'Inter' }],
+    ['size', { type: 'fontSize', source: '20' }],
+    ['weight', { type: 'fontWeight', source: '500' }],
+    ['strong', { type: 'fontWeight', source: '700' }],
+    ['leading', { type: 'lineHeight', source: '140%' }],
+    ['tracking', { type: 'letterSpacing', source: '0%' }],
+    [
+      'type',
+      {
+        type: 'typography',
+        parts: {
+          fontFamily: '{font}',
+          fontSize: '{size}',
+          fontWeight: '{weight}',
+          lineHeight: '{leading}',
+          letterSpacing: '{tracking}',
+        },
+      },
+    ],
+  ]);
+  const prepare = (preserveOverrides: boolean) => {
+    const node = createTestNode('text');
+    node.components.valueSources = {
+      sources: {
+        'text:fontFamily': { source: '{type}', subField: 'fontFamily' },
+        'text:fontSize': { source: '{type}', subField: 'fontSize' },
+        'text:lineHeight': { source: '{type}', subField: 'lineHeight' },
+        'text:letterSpacing': { source: '{type}', subField: 'letterSpacing' },
+        // The layer overrode one leg of the composite with its own Token.
+        'text:fontWeight': { source: '{strong}' },
+      },
+    };
+    return preparePropertySource({
+      sceneTarget: { kind: 'node', nodeId: node.id },
+      bindingTarget: { kind: 'composite', property: 'text.typography' },
+      authoredSource: '{type}',
+      tokenSnapshot: { values, enabledPaths: new Set(values.keys()) },
+      environment: { baseFontSize: 16 },
+      currentNode: node,
+      preserveOverrides,
+    });
+  };
+  const touchesWeight = (result: ReturnType<typeof prepare>) =>
+    result.ok &&
+    result.value.intents.some((intent) =>
+      JSON.stringify(intent).includes('fontWeight'),
+    );
+
+  it('follows only the legs still bound to the composite, keeping an overridden one', () => {
+    const result = prepare(true);
+    expect(result).toMatchObject({
+      ok: true,
+      value: { resolvedValue: { fontFamily: 'Inter', fontSize: 20 } },
+    });
+    expect(
+      result.ok && 'fontWeight' in (result.value.resolvedValue as object),
+    ).toBe(false);
+    expect(touchesWeight(result)).toBe(false);
+  });
+
+  it('an explicit apply still replaces the override', () => {
+    expect(touchesWeight(prepare(false))).toBe(true);
+  });
+});

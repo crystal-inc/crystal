@@ -25,7 +25,7 @@ export function BehaviorAggregateRow({
 }: {
   row: AggregatedBehaviorRow;
   onSelect: () => void;
-  onRemove: () => void;
+  onRemove?: () => void;
 }) {
   const count = row.owners.length;
   const title = row.title || 'Untitled';
@@ -51,6 +51,7 @@ export function BehaviorAggregateRow({
                     variant='compact'
                     tooltip='Remove broken behavior'
                     ariaLabel={`Remove broken behavior on ${ownerName}`}
+                    disabled={!onRemove}
                     onClick={onRemove}
                   />
                 )}

@@ -343,6 +343,8 @@ function pushListSteps(
 export function captureYjsTransaction(
   transaction: Y.Transaction,
   rootNames: ReadonlyMap<AnyType, string>,
+  /** Only these map properties are captured (nothing else) when given. */
+  keepProperty?: (entity: HistoryEntityPath, key: string) => boolean,
 ): HistoryStep[] {
   const steps: HistoryStep[] = [];
   let removalRecord: Removal | null = null;
@@ -359,13 +361,16 @@ export function captureYjsTransaction(
     if (type._item?.deleted) continue;
     const location = locate(type, rootNames);
     if (location === null) continue;
+    if (keepProperty && (location.kind === 'body' || !(type instanceof Y.Map)))
+      continue;
     if (location.kind === 'body') {
       bodies.set(location.path.join('\u0001'), location.path);
       continue;
     }
     if (type instanceof Y.Map) {
       for (const key of keys) {
-        if (key === null) continue;
+        if (key === null || (keepProperty && !keepProperty(location.path, key)))
+          continue;
         const latest = type._map.get(key);
         const after = latest && !latest.deleted ? latest : null;
         const before = itemBefore(latest, transaction);
@@ -612,6 +617,13 @@ export interface YjsHistoryRecorderOptions {
   readonly accepts: (transaction: Y.Transaction) => boolean;
   readonly onBatch: (batch: HistoryBatch, transaction: Y.Transaction) => void;
   /**
+   * Capture only the map properties this keeps (null: everything), so a
+   * transaction history barely follows is not decoded whole.
+   */
+  readonly keepProperty?: (
+    transaction: Y.Transaction,
+  ) => ((entity: HistoryEntityPath, key: string) => boolean) | null;
+  /**
    * Keep what `transaction` deleted from garbage collection so a recorded
    * removal can still be restored; the batch then carries the
    * {@link HistoryRetention} to release once history no longer needs it.
@@ -635,7 +647,11 @@ export function attachYjsHistoryRecorder(
   const retainer = new YjsDeletionRetainer(ydoc, [...options.roots.values()]);
   const record = (transaction: Y.Transaction) => {
     if (!options.accepts(transaction)) return;
-    const steps = captureYjsTransaction(transaction, rootNames);
+    const steps = captureYjsTransaction(
+      transaction,
+      rootNames,
+      options.keepProperty?.(transaction) ?? undefined,
+    );
     const retention = options.retainDeletions?.(transaction)
       ? retainer.retain(transaction)
       : undefined;

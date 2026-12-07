@@ -4,7 +4,7 @@ import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import {
   useCanvasTokensActions,
   useCanvasTokensRequested,
-  useSceneRootIds,
+  useSceneHasRootNodes,
 } from '@/features/editor/core/hooks';
 import {
   EDITOR_STORAGE_KEYS,
@@ -102,7 +102,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
   });
   const sharedLayers = useSharedLayers();
   const mainTokens = useMainTokensEligibility();
-  const rootLayerIds = useSceneRootIds();
+  const hasRootNodes = useSceneHasRootNodes();
   // A sibling can move a module without resizing it, changing its drag range.
   const [columnLayoutVersion, setColumnLayoutVersion] = useState(0);
   const reportColumnLayout = useCallback(
@@ -112,7 +112,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
   const showLayers = onPage || sharedLayers.showsSide;
   const layersHaveContent = sharedLayers.showsSide
     ? sharedLayers.sideHasLayers
-    : rootLayerIds.length > 0;
+    : hasRootNodes;
   const canvasTokensRequested = useCanvasTokensRequested();
   const { dismiss: dismissCanvasTokens } = useCanvasTokensActions();
   // Asked for, and the panel not already doing the job. The ask comes first:
@@ -404,7 +404,9 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
                   style={{ paddingBottom: LAYERS_CONTENT_BOTTOM_PADDING }}
                 >
                   <TooltipSizeProvider size='compact'>
-                    <SharedLayers contentRef={layersTreeRef} />
+                    <ReactProfilerBoundary id='layers'>
+                      <SharedLayers contentRef={layersTreeRef} />
+                    </ReactProfilerBoundary>
                   </TooltipSizeProvider>
                 </div>
               ) : null}

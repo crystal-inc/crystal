@@ -86,7 +86,7 @@ impl<T> TexturePool<T> {
         self.budget_bytes
     }
 
-    /// Experiment-only target update. Existing surfaces stay owned until normal
+    /// Move the byte target. Existing surfaces stay owned until normal
     /// acquisition/pressure eviction; setting a target is not proof of release.
     pub(crate) fn set_budget_bytes(&mut self, bytes: usize) {
         self.budget_bytes = bytes;

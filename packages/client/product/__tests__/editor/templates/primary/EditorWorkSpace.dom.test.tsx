@@ -11,6 +11,10 @@ import { EditorTabsProvider } from '@/features/editor/core/hooks/useEditorTabs';
 import type { CanvasResourceDescriptor } from '@/features/editor/core/editor-space/editorSpace';
 import type { EditorPane } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
+import {
+  setPendingEditorPrompt,
+  takePendingEditorPrompt,
+} from '@/features/editor/core/pending-prompt/pendingEditorPrompt';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { resetE2EEditorTransientState } from '@/features/e2e-fixtures/editorTransientStateReset';
 import { renderWithProductData } from '../../../_test-utils';
@@ -35,7 +39,7 @@ const pageView = vi.hoisted(() => ({
     activePageId: 'page-1',
   },
 }));
-const sceneRootIds = vi.hoisted(() => ({ current: [] as string[] }));
+const sceneHasRootNodes = vi.hoisted(() => ({ current: false }));
 const spaceView = vi.hoisted(() => ({
   current: null as { anchor: string; panes: readonly EditorPane[] } | null,
 }));
@@ -109,7 +113,7 @@ vi.mock('@/features/editor/core/hooks', () => ({
     own: false,
     setBackground: vi.fn(),
   }),
-  useSceneRootIds: () => sceneRootIds.current,
+  useSceneHasRootNodes: () => sceneHasRootNodes.current,
   useSelectedIds: () => [],
   useSelectionActions: () => ({ setSelection: vi.fn() }),
   useSceneGraph: () => null,
@@ -134,6 +138,9 @@ vi.mock('@/features/editor/ui/editor', async () => {
     },
   };
 });
+vi.mock('@/features/editor/ui/empty-canvas/EmptyCanvasIntro', () => ({
+  EmptyCanvasIntro: () => null,
+}));
 vi.mock('@/features/editor/ui/layers', () => ({
   Layers: {
     Provider: ({ children }: { children: React.ReactNode }) => children,
@@ -158,17 +165,22 @@ vi.mock('@/features/tokens/panel', () => ({
 }));
 vi.mock('@/features/editor/templates/primary/Toolbar', () => ({
   PrimaryToolbar: ({
+    forceAiOpen,
     onSubmitAiPrompt,
   }: {
+    forceAiOpen: boolean;
     onSubmitAiPrompt(content: string): boolean;
   }) => (
-    <button
-      type='button'
-      style={{ pointerEvents: 'auto' }}
-      onClick={() => onSubmitAiPrompt('Build a pricing page')}
-    >
-      Send canvas prompt
-    </button>
+    <>
+      {forceAiOpen && <input aria-label='Toolbar AI prompt' />}
+      <button
+        type='button'
+        style={{ pointerEvents: 'auto' }}
+        onClick={() => onSubmitAiPrompt('Build a pricing page')}
+      >
+        Send canvas prompt
+      </button>
+    </>
   ),
 }));
 vi.mock('@/features/editor/templates/primary/PropertiesPanel', () => ({
@@ -196,24 +208,73 @@ function TestEditor() {
   );
 }
 
-function renderEditor(fake = createFakeAgentSessionService()) {
+function renderEditor(
+  fake = createFakeAgentSessionService(),
+  setup?: NonNullable<Parameters<typeof renderWithProductData>[1]>['setup'],
+) {
   return renderWithProductData(<TestEditor />, {
     agentService: fake.service,
     workspaceId: 'workspace-1',
+    setup,
   }).then((result) => ({ ...result, fake }));
 }
 
 afterEach(() => {
   cleanup();
+  takePendingEditorPrompt('workspace-1');
   localStorage.clear();
   vi.clearAllMocks();
   useViewportStore.getState().resetViewport();
-  pageView.current.pages[0]!.emptyCanvasIntroPending = false;
-  sceneRootIds.current = [];
+  pageView.current = {
+    pages: [{ id: 'page-1', name: 'Page 1', emptyCanvasIntroPending: false }],
+    activePageId: 'page-1',
+  };
+  sceneHasRootNodes.current = false;
   spaceView.current = null;
 });
 
 describe('editor work space', () => {
+  it('auto-opens the toolbar prompt on an empty canvas opened directly', async () => {
+    pageView.current.pages[0]!.emptyCanvasIntroPending = true;
+    await renderEditor();
+
+    expect(
+      screen.getByRole('textbox', { name: 'Toolbar AI prompt' }),
+    ).toBeTruthy();
+  });
+
+  it('hands off the dashboard prompt without auto-opening the toolbar prompt on its page', async () => {
+    pageView.current.pages[0]!.emptyCanvasIntroPending = true;
+    const fake = createFakeAgentSessionService();
+    const { rerender } = await renderEditor(fake, (doc) => {
+      setPendingEditorPrompt(doc.id, 'Build a landing page');
+    });
+    const toolbarPrompt = () =>
+      screen.queryByRole('textbox', { name: 'Toolbar AI prompt' });
+    expect(toolbarPrompt()).toBeNull();
+
+    await waitFor(() =>
+      expect(fake.service.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'Build a landing page' }),
+      ),
+    );
+    expect(screen.getByRole('region', { name: 'Chat' })).toBeTruthy();
+    expect(toolbarPrompt()).toBeNull();
+
+    pageView.current.pages.push({
+      id: 'page-2',
+      name: 'Page 2',
+      emptyCanvasIntroPending: true,
+    });
+    pageView.current.activePageId = 'page-2';
+    rerender(<TestEditor />);
+    expect(toolbarPrompt()).toBeTruthy();
+
+    pageView.current.activePageId = 'page-1';
+    rerender(<TestEditor />);
+    expect(toolbarPrompt()).toBeNull();
+  });
+
   it('opens the Agents list outside the canvas and supports toggle, focus return and lifetime reset', async () => {
     const { user } = await renderEditor();
     const titlebar = screen.getByRole('banner', { name: 'Editor titlebar' });

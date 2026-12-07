@@ -44,34 +44,24 @@ async function chatElement(selector: string): Promise<WebdriverIO.Element> {
   return matches[0]!;
 }
 
-async function toolCardLabels(): Promise<readonly string[]> {
-  const cards = await findAllElements<WebdriverIO.Element>(
-    browser,
-    'section[aria-label="AI conversation"] details[aria-label]',
+async function completedRunTime(): Promise<string> {
+  let duration = '';
+  await waitUntil(
+    async () => {
+      const [timer] = await findAllElements<WebdriverIO.Element>(
+        browser,
+        'section[aria-label="AI conversation"] [role="timer"]',
+      );
+      duration = timer ? (await timer.getText()).replace(/\s+/g, ' ').trim() : '';
+      return /^Worked for (?:\d+s|\d+m \d+s)$/.test(duration);
+    },
+    { description: 'the completed turn duration', timeout: TURN_TIMEOUT_MS },
   );
-  const labels: string[] = [];
-  for (const card of cards)
-    labels.push((await card.getAttribute('aria-label')) ?? '');
-  return labels;
+  return duration;
 }
 
-async function layerAbsent(): Promise<void> {
-  await waitForAbsentByAccessibleName(
-    harness.target,
-    harness.automationProfile,
-    SCRIPTED_FRAME,
-    { timeout: 30_000 },
-  );
-  await waitForAbsentByAccessibleName(
-    harness.target,
-    harness.automationProfile,
-    SCRIPTED_CHILD,
-    { timeout: 30_000 },
-  );
-}
-
-describe('editor agent — durable turn Undo', () => {
-  it('AGENT-TURN-001 — streams a design and undoes its layers after reload and in another tab', async () => {
+describe('editor agent — persistent conversation', () => {
+  it('AGENT-TURN-001 — streams a design and reopens its conversation and layers', async () => {
     await harness.app.prepareScenario('empty');
     await harness.editor.setPanels('open');
 
@@ -91,7 +81,7 @@ describe('editor agent — durable turn Undo', () => {
     );
 
     await harness.input.clickControl(
-      await chatElement('textarea[aria-label="Ask AI"]'),
+      await chatElement('[aria-label="Ask AI"]'),
     );
     await harness.input.keyboard.type('Add a card');
     await harness.input.clickControl(
@@ -104,7 +94,10 @@ describe('editor agent — durable turn Undo', () => {
     });
     await waitUntil(
       async () =>
-        (await toolCardLabels()).some((label) => label.startsWith('Editing')),
+        (await findAllElements<WebdriverIO.Element>(
+          browser,
+          'section[aria-label="AI conversation"] [aria-label^="Editing"]',
+        )).length > 0,
       {
         description: 'an edit tool card',
         timeout: TURN_TIMEOUT_MS,
@@ -116,20 +109,10 @@ describe('editor agent — durable turn Undo', () => {
     });
     await harness.editor.selectLayerPath([SCRIPTED_FRAME, SCRIPTED_CHILD]);
     await harness.editor.waitForSelectedNames([SCRIPTED_CHILD]);
-    await named('Undo turn', TURN_TIMEOUT_MS);
-    await named('Response complete', TURN_TIMEOUT_MS);
-    const completedRunTime = (
-      await (await chatElement('[role="timer"]')).getText()
-    )
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (!/^Worked for (?:\d+s|\d+m \d+s)$/.test(completedRunTime))
-      throw new Error(
-        `Expected a completed run timer, got: ${completedRunTime}`,
-      );
+    const completedDuration = await completedRunTime();
     const activities = await findAllElements<WebdriverIO.Element>(
       browser,
-      'section[aria-label="AI conversation"] details[aria-label="Activity"]',
+      'section[aria-label="AI conversation"] details[aria-label="Agent activity"]',
     );
     if (activities.length === 0)
       throw new Error('Expected completed tool activity to be folded');
@@ -138,7 +121,7 @@ describe('editor agent — durable turn Undo', () => {
         throw new Error('Completed activity should initially be folded');
     const activitySummaries = await findAllElements<WebdriverIO.Element>(
       browser,
-      'section[aria-label="AI conversation"] details[aria-label="Activity"] > summary',
+      'section[aria-label="AI conversation"] details[aria-label="Agent activity"] > summary',
     );
     await harness.input.clickControl(activitySummaries[0]!);
     if ((await activities[0]!.getAttribute('open')) === null)
@@ -148,16 +131,10 @@ describe('editor agent — durable turn Undo', () => {
     await browser.refresh();
     await named('New chat');
     await harness.input.clickControl(await named('Add a card'));
-    await named('Undo turn', TURN_TIMEOUT_MS);
-    await named('Response complete', TURN_TIMEOUT_MS);
-    const replayedRunTime = (
-      await (await chatElement('[role="timer"]')).getText()
-    )
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (replayedRunTime !== completedRunTime)
+    const replayedDuration = await completedRunTime();
+    if (replayedDuration !== completedDuration)
       throw new Error(
-        `Run timer changed after reload: ${completedRunTime} → ${replayedRunTime}`,
+        `Run timer changed after reload: ${completedDuration} → ${replayedDuration}`,
       );
     await harness.editor.selectLayerPath([SCRIPTED_FRAME, SCRIPTED_CHILD]);
 
@@ -168,16 +145,9 @@ describe('editor agent — durable turn Undo', () => {
       await browser.url(workspaceUrl);
       await named('New chat');
       await harness.input.clickControl(await named('Add a card'));
-      await named('Undo turn', TURN_TIMEOUT_MS);
-
-      await harness.app.session.contexts.switchTo(first);
-      await harness.input.clickControl(
-        await named('Undo turn', TURN_TIMEOUT_MS),
-      );
-      await layerAbsent();
-
-      await harness.app.session.contexts.switchTo(second);
-      await layerAbsent();
+      await completedRunTime();
+      await harness.editor.selectLayerPath([SCRIPTED_FRAME, SCRIPTED_CHILD]);
+      await harness.editor.waitForSelectedNames([SCRIPTED_CHILD]);
       await waitForAbsentByAccessibleName(
         harness.target,
         harness.automationProfile,

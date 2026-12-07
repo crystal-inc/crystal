@@ -450,53 +450,6 @@ it('a captured session and launch cannot follow a same-ID document into another 
   ).toBe('restored');
 });
 
-it('reopening the original library refreshes retired session and undo captures without reusing them in the restored copy', async () => {
-  const original = await openDoc('local');
-  const fake = fakeLocalAgentHost(original.id);
-  withHost(fake.host);
-  offer(original, fake.host);
-  const services = createProductServices({ context: freeContext });
-  owned.push(services);
-  const session = await services.agent!.createSession({
-    documentId: original.id,
-    model: DEVICE_MODEL,
-  });
-  const before = fake.host.fetch.getMockImplementation()!;
-  fake.host.fetch.mockImplementation(async (request) => {
-    const method = new URL(request.url).pathname.split('/').pop();
-    if (method === 'listSessions')
-      return Response.json({ json: { sessions: [session] } });
-    if (method === 'listUndoableTurns')
-      return Response.json({ json: { turnIds: ['old-turn'] } });
-    if (method === 'undoTurn')
-      return Response.json({
-        json: { result: 'undone', reverted: 1, skipped: 0 },
-      });
-    return before(request);
-  });
-  await services.agent!.listUndoableTurns(session.sessionId);
-  const restored = await WorkspaceTesting.open({ workspaceId: original.id });
-  bindWorkspaceDocumentRef(restored, {
-    workspaceId: restored.id,
-    origin: { kind: 'local', accountId: 'test-user', libraryId: 'restored' },
-  });
-  offer(restored, fake.host);
-  setCurrentDoc(restored);
-  await expect(services.agent!.undoTurn('old-turn')).rejects.toThrow();
-  offer(original, fake.host);
-  setCurrentDoc(original);
-  await services.agent!.listSessions(original.id, 'library');
-  await services.agent!.listUndoableTurns(session.sessionId);
-  await expect(services.agent!.undoTurn('old-turn')).resolves.toMatchObject({
-    result: 'undone',
-  });
-  expect(
-    fake.host.fetch.mock.calls
-      .at(-1)![0]
-      .headers.get('x-crystal-local-library'),
-  ).toBe('library');
-});
-
 it('batch history waits for the exact local document replica before entering the helper', async () => {
   const doc = await openDoc('local');
   const fake = fakeLocalAgentHost(doc.id);

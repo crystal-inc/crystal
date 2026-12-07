@@ -45,24 +45,38 @@ export function createAgentCanvasActivityRegistry(input: {
 }): AgentCanvasActivityRegistry {
   const entries = new Map<WorkspaceDoc, Entry>();
   let disposed = false;
+  const releaseReader = (entry: Entry, sessionId: string) => {
+    const release = entry.sessions.get(sessionId);
+    if (!release) return;
+    entry.sessions.delete(sessionId);
+    release();
+  };
   const attach = (entry: Entry, sessionId: string) => {
     if (entry.disposed || entry.sessions.has(sessionId)) return;
+    let closed = false;
     const release = input.timelines.observe(sessionId, (observation) => {
       if (entry.disposed) return;
-      if (observation.kind === 'event')
+      if (observation.kind === 'event') {
         entry.store.receive(sessionId, observation.event, observation.delivery);
-      else if (observation.kind === 'ready') entry.store.ready(sessionId);
-      else entry.store.disconnected(sessionId);
+      } else if (observation.kind === 'ready') entry.store.ready(sessionId);
+      else {
+        entry.store.disconnected(sessionId);
+        if (observation.kind === 'closed') {
+          closed = true;
+          releaseReader(entry, sessionId);
+        }
+      }
     });
-    entry.sessions.set(sessionId, release);
+    // A shared reader can already be permanently closed when attached.
+    if (closed) release();
+    else entry.sessions.set(sessionId, release);
   };
   const releaseEntry = (entry: Entry) => {
     if (entry.disposed) return;
     entry.disposed = true;
     entry.releaseSessions?.();
     entry.releaseCanonical();
-    for (const release of entry.sessions.values()) release();
-    entry.sessions.clear();
+    for (const id of entry.sessions.keys()) releaseReader(entry, id);
     entry.store.dispose();
     entries.delete(entry.document);
   };
@@ -72,29 +86,27 @@ export function createAgentCanvasActivityRegistry(input: {
   ): void => {
     if (entry.disposed) return;
     if (!sessions) {
-      for (const release of entry.sessions.values()) release();
-      entry.sessions.clear();
+      for (const id of entry.sessions.keys()) releaseReader(entry, id);
       entry.store.reset();
       return;
     }
-    const active = sessions.filter(
-      (s) =>
-        s.lastTurn?.status === 'queued' || s.lastTurn?.status === 'running',
-    );
-    const present = new Set(active.map((s) => s.sessionId));
-    for (const [id, release] of entry.sessions) {
+    const active = new Set<string>();
+    for (const { sessionId, lastTurn } of sessions) {
+      if (lastTurn?.status === 'queued' || lastTurn?.status === 'running')
+        active.add(sessionId);
+    }
+    for (const id of entry.sessions.keys()) {
       if (
-        !present.has(id) &&
+        !active.has(id) &&
         !entry.store
           .getSnapshot()
           .runs.some((run) => run.key.startsWith(`${id}:`))
       ) {
-        release();
-        entry.sessions.delete(id);
+        releaseReader(entry, id);
         entry.store.disconnected(id);
       }
     }
-    for (const session of active) attach(entry, session.sessionId);
+    for (const id of active) attach(entry, id);
   };
   return {
     peek(document) {

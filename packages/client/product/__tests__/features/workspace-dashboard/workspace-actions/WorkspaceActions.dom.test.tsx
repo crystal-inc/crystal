@@ -552,8 +552,12 @@ describe('workspace collection actions', () => {
       'Launch brief.crystal',
       'application/zip',
     );
-    // Not one toast was raised — the store, not just what is painted.
-    expect(getToastsSnapshot()).toEqual([]);
+    // Not one toast was raised — the store, not just what is painted. The one
+    // app-corner notice is this fixture's unreachable model catalogue (5e2fb1d13),
+    // raised by the dashboard whatever the export does.
+    expect(
+      getToastsSnapshot().filter((toast) => toast.id !== 'agent-models:error'),
+    ).toEqual([]);
     expect(screen.queryByRole('menu')).toBeNull();
     expect(window.location.pathname).toBe('/projects/launch-project');
     expect(editorScreen).not.toHaveBeenCalled();

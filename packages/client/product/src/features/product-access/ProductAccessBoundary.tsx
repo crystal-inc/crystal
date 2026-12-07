@@ -1,4 +1,5 @@
 import { LoadingScreen } from '@/shared/app-shell/layouts/LoadingScreen';
+import { UnavailableScreen } from '@/shared/app-shell/layouts/UnavailableScreen';
 import { mayRecoverProductAccess } from './productAccessFailure';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
@@ -126,10 +127,10 @@ export function ProductAccessBoundary({
   });
   if (state.error) {
     const fallback = (
-      <main>
-        <p role='alert'>Crystal could not verify product access.</p>
-        <button onClick={() => retry?.()}>Try again</button>
-      </main>
+      <UnavailableScreen
+        title='Crystal could not verify product access.'
+        onRetry={() => retry?.()}
+      />
     );
     return unavailable ? unavailable(state.error, fallback) : fallback;
   }

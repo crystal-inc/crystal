@@ -49,10 +49,6 @@ export type {
   SaveResult,
   SessionCarrier,
   McpClientSetupHost,
-  ToolbarGlassHost,
-  ToolbarGlassMode,
-  ToolbarGlassRect,
-  ToolbarGlassRole,
   WebRenderCoreLoadCallbacksV1,
   WebRenderCoreHostV1,
 } from './ClientHost';

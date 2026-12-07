@@ -38,6 +38,34 @@ const samples = (start: number, end: number, offset = 0) =>
   }));
 
 describe('analyzeNativeFrameDiagnostics', () => {
+  it('reads past V2 catalogs and keeps new metrics absent from old frames', () => {
+    const added = {
+      id: 1111,
+      name: 'compose_submit.start_mach_ticks',
+      unit: 'count',
+      addedInSampleTotal: 19,
+    };
+    const current = [added, ...catalog];
+    const old = [detail(1, 1, samples(1, 16)), detail(1, 2, samples(17, 18))];
+    const recent = [
+      detail(2, 1, [{ subjectId: added.id, score: 44 }, ...samples(1, 15)], {
+        sampleTotal: 19,
+      }),
+      detail(2, 2, samples(16, 18), { sampleTotal: 19 }),
+    ];
+    const result = analyzeNativeFrameDiagnostics([...old, ...recent], current);
+    expect(result.incompleteFrameCount).toBe(0);
+    expect(result.frames[0]?.metrics).not.toHaveProperty(added.name);
+    expect(result.phasePercentiles[added.name]).toMatchObject({
+      samples: 1,
+      p50: 44,
+    });
+    expect(result.phasePercentiles['phase-18']?.samples).toBe(2);
+    expect(
+      analyzeNativeFrameDiagnostics([old[0]], current).incompleteFrameCount,
+    ).toBe(1);
+  });
+
   it('accepts a sparse catalog without inventing zeros for retired metrics', () => {
     const sparse = [
       { id: 68, name: 'text.base.instances_visited', unit: 'count' },

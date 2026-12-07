@@ -16,6 +16,7 @@ import type {
 } from '@repo/engine/scene';
 import type { LodFlags } from './lod';
 import type { InteractionTaskScope } from '../interactions/InteractionTaskScope';
+import type { CameraGesturePreview } from '../interactions/gestures/CameraGesturePreview';
 import type {
   NodeComponents,
   TextCreationProperties,
@@ -79,6 +80,7 @@ export interface SharedEngineContext {
    * bubbling input from either path reaches the same interaction handlers.
    */
   interactionSurface?: HTMLElement;
+  cameraGesturePreview?: CameraGesturePreview;
   state: CanvasStateProvider;
   presence: PresenceProvider;
   keyboard: KeyboardEmitter;
@@ -123,6 +125,9 @@ export interface SharedEngineContext {
    * directly until SpatialIndexSystem catches up at the next frame. */
   insertionIndexGraph: SceneGraphLike | null;
   insertionIndexVersion: number;
+  /** Committed ids changed since `insertionIndexVersion`, whose boxes the index
+   * may no longer hold; null when unknown. Every other entry is still exact. */
+  insertionIndexChanges?: () => ReadonlySet<string> | null;
   /**
    * Ephemeral overlay scene. Always present — the engine constructs it on init().
    * Scene serialization reads the effective view through LocalScene's resolvers;

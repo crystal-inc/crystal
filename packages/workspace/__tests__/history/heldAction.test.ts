@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
 import type { BaseNode } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '../../src/testing';
 import type { WorkspaceDoc } from '../../src/design-document/WorkspaceDoc';
@@ -25,8 +26,65 @@ const open = () => WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
 const graphOf = (doc: WorkspaceDoc) => doc.getPages()[0]!.sceneGraph;
 const ids = (doc: WorkspaceDoc) =>
   [...graphOf(doc).getAllNodes().keys()].sort();
+const sync = (from: WorkspaceDoc, to: WorkspaceDoc) =>
+  Y.applyUpdate(to.ydoc, Y.encodeStateAsUpdate(from.ydoc, Y.encodeStateVector(to.ydoc)));
+
+it('preserves a peer rename between two coalesced local graph renames', async () => {
+  const doc = await open();
+  const graph = graphOf(doc);
+  await doc.atomic('Seed', () => graph.addNode({ ...rect('a'), name: 'Original' }));
+  const peer = await WorkspaceTesting.openFromUpdate(
+    { workspaceId: crypto.randomUUID() },
+    Y.encodeStateAsUpdate(doc.ydoc),
+  );
+  try {
+    doc.undo.clear();
+    graph.updateNode('a', { name: 'Mine1' });
+    sync(doc, peer);
+    graphOf(peer).updateNode('a', { name: 'Agent' });
+    sync(peer, doc);
+    graph.updateNode('a', { name: 'Mine2' });
+    expect(doc.undo.history.undoDepth).toBe(1);
+    await doc.undo.undoAsync();
+    expect(graph.getNode('a')?.name).toBe('Agent');
+    await doc.undo.redoAsync();
+    expect(graph.getNode('a')?.name).toBe('Mine2');
+  } finally {
+    await peer.destroy();
+    await doc.destroy();
+  }
+});
 
 describe('held action', () => {
+  it('keeps a peer’s value through undo when it returns to the held write’s value', async () => {
+    const doc = await open();
+    const graph = graphOf(doc);
+    await doc.atomic('Seed', () => graph.addNode({ ...rect('a'), name: 'Original' }));
+    const peer = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: crypto.randomUUID() },
+      Y.encodeStateAsUpdate(doc.ydoc),
+    );
+    try {
+      doc.undo.clear();
+      await doc.atomic('Rename', () => graph.updateNode('a', { name: 'User' }));
+      const held = doc.holdAction('Import');
+      held.write(() => graph.updateNode('a', { name: 'Imported' }));
+      sync(doc, peer);
+      for (const name of ['Peer interim', 'Imported']) {
+        graphOf(peer).updateNode('a', { name });
+        sync(peer, doc);
+      }
+      held.commit();
+      await doc.undo.undoAsync();
+      expect(graph.getNode('a')?.name).toBe('Imported');
+      await doc.undo.undoAsync();
+      expect(graph.getNode('a')?.name).toBe('Imported');
+    } finally {
+      await peer.destroy();
+      await doc.destroy();
+    }
+  });
+
   it('lands its writes as one undo entry when committed, above actions made meanwhile', async () => {
     const doc = await open();
     const graph = graphOf(doc);

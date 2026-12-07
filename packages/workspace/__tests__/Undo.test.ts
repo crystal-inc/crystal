@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
+import * as Y from 'yjs';
 import { UNDO_STACK_LIMIT } from '../src/undo/Undo';
 import { WorkspaceTesting } from '../src/testing';
+import { AGENT_WRITE_ORIGIN } from '../src/design-document/WorkspaceDoc';
 import type { BaseNode } from '@repo/engine/nodes';
 
 function rect(id: string): BaseNode {
@@ -22,6 +24,121 @@ function rect(id: string): BaseNode {
 }
 
 describe('Undo', () => {
+  it('consumes an edit an agent write replaced as its own step', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-agent-overwrite' });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const opacity = () => graph.getNode('b')?.components.appearance.opacity;
+    try {
+      await doc.atomic('Add', () => {
+        graph.addNode(rect('a'));
+        graph.addNode(rect('b'));
+      });
+      await doc.atomic('Move', () => graph.updateComponent('a', 'transform', { x: 50 }));
+      await doc.atomic('Fade', () => graph.updateComponent('b', 'appearance', { opacity: 0.5 }));
+      doc.ydoc.transact(
+        () => graph.updateComponent('b', 'appearance', { opacity: 0.2 }),
+        AGENT_WRITE_ORIGIN,
+      );
+
+      await doc.undo.undoAsync();
+      expect([opacity(), graph.getNode('a')?.components.transform.x]).toEqual([0.2, 50]);
+      await doc.undo.undoAsync();
+      expect(graph.getNode('a')?.components.transform.x).toBe(0);
+      await doc.undo.redoAsync();
+      await doc.undo.redoAsync();
+      expect([opacity(), graph.getNode('a')?.components.transform.x]).toEqual([0.2, 50]);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('skips an edit a local untracked write replaced, reaching the previous edit', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-local-overwrite' });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    try {
+      await doc.atomic('Add', () => {
+        graph.addNode(rect('a'));
+        graph.addNode(rect('b'));
+      });
+      await doc.atomic('Move', () => graph.updateComponent('a', 'transform', { x: 50 }));
+      await doc.atomic('Fade', () => graph.updateComponent('b', 'appearance', { opacity: 0.5 }));
+      // Derived geometry republishes the field outside history, as on main.
+      doc.ephemeralLive(() => graph.updateComponent('b', 'appearance', { opacity: 0.2 }));
+
+      await doc.undo.undoAsync();
+      expect(graph.getNode('b')?.components.appearance.opacity).toBe(0.2);
+      expect(graph.getNode('a')?.components.transform.x).toBe(0);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('skips an edit a local untracked write replaced after this client overwrote the agent', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-agent-then-local' });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const transform = () => graph.getNode('a')?.components.transform;
+    try {
+      await doc.atomic('Add', () => graph.addNode(rect('a')));
+      await doc.atomic('Size', () => graph.updateComponent('a', 'transform', { width: 150 }));
+      await doc.atomic('Move', () => graph.updateComponent('a', 'transform', { x: 50 }));
+      doc.ydoc.transact(
+        () => graph.updateComponent('a', 'transform', { width: 200 }),
+        AGENT_WRITE_ORIGIN,
+      );
+      await doc.atomic('Resize', () => graph.updateComponent('a', 'transform', { width: 300 }));
+      // Derived geometry (Hug) writes the agent's old value back, untracked.
+      doc.ephemeralLive(() => graph.updateComponent('a', 'transform', { width: 200 }));
+
+      await doc.undo.undoAsync();
+      expect([transform()?.width, transform()?.x]).toEqual([200, 0]);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('decodes from a later peer write only the properties history follows', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-peer-filter' });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const typing = { key: 'y-sync$' };
+    doc.undo.addTrackedOrigin(typing);
+    let clock = Date.now();
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      await doc.atomic('Add', () => {
+        graph.addNode(rect('a'));
+        graph.addNode(rect('b'));
+      });
+      clock += 2_000;
+      // Two writers interleave on a.x: its timeline outlives the action.
+      await doc.atomic('Long', async () => {
+        graph.updateComponent('a', 'transform', { x: 10 });
+        clock += 2_000;
+        await Promise.resolve();
+        doc.ydoc.transact(() => graph.updateComponent('a', 'transform', { x: 20 }), typing);
+        clock += 2_000;
+        await Promise.resolve();
+        graph.updateComponent('a', 'transform', { x: 30 });
+      });
+      const peer = await WorkspaceTesting.openFromUpdate(
+        { workspaceId: 'undo-peer-filter-peer' },
+        Y.encodeStateAsUpdate(doc.ydoc),
+      );
+      peer.getPages()[0]!.sceneGraph.updateComponent('b', 'appearance', { opacity: 0.2 });
+      const record = vi.spyOn(doc.undo, 'recordHistoryBatch');
+      Y.applyUpdate(
+        doc.ydoc,
+        Y.encodeStateAsUpdate(peer.ydoc, Y.encodeStateVector(doc.ydoc)),
+        'peer',
+      );
+      await peer.destroy();
+      expect(graph.getNode('b')?.components.appearance.opacity).toBe(0.2);
+      expect(record.mock.calls.flatMap(([batch]) => batch.steps)).toEqual([]);
+    } finally {
+      now.mockRestore();
+      await doc.destroy();
+    }
+  });
+
   it("keeps a tracked editor binding out of a long action's entry", async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'undo-long-action-typing',
@@ -262,75 +379,5 @@ describe('Undo', () => {
     } finally {
       await doc.destroy();
     }
-  });
-
-  describe('origin-addressed history', () => {
-    /** A labelled origin a caller registers itself — the shape an agent run writes under. */
-    function runOrigin(runId: string) {
-      return { kind: 'agent' as const, runId, label: `Agent ${runId}` };
-    }
-    const ofRun = (runId: string) => (origin: unknown) =>
-      typeof origin === 'object' &&
-      origin !== null &&
-      (origin as { runId?: unknown }).runId === runId;
-
-    it('keeps origin identity through redo, counts entries and stops selective undo at the user edit', async () => {
-      const doc = await WorkspaceTesting.open({ workspaceId: 'undo-by-origin' });
-      const page = doc.getPages()[0]!;
-      const origin = runOrigin('r1');
-      try {
-        doc.undo.addTrackedOrigin(origin);
-        expect(doc.undo.peekUndoOrigin()).toBeUndefined();
-
-        doc.ydoc.transact(() => page.sceneGraph.addNode(rect('n1')), origin);
-        doc.undo.stopCapturing();
-        expect(doc.undo.peekUndoOrigin()).toBe(origin);
-        doc.undo.undo();
-        doc.undo.redo();
-        expect(doc.undo.peekUndoOrigin()).toBe(origin);
-
-        await doc.atomic('User', () => page.sceneGraph.addNode(rect('n2')));
-        doc.ydoc.transact(() => page.sceneGraph.addNode(rect('n3')), origin);
-        doc.undo.stopCapturing();
-        expect(doc.undo.countUndoEntries(ofRun('r1'))).toBe(2);
-        expect(doc.undo.countUndoEntries(ofRun('r2'))).toBe(0);
-
-        doc.ydoc.transact(() => page.sceneGraph.addNode(rect('n4')), origin);
-        doc.undo.stopCapturing();
-        await expect(doc.undo.undoWhile(ofRun('r1'))).resolves.toBe(2);
-        expect(page.sceneGraph.getNode('n4')).toBeUndefined();
-        expect(page.sceneGraph.getNode('n3')).toBeUndefined();
-        expect(page.sceneGraph.getNode('n2')).toBeDefined();
-        expect(page.sceneGraph.getNode('n1')).toBeDefined();
-        expect(doc.undo.peekUndoLabel()).toBe('User');
-      } finally {
-        await doc.destroy();
-      }
-    });
-
-    it('undoWhile queued behind an atomic reads the top only once that atomic lands', async () => {
-      const doc = await WorkspaceTesting.open({ workspaceId: 'undo-while-q' });
-      const page = doc.getPages()[0]!;
-      const origin = runOrigin('r1');
-      doc.undo.addTrackedOrigin(origin);
-      doc.ydoc.transact(() => page.sceneGraph.addNode(rect('n1')), origin);
-      doc.undo.stopCapturing();
-
-      let release!: () => void;
-      const gate = new Promise<void>((resolve) => (release = resolve));
-      const user = doc.atomic('User', async () => {
-        await gate;
-        page.sceneGraph.addNode(rect('n2'));
-      });
-      const undone = doc.undo.undoWhile(ofRun('r1'));
-      release();
-      await user;
-
-      // The user's entry landed first, so it is on top and nothing is undone.
-      await expect(undone).resolves.toBe(0);
-      expect(page.sceneGraph.getNode('n1')).toBeDefined();
-      expect(page.sceneGraph.getNode('n2')).toBeDefined();
-      await doc.destroy();
-    });
   });
 });

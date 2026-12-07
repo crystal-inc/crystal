@@ -5,165 +5,9 @@
  * entity plus its generation.
  */
 import { describe, expect, it } from 'vitest';
-import {
-  ABSENT,
-  UNRESOLVED,
-  entityPathKey,
-  type EntityInstance,
-  type HistoryBatch,
-  type HistoryEntityPath,
-  type HistoryStep,
-  type HistoryTarget,
-  type TextChange,
-} from '@repo/engine/history';
-import { HistoryManager } from '../../src/history/HistoryManager';
-
-interface Entity {
-  generation: number;
-  alive: boolean;
-  readonly props: Map<string, unknown>;
-}
-
-type Instance = EntityInstance & { key: string; generation: number };
-
-class MemoryStore implements HistoryTarget {
-  readonly entities = new Map<string, Entity>();
-  private pending: HistoryStep[] | null = null;
-  private origin: object | null = null;
-  constructor(private readonly report: (origin: object, steps: HistoryStep[]) => void) {}
-
-  /** A user write: one transaction under `origin`. */
-  write(origin: object, fn: () => void): void {
-    this.transact(origin, fn);
-  }
-
-  transact(origin: object, fn: () => void): void {
-    const outer = this.pending === null;
-    if (outer) {
-      this.pending = [];
-      this.origin = origin;
-    }
-    fn();
-    if (outer) {
-      const steps = this.pending!;
-      this.pending = null;
-      this.report(this.origin!, steps);
-    }
-  }
-
-  create(path: HistoryEntityPath, props: Record<string, unknown> = {}): void {
-    const key = entityPathKey(path);
-    const entity = { generation: (this.entities.get(key)?.generation ?? 0) + 1, alive: true, props: new Map(Object.entries(props)) };
-    this.entities.set(key, entity);
-    this.pending!.push({ kind: 'lifecycle', entity: path, before: null, after: this.instance(key, entity) });
-  }
-
-  remove(path: HistoryEntityPath): void {
-    this.removeInstance(path);
-  }
-
-  set(path: HistoryEntityPath, key: string, value: unknown): void {
-    this.writeProperty(path, key, value);
-  }
-
-  get(path: HistoryEntityPath, key: string): unknown {
-    return this.readProperty(path, key);
-  }
-
-  private instance(key: string, entity: Entity): Instance {
-    return { key, generation: entity.generation } as Instance;
-  }
-
-  private live(path: HistoryEntityPath): Entity | undefined {
-    const entity = this.entities.get(entityPathKey(path));
-    return entity?.alive ? entity : undefined;
-  }
-
-  readProperty(entity: HistoryEntityPath, key: string): unknown {
-    const found = this.live(entity);
-    if (!found) return UNRESOLVED;
-    return found.props.has(key) ? found.props.get(key) : ABSENT;
-  }
-
-  writeProperty(entity: HistoryEntityPath, key: string, value: unknown): void {
-    const found = this.live(entity);
-    if (!found) return;
-    const before = found.props.has(key) ? found.props.get(key) : ABSENT;
-    if (value === ABSENT) found.props.delete(key);
-    else found.props.set(key, value);
-    this.pending!.push({ kind: 'property', entity, key, before, after: value });
-  }
-
-  currentInstance(entity: HistoryEntityPath) {
-    const key = entityPathKey(entity);
-    const found = this.live(entity);
-    return found ? this.instance(key, found) : null;
-  }
-
-  sameInstance(current: EntityInstance, recorded: EntityInstance): boolean {
-    const a = current as Instance;
-    const b = recorded as Instance;
-    return a.key === b.key && a.generation === b.generation;
-  }
-
-  removeInstance(entity: HistoryEntityPath): void {
-    const key = entityPathKey(entity);
-    const found = this.live(entity);
-    if (!found) return;
-    found.alive = false; // tombstone: properties are kept
-    this.pending!.push({ kind: 'lifecycle', entity, before: this.instance(key, found), after: null });
-  }
-
-  restoreInstances(restores: readonly { entity: HistoryEntityPath; instance: EntityInstance }[]): boolean {
-    let changed = false;
-    for (const { entity, instance } of restores) {
-      const found = this.entities.get(entityPathKey(entity));
-      if (!found || found.alive || found.generation !== (instance as Instance).generation) continue;
-      found.alive = true;
-      changed = true;
-      this.pending!.push({ kind: 'lifecycle', entity, before: null, after: instance });
-    }
-    return changed;
-  }
-
-  revertText(): boolean {
-    return false;
-  }
-
-  textChangeIsLive(): boolean {
-    return false;
-  }
-}
-
-/** An untracked writer: another user. */
-const remote = { kind: 'remote' };
-
-function setup(now = { value: 1000 }, limit?: number) {
-  const manager = new HistoryManager({
-    mergeText: (first: TextChange) => first,
-    now: () => now.value,
-    limit,
-  });
-  /** Every retention handed out, and whether it was released. */
-  const retentions: Array<{ released: number }> = [];
-  const retention = () => {
-    const state = { released: 0 };
-    retentions.push(state);
-    return { release: () => (state.released += 1) };
-  };
-  /** Origins routed elsewhere (a held action's writes). */
-  const routes = new Map<object, (batch: HistoryBatch) => void>();
-  const store = new MemoryStore((origin, steps) => {
-    if (steps.length === 0) return;
-    const route = routes.get(origin);
-    if (route) route({ origin, steps, retention: retention() });
-    else if (origin === remote) manager.recordForeign({ origin, steps });
-    else if (origin === manager.origin)
-      manager.recordHistory({ origin, steps, retention: retention() });
-    else manager.recordTracked({ origin, steps, retention: retention() });
-  });
-  return { manager, store, now, retentions, routes };
-}
+import { ABSENT, UNRESOLVED, type HistoryBatch } from '@repo/engine/history';
+import type { HistoryManager } from '../../src/history/HistoryManager';
+import { remote, setup } from './_memoryHistoryStore';
 
 const user = { kind: 'local' };
 const node = ['nodes', 'a'];
@@ -184,6 +28,30 @@ describe('HistoryManager (store-agnostic)', () => {
     expect(store.get(node, 'x')).toBe(1);
     manager.redo(store);
     expect(store.get(node, 'x')).toBe(2);
+  });
+
+  it('consumes an edit a foreign write replaced as its own step, without reaching past it', () => {
+    const { manager, store, now } = setup();
+    const rect = ['nodes', 'rect'];
+    const frame = ['nodes', 'frame'];
+    store.write(remote, () => {
+      store.create(rect, { x: 0 });
+      store.create(frame, { fill: 'white' });
+    });
+    store.write({ label: 'Move' }, () => store.set(rect, 'x', 10));
+    manager.stopCapturing();
+    now.value += 10;
+    store.write({ label: 'Fill' }, () => store.set(frame, 'fill', 'red'));
+    // The agent (outside history) writes over the user's fill.
+    store.write(remote, () => store.set(frame, 'fill', 'blue'));
+
+    expect(manager.undo(store)?.label).toBe('Fill');
+    expect([store.get(frame, 'fill'), store.get(rect, 'x')]).toEqual(['blue', 10]);
+    expect(manager.undo(store)?.label).toBe('Move');
+    expect(store.get(rect, 'x')).toBe(0);
+    expect(manager.redo(store)?.label).toBe('Move');
+    expect(manager.redo(store)?.label).toBe('Fill');
+    expect([store.get(frame, 'fill'), store.get(rect, 'x')]).toEqual(['blue', 10]);
   });
 
   it('undoes one atomic resize even when layout outlasts the typing capture window', () => {
@@ -215,12 +83,12 @@ describe('HistoryManager (store-agnostic)', () => {
     store.write(user, () => store.set(node, 'y', 2));
     // A writer with a label of its own keeps an entry of its own.
     now.value += 2_000;
-    store.write({ kind: 'agent', label: 'Agent edit' }, () => store.set(node, 'z', 2));
+    store.write({ kind: 'local', label: 'Other edit' }, () => store.set(node, 'z', 2));
     manager.commitScope(scope);
     expect(manager.undoEntries().map((entry) => entry.label)).toEqual([
       undefined,
       'Duplicate page',
-      'Agent edit',
+      'Other edit',
     ]);
     manager.undo(store);
     manager.undo(store);
@@ -283,6 +151,38 @@ describe('HistoryManager (store-agnostic)', () => {
     expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 't')]).toEqual([2, 2, 1]);
     manager.redo(store);
     expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 't')]).toEqual([2, 2, 3]);
+  });
+
+  it('keeps an action one entry, and rolls back what it wrote after, when history clears while it runs', () => {
+    const { manager, store, now } = setup();
+    store.write(user, () => store.create(node, { x: 1, y: 1, z: 1 }));
+    manager.stopCapturing();
+    now.value += 10;
+    store.write(user, () => store.set(node, 'z', 2));
+    manager.stopCapturing();
+    const action = { kind: 'local', label: 'Duplicate page' };
+    const committed = manager.beginScope('Duplicate page', action, [user]);
+    store.write(user, () => store.set(node, 'x', 2));
+    manager.clear();
+    now.value += 2_000;
+    store.write(user, () => store.set(node, 'y', 2));
+    now.value += 2_000;
+    store.write(user, () => store.set(node, 'z', 3));
+    manager.commitScope(committed);
+    expect(manager.undoEntries().map((entry) => entry.label)).toEqual([
+      'Duplicate page',
+    ]);
+
+    manager.clear();
+    const failing = manager.beginScope('Duplicate page', action, [user]);
+    store.write(user, () => store.set(node, 'x', 4));
+    manager.clear();
+    store.write(user, () => store.set(node, 'y', 4));
+    store.write(user, () => store.set(node, 'z', 4));
+    manager.rollbackScope(failing, store);
+    // What it wrote after the clear goes; history no longer holds the rest.
+    expect([store.get(node, 'y'), store.get(node, 'z')]).toEqual([2, 3]);
+    expect(manager.undoDepth).toBe(0);
   });
 
   it("rolls a failed action back without taking another writer's entries", () => {
@@ -372,7 +272,7 @@ describe('HistoryManager (store-agnostic)', () => {
     expect(manager.undoDepth).toBe(3);
   });
 
-  it('leaves a value another writer changed, and skips an entry that no longer changes anything', () => {
+  it('leaves a value another writer changed, consuming that entry as its own step', () => {
     const { manager, store, now } = setup();
     store.write(user, () => store.create(node, { x: 1, y: 1 }));
     manager.stopCapturing();
@@ -382,10 +282,28 @@ describe('HistoryManager (store-agnostic)', () => {
     // Another writer (not tracked) overwrites our x.
     store.transact(remote, () => store.set(node, 'x', 9));
 
-    // The x entry is dead, so the undo reaches the creation instead.
+    // The x entry changes nothing, but it is the step undone: not the creation.
+    manager.undo(store);
+    expect(store.get(node, 'x')).toBe(9);
+    expect(manager.undoDepth).toBe(1);
     manager.undo(store);
     expect(store.get(node, 'x')).toBe(UNRESOLVED);
-    expect(manager.undoDepth).toBe(0);
+  });
+
+  it('undoes coalesced edits to the value an untracked writer changed in between', () => {
+    const { manager, store } = setup();
+    store.write(remote, () => store.create(node, { name: 'Original', x: 0 }));
+    store.write(user, () => {
+      store.set(node, 'name', 'Mine1');
+      store.set(node, 'x', 1);
+    });
+    store.write(remote, () => store.set(node, 'name', 'Agent'));
+    store.write(user, () => store.set(node, 'name', 'Mine2'));
+    expect(manager.undoDepth).toBe(1);
+    manager.undo(store);
+    expect([store.get(node, 'name'), store.get(node, 'x')]).toEqual(['Agent', 0]);
+    manager.redo(store);
+    expect([store.get(node, 'name'), store.get(node, 'x')]).toEqual(['Mine2', 1]);
   });
 
   it('detaches redo for an atomic scope and restores it on rollback', () => {
@@ -430,6 +348,23 @@ describe('HistoryManager (store-agnostic)', () => {
     manager.redo(store);
     expect(editing).toBe('a');
     expect(amended).toBe(0);
+  });
+
+  it('keeps effects when an ordinary coalesced edit ends where it started', () => {
+    const { manager, store } = setup();
+    const origin = { label: 'Edit' };
+    const record = { apply: () => (effects += 1), revert: () => (effects -= 1) };
+    let effects = 2;
+    store.write(remote, () => store.create(node, { x: 0 }));
+    store.write(origin, () => store.set(node, 'x', 1));
+    manager.recordLocalEffect(record, origin);
+    expect(manager.amend(origin, record)).toBe(true);
+    store.write(origin, () => store.set(node, 'x', 0));
+
+    expect(manager.undo(store)?.label).toBe('Edit');
+    expect(effects).toBe(0);
+    expect(manager.redo(store)?.label).toBe('Edit');
+    expect(effects).toBe(2);
   });
 
   it('restores a whole tombstoned subtree in one store call', () => {
@@ -555,19 +490,74 @@ describe('HistoryManager (store-agnostic)', () => {
     expect(store.get(node, 'k')).toBe('v0');
   });
 
-  it('forgets rollback values once the action commits', () => {
+  it('undoes a writer over a rolled-back write back to the value that write reached under', () => {
+    const { manager, store, now } = setup();
+    store.write(remote, () => store.create(node, { x: 0, z: 0 }));
+    const scope = manager.beginScope('Edit', { label: 'Edit' }, [user]);
+    store.write(user, () => store.set(node, 'x', 1));
+    manager.stopCapturing();
+    now.value += 1_000;
+    store.write({ label: 'First' }, () => store.set(node, 'z', 2));
+    now.value += 1_000;
+    // The action writes over First's value, from its older entry.
+    store.write(user, () => store.set(node, 'z', 3));
+    manager.stopCapturing();
+    now.value += 1_000;
+    store.write({ label: 'Second' }, () => store.set(node, 'z', 4));
+    manager.rollbackScope(scope, store);
+    expect(store.get(node, 'z')).toBe(4);
+
+    expect(manager.undo(store)?.label).toBe('Second');
+    expect(store.get(node, 'z')).toBe(2);
+    expect(manager.undo(store)?.label).toBe('First');
+    expect(store.get(node, 'z')).toBe(0);
+  });
+
+  it('keeps a write timeline only for properties two entries wrote, until they leave history', () => {
     const { manager, store, now } = setup();
     const typing = { kind: 'prosemirror' };
-    store.write(user, () => store.create(node, { k: 1 }));
+    store.write(user, () => store.create(node, { k: 1, x: 1 }));
     manager.stopCapturing();
     const scope = manager.beginScope('Edit', { label: 'Edit' }, [user]);
     store.write(user, () => store.set(node, 'k', 2));
+    store.write(user, () => store.set(node, 'x', 2));
     now.value += 100;
+    // x: the action's write alone, which its own step describes.
+    expect(manager.timelineCount).toBe(0);
     store.write(typing, () => store.set(node, 'k', 3));
-    const [entry] = [...scope.entries];
-    expect(entry!.rollbackBefore?.size).toBe(1);
+    expect(manager.timelineCount).toBe(1);
     manager.commitScope(scope);
-    expect(entry!.rollbackBefore).toBeUndefined();
+    expect(manager.timelineCount).toBe(1);
+    manager.undo(store);
+    manager.undo(store);
+    manager.redo(store);
+    expect(manager.timelineCount).toBe(1);
+    // A new write drops the redo branch, and with it the typing's write.
+    store.write(user, () => store.set(node, 'z', 1));
+    expect(manager.timelineCount).toBe(1);
+    manager.clear();
+    expect(manager.timelineCount).toBe(0);
+  });
+
+  it('releases a timeline once every entry that wrote it is trimmed', () => {
+    const { manager, store, now } = setup({ value: 1000 }, 2);
+    store.write(remote, () => store.create(node, { k: 0 }));
+    const scope = manager.beginScope('Edit', { label: 'Edit' }, [user]);
+    store.write(user, () => store.set(node, 'k', 1));
+    now.value += 100;
+    store.write({ label: 'Typing' }, () => store.set(node, 'k', 2));
+    manager.commitScope(scope);
+    expect(manager.timelineCount).toBe(1);
+    for (const value of [3, 4]) {
+      manager.stopCapturing();
+      store.write({ label: `Later ${value}` }, () => store.set(node, 'y', value));
+    }
+    expect(manager.undoDepth).toBe(2);
+    expect(manager.timelineCount).toBe(0);
+    // Trimmed writes stand: undoing what is left never reaches under them.
+    manager.undo(store);
+    manager.undo(store);
+    expect(store.get(node, 'k')).toBe(2);
   });
 
   it('releases retentions when entries are trimmed or cleared, and hands top-discarded ones down', () => {
@@ -601,6 +591,494 @@ describe('HistoryManager (store-agnostic)', () => {
       routes.set(importing, (batch) => action.record(batch));
       return action;
     };
+    describe('while an import is open', () => {
+      it('keeps the import out of reach: undo and redo act only on the user’s edits', () => {
+        const { manager, store, routes } = setup();
+        store.write(remote, () => store.create(node, { x: 0, y: 0 }));
+        const action = held(manager, routes);
+        store.write(importing, () => store.set(node, 'x', 1));
+        manager.stopCapturing();
+        store.write({ label: 'Edit' }, () => store.set(node, 'y', 1));
+        store.write(importing, () => store.set(node, 'x', 2));
+
+        expect(manager.undo(store)?.label).toBe('Edit');
+        expect(manager.undo(store)).toBeNull();
+        expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([2, 0]);
+        expect(manager.redo(store)?.label).toBe('Edit');
+        expect(manager.redo(store)).toBeNull();
+        expect(store.get(node, 'x')).toBe(2);
+
+        action.commit();
+        expect(manager.undo(store)?.label).toBe('Import');
+        expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([0, 1]);
+      });
+
+      it('consumes the undo of an edit the import wrote over, without reaching an older edit', () => {
+        const { manager, store, routes } = setup();
+        store.write(remote, () => store.create(node, { x: 0, y: 0 }));
+        store.write({ label: 'Older' }, () => store.set(node, 'y', 1));
+        held(manager, routes);
+        manager.stopCapturing();
+        let reverted = 0;
+        const edit = { label: 'Edit' };
+        store.write(edit, () => store.set(node, 'x', 1));
+        manager.recordLocalEffect({ apply: () => {}, revert: () => (reverted += 1) }, edit);
+        store.write(importing, () => store.set(node, 'x', 2));
+
+        const popped: (string | undefined)[] = [];
+        manager.on('popped', (event) => popped.push(event.entry.label));
+        expect(manager.undo(store)?.label).toBe('Edit');
+        expect(popped).toEqual(['Edit']);
+        expect(reverted).toBe(1);
+        expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([2, 1]);
+        expect(manager.undo(store)?.label).toBe('Older');
+        expect(store.get(node, 'y')).toBe(0);
+      });
+
+      it('consumes it without local effects too, and the completed import undoes past the undone edit', () => {
+        const { manager, store, routes } = setup();
+        store.write(remote, () => store.create(node, { x: 0, y: 0 }));
+        store.write({ label: 'Older' }, () => store.set(node, 'y', 1));
+        const action = held(manager, routes);
+        manager.stopCapturing();
+        store.write({ label: 'Edit' }, () => store.set(node, 'x', 1));
+        store.write(importing, () => store.set(node, 'x', 2));
+
+        expect(manager.undo(store)?.label).toBe('Edit');
+        expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([2, 1]);
+
+        action.commit();
+        expect(manager.undo(store)?.label).toBe('Import');
+        expect(store.get(node, 'x')).toBe(0);
+        expect(manager.undo(store)?.label).toBe('Older');
+        expect(store.get(node, 'y')).toBe(0);
+        manager.redo(store);
+        manager.redo(store);
+        expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([2, 1]);
+      });
+
+      it('keeps the edits made before the import began in its timeline', () => {
+        const { manager, store, routes, now } = setup();
+        store.write(remote, () => store.create(node, { x: 0 }));
+        const edit = (label: string, value: number) => {
+          manager.stopCapturing();
+          now.value += 1_000;
+          store.write({ label }, () => store.set(node, 'x', value));
+        };
+        edit('Edit 1', 1);
+        edit('Edit 2', 2);
+        edit('Edit 3', 3);
+        manager.undo(store);
+        expect(store.get(node, 'x')).toBe(2);
+        // The import begins only now, over both edits and the undone one.
+        const action = held(manager, routes);
+        store.write(importing, () => store.set(node, 'x', 4));
+        expect(manager.redo(store)?.label).toBe('Edit 3');
+        expect(manager.undo(store)?.label).toBe('Edit 3');
+        expect(manager.undo(store)?.label).toBe('Edit 2');
+        expect(store.get(node, 'x')).toBe(4);
+        action.commit();
+        manager.undo(store);
+        expect(store.get(node, 'x')).toBe(1);
+        manager.redo(store);
+        expect(store.get(node, 'x')).toBe(4);
+      });
+
+      it('consumes the undo of an edit whose node the import removed', () => {
+        const { manager, store, routes } = setup();
+        store.write({ label: 'Older' }, () => store.create(['nodes', 'b']));
+        manager.stopCapturing();
+        store.write({ label: 'Create' }, () => store.create(node, { x: 0 }));
+        const action = held(manager, routes);
+        store.write(importing, () => store.remove(node));
+
+        expect(manager.undo(store)?.label).toBe('Create');
+        expect(store.currentInstance(['nodes', 'b'])).not.toBeNull();
+        action.commit();
+        expect(manager.undo(store)?.label).toBe('Import');
+      });
+
+      it('keeps no per-property state for edits that left history while an import runs', () => {
+        const { manager, store, routes, now } = setup({ value: 1000 }, 3);
+        const keys = Array.from({ length: 50 }, (_, index) => `k${index}`);
+        store.write(remote, () =>
+          store.create(node, Object.fromEntries(keys.map((key) => [key, 0]))),
+        );
+        held(manager, routes);
+        for (const key of keys) {
+          manager.stopCapturing();
+          now.value += 1_000;
+          store.write({ label: key }, () => store.set(node, key, 1));
+        }
+        const firstWriters = (manager as unknown as { firstWriters: Map<string, unknown> })
+          .firstWriters;
+        expect(firstWriters.size).toBe(3);
+      });
+    });
+
+    describe('exact write timeline', () => {
+      const x = (store: ReturnType<typeof setup>['store']) => store.get(node, 'x');
+      const edit = (
+        { manager, store }: ReturnType<typeof setup>,
+        label: string,
+        value: number,
+      ) => {
+        manager.stopCapturing();
+        store.write({ label }, () => store.set(node, 'x', value));
+      };
+
+      it('undoes an import with edits between its parts by removing only its writes', () => {
+        const world = setup();
+        const { manager, store, routes } = world;
+        store.write(remote, () => store.create(node, { x: 0 }));
+        const action = held(manager, routes);
+        edit(world, 'Edit 1', 1);
+        store.write(importing, () => store.set(node, 'x', 2));
+        edit(world, 'Edit 2', 3);
+        store.write(importing, () => store.set(node, 'x', 4));
+        action.commit();
+
+        const steps: [string | undefined, unknown][] = [];
+        for (let entry; (entry = manager.undo(store)); ) steps.push([entry.label, x(store)]);
+        expect(steps).toEqual([
+          ['Import', 3],
+          ['Edit 2', 1],
+          ['Edit 1', 0],
+        ]);
+        steps.length = 0;
+        for (let entry; (entry = manager.redo(store)); ) steps.push([entry.label, x(store)]);
+        expect(steps).toEqual([
+          ['Edit 1', 1],
+          ['Edit 2', 3],
+          ['Import', 4],
+        ]);
+      });
+
+      it('undoes and redoes an edit made before the timeline began, under it', () => {
+        const world = setup();
+        const { manager, store, routes } = world;
+        store.write(remote, () => store.create(node, { x: 0 }));
+        edit(world, 'Before', 1);
+        const action = held(manager, routes);
+        store.write(importing, () => store.set(node, 'x', 2));
+        edit(world, 'Edit', 3);
+        action.commit();
+
+        const values: unknown[] = [];
+        while (manager.undo(store)) values.push(x(store));
+        while (manager.redo(store)) values.push(x(store));
+        // The import's earlier value was entirely replaced before commit.
+        expect(values).toEqual([1, 0, 1, 3]);
+      });
+
+      it('does not let an action storing the value another writer left hide that writer', () => {
+        const world = setup();
+        const { manager, store, routes } = world;
+        store.write(remote, () => store.create(node, { x: 0 }));
+        const action = held(manager, routes);
+        store.write(importing, () => store.set(node, 'x', 1));
+        edit(world, 'Typing', 2);
+        store.write(importing, () => store.set(node, 'x', 2));
+        action.commit();
+
+        expect(manager.undo(store)?.label).toBe('Typing');
+        expect(x(store)).toBe(0);
+        expect(manager.undo(store)).toBeNull();
+        manager.redo(store);
+        manager.redo(store);
+        expect(x(store)).toBe(2);
+      });
+
+      it('undoes a held action history stopped following without keeping its timeline', () => {
+        const world = setup();
+        const { manager, store, routes, now } = world;
+        store.write(remote, () => store.create(node, { x: 0 }));
+        const action = held(manager, routes);
+        store.write(importing, () => store.set(node, 'x', 1));
+        manager.clear();
+        const scope = manager.beginScope('Action', { label: 'Action' }, [user]);
+        store.write(user, () => store.set(node, 'x', 2));
+        now.value += 1_000;
+        store.write({ label: 'Typing' }, () => store.set(node, 'x', 1));
+        manager.commitScope(scope);
+        action.commit();
+        expect(manager.timelineCount).toBe(1);
+
+        expect(manager.undo(store)?.label).toBe('Typing');
+        expect(manager.undo(store)?.label).toBe('Action');
+        expect(manager.undo(store)).toBeNull();
+        expect(x(store)).toBe(1);
+        manager.redo(store);
+        expect(x(store)).toBe(2);
+        expect(manager.undo(store)?.label).toBe('Action');
+        expect(x(store)).toBe(1);
+        // A new edit drops what is left to redo: nothing keeps the timeline.
+        edit(world, 'Later', 5);
+        expect(manager.timelineCount).toBe(0);
+      });
+
+      it('starts no timeline for later edits once the held action settles', () => {
+        for (const end of ['commit', 'discard'] as const) {
+          const world = setup();
+          const { manager, store, routes } = world;
+          store.write(remote, () => store.create(node, { x: 0, y: 0 }));
+          const action = held(manager, routes);
+          store.write(importing, () => store.set(node, 'y', 1));
+          action[end]();
+          edit(world, 'Edit 1', 1);
+          edit(world, 'Edit 2', 2);
+          expect(manager.timelineCount, end).toBe(0);
+        }
+      });
+
+      it('stops following a held action when history is cleared or destroyed', () => {
+        for (const end of ['clear', 'destroy'] as const) {
+          const world = setup();
+          const { manager, store, routes } = world;
+          store.write(remote, () => store.create(node, { x: 0 }));
+          const action = held(manager, routes);
+          store.write(importing, () => store.set(node, 'x', 1));
+          edit(world, 'Edit 1', 2);
+          expect(manager.timelineCount, end).toBe(1);
+          manager[end]();
+          expect(manager.timelineCount, end).toBe(0);
+          // Its later parts and other writers start nothing.
+          store.write(importing, () => store.set(node, 'x', 3));
+          edit(world, 'Edit 2', 4);
+          edit(world, 'Edit 3', 5);
+          expect(manager.timelineCount, end).toBe(0);
+          expect(action.commit(), end).toBe(true);
+          expect(manager.timelineCount, end).toBe(0);
+          if (end === 'clear') {
+            // Writes before clear stay outside the new user history.
+            expect(manager.undo(store)?.label).toBe('Edit 3');
+            expect(manager.undo(store)?.label).toBe('Edit 2');
+            expect(manager.undo(store)).toBeNull();
+            expect(x(store)).toBe(3);
+          }
+        }
+      });
+
+      it('does not let a write storing the value already there hide an edit', () => {
+        for (const writer of ['import', 'peer'] as const) {
+          const world = setup();
+          const { manager, store, routes } = world;
+          store.write(remote, () => store.create(node, { x: 0, fill: 'red' }));
+          const action = held(manager, routes);
+          edit(world, 'Older', 1);
+          manager.stopCapturing();
+          store.write({ label: 'Fill' }, () => store.set(node, 'fill', 'blue'));
+          // The Yjs recorder reports a set to an equal value as a change.
+          store.write(writer === 'import' ? importing : remote, () =>
+            store.set(node, 'fill', 'blue'),
+          );
+          expect(manager.undo(store)?.label, writer).toBe('Fill');
+          expect([store.get(node, 'fill'), x(store)], writer).toEqual(['red', 1]);
+          action.commit();
+        }
+      });
+
+      it('lets a peer write on top win, and keeps it when the entries under it are undone', () => {
+        const world = setup();
+        const { manager, store, routes } = world;
+        store.write(remote, () => store.create(node, { x: 0 }));
+        const action = held(manager, routes);
+        store.write(importing, () => store.set(node, 'x', 1));
+        edit(world, 'Edit', 2);
+        store.write(remote, () => store.set(node, 'x', 9));
+        store.write(importing, () => store.set(node, 'x', 3));
+        action.commit();
+
+        expect(manager.undo(store)?.label).toBe('Import');
+        expect(x(store)).toBe(9);
+        // The peer's write is newer than the edit's: the edit is consumed
+        // as its own step and changes nothing.
+        expect(manager.undo(store)?.label).toBe('Edit');
+        expect(x(store)).toBe(9);
+      });
+    });
+
+    it('can restore detached redo when the held action never wrote a step', () => {
+      const { manager, store, routes } = setup();
+      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
+      store.write(user, () => store.set(node, 'x', 1));
+      manager.undo(store);
+      const edit = manager.beginScope('Properties', user);
+      store.write(user, () => store.set(node, 'y', 2));
+      const action = held(manager, routes);
+      action.record({ origin: importing, steps: [] });
+      manager.rollbackScope(edit, store);
+      expect(action.commit()).toBe(false);
+
+      expect(manager.redoDepth).toBe(1);
+      manager.redo(store);
+      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([1, 0]);
+    });
+
+    it.each([false, true])('undoes an import without restoring a canceled edit (import commits first: %s)', (importFirst) => {
+      const { manager, store, routes } = setup();
+      store.write(remote, () => store.create(node, { x: 0 }));
+      const edit = manager.beginScope('Edit', user);
+      store.write(user, () => store.set(node, 'x', 2));
+      const action = held(manager, routes);
+      store.write(importing, () => store.set(node, 'x', 3));
+      if (importFirst) action.commit();
+      manager.rollbackScope(edit, store);
+      if (!importFirst) action.commit();
+
+      expect(store.get(node, 'x')).toBe(3);
+      expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Import']);
+      manager.undo(store);
+      expect(store.get(node, 'x')).toBe(0);
+      manager.redo(store);
+      expect(store.get(node, 'x')).toBe(3);
+    });
+
+    it.each([false, true])('undoes an import across a split edit that rolls back (import commits first: %s)', (importFirst) => {
+      const { manager, store, routes } = setup();
+      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
+      const edit = manager.beginScope('Edit', user);
+      store.write(user, () => store.set(node, 'x', 2));
+      const action = held(manager, routes);
+      store.write(importing, () => store.set(node, 'y', 1));
+      store.write(user, () => store.set(node, 'x', 3));
+      store.write(importing, () => store.set(node, 'x', 4));
+      if (importFirst) action.commit();
+      manager.rollbackScope(edit, store);
+      if (!importFirst) action.commit();
+
+      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([4, 1]);
+      manager.undo(store);
+      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([0, 0]);
+    });
+
+    it('keeps an independent older entry that wrote the same value as the canceled edit', () => {
+      const { manager, store, routes } = setup();
+      const typing = { kind: 'local', label: 'Typing' };
+      store.write(remote, () => store.create(node, { x: 0 }));
+      const edit = manager.beginScope('Properties', user);
+      store.write(user, () => store.set(node, 'x', 2));
+      store.write(typing, () => store.set(node, 'x', 5));
+      manager.stopCapturing();
+      store.write(typing, () => store.set(node, 'x', 2));
+      const action = held(manager, routes);
+      store.write(importing, () => store.set(node, 'x', 3));
+      action.commit();
+      manager.rollbackScope(edit, store);
+
+      expect(store.get(node, 'x')).toBe(3);
+      manager.undo(store);
+      expect(store.get(node, 'x')).toBe(2);
+      manager.undo(store);
+      expect(store.get(node, 'x')).toBe(5);
+      manager.undo(store);
+      expect(store.get(node, 'x')).toBe(0);
+    });
+
+    it.each([false, true])('undoes the coalesced edit that actually wrote a repeated value (import commits first: %s)', (importFirst) => {
+      const { manager, store, routes } = setup();
+      const typing = { kind: 'local', label: 'Typing' };
+      store.write(remote, () => store.create(node, { x: 0 }));
+      const edit = manager.beginScope('Properties', user);
+      store.write(user, () => store.set(node, 'x', 1));
+      store.write(typing, () => store.set(node, 'x', 2));
+      const action = held(manager, routes);
+      store.write(importing, () => store.set(node, 'x', 0));
+      store.write(typing, () => store.set(node, 'x', 1));
+      store.write(user, () => store.set(node, 'x', 2));
+      if (importFirst) action.commit();
+      manager.commitScope(edit);
+      if (!importFirst) action.commit();
+
+      expect(manager.undo(store)?.label).toBe('Properties');
+      expect(store.get(node, 'x')).toBe(0);
+      expect(manager.undo(store)).toBeNull();
+      expect(manager.redo(store)?.label).toBe('Properties');
+      expect(store.get(node, 'x')).toBe(2);
+    });
+
+    it('undoes text typing and then the owner of the repeated property value', () => {
+      const { manager, store, routes } = setup();
+      const typing = { kind: 'local', label: 'Typing' };
+      const earlierImport = { kind: 'importing', label: 'Earlier importing write' };
+      store.write(remote, () => store.create(node, { x: 0, text: '' }));
+      const edit = manager.beginScope('Properties', user);
+      store.write(user, () => store.set(node, 'x', 1));
+      manager.stopCapturing();
+      store.write(earlierImport, () => store.set(node, 'x', 2));
+      manager.stopCapturing();
+      const action = held(manager, routes);
+      store.write(importing, () => store.set(node, 'x', 0));
+      action.commit();
+      store.write(typing, () => store.setText(node, 'Typing'));
+      store.write(user, () => store.set(node, 'x', 2));
+      manager.commitScope(edit);
+
+      expect(manager.undo(store)?.label).toBe('Typing');
+      expect([store.get(node, 'x'), store.get(node, 'text')]).toEqual([2, '']);
+      expect(manager.undo(store)?.label).toBe('Properties');
+      expect(store.get(node, 'x')).toBe(0);
+      expect(manager.undo(store)).toBeNull();
+    });
+
+    it('can attribute a repeated value before the import enters history', () => {
+      const { manager, store, routes } = setup();
+      const typing = { kind: 'local', label: 'Typing' };
+      store.write(remote, () => store.create(node, { x: 0, text: '' }));
+      const edit = manager.beginScope('Properties', user);
+      store.write(user, () => store.set(node, 'x', 1));
+      const action = held(manager, routes);
+      store.write(importing, () => store.set(node, 'x', 2));
+      store.write(typing, () => store.setText(node, 'Typing'));
+      store.write(user, () => store.set(node, 'x', 3));
+      store.write(user, () => store.set(node, 'x', 2));
+      manager.commitScope(edit);
+      action.commit();
+
+      expect(manager.undo(store)?.label).toBe('Typing');
+      expect(manager.undo(store)?.label).toBe('Properties');
+      expect([store.get(node, 'x'), store.get(node, 'text')]).toEqual([0, '']);
+    });
+
+    it('reaches under the writer that came last in time, not the newest on the stack', () => {
+      const { manager, store, routes } = setup();
+      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
+      const edit = manager.beginScope('Properties', user);
+      store.write(user, () => store.set(node, 'y', 1));
+      const action = held(manager, routes);
+      store.write(importing, () => store.set(node, 'x', 2));
+      store.write({ label: 'Typing' }, () => store.set(node, 'x', 3));
+      store.write(importing, () => store.set(node, 'x', 4));
+      store.write(user, () => store.set(node, 'x', 5));
+      manager.commitScope(edit);
+      action.commit();
+
+      // Typing and the importing were both overwritten by the action's x.
+      expect(manager.undo(store)?.label).toBe('Properties');
+      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([0, 0]);
+    });
+
+    it('keeps discarded import writes outside history when the open edit rolls back', () => {
+      const { manager, store, routes, retentions } = setup();
+      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
+      store.write(user, () => store.set(node, 'y', 1));
+      manager.undo(store);
+      expect(manager.redoDepth).toBe(1);
+      const edit = manager.beginScope('Edit', user);
+      store.write(user, () => store.set(node, 'x', 2));
+      const action = held(manager, routes);
+      store.write(importing, () => store.set(node, 'x', 3));
+      action.discard();
+      manager.rollbackScope(edit, store);
+
+      expect(store.get(node, 'x')).toBe(3);
+      expect(manager.undoDepth).toBe(0);
+      expect(manager.redoDepth).toBe(1);
+      manager.redo(store);
+      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([3, 1]);
+      manager.clear();
+      expect(retentions.every((retention) => retention.released === 1)).toBe(true);
+    });
 
     it('lands as one new entry on top, after the entries made meanwhile', () => {
       const { manager, store, routes } = setup();
@@ -638,6 +1116,46 @@ describe('HistoryManager (store-agnostic)', () => {
       action.commit();
       store.write(user, () => store.create(node));
       expect(manager.undoDepth).toBe(2);
+    });
+
+    it('keeps resize writes in one action when the import commits between them', () => {
+      const { manager, store, routes } = setup();
+      store.write(remote, () => store.create(node, { width: 100, height: 80 }));
+      const action = held(manager, routes);
+      store.write(importing, () => store.set(node, 'image', 1));
+      const resize = manager.beginScope('Resize', { label: 'Resize' }, [user]);
+      store.write(user, () => store.set(node, 'width', 240));
+      action.commit();
+      store.write(user, () => store.set(node, 'height', 120));
+      manager.commitScope(resize);
+      expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Resize', 'Import']);
+      expect(manager.undo(store)?.label).toBe('Import');
+      expect(store.get(node, 'image')).toBe(ABSENT);
+      expect(manager.undo(store)?.label).toBe('Resize');
+      expect([store.get(node, 'width'), store.get(node, 'height')]).toEqual([100, 80]);
+      expect(manager.redo(store)?.label).toBe('Resize');
+      expect([store.get(node, 'width'), store.get(node, 'height')]).toEqual([240, 120]);
+    });
+
+    it('respects write order when two imports of the same property commit in reverse', () => {
+      const { manager, store, routes } = setup();
+      store.write(remote, () => store.create(node, { x: 0 }));
+      const first = held(manager, routes);
+      const other = { kind: 'local', label: 'Second import' };
+      const second = manager.holdAction(other);
+      routes.set(other, second.record);
+      store.write(importing, () => store.set(node, 'x', 1));
+      store.write(other, () => store.set(node, 'x', 2));
+      second.commit();
+      first.commit();
+      expect(manager.undo(store)?.label).toBe('Import');
+      expect(store.get(node, 'x')).toBe(2);
+      expect(manager.undo(store)?.label).toBe('Second import');
+      expect(store.get(node, 'x')).toBe(0);
+      expect(manager.redo(store)?.label).toBe('Second import');
+      expect(store.get(node, 'x')).toBe(2);
+      expect(manager.redo(store)?.label).toBe('Import');
+      expect(store.get(node, 'x')).toBe(2);
     });
 
     it('adds no entry when nothing was written, and releases a discarded hold', () => {

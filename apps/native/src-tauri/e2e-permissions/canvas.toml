@@ -3,6 +3,8 @@ identifier = "e2e-canvas"
 description = "Native canvas IPC for the local live E2E frontend."
 commands.allow = [
   "frame_commit", "frame_presentation", "sample_display_clock", "read_presentation_state", "resize_surface",
+  "offer_camera_presentation",
+  "sync_camera_gesture",
   "claim_canvas_resource_budget", "read_canvas_resource_budget",
   "set_canvas_resource_budget", "discard_canvas_derived_resources",
   "set_debug_tiles", "set_programs_paused", "set_phantom_check", "register_font", "register_asset",
@@ -11,7 +13,7 @@ commands.allow = [
   "begin_export_region", "await_export", "cancel_export", "export_node_pdf",
   "create_canvas_output", "set_canvas_output_rect", "close_canvas_output",
   "read_canvas_output_geometry", "capture_canvas_window",
-  "set_canvas_active", "set_toolbar_glass_rects", "host_platform", "sample_screen_color", "pick_file_entries", "read_clipboard_file_entries", "describe_dropped_file_entries",
+  "set_canvas_active", "host_platform", "sample_screen_color", "pick_file_entries", "read_clipboard_file_entries", "describe_dropped_file_entries",
   "detached_renderer_create_session", "detached_renderer_destroy_session",
   "detached_renderer_register_font", "detached_renderer_register_asset_rgba",
   "detached_renderer_register_program",

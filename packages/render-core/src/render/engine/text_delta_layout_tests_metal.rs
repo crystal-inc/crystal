@@ -91,6 +91,46 @@ fn position_preserves_layout_with_fresh_readback_revision() {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn panning_text_out_and_back_preserves_completed_scene_pixels_until_an_edit() {
+    let mut state = fresh();
+    let device = objc2_metal::MTLCreateSystemDefaultDevice().expect("Metal device");
+    let clock = crate::render::test_fixtures::FakeClock::new(0.1);
+    for _ in 0..32 {
+        state.render(16., &clock);
+    }
+    state.prepare_idle_zoom_overview(&device);
+    let original = state.zoom_overview().expect("complete view with text");
+
+    for (x, visible) in [(-100_000., false), (0., true)] {
+        state.set_viewport(x, 0., 1., 256., 128., 1.);
+        for _ in 0..32 {
+            state.render(16., &clock);
+        }
+        assert_eq!(state.text_layout.contains_key(&1), visible);
+        assert_eq!(state.retained_text_layout.get(1).is_some(), !visible);
+        assert!(
+            state.zoom_overview().is_some_and(|view| std::sync::Arc::ptr_eq(&view, &original)),
+            "moving the camera to {x} must preserve already rendered text"
+        );
+    }
+
+    position(&mut state);
+    assert!(state.zoom_overview().is_none(), "moving the text changes its pixels");
+
+    for _ in 0..32 {
+        state.render(16., &clock);
+    }
+    state.prepare_idle_zoom_overview(&device);
+    assert!(state.zoom_overview().is_some(), "the edited view can be captured again");
+    assert_eq!(
+        state.apply_deltas(&packet(OP_REMOVE, &1u32.to_le_bytes(), false)),
+        0
+    );
+    assert!(state.zoom_overview().is_none(), "deleted text must disappear from the preview");
+}
+
 #[test]
 fn hot_and_cold_validity_are_independent() {
     for stale_hot in [false, true] {

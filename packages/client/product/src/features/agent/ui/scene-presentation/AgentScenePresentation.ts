@@ -76,6 +76,10 @@ export function createAgentScenePresentation(source: AgentScenePresentationSourc
       now: number,
       oldGeometry?: ReadAgentCanvasGeometry,
     ) {
+      if (event.phase === 'abandoned') {
+        if (pending?.key === canvasReceiptKey(event)) clearPending();
+        return;
+      }
       if (event.phase === 'before') {
         if (!oldGeometry) {
           clear();

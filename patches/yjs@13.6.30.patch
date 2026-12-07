@@ -1,3 +1,12 @@
+diff --git a/dist/src/index.d.ts b/dist/src/index.d.ts
+index 46fffb5df9daceec611c56a8d33a9d12bc397316..2c32291066f5b9cfcf8a1c3575c930f26545f2c5 100644
+--- a/dist/src/index.d.ts
++++ b/dist/src/index.d.ts
+@@ -1,2 +1,2 @@
+-export { Doc, Transaction, YArray as Array, YMap as Map, YText as Text, YXmlText as XmlText, YXmlHook as XmlHook, YXmlElement as XmlElement, YXmlFragment as XmlFragment, YXmlEvent, YMapEvent, YArrayEvent, YTextEvent, YEvent, Item, AbstractStruct, GC, Skip, ContentBinary, ContentDeleted, ContentDoc, ContentEmbed, ContentFormat, ContentJSON, ContentAny, ContentString, ContentType, AbstractType, getTypeChildren, createRelativePositionFromTypeIndex, createRelativePositionFromJSON, createAbsolutePositionFromRelativePosition, compareRelativePositions, AbsolutePosition, RelativePosition, ID, createID, compareIDs, getState, Snapshot, createSnapshot, createDeleteSet, createDeleteSetFromStructStore, cleanupYTextFormatting, snapshot, emptySnapshot, findRootTypeKey, findIndexSS, getItem, getItemCleanStart, getItemCleanEnd, typeListToArraySnapshot, typeMapGetSnapshot, typeMapGetAllSnapshot, createDocFromSnapshot, iterateDeletedStructs, applyUpdate, applyUpdateV2, readUpdate, readUpdateV2, encodeStateAsUpdate, encodeStateAsUpdateV2, encodeStateVector, UndoManager, decodeSnapshot, encodeSnapshot, decodeSnapshotV2, encodeSnapshotV2, decodeStateVector, logUpdate, logUpdateV2, decodeUpdate, decodeUpdateV2, relativePositionToJSON, isDeleted, isParentOf, equalSnapshots, PermanentUserData, tryGc, transact, AbstractConnector, logType, mergeUpdates, mergeUpdatesV2, parseUpdateMeta, parseUpdateMetaV2, encodeStateVectorFromUpdate, encodeStateVectorFromUpdateV2, encodeRelativePosition, decodeRelativePosition, diffUpdate, diffUpdateV2, convertUpdateFormatV1ToV2, convertUpdateFormatV2ToV1, obfuscateUpdate, obfuscateUpdateV2, UpdateEncoderV1, UpdateEncoderV2, UpdateDecoderV1, UpdateDecoderV2, equalDeleteSets, mergeDeleteSets, snapshotContainsUpdate } from "./internals.js";
++export { Doc, Transaction, YArray as Array, YMap as Map, YText as Text, YXmlText as XmlText, YXmlHook as XmlHook, YXmlElement as XmlElement, YXmlFragment as XmlFragment, YXmlEvent, YMapEvent, YArrayEvent, YTextEvent, YEvent, Item, AbstractStruct, GC, Skip, ContentBinary, ContentDeleted, ContentDoc, ContentEmbed, ContentFormat, ContentJSON, ContentAny, ContentString, ContentType, AbstractType, getTypeChildren, createRelativePositionFromTypeIndex, createRelativePositionFromJSON, createAbsolutePositionFromRelativePosition, compareRelativePositions, AbsolutePosition, RelativePosition, ID, createID, compareIDs, getState, Snapshot, createSnapshot, createDeleteSet, createDeleteSetFromStructStore, cleanupYTextFormatting, snapshot, emptySnapshot, findRootTypeKey, findIndexSS, getItem, getItemCleanStart, getItemCleanEnd, typeListToArraySnapshot, typeMapGetSnapshot, typeMapGetAllSnapshot, createDocFromSnapshot, iterateDeletedStructs, applyUpdate, applyUpdateV2, readUpdate, readUpdateV2, encodeStateAsUpdate, encodeStateAsUpdateV2, encodeStateVector, UndoManager, decodeSnapshot, encodeSnapshot, decodeSnapshotV2, encodeSnapshotV2, decodeStateVector, logUpdate, logUpdateV2, decodeUpdate, decodeUpdateV2, relativePositionToJSON, isDeleted, isParentOf, equalSnapshots, PermanentUserData, tryGc, transact, AbstractConnector, logType, mergeUpdates, mergeUpdatesV2, parseUpdateMeta, parseUpdateMetaV2, encodeStateVectorFromUpdate, encodeStateVectorFromUpdateV2, encodeRelativePosition, decodeRelativePosition, diffUpdate, diffUpdateV2, createUpdateReader, applyUpdateStructs, convertUpdateFormatV1ToV2, convertUpdateFormatV2ToV1, obfuscateUpdate, obfuscateUpdateV2, UpdateEncoderV1, UpdateEncoderV2, UpdateDecoderV1, UpdateDecoderV2, equalDeleteSets, mergeDeleteSets, snapshotContainsUpdate } from "./internals.js";
+ //# sourceMappingURL=index.d.ts.map
+\ No newline at end of file
 diff --git a/dist/src/utils/StructStore.d.ts b/dist/src/utils/StructStore.d.ts
 index 174cf9a82eedba586a797a7c9a4cd78f053767d4..cce1e1b64869d89fe9bdc446ac507b3960b412f8 100644
 --- a/dist/src/utils/StructStore.d.ts
@@ -11,8 +20,32 @@ index 174cf9a82eedba586a797a7c9a4cd78f053767d4..cce1e1b64869d89fe9bdc446ac507b39
  import { GC } from "../structs/GC.js";
  import { Item } from "../structs/Item.js";
  import { ID } from "./ID.js";
+diff --git a/dist/src/utils/updates.d.ts b/dist/src/utils/updates.d.ts
+index a3b0f4bff8be492c895e229ac2f2379fb0887b07..8104b8b715dcd4019d0392f512ed3831abf61767 100644
+--- a/dist/src/utils/updates.d.ts
++++ b/dist/src/utils/updates.d.ts
+@@ -78,6 +78,8 @@ export type ObfuscatorOptions = {
+     yxml?: boolean | undefined;
+ };
+ import { GC } from "../structs/GC.js";
++import { DeleteSet } from "./DeleteSet.js";
++import { Doc } from "./Doc.js";
+ import { Item } from "../structs/Item.js";
+ import { Skip } from "../structs/Skip.js";
+ import { UpdateDecoderV1 } from "./UpdateDecoder.js";
+@@ -86,4 +88,9 @@ import { UpdateEncoderV2 } from "./UpdateEncoder.js";
+ import { UpdateEncoderV1 } from "./UpdateEncoder.js";
+ import { DSEncoderV1 } from "./UpdateEncoder.js";
+ import { DSEncoderV2 } from "./UpdateEncoder.js";
++export function createUpdateReader(update: Uint8Array): {
++    read(max: number): Array<Item | GC | Skip>;
++    deleteSet(): DeleteSet | null;
++};
++export function applyUpdateStructs(ydoc: Doc, structs: Array<Item | GC | Skip>, ds: DeleteSet, transactionOrigin?: any): void;
+ //# sourceMappingURL=updates.d.ts.map
+\ No newline at end of file
 diff --git a/dist/yjs.cjs b/dist/yjs.cjs
-index d50f7262ce53030e935954a20ee7104fba9c8ea0..1d786e39039ffceb44b5398a831b48cb1a1d9a2f 100644
+index d50f7262ce53030e935954a20ee7104fba9c8ea0..6516a499b9dc9bb1a3b9191dc104324937793cb4 100644
 --- a/dist/yjs.cjs
 +++ b/dist/yjs.cjs
 @@ -124,8 +124,9 @@ const iterateDeletedStructs = (transaction, ds, f) =>
@@ -100,7 +133,40 @@ index d50f7262ce53030e935954a20ee7104fba9c8ea0..1d786e39039ffceb44b5398a831b48cb
              readItemContent(decoder, info) // item content
            )
            */
-@@ -2957,6 +2992,62 @@ const find = (store, id) => {
+@@ -1689,11 +1724,21 @@ const readUpdateV2 = (decoder, ydoc, transactionOrigin, structDecoder = new Upda
+   transact(ydoc, transaction => {
+     // force that transaction.local is set to non-local
+     transaction.local = false;
++    integrateStructRefsAndDeletes(transaction, readClientsStructRefs(structDecoder, transaction.doc), structDecoder);
++  }, transactionOrigin, false);
++
++/**
++ * Integrate decoded structs, then the delete set `structDecoder` reads next,
++ * retrying what was pending: the body of `readUpdateV2`.
++ *
++ * @param {Transaction} transaction
++ * @param {Map<number, { i: number, refs: Array<Item | GC> }>} ss
++ * @param {UpdateDecoderV1 | UpdateDecoderV2} structDecoder
++ */
++const integrateStructRefsAndDeletes = (transaction, ss, structDecoder) => {
+     let retry = false;
+     const doc = transaction.doc;
+     const store = doc.store;
+-    // let start = performance.now()
+-    const ss = readClientsStructRefs(structDecoder, doc);
+     // console.log('time to read structs: ', performance.now() - start) // @todo remove
+     // start = performance.now()
+     // console.log('time to merge: ', performance.now() - start) // @todo remove
+@@ -1752,7 +1797,7 @@ const readUpdateV2 = (decoder, ydoc, transactionOrigin, structDecoder = new Upda
+       store.pendingStructs = null;
+       applyUpdateV2(transaction.doc, update);
+     }
+-  }, transactionOrigin, false);
++};
+ 
+ /**
+  * Read and apply a document update.
+@@ -2957,6 +3002,62 @@ const find = (store, id) => {
   */
  const getItem = /** @type {function(StructStore,ID):Item} */ (find);
  
@@ -163,7 +229,7 @@ index d50f7262ce53030e935954a20ee7104fba9c8ea0..1d786e39039ffceb44b5398a831b48cb
  /**
   * @param {Transaction} transaction
   * @param {Array<Item|GC>} structs
-@@ -3037,12 +3128,12 @@ const replaceStruct = (store, struct, newStruct) => {
+@@ -3037,12 +3138,12 @@ const replaceStruct = (store, struct, newStruct) => {
   *
   * @function
   */
@@ -178,7 +244,7 @@ index d50f7262ce53030e935954a20ee7104fba9c8ea0..1d786e39039ffceb44b5398a831b48cb
    let struct;
    do {
      struct = structs[index++];
-@@ -3051,6 +3142,7 @@ const iterateStructs = (transaction, structs, clockStart, len, f) => {
+@@ -3051,6 +3152,7 @@ const iterateStructs = (transaction, structs, clockStart, len, f) => {
      }
      f(struct);
    } while (index < structs.length && structs[index].id.clock < clockEnd)
@@ -186,7 +252,7 @@ index d50f7262ce53030e935954a20ee7104fba9c8ea0..1d786e39039ffceb44b5398a831b48cb
  };
  
  /**
-@@ -3213,6 +3305,42 @@ const tryToMergeWithLefts = (structs, pos) => {
+@@ -3213,6 +3315,42 @@ const tryToMergeWithLefts = (structs, pos) => {
    return merged
  };
  
@@ -229,7 +295,7 @@ index d50f7262ce53030e935954a20ee7104fba9c8ea0..1d786e39039ffceb44b5398a831b48cb
  /**
   * @param {DeleteSet} ds
   * @param {StructStore} store
-@@ -3221,11 +3349,12 @@ const tryToMergeWithLefts = (structs, pos) => {
+@@ -3221,11 +3359,12 @@ const tryToMergeWithLefts = (structs, pos) => {
  const tryGcDeleteSet = (ds, store, gcFilter) => {
    for (const [client, deleteItems] of ds.clients.entries()) {
      const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client));
@@ -243,51 +309,189 @@ index d50f7262ce53030e935954a20ee7104fba9c8ea0..1d786e39039ffceb44b5398a831b48cb
          si < structs.length && struct.id.clock < endDeleteItemClock;
          struct = structs[++si]
        ) {
-@@ -3250,17 +3379,20 @@ const tryMergeDeleteSet = (ds, store) => {
-   // merge from right to left for better efficiency and so we don't miss any merge targets
+@@ -3246,22 +3385,51 @@ const tryGcDeleteSet = (ds, store, gcFilter) => {
+  * @param {StructStore} store
+  */
+ const tryMergeDeleteSet = (ds, store) => {
+-  // try to merge deleted / gc'd items
+-  // merge from right to left for better efficiency and so we don't miss any merge targets
++  // Merge deleted / gc'd items in one compacting pass per client: the same
++  // candidates as merging each range right to left (a struct inside a range,
++  // or the one right after it, into its left neighbour, then on leftwards),
++  // without splicing the store once per merge.
    ds.clients.forEach((deleteItems, client) => {
      const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client));
-+    let cursor = deleteItems.length === 0 ? 0 : structs.length - 1;
-     for (let di = deleteItems.length - 1; di >= 0; di--) {
+-    for (let di = deleteItems.length - 1; di >= 0; di--) {
++    /** @type {Array<[number, number]>} */
++    const spans = [];
++    for (let di = 0; di < deleteItems.length; di++) {
        const deleteItem = deleteItems[di];
-       // start with merging the item next to the last deleted item
+-      // start with merging the item next to the last deleted item
 -      const mostRightIndexToCheck = math__namespace.min(structs.length - 1, 1 + findIndexSS(structs, deleteItem.clock + deleteItem.len - 1));
-+      const mostRightIndexToCheck = math.min(structs.length - 1, 1 + findIndexSSBefore(structs, deleteItem.clock + deleteItem.len - 1, cursor));
-+      let si = mostRightIndexToCheck;
-       for (
+-      for (
 -        let si = mostRightIndexToCheck, struct = structs[si];
-+        let struct = structs[si];
-         si > 0 && struct.id.clock >= deleteItem.clock;
-         struct = structs[si]
-       ) {
-         si -= 1 + tryToMergeWithLefts(structs, si);
+-        si > 0 && struct.id.clock >= deleteItem.clock;
+-        struct = structs[si]
+-      ) {
+-        si -= 1 + tryToMergeWithLefts(structs, si);
++      let first = findIndexSS(structs, deleteItem.clock);
++      if (structs[first].id.clock < deleteItem.clock) first++;
++      const last = math.min(structs.length - 1, 1 + findIndexSS(structs, deleteItem.clock + deleteItem.len - 1));
++      first = math.max(first, 1);
++      if (first <= last) spans.push([first, last]);
++    }
++    if (spans.length === 0) return
++    spans.sort((a, b) => a[0] - b[0]);
++    const canMerge = (left, right) => left.deleted === right.deleted && left.constructor === right.constructor && left.mergeWith(right);
++    const absorbed = (left, right) => {
++      if (right instanceof Item && right.parentSub !== null && /** @type {AbstractType<any>} */ (right.parent)._map.get(right.parentSub) === right) {
++        /** @type {AbstractType<any>} */ (right.parent)._map.set(right.parentSub, /** @type {Item} */ (left));
++      }
++    };
++    let w = spans[0][0] - 1;
++    let r = spans[0][0];
++    for (let si = 0; si < spans.length; si++) {
++      const [first, last] = spans[si];
++      // what lies between spans is kept as it is
++      for (; r < first; r++) structs[++w] = structs[r];
++      for (r = math.max(r, first); r <= last; r++) {
++        const right = structs[r];
++        if (!canMerge(structs[w], right)) {
++          structs[++w] = right;
++          continue
++        }
++        absorbed(structs[w], right);
++        while (w > 0 && canMerge(structs[w - 1], structs[w])) {
++          absorbed(structs[w - 1], structs[w]);
++          w--;
++        }
        }
-+      cursor = math.min(si + 1, structs.length - 1);
      }
++    const removed = r - 1 - w;
++    if (removed > 0) structs.splice(w + 1, removed);
    });
  };
-@@ -9279,9 +9411,11 @@ class ContentAny {
+ 
+@@ -4319,6 +4487,88 @@ const diffUpdateV2 = (update, sv, YDecoder = UpdateDecoderV2, YEncoder = UpdateE
+  */
+ const diffUpdate = (update, sv) => diffUpdateV2(update, sv, UpdateDecoderV1, UpdateEncoderV1);
+ 
++/**
++ * Read a V1 update's structs a few at a time, then its delete set, without
++ * decoding the update whole first. The structs are the update's own decoded
++ * objects, ready to integrate: hand each to `applyUpdateStructs` at most once.
++ * Once `read` has passed the last struct it returns an empty array and
++ * `deleteSet()` returns the update's delete set (`null` until then).
++ *
++ * @param {Uint8Array} update
++ */
++const createUpdateReader = (update) => {
++  const decoder = new UpdateDecoderV1(decoding__namespace.createDecoder(update));
++  const structs = lazyStructReaderGenerator(decoder);
++  // One string per distinct map key, as readClientsStructRefs keeps them.
++  const keyStrings = new Map();
++  /** @type {DeleteSet|null} */
++  let ds = null;
++  return {
++    /**
++     * @param {number} max
++     * @return {Array<Item|GC|Skip>}
++     */
++    read (max) {
++      const out = [];
++      while (ds === null && out.length < max) {
++        const next = structs.next();
++        if (next.done) {
++          ds = readDeleteSet(decoder);
++          break
++        }
++        const struct = next.value;
++        if (struct instanceof Item && struct.parentSub !== null) {
++          const known = keyStrings.get(struct.parentSub);
++          if (known !== undefined) struct.parentSub = known;
++          else keyStrings.set(struct.parentSub, struct.parentSub);
++        }
++        out.push(struct);
++      }
++      return out
++    },
++    /**
++     * @return {DeleteSet|null}
++     */
++    deleteSet () {
++      return ds
++    }
++  }
++};
++
++/**
++ * Apply structs read by `createUpdateReader`, and a delete set, in one
++ * transaction: what `applyUpdate` does with an update holding exactly them,
++ * without encoding and decoding them again. The structs are integrated as they
++ * are, so never pass one twice; a client's structs must be in clock order.
++ *
++ * @param {Doc} ydoc
++ * @param {Array<Item|GC|Skip>} structs
++ * @param {DeleteSet} ds
++ * @param {any} [transactionOrigin]
++ */
++const applyUpdateStructs = (ydoc, structs, ds, transactionOrigin) => {
++  const dsEncoder = new UpdateEncoderV1();
++  writeDeleteSet(dsEncoder, ds);
++  const dsDecoder = new UpdateDecoderV1(decoding__namespace.createDecoder(dsEncoder.toUint8Array()));
++  transact(ydoc, transaction => {
++    transaction.local = false;
++    /** @type {Map<number, { i: number, refs: Array<Item | GC> }>} */
++    const clientRefs = new Map();
++    for (const struct of structs) {
++      if (struct instanceof Item && typeof struct.parent === 'string') {
++        struct.parent = transaction.doc.get(struct.parent);
++      }
++      let refs = clientRefs.get(struct.id.client);
++      if (refs === undefined) {
++        refs = { i: 0, refs: [] };
++        clientRefs.set(struct.id.client, refs);
++      }
++      refs.refs.push(/** @type {Item|GC} */ (struct));
++    }
++    integrateStructRefsAndDeletes(transaction, clientRefs, dsDecoder);
++  }, transactionOrigin, false);
++};
++
+ /**
+  * @param {LazyStructWriter} lazyWriter
+  */
+@@ -9279,9 +9529,11 @@ class ContentAny {
   */
  const readContentAny = decoder => {
    const len = decoder.readLen();
 -  const cs = [];
-+  // Sized up front: growing an empty array by push reserves ~17 slots, and a
-+  // map entry holds one value — most of an item's memory went to empty slots.
-+  const cs = new Array(len);
++  // Sized up front, as far as a real value list goes (the length is untrusted):
++  // growing an empty array by push reserves ~17 slots for a one-value entry.
++  const cs = len <= 1024 ? new Array(len) : [];
    for (let i = 0; i < len; i++) {
 -    cs.push(decoder.readAny());
 +    cs[i] = decoder.readAny();
    }
    return new ContentAny(cs)
  };
-@@ -10431,4 +10565,4 @@ exports.tryGc = tryGc;
+@@ -10389,6 +10641,8 @@ exports.decodeStateVector = decodeStateVector;
+ exports.decodeUpdate = decodeUpdate;
+ exports.decodeUpdateV2 = decodeUpdateV2;
+ exports.diffUpdate = diffUpdate;
++exports.createUpdateReader = createUpdateReader;
++exports.applyUpdateStructs = applyUpdateStructs;
+ exports.diffUpdateV2 = diffUpdateV2;
+ exports.emptySnapshot = emptySnapshot;
+ exports.encodeRelativePosition = encodeRelativePosition;
+@@ -10431,4 +10685,4 @@ exports.tryGc = tryGc;
  exports.typeListToArraySnapshot = typeListToArraySnapshot;
  exports.typeMapGetAllSnapshot = typeMapGetAllSnapshot;
  exports.typeMapGetSnapshot = typeMapGetSnapshot;
 -//# sourceMappingURL=yjs.cjs.map
 +// The upstream source map does not describe this patched bundle.
 diff --git a/dist/yjs.mjs b/dist/yjs.mjs
-index 192cbd07886886b31a9ff797d806cddcf01b578a..685db5df525f599eb3ccf913217586c9b4227814 100644
+index 192cbd07886886b31a9ff797d806cddcf01b578a..aaaa85d36754eb5d0f299e58cfe54c6022c7c7dc 100644
 --- a/dist/yjs.mjs
 +++ b/dist/yjs.mjs
 @@ -87,8 +87,9 @@ const iterateDeletedStructs = (transaction, ds, f) =>
@@ -372,7 +576,40 @@ index 192cbd07886886b31a9ff797d806cddcf01b578a..685db5df525f599eb3ccf913217586c9
              readItemContent(decoder, info) // item content
            )
            */
-@@ -2920,6 +2955,62 @@ const find = (store, id) => {
+@@ -1652,11 +1687,21 @@ const readUpdateV2 = (decoder, ydoc, transactionOrigin, structDecoder = new Upda
+   transact(ydoc, transaction => {
+     // force that transaction.local is set to non-local
+     transaction.local = false;
++    integrateStructRefsAndDeletes(transaction, readClientsStructRefs(structDecoder, transaction.doc), structDecoder);
++  }, transactionOrigin, false);
++
++/**
++ * Integrate decoded structs, then the delete set `structDecoder` reads next,
++ * retrying what was pending: the body of `readUpdateV2`.
++ *
++ * @param {Transaction} transaction
++ * @param {Map<number, { i: number, refs: Array<Item | GC> }>} ss
++ * @param {UpdateDecoderV1 | UpdateDecoderV2} structDecoder
++ */
++const integrateStructRefsAndDeletes = (transaction, ss, structDecoder) => {
+     let retry = false;
+     const doc = transaction.doc;
+     const store = doc.store;
+-    // let start = performance.now()
+-    const ss = readClientsStructRefs(structDecoder, doc);
+     // console.log('time to read structs: ', performance.now() - start) // @todo remove
+     // start = performance.now()
+     // console.log('time to merge: ', performance.now() - start) // @todo remove
+@@ -1715,7 +1760,7 @@ const readUpdateV2 = (decoder, ydoc, transactionOrigin, structDecoder = new Upda
+       store.pendingStructs = null;
+       applyUpdateV2(transaction.doc, update);
+     }
+-  }, transactionOrigin, false);
++};
+ 
+ /**
+  * Read and apply a document update.
+@@ -2920,6 +2965,62 @@ const find = (store, id) => {
   */
  const getItem = /** @type {function(StructStore,ID):Item} */ (find);
  
@@ -435,7 +672,7 @@ index 192cbd07886886b31a9ff797d806cddcf01b578a..685db5df525f599eb3ccf913217586c9
  /**
   * @param {Transaction} transaction
   * @param {Array<Item|GC>} structs
-@@ -3000,12 +3091,12 @@ const replaceStruct = (store, struct, newStruct) => {
+@@ -3000,12 +3101,12 @@ const replaceStruct = (store, struct, newStruct) => {
   *
   * @function
   */
@@ -450,7 +687,7 @@ index 192cbd07886886b31a9ff797d806cddcf01b578a..685db5df525f599eb3ccf913217586c9
    let struct;
    do {
      struct = structs[index++];
-@@ -3014,6 +3105,7 @@ const iterateStructs = (transaction, structs, clockStart, len, f) => {
+@@ -3014,6 +3115,7 @@ const iterateStructs = (transaction, structs, clockStart, len, f) => {
      }
      f(struct);
    } while (index < structs.length && structs[index].id.clock < clockEnd)
@@ -458,7 +695,7 @@ index 192cbd07886886b31a9ff797d806cddcf01b578a..685db5df525f599eb3ccf913217586c9
  };
  
  /**
-@@ -3176,6 +3268,42 @@ const tryToMergeWithLefts = (structs, pos) => {
+@@ -3176,6 +3278,42 @@ const tryToMergeWithLefts = (structs, pos) => {
    return merged
  };
  
@@ -501,7 +738,7 @@ index 192cbd07886886b31a9ff797d806cddcf01b578a..685db5df525f599eb3ccf913217586c9
  /**
   * @param {DeleteSet} ds
   * @param {StructStore} store
-@@ -3184,11 +3312,12 @@ const tryToMergeWithLefts = (structs, pos) => {
+@@ -3184,11 +3322,12 @@ const tryToMergeWithLefts = (structs, pos) => {
  const tryGcDeleteSet = (ds, store, gcFilter) => {
    for (const [client, deleteItems] of ds.clients.entries()) {
      const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client));
@@ -515,48 +752,179 @@ index 192cbd07886886b31a9ff797d806cddcf01b578a..685db5df525f599eb3ccf913217586c9
          si < structs.length && struct.id.clock < endDeleteItemClock;
          struct = structs[++si]
        ) {
-@@ -3213,17 +3342,20 @@ const tryMergeDeleteSet = (ds, store) => {
-   // merge from right to left for better efficiency and so we don't miss any merge targets
+@@ -3209,22 +3348,51 @@ const tryGcDeleteSet = (ds, store, gcFilter) => {
+  * @param {StructStore} store
+  */
+ const tryMergeDeleteSet = (ds, store) => {
+-  // try to merge deleted / gc'd items
+-  // merge from right to left for better efficiency and so we don't miss any merge targets
++  // Merge deleted / gc'd items in one compacting pass per client: the same
++  // candidates as merging each range right to left (a struct inside a range,
++  // or the one right after it, into its left neighbour, then on leftwards),
++  // without splicing the store once per merge.
    ds.clients.forEach((deleteItems, client) => {
      const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client));
-+    let cursor = deleteItems.length === 0 ? 0 : structs.length - 1;
-     for (let di = deleteItems.length - 1; di >= 0; di--) {
+-    for (let di = deleteItems.length - 1; di >= 0; di--) {
++    /** @type {Array<[number, number]>} */
++    const spans = [];
++    for (let di = 0; di < deleteItems.length; di++) {
        const deleteItem = deleteItems[di];
-       // start with merging the item next to the last deleted item
+-      // start with merging the item next to the last deleted item
 -      const mostRightIndexToCheck = math.min(structs.length - 1, 1 + findIndexSS(structs, deleteItem.clock + deleteItem.len - 1));
-+      const mostRightIndexToCheck = math.min(structs.length - 1, 1 + findIndexSSBefore(structs, deleteItem.clock + deleteItem.len - 1, cursor));
-+      let si = mostRightIndexToCheck;
-       for (
+-      for (
 -        let si = mostRightIndexToCheck, struct = structs[si];
-+        let struct = structs[si];
-         si > 0 && struct.id.clock >= deleteItem.clock;
-         struct = structs[si]
-       ) {
-         si -= 1 + tryToMergeWithLefts(structs, si);
+-        si > 0 && struct.id.clock >= deleteItem.clock;
+-        struct = structs[si]
+-      ) {
+-        si -= 1 + tryToMergeWithLefts(structs, si);
++      let first = findIndexSS(structs, deleteItem.clock);
++      if (structs[first].id.clock < deleteItem.clock) first++;
++      const last = math.min(structs.length - 1, 1 + findIndexSS(structs, deleteItem.clock + deleteItem.len - 1));
++      first = math.max(first, 1);
++      if (first <= last) spans.push([first, last]);
++    }
++    if (spans.length === 0) return
++    spans.sort((a, b) => a[0] - b[0]);
++    const canMerge = (left, right) => left.deleted === right.deleted && left.constructor === right.constructor && left.mergeWith(right);
++    const absorbed = (left, right) => {
++      if (right instanceof Item && right.parentSub !== null && /** @type {AbstractType<any>} */ (right.parent)._map.get(right.parentSub) === right) {
++        /** @type {AbstractType<any>} */ (right.parent)._map.set(right.parentSub, /** @type {Item} */ (left));
++      }
++    };
++    let w = spans[0][0] - 1;
++    let r = spans[0][0];
++    for (let si = 0; si < spans.length; si++) {
++      const [first, last] = spans[si];
++      // what lies between spans is kept as it is
++      for (; r < first; r++) structs[++w] = structs[r];
++      for (r = math.max(r, first); r <= last; r++) {
++        const right = structs[r];
++        if (!canMerge(structs[w], right)) {
++          structs[++w] = right;
++          continue
++        }
++        absorbed(structs[w], right);
++        while (w > 0 && canMerge(structs[w - 1], structs[w])) {
++          absorbed(structs[w - 1], structs[w]);
++          w--;
++        }
        }
-+      cursor = math.min(si + 1, structs.length - 1);
      }
++    const removed = r - 1 - w;
++    if (removed > 0) structs.splice(w + 1, removed);
    });
  };
-@@ -9242,9 +9374,11 @@ class ContentAny {
+ 
+@@ -4282,6 +4450,88 @@ const diffUpdateV2 = (update, sv, YDecoder = UpdateDecoderV2, YEncoder = UpdateE
+  */
+ const diffUpdate = (update, sv) => diffUpdateV2(update, sv, UpdateDecoderV1, UpdateEncoderV1);
+ 
++/**
++ * Read a V1 update's structs a few at a time, then its delete set, without
++ * decoding the update whole first. The structs are the update's own decoded
++ * objects, ready to integrate: hand each to `applyUpdateStructs` at most once.
++ * Once `read` has passed the last struct it returns an empty array and
++ * `deleteSet()` returns the update's delete set (`null` until then).
++ *
++ * @param {Uint8Array} update
++ */
++const createUpdateReader = (update) => {
++  const decoder = new UpdateDecoderV1(decoding.createDecoder(update));
++  const structs = lazyStructReaderGenerator(decoder);
++  // One string per distinct map key, as readClientsStructRefs keeps them.
++  const keyStrings = new Map();
++  /** @type {DeleteSet|null} */
++  let ds = null;
++  return {
++    /**
++     * @param {number} max
++     * @return {Array<Item|GC|Skip>}
++     */
++    read (max) {
++      const out = [];
++      while (ds === null && out.length < max) {
++        const next = structs.next();
++        if (next.done) {
++          ds = readDeleteSet(decoder);
++          break
++        }
++        const struct = next.value;
++        if (struct instanceof Item && struct.parentSub !== null) {
++          const known = keyStrings.get(struct.parentSub);
++          if (known !== undefined) struct.parentSub = known;
++          else keyStrings.set(struct.parentSub, struct.parentSub);
++        }
++        out.push(struct);
++      }
++      return out
++    },
++    /**
++     * @return {DeleteSet|null}
++     */
++    deleteSet () {
++      return ds
++    }
++  }
++};
++
++/**
++ * Apply structs read by `createUpdateReader`, and a delete set, in one
++ * transaction: what `applyUpdate` does with an update holding exactly them,
++ * without encoding and decoding them again. The structs are integrated as they
++ * are, so never pass one twice; a client's structs must be in clock order.
++ *
++ * @param {Doc} ydoc
++ * @param {Array<Item|GC|Skip>} structs
++ * @param {DeleteSet} ds
++ * @param {any} [transactionOrigin]
++ */
++const applyUpdateStructs = (ydoc, structs, ds, transactionOrigin) => {
++  const dsEncoder = new UpdateEncoderV1();
++  writeDeleteSet(dsEncoder, ds);
++  const dsDecoder = new UpdateDecoderV1(decoding.createDecoder(dsEncoder.toUint8Array()));
++  transact(ydoc, transaction => {
++    transaction.local = false;
++    /** @type {Map<number, { i: number, refs: Array<Item | GC> }>} */
++    const clientRefs = new Map();
++    for (const struct of structs) {
++      if (struct instanceof Item && typeof struct.parent === 'string') {
++        struct.parent = transaction.doc.get(struct.parent);
++      }
++      let refs = clientRefs.get(struct.id.client);
++      if (refs === undefined) {
++        refs = { i: 0, refs: [] };
++        clientRefs.set(struct.id.client, refs);
++      }
++      refs.refs.push(/** @type {Item|GC} */ (struct));
++    }
++    integrateStructRefsAndDeletes(transaction, clientRefs, dsDecoder);
++  }, transactionOrigin, false);
++};
++
+ /**
+  * @param {LazyStructWriter} lazyWriter
+  */
+@@ -9242,9 +9492,11 @@ class ContentAny {
   */
  const readContentAny = decoder => {
    const len = decoder.readLen();
 -  const cs = [];
-+  // Sized up front: growing an empty array by push reserves ~17 slots, and a
-+  // map entry holds one value — most of an item's memory went to empty slots.
-+  const cs = new Array(len);
++  // Sized up front, as far as a real value list goes (the length is untrusted):
++  // growing an empty array by push reserves ~17 slots for a one-value entry.
++  const cs = len <= 1024 ? new Array(len) : [];
    for (let i = 0; i < len; i++) {
 -    cs.push(decoder.readAny());
 +    cs[i] = decoder.readAny();
    }
    return new ContentAny(cs)
  };
-@@ -10292,4 +10426,4 @@ if (glo[importIdentifier] === true) {
+@@ -10291,5 +10543,5 @@ if (glo[importIdentifier] === true) {
+ }
  glo[importIdentifier] = true;
  
- export { AbsolutePosition, AbstractConnector, AbstractStruct, AbstractType, YArray as Array, ContentAny, ContentBinary, ContentDeleted, ContentDoc, ContentEmbed, ContentFormat, ContentJSON, ContentString, ContentType, Doc, GC, ID, Item, YMap as Map, PermanentUserData, RelativePosition, Skip, Snapshot, YText as Text, Transaction, UndoManager, UpdateDecoderV1, UpdateDecoderV2, UpdateEncoderV1, UpdateEncoderV2, YXmlElement as XmlElement, YXmlFragment as XmlFragment, YXmlHook as XmlHook, YXmlText as XmlText, YArrayEvent, YEvent, YMapEvent, YTextEvent, YXmlEvent, applyUpdate, applyUpdateV2, cleanupYTextFormatting, compareIDs, compareRelativePositions, convertUpdateFormatV1ToV2, convertUpdateFormatV2ToV1, createAbsolutePositionFromRelativePosition, createDeleteSet, createDeleteSetFromStructStore, createDocFromSnapshot, createID, createRelativePositionFromJSON, createRelativePositionFromTypeIndex, createSnapshot, decodeRelativePosition, decodeSnapshot, decodeSnapshotV2, decodeStateVector, decodeUpdate, decodeUpdateV2, diffUpdate, diffUpdateV2, emptySnapshot, encodeRelativePosition, encodeSnapshot, encodeSnapshotV2, encodeStateAsUpdate, encodeStateAsUpdateV2, encodeStateVector, encodeStateVectorFromUpdate, encodeStateVectorFromUpdateV2, equalDeleteSets, equalSnapshots, findIndexSS, findRootTypeKey, getItem, getItemCleanEnd, getItemCleanStart, getState, getTypeChildren, isDeleted, isParentOf, iterateDeletedStructs, logType, logUpdate, logUpdateV2, mergeDeleteSets, mergeUpdates, mergeUpdatesV2, obfuscateUpdate, obfuscateUpdateV2, parseUpdateMeta, parseUpdateMetaV2, readUpdate, readUpdateV2, relativePositionToJSON, snapshot, snapshotContainsUpdate, transact, tryGc, typeListToArraySnapshot, typeMapGetAllSnapshot, typeMapGetSnapshot };
+-export { AbsolutePosition, AbstractConnector, AbstractStruct, AbstractType, YArray as Array, ContentAny, ContentBinary, ContentDeleted, ContentDoc, ContentEmbed, ContentFormat, ContentJSON, ContentString, ContentType, Doc, GC, ID, Item, YMap as Map, PermanentUserData, RelativePosition, Skip, Snapshot, YText as Text, Transaction, UndoManager, UpdateDecoderV1, UpdateDecoderV2, UpdateEncoderV1, UpdateEncoderV2, YXmlElement as XmlElement, YXmlFragment as XmlFragment, YXmlHook as XmlHook, YXmlText as XmlText, YArrayEvent, YEvent, YMapEvent, YTextEvent, YXmlEvent, applyUpdate, applyUpdateV2, cleanupYTextFormatting, compareIDs, compareRelativePositions, convertUpdateFormatV1ToV2, convertUpdateFormatV2ToV1, createAbsolutePositionFromRelativePosition, createDeleteSet, createDeleteSetFromStructStore, createDocFromSnapshot, createID, createRelativePositionFromJSON, createRelativePositionFromTypeIndex, createSnapshot, decodeRelativePosition, decodeSnapshot, decodeSnapshotV2, decodeStateVector, decodeUpdate, decodeUpdateV2, diffUpdate, diffUpdateV2, emptySnapshot, encodeRelativePosition, encodeSnapshot, encodeSnapshotV2, encodeStateAsUpdate, encodeStateAsUpdateV2, encodeStateVector, encodeStateVectorFromUpdate, encodeStateVectorFromUpdateV2, equalDeleteSets, equalSnapshots, findIndexSS, findRootTypeKey, getItem, getItemCleanEnd, getItemCleanStart, getState, getTypeChildren, isDeleted, isParentOf, iterateDeletedStructs, logType, logUpdate, logUpdateV2, mergeDeleteSets, mergeUpdates, mergeUpdatesV2, obfuscateUpdate, obfuscateUpdateV2, parseUpdateMeta, parseUpdateMetaV2, readUpdate, readUpdateV2, relativePositionToJSON, snapshot, snapshotContainsUpdate, transact, tryGc, typeListToArraySnapshot, typeMapGetAllSnapshot, typeMapGetSnapshot };
 -//# sourceMappingURL=yjs.mjs.map
++export { AbsolutePosition, AbstractConnector, AbstractStruct, AbstractType, YArray as Array, ContentAny, ContentBinary, ContentDeleted, ContentDoc, ContentEmbed, ContentFormat, ContentJSON, ContentString, ContentType, Doc, GC, ID, Item, YMap as Map, PermanentUserData, RelativePosition, Skip, Snapshot, YText as Text, Transaction, UndoManager, UpdateDecoderV1, UpdateDecoderV2, UpdateEncoderV1, UpdateEncoderV2, YXmlElement as XmlElement, YXmlFragment as XmlFragment, YXmlHook as XmlHook, YXmlText as XmlText, YArrayEvent, YEvent, YMapEvent, YTextEvent, YXmlEvent, applyUpdate, applyUpdateStructs, applyUpdateV2, cleanupYTextFormatting, compareIDs, compareRelativePositions, convertUpdateFormatV1ToV2, convertUpdateFormatV2ToV1, createAbsolutePositionFromRelativePosition, createDeleteSet, createDeleteSetFromStructStore, createDocFromSnapshot, createID, createRelativePositionFromJSON, createRelativePositionFromTypeIndex, createSnapshot, createUpdateReader, decodeRelativePosition, decodeSnapshot, decodeSnapshotV2, decodeStateVector, decodeUpdate, decodeUpdateV2, diffUpdate, diffUpdateV2, emptySnapshot, encodeRelativePosition, encodeSnapshot, encodeSnapshotV2, encodeStateAsUpdate, encodeStateAsUpdateV2, encodeStateVector, encodeStateVectorFromUpdate, encodeStateVectorFromUpdateV2, equalDeleteSets, equalSnapshots, findIndexSS, findRootTypeKey, getItem, getItemCleanEnd, getItemCleanStart, getState, getTypeChildren, isDeleted, isParentOf, iterateDeletedStructs, logType, logUpdate, logUpdateV2, mergeDeleteSets, mergeUpdates, mergeUpdatesV2, obfuscateUpdate, obfuscateUpdateV2, parseUpdateMeta, parseUpdateMetaV2, readUpdate, readUpdateV2, relativePositionToJSON, snapshot, snapshotContainsUpdate, transact, tryGc, typeListToArraySnapshot, typeMapGetAllSnapshot, typeMapGetSnapshot };
 +// The upstream source map does not describe this patched bundle.
 diff --git a/src/utils/DeleteSet.js b/src/utils/DeleteSet.js
 index adc18268447282290d7a3032ead69938f583180b..ded0a50ca772ef9f53bb5951a7021706a4690388 100644

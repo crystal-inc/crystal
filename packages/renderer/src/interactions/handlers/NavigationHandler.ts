@@ -32,11 +32,30 @@ export class NavigationHandler extends BaseInputHandler {
   private isPanning = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
+  private cameraDragButton: number | null = null;
+  private cameraDragBounds: DOMRect | null = null;
   private spaceDown = false;
   private unsubKeyDown?: () => void;
   private unsubKeyUp?: () => void;
   private handleBlur!: () => void;
   private handleWheel!: (e: WheelEvent) => void;
+  private acknowledgeCamera(
+    kind: 'drag' | 'wheel',
+    event: MouseEvent,
+    bounds: DOMRect,
+  ): void {
+    const { cameraGesturePreview, canvas, state } = this.context;
+    if (!cameraGesturePreview || !event.isTrusted) return;
+    const { x, y, scale } = state.getViewport();
+    cameraGesturePreview.acknowledge({
+      kind,
+      timeMs: performance.timeOrigin + event.timeStamp,
+      dragButton: this.cameraDragButton,
+      point: [event.clientX, event.clientY],
+      bounds: [bounds.left, bounds.top, bounds.width, bounds.height],
+      camera: [x / scale, y / scale, scale, canvas.width, canvas.height, window.devicePixelRatio || 1],
+    });
+  }
 
   isActiveInMode(_mode: InteractionMode): boolean {
     // NavigationHandler is always active — it handles panning/zooming in any mode.
@@ -71,6 +90,7 @@ export class NavigationHandler extends BaseInputHandler {
     // subsequent click would trigger panning instead of selection. Reset on blur.
     this.handleBlur = () => {
       this.spaceDown = false;
+      this.context.cameraGesturePreview?.cancel();
       if (!this.isPanning) this.getCursorManager()?.resetTemporary();
     };
 
@@ -96,6 +116,7 @@ export class NavigationHandler extends BaseInputHandler {
         throw error;
       }
       reservation?.bind(context);
+      this.acknowledgeCamera('wheel', e, rect);
     };
 
     window.addEventListener('blur', this.handleBlur);
@@ -117,28 +138,54 @@ export class NavigationHandler extends BaseInputHandler {
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
     this.getCursorManager()?.setTemporary('grabbing');
+    if (this.context.cameraGesturePreview && e.isTrusted) {
+      this.cameraDragButton = e.button;
+      this.cameraDragBounds = this.context.canvas.getBoundingClientRect();
+      this.acknowledgeCamera('drag', e, this.cameraDragBounds);
+    }
   }
 
   onPointerMove(e: PointerEvent, _canvas: HTMLCanvasElement): void {
     if (!this.isPanning) return;
+    this.panTo(e);
+    if (this.cameraDragBounds) {
+      this.acknowledgeCamera('drag', e, this.cameraDragBounds);
+    }
+  }
 
-    const dx = e.clientX - this.lastPointerX;
-    const dy = e.clientY - this.lastPointerY;
-    this.lastPointerX = e.clientX;
-    this.lastPointerY = e.clientY;
-
+  private panTo({ clientX, clientY }: MouseEvent): void {
+    const dx = clientX - this.lastPointerX;
+    const dy = clientY - this.lastPointerY;
+    if (dx === 0 && dy === 0) return;
+    this.lastPointerX = clientX;
+    this.lastPointerY = clientY;
     const { x, y } = this.context.state.getViewport();
     this.context.state.setViewport({ x: x + dx, y: y + dy });
   }
 
-  onPointerUp(_e: PointerEvent, _canvas: HTMLCanvasElement): void {
+  private finishPan(event?: PointerEvent): void {
     if (!this.isPanning) return;
     this.isPanning = false;
+    const bounds = this.cameraDragBounds;
+    this.cameraDragBounds = null;
+    this.cameraDragButton = null;
+    // Keep an exact final pose available while its scene frame is in flight.
+    // A real release ends native prediction without dropping that pose.
+    if (event?.type === 'pointerup' && event.isTrusted && bounds) {
+      this.panTo(event);
+      this.acknowledgeCamera('drag', event, bounds);
+    } else {
+      this.context.cameraGesturePreview?.cancel();
+    }
     this.getCursorManager()?.resetTemporary();
   }
 
-  onEscape({ pointerEvent, canvas }: EscapeContext): EscapeResolution {
-    this.onPointerUp(pointerEvent, canvas);
+  onPointerUp(event: PointerEvent, _canvas: HTMLCanvasElement): void {
+    this.finishPan(event);
+  }
+
+  onEscape(_context: EscapeContext): EscapeResolution {
+    this.finishPan();
     return { handled: true, releasePointer: true };
   }
 
@@ -147,6 +194,7 @@ export class NavigationHandler extends BaseInputHandler {
   }
 
   destroy(): void {
+    this.context.cameraGesturePreview?.cancel();
     this.unsubKeyDown?.();
     this.unsubKeyUp?.();
     window.removeEventListener('blur', this.handleBlur);

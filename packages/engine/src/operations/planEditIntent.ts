@@ -77,6 +77,21 @@ export interface EditIntentPlanningContext extends Omit<
   'target'
 > {
   readonly readOnly?: boolean;
+  /**
+   * Every intent re-resolves a value the document already declares (Token
+   * propagation, diagnostics reconcile), so a layer's lock does not refuse it.
+   */
+  readonly reevaluation?: boolean;
+}
+
+/** The planning context's write policy, as each target context carries it. */
+function targetPolicy(
+  context: EditIntentPlanningContext,
+): { readonly readOnly?: boolean; readonly reevaluation?: boolean } {
+  return {
+    ...(context.readOnly === undefined ? {} : { readOnly: context.readOnly }),
+    ...(context.reevaluation === undefined ? {} : { reevaluation: context.reevaluation }),
+  };
 }
 
 export type PlannedPropertyWrite =
@@ -241,9 +256,7 @@ function planSetStructureIntent(
       {
         target: intent.target,
         node: effectiveNode,
-        ...(context.readOnly === undefined
-          ? {}
-          : { readOnly: context.readOnly }),
+        ...targetPolicy(context),
       },
     ],
   });
@@ -310,9 +323,7 @@ function planBindingIntent(
               effectiveNode,
               property.component,
             ),
-            ...(context.readOnly === undefined
-              ? {}
-              : { readOnly: context.readOnly }),
+            ...targetPolicy(context),
           },
         ],
       });
@@ -336,9 +347,7 @@ function planBindingIntent(
             target: intent.target,
             textRangeReference: textRangeReferenceForTarget(resolved),
             node: captured,
-            ...(context.readOnly === undefined
-              ? {}
-              : { readOnly: context.readOnly }),
+            ...targetPolicy(context),
           },
         ],
       });
@@ -367,9 +376,7 @@ function planBindingIntent(
         target: intent.target,
         textRangeReference: textRangeReferenceForTarget(resolved),
         node: effectiveNode,
-        ...(context.readOnly === undefined
-          ? {}
-          : { readOnly: context.readOnly }),
+        ...targetPolicy(context),
       },
     ],
   });
@@ -379,7 +386,7 @@ function planBindingIntent(
     clearsOrphanNodeBinding
       ? context.readOnly
         ? ({ enabled: false, reason: 'read-only' } as const)
-        : effectiveNode.components.appearance.locked
+        : effectiveNode.components.appearance.locked && context.reevaluation !== true
           ? ({ enabled: false, reason: 'locked' } as const)
           : ({ enabled: true } as const)
       : shapeDecision;
@@ -544,9 +551,7 @@ function planSetPropertyIntent(
           target: intent.target,
           textRangeReference: textRangeReferenceForTarget(resolved),
           node: base,
-          ...(context.readOnly === undefined
-            ? {}
-            : { readOnly: context.readOnly }),
+          ...targetPolicy(context),
         },
       ],
     });
@@ -607,9 +612,7 @@ function planSetPropertyIntent(
             target: intent.target,
             textRangeReference: textRangeReferenceForTarget(resolved),
             node: effectiveNode,
-            ...(context.readOnly === undefined
-              ? {}
-              : { readOnly: context.readOnly }),
+            ...targetPolicy(context),
           },
         ],
       });
@@ -669,9 +672,7 @@ function collectionDecision(
       {
         target: intent.target,
         node,
-        ...(context.readOnly === undefined
-          ? {}
-          : { readOnly: context.readOnly }),
+        ...targetPolicy(context),
       },
     ],
   });
@@ -694,9 +695,7 @@ function planPropertyValue(
         target: intent.target,
         textRangeReference: textRangeReferenceForTarget(resolved),
         node: baseNode,
-        ...(context.readOnly === undefined
-          ? {}
-          : { readOnly: context.readOnly }),
+        ...targetPolicy(context),
       },
     ],
   });
@@ -782,11 +781,14 @@ function planPropertyValue(
     property,
     value: serialized,
   } as InstancePropertyOverride;
+  const current = rootInstance.components.instanceOverrides?.properties ?? [];
   const properties = setInstancePropertyOverride(
-    rootInstance.components.instanceOverrides?.properties ?? [],
+    current,
     override,
     textRangeReferenceForTarget(resolved),
   );
+  // An override list that comes out as it is writes nothing.
+  if (sameOverrides(current, properties)) return { ok: true, decision, plan: null };
 
   return {
     ok: true,
@@ -803,6 +805,19 @@ function planPropertyValue(
       },
     },
   };
+}
+
+function sameOverrides(
+  left: readonly InstancePropertyOverride[],
+  right: readonly InstancePropertyOverride[],
+): boolean {
+  if (left.length !== right.length) return false;
+  try {
+    return canonicalJsonStringify(left) === canonicalJsonStringify(right);
+  } catch {
+    // A value that is not plain data (a live text body) is never assumed equal.
+    return false;
+  }
 }
 
 function textDocumentsEqual(left: BaseNode, right: BaseNode): boolean {

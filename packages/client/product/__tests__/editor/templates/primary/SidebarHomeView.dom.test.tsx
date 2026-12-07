@@ -44,6 +44,7 @@ function renderView(
     options.models ? { models: options.models } : {},
   );
   return renderWithProductData(<Harness mode={options.mode} />, {
+    routed: true,
     agentService: fake.service,
     setup: (doc) => {
       const page = doc.getPages()[0]!;

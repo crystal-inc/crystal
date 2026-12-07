@@ -12,6 +12,7 @@ import { WorkspaceDoc } from '../src/design-document/WorkspaceDoc';
 import { WorkspacePersistenceError } from '../src/persistence/types';
 import { WorkspaceSchemaVersionError } from '../src/design-document/workspaceSchema';
 import { WorkspaceTesting } from '../src/testing';
+import { EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN } from '../src/design-document/WorkspacePage';
 
 function makeRect(
   id: string,
@@ -333,6 +334,33 @@ describe('WorkspaceDoc', () => {
 
     unsubscribe();
     await doc.destroy();
+  });
+
+  it('leaves a received first node\'s intro removal to its writer', async () => {
+    const writer = await WorkspaceTesting.open({ workspaceId: 'empty-intro-writer' });
+    const reader = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: 'empty-intro-reader' },
+      Y.encodeStateAsUpdate(writer.ydoc),
+    );
+    const page = writer.getPages()[0]!;
+    const updates: Uint8Array[] = [];
+    writer.ydoc.on('update', (update: Uint8Array) => updates.push(update));
+    const reconciled = vi.fn();
+    reader.ydoc.on('update', (_update: Uint8Array, origin: unknown) => {
+      if (origin === EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN) reconciled();
+    });
+
+    page.sceneGraph.addNode(makeRect('first-node'));
+    const [nodeUpdate, ...rest] = updates;
+    Y.applyUpdate(reader.ydoc, nodeUpdate!, 'remote');
+    const received = reader.getPage(page.id)!;
+    expect(received.sceneGraph.getNode('first-node')).toBeDefined();
+    expect(received.emptyCanvasIntroPending).toBe(true);
+    for (const update of rest) Y.applyUpdate(reader.ydoc, update, 'remote');
+    expect(received.emptyCanvasIntroPending).toBe(false);
+    expect(reconciled).not.toHaveBeenCalled();
+
+    await Promise.all([reader.destroy(), writer.destroy()]);
   });
 
   it('keeps the empty-canvas intro when first-node creation rolls back', async () => {

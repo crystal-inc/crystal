@@ -19,8 +19,6 @@ import type {
   NativeQueueAdmission,
   NavigationHost,
   SessionCarrier,
-  ToolbarGlassHost,
-  ToolbarGlassMode,
 } from '@repo/product/platform';
 import { createAppUpdatesHost } from './appUpdates';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
@@ -78,25 +76,6 @@ export function replaceNativeNavigation(
 ): void {
   navigation.replace(path);
   window.dispatchEvent(new PopStateEvent('popstate'));
-}
-
-function createToolbarGlassHost(): ToolbarGlassHost {
-  let viewportHeight = window.innerHeight;
-  return {
-    async sync(rects, nextViewportHeight) {
-      viewportHeight = nextViewportHeight;
-      return invoke<ToolbarGlassMode>('set_toolbar_glass_rects', {
-        rects,
-        viewportH: viewportHeight,
-      });
-    },
-    async clear() {
-      await invoke('set_toolbar_glass_rects', {
-        rects: [],
-        viewportH: viewportHeight,
-      });
-    },
-  };
 }
 
 async function subscribeLocalFileDrag(
@@ -188,6 +167,7 @@ interface CreateNativeHostOptions {
   readonly mcp?: ClientHost['mcp'];
   readonly enableColorSampling?: boolean;
   readonly enableNativeDiagnostics?: boolean;
+  readonly enableCameraPresentation?: boolean;
   /** The shell installs its own updates (a packaged macOS release). */
   readonly enableAppUpdates?: boolean;
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
@@ -329,12 +309,13 @@ export function createNativeHost(
             : invoke('create_canvas_output', { id: outputId });
         const host = createTauriRenderCoreHost({
           outputId,
+          enableCameraPresentation: options.enableCameraPresentation === true,
           recordAgentFonts:
             options.enableLocalAi === true && viewId === 'main-canvas',
-          invoke: (command, args) => {
+          invoke: (command, args, headers) => {
             const send = () =>
               invoke(command, args as Parameters<typeof invoke>[1], {
-                headers: { 'x-crystal-output': outputId },
+                headers: { ...headers, 'x-crystal-output': outputId },
               });
             return outputId === 'main-canvas' ? send() : preparation.then(send);
           },
@@ -417,6 +398,18 @@ export function createNativeHost(
       : {}),
     ...(options.enableLocalAi
       ? {
+          async renderAgentLook(...args: Parameters<NonNullable<ClientHost['renderAgentLook']>>) {
+            const { nativeAgentLook } = await import('./agent-look/nativeAgentLook');
+            return nativeAgentLook.run(...args);
+          },
+          retainAgentLook() {
+            let release: (() => void) | undefined;
+            let released = false;
+            import('./agent-look/nativeAgentLook').then(({ nativeAgentLook }) => {
+              if (!released) release = nativeAgentLook.retain();
+            }, () => {});
+            return () => { released = true; release?.(); };
+          },
           async measureAgentGeometry(
             ...args: Parameters<NonNullable<ClientHost['measureAgentGeometry']>>
           ) {
@@ -447,12 +440,11 @@ export function createNativeHost(
               ),
           ),
           localAgent: createNativeLocalAgentHost(
-            (command, args) => invoke(command, args),
+            (command, args, options) => invoke(command, args, options),
             (onmessage) => new Channel<unknown>(onmessage),
           ),
         }
       : {}),
-    toolbarGlass: createToolbarGlassHost(),
     ...(profileRecording === undefined ? {} : { profileRecording }),
     ...(!CANVAS_PROFILER_BUILD
       ? {}

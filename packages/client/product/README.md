@@ -133,8 +133,6 @@ interface ClientHost {
   sessionCarrier: SessionCarrier; // cookie, or bearer with host storage and durable compare-exchange
   localAi?: LocalAiHost; // macOS-only, bundled helper running user-installed provider CLIs
   localAgent?: LocalAgentHost; // macOS-only, the design agent running in that helper for local documents
-  /** Present only when the shell can place native glass below the webview. */
-  toolbarGlass?: ToolbarGlassHost;
   /** Present only when the shell supports isolated embedded browser sessions. */
   browser?: BrowserHost;
 }
@@ -377,12 +375,13 @@ reads as running during a reload. A turn's outcome reads as the agent's closing
 line (an alert when it failed); per-turn activity notices and look screenshots
 stay inside the collapsed activity history.
 
-A failed turn the server can retry offers **Try again**, beside **Undo turn**
-when both apply. A completed turn with server eligibility offers **Undo turn**. The server replays that
-turn's writes, applies one safe compensation and records a receipt. Reloads and
-other tabs see the same result. If a later edit overlaps, the server preserves
-that edit and reports the skipped changes; a full conflict leaves the turn
-eligible to retry.
+A failed turn the server can retry offers **Try again**.
+
+**Canvas undo and redo.** Cmd+Z and Cmd+Shift+Z apply to the user's own edits.
+Agent writes update the shared document as they arrive. They preserve the user's
+redo branch and stay outside canvas history throughout live delivery and replay,
+including when a large edit arrives in parts. The same rule applies on device and
+on the server. Canonical commits retain their author for activity and animation.
 
 The agent writes the document live through canonical server commands. Each tool
 call has a card in the chat and each write appears on the canvas through realtime.
@@ -429,9 +428,9 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   helper only while the AI panel shows it (`useLocalAgentDocumentStatus`) or
   once an agent request needed it (until it closes); opening a file costs the
   helper nothing. `localAgentDocumentBridge` keeps the mirror in sync: editor
-  edits are merged (`Y.mergeUpdates`) into one push at a time, agent writes are
-  applied under an untracked origin (never on Cmd+Z; undo of agent work is the
-  turn's own), and any gap is closed by a two-way catch-up (`syncDocument`) that
+  edits are merged (`Y.mergeUpdates`) into one push at a time. Agent writes
+  carry their own origin so the bridge can skip echoing them. A two-way
+  catch-up (`syncDocument`) closes gaps and
   never replaces the helper's replica. Requests that read or write the
   document wait until its mirror is in sync.
 - **Look and measured geometry.** The helper never imports the renderer; when

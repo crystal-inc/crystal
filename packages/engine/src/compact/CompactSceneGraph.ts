@@ -122,6 +122,7 @@ interface ShadowChangeSummary {
 
 interface MutableObserverNodeChange {
   op: NodeOp;
+  placementOnly?: boolean;
   touched: Set<keyof NodeComponents> | undefined;
   positionOnly: boolean | undefined;
 }
@@ -1263,7 +1264,8 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
       }
       if (!any) continue;
       touchedCount++;
-      nodeChanges.set(id, { op: 'touched', touched: prefixes, positionOnly });
+      const placementOnly = entry?.keys.size === 1 && entry.keys.has(COMPACT_PLACEMENT) && prefixes.size === 0;
+      nodeChanges.set(id, { op: 'touched', touched: prefixes, positionOnly, placementOnly });
     }
 
     // A node created and removed inside the change still touched the page's
@@ -1371,9 +1373,11 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
             this.shadowProjectionComplete = false;
             continue;
           }
+          const siblingOrderOnly = change.placementOnly === true && this.shadowProjectionComplete &&
+            prev !== undefined && prev.parentId === next.parentId;
           if (prev) next.parentId = prev.parentId;
           this.shadow.set(id, next);
-          this.recentChanges.recordTouchedChange(id, prefixes, precision, fullUpdate, prev);
+          this.recentChanges.recordTouchedChange(id, prefixes, precision, fullUpdate, prev, siblingOrderOnly);
           break;
         }
         default:

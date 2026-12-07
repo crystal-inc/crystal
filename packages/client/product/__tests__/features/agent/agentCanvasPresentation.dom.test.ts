@@ -20,9 +20,14 @@ import {
   type SceneReveal,
 } from '@repo/renderer';
 import type { ViewportState } from '@repo/engine/geometry';
-import type { CanvasQuad } from '@/features/agent/ui/agentCanvasGeometry';
+import type {
+  AgentCanvasGeometryChange,
+  AgentCanvasGeometryListener,
+  CanvasQuad,
+} from '@/features/agent/ui/agentCanvasGeometry';
 import type { WorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 
+import { createInsertedContentReveal } from '@/features/agent/ui/insert-reveal/InsertedContentReveal';
 import { createAgentScenePresentation } from '@/features/agent/ui/scene-presentation/AgentScenePresentation';
 
 const receipt = {
@@ -68,7 +73,7 @@ function fixture(
   const root = document.createElement('div');
   document.body.append(root);
   let canonical: ((event: WorkspaceCanonicalActivity) => void) | undefined;
-  let changed: (() => void) | undefined;
+  let changed: AgentCanvasGeometryListener | undefined;
 
   let viewport: ViewportState = { x: 5, y: 6, scale: 2 };
   let instances: readonly CanvasAnimationInstance[] = [];
@@ -294,7 +299,8 @@ function fixture(
       media.matches = next;
       motionChanged?.();
     },
-    changed: () => changed?.(),
+    changed: (origin: AgentCanvasGeometryChange = 'local') =>
+      changed?.(origin, () => {}),
     moveCamera: (next: ViewportState) => {
       viewport = next;
     },
@@ -318,6 +324,89 @@ afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it('reads canonical geometry once per paint when a working edit lands in parts', async () => {
+  const f = fixture(false, 'native-window');
+  const nodeIds = [
+    'frame',
+    ...Array.from({ length: 278 }, (_, i) => `later:${i}`),
+  ];
+  const activity = { ...f.activity('started'), nodeIds };
+  f.emit(activity);
+  const read = vi.spyOn(f.source, 'getGeometry');
+  f.before();
+  for (const width of [200, 300, 400]) {
+    f.geometry.set('frame', box(width));
+    f.changed('canonical');
+  }
+
+  expect(read.mock.calls).toHaveLength(0);
+  vi.advanceTimersByTime(16);
+  expect(read.mock.calls.filter(([id]) => id === nodeIds.at(-1))).toHaveLength(1);
+  expect(worldPoints(f.outline())).toBe('10,20 410,20 410,120 10,120');
+
+  read.mockClear();
+  f.geometry.set('frame', box(500));
+  f.changed('canonical');
+  f.canonical({
+    ...receipt,
+    phase: 'applied',
+    author: { kind: 'agent', runId: 't1', onBehalfOf: 'u1' },
+    nodeIds,
+    delivery: 'live',
+  });
+  // The document publishes presentation before handing the receipt to the store.
+  f.store.applied({ ...receipt, nodeIds });
+  expect(worldPoints(f.outline())).toBe('10,20 510,20 510,120 10,120');
+  await Promise.resolve();
+  expect(read.mock.calls.filter(([id]) => id === nodeIds.at(-1))).toHaveLength(1);
+  vi.advanceTimersByTime(16);
+  expect(read.mock.calls.filter(([id]) => id === nodeIds.at(-1))).toHaveLength(1);
+
+  const workingOutline = f.outline()!.id;
+  f.emit({ ...activity, phase: 'committed', receipt, createdIds: [] });
+  expect(f.outline()!.id).not.toBe(workingOutline);
+  expect(f.store.getSnapshot().activities).toEqual([]);
+});
+
+it('establishes reveals before a receipt promotes an edit while another edit is working', async () => {
+  const f = fixture(false, 'native-window');
+  const nodeIds = [
+    'frame',
+    ...Array.from({ length: 10 }, (_, i) => `later:${i}`),
+  ];
+  f.emit({ ...f.activity('started'), nodeIds });
+  f.emit(
+    { ...f.activity('committed'), nodeIds: ['insert'], createdIds: ['insert'] },
+    'other-turn',
+  );
+  f.sectionIds.add('insert');
+  f.before();
+  f.geometry.set('insert', box(100));
+  f.changed('canonical');
+  const read = vi.spyOn(f.source, 'getGeometry');
+  const workingReads = () =>
+    read.mock.calls.filter(([id]) => id === nodeIds.at(-1)).length;
+
+  f.canonical({
+    ...receipt,
+    phase: 'applied',
+    author: { kind: 'agent', runId: 'other-turn', onBehalfOf: 'u1' },
+    nodeIds: ['insert'],
+    delivery: 'live',
+  });
+  expect(f.revealPaint().some((reveal) => reveal.nodeId === 'insert')).toBe(true);
+  expect(workingReads()).toBe(0);
+
+  f.store.applied({ ...receipt, nodeIds: ['insert'] });
+  expect(f.store.getSnapshot().activities.map((activity) => activity.phase)).toEqual([
+    'working',
+  ]);
+  const scansAfterPromotion = workingReads();
+  expect(scansAfterPromotion).toBeGreaterThan(0);
+  await Promise.resolve();
+  expect(workingReads()).toBe(scansAfterPromotion);
 });
 
 describe('live canvas chrome', () => {
@@ -951,6 +1040,28 @@ describe('live canvas chrome', () => {
     vi.advanceTimersByTime(304);
     expect(worldPoints(f.outline())).toBe('10,20 210,20 210,120 10,120');
   });
+  it('slides an edit outline whose target the applied receipt moved', () => {
+    const f = fixture();
+    f.before();
+    f.applied();
+    f.emit(f.activity('committed'));
+    const previous = worldPoints(f.outline());
+    f.geometry.set('frame', box(200));
+    f.changed('canonical');
+    f.canonical({
+      ...receipt,
+      phase: 'applied',
+      author: { kind: 'agent', runId: 't1', onBehalfOf: 'u1' },
+      nodeIds: ['frame'],
+      delivery: 'live',
+    });
+    vi.advanceTimersByTime(304);
+    const halfway = worldPoints(f.outline());
+    expect(halfway).not.toBe(previous);
+    expect(halfway).not.toBe('10,20 210,20 210,120 10,120');
+    vi.advanceTimersByTime(304);
+    expect(worldPoints(f.outline())).toBe('10,20 210,20 210,120 10,120');
+  });
   it('replaces a completed working preview with one exact commit outline when the journal wins the race', () => {
     const f = fixture();
     f.emit({ kind: 'turn.started', ordinal: 1 });
@@ -1162,6 +1273,7 @@ it('holds only UI scans and child outlines until section reveal finishes; canoni
   f.before();
   f.geometry.set('section', box(100));
   f.geometry.set('child', box(30));
+  f.changed('canonical');
   f.canonical({
     ...receipt,
     phase: 'applied',
@@ -1489,6 +1601,24 @@ it('sends the original tint once at fade start and releases the effect at expiry
   expect(f.outline()!.tints[0] & 255).toBe(Math.round(129 * 70 / 150));
   vi.advanceTimersByTime(96);
   expect(f.outline()).toBeNull();
+});
+
+it('extends a queued reveal by only the remaining time of a later frame growth', () => {
+  const reveal = createInsertedContentReveal();
+  const insertedAt = 120_000;
+  const growthStartedAt = insertedAt + 500;
+  const growthEndsAt = growthStartedAt + 300;
+  reveal.accept([
+    { nodeId: 'first', ancestorIds: ['frame'], revealStep: 0 },
+    { nodeId: 'second', ancestorIds: ['frame'], revealStep: 1 },
+  ], insertedAt, () => 0);
+
+  const scheduledAt = reveal.readyAt(['second'], growthStartedAt);
+  reveal.sample(growthStartedAt, () => growthEndsAt);
+  reveal.sample(growthStartedAt + 20, () => growthEndsAt);
+
+  expect(reveal.readyAt(['second'], growthStartedAt + 20)).toBe(scheduledAt + 300);
+  expect(reveal.sample(scheduledAt + 350, () => 0)[0]?.opacity).toBeGreaterThan(0);
 });
 
 it('holds inserted roots until their deadline, replays a replaced renderer and releases them at clear', () => {

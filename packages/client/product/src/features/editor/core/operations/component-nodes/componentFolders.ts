@@ -1,18 +1,17 @@
-import {
-  applyEditIntents,
-  AtomicError,
-  type WorkspaceDoc,
-} from '@repo/workspace';
+import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
 import type { OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import {
   createSetPropertyIntent,
   EditIntentRejectedError,
-  planEditIntents,
   type EditIntent,
 } from '@repo/engine/operations';
 import type { DocumentComponentEntry } from '../../components/documentComponents';
 import { submitWorkspaceAction } from '../../workspace/workspaceActions';
+import {
+  applyPageEditIntents,
+  planPageEditIntents,
+} from '../../workspace/semanticEdits';
 
 /**
  * Folder operations of the Components panel. A folder is the path in its
@@ -99,19 +98,15 @@ async function renameAll(
   try {
     await submitWorkspaceAction(doc, label, (mutation) => {
       // Check every page before the first write, after earlier actions settle.
-      const edits = [];
+      const edits: { pageId: string; intents: EditIntent[] }[] = [];
       for (const [pageId, intents] of byPage) {
         const page = doc.getPage(pageId);
         if (!page) continue;
-        const planned = planEditIntents(
-          { pageId, graph: page.sceneGraph, components: doc.componentIndex },
-          intents,
-        );
-        if (!planned.ok)
-          throw new EditIntentRejectedError(planned.intent, planned.decision);
-        edits.push({ pageId, intents });
+        if (planPageEditIntents(doc, pageId, page.sceneGraph, intents))
+          edits.push({ pageId, intents });
       }
-      for (const edit of edits) applyEditIntents(doc, mutation, edit);
+      for (const edit of edits)
+        applyPageEditIntents(doc, mutation, edit.pageId, edit.intents);
     });
     return { ok: true };
   } catch (error) {

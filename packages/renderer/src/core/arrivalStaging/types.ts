@@ -67,6 +67,22 @@ export interface LandingHandle {
   onProgress(listener: (progress: LandingProgress) => void): () => void;
 }
 
+export interface BeginDepartureOptions {
+  /** The page the writer removes from; another page yields an inert handle. */
+  readonly pageId: string;
+  /** The topmost nodes the writer removes; each goes with its whole subtree. */
+  readonly rootIds: Iterable<string>;
+}
+
+/**
+ * A DEPARTURE is the reverse of a landing: a large removal the writer applies
+ * over several tasks. Its subtrees leave the canvas at once and stay off it
+ * while they are removed; whatever is left at `end()` shows again.
+ */
+export interface DepartureHandle {
+  end(): void;
+}
+
 /** The product-facing port, published by the engine like `sceneReveal`. */
 export interface LandingPort {
   /**
@@ -74,23 +90,50 @@ export interface LandingPort {
    * is open is staged together and revealed once, after `end()`.
    */
   beginLanding(options: BeginLandingOptions): LandingHandle;
+  /** Take subtrees the writer is about to remove off the canvas now. */
+  beginDeparture(options: BeginDepartureOptions): DepartureHandle;
   /** Whether a node exists in the document but is not on the canvas yet. */
   isStaged(id: string): boolean;
   /** Every landing's progress, explicit and detected. */
   subscribe(listener: (progress: LandingProgress) => void): () => void;
+  /** Changes to canvas staging, independent of landing progress. */
+  subscribeStaging(listener: () => void): () => void;
   /** The landings in flight now. */
   current(): readonly LandingProgress[];
-  /** Changes whenever the staged set gains or loses a landing. */
+  /** Changes when nodes enter or leave canvas staging. */
   revision(): number;
 }
 
+/** The roots whose canvas membership changed, or all roots after a reset. */
+export type CanvasMembershipListener = (roots?: Iterable<string>) => void;
+
 /** What systems, interactions and chrome read: one predicate, one answer. */
 export interface ArrivalStagingRead {
+  subscribeStaging?(listener: CanvasMembershipListener): () => void;
   isStaged(id: string): boolean;
+  /** Arrival membership changes can add or remove a label candidate. */
+  readonly arrivalRevision?: number;
+  isArriving?(id: string): boolean;
+  /** While a departure is active, hides its existing labels without rebuilding them. */
+  readonly departureFilter?: ((id: string) => boolean) | undefined;
+  /**
+   * Nodes scene geometry does not lay out: departing subtrees, and arrivals
+   * whose geometry their landing prepares itself. An arrival handed to the
+   * ordinary path is laid out. `undefined` when there are none.
+   */
+  readonly offLayout?: ((id: string) => boolean) | undefined;
   /** Roots of the landings in flight. */
   stagedRoots(): readonly string[];
-  /** Changes whenever the staged set gains or loses a landing. */
+  /** Changes when nodes enter or leave canvas staging. */
   readonly revision: number;
+  /** Roots of the subtrees a writer is removing, off the canvas meanwhile. */
+  departingRoots?(): readonly string[];
+  /** A departure just began or gained members. */
+  onDeparted?(listener: () => void): () => void;
+  /** What a departure that just ended did not remove: on the canvas again. */
+  onDepartureEnded?(
+    listener: (survivorIds: readonly string[]) => void,
+  ): () => void;
   /** Members of a landing that just revealed, roots first. */
   onRevealed(listener: (rootIds: readonly string[]) => void): () => void;
   /** Work a landing's reveal needs, done ahead in bounded steps. */
@@ -130,8 +173,12 @@ export interface StagedGeometryPort {
     members: ReadonlySet<string>,
     deadline: number,
   ): StagedGeometryStep;
-  /** This frame's changes outside the landing: a run reading one restarts. */
-  noteChanges(ids: Iterable<string>): void;
+  /**
+   * This frame's changes outside the landing: a run reading one restarts.
+   * Returns the landings whose finished geometry they made stale: the
+   * ordinary path lays those out from then on.
+   */
+  noteChanges(ids: Iterable<string>): readonly number[];
   /** Start the landing's geometry over (a member changed). */
   restart(landingId: number): void;
   /** Forget the landing (revealed, cancelled or released). */

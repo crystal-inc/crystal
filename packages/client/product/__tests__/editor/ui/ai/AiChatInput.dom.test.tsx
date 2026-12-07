@@ -203,6 +203,9 @@ describe('AiChatInput', () => {
 
     rerender(<AiChatInput {...props} value='' attachments={ATTACHMENTS} />);
     const chips = screen.getByRole('list', { name: 'Attached files' });
+    // Each chip is a thumbnail marked #n, named by its attachment.
+    expect(within(chips).getByText('#1')).toBeTruthy();
+    expect(within(chips).getByText('#2')).toBeTruthy();
     expect(
       within(chips).getByRole('button', { name: 'Preview hero.png' }),
     ).toBeTruthy();

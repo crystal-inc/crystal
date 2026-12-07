@@ -86,7 +86,7 @@ import {
   type AgentChatActivityBlock,
 } from '@/features/agent/domain/agentChatBlocks';
 import './AgentChat.css';
-import { useOpenSettingsIfRouted } from '@/features/settings/useOpenSettings';
+import { useOpenSettings } from '@/features/settings/useOpenSettings';
 
 /** Layout for an agent session; data and behavior come through the provider. */
 export interface AgentChatContextValue extends Omit<AgentChatValue, 'meta'> {
@@ -1142,7 +1142,7 @@ function TurnActions({ turn }: { turn: AgentChatTurnView }) {
 }
 
 function Composer() {
-  const openAgentSettings = useOpenSettingsIfRouted('agents');
+  const openAgentSettings = useOpenSettings('agents');
   const { state, actions, meta, composerRef } = useAgentChatContext();
   const [pendingModel, setPendingModel] = useState<{
     sessionId: string;

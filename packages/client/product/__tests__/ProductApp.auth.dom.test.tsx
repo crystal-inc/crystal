@@ -203,7 +203,9 @@ describe('ProductApp behind the auth boundary', () => {
     expect(within(settings).getByText(',', { selector: 'kbd' })).toBeTruthy();
     await user.click(settings);
 
-    expect(await screen.findByRole('region', { name: 'Profile' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Settings' }),
+    ).toBeTruthy();
     expect(window.location.pathname).toBe('/settings/profile');
   });
 
@@ -225,7 +227,7 @@ describe('ProductApp behind the auth boundary', () => {
       expect(window.location.pathname).toBe(path);
       fireEvent.keyDown(window, keys);
       expect(
-        await screen.findByRole('region', { name: 'Profile' }),
+        await screen.findByRole('heading', { level: 1, name: 'Settings' }),
       ).toBeTruthy();
       expect(window.location.pathname).toBe('/settings/profile');
 

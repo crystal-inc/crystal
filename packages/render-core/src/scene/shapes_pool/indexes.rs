@@ -285,6 +285,11 @@ impl ShapesPool {
         }
     }
 
+    /// Whether any node references an image directly (`authored_image_users`).
+    pub(crate) fn has_authored_image_users(&self) -> bool {
+        !self.authored_image_users.is_empty()
+    }
+
     /// Direct references, including image fills on text spans. Instance overrides
     /// have an occurrence-specific owner in the resource walk.
     pub(crate) fn authored_image_users(&self, asset: u32) -> impl Iterator<Item = u32> + '_ {

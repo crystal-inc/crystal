@@ -89,8 +89,6 @@ pub(crate) struct AppState {
     pub(crate) native_profile_trace: Mutex<Option<NativeProfileTraceAdapter>>,
     #[cfg(debug_assertions)]
     pub(crate) native_trace_lifecycle: Arc<Mutex<()>>,
-    #[cfg(target_os = "macos")]
-    pub(crate) toolbar_glass: Mutex<platform::macos::toolbar_glass::ToolbarGlassState>,
 }
 
 pub(crate) trait DetachedRegistryState<H: detached_renderer::registry::DetachedHost> {
@@ -363,7 +361,8 @@ pub fn run() {
         "Object.defineProperties(window, {
             __CRYSTAL_ANIMATION_INSTANCE_TRANSITIONS__: { value: true },
             __CRYSTAL_FRAME_GROWTH__: { value: true },
-            __CRYSTAL_ANIMATION_FOLLOW__: { value: true }
+            __CRYSTAL_ANIMATION_FOLLOW__: { value: true },
+            __CRYSTAL_ORDERED_CAMERA__: { value: true }
         });",
     );
     #[cfg(target_os = "macos")]
@@ -420,8 +419,6 @@ pub fn run() {
             native_profile_trace: Mutex::new(None),
             #[cfg(debug_assertions)]
             native_trace_lifecycle: Arc::new(Mutex::new(())),
-            #[cfg(target_os = "macos")]
-            toolbar_glass: Mutex::new(platform::macos::toolbar_glass::ToolbarGlassState::new()),
         })
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir().map_err(|error| {
@@ -526,6 +523,8 @@ pub fn run() {
                 <tauri::WebviewWindow as AsRef<tauri::Webview>>::as_ref(&window)
                     .window()
                     .set_background_color(Some(tauri::utils::config::Color(248, 249, 251, 255)))?;
+                #[cfg(target_os = "macos")]
+                platform::macos::camera_gesture::install(&window)?;
                 let webview_owner = app.handle().clone();
                 window.with_webview(move |webview| {
                     *webview_owner.state::<AppState>().native_webview.lock().unwrap_or_else(|e| e.into_inner()) = Some(webview.inner() as usize);
@@ -620,11 +619,17 @@ pub fn run() {
             platform::macos::traffic_lights::reapply(&main.as_ref().window());
             Ok(())
         })
+        .on_page_load(|_webview, _payload| {
+            #[cfg(target_os = "macos")]
+            platform::macos::camera_gesture::on_page_load(_webview, _payload.event());
+        })
         .on_window_event(|_window, _event| {
             #[cfg(target_os = "macos")]
             platform::macos::window_geometry::on_window_event(_window, _event);
             #[cfg(target_os = "macos")]
             platform::macos::traffic_lights::on_window_event(_window, _event);
+            #[cfg(target_os = "macos")]
+            platform::macos::camera_gesture::on_window_event(_window, _event);
             #[cfg(target_os = "macos")]
             if _window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = _event {
@@ -740,6 +745,9 @@ pub fn run() {
             commands::app_update_restart,
             commands::frame_commit,
             commands::frame_presentation,
+            commands::offer_camera_presentation,
+            #[cfg(target_os = "macos")]
+            commands::sync_camera_gesture,
             #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
             commands::sample_display_clock,
             commands::read_presentation_state,
@@ -772,7 +780,6 @@ pub fn run() {
             commands::cancel_export,
             commands::export_node_pdf,
             commands::set_canvas_active,
-            commands::set_toolbar_glass_rects,
             commands::host_platform,
             #[cfg(target_os = "macos")]
             native_crash_host::native_crash_set_identity,

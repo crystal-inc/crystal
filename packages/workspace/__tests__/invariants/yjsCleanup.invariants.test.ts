@@ -384,4 +384,135 @@ describe('Yjs transaction cleanup', () => {
       peer.destroy();
     }
   });
+
+  it('keeps the store whole when one transaction splits and merges the same runs', () => {
+    /** Each client's structs tile its clocks, and every map entry is the struct the store holds. */
+    const assertStoreWhole = (doc: Y.Doc) => {
+      for (const [, structs] of doc.store.clients) {
+        for (let i = 0; i < structs.length; i++) {
+          const struct = structs[i]!;
+          expect(struct.length).toBeGreaterThan(0);
+          const next = structs[i + 1];
+          if (next) expect(next.id.clock).toBe(struct.id.clock + struct.length);
+        }
+      }
+      const visit = (type: Y.AbstractType<Y.YEvent<any>>) => {
+        for (const item of type._map.values()) {
+          const held = doc.store.clients.get(item.id.client)!;
+          expect(held[Y.findIndexSS(held, item.id.clock)]).toBe(item);
+          if (item.content instanceof Y.ContentType) visit(item.content.type);
+        }
+      };
+      for (const type of doc.share.values()) visit(type);
+    };
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.array(
+            fc.record({
+              kind: fc.integer({ min: 0, max: 3 }),
+              a: fc.nat(1000),
+              b: fc.nat(1000),
+            }),
+            { minLength: 1, maxLength: 12 },
+          ),
+          { minLength: 1, maxLength: 8 },
+        ),
+        fc.boolean(),
+        (transactions, gc) => {
+          const doc = new Y.Doc({ gc });
+          doc.clientID = 5;
+          const peer = new Y.Doc();
+          const text = doc.getText('text');
+          const map = doc.getMap<number>('map');
+          const model = { text: '', map: new Map<string, number>() };
+          const receive = (update: Uint8Array) => Y.applyUpdate(peer, update);
+          doc.on('update', receive);
+          try {
+            for (const operations of transactions) {
+              // Inserting inside a run splits it; deleting across runs merges
+              // what is left, all in one transaction.
+              doc.transact(() => {
+                for (const { kind, a, b } of operations) {
+                  if (kind === 0) {
+                    const at = a % (model.text.length + 1);
+                    const value = 'x'.repeat(1 + (b % 5));
+                    text.insert(at, value);
+                    model.text = model.text.slice(0, at) + value + model.text.slice(at);
+                  } else if (kind === 1 && model.text.length) {
+                    const at = a % model.text.length;
+                    const count = Math.min(1 + (b % 9), model.text.length - at);
+                    text.delete(at, count);
+                    model.text = model.text.slice(0, at) + model.text.slice(at + count);
+                  } else if (kind === 2) {
+                    map.set(String(a % 6), b);
+                    model.map.set(String(a % 6), b);
+                  } else {
+                    map.delete(String(a % 6));
+                    model.map.delete(String(a % 6));
+                  }
+                }
+              });
+              expect(text.toString()).toBe(model.text);
+              expect(map.toJSON()).toEqual(Object.fromEntries(model.map));
+              assertStoreWhole(doc);
+              assertStoreWhole(peer);
+              expect(peer.getText('text').toString()).toBe(model.text);
+              expect(peer.getMap('map').toJSON()).toEqual(map.toJSON());
+            }
+            const restored = new Y.Doc();
+            try {
+              Y.applyUpdate(restored, Y.encodeStateAsUpdate(doc));
+              expect(restored.getText('text').toString()).toBe(model.text);
+              expect(restored.getMap('map').toJSON()).toEqual(map.toJSON());
+            } finally {
+              restored.destroy();
+            }
+          } finally {
+            doc.off('update', receive);
+            doc.destroy();
+            peer.destroy();
+          }
+        },
+      ),
+      { numRuns: 200, seed: 20261203 },
+    );
+  });
+
+  it('merges the structs a received delete leaves exactly as upstream does', () => {
+    const writer = new Y.Doc();
+    writer.clientID = 1;
+    const receiver = new Y.Doc();
+    receiver.clientID = 3;
+    try {
+      const nodes = writer.getMap<Y.Map<number>>('nodes');
+      writer.transact(() => {
+        for (let i = 0; i < 12; i++) {
+          const node = new Y.Map<number>();
+          nodes.set('n' + i, node);
+          for (let f = 0; f < 3; f++) node.set('f' + f, i * 10 + f);
+        }
+      });
+      Y.applyUpdate(receiver, Y.encodeStateAsUpdate(writer));
+      const updates: Uint8Array[] = [];
+      writer.on('update', (update: Uint8Array) => updates.push(update));
+      writer.transact(() => {
+        for (const i of [1, 2, 3, 7, 8, 11]) nodes.delete('n' + i);
+      });
+      Y.applyUpdate(receiver, updates[0]!);
+      const layout = receiver.store.clients
+        .get(1)!
+        .map((s) => `${s.id.clock}+${s.length}${s.deleted ? 'd' : ''}`)
+        .join(' ');
+      // Captured from unmodified Yjs 13.6.30.
+      expect(layout).toBe(
+        '0+1 1+1 2+1 3+1 4+1d 5+3d 8+1d 9+3d 12+1d 13+3d 16+1 17+1 18+1 19+1 ' +
+          '20+1 21+1 22+1 23+1 24+1 25+1 26+1 27+1 28+1d 29+3d 32+1d 33+3d ' +
+          '36+1 37+1 38+1 39+1 40+1 41+1 42+1 43+1 44+1d 45+3d',
+      );
+    } finally {
+      writer.destroy();
+      receiver.destroy();
+    }
+  });
 });

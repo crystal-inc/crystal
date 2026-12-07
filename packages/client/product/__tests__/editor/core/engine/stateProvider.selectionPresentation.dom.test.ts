@@ -1,5 +1,5 @@
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { InteractionLayer, SelectionHandler } from '@repo/renderer';
 import { createTestNode } from '@repo/engine/testing';
@@ -15,7 +15,14 @@ import {
   pointer,
 } from './_stateProviderInteractionDomFixtures';
 
+// Pointer coordinates are screen pixels laid out for this camera, not for
+// whatever DEFAULT_VIEWPORT currently opens a canvas at.
+beforeEach(() => {
+  useViewportStore.getState().setViewport({ x: 0, y: 0, scale: 1.25 });
+});
+
 afterEach(() => {
+  useViewportStore.getState().resetViewport();
   setCurrentDoc(null);
   useActivePageStore.getState().setActivePageId(null);
   useSelectionStore.getState().clearSelection();
@@ -257,13 +264,13 @@ it('ordinary marquee recaptures updated creation properties without republishing
       width: 30,
       height: 20,
     });
-    expect(select).toHaveBeenCalledTimes(2);
+    expect(select).toHaveBeenCalledTimes(1);
 
     handler.onPointerMove(
       pointer('pointermove', { x: 115, y: 115 }),
       context.canvas,
     );
-    expect(select).toHaveBeenCalledTimes(2);
+    expect(select).toHaveBeenCalledTimes(1);
     expect(useSelectionStore.getState().selection).toBe(selection);
     await handler.onPointerUp(
       pointer('pointerup', { x: 115, y: 115 }),

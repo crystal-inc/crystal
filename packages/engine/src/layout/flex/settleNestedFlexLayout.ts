@@ -18,6 +18,13 @@ function sameBox(a: Box, b: Box): boolean {
 /** Bound unstable geometry by aggregate solver work, independently of tree depth. */
 export const FLEX_SOLVES_PER_CONTAINER = 16;
 
+/**
+ * Bring a container outside the settlement into it: its parent's solve gave
+ * it an allocation its children have not been laid out for yet. It settles
+ * from the next pass on, bottom-up before that parent, with its own budget.
+ */
+export type FlexReach<K> = (id: K, parent: K) => void;
+
 export interface FlexSettlement<K> {
   readonly converged: boolean;
   /** `solve` refused a container; otherwise non-convergence means the
@@ -35,7 +42,7 @@ export interface FlexSettlement<K> {
  */
 export function settleNestedFlexLayout<K>(
   bottomUp: readonly K[],
-  solve: (id: K, changed: FlexBoxChange<K>) => boolean,
+  solve: (id: K, changed: FlexBoxChange<K>, reach: FlexReach<K>) => boolean,
 ): FlexSettlement<K> {
   const steps = settleNestedFlexLayoutSteps(bottomUp, solve, () => false);
   for (;;) {
@@ -51,7 +58,7 @@ export function settleNestedFlexLayout<K>(
  */
 export function* settleNestedFlexLayoutSteps<K>(
   bottomUp: readonly K[],
-  solve: (id: K, changed: FlexBoxChange<K>) => boolean,
+  solve: (id: K, changed: FlexBoxChange<K>, reach: FlexReach<K>) => boolean,
   pause: () => boolean,
 ): Generator<void, FlexSettlement<K>, void> {
   let passes = 0;
@@ -63,8 +70,16 @@ export function* settleNestedFlexLayoutSteps<K>(
   if (!bottomUp.length) return settlement(true, []);
   const order = new Map<K, number>();
   for (const key of bottomUp) if (!order.has(key)) order.set(key, order.size);
-  const containers = [...order.keys()];
+  let containers = [...order.keys()];
   let pending = containers;
+  // Containers reached during the current pass, by the parent that reached them.
+  const reached = new Map<K, Set<K>>();
+  const reach: FlexReach<K> = (id, parent) => {
+    if (order.has(id) || !order.has(parent)) return;
+    let children = reached.get(parent);
+    if (!children) reached.set(parent, (children = new Set()));
+    children.add(id);
+  };
   let allocationSweep = false;
   let completedAllocationSweep = false;
   const previouslyUnsettled = new Set<K>();
@@ -98,9 +113,26 @@ export function* settleNestedFlexLayoutSteps<K>(
     for (const id of pending) {
       if (pause()) yield;
       current = id;
-      if (!solve(id, changed)) return settlement(false, pending, true);
+      if (!solve(id, changed, reach)) return settlement(false, pending, true);
     }
     const next = new Set<K>();
+    if (reached.size) {
+      // Each reached container goes right before its parent: children first.
+      const grown: K[] = [];
+      for (const id of containers) {
+        for (const child of reached.get(id) ?? []) {
+          if (order.has(child)) continue;
+          order.set(child, -1);
+          grown.push(child);
+          next.add(child);
+          remaining += FLEX_SOLVES_PER_CONTAINER;
+        }
+        grown.push(id);
+      }
+      reached.clear();
+      containers = grown;
+      containers.forEach((id, index) => order.set(id, index));
+    }
     for (const [id, write] of writes) {
       if (sameBox(write.before, write.after)) continue;
       if (order.has(id)) next.add(id);

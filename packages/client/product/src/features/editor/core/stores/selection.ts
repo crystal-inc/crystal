@@ -1,11 +1,16 @@
 import type { SelectionInteractionCompletion } from '@repo/renderer';
 import { create } from 'zustand';
+import { createCacheScope } from '@repo/shared';
 import {
   sceneTargetKey,
   type SceneTarget,
   type SceneGraph,
 } from '@repo/engine/scene';
-import { captureCurrentCreationProperties } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
+import {
+  captureCurrentCreationProperties,
+  creationPropertyReadsAreCurrent,
+  type CreationPropertyReads,
+} from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
 import {
   createSceneSelection,
   normalizeSceneSelection,
@@ -78,6 +83,12 @@ export interface SelectionState {
   deselect: (target: SceneTarget, presentation?: SelectionPresentation) => void;
   /** Clear all selection. */
   clearSelection: (presentation?: SelectionPresentation) => void;
+  /**
+   * The selection did not change, but its members may have: creation defaults
+   * follow them, as the action that selected them captured them. Captures
+   * again only when something that capture read changed since.
+   */
+  followCreationProperties: () => void;
   /** Toggle one target in/out of selection (e.g. shift-click). */
   toggleSelect: (
     target: SceneTarget,
@@ -100,7 +111,9 @@ function selectionIntent(
 /** One pending intent belongs to one view's store and graph attachment. */
 export function createSelectionStore(
   getGraph: () => SceneGraph | null = () => useSceneStore.getState().graph,
-  capture: typeof captureCurrentCreationProperties = captureCurrentCreationProperties,
+  capture: (
+    targets: Iterable<SceneTarget>,
+  ) => CreationPropertyReads | null | void = captureCurrentCreationProperties,
   scenePort: Pick<
     typeof useSceneStore,
     'getState' | 'subscribe'
@@ -109,6 +122,26 @@ export function createSelectionStore(
   let finishSelectionInteraction: ((committed: boolean) => void) | null = null;
   const settleExplicitSelection = (presentation: SelectionPresentation) => {
     if (presentation !== 'preview') finishSelectionInteraction?.(false);
+  };
+  // Owned by this store: what the last creation-property capture read, for
+  // the selection it captured. One slot, replaced by every capture; valid
+  // while that selection, its graph and the values it read are current.
+  const captureScope = createCacheScope();
+  const lastCapture = captureScope.slot<{
+    readonly selection: SceneSelection;
+    readonly graph: SceneGraph | null;
+    version: number | undefined;
+    readonly reads: CreationPropertyReads | null;
+  } | null>(null);
+  const captureSelection = (selection: SceneSelection) => {
+    const reads = capture(sceneSelectionTargets(selection)) ?? null;
+    const graph = getGraph();
+    lastCapture.current = {
+      selection: store.getState().selection,
+      graph,
+      version: graph?.getVersion(),
+      reads,
+    };
   };
   const initialSelection = createSceneSelection();
   const store = create<SelectionState>((write, get) => {
@@ -196,7 +229,7 @@ export function createSelectionStore(
             ...selectionIntent(state, presentation),
           };
         });
-        capture(sceneSelectionTargets(get().selection));
+        captureSelection(get().selection);
       },
       setSelection: (targets, presentation = 'settled') => {
         settleExplicitSelection(presentation);
@@ -223,7 +256,7 @@ export function createSelectionStore(
                 ...selectionIntent(state, presentation),
               };
         });
-        capture(sceneSelectionTargets(selection));
+        captureSelection(selection);
       },
       restoreSelection: (snapshot) => {
         settleExplicitSelection('settled');
@@ -264,7 +297,7 @@ export function createSelectionStore(
                 ...selectionIntent(state, presentation),
               };
         });
-        capture(sceneSelectionTargets(get().selection));
+        captureSelection(get().selection);
       },
 
       clearSelection: (presentation = 'settled') => {
@@ -276,7 +309,26 @@ export function createSelectionStore(
             editingPathId: null,
             ...selectionIntent(state, presentation),
           }));
-        capture(sceneSelectionTargets(selection));
+        captureSelection(selection);
+      },
+
+      followCreationProperties: () => {
+        const selection = get().selection;
+        const graph = getGraph();
+        const last = lastCapture.current;
+        if (last?.selection === selection && last.graph === graph) {
+          const version = graph?.getVersion();
+          if (last.version === version) return;
+          if (
+            graph !== null &&
+            last.reads !== null &&
+            creationPropertyReadsAreCurrent(last.reads, graph)
+          ) {
+            last.version = version;
+            return;
+          }
+        }
+        captureSelection(selection);
       },
 
       toggleSelect: (target, presentation = 'settled') => {
@@ -295,7 +347,7 @@ export function createSelectionStore(
             ...selectionIntent(state, presentation),
           };
         });
-        capture(sceneSelectionTargets(get().selection));
+        captureSelection(get().selection);
       },
 
       setHovered: (target) =>

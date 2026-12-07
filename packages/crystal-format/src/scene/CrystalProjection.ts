@@ -4,7 +4,7 @@ import type { CrystalWorkspace } from './CrystalWorkspace';
 import { documentEquals, parentKey } from '../model/document';
 import type { CrystalDocument, CrystalNode, CrystalPage, ParentKey } from '../model/types';
 import { canonicalProgramDefinition } from '../model/programs';
-import { PersistentMap } from '../model/persistentMap';
+import { PersistentMap } from '@repo/shared';
 import { fromSceneGraph, fromWorkspace, programsFromRegistry } from './fromWorkspace';
 import { crystalNodeFromBaseNode } from './nodeConversion';
 import { tokenSetsFromStore } from './tokensConversion';

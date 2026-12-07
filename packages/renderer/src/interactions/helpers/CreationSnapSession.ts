@@ -14,6 +14,7 @@ import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
 /** Aligns a drawing endpoint without moving its fixed pointer-down anchor. */
 export class CreationSnapSession {
   private graphVersion = -1;
+  private stagingRevision: number | undefined;
   private feedback: SnapLine[] = [];
   private readonly anchor: Point | null;
   private targetIndex = new SnapTargetIndex([]);
@@ -50,7 +51,11 @@ export class CreationSnapSession {
       guides?.clearGuides();
       return point;
     }
-    if (this.graphVersion !== this.graph.getVersion()) {
+    const stagingRevision = this.context.staging?.revision;
+    if (
+      this.graphVersion !== this.graph.getVersion() ||
+      this.stagingRevision !== stagingRevision
+    ) {
       this.targetIndex = new SnapTargetIndex(
         getSnapTargetsForParent(
           this.graph,
@@ -59,6 +64,7 @@ export class CreationSnapSession {
         ),
       );
       this.graphVersion = this.graph.getVersion();
+      this.stagingRevision = stagingRevision;
     }
     const result = this.targetIndex.compute(
       { ...point, width: 0, height: 0 },

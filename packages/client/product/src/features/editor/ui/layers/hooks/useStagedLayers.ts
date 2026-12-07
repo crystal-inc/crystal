@@ -21,15 +21,7 @@ export function useStagedLayers(): {
     let stop: (() => void) | undefined;
     const follow = () => {
       stop?.();
-      const landings = session.getEngine()?.landings;
-      let seen = landings?.revision();
-      // Progress fires per slice; only a staged-set change moves the rows.
-      stop = landings?.subscribe(() => {
-        const revision = landings.revision();
-        if (revision === seen) return;
-        seen = revision;
-        bump();
-      });
+      stop = session.getEngine()?.landings?.subscribeStaging(bump);
       bump();
     };
     follow();

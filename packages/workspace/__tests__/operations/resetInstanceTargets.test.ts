@@ -107,7 +107,7 @@ describe('resetInstanceTargets', () => {
 
     const undoBefore = fixture.doc.undo.undoStackLength;
     const result = await fixture.runner.run('Reset instance', (mutation) =>
-      resetInstanceTargets(mutation, plan),
+      resetInstanceTargets(fixture.doc, mutation, plan),
     );
 
     expect(result.ok).toBe(true);
@@ -178,7 +178,7 @@ describe('resetInstanceTargets', () => {
 
     const undoBefore = fixture.doc.undo.undoStackLength;
     const result = await fixture.runner.run('Reset instances', (mutation) =>
-      resetInstanceTargets(mutation, plan),
+      resetInstanceTargets(fixture.doc, mutation, plan),
     );
 
     expect(result.ok).toBe(true);

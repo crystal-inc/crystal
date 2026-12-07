@@ -38,8 +38,6 @@ it('uses the effective parent offset when the body previews in both directions',
     expect(effectiveBodyParentOffset(graph, entering, 'rect')).toEqual({
       x: 360,
       y: 120,
-      // Rendering needs the full affine, even though this frame is unturned.
-      worldAffine: { a: 1, b: 0, c: 0, d: 1, tx: 360, ty: 120 },
     });
     preview.clear();
 

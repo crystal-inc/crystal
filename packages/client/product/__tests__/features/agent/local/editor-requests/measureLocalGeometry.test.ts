@@ -4,6 +4,7 @@ import { fromWorkspace, print, restrictToRenderScope } from '@repo/crystal-forma
 import { createInstanceNode, createNode } from '@repo/engine/nodes';
 import { WorkspaceDoc } from '@repo/workspace';
 import { LocalAgentEditorRequestError } from '@/platform';
+import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import {
   LOCAL_GEOMETRY_LIMITS,
@@ -126,6 +127,32 @@ it('measures the design it was sent, whatever the open document holds', async ()
   expect(result.substitutedFontIds).toEqual(['fresh']);
   // Projecting the auto-width box and reporting its content extent use the same paragraph.
   expect(measureText).toHaveBeenCalledTimes(1);
+});
+
+it('yields while building fallback geometry and resolves the token-bound layout', async () => {
+  const yieldToHost = vi.spyOn(MAIN_THREAD_WRITE_SLICES, 'yield');
+  try {
+    const result = await measureLocalGeometry({
+      op: 'geometry',
+      documentId: 'doc',
+      rootIds: ['row'],
+      crystal: `<Crystal version="1">
+        <Tokens id="base" name="Base">space.gap: spacing = "24"</Tokens>
+        <Page id="p" name="Home">
+          <Frame id="row" w={200} h={50} layout="row" gap={4} padding={0} bind={{"layout:gap":{"source":"{space.gap}"}}}>
+            <Rect id="a" w={10} h={10} />
+            <Rect id="b" w={10} h={10} />
+          </Frame>
+        </Page>
+      </Crystal>`,
+    }, { provider: fixedGlyphProvider, fonts: noFonts });
+
+    expect(yieldToHost).toHaveBeenCalled();
+    expect(result.diagnostics).toEqual([]);
+    expect(new Map(result.boxes).get('b')).toMatchObject({ x: 34 });
+  } finally {
+    yieldToHost.mockRestore();
+  }
 });
 
 it('answers unavailable when the canvas has no text metrics yet', async () => {

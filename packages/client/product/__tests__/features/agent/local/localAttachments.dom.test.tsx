@@ -1,4 +1,5 @@
 import { bindLocalAgentTestDocument } from './_localAgentDocument';
+import { RouterProvider } from '@/navigation/RouterProvider';
 import { transferableAbortController } from 'node:util';
 import { useRef, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -34,7 +35,7 @@ afterEach(async () => { cleanup(); for (const release of releases.splice(0)) awa
 function Panel({ documentId }: { documentId: string }) {
   const chat = useAgentChatCore({ documentId, sessionId: 'local-session', draftModelId: null, onOpenSession: () => {}, onNewChat: () => {} });
   const ref = useRef<AiPromptEditorHandle>(null);
-  return <AgentChat.Provider value={{ ...chat, actions: { ...chat.actions, undoTurn: async () => {}, zoomToFrame: () => {} }, meta: { ...chat.meta, undoableTurnIds: new Set<string>(), renderLookImage: () => null } }} composerRef={ref}>
+  return <AgentChat.Provider value={{ ...chat, actions: { ...chat.actions, zoomToFrame: () => {} }, meta: { ...chat.meta, renderLookImage: () => null } }} composerRef={ref}>
     <AgentChat.Composer />
     <button onClick={() => chat.actions.attachLink('https://example.com/reference')}>Attach URL</button>
   </AgentChat.Provider>;
@@ -75,9 +76,10 @@ it.each(['free', 'pro'] as const)('%s local composer stores picked PNG, pasted t
   const agent = services.agent!;
   expect(agent.attachmentsAvailable?.(documentId)).toBe(true);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); releases.push(() => client.clear());
-  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}><AgentSessionProvider service={agent}><WorkspaceDocumentBindingProvider value={{ ref: { workspaceId: documentId, origin: { kind: 'local', accountId: 'test-user', libraryId: 'library' } } }}>{children}</WorkspaceDocumentBindingProvider></AgentSessionProvider></QueryClientProvider>;
+  const wrapper = ({ children }: { children: ReactNode }) => <RouterProvider><QueryClientProvider client={client}><AgentSessionProvider service={agent}><WorkspaceDocumentBindingProvider value={{ ref: { workspaceId: documentId, origin: { kind: 'local', accountId: 'test-user', libraryId: 'library' } } }}>{children}</WorkspaceDocumentBindingProvider></AgentSessionProvider></QueryClientProvider></RouterProvider>;
   render(<Panel documentId={documentId} />, { wrapper });
   const user = userEvent.setup();
+  // Files are picked from the composer's Add menu (3a13838e0).
   await user.click(await screen.findByRole('button', { name: 'Add' }));
   await user.click(await screen.findByRole('menuitem', { name: 'Add files' }));
   await waitFor(() => expect(screen.getAllByRole('button', { name: 'Preview picked.png' }).length).toBeGreaterThan(0));

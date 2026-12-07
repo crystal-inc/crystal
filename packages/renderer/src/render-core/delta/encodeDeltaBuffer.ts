@@ -2,6 +2,7 @@ import type { LocalScene, SceneGraph } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { BlendMode } from '@repo/paint';
 import {
+  HEADER_OFFSETS,
   HEADER_SIZE,
   RECORD_TAG_V2_SIZE,
   UPSERT_CORE_SIZE,
@@ -26,7 +27,10 @@ import type {
   InstanceOverrideResolutionContext,
 } from './instanceOverrideWire';
 import { encodeNodeSections, measureNodeSections } from './encodeNodeSections';
-import { projectWireAutoLayout } from './projectWireAutoLayout';
+import {
+  projectWireAutoLayout,
+  type WireAutoLayoutProjection,
+} from './projectWireAutoLayout';
 import {
   createActiveInstanceTextLayoutProjection,
   createInstanceTextLayoutProjection,
@@ -89,6 +93,12 @@ export interface EncodeContext {
   maxInstanceTextMeasurementBytes?: number;
   /** A staged landing's root goes out invisible until it is revealed. */
   wireHidden?: (nodeId: string) => boolean;
+  /**
+   * Whether a node outside the batch may be re-sent because the batch's solve
+   * placed it differently: the owner's staging and streaming say what the
+   * mirror may hold now. Absent: every emitted node may.
+   */
+  admitsReflow?: (nodeId: string) => boolean;
 }
 
 /**
@@ -178,21 +188,71 @@ function writeCore(
   view.setUint16(off + CORE_OFFSETS.sectionMask, sectionMask, true);
 }
 
+/**
+ * The nodes the solve reached beyond the batch whose box differs from the one
+ * the mirror holds. Only nodes already on the wire under the same parent: a
+ * pure geometry correction that leaves the mirror's structure untouched.
+ */
+function appendReflowedRecords(
+  records: RecordV2[],
+  projection: WireAutoLayoutProjection<SceneGraph>,
+  ctx: EncodeContext,
+): void {
+  const recorded = new Set<string>();
+  for (const record of records) {
+    if (record.op === OPS.UPSERT || record.op === OPS.POSITION)
+      recorded.add(record.node.id);
+  }
+  for (const [id, node] of projection.nodes) {
+    if (recorded.has(id)) continue;
+    const entered = projection.entered.get(id)!;
+    const mirrored =
+      ctx.registry.projectedTransform(id) ?? entered.components.transform;
+    const t = node.components.transform;
+    if (
+      t.x === mirrored.x &&
+      t.y === mirrored.y &&
+      t.width === mirrored.width &&
+      t.height === mirrored.height
+    )
+      continue;
+    // `entered` already carries the effective parent.
+    const parentId = entered.parentId;
+    if (
+      !ctx.registry.isEmitted(id) ||
+      (ctx.registry.parentOf.get(id) ?? null) !== parentId ||
+      ctx.admitsReflow?.(id) === false
+    )
+      continue;
+    // The authored node, as every record carries: `entered` may already hold
+    // an instance's resolved box, which would hide the projected one.
+    const authored =
+      ctx.effectiveScene?.getEffectiveNode(id) ?? ctx.graph.getNode(id);
+    if (!authored) continue;
+    records.push({ op: OPS.UPSERT, node: { ...authored, parentId }, parentId });
+  }
+}
+
 /** Write the 12 B header at offset 0. Little-endian. */
 function writeHeaderV2(view: DataView, count: number, flags: number): void {
-  DELTA_MAGIC_BYTES.forEach((byte, i) => view.setUint8(i, byte));
-  view.setUint16(4, DELTA_V2_VERSION, true);
-  view.setUint32(6, count, true);
-  view.setUint16(10, flags, true);
+  DELTA_MAGIC_BYTES.forEach((byte, i) => view.setUint8(HEADER_OFFSETS.magic + i, byte));
+  view.setUint16(HEADER_OFFSETS.version, DELTA_V2_VERSION, true);
+  view.setUint32(HEADER_OFFSETS.count, count, true);
+  view.setUint16(HEADER_OFFSETS.flags, flags, true);
 }
 
 /**
  * Two-pass encode: measure every record's body, then exact-size write. Both
  * passes read each program usage's knobs from one resolution, so the size a
  * record was measured at is the size it is written at.
+ *
+ * A Flex solve can give a node outside `records` a box other than the one the
+ * mirror holds (a changed Fill allocation moving what it holds). Such a node
+ * is appended to `records` as an UPSERT, so callers bookkeeping the emitted
+ * records see it.
  */
 export function encodeRecords(
-  records: readonly RecordV2[],
+  records: RecordV2[],
   headerFlags: number,
   ctx: EncodeContext,
 ): ArrayBuffer {
@@ -202,7 +262,7 @@ export function encodeRecords(
 }
 
 function encodeMeasuredRecords(
-  records: readonly RecordV2[],
+  records: RecordV2[],
   headerFlags: number,
   ctx: EncodeContext,
 ): ArrayBuffer {
@@ -246,8 +306,10 @@ function encodeMeasuredRecords(
         ctx.instanceResolution,
         ctx.effectiveScene,
         instanceTextProjection,
+        (id) => ctx.registry.projectedTransform(id),
       )
     : undefined;
+  if (projection !== undefined) appendReflowedRecords(records, projection, ctx);
   let projectedNodes: ReadonlyMap<string, BaseNode>;
   if (projection !== undefined) {
     projectedNodes = projection.nodes;

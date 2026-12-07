@@ -14,6 +14,7 @@ import { getEffectPadding, getNodeStrokeOutset, getNodeWorldCorners } from '@rep
 import { measureDevWork } from '@repo/shared'
 import { textBodyStats } from '@repo/renderer/render-core/readback/export/textWorkingBytes'
 import { createSceneOverrideImageLookup, WorkspaceDoc } from '@repo/workspace'
+import type { WriteSlices } from '@repo/workspace/operations'
 
 /**
  * The page a raster draws, as a live scene graph in an ephemeral, unpersisted workspace.
@@ -63,7 +64,11 @@ export async function buildRasterScene(
   return materializeRasterScene(prepareRasterSceneScope(source, input), input.maxNodes)
 }
 
-export async function materializeRasterScene(input: RasterSceneScope, maxNodes: number): Promise<RasterSceneOutcome> {
+export async function materializeRasterScene(
+  input: RasterSceneScope,
+  maxNodes: number,
+  slices?: WriteSlices,
+): Promise<RasterSceneOutcome> {
   const { document } = input
   const pageId = input.pageId
     ?? input.rootIds.map((id) => document.nodes.get(id)?.pageId).find((id) => id !== undefined)
@@ -135,6 +140,7 @@ export async function materializeRasterScene(input: RasterSceneScope, maxNodes: 
     const applied = await measureDevWork('agent.raster.apply-before-yield', () => applyPatch(workspace, patch, {
       label: 'Design raster',
       authority: { kind: 'user' },
+      ...(slices ? { slices } : {}),
     }), () => ({ operations: patch.length }))
     for (const rejection of applied.rejected) diagnostics.add(`apply-rejected:${rejection.reason}`)
     const graph = workspace.getPage(pageId)?.sceneGraph

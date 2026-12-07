@@ -351,20 +351,20 @@ function tanStackLocationViolations(
     .sort();
 }
 
-function sceneRootIdsStoreBoundaryViolations(
+function sceneRootPresenceStoreBoundaryViolations(
   sources: readonly ProductSource[],
 ): readonly string[] {
   return sources
     .filter(({ bindings }) =>
       bindings.some(
         ({ imported, specifier }) =>
-          imported === 'useSceneRootIds' &&
+          imported === 'useSceneHasRootNodes' &&
           specifier === '@/features/editor/core/stores/scene',
       ),
     )
     .map(
       ({ path: sourceFile }) =>
-        `${relative(SOURCE_ROOT, sourceFile)} imports useSceneRootIds from the scene store`,
+        `${relative(SOURCE_ROOT, sourceFile)} imports useSceneHasRootNodes from the scene store`,
     )
     .sort();
 }
@@ -390,7 +390,7 @@ describe('product data hook ownership architecture', () => {
     const sources = readProductSources();
     expect
       .soft(
-        sceneRootIdsStoreBoundaryViolations(sources),
+        sceneRootPresenceStoreBoundaryViolations(sources),
         'Root-layer subscriptions',
       )
       .toEqual([]);

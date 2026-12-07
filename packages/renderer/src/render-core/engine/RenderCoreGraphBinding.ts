@@ -3,7 +3,11 @@ import type { SceneReveal, SceneRevealPort } from '../SceneReveal';
 import { screenToWorld } from '@repo/engine/geometry';
 import { devTrace, getDevTraceStore } from '@repo/shared';
 import type { ExportRegionOptions } from '../readback/ExportChannel';
-import { LocalScene, type SceneGraph } from '@repo/engine/scene';
+import {
+  LocalScene,
+  type SceneGraph,
+  type SceneGraphCausalSubscription,
+} from '@repo/engine/scene';
 import type { DirtyFlags } from '../../types';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { GesturePresence } from '../../core/PresenceProvider';
@@ -17,12 +21,13 @@ import { createFontPushChannel } from '../channels/fontPushChannel';
 import { createProgramPushChannel } from '../channels/programPushChannel';
 import type { ContainerLabelSource } from '../../rendering/helpers/containerLabelPresentation';
 import { ChromeProducer } from '../chrome/ChromeProducer';
+import type { LabelHit } from '../../interactions/helpers/chromeHitTest';
 import { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
 import { WireFontIds } from '../delta/wireFontIds';
 import { WireProgramIds } from '../delta/wireProgramIds';
 import { applyDeltaWithRecovery } from '../delta/deltaApplyRecovery';
 import { DELTA_APPLY_OK } from '../delta/deltaApplyStatus';
-import { DELTA_V2_VERSION, HEADER_SIZE } from '../generated/deltaLayoutV2';
+import { DELTA_V2_VERSION, HEADER_OFFSETS, HEADER_SIZE } from '../generated/deltaLayoutV2';
 import { createPresenceModifierBridge } from '../preview/PresenceModifierBridge';
 import { createPresenceModifierResolvers } from '../preview/presenceModifierResolvers';
 import {
@@ -77,14 +82,14 @@ export interface RenderCoreGraphBindingHost {
 
 function isEmptyIncrementalDelta(buffer: ArrayBuffer): boolean {
   if (buffer.byteLength !== HEADER_SIZE) return false;
-  return new DataView(buffer).getUint16(10, true) === 0;
+  return new DataView(buffer).getUint16(HEADER_OFFSETS.flags, true) === 0;
 }
 
 /** Records a delta carries (the header's count). */
 function deltaRecordCount(buffer: ArrayBuffer): number {
   return buffer.byteLength < HEADER_SIZE
     ? 0
-    : new DataView(buffer).getUint32(6, true);
+    : new DataView(buffer).getUint32(HEADER_OFFSETS.count, true);
 }
 
 /** Owns the graph-bound render-core serializers, overlays, and resource pushes. */
@@ -175,6 +180,8 @@ export class RenderCoreGraphBinding {
   private bridge: ReturnType<typeof createPresenceModifierBridge> | null = null;
   private needsBulk = true;
   private disposeFontPush: (() => void) | null = null;
+  /** Tells staging who added each node (a peer's arrival may stage). */
+  private disposeArrivalSources: (() => void) | null = null;
   private disposeAssetPush: (() => void) | null = null;
   private disposeProgramPush: (() => void) | null = null;
   private readonly pendingDeltaApplications = new Set<Promise<void>>();
@@ -431,6 +438,12 @@ export class RenderCoreGraphBinding {
     this.canvasAnimations.retireLeases();
     // Whatever was staged belonged to the previous graph.
     this.staging.reset();
+    this.disposeArrivalSources?.();
+    this.disposeArrivalSources =
+      (graph as Partial<SceneGraphCausalSubscription>).subscribeAll?.(
+        (_ids, batch) => this.staging.noteChanges(batch.facts, batch.source),
+        { causal: true },
+      ) ?? null;
     this.sourceGeneration = {};
     this.resourceGeneration = {};
     this.reveals = [];
@@ -724,16 +737,12 @@ export class RenderCoreGraphBinding {
     this.bridge?.apply(presence);
   }
 
-  hitTestLabel(x: number, y: number): string | null {
+  hitTestLabel(x: number, y: number): LabelHit | null {
     return this.chromeProducer?.hitTestLabel(x, y) ?? null;
   }
 
   hitTestWorkingIndicator(x: number, y: number): string | null {
     return this.chromeProducer?.hitTestWorkingIndicator(x, y) ?? null;
-  }
-
-  hitTestLabelDistance(x: number, y: number): number | null {
-    return this.chromeProducer?.hitTestLabelDistance(x, y) ?? null;
   }
 
   internedId(id: string): number | undefined {
@@ -846,6 +855,8 @@ export class RenderCoreGraphBinding {
   }
 
   destroy(): void {
+    this.disposeArrivalSources?.();
+    this.disposeArrivalSources = null;
     this.staging.dispose();
     this.canvasAnimations.dispose();
     this.assetPushChannel.dispose();

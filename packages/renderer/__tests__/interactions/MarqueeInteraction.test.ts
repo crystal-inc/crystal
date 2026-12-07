@@ -97,7 +97,7 @@ function setup(configure: (graph: SceneGraph) => void = () => {}) {
     return new Set(selectedIds);
   }
 
-  return { graph, marquee, drag, selectedIds, spatialIndex };
+  return { graph, marquee, drag, selectedIds, spatialIndex, state, rect };
 }
 
 function hierarchy(type: NodeType, rotation = 0) {
@@ -310,6 +310,30 @@ describe('MarqueeInteraction — spatial-index-backed selection', () => {
     expect(drag(rects[0]!, true)).toEqual(new Set(['a', 'c']));
   });
 
+});
+
+describe('MarqueeInteraction — creation defaults on an unchanged selection', () => {
+  it('asks the host to follow the members instead of capturing on each move', () => {
+    const { graph, marquee, state, rect } = setup();
+    const follow = vi.fn();
+    const factory = vi.fn();
+    Object.assign(state, {
+      followCreationProperties: follow,
+      createCreationPropertyCapture: factory,
+    });
+    marquee.onPointerDown({ shiftKey: false } as PointerEvent, { x: -10, y: -10 }, rect);
+    marquee.onPointerMove({} as PointerEvent, { x: 110, y: 110 }, rect);
+    expect(state.select).toHaveBeenCalledTimes(1);
+    expect(follow).not.toHaveBeenCalled();
+    graph.updateComponent('a', 'transform', { width: 90 });
+    for (let i = 1; i <= 3; i += 1)
+      marquee.onPointerMove({} as PointerEvent, { x: 140 + i, y: 140 + i }, rect);
+    expect(state.select).toHaveBeenCalledTimes(1);
+    // Whether anything the capture read moved is the host's to decide.
+    expect(follow).toHaveBeenCalledTimes(3);
+    expect(factory).not.toHaveBeenCalled();
+    marquee.onPointerUp({} as PointerEvent);
+  });
 });
 
 describe('MarqueeInteraction — coincident parent entry', () => {

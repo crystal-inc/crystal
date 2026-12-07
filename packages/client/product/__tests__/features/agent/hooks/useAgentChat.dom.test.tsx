@@ -51,10 +51,6 @@ const session: AgentSessionSummary = {
 
 function setup() {
   const fake = createFakeAgentSessionService({ sessions: [session] });
-  let undoable = ['t1'];
-  vi.mocked(fake.service.listUndoableTurns).mockImplementation(
-    async () => undoable,
-  );
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -73,17 +69,10 @@ function setup() {
     onNewChat: vi.fn(),
   };
   const mount = () => renderHook(() => useAgentChat(input), { wrapper });
-  return {
-    fake,
-    client,
-    mount,
-    setUndoable(ids: string[]) {
-      undoable = ids;
-    },
-  };
+  return { fake, mount };
 }
 
-describe('useAgentChat durable Undo', () => {
+describe('useAgentChat', () => {
   it('does not reinterpret a stored foreign reference as the current page selection', async () => {
     editorSelection.selectedIds = ['exists'];
     const h = setup();
@@ -111,133 +100,31 @@ describe('useAgentChat durable Undo', () => {
     );
     h.fake.service.dispose();
   });
-  it('refreshes server eligibility when a streamed turn becomes terminal', async () => {
-    const h = setup();
-    h.setUndoable([]);
-    const hook = h.mount();
-    await waitFor(() =>
-      expect(h.fake.service.listUndoableTurns).toHaveBeenCalledTimes(1),
-    );
-    h.fake.emit('s1', 't1', {
-      kind: 'turn.queued',
-      ordinal: 1,
-      text: 'Dodaj kartę',
-      attachmentIds: [],
-    });
-    h.setUndoable(['t1']);
-    h.fake.emit('s1', 't1', { kind: 'turn.completed' });
-    await waitFor(() =>
-      expect(hook.result.current.meta.undoableTurnIds.has('t1')).toBe(true),
-    );
-    expect(h.fake.service.listUndoableTurns).toHaveBeenCalledTimes(2);
-    h.fake.service.dispose();
-  });
 
-  it('loads server eligibility again after a remount', async () => {
-    const h = setup();
-    const first = h.mount();
-    await waitFor(() =>
-      expect(first.result.current.meta.undoableTurnIds.has('t1')).toBe(true),
-    );
-    first.unmount();
-    const second = h.mount();
-    await waitFor(() =>
-      expect(second.result.current.meta.undoableTurnIds.has('t1')).toBe(true),
-    );
-    expect(h.fake.service.listUndoableTurns).toHaveBeenCalled();
-    h.fake.service.dispose();
-  });
-
-  it('removes Undo when a replayed event arrives from another tab', async () => {
+  it('shows a completed turn and replays its history without querying undo eligibility', async () => {
     const h = setup();
     const hook = h.mount();
-    await waitFor(() =>
-      expect(hook.result.current.meta.undoableTurnIds.has('t1')).toBe(true),
-    );
-    h.setUndoable([]);
-    h.fake.emit('s1', 't1', {
-      kind: 'turn.undone',
-      result: 'undone',
-      reverted: 1,
-      skipped: 0,
-    });
-    await waitFor(() =>
-      expect(hook.result.current.meta.undoableTurnIds.has('t1')).toBe(false),
-    );
-    await waitFor(() =>
-      expect(h.fake.service.listUndoableTurns).toHaveBeenCalledTimes(2),
-    );
-    h.fake.service.dispose();
-  });
-
-  it.each([
-    [
-      { result: 'partial', reverted: 1, skipped: 2 } as const,
-      'agent-undo:partial',
-      false,
-    ],
-    [
-      { result: 'conflict', reverted: 0, skipped: 2 } as const,
-      'agent-undo:conflict',
-      true,
-    ],
-    [
-      { result: 'already-undone', reverted: 1, skipped: 0 } as const,
-      'agent-undo:already-undone',
-      false,
-    ],
-    [
-      { result: 'no-writes', reverted: 0, skipped: 0 } as const,
-      'agent-undo:no-writes',
-      false,
-    ],
-  ])(
-    'uses server result %o for the notice and eligibility',
-    async (serverResult, noticeId, remains) => {
-      const h = setup();
-      vi.mocked(h.fake.service.undoTurn).mockResolvedValueOnce(serverResult);
-      const hook = h.mount();
-      await waitFor(() =>
-        expect(hook.result.current.meta.undoableTurnIds.has('t1')).toBe(true),
-      );
-      h.setUndoable(remains ? ['t1'] : []);
-      await act(async () => {
-        await hook.result.current.actions.undoTurn('t1');
+    await act(async () => {
+      h.fake.emit('s1', 't1', {
+        kind: 'turn.queued',
+        ordinal: 1,
+        text: 'Add a card',
+        attachmentIds: [],
       });
-      expect(
-        hook.result.current.state.notices.some(
-          (notice) => notice.id === noticeId,
-        ),
-      ).toBe(true);
-      await waitFor(() =>
-        expect(hook.result.current.meta.undoableTurnIds.has('t1')).toBe(
-          remains,
-        ),
-      );
-      h.fake.service.dispose();
-    },
-  );
-
-  it('keeps eligibility and offers retry after an RPC error', async () => {
-    const h = setup();
-    vi.mocked(h.fake.service.undoTurn).mockRejectedValueOnce(
-      new Error('offline'),
-    );
-    const hook = h.mount();
+      h.fake.emit('s1', 't1', { kind: 'turn.completed' });
+    });
     await waitFor(() =>
-      expect(hook.result.current.meta.undoableTurnIds.has('t1')).toBe(true),
+      expect(hook.result.current.state.turns[0]).toMatchObject({ turnId: 't1', phase: 'completed' }),
     );
     await act(async () => {
-      await hook.result.current.actions.undoTurn('t1');
+      h.fake.emit('s1', 't1', { kind: 'turn.undone', result: 'undone', reverted: 1, skipped: 0 });
     });
-    expect(hook.result.current.meta.undoableTurnIds.has('t1')).toBe(true);
-    expect(hook.result.current.state.notices).toContainEqual(
-      expect.objectContaining({ id: 'agent-undo:failed', severity: 'error' }),
+    hook.unmount();
+    const replay = h.mount();
+    await waitFor(() =>
+      expect(replay.result.current.state.turns[0]).toMatchObject({ turnId: 't1', outcome: null }),
     );
-    await act(async () => {
-      await hook.result.current.actions.undoTurn('t1');
-    });
-    expect(h.fake.service.undoTurn).toHaveBeenCalledTimes(2);
+    replay.unmount();
     h.fake.service.dispose();
   });
 });

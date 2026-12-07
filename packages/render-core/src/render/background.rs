@@ -137,7 +137,7 @@ fn ramp(x: f32, lo: f32, hi: f32) -> f32 {
 /// `PIXEL_GRID_FULL`, fading IN linearly over the short band of width
 /// `PIXEL_GRID_FADE_SPAN` just below it, and 0 beneath that — a quick "appear"
 /// animation. The dot grid crossfades against this.
-fn pixel_grid_presence(scale: f32) -> f32 {
+pub(crate) fn pixel_grid_presence(scale: f32) -> f32 {
     ramp(scale, PIXEL_GRID_FULL - PIXEL_GRID_FADE_SPAN, PIXEL_GRID_FULL)
 }
 
@@ -174,6 +174,46 @@ fn dot_grid_spacing(scale: f32, dpr: f32) -> Option<(f32, f32)> {
     Some((css_spacing * dpr, alpha))
 }
 
+fn grid_origin(viewport: &Viewport, step: f32) -> [f32; 2] {
+    let factor = viewport.factor();
+    let offset = |pan: f32| ((pan * factor % step) + step) % step;
+    [offset(viewport.tx), offset(viewport.ty)]
+}
+
+/// Device-space grid parameters for newly exposed pixels in the Metal camera preview.
+/// Each geometry is `[spacing, origin_x, origin_y, radius_or_half_width]`.
+#[cfg(all(feature = "metal", target_os = "macos"))]
+pub(crate) struct CameraGrid {
+    pub dots: [f32; 4],
+    pub pixels: [f32; 4],
+    pub opacity: [f32; 2],
+}
+
+#[cfg(all(feature = "metal", target_os = "macos"))]
+pub(crate) fn camera_grid(bg: &BackgroundState, viewport: &Viewport) -> CameraGrid {
+    let mut grid = CameraGrid {
+        dots: [0.; 4],
+        pixels: [0.; 4],
+        opacity: [0.; 2],
+    };
+    let dpr = viewport.dpr;
+    if bg.pattern == BackgroundPattern::Dots {
+        if let Some((step, opacity)) = dot_grid_spacing(viewport.scale, dpr) {
+            let [x, y] = grid_origin(viewport, step);
+            grid.dots = [step, x, y, DOT_RADIUS_PX * dpr];
+            grid.opacity[0] = opacity * dot_crossfade(viewport.scale);
+        }
+    }
+    let pixel_opacity = pixel_grid_presence(viewport.scale) * PIXEL_GRID_MAX_ALPHA;
+    if pixel_opacity > 0. {
+        let step = viewport.factor();
+        let [x, y] = grid_origin(viewport, step);
+        grid.pixels = [step, x, y, HAIRLINE_PX * dpr * 0.5];
+        grid.opacity[1] = pixel_opacity;
+    }
+    grid
+}
+
 /// Paint the canvas BASELINE (behind content) into `canvas` in SCREEN/DEVICE
 /// space, BEFORE the content blit: fill the whole surface with the page background
 /// color, then the dot grid (unless the pattern is `Plain`, faded out by the
@@ -189,7 +229,6 @@ pub fn paint_background(canvas: &Canvas, bg: &BackgroundState, viewport: &Viewpo
         1.0
     };
     let scale = viewport.scale;
-    let factor = viewport.factor();
     let screen_w = viewport.surface_w;
     let screen_h = viewport.surface_h;
 
@@ -211,7 +250,6 @@ pub fn paint_background(canvas: &Canvas, bg: &BackgroundState, viewport: &Viewpo
                 screen_w,
                 screen_h,
                 viewport,
-                factor,
                 scale,
                 rgb_color(bg.dot_color),
                 fade,
@@ -276,10 +314,7 @@ fn draw_pixel_grid(
     // align to whole world coordinates: device pos = (world + pan) × factor, so
     // the first visible line sits at the pan offset modulo the step.
     let step = factor;
-    let pan_dx = viewport.tx * factor;
-    let pan_dy = viewport.ty * factor;
-    let offset_x = ((pan_dx % step) + step) % step;
-    let offset_y = ((pan_dy % step) + step) % step;
+    let [offset_x, offset_y] = grid_origin(viewport, step);
 
     let mut paint = Paint::default();
     paint.set_anti_alias(false); // crisp 1px lines (the grid is screen-axis-aligned)
@@ -316,7 +351,6 @@ fn draw_dot_grid(
     screen_w: f32,
     screen_h: f32,
     viewport: &Viewport,
-    factor: f32,
     scale: f32,
     color: Color,
     fade: f32,
@@ -332,10 +366,7 @@ fn draw_dot_grid(
 
     // Dots align to whole world coordinates: device pos = (world + pan) × factor.
     // The first visible dot sits at the pan offset modulo the (LOD-folded) spacing.
-    let pan_dx = viewport.tx * factor;
-    let pan_dy = viewport.ty * factor;
-    let offset_x = ((pan_dx % spacing) + spacing) % spacing;
-    let offset_y = ((pan_dy % spacing) + spacing) % spacing;
+    let [offset_x, offset_y] = grid_origin(viewport, spacing);
 
     let radius = DOT_RADIUS_PX * dpr;
 
@@ -359,6 +390,39 @@ fn draw_dot_grid(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    #[test]
+    fn camera_edges_reuse_the_pan_aligned_grid_and_plain_background_policy() {
+        let background = BackgroundState {
+            bg_color: 0x112233,
+            dot_color: 0x445566,
+            pattern: BackgroundPattern::Dots,
+        };
+        let mut viewport = Viewport {
+            tx: -3.,
+            ty: 4.,
+            dpr: 2.,
+            ..Viewport::default()
+        };
+        let dots = camera_grid(&background, &viewport);
+        let (step, _) = dot_grid_spacing(viewport.scale, viewport.dpr).unwrap();
+        assert_eq!(dots.dots, [
+            step,
+            (-6.0_f32).rem_euclid(step),
+            8.0_f32.rem_euclid(step),
+            DOT_RADIUS_PX * 2.,
+        ]);
+        assert!(dots.opacity[0] > 0.);
+        assert_eq!(dots.opacity[1], 0.);
+
+        let plain = BackgroundState { pattern: BackgroundPattern::Plain, ..background };
+        assert_eq!(camera_grid(&plain, &viewport).opacity, [0., 0.]);
+        viewport.scale = PIXEL_GRID_FULL;
+        let precision = camera_grid(&plain, &viewport);
+        assert_eq!(precision.opacity, [0., PIXEL_GRID_MAX_ALPHA]);
+        assert_eq!(precision.pixels[3], HAIRLINE_PX);
+    }
 
     #[test]
     fn pattern_decodes_from_wire() {

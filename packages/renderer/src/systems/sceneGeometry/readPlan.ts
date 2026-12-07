@@ -407,6 +407,16 @@ export function orderedAffectedIds(
   );
 }
 
+/** The affected containers a stage lays out from their children, in order. */
+export function resolvedAffectedIds(
+  context: GeometryStageContext,
+  direction: 'top-down' | 'bottom-up',
+): readonly string[] {
+  const ids = orderedAffectedIds(context, direction);
+  const resolves = context.resolves;
+  return resolves ? ids.filter(resolves) : ids;
+}
+
 export function orderedGeometryIds(
   read: GeometryReadView,
   affectedIds: ReadonlySet<string>,

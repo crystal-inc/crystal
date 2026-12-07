@@ -72,10 +72,15 @@ function buildRemovalPlan(
   return { nodeIds: removal, componentSetIds };
 }
 
+/** A surviving node whose write changes what some slot or instance renders. */
+type NoteSourceChange = (pageId: string, nodeId: string) => void;
+
 function repairSurvivingDefaults(
   graph: SceneGraphLike,
+  pageId: string,
   removal: ReadonlySet<string>,
   componentSetIds: ReadonlySet<string>,
+  noteSourceChange: NoteSourceChange,
 ): void {
   for (const componentSetId of componentSetIds) {
     const node = graph.getNode(componentSetId);
@@ -94,6 +99,7 @@ function repairSurvivingDefaults(
       graph.updateComponent(node.id, 'componentSet', {
         defaultVariantId: fallback.id,
       });
+      noteSourceChange(pageId, node.id);
     }
   }
 }
@@ -106,8 +112,10 @@ const COMPONENT_PROPERTY_REF_FIELDS = [
 
 function removeDefinitionRefsFromSubtree(
   graph: SceneGraphLike,
+  pageId: string,
   ownerId: string,
   definitionId: string,
+  noteSourceChange: NoteSourceChange,
 ): void {
   for (const node of graph.getDescendants(ownerId)) {
     const refs = node.components.componentPropertyRefs;
@@ -124,6 +132,7 @@ function removeDefinitionRefsFromSubtree(
       }
     }
     if (!changed) continue;
+    noteSourceChange(pageId, node.id);
     graph.removeComponent(node.id, 'componentPropertyRefs');
     if (Object.keys(next).length > 0) {
       graph.updateComponent(node.id, 'componentPropertyRefs', next);
@@ -136,6 +145,7 @@ function repairInstanceSwapReferences(
   components: ComponentIndexReader,
   sourcePageId: string,
   removal: ReadonlySet<string>,
+  noteSourceChange: NoteSourceChange,
 ): void {
   const definitionsByOwner = new Map<string, readonly ComponentPropertyDef[]>();
   const removedDefinitionIdsByOwner = new Map<string, ReadonlySet<string>>();
@@ -194,6 +204,7 @@ function repairInstanceSwapReferences(
           (definition, index) => definition !== definitions[index],
         )
       ) {
+        noteSourceChange(pageId, node.id);
         if (nextDefinitions.length === 0) {
           graph.removeComponent(node.id, 'componentPropertyDefs');
         } else {
@@ -211,7 +222,7 @@ function repairInstanceSwapReferences(
         removedDefinitionIdsByOwner.set(key, new Set(removedDefinitionIds));
       }
       for (const definitionId of removedDefinitionIds) {
-        removeDefinitionRefsFromSubtree(graph, node.id, definitionId);
+        removeDefinitionRefsFromSubtree(graph, pageId, node.id, definitionId, noteSourceChange);
       }
     }
   }
@@ -233,6 +244,7 @@ function repairInstanceSwapReferences(
           : (removedDefinitionIdsByOwner.get(rootOwnerKey) ?? [])) {
           if (Object.prototype.hasOwnProperty.call(values, definitionId)) {
             graph.removeComponentPropertyValue(node.id, definitionId);
+            noteSourceChange(pageId, node.id);
           }
         }
         const definitions =
@@ -247,6 +259,7 @@ function repairInstanceSwapReferences(
             resolvesToRemovedSource(pageId, value)
           ) {
             graph.removeComponentPropertyValue(node.id, definition.id);
+            noteSourceChange(pageId, node.id);
           }
         }
       }
@@ -294,6 +307,7 @@ function repairInstanceSwapReferences(
         graph.updateComponent(node.id, 'instanceOverrides', {
           properties: nextOverrides,
         });
+        noteSourceChange(pageId, node.id);
       }
     }
   }
@@ -337,6 +351,16 @@ export interface RemoveNodesPreservingComponentInstancesInput {
   readonly nodeIds: readonly string[];
 }
 
+export interface RemoveNodesPreservingComponentInstancesResult {
+  /**
+   * Surviving nodes the removal rewrote to change what a slot or instance
+   * renders: a detached instance, a repaired default variant, swap default,
+   * binding, value or override. Whatever is drawn through them now comes
+   * from another source.
+   */
+  readonly sourceChangedNodes: readonly { readonly pageId: string; readonly nodeId: string }[];
+}
+
 /**
  * Remove nodes while preserving every external instance whose component source
  * is part of the deletion.
@@ -346,7 +370,7 @@ export interface RemoveNodesPreservingComponentInstancesInput {
  */
 export function removeNodesPreservingComponentInstances(
   input: RemoveNodesPreservingComponentInstancesInput,
-): void {
+): RemoveNodesPreservingComponentInstancesResult {
   const graph = input.scenes.scene(input.pageId);
   for (const nodeId of input.nodeIds) {
     if (graph.getNode(nodeId) === undefined) {
@@ -386,6 +410,9 @@ export function removeNodesPreservingComponentInstances(
     }
   }
 
+  const sourceChanges = new Map<string, { readonly pageId: string; readonly nodeId: string }>();
+  const noteSourceChange: NoteSourceChange = (pageId, nodeId) =>
+    sourceChanges.set(`${pageId}\u0000${nodeId}`, { pageId, nodeId });
   withNumberedNodeNames((assignName) => {
     for (let index = 0; index < pendingInstances.length; index++) {
       const address = pendingInstances[index]!;
@@ -419,6 +446,8 @@ export function removeNodesPreservingComponentInstances(
         assignName,
       );
       if (failure) throw new Error(failure.message, { cause: failure.cause });
+      // What it draws is now its own nodes, and so for whatever renders it.
+      noteSourceChange(address.pageId, instance.id);
       for (const nested of newlyMaterializedDependentInstances(
         instanceGraph,
         instance.id,
@@ -430,7 +459,7 @@ export function removeNodesPreservingComponentInstances(
     }
   });
 
-  repairSurvivingDefaults(graph, removal, plan.componentSetIds);
+  repairSurvivingDefaults(graph, input.pageId, removal, plan.componentSetIds, noteSourceChange);
   // Only removed component sources can invalidate instance-swap references.
   // The removal plan includes sources nested anywhere in the removed forest.
   if (plan.componentSetIds.size > 0) {
@@ -439,6 +468,7 @@ export function removeNodesPreservingComponentInstances(
       input.components,
       input.pageId,
       removal,
+      noteSourceChange,
     );
   }
 
@@ -457,4 +487,9 @@ export function removeNodesPreservingComponentInstances(
     for (const id of removal) graph.removeNodeOnly(id);
     for (const parentId of parentIds) pruneEmptyAncestors(graph, parentId);
   });
+  return {
+    sourceChangedNodes: [...sourceChanges.values()].filter(
+      ({ pageId, nodeId }) => input.scenes.scene(pageId).getNode(nodeId) !== undefined,
+    ),
+  };
 }

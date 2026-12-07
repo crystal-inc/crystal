@@ -87,6 +87,7 @@ export type {
 } from './preview';
 
 export {
+  AGENT_WRITE_ORIGIN,
   WorkspaceAuthoritativeStateEmptyError,
   WorkspaceDoc,
   type HeldAction,
@@ -112,6 +113,12 @@ export {
   WorkspaceSchemaVersionError,
 } from './design-document/workspaceSchema';
 export { WorkspacePage } from './design-document/WorkspacePage';
+export {
+  createWorkspaceUpdateParts,
+  workspaceUpdatePartsIfLarge,
+  type WorkspaceUpdatePart,
+  type WorkspaceUpdateParts,
+} from './design-document/workspaceUpdateParts';
 export { CommentStore, COMMENTS_ORIGIN } from './comments/CommentStore';
 export {
   CommentValidationError,
@@ -179,6 +186,7 @@ export {
 } from './design-document/pageStripOrder';
 export {
   consumerAddressKey,
+  nodeValueSourceConsumers,
   ValueSourceIndex,
   type ConsumerAddress,
 } from './indexes/ValueSourceIndex';
@@ -253,7 +261,20 @@ export {
   propagateAllValueSources,
   captureValueSourceResolutions,
   propagateChangedValueSources,
+  consumersInTokenThemeScope,
+  DeclaredValueSourcesRejectedError,
+  type DeclaredValueSourceRefusal,
+  COMPONENT_SOURCE_COMPONENTS,
+  writesComponentSource,
+  componentSourceScopeRoots,
+  componentSourceWritesOfPlans,
+  componentSetLookup,
+  type ComponentSetLookup,
+  settleComponentSourceScope,
+  settleComponentSourceWrites,
+  type ComponentSourceWrite,
   reconcileValueSources,
+  reconcileValueSourcesInSlices,
   type ValueSourceInvalidation,
   setPropertySource,
   setPropertySources,

@@ -488,7 +488,7 @@ describe('TextStyleLiveEditSession', () => {
               Object.is(textBodyStoreFor(doc.ydoc).fragment(type), fragment),
           ),
           origin: transaction.origin,
-          actionOrigin: doc.undo.peekUndoOrigin(),
+          actionOrigin: doc.undo.history.peekUndo()?.origin,
           actionEventId: activeAction,
           fontSize: markValue(textFragmentToPmJson(fragment), 'fontSize'),
         });
@@ -515,9 +515,9 @@ describe('TextStyleLiveEditSession', () => {
         fontSize: 40,
       });
       expect(transactions[0]?.origin).toBe(doc);
-      expect(transactions[0]?.actionOrigin).toBe(doc.undo.peekUndoOrigin());
+      expect(transactions[0]?.actionOrigin).toBe(doc.undo.history.peekUndo()?.origin);
       expect(transactions[0]?.actionEventId).toBe(actions[0]?.id);
-      expect(doc.undo.peekUndoOrigin()).toMatchObject({
+      expect(doc.undo.history.peekUndo()?.origin).toMatchObject({
         kind: 'local',
         ownerId: 'client-product',
         label: 'Font size',

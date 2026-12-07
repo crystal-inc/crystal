@@ -788,8 +788,19 @@ export class CompactDocument {
 
   /** Clear a tombstone; `fresh` names a NEW incarnation (a re-created id). */
   untombstone(kind: EntityKind, id: string, fresh = false): void {
+    const recreate = fresh && this.get(kind, id, SYS_TOMBSTONE) === true;
+    // Older readers apply this idempotent set. New readers distinguish a
+    // fresh incarnation from undo restoring the one that was deleted.
+    if (recreate)
+      this.requireTxn().ops.push({
+        op: 'set',
+        kind,
+        id,
+        key: SYS_TOMBSTONE,
+        value: true,
+      });
     this.set(kind, id, SYS_TOMBSTONE, undefined);
-    if (fresh) this.bumpIncarnation(kind, id);
+    if (recreate) this.bumpIncarnation(kind, id);
   }
 
   /** A body update for a node, as one `text` op. */
@@ -924,15 +935,16 @@ export class CompactDocument {
     return true;
   }
 
-  /** Another client's (or this client's echoed) accepted batch. */
-  applyRemote(batch: BroadcastBatch): void {
+  /** Another client's (or this client's echoed) accepted batch. The receiving
+   * host can attach an in-memory origin without changing locality or the ledger. */
+  applyRemote(batch: BroadcastBatch, origin: unknown = null): void {
     this.assertIdle('applyRemote');
     if (this.pending.some((own) => own.opId === batch.opId)) {
       this.acknowledge(batch.opId, batch.seq);
       return;
     }
     const clientBatch: ClientBatch = { opId: batch.opId, baseSeq: batch.seq - 1, ops: batch.ops };
-    this.reconcile({ local: false, origin: null }, batch.ops, 'cell', () => {
+    this.reconcile({ local: false, origin }, batch.ops, 'cell', () => {
       replayBatch(this.committed, clientBatch, batch.seq);
       this.committedChain = foldRevision(this.committedChain, batch.opId);
       for (const op of batch.ops) {
@@ -1001,11 +1013,11 @@ export class CompactDocument {
       readonly incarnation: number;
       readonly values: Map<string, JsonValue | undefined>;
       readonly cells: Map<string, Cell | undefined>;
+      tombstoneOp?: 'tombstone' | 'set';
+      replacement?: 'fresh' | 'legacy';
     }
     const before = new Map<string, Before>();
     const text = new Set<string>();
-    const tombstonedIn = new Set<string>();
-    const restoredIn = new Set<string>();
     const touch = (kind: EntityKind, id: string): Before => {
       const key = entityKey(kind, id);
       let entry = before.get(key);
@@ -1055,9 +1067,14 @@ export class CompactDocument {
         continue;
       }
       const entry = touch(op.kind, op.id);
-      if (op.op === 'tombstone') tombstonedIn.add(entityKey(op.kind, op.id));
-      else if (op.op === 'set' && op.key === SYS_TOMBSTONE && 'absent' in op && tombstonedIn.has(entityKey(op.kind, op.id)))
-        restoredIn.add(entityKey(op.kind, op.id));
+      if (op.op === 'tombstone') entry.tombstoneOp = 'tombstone';
+      else if (op.op === 'set' && op.key === SYS_TOMBSTONE) {
+        if ('absent' in op) {
+          if (entry.tombstoneOp === 'set') entry.replacement = 'fresh';
+          else if (entry.tombstoneOp === 'tombstone' && entry.live)
+            entry.replacement ??= 'legacy';
+        } else if (op.value === true) entry.tombstoneOp = 'set';
+      }
       if (op.op === 'create') {
         for (const key of Object.keys(op.props)) note(entry, key);
         this.forEachProp(op.kind, op.id, (key) => note(entry, key));
@@ -1092,14 +1109,21 @@ export class CompactDocument {
         // (as a received Yjs update does), unless it only acknowledged ours.
         if (changed && (mode === 'cell' || !(value === undefined && now === undefined))) change.keys.set(prop, value);
       }
-      if (mode === 'cell' && entry.live && live && restoredIn.has(key) && !this.masked(entry.kind, entry.id, SYS_TOMBSTONE)) {
-        // Removed and restored inside one batch: a replaced record.
+      // A fresh incarnation outlives a deletion later in the same batch.
+      // Legacy delete/restore pairs identify replacements only from live to live.
+      const replaced =
+        mode === 'cell' &&
+        change.keys.has(SYS_TOMBSTONE) &&
+        (entry.replacement === 'fresh' ||
+          (entry.replacement === 'legacy' && live));
+      if (replaced && entry.live && live) {
         change.removed = true;
         change.keys.set(SYS_TOMBSTONE, undefined);
-        this.bumpIncarnation(entry.kind, entry.id);
       }
-      if (change.created) this.bumpIncarnation(entry.kind, entry.id);
-      if (entry.kind === 'node' && change.keys.has(SYS_PLACEMENT)) this.reindexNode(entry.id);
+      if (change.created || replaced)
+        this.bumpIncarnation(entry.kind, entry.id);
+      if (entry.kind === 'node' && change.keys.has(SYS_PLACEMENT))
+        this.reindexNode(entry.id);
       if (change.created && entry.kind === 'node') this.reindexNode(entry.id);
       if (change.keys.size > 0 || change.created || entry.existed !== existed || text.has(entry.id))
         entities.set(key, change);

@@ -39,6 +39,16 @@ export function LayersProvider({ children }: LayersProviderProps) {
 
   useRenameShortcut(setRenamingNodeId, effectiveLastInteractedRowId);
 
+  const actions = useMemo<LayersContextValue['actions']>(
+    () => ({
+      toggleCollapse,
+      setCollapsedKeys,
+      setEditingPageId,
+      setRenamingNodeId,
+      setLastInteractedRowId,
+    }),
+    [toggleCollapse, setCollapsedKeys],
+  );
   const value = useMemo<LayersContextValue>(
     () => ({
       state: {
@@ -47,18 +57,11 @@ export function LayersProvider({ children }: LayersProviderProps) {
         renamingNodeId,
         lastInteractedRowId: effectiveLastInteractedRowId,
       },
-      actions: {
-        toggleCollapse,
-        setCollapsedKeys,
-        setEditingPageId,
-        setRenamingNodeId,
-        setLastInteractedRowId,
-      },
+      actions,
     }),
     [
       collapsedKeys,
-      toggleCollapse,
-      setCollapsedKeys,
+      actions,
       editingPageId,
       renamingNodeId,
       effectiveLastInteractedRowId,

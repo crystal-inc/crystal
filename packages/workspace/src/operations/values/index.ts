@@ -3,6 +3,9 @@ export {
   propagateAllValueSources,
   captureValueSourceResolutions,
   propagateChangedValueSources,
+  consumersInTokenThemeScope,
+  DeclaredValueSourcesRejectedError,
+  type DeclaredValueSourceRefusal,
   type ValueSourcePropagationOptions,
   type ValueSourceResolutionSnapshot,
 } from './propagateValueSources';
@@ -38,4 +41,15 @@ export {
   type ValueSourcePreviewOptions,
 } from './planValueSourcePreviews';
 
-export { reconcileValueSources, type ValueSourceInvalidation } from './reconcileValueSources';
+export {
+  COMPONENT_SOURCE_COMPONENTS,
+  writesComponentSource,
+  componentSourceScopeRoots,
+  componentSourceWritesOfPlans,
+  componentSetLookup,
+  type ComponentSetLookup,
+  settleComponentSourceScope,
+  settleComponentSourceWrites,
+  type ComponentSourceWrite,
+} from './componentSourceScope';
+export { reconcileValueSources, reconcileValueSourcesInSlices, type ValueSourceInvalidation } from './reconcileValueSources';

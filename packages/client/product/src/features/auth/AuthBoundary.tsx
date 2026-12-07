@@ -1,5 +1,5 @@
 import { LoadingScreen } from '@/shared/app-shell/layouts/LoadingScreen';
-import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
+import { UnavailableScreen } from '@/shared/app-shell/layouts/UnavailableScreen';
 import {
   Fragment,
   useRef,
@@ -128,18 +128,10 @@ export function AuthBoundary({
   });
   if (returnFailed)
     return (
-      <main className='auth-screen min-h-dvh bg-app-shell flex flex-col items-center justify-center gap-4 px-6'>
-        <InlineNotice
-          appearance='surface'
-          severity='error'
-          action={{
-            label: 'Try again',
-            onClick: () => retryReturn.current?.(),
-          }}
-        >
-          Crystal could not restore your session.
-        </InlineNotice>
-      </main>
+      <UnavailableScreen
+        title='Crystal could not restore your session.'
+        onRetry={() => retryReturn.current?.()}
+      />
     );
   // Restoring a session is part of opening Crystal: it wears the same loading
   // screen as the steps after it, so the window shows one continuous load.
@@ -164,18 +156,10 @@ export function AuthBoundary({
       if (allowReauthentication && isAuthRoute(route))
         return <AuthScreen route={route} />;
       const fallback = (
-        <main className='auth-screen min-h-dvh bg-app-shell flex flex-col items-center justify-center gap-4 px-6'>
-          <InlineNotice
-            appearance='surface'
-            severity='error'
-            action={{
-              label: 'Try again',
-              onClick: () => void session.bootstrap(),
-            }}
-          >
-            Crystal could not restore your session.
-          </InlineNotice>
-        </main>
+        <UnavailableScreen
+          title='Crystal could not restore your session.'
+          onRetry={() => void session.bootstrap()}
+        />
       );
       return unavailable ? unavailable(snapshot.error, fallback) : fallback;
     }

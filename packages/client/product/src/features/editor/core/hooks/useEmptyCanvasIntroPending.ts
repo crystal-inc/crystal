@@ -1,5 +1,5 @@
 import { usePages } from './usePage';
-import { useSceneRootIds } from './useSceneRootIds';
+import { useSceneHasRootNodes } from './useSceneHasRootNodes';
 
 /**
  * Whether THIS canvas shows the empty-page mark: its page is new and still has
@@ -8,7 +8,7 @@ import { useSceneRootIds } from './useSceneRootIds';
  */
 export function useEmptyCanvasIntroPending(): boolean {
   const { pages, activePageId } = usePages();
-  const rootIds = useSceneRootIds();
+  const hasRootNodes = useSceneHasRootNodes();
   const page = pages.find((candidate) => candidate.id === activePageId);
-  return page?.emptyCanvasIntroPending === true && rootIds.length === 0;
+  return page?.emptyCanvasIntroPending === true && !hasRootNodes;
 }

@@ -1,5 +1,7 @@
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
-import { fromWorkspace } from '@repo/crystal-format';
+import { CrystalProjection, fromWorkspace } from '@repo/crystal-format';
+import { acquireProjection } from '@/features/canvas-autocomplete/projection/docProjection';
+import { workspaceWritesLanded } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
 import { workspaceHeadRegistry } from '@/features/editor/core/workspace/workspaceHeadRegistry';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { LocalAgentHost } from '@/platform';
@@ -17,6 +19,7 @@ import {
   retainLocalAgentEditorWork,
   type LocalAgentEditorRequestHandler,
 } from './editor-requests/handleLocalAgentEditorRequest';
+import { untilAborted } from './untilAborted';
 
 /**
  * Where a document stands with the on-device agent:
@@ -38,11 +41,13 @@ type Registered = {
   readonly libraryId: string;
   readonly lifetime: AbortController;
   readonly hosted?: HostedDocumentHandler;
-  detach?: () => Promise<void>;
+  detach?: ReturnType<typeof attachLocalAgentDocument>;
   closing?: Promise<void>;
   holds: number;
   pinned: boolean;
   releaseRequests?: () => void;
+  /** The live projection hosted reads answer from, held while editor requests are served. */
+  projection?: ReturnType<typeof acquireProjection>;
   status: LocalAgentDocumentStatus;
 };
 
@@ -105,7 +110,11 @@ export function createLocalAgentDocuments(
           lifetime.throwIfAborted();
           if (request.op === 'hosted-snapshot') {
             if (!entry.hosted) throw localAgentError('NOT_OPEN');
-            await entry.doc.loadRemainingPages();
+            await untilAborted(entry.doc.loadRemainingPages(), lifetime);
+            // Read the projection and head in the same turn after the writes
+            // received before this read publish their applied head.
+            const landed = workspaceWritesLanded(entry.doc);
+            if (landed) await untilAborted(landed, lifetime);
             lifetime.throwIfAborted();
             const access = getWorkspaceEditAuthority(entry.doc)?.getSnapshot().status;
             if (access !== 'edit' && access !== 'view')
@@ -123,7 +132,14 @@ export function createLocalAgentDocuments(
             const projectionStarted = performance.now();
             note({ stage: 'snapshot', state: 'started', execution: 'sync', elapsedMs: 0 });
             const { version, baseFontSize, tokenSets, themeGroups, pages, nodes, childOrder, programs } =
-              measureDevWork('agent.hosted.snapshot-project', () => fromWorkspace(entry.doc));
+              measureDevWork('agent.hosted.snapshot-project', () => {
+                // Held only while requests are served, so releasing them releases it.
+                if (entry.releaseRequests) entry.projection ??= acquireProjection(entry.doc);
+                const live = entry.projection?.projection.current();
+                if (!live) return fromWorkspace(entry.doc);
+                // A live projection that cannot prove it shows this revision falls back to a full one.
+                return CrystalProjection.revisionOf(live) === revision ? live : fromWorkspace(entry.doc);
+              });
             const snapshot: Extract<LocalAgentEditorResult, { op: 'hosted-snapshot' }> = {
               op: request.op,
               head,
@@ -175,16 +191,38 @@ export function createLocalAgentDocuments(
               throw error;
             }
           }
+          const readsCanvas = request.op === 'geometry' || request.op === 'render';
+          const pending = readsCanvas ? workspaceWritesLanded(entry.doc) : undefined;
+          // A revisioned geometry or render request already carries the helper's
+          // design snapshot. If the editor is mid-write, answer from that snapshot
+          // without reading a partially integrated canvas.
+          const requestSnapshotOnly =
+            pending !== undefined && readsCanvas && request.revision !== undefined;
+          if (pending) {
+            if (requestSnapshotOnly) {
+              // A snapshot read may never need the write, or need it only for a later image lookup.
+              // Observe rejection now while preserving it for that lookup.
+              pending.catch(() => undefined);
+            } else {
+              await untilAborted(pending, lifetime);
+              lifetime.throwIfAborted();
+            }
+          }
           return handler((documentId) => {
             const current = registered.get(documentId);
             return current?.host === host && hasEditor(current)
               ? current.doc
               : undefined;
-          })(request, lifetime, observe);
+          })(request, lifetime, observe, requestSnapshotOnly ? {
+            requestSnapshotOnly,
+            ...(request.op === 'render' ? { pendingAssets: pending } : {}),
+          } : undefined);
         }),
       });
     entry.releaseRequests = () => {
       entry.releaseRequests = undefined;
+      entry.projection?.release();
+      entry.projection = undefined;
       const held = editorRequests.get(host);
       if (!held || --held.documents > 0) return;
       editorRequests.delete(host);

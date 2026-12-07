@@ -31,6 +31,7 @@ import type { WorkspaceCatalogService } from '@/composition';
 import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
 import type { AgentSessionService } from '@/features/agent/application/agentSessionService';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
+import { RouterProvider } from '@/navigation/RouterProvider';
 import { createFakeAgentSessionService } from './features/agent/_fakeAgentSessionService';
 
 export interface RenderWithDocResult {
@@ -74,6 +75,8 @@ export interface RenderWithProductDataOptions extends RenderWithDocOptions {
   queryClient?: QueryClient;
   agentService?: AgentSessionService;
   workspaceCatalogService?: WorkspaceCatalogService;
+  /** Inside the router, as every surface the editor route mounts is. */
+  routed?: boolean;
 }
 
 export interface RenderWithProductDataResult extends RenderWithDocResult {
@@ -151,12 +154,17 @@ export async function renderWithProductData(
     ) : (
       content
     );
-    return (
+    const provided = (
       <QueryClientProvider client={queryClient}>
         <AgentSessionProvider service={agentService}>
           {withWorkspaceCatalog}
         </AgentSessionProvider>
       </QueryClientProvider>
+    );
+    return options?.routed ? (
+      <RouterProvider>{provided}</RouterProvider>
+    ) : (
+      provided
     );
   };
   const docOptions = options ? { ...options } : undefined;
@@ -164,6 +172,7 @@ export async function renderWithProductData(
     delete docOptions.queryClient;
     delete docOptions.agentService;
     delete docOptions.workspaceCatalogService;
+    delete docOptions.routed;
   }
   const view = await renderWithDoc(wrap(ui), docOptions);
 

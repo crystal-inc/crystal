@@ -90,6 +90,33 @@ export function collectSceneTargetDependencies(
 }
 
 /**
+ * What an aggregate over the selected subtrees reads (Selection colors,
+ * aggregated Behavior): each target's whole subtree, covered by its root, and
+ * the component source an instance renders. Not the ancestors: where a
+ * selection sits does not change what it contains.
+ */
+export function collectSelectionSubtreeDependencies(
+  graph: SceneGraphLike,
+  targets: readonly SceneTarget[],
+  dependencies: SceneDependencies,
+): void {
+  for (const target of targets) {
+    const id = target.kind === 'node' ? target.nodeId : target.instanceId;
+    addSceneNodeDependency(graph, dependencies, id);
+    // A leaf has no subtree to cover; it cannot gain one without changing.
+    const node = graph.getNode(id);
+    if (
+      target.kind === 'instance-layer' ||
+      node?.components.children ||
+      graph.getChildIds(id).length
+    ) {
+      dependencies.subtreeRoots.add(id);
+      dependencies.structureSubtrees.add(id);
+    }
+  }
+}
+
+/**
  * Visits `id`'s ancestors nearest first until `visit` returns false. Unbounded
  * on purpose: graph reads are a rooted forest, so the chain ends at a root.
  */

@@ -3,6 +3,7 @@ import { WorldTransformCache } from '@repo/engine/geometry';
 import {
   LocalScene,
   componentLayerId,
+  type ComponentIndexChange,
   type ComponentIndexReader,
   type LocalSceneChange,
 } from '@repo/engine/scene';
@@ -12,6 +13,7 @@ import {
   createTestComponentIndex,
 } from '@repo/engine/testing';
 import { ContainerLabelPreparation } from '../../../src/render-core/chrome/ContainerLabelPreparation';
+import { ArrivalStaging } from '../../../src/core/arrivalStaging/ArrivalStaging';
 import {
   prepareContainerLabels,
   layoutPreparedContainerLabels,
@@ -28,7 +30,6 @@ import type {
   BoxLabelPlacement,
   BoxLabelBounds,
 } from '../../../src/rendering/helpers/boxLabelPlacement';
-import { FULL_DETAIL } from '../../../src/core/lod';
 import { emptyComponentIndex } from '../../_sceneSelection';
 import { dragPresenceMany, boxGesturePresence } from '../../_gesturePresence';
 import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
@@ -533,6 +534,60 @@ describe('label source/pose prototype', () => {
 });
 
 describe('label topology follows changes, not the page', () => {
+  it('hides labels on the first frame of departure and restores them on release without reposing', () => {
+    const f = fixture();
+    const staging = new ArrivalStaging({
+      getGraph: () => f.graph,
+      getActivePageId: () => 'page',
+      isEmitted: () => true,
+      canAdmit: () => true,
+      getEditingNodeId: () => null,
+      isGestureActive: () => true,
+      isGeometrySettled: () => true,
+      requestFrame: () => {},
+      markNodesDirty: () => {},
+    });
+    Object.assign(f.ctx, { staging });
+    try {
+      const before = f.owner.read();
+      const boxes = vi.spyOn(worldBoxModule, 'effectiveWorldBox');
+      const departure = staging.port.beginDeparture({
+        pageId: 'page',
+        rootIds: [f.section.id],
+      });
+      expect(f.owner.read().labels).toEqual(
+        before.labels.filter(({ id }) => !staging.isStaged(id)),
+      );
+      departure.end();
+      expect(f.owner.read().labels).toBe(before.labels);
+      expect(boxes).not.toHaveBeenCalled();
+    } finally {
+      f.owner.dispose();
+      staging.dispose();
+      f.graph.destroy();
+    }
+  });
+
+  it('removes a labelled subtree while keeping the surviving label poses', () => {
+    const f = fixture();
+    try {
+      const before = f.owner.read();
+      expect(before.labels.some(({ id }) => id === f.section.id)).toBe(true);
+      const boxes = vi.spyOn(worldBoxModule, 'effectiveWorldBox');
+      f.graph.removeNode(f.section.id);
+      expect(f.owner.read().labels.map(({ id }) => id)).toEqual(
+        before.labels
+          .filter(({ id }) => f.graph.getNode(id) !== undefined)
+          .map(({ id }) => id),
+      );
+      expect(boxes).not.toHaveBeenCalled();
+      f.equalOracle();
+    } finally {
+      f.owner.dispose();
+      f.graph.destroy();
+    }
+  });
+
   afterEach(() => vi.restoreAllMocks());
   it('applies committed and overlay edits without walking the page', () => {
     const f = fixture();
@@ -573,6 +628,75 @@ describe('label topology follows changes, not the page', () => {
       }),
     );
     expect(reposed().value.labels.length).toBe(before.labels.length + 1);
+    f.owner.dispose();
+  });
+});
+
+describe('labels over instances', () => {
+  it('keep their topology when an instance leaves and follow a source edit', () => {
+    const f = fixture();
+    const set = {
+      ...createTestNode('frame', {
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }),
+      id: 'set',
+    };
+    const variant = {
+      ...createTestNode('frame', {
+        componentVariant: { coordinates: {} },
+        transform: { width: 300, height: 200 },
+      }),
+      id: 'variant',
+    };
+    f.graph.addNode(set);
+    f.graph.addNode(variant, set.id);
+    // Inside a frame, the instances carry no label of their own.
+    const holder = createTestNode('frame', {
+      transform: { x: 1000, y: 0, width: 1300, height: 300 },
+    });
+    f.graph.addNode(holder);
+    const instances = [0, 1, 2].map((i) => {
+      const node = createTestNode('frame', {
+        instance: { componentSetId: 'set', variantId: 'variant' },
+        transform: { x: i * 400, y: 0, width: 300, height: 200 },
+      });
+      f.graph.addNode(node, holder.id);
+      return node.id;
+    });
+    const listeners = new Set<(change: ComponentIndexChange) => void>();
+    const emit = (change: ComponentIndexChange) => {
+      for (const listener of listeners) listener(change);
+    };
+    f.live.components = {
+      ...createTestComponentIndex(f.graph, 'page'),
+      subscribeComponentIndex: (listener: (change: ComponentIndexChange) => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    } as ComponentIndexReader;
+    f.equalOracle();
+    const builds = vi.spyOn(
+      f.owner as unknown as { buildTopology: () => unknown },
+      'buildTopology',
+    );
+    f.graph.removeNode(instances[1]!);
+    // As the registry reports a removal: the node and the sets above it.
+    emit({
+      pageId: 'page',
+      nodeIds: new Set([instances[1]!]),
+      componentSetIds: new Set(),
+    });
+    f.equalOracle();
+    expect(builds).not.toHaveBeenCalled();
+    // An edit of the source the instances draw from rebuilds.
+    f.graph.updateComponent(variant.id, 'transform', { width: 360 });
+    emit({
+      pageId: 'page',
+      nodeIds: new Set([variant.id]),
+      componentSetIds: new Set(['set']),
+    });
+    f.equalOracle();
+    expect(builds).toHaveBeenCalledTimes(1);
     f.owner.dispose();
   });
 });

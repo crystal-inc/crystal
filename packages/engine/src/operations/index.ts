@@ -72,6 +72,7 @@ export {
 export {
   removeNodesPreservingComponentInstances,
   type RemoveNodesPreservingComponentInstancesInput,
+  type RemoveNodesPreservingComponentInstancesResult,
 } from './removeNodes';
 export {
   createSetPropertyIntent,

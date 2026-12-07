@@ -239,7 +239,7 @@ export function createDistributionRig() {
       await click('New chat');
       const asks = await findAllElements<WebdriverIO.Element>(
         browser,
-        'section[aria-label="AI conversation"] textarea[aria-label="Ask AI"]',
+        'section[aria-label="AI conversation"] [aria-label="Ask AI"]',
       );
       if (asks.length !== 1)
         throw Error('Expected the single conversation composer');
@@ -264,12 +264,6 @@ export function createDistributionRig() {
           );
         },
         { description: 'the completed scripted agent answer', timeout: 60000 },
-      );
-      await waitForUniqueByAccessibleName(
-        harness.target,
-        harness.automationProfile,
-        'Undo turn',
-        { timeout: 60000 },
       );
       await waitForUniqueByAccessibleName(
         harness.target,

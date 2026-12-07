@@ -10,7 +10,12 @@ import {
   type EditIntent,
 } from '@repo/engine/operations';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import { applyEditIntents, type WorkspaceDoc } from '@repo/workspace';
+import {
+  applyEditIntents,
+  type WorkspaceDoc,
+  type WorkspaceMutationContext,
+} from '@repo/workspace';
+import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
@@ -43,23 +48,11 @@ export async function commitEditIntents(
   }
   const captureContext = createCreationPropertyCaptureContext(doc, page, graph);
 
-  const planned = planEditIntents(
-    {
-      pageId: page.id,
-      graph,
-      components: doc.componentIndex,
-    },
-    intents,
-  );
-  if (!planned.ok) {
-    throw new EditIntentRejectedError(planned.intent, planned.decision);
-  }
-  if (planned.plans.length === 0) return;
+  if (!planPageEditIntents(doc, page.id, graph, intents)) return;
 
   const selection = captureSelection?.();
-  const apply = (
-    mutation: import('@repo/workspace').WorkspaceMutationContext,
-  ) => applyEditIntents(doc, mutation, { pageId: page.id, intents });
+  const apply = (mutation: WorkspaceMutationContext) =>
+    applyPageEditIntents(doc, mutation, page.id, intents);
   if (context) await executeOperationAction(doc, label, apply, context);
   else
     await (topLevel ? submitWorkspaceAction : runWorkspaceAction)(
@@ -72,4 +65,38 @@ export async function commitEditIntents(
     intents.map((intent) => intent.target),
     captureContext,
   );
+}
+
+/**
+ * Check exact intents against one page; throws when one is refused.
+ * Answers whether applying them changes anything.
+ */
+export function planPageEditIntents(
+  doc: WorkspaceDoc,
+  pageId: string,
+  graph: SceneGraphLike,
+  intents: readonly EditIntent[],
+): boolean {
+  const planned = planEditIntents(
+    { pageId, graph, components: doc.componentIndex },
+    intents,
+  );
+  if (!planned.ok) {
+    throw new EditIntentRejectedError(planned.intent, planned.decision);
+  }
+  return planned.plans.length > 0;
+}
+
+/** Apply planned intents on one page inside an open workspace action. */
+export function applyPageEditIntents(
+  doc: WorkspaceDoc,
+  mutation: WorkspaceMutationContext,
+  pageId: string,
+  intents: readonly EditIntent[],
+) {
+  return applyEditIntents(doc, mutation, {
+    pageId,
+    intents,
+    propagation: TOKEN_GEOMETRY_PROPAGATION,
+  });
 }

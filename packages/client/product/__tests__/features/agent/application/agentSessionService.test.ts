@@ -73,12 +73,6 @@ function mockAgentApi() {
     createSession: vi.fn(async () => summary),
     sendMessage: vi.fn(async () => ({ turnId: 't1' })),
     cancelTurn: vi.fn(async () => ({ result: 'requested' as const })),
-    listUndoableTurns: vi.fn(async () => ({ turnIds: ['t1'] })),
-    undoTurn: vi.fn(async () => ({
-      result: 'partial' as const,
-      reverted: 1,
-      skipped: 2,
-    })),
     readLookImage: vi.fn(async () => ({
       mediaType: 'image/png' as const,
       base64: 'x',
@@ -877,28 +871,11 @@ describe('agent session service', () => {
     service.dispose();
   });
 
-  it('returns durable Undo results from a cold session and shows an independently queued new chat', async () => {
+  it('starts a chat as one operation and shows its message while it is queued', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'd1' });
+    setCurrentDoc(doc);
     const { agent, service } = setup();
-    let doc: Awaited<ReturnType<typeof WorkspaceTesting.open>> | undefined;
     try {
-      agent.listUndoableTurns.mockResolvedValueOnce({
-        turnIds: ['prior-turn'],
-      });
-      await expect(service.listUndoableTurns('prior-session')).resolves.toEqual(
-        ['prior-turn'],
-      );
-      await expect(service.undoTurn('prior-turn')).resolves.toEqual({
-        result: 'partial',
-        reverted: 1,
-        skipped: 2,
-      });
-      expect(agent.listUndoableTurns).toHaveBeenCalledWith({
-        sessionId: 'prior-session',
-      });
-      expect(agent.undoTurn).toHaveBeenCalledWith({ turnId: 'prior-turn' });
-
-      doc = await WorkspaceTesting.open({ workspaceId: 'd1' });
-      setCurrentDoc(doc);
       await expect(
         startAgentChat(service, {
           documentId: 'd1',
@@ -918,10 +895,8 @@ describe('agent session service', () => {
       ]);
     } finally {
       service.dispose();
-      if (doc) {
-        setCurrentDoc(null);
-        await doc.destroy();
-      }
+      setCurrentDoc(null);
+      await doc.destroy();
     }
   });
 });

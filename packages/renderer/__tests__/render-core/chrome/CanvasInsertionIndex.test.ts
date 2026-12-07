@@ -7,16 +7,19 @@ import {
 } from '@repo/engine/geometry';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import {
+  createTestComponentIndex,
   createTestNode,
   createStandaloneSceneGraph,
 } from '@repo/engine/testing';
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, type SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
+import type { DirtyFlags } from '../../../src/types';
 import { findCanvasInsertionTarget } from '../../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import { effectiveSceneGraph } from '../../../src/rendering/helpers/effectiveSceneGraph';
 import {
   reconcileInsertionIndex,
   settledSceneGraph,
+  SpatialIndexSystem,
 } from '../../../src/systems/SpatialIndexSystem';
 
 function fixture() {
@@ -551,5 +554,105 @@ describe('indexed canvas insertion', () => {
     );
     expect(nodeReads).toBeLessThan(1_000);
     expect(ancestorReads).toBe(0);
+  });
+});
+
+describe('canvas insertion between index updates', () => {
+  function indexed(unrelated: number) {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 200 },
+    });
+    graph.batchUpdate(() => {
+      graph.addNode(frame);
+      for (let i = 0; i < unrelated; i++)
+        graph.addNode(
+          createTestNode('frame', {
+            transform: { x: 1_000 + i * 12, y: 0, width: 10, height: 10 },
+          }),
+        );
+    });
+    const localScene = new LocalScene(graph);
+    const components = createTestComponentIndex(graph, 'page');
+    const context = {
+      state: {
+        getGraph: () => graph,
+        getActivePageId: () => 'page',
+        getComponentIndex: () => components,
+      },
+      localScene,
+      spatialIndex: new SpatialIndex(),
+      insertionIndex: new SpatialIndex(),
+      insertionIndexGraph: null,
+      insertionIndexVersion: -1,
+      worldTransformCache: new WorldTransformCache(),
+      presence: { getLocalPresence: () => null },
+      dirtyTracker: { markNode: () => {} },
+      requestRender: () => {},
+    } as unknown as SharedEngineContext;
+    const system = new SpatialIndexSystem();
+    system.init(context);
+    return { graph, frame, localScene, context, system };
+  }
+
+  function countedReads(graph: SceneGraphLike) {
+    const counter = { reads: 0 };
+    const counted = Object.assign(Object.create(graph) as SceneGraphLike, {
+      getNode: (id: string) => {
+        counter.reads++;
+        return graph.getNode(id);
+      },
+    });
+    return { counted, counter };
+  }
+
+  it.each([100, 2_000])(
+    'searches the index and only the edited subtrees while %i unrelated roots wait for the next frame',
+    (unrelated) => {
+      const s = indexed(unrelated);
+      // A peer adds roots, moves the frame and puts a new container inside
+      // it, all before SpatialIndexSystem runs again.
+      for (let i = 0; i < 20; i++)
+        s.graph.addNode(
+          createTestNode('rect', {
+            transform: { x: 5_000 + i, y: 5_000, width: 5, height: 5 },
+          }),
+        );
+      s.graph.updateComponent(s.frame.id, 'transform', { x: 400 });
+      const inner = createTestNode('frame', {
+        transform: { x: 10, y: 10, width: 50, height: 50 },
+      });
+      s.graph.addNode(inner, s.frame.id);
+      expect(s.context.insertionIndexVersion).not.toBe(s.graph.getVersion());
+
+      const projected = effectiveSceneGraph(s.graph, s.localScene);
+      const { counted, counter } = countedReads(projected);
+      expect(
+        findCanvasInsertionTarget(s.context, counted, { x: 430, y: 30 }),
+      ).toBe(inner.id);
+      expect(
+        findCanvasInsertionTarget(s.context, counted, { x: 550, y: 150 }),
+      ).toBe(s.frame.id);
+      expect(
+        findCanvasInsertionTarget(s.context, counted, { x: 50, y: 50 }),
+      ).toBeNull();
+      // Proportional to the edits, never to the page.
+      expect(counter.reads).toBeLessThan(150);
+      s.system.destroy();
+    },
+  );
+
+  it('stops answering from changes once the index is current again', () => {
+    const s = indexed(10);
+    s.graph.updateComponent(s.frame.id, 'transform', { x: 400 });
+    expect(s.context.insertionIndexChanges?.()).toEqual(new Set([s.frame.id]));
+    s.system.update({
+      isEmpty: false,
+      nodes: new Set([s.frame.id]),
+    } as unknown as DirtyFlags);
+    expect(s.context.insertionIndexVersion).toBe(s.graph.getVersion());
+    expect(s.context.insertionIndexChanges?.()).toEqual(new Set());
+    s.system.destroy();
+    expect(s.context.insertionIndexChanges).toBeUndefined();
   });
 });

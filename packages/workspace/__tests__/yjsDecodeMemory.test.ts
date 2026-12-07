@@ -41,4 +41,46 @@ describe('patched Yjs decoding', () => {
   it('keeps a decoded map entry small', () => {
     expect(bytesPerEntry(20_000)).toBeLessThan(430);
   });
+
+  // The length a value array is sized by comes from the update itself.
+  it.each([2 ** 32, 30_000_000])(
+    'refuses a value count of %i the update cannot hold without reserving it',
+    (count) => {
+      const source = new Y.Doc();
+      source.getMap('m').set('k', 'v');
+      const update = Y.encodeStateAsUpdate(source);
+      source.destroy();
+      // ContentAny: count 1, then the string 'v' (type 119, length 1, 'v').
+      const at = update.findIndex(
+        (_, i) => update[i] === 1 && update[i + 1] === 119 && update[i + 2] === 1 && update[i + 3] === 118,
+      );
+      expect(at).toBeGreaterThan(0);
+      const varUint: number[] = [];
+      for (let rest = count; ; rest = Math.floor(rest / 128)) {
+        if (rest < 128) {
+          varUint.push(rest);
+          break;
+        }
+        varUint.push((rest % 128) | 128);
+      }
+      const forged = new Uint8Array([...update.slice(0, at), ...varUint, ...update.slice(at + 1)]);
+      gc();
+      const before = process.memoryUsage().heapUsed;
+      let peak = before;
+      const target = new Y.Doc();
+      let failure: unknown;
+      try {
+        Y.applyUpdate(target, forged);
+      } catch (error) {
+        failure = error;
+        peak = process.memoryUsage().heapUsed;
+      } finally {
+        target.destroy();
+      }
+      // Malformed input fails as a truncated update does, not as an array size.
+      expect(failure).toBeInstanceOf(Error);
+      expect(failure).not.toBeInstanceOf(RangeError);
+      expect(peak - before).toBeLessThan(16 * 1024 * 1024);
+    },
+  );
 });

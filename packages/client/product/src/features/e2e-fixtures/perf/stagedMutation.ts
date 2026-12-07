@@ -6,10 +6,9 @@ import { startPerfAgentRun } from './agentCanvasRun';
 import type { AgentSessionService } from '@/features/agent/application/agentSessionService';
 import { solidFill } from '@repo/paint';
 import { createNode } from '@repo/engine/nodes';
-import { WorkspaceDoc } from '@repo/workspace';
+import { AGENT_WRITE_ORIGIN, WorkspaceDoc } from '@repo/workspace';
 import * as Y from 'yjs';
 import { fromWorkspaceRenderScope, print } from '@repo/crystal-format';
-import { LOCAL_AGENT_ORIGIN } from '@/features/agent/local/localAgentDocumentBridge';
 import { observeWorkspaceCanonicalApply } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 import { startOpenLoopWriteClock, type WriteRecord } from './openLoopWriteClock';
 
@@ -250,7 +249,7 @@ export async function armStagedMutation(
     };
     if (presentation === 'plain') {
       observeWorkspaceCanonicalApply(doc, row, () =>
-        Y.applyUpdate(doc.ydoc, next.bytes, LOCAL_AGENT_ORIGIN),
+        Y.applyUpdate(doc.ydoc, next.bytes, AGENT_WRITE_ORIGIN),
       );
       applied[index] = performance.now();
       if (next.pixel) pixels.push(next.pixel);
@@ -271,7 +270,7 @@ export async function armStagedMutation(
         ...row,
         author: { kind: 'agent', runId: run.turnId, onBehalfOf: 'bench' },
       },
-      () => Y.applyUpdate(doc.ydoc, next.bytes, LOCAL_AGENT_ORIGIN),
+      () => Y.applyUpdate(doc.ydoc, next.bytes, AGENT_WRITE_ORIGIN),
     );
     applied[index] = performance.now();
     run.send({

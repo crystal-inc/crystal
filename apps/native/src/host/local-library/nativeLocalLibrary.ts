@@ -239,6 +239,9 @@ export function createNativeLocalLibrary(
     assertActive(shared);
     shared.borrowers++;
     let closed = false;
+    const compactionHolds = new Set<() => void>();
+    const deferCompaction = (streamId: string) =>
+      shared.compactor?.hold(streamId) ?? (() => {});
     function run<T>(action: () => Promise<T>): Promise<T> {
       try {
         assertActive(shared);
@@ -302,6 +305,7 @@ export function createNativeLocalLibrary(
     const journal: WorkspaceJournal = {
       append: (input) => writeUpdate(input),
       publishMigration: (input) => writeUpdate(input, input.expectedSequence),
+      deferCompaction,
       resolveReceipt: (operationId) =>
         run(async () => {
           const reply = await io(shared, 'resolve_receipt', {
@@ -360,6 +364,15 @@ export function createNativeLocalLibrary(
       append: (input) => borrowed(() => shared.journal!.append(input)),
       publishMigration: (input) =>
         borrowed(() => shared.journal!.publishMigration(input)),
+      deferCompaction: (streamId) => {
+        if (closed) return () => {};
+        const release = deferCompaction(streamId);
+        const resume = () => {
+          if (compactionHolds.delete(resume)) release();
+        };
+        compactionHolds.add(resume);
+        return resume;
+      },
       load: (stream) => borrowed(() => shared.journal!.load(stream)),
       checkpoint: (stream, sequence, snapshot) =>
         borrowed(() => shared.journal!.checkpoint(stream, sequence, snapshot)),
@@ -578,7 +591,11 @@ export function createNativeLocalLibrary(
           closed = true;
           shared.borrowers--;
         }
-        if (shared.borrowers === 0) await closeShared();
+        try {
+          if (shared.borrowers === 0) await closeShared();
+        } finally {
+          for (const release of compactionHolds) release();
+        }
       },
     };
   }

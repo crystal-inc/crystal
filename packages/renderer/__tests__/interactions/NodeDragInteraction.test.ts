@@ -1,5 +1,7 @@
+import { createStagingHarness } from '../core/arrivalStaging/_stagingHarness';
 import { canvasStateFixture } from '../_canvasStateFixture';
 import * as InsertionQueries from '../../src/render-core/chrome/AutoLayoutInsertionPreview';
+import * as WireAutoLayout from '../../src/render-core/delta/projectWireAutoLayout';
 /**
  * NodeDragInteraction — OVERLAY model (read-only-core compatible).
  *
@@ -27,6 +29,7 @@ import {
   getNodeRotatedVisualBounds,
   SpatialIndex,
   mapAffinePoint,
+  nodeWorldAffine,
   transformAffine,
 } from '@repo/engine/geometry';
 import {
@@ -36,16 +39,25 @@ import {
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { EMPTY_MODIFIERS, normalizeCanvasModifiers } from '@repo/shared';
 import { getPreparedTranslationReadout } from '../../src/core/PreparedTranslationReadout';
+import { RemoteSceneProjection } from '../../src/core/RemoteSceneProjection';
+import { effectiveSceneGraph } from '../../src/rendering/helpers/effectiveSceneGraph';
 import { oracle as translationPositionOracle } from './_translationReadoutFixtures';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
+import { fitsAutoLayoutDrop } from '../../src/interactions/gestures/NodeDragInteraction/DragTargetFit';
 import { NodeDragInteraction } from '../../src/interactions/gestures/NodeDragInteraction/_NodeDragInteraction';
 import { DUPLICATE_CURSOR } from '../../src/interactions/cursors';
 import { ChromeProducer } from '../../src/render-core/chrome/ChromeProducer';
+import { SnapGuideStore } from '../../src/render-core/chrome/SnapGuideStore';
 import { ContainerLabelPreparation } from '../../src/render-core/chrome/ContainerLabelPreparation';
 import { readAutoLayoutInsertion } from '../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import { collectAutoLayoutCanvasChrome } from '../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
+import { DeltaSerializerV2 } from '../../src/render-core/delta/DeltaSerializerV2';
+import {
+  applyDeltaV2ToPool,
+  DecodedPoolV2,
+} from '../render-core/delta/_deltaDecodeV2';
 import {
   startCanvasNodeDrag,
   type CanvasNodeDragSession,
@@ -164,6 +176,7 @@ function makePresence(): PresenceRecorder {
 
 interface Setup {
   context: SharedEngineContext;
+  snapGuides: SnapGuideStore;
   graph: SceneGraph;
   localScene: LocalScene;
   drag: NodeDragInteraction;
@@ -211,8 +224,8 @@ function setup(
     nodeType?: 'rect' | 'text' | 'section' | 'frame';
     select: string[];
   } = { select: ['r1'] },
+  graph = createStandaloneSceneGraph(),
 ): Setup {
-  const graph = createStandaloneSceneGraph();
 
   if (opts.componentSet) {
     // A ComponentSet `cs` at the page root holding one variant `v1`, at a
@@ -355,6 +368,7 @@ function setup(
   reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
 
   const presence = makePresence();
+  const snapGuides = new SnapGuideStore();
   const cursorManager = {
     setTemporary: vi.fn(),
     resetTemporary: vi.fn(),
@@ -385,7 +399,7 @@ function setup(
     dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
     getPlugin: (name: string) =>
       name === 'snap'
-        ? { setGuides: vi.fn(), clearGuides: vi.fn(), getGuides: () => [] }
+        ? snapGuides
         : name === 'cursorManager'
           ? cursorManager
           : undefined,
@@ -397,9 +411,11 @@ function setup(
     lodFlags: {},
   } as unknown as SharedEngineContext;
 
+  snapGuides.init(ctx);
   const drag = new NodeDragInteraction(ctx);
   return {
     graph,
+    snapGuides,
     localScene,
     drag,
     ctx,
@@ -561,8 +577,354 @@ describe('NodeDragInteraction — translation via presence', () => {
   });
 });
 
+describe('NodeDragInteraction — drop-aware snap guides', () => {
+  it('uses the shrunken Hug frame for snap on departure and later samples', () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    s.graph.removeNode('c3');
+    const layout = s.graph.getNode('al')!.components.children!.flexLayout!;
+    s.graph.updateComponent('al', 'children', {
+      flexLayout: {
+        ...layout,
+        sizing: { horizontal: 'hug', vertical: 'hug' },
+        padding: { ...layout.padding, right: 17 },
+      },
+    });
+    materializeSceneGeometry(s.graph, ['c1', 'c2', 'al']);
+    expect(s.graph.getNode('al')?.components.transform.width).toBe(227);
+    const drag = startSession(s, 'c1', { x: 50, y: 50 });
+    const xGuides = () =>
+      s.snapGuides.getGuides().filter(({ axis }) => axis === 'x');
+    const dragX = () => s.presence.current?.overrides.get('c1')?.transform?.x;
+
+    for (const x of [276, 278, 280]) {
+      drag.sample(at(x, 160));
+      expect(s.localScene.getEffectiveParentId('c1')).toBeNull();
+      expect(xGuides()).toEqual([]);
+      expect(dragX()).toBe(x - 50);
+    }
+
+    drag.sample(at(166, 165));
+    expect(dragX()).toBe(117);
+    expect(xGuides()).toEqual([
+      expect.objectContaining({ sourceId: 'al', value: 117 }),
+    ]);
+    const remote = s.localScene.forOwner(Symbol('remote resize'));
+    remote.overrideNode('c2', { transform: { width: 130 } });
+    drag.sample(at(196, 165));
+    expect(dragX()).toBe(147);
+    expect(xGuides()).toEqual([
+      expect.objectContaining({ sourceId: 'al', value: 147 }),
+    ]);
+    remote.clear();
+    drag.sample(at(166, 165));
+    expect(dragX()).toBe(117);
+    expect(xGuides()).toEqual([
+      expect.objectContaining({ sourceId: 'al', value: 117 }),
+    ]);
+    s.graph.batchUpdate(() => {
+      s.graph.updateComponent('c1', 'transform', { width: 70 });
+      s.graph.updateComponent('c2', 'transform', { width: 130 });
+    });
+    expect(s.graph.getNode('al')?.components.transform.width).toBe(227);
+    expect(xGuides()).toEqual([]);
+    drag.cancel('pointer-cancel');
+  });
+
+  it('drops the old sibling snap point when a fixed Auto Layout reflows', () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    s.graph.removeNode('c3');
+    const drag = startSession(s, 'c1', { x: 50, y: 50 });
+    drag.sample(at(159, 250));
+    expect(s.localScene.getEffectiveParentId('c1')).toBeNull();
+    expect(s.snapGuides.getGuides()).not.toContainEqual(
+      expect.objectContaining({ sourceId: 'c2' }),
+    );
+    expect(s.presence.current?.overrides.get('c1')?.transform?.x).toBe(109);
+    drag.cancel('pointer-cancel');
+  });
+
+  it.each(['flow', 'absolute'] as const)(
+    'publishes guides only for a freely positioned Auto Layout child (participation=%s)',
+    (participation) => {
+      const s = setup({ autoLayout: true, select: ['c1'] });
+      if (participation === 'absolute') {
+        s.graph.updateComponent('c1', 'layoutChild', {
+          ...DEFAULT_FLEX_ITEM_LAYOUT,
+          participation,
+        });
+      }
+      const drag = startSession(s, 'c1', { x: 50, y: 50 });
+      drag.sample(at(68, 50));
+      expect(s.snapGuides.getGuides().length > 0).toBe(
+        participation === 'absolute',
+      );
+      expect(readAutoLayoutInsertion(s.context)).toBeNull();
+      drag.cancel('pointer-cancel');
+      expect(s.snapGuides.getGuides()).toEqual([]);
+    },
+  );
+
+  it('switches from snap guides to a slot marker when entering Auto Layout', async () => {
+    const s = setup({ autoLayout: true, select: ['external'] });
+    s.graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 500, y: 0, width: 40, height: 40 },
+      }),
+      id: 'external',
+    });
+    const drag = startSession(s, 'external', { x: 520, y: 20 });
+    drag.sample(at(470, 20));
+    expect(s.snapGuides.getGuides().length).toBeGreaterThan(0);
+    drag.sample(at(130, 20));
+    expect(readAutoLayoutInsertion(s.context)?.parentId).toBe('al');
+    expect(s.snapGuides.getGuides()).toEqual([]);
+    expect((await drag.finish()).kind).toBe('committed');
+    expect(s.graph.getNode('external')?.parentId).toBe('al');
+  });
+
+  it.each([
+    { rotation: 0, skew: 0, showsGuides: true },
+    { rotation: 0, skew: 25, showsGuides: false },
+    { rotation: 30, skew: 0, showsGuides: false },
+  ])(
+    'shows guides only if a pending ordinary drop preserves its axes (rotation=$rotation, skew=$skew)',
+    async ({ rotation, skew, showsGuides }) => {
+      const s = setup({ withFrame: true, select: ['r1'] });
+      s.graph.updateComponent('f1', 'transform', { rotation, skew });
+      const drag = startSession(s, 'r1', { x: 50, y: 50 });
+      drag.sample(at(540, 140));
+      expect(s.localScene.getEffectiveParentId('r1')).toBeNull();
+      expect(s.snapGuides.getGuides().length > 0).toBe(showsGuides);
+      expect((await drag.finish()).kind).toBe('committed');
+      expect(s.graph.getNode('r1')?.parentId).toBe('f1');
+    },
+  );
+
+  it('hides guides when a lifted child drops back onto the page without its inherited skew', async () => {
+    const s = setup({ withFrame: true, select: ['r1'] });
+    s.graph.updateComponent('f1', 'transform', { skew: 25 });
+    s.graph.moveNode('r1', 'f1');
+    const start = mapAffinePoint(nodeWorldAffine(s.graph, 'r1'), { x: 50, y: 50 });
+    const drag = startSession(s, 'r1', start);
+
+    drag.sample(at(1010, 150));
+    const previewParent = s.localScene.getEffectiveParentId('r1');
+    expect(previewParent).toBeTruthy();
+    expect(previewParent).not.toBe('f1');
+    expect(s.snapGuides.getGuides()).toEqual([]);
+    expect((await drag.finish()).kind).toBe('committed');
+    expect(s.graph.getNode('r1')?.parentId).toBeNull();
+  });
+});
+
 describe('NodeDragInteraction — Auto Layout structural drag', () => {
-  it('shows a blue slot for an unchanged order and clears it on cancellation', async () => {
+  it('crosses 40% using physical travel even when a hidden snap would reorder early', () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    s.graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 45, y: 140, width: 22, height: 20 },
+          layoutChild: { ...DEFAULT_FLEX_ITEM_LAYOUT, participation: 'absolute' },
+        }),
+        id: 'absolute',
+      },
+      'al',
+    );
+    const drag = startSession(s, 'c1', { x: 50, y: 50 });
+    drag.sample(at(92, 50));
+    expect(s.localScene.getEffectiveChildIds('al').slice(0, 3)).toEqual([
+      'c1', 'c2', 'c3',
+    ]);
+    drag.sample(at(94, 50));
+    expect(s.localScene.getEffectiveChildIds('al').slice(0, 3)).toEqual([
+      'c2', 'c1', 'c3',
+    ]);
+    drag.cancel('pointer-cancel');
+  });
+
+  it.each([
+    { width: 80, height: 140, fits: false },
+    { width: 140, height: 80, fits: true },
+  ])(
+    'checks the rotated footprint of a card entering vertical flow ($width × $height)',
+    ({ width, height, fits }) => {
+      const card = createNode('rect', {
+        transform: { width, height, rotation: 90 },
+      });
+      const destination = createNode('frame', {
+        transform: { width: 100, height: 100 },
+        children: { flexLayout: { ...DEFAULT_FLEX_LAYOUT, direction: 'vertical' } },
+      });
+      expect(fitsAutoLayoutDrop(card, destination)).toBe(fits);
+    },
+  );
+
+  it.each([
+    { grab: 10, card: 'c1', delta: 1, step: 44, next: ['c2', 'c1', 'c3'] },
+    { grab: 90, card: 'c1', delta: 1, step: 44, next: ['c2', 'c1', 'c3'] },
+    { grab: 200, card: 'c2', delta: -1, step: 44, next: ['c2', 'c1', 'c3'] },
+    { grab: 55, card: 'c1', delta: 1, step: 66, next: ['c2', 'c1', 'c3'] },
+    { grab: 10, card: 'c1', delta: 1, step: 44, next: ['c2', 'c1', 'c3'], vertical: true },
+    { grab: 50, card: 'c1', delta: 1, step: 44, next: ['c2', 'c1', 'c3'], wrap: true },
+  ])('reorders at 40% from grip $grab in direction $delta (Wrap=$wrap)', async ({
+    grab, card, delta, step, next, vertical, wrap,
+  }) => {
+    const { drag, graph, context, localScene, canvasRect } = setup({
+      autoLayout: true,
+      select: [card],
+    });
+    if (wrap) {
+      graph.updateComponent('al', 'transform', { width: 400 });
+      graph.updateComponent('al', 'children', {
+        flexLayout: {
+          ...graph.getNode('al')!.components.children!.flexLayout!,
+          wrap: true,
+        },
+      });
+    }
+    if (step === 66) {
+      graph.updateComponent('c2', 'transform', { width: 155 });
+      graph.updateComponent('c3', 'transform', { x: 275 });
+    }
+    if (vertical) {
+      graph.updateComponent('al', 'transform', { height: 400 });
+      graph.updateComponent('al', 'children', {
+        flexLayout: {
+          ...graph.getNode('al')!.components.children!.flexLayout!,
+          direction: 'vertical',
+        },
+      });
+      graph.updateComponent('c2', 'transform', { x: 0, y: 110 });
+      graph.updateComponent('c3', 'transform', { x: 0, y: 220 });
+    }
+    press(drag, card, vertical ? 50 : grab, vertical ? grab : 50);
+    const moveBy = (distance: number) => {
+      const position = grab + distance * delta;
+      const point = vertical ? { x: 50, y: position } : { x: position, y: 50 };
+      drag.onPointerMove(
+        pmove(point.x, point.y, { ctrlKey: true }),
+        point,
+        canvasRect,
+      );
+    };
+    const order = () => localScene.getEffectiveChildIds('al');
+    const original = ['c1', 'c2', 'c3'];
+    moveBy(step - 1);
+    expect(order()).toEqual(original);
+    moveBy(step + 1);
+    expect(order()).toEqual(next);
+    moveBy(step - 1);
+    expect(order()).toEqual(original);
+    moveBy(step + 1);
+    expect(readAutoLayoutInsertion(context)).toBeNull();
+    await drag.onPointerUp(pup());
+    expect(graph.getChildIds('al')).toEqual(next);
+  });
+
+  it('uses the parent reorder over a neighboring frame even with the primary modifier', async () => {
+    const { drag, graph, context, canvasRect } = setup({
+      autoLayout: true,
+      select: ['c1'],
+    });
+    graph.removeNode('c2');
+    graph.addNode(
+      {
+        ...createNode('frame', {
+          transform: { x: 110, width: 100, height: 100 },
+        }),
+        id: 'card',
+      },
+      'al',
+      1,
+    );
+    press(drag, 'c1', 90, 50);
+    drag.onPointerMove(
+      pmove(135, 50, { metaKey: true, ctrlKey: true }),
+      { x: 135, y: 50 },
+      canvasRect,
+    );
+    expect(readAutoLayoutInsertion(context)).toBeNull();
+    await drag.onPointerUp(pup());
+    expect(graph.getChildIds('al')).toEqual(['card', 'c1', 'c3']);
+  });
+
+  it('lets a card leave for the canvas over a protruding sibling frame', async () => {
+    const { drag, graph, context, canvasRect } = setup({
+      autoLayout: true,
+      select: ['c1'],
+    });
+    graph.addNode(
+      {
+        ...createNode('frame', {
+          transform: { x: 420, width: 100, height: 100 },
+          layoutChild: { ...DEFAULT_FLEX_ITEM_LAYOUT, participation: 'absolute' },
+        }),
+        id: 'outside',
+      },
+      'al',
+    );
+    press(drag, 'c1', 50, 50);
+    drag.onPointerMove(pmove(450, 50), { x: 450, y: 50 }, canvasRect);
+    expect(readAutoLayoutInsertion(context)).toBeNull();
+    await drag.onPointerUp(pup());
+    expect(graph.getNode('c1')?.parentId).toBeNull();
+  });
+
+  it('updates the visible insertion line as a sibling leaves and returns without pointer input', async () => {
+    const s = setup({ autoLayout: true, select: ['external'] });
+    s.graph.addNode({
+      ...createNode('rect', { transform: { x: 500, y: 0, width: 90, height: 90 } }),
+      id: 'external',
+    });
+    const harness = createStagingHarness(s.graph, { host: { getActivePageId: () => 'page-1' } });
+    s.context.staging = harness.staging;
+    const drag = startSession(s, 'external', { x: 545, y: 45 });
+    const line = () => collectAutoLayoutCanvasChrome({ context: s.context, pointer: { x: 150, y: 50 } })
+      .marks.find(({ kind }) => kind === 'insertion-slot')?.points[0].x;
+    try {
+      drag.sample(at(150, 50));
+      expect(line()).toBe(105);
+      const departure = harness.staging.beginDeparture({ pageId: 'page-1', rootIds: ['c2'] });
+      expect(line()).toBe(160);
+      expect(s.localScene.getEffectiveParentId('external')).toBeNull();
+      departure.end();
+      expect(line()).toBe(105);
+      expect((await drag.finish()).kind).toBe('committed');
+      expect(s.graph.getChildIds('al')).toEqual(['c1', 'external', 'c2', 'c3']);
+      expect(line()).toBeUndefined();
+    } finally { drag.cancel('pointer-cancel'); harness.dispose(); }
+  });
+
+  it('reflows a held reorder on membership changes and ignores unrelated subtrees', async () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    s.graph.addNode({
+      ...createNode('frame', { transform: { x: 900, y: 0, width: 100, height: 100 } }), id: 'outside',
+    });
+    const harness = createStagingHarness(s.graph, { host: { getActivePageId: () => 'page-1' } });
+    s.context.staging = harness.staging;
+    const drag = startSession(s, 'c1', { x: 50, y: 50 });
+    const position = (id: string) => s.presence.current?.overrides.get(id)?.transform?.x;
+    try {
+      drag.sample(at(150, 50));
+      expect(position('c2')).toBe(0);
+      expect(position('c3')).toBeUndefined();
+      const resolve = vi.spyOn(s.context.state, 'tryReleaseLocks');
+      const unrelated = harness.staging.beginDeparture({ pageId: 'page-1', rootIds: ['outside'] });
+      expect(harness.staging.isStaged('outside')).toBe(true);
+      unrelated.end();
+      expect(resolve).not.toHaveBeenCalled();
+      const departure = harness.staging.beginDeparture({ pageId: 'page-1', rootIds: ['c2'] });
+      expect(position('c3')).toBe(0);
+      expect(readAutoLayoutInsertion(s.context)).toBeNull();
+      departure.end();
+      expect(position('c2')).toBe(0);
+      expect(position('c3')).toBeUndefined();
+      expect((await drag.finish()).kind).toBe('committed');
+      expect(s.graph.getChildIds('al')).toEqual(['c2', 'c1', 'c3']);
+    } finally { drag.cancel('pointer-cancel'); harness.dispose(); }
+  });
+
+  it('shows no insertion line for a move within the same parent', async () => {
     const { drag, context, canvasRect } = setup({
       autoLayout: true,
       select: ['c1'],
@@ -571,14 +933,14 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     drag.onPointerMove(pmove(65, 50), { x: 65, y: 50 }, canvasRect);
     const marks = () =>
       collectAutoLayoutCanvasChrome({ context, pointer: null }).marks;
-    expect(marks()).toContainEqual(
-      expect.objectContaining({ kind: 'insertion-slot', color: 0x0d99ffff }),
-    );
-    await drag.onPointerUp(new PointerEvent('pointercancel'));
-    // The selected child's parent outline persists; only the drag slot clears.
-    expect(marks()).toEqual([
+    const parentOutline = [
       expect.objectContaining({ kind: 'content-dash', color: 0x0d99ffff }),
-    ]);
+    ];
+    expect(marks()).toEqual(parentOutline);
+    drag.onPointerMove(pmove(150, 50), { x: 150, y: 50 }, canvasRect);
+    expect(marks()).toEqual(parentOutline);
+    await drag.onPointerUp(new PointerEvent('pointercancel'));
+    expect(marks()).toEqual(parentOutline);
   });
 
   it.each([
@@ -586,32 +948,20 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
       direction: 'horizontal' as const,
       wrap: false,
       point: { x: 350, y: 50 },
-      segment: [
-        { x: 215, y: 0 },
-        { x: 215, y: 100 },
-      ],
     },
     {
       direction: 'vertical' as const,
       wrap: false,
       point: { x: 50, y: 350 },
-      segment: [
-        { x: 0, y: 215 },
-        { x: 100, y: 215 },
-      ],
     },
     {
       direction: 'horizontal' as const,
       wrap: true,
       point: { x: 150, y: 150 },
-      segment: [
-        { x: 0, y: 110 },
-        { x: 0, y: 210 },
-      ],
     },
   ])(
-    'keeps $direction Wrap=$wrap marker, live order and commit on one slot',
-    async ({ direction, wrap, point, segment }) => {
+    'keeps $direction Wrap=$wrap live order and commit on one slot without an insertion line',
+    async ({ direction, wrap, point }) => {
       const { drag, graph, context, localScene, canvasRect } = setup({
         autoLayout: true,
         select: ['c1'],
@@ -635,17 +985,12 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
         graph.updateComponent('c3', 'transform', { x: 0, y: 110 });
       press(drag, 'c1', 50, 50);
       drag.onPointerMove(pmove(point.x, point.y), point, canvasRect);
-      const marker = readAutoLayoutInsertion(context)!;
-      expect(marker).toMatchObject({
-        flowSlot: 2,
-        structuralIndex: 2,
-        segment,
-      });
+      expect(readAutoLayoutInsertion(context)).toBeNull();
       expect(
         localScene.getEffectiveChildEntries('al').map(({ id }) => id),
       ).toEqual(['c2', 'c3', 'c1']);
       await drag.onPointerUp(pup());
-      expect(graph.getChildIds('al')[marker.structuralIndex]).toBe('c1');
+      expect(graph.getChildIds('al')).toEqual(['c2', 'c3', 'c1']);
       expect(readAutoLayoutInsertion(context)).toBeNull();
     },
   );
@@ -667,11 +1012,9 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     graph.updateComponent('c3', 'transform', { x: 0, y: 0 });
     press(drag, 'c1', 50, 50);
     drag.onPointerMove(pmove(75, 50), { x: 75, y: 50 }, canvasRect);
-    const marker = readAutoLayoutInsertion(context)!;
-    expect(marker).toMatchObject({ flowSlot: 1, structuralIndex: 1 });
+    expect(readAutoLayoutInsertion(context)).toBeNull();
     await drag.onPointerUp(pup());
     expect(graph.getChildIds('al')).toEqual(['c2', 'c1', 'c3']);
-    expect(graph.getChildIds('al')[marker.structuralIndex]).toBe('c1');
   });
 
   it('uses transformed parent axes for target, slot, sibling preview and commit', async () => {
@@ -690,34 +1033,55 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     const point = mapAffinePoint(affine, { x: 350, y: 50 });
     press(drag, 'c1', start.x, start.y);
     drag.onPointerMove(pmove(point.x, point.y), point, canvasRect);
-    const marker = readAutoLayoutInsertion(context)!;
-    expect(marker).toMatchObject({
-      parentId: 'al',
-      flowSlot: 2,
-      structuralIndex: 2,
-    });
-    const expected = [
-      { x: 215, y: 0 },
-      { x: 215, y: 100 },
-    ].map((point) => mapAffinePoint(affine, point));
-    marker.segment.forEach((point, index) => {
-      expect(point.x).toBeCloseTo(expected[index]!.x);
-      expect(point.y).toBeCloseTo(expected[index]!.y);
-    });
+    expect(readAutoLayoutInsertion(context)).toBeNull();
     const center = mapAffinePoint(affine, { x: 50, y: 50 });
     expect(presence.current!.overrides.get('c2')!.transform!.x).toBeCloseTo(
       center.x - 50,
     );
     await drag.onPointerUp(pup());
-    expect(graph.getChildIds('al')[marker.structuralIndex]).toBe('c1');
+    expect(graph.getChildIds('al')).toEqual(['c2', 'c3', 'c1']);
     expect(graph.getNode('c2')!.components.transform.x).toBeCloseTo(0);
     expect(graph.getNode('c2')!.components.transform.y).toBeCloseTo(0);
   });
 
-  it('clears the old slot on target change and publishes the new empty-frame slot after dwell', async () => {
+  it('updates the reorder travel threshold when a neighbor is resized during the drag', () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    const drag = startSession(s, 'c1', { x: 50, y: 50 });
+    drag.sample(at(75, 50));
+    expect(s.localScene.getEffectiveChildIds('al')).toEqual(['c1', 'c2', 'c3']);
+
+    s.graph.updateComponent('c2', 'transform', { width: 180 });
+    materializeSceneGeometry(s.graph, ['al']);
+    drag.sample(at(100, 50));
+    expect(s.localScene.getEffectiveChildIds('al')).toEqual(['c1', 'c2', 'c3']);
+
+    drag.sample(at(140, 50));
+    expect(s.localScene.getEffectiveChildIds('al')).toEqual(['c2', 'c1', 'c3']);
+    drag.cancel('pointer-cancel');
+    expect(s.localScene.isEmpty()).toBe(true);
+  });
+
+  it('updates the 40 percent reorder threshold after a visible preview resizes a neighbor', () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    const drag = startSession(s, 'c1', { x: 50, y: 50 });
+    drag.sample(at(75, 50));
+    expect(s.localScene.getEffectiveChildIds('al')).toEqual(['c1', 'c2', 'c3']);
+
+    const resize = s.localScene.forOwner(Symbol('remote-resize'));
+    resize.overrideNode('c2', { transform: { width: 180 } });
+    drag.sample(at(100, 50));
+    expect(s.localScene.getEffectiveChildIds('al')).toEqual(['c1', 'c2', 'c3']);
+    drag.sample(at(140, 50));
+    expect(s.localScene.getEffectiveChildIds('al')).toEqual(['c2', 'c1', 'c3']);
+    drag.cancel('pointer-cancel');
+    resize.clear();
+    expect(s.localScene.isEmpty()).toBe(true);
+  });
+
+  it('shows only a line for a different Auto Layout and delays destination reflow until release', async () => {
     vi.useFakeTimers();
     try {
-      const { drag, graph, context, canvasRect } = setup({
+      const { drag, graph, context, localScene, presence, canvasRect } = setup({
         autoLayout: true,
         select: ['c1'],
       });
@@ -733,27 +1097,974 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
         }),
         id: 'destination',
       });
+      graph.addNode(
+        {
+          ...createNode('rect', {
+            transform: { x: 10, y: 10, width: 100, height: 100 },
+          }),
+          id: 'destination-child',
+        },
+        'destination',
+      );
+      graph.updateComponent('c1', 'appearance', { opacity: 0.8 });
       press(drag, 'c1', 50, 50);
       drag.onPointerMove(pmove(70, 50), { x: 70, y: 50 }, canvasRect);
-      expect(readAutoLayoutInsertion(context)?.parentId).toBe('al');
-      drag.onPointerMove(pmove(600, 50), { x: 600, y: 50 }, canvasRect);
       expect(readAutoLayoutInsertion(context)).toBeNull();
-      vi.advanceTimersByTime(50);
+      drag.onPointerMove(pmove(530, 50), { x: 530, y: 50 }, canvasRect);
       const marker = readAutoLayoutInsertion(context)!;
       expect(marker).toMatchObject({
         parentId: 'destination',
         flowSlot: 0,
         structuralIndex: 0,
+        enteringParent: true,
       });
+      const [start, end] = marker.segment;
+      expect(
+        collectAutoLayoutCanvasChrome({ context, pointer: null }).marks,
+      ).toEqual([
+        {
+          kind: 'insertion-slot',
+          points: [start, end, start, end],
+          color: 0x0d99ffff,
+          state: 'emphasized',
+        },
+      ]);
+      vi.advanceTimersByTime(50);
+      expect(localScene.getEffectiveChildIds('destination')).toEqual([
+        'destination-child',
+      ]);
+      expect(presence.current?.overrides.has('destination-child')).toBe(false);
+      expect(graph.getNode('c1')?.parentId).toBe('al');
+      expect(localScene.getEffectiveChildIds(null).at(-1)).toBe('c1');
+      expect(
+        localScene.getEffectiveNode('c1')?.components.appearance.opacity,
+      ).toBe(0.4);
       await drag.onPointerUp(pup());
       expect(graph.getChildIds('destination')[marker.structuralIndex]).toBe(
         'c1',
       );
+      materializeSceneGeometry(graph, ['destination']);
+      expect(graph.getNode('c1')?.components.transform.x).toBe(10);
+      expect(graph.getNode('destination-child')?.components.transform.x).toBe(120);
       expect(readAutoLayoutInsertion(context)).toBeNull();
     } finally {
       vi.useRealTimers();
     }
   });
+
+  it.each(['visible', 'departing', 'removed'] as const)(
+    'places and undoes an external child with a %s middle sibling',
+    async (middle) => {
+      const doc = new NoopNativeY.Doc();
+      const nodes = doc.getMap<NoopNativeY.Map<unknown>>('nodes');
+      const user = { kind: 'drag' };
+      const graph = new NoopNativeSceneGraph(doc, nodes, user);
+      const s = setup({ autoLayout: true, select: ['external'] }, graph);
+      graph.addNode({
+        ...createNode('rect', { transform: { x: 500, y: 0, width: 90, height: 90 } }),
+        id: 'external',
+      });
+      const harness = createStagingHarness(graph, { host: { getActivePageId: () => 'page-1' } });
+      s.context.staging = harness.staging;
+      const undo = new NoopNativeY.UndoManager(nodes, { trackedOrigins: new Set([user]) });
+      const session = startSession(s, 'external', { x: 545, y: 45 });
+      try {
+        session.sample(at(150, 50));
+        expect(readAutoLayoutInsertion(s.context)?.segment[0].x).toBe(105);
+        if (middle !== 'visible') {
+          const version = graph.getVersion();
+          harness.staging.beginDeparture({ pageId: 'page-1', rootIds: ['c2'] });
+          expect(graph.getVersion()).toBe(version);
+          session.sample(at(150, 50));
+          expect(readAutoLayoutInsertion(s.context)).toMatchObject({
+            parentId: 'al', flowSlot: 1, structuralIndex: 2,
+            segment: [{ x: 160, y: 0 }, { x: 160, y: 100 }],
+          });
+        }
+        if (middle === 'removed')
+          doc.transact(() => graph.removeNode('c2'), 'agent');
+        expect((await session.finish()).kind).toBe('committed');
+        const order = middle === 'visible' ? ['c1', 'external', 'c2', 'c3']
+          : middle === 'departing' ? ['c1', 'c2', 'external', 'c3']
+          : ['c1', 'external', 'c3'];
+        expect(graph.getChildIds('al')).toEqual(order);
+        expect(undo.undoStack).toHaveLength(1);
+        undo.undo();
+        expect(graph.getNode('external')?.parentId).toBeNull();
+        expect(graph.getChildIds('al')).toEqual(order.filter((id) => id !== 'external'));
+      } finally {
+        session.cancel('pointer-cancel');
+        undo.destroy();
+        harness.dispose();
+        graph.destroy();
+        doc.destroy();
+      }
+    },
+  );
+
+  it('uses the current insertion slot when a destination child changes before release', async () => {
+    const s = setup({ autoLayout: true, select: ['external'] });
+    s.graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 500, y: 30, width: 40, height: 40 },
+      }),
+      id: 'external',
+    });
+    const session = startSession(s, 'external', { x: 520, y: 50 });
+    session.sample(at(130, 50));
+    expect(readAutoLayoutInsertion(s.context)?.flowSlot).toBe(1);
+
+    s.graph.updateComponent('c1', 'transform', { width: 300 });
+    await session.finish();
+    expect(s.graph.getChildIds('al')).toEqual(['external', 'c1', 'c2', 'c3']);
+  });
+
+  it.each([
+    { acrossBlank: true, hug: true },
+    { acrossBlank: false, hug: true },
+    { acrossBlank: true, hug: false },
+  ])('uses the live outer insertion line after departure (blank=$acrossBlank, hug=$hug)', ({
+    acrossBlank, hug,
+  }) => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    const vertical = {
+      ...DEFAULT_FLEX_LAYOUT,
+      direction: 'vertical' as const,
+      sizing: { horizontal: 'hug', vertical: 'hug' } as const,
+      padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      distribution: { mode: 'packed', gap: 10 } as const,
+    };
+    s.graph.updateComponent('al', 'children', { flexLayout: vertical });
+    s.graph.addNode({
+      ...createNode('frame', {
+        transform: { width: 300, height: 100 },
+        children: {
+          flexLayout: hug ? vertical : {
+            ...vertical,
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          },
+        },
+      }),
+      id: 'inner',
+    }, 'al');
+    s.graph.moveNode('c1', 'inner');
+    s.graph.moveNode('c2', 'inner');
+    s.graph.updateComponent('c1', 'transform', { width: 300, height: 40 });
+    s.graph.updateComponent('c2', 'transform', { width: 60, height: 50 });
+    s.graph.updateComponent('c3', 'transform', { width: 100, height: 80 });
+    s.graph.reorderChildren('al', ['inner', 'c3']);
+    materializeSceneGeometry(s.graph, ['c1', 'c2', 'c3', 'inner', 'al']);
+    expect(s.graph.getNode('al')?.components.transform.width).toBe(300);
+
+    const project = vi.spyOn(WireAutoLayout, 'projectWireAutoLayout');
+    const session = startSession(s, 'c1', { x: 20, y: 20 });
+    const move = (x: number, y: number) => session.sample({
+      pointerWorld: { x, y },
+      modifiers: { ...MOVE_MODIFIERS, primary: true, snapBypass: true },
+    });
+    try {
+      if (acrossBlank) {
+        move(600, 400);
+        expect(s.localScene.getEffectiveParentId('c1')).toBeNull();
+      }
+      move(50, 125);
+      expect(readAutoLayoutInsertion(s.context)).toMatchObject({
+        parentId: 'al',
+        flowSlot: hug ? 2 : 1,
+        segment: hug
+          ? [{ x: 0, y: 140 }, { x: 100, y: 140 }]
+          : [{ x: 0, y: 105 }, { x: 300, y: 105 }],
+      });
+      const preparations = project.mock.calls.length;
+      expect(preparations > 0).toBe(hug);
+      for (let x = 51; x <= 65; x++) move(x, 125);
+      expect(project).toHaveBeenCalledTimes(preparations);
+      if (hug) {
+        s.graph.updateComponent('c3', 'transform', { width: 140 });
+        move(66, 125);
+        expect(readAutoLayoutInsertion(s.context)?.segment[1].x).toBe(140);
+        expect(project).toHaveBeenCalledTimes(preparations + 1);
+      }
+    } finally {
+      session.cancel('pointer-cancel');
+      project.mockRestore();
+    }
+    expect(s.localScene.isEmpty()).toBe(true);
+    expect(readAutoLayoutInsertion(s.context)).toBeNull();
+    expect(s.graph.getNode('c1')?.parentId).toBe('inner');
+  });
+
+  it.each([
+    { point: { x: 240, y: 70 }, expected: null, fillDepth: 0 },
+    { point: { x: 85, y: 70 }, expected: 'destination', fillDepth: 0 },
+    { point: { x: 85, y: 70 }, expected: 'nested', fillDepth: 1 },
+    { point: { x: 85, y: 70 }, expected: 'nested', fillDepth: 2 },
+  ])(
+    'uses live insertion hit bounds after departure ($expected, Fill=$fillDepth)',
+    async ({ point, expected, fillDepth }) => {
+      const s = setup({ autoLayout: true, select: ['c1'] });
+      const fill = fillDepth > 0;
+      const layout = {
+        ...DEFAULT_FLEX_LAYOUT,
+        direction: 'vertical' as const,
+        sizing: { horizontal: 'hug', vertical: 'hug' } as const,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        distribution: { mode: 'packed', gap: 10 } as const,
+      };
+      s.graph.updateComponent('al', 'children', { flexLayout: layout });
+      s.graph.addNode(
+        {
+          ...createNode('frame', { children: { flexLayout: layout } }),
+          id: 'inner',
+        },
+        'al',
+      );
+      s.graph.moveNode('c1', 'inner');
+      s.graph.moveNode('c2', 'inner');
+      s.graph.updateComponent('c1', 'transform', { width: 300, height: 40 });
+      s.graph.updateComponent('c2', 'transform', { width: 60, height: 50 });
+      s.graph.updateComponent('c3', 'transform', { width: 100, height: 80 });
+      s.graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: { width: 100, height: 35 },
+            children: {
+              flexLayout: {
+                ...layout,
+                direction: fill ? 'horizontal' : 'vertical',
+                alignment: {
+                  horizontal: fill ? 'end' : 'start',
+                  vertical: 'start',
+                },
+                sizing: { horizontal: 'fixed', vertical: 'fixed' },
+              },
+            },
+            ...(fill && {
+              layoutChild: {
+                ...DEFAULT_FLEX_ITEM_LAYOUT,
+                sizing: { horizontal: 'fill', vertical: 'fixed' },
+              },
+            }),
+          }),
+          id: 'destination',
+        },
+        'al',
+      );
+      if (fillDepth === 2) {
+        s.graph.addNode(
+          {
+            ...createNode('frame', {
+              transform: { width: 100, height: 35 },
+              layoutChild: {
+                ...DEFAULT_FLEX_ITEM_LAYOUT,
+                sizing: { horizontal: 'fill', vertical: 'fixed' },
+              },
+              children: {
+                flexLayout: {
+                  ...layout,
+                  direction: 'horizontal',
+                  alignment: { horizontal: 'end', vertical: 'start' },
+                  sizing: { horizontal: 'fixed', vertical: 'fixed' },
+                },
+              },
+            }),
+            id: 'middle-fill',
+          },
+          'destination',
+        );
+      }
+      if (fill) {
+        s.graph.addNode(
+          {
+            ...createNode('frame', {
+              transform: { width: 40, height: 30 },
+              children: {
+                flexLayout: {
+                  ...layout,
+                  sizing: { horizontal: 'fixed', vertical: 'fixed' },
+                },
+              },
+            }),
+            id: 'nested',
+          },
+          fillDepth === 2 ? 'middle-fill' : 'destination',
+        );
+      }
+      s.graph.reorderChildren('al', ['inner', 'destination', 'c3']);
+      materializeSceneGeometry(s.graph, [
+        'c1',
+        'c2',
+        'c3',
+        'inner',
+        'destination',
+        'al',
+      ]);
+      expect(s.graph.getNode('al')?.components.transform.width).toBe(300);
+      expect(s.graph.getNode('destination')?.components.transform.y).toBe(110);
+
+      const insertionIndex = new SpatialIndex();
+      reconcileSpatialIndex(s.graph, insertionIndex, new Set(['__all__']));
+      Object.assign(s.context, {
+        insertionIndex,
+        insertionIndexGraph: s.graph,
+        insertionIndexVersion: s.graph.getVersion(),
+      });
+      expect(
+        insertionIndex.search({ ...point, width: 0, height: 0 }),
+      ).not.toContain(fill ? 'nested' : 'destination');
+      const serializer = new DeltaSerializerV2(s.graph, s.localScene);
+      const pool = new DecodedPoolV2();
+      applyDeltaV2ToPool(pool, serializer.serializeBulk());
+      const session = startSession(s, 'c1', { x: 20, y: 20 });
+      const move = (pointerWorld: typeof point) =>
+        session.sample({
+          pointerWorld,
+          modifiers: { ...MOVE_MODIFIERS, primary: true, snapBypass: true },
+        });
+      move({ x: 600, y: 400 });
+      expect(s.localScene.getEffectiveParentId('c1')).toBeNull();
+      // The frame loop forwards the dirty id from the LocalScene reparent.
+      applyDeltaV2ToPool(pool, serializer.serializeIncremental(new Set(['c1'])));
+      const project = vi.spyOn(WireAutoLayout, 'projectWireAutoLayout');
+      try {
+        move(point);
+        const marker = readAutoLayoutInsertion(s.context);
+        expect(marker?.parentId ?? null).toBe(expected);
+        if (fill) {
+          const destination = pool.get(serializer.internedId('destination')!);
+          const child = pool.get(serializer.internedId('nested')!);
+          expect(destination).toMatchObject({ y: 60, w: 100 });
+          if (fillDepth === 2) {
+            expect(pool.get(serializer.internedId('middle-fill')!)).toMatchObject({ w: 100 });
+          }
+          expect(child).toMatchObject({ x: 60, y: 0, w: 40 });
+          expect(marker?.segment).toEqual([
+            { x: 60, y: 60 },
+            { x: 100, y: 60 },
+          ]);
+          const preparations = project.mock.calls.length;
+          move({ x: 86, y: 70 });
+          move({ x: 87, y: 70 });
+          expect(project).toHaveBeenCalledTimes(preparations);
+        }
+        expect((await session.finish()).kind).toBe('committed');
+        expect(s.graph.getNode('c1')?.parentId).toBe(expected);
+        expect(s.localScene.isEmpty()).toBe(true);
+      } finally {
+        session.cancel('pointer-cancel');
+        serializer.dispose();
+        project.mockRestore();
+      }
+    },
+  );
+
+  it('refuses release when the marked Auto Layout becomes locked', async () => {
+    const s = setup({ autoLayout: true, select: ['external'] });
+    s.graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 500, y: 30, width: 40, height: 40 },
+      }),
+      id: 'external',
+    });
+    const session = startSession(s, 'external', { x: 520, y: 50 });
+    session.sample(at(130, 50));
+    expect(readAutoLayoutInsertion(s.context)?.parentId).toBe('al');
+
+    s.graph.updateComponent('al', 'appearance', { locked: true });
+    await expect(session.finish()).resolves.toEqual({
+      kind: 'failed',
+      reason: 'illegal-destination',
+    });
+    expect(s.rec.commits).toHaveLength(0);
+  });
+
+  it.each<{
+    layout: 'ordinary' | 'vertical' | 'horizontal';
+    width: number;
+    height: number;
+    hug?: boolean;
+    wrap?: boolean;
+    expected: 'nested' | 'outer';
+  }>([
+    { layout: 'ordinary', width: 140, height: 140, expected: 'nested' },
+    { layout: 'ordinary', width: 75, height: 140, expected: 'outer' },
+    { layout: 'ordinary', width: 140, height: 75, expected: 'outer' },
+    { layout: 'vertical', width: 140, height: 75, expected: 'nested' },
+    { layout: 'vertical', width: 75, height: 140, expected: 'outer' },
+    { layout: 'horizontal', width: 75, height: 140, expected: 'nested' },
+    { layout: 'horizontal', width: 140, height: 75, expected: 'outer' },
+    {
+      layout: 'horizontal',
+      width: 140,
+      height: 75,
+      hug: true,
+      expected: 'outer',
+    },
+    {
+      layout: 'horizontal',
+      width: 75,
+      height: 140,
+      wrap: true,
+      expected: 'outer',
+    },
+  ])(
+    'chooses $expected in a $width × $height $layout nested frame',
+    async ({ layout, width, height, hug, wrap, expected }) => {
+      const { drag, graph, context, canvasRect } = setup({
+        autoLayout: true,
+        select: ['c1'],
+      });
+      graph.addNode({
+        ...createNode('frame', {
+          transform: { x: 500, width: 400, height: 250 },
+        }),
+        id: 'outer',
+      });
+      graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: { x: 10, y: 10, width, height },
+            ...(layout !== 'ordinary' && {
+              children: {
+                flexLayout: {
+                  ...DEFAULT_FLEX_LAYOUT,
+                  direction: layout,
+                  sizing: {
+                    horizontal: 'fixed',
+                    vertical: hug ? 'hug' : 'fixed',
+                  },
+                  wrap: wrap === true,
+                },
+              },
+            }),
+          }),
+          id: 'nested',
+        },
+        'outer',
+      );
+      press(drag, 'c1', 50, 50);
+      drag.onPointerMove(pmove(550, 50), { x: 550, y: 50 }, canvasRect);
+      expect(readAutoLayoutInsertion(context)?.parentId ?? null).toBe(
+        layout !== 'ordinary' && expected === 'nested' ? 'nested' : null,
+      );
+      await drag.onPointerUp(pup());
+      expect(graph.getNode('c1')?.parentId).toBe(expected);
+    },
+  );
+
+  it('marks the receiving Auto Layout when its ordinary child is too small', async () => {
+    const { drag, graph, context, canvasRect } = setup({
+      autoLayout: true,
+      select: ['r1'],
+    });
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 500, y: 20, width: 100, height: 100 },
+      }),
+      id: 'r1',
+    });
+    graph.addNode(
+      {
+        ...createNode('frame', {
+          transform: { x: 160, y: 10, width: 65, height: 100 },
+          layoutChild: {
+            ...DEFAULT_FLEX_ITEM_LAYOUT,
+            participation: 'absolute',
+          },
+        }),
+        id: 'small-frame',
+      },
+      'al',
+    );
+    press(drag, 'r1', 550, 50);
+    drag.onPointerMove(pmove(190, 50), { x: 190, y: 50 }, canvasRect);
+    expect(readAutoLayoutInsertion(context)?.parentId).toBe('al');
+    await drag.onPointerUp(pup());
+    expect(graph.getNode('r1')?.parentId).toBe('al');
+  });
+
+  it.each(['Move', 'Duplicate'] as const)(
+    'restores opacity and hierarchy when a %s leaves the destination and is cancelled',
+    (mode) => {
+      const s = setup({ autoLayout: true, select: ['r1'] });
+      s.graph.addNode(
+        {
+          ...createNode('rect', {
+            transform: { x: 500, y: 20, width: 100, height: 100 },
+            appearance: { opacity: 0.8 },
+          }),
+          id: 'r1',
+        },
+        null,
+        0,
+      );
+      const sourceOrder = s.graph.getRootIds();
+      const session = startSession(s, 'r1', { x: 550, y: 50 });
+      session.sample(inMode(mode, 100, 50));
+      expect(readAutoLayoutInsertion(s.context)?.parentId).toBe('al');
+      const carriedId = [...s.selectedIds][0]!;
+      const opacity = () =>
+        s.localScene.getEffectiveNode(carriedId)?.components.appearance.opacity;
+      expect(s.localScene.getEffectiveChildIds(null).at(-1)).toBe(carriedId);
+      expect(opacity()).toBe(0.4);
+      if (mode === 'Duplicate') {
+        expect(carriedId).not.toBe('r1');
+        expect(
+          s.localScene.getEffectiveNode('r1')?.components.appearance.opacity,
+        ).toBe(0.8);
+      }
+
+      session.sample(inMode(mode, 700, 400));
+      expect(readAutoLayoutInsertion(s.context)).toBeNull();
+      expect(opacity()).toBe(0.8);
+      if (mode === 'Move')
+        expect(s.localScene.getEffectiveChildIds(null)).toEqual(sourceOrder);
+      session.cancel('pointer-cancel');
+      expect(s.localScene.isEmpty()).toBe(true);
+      expect(s.graph.getRootIds()).toEqual(sourceOrder);
+      expect(s.rec.commits).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    ['Move', false],
+    ['Duplicate', false],
+    ['Move', true],
+    ['Duplicate', true],
+  ] as const)(
+    'keeps the complete carried subtree affine while floating during a %s between Auto Layout parents (via blank=%s)',
+    async (mode, viaBlank) => {
+      const s = setup({ autoLayout: true, select: ['c1'] });
+      const source = s.graph.getNode('al')!;
+      const publish = vi.fn(s.presence.provider.publishLocalScenePreview);
+      s.presence.provider.publishLocalScenePreview = publish;
+      s.graph.addNode({
+        ...createNode('frame', {
+          transform: { width: 1400, height: 480, skew: 25 },
+        }),
+        id: 'outer',
+      });
+      s.graph.moveNode('al', 'outer');
+      s.graph.updateComponent('al', 'transform', { rotation: 30 });
+      s.graph.updateComponent('al', 'children', { clipContent: true });
+      s.graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: { x: 700, width: 400, height: 200, rotation: 30 },
+            children: { flexLayout: source.components.children!.flexLayout! },
+          }),
+          id: 'destination',
+        },
+        'outer',
+      );
+      s.graph.removeNode('c1');
+      s.graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: { width: 100, height: 100, rotation: 15 },
+          }),
+          id: 'c1',
+        },
+        'al',
+        0,
+      );
+      s.graph.addNode(
+        {
+          ...createNode('rect', {
+            transform: { x: 10, y: 20, width: 20, height: 10, rotation: -12 },
+          }),
+          id: 'detail',
+        },
+        'c1',
+      );
+      materializeSceneGeometry(s.graph, ['al', 'destination']);
+      reconcileSpatialIndex(s.graph, s.context.spatialIndex, new Set(['__all__']));
+
+      const before = nodeWorldAffine(s.graph, 'detail');
+      const start = mapAffinePoint(nodeWorldAffine(s.graph, 'c1'), {
+        x: 50,
+        y: 50,
+      });
+      const point = mapAffinePoint(nodeWorldAffine(s.graph, 'destination'), {
+        x: 130,
+        y: 90,
+      });
+      const drag = startSession(s, 'c1', start);
+      const receiverScene = new LocalScene(s.graph);
+      const receiverPresence = makePresence().provider;
+      receiverPresence.getRemoteCollaborators = () => [
+        {
+          id: 'peer',
+          connectionId: 'peer',
+          userId: 'peer',
+          viewId: 'peer',
+          pageId: 'page-1',
+          cursor: null,
+          selectedNodeIds: [],
+          name: 'Peer',
+          color: 0,
+          scenePreview: publish.mock.lastCall?.[0] ?? undefined,
+          gesture: s.presence.current ?? undefined,
+        },
+      ];
+      const receiver = new RemoteSceneProjection(
+        s.context.state,
+        receiverPresence,
+        receiverScene,
+        () => {},
+      );
+      const remoteGraph = effectiveSceneGraph(s.graph, receiverScene);
+      const sample = (
+        point: { x: number; y: number },
+        sampledMode: SampledMode,
+        entering: boolean,
+      ) => {
+        const sample = inMode(sampledMode, point.x, point.y);
+        drag.sample({
+          ...sample,
+          modifiers: { ...sample.modifiers, snapBypass: true },
+        });
+        expect(readAutoLayoutInsertion(s.context)?.parentId ?? null).toBe(
+          entering ? 'destination' : null,
+        );
+        const drawn = drawnSceneRead(s.context).graph;
+        const carriedId = [...s.selectedIds][0]!;
+        const [detail] = drawn.getChildIds(carriedId);
+        const lifted = nodeWorldAffine(drawn, detail!);
+        for (const axis of ['a', 'b', 'c', 'd'] as const)
+          expect(lifted[axis]).toBeCloseTo(before[axis], 7);
+        expect(lifted.tx - before.tx).toBeCloseTo(point.x - start.x, 0);
+        expect(lifted.ty - before.ty).toBeCloseTo(point.y - start.y, 0);
+        const carrierIds = [...s.localScene.ghostIds()].filter(
+          (id) => !s.localScene.getEffectiveNode(id)?.name,
+        );
+        expect(carrierIds).toHaveLength(2);
+        const [preview] = publish.mock.lastCall ?? [];
+        receiver.update();
+        const remotePose = nodeWorldAffine(remoteGraph, detail!);
+        for (const axis of ['a', 'b', 'c', 'd', 'tx', 'ty'] as const) {
+          expect(remotePose[axis]).toBeCloseTo(lifted[axis], 7);
+        }
+        expect(
+          preview?.reparents.find(({ nodeId }) => nodeId === carriedId)
+            ?.parentId,
+        ).toBe(carrierIds.at(-1));
+        expect(
+          s.localScene.getEffectiveNode(carriedId)?.components.appearance.opacity,
+        ).toBe(entering ? 0.5 : 1);
+        if (entering) {
+          expect(preview?.overrides.get(carriedId)?.appearance?.opacity).toBe(
+            0.5,
+          );
+        }
+        const sharedCarriers = preview?.ghosts.filter(({ node }) =>
+          carrierIds.includes(node.id),
+        );
+        expect(
+          sharedCarriers?.map(({ node, parentId }) => [node.id, parentId]),
+        ).toEqual([
+          [carrierIds[0], null],
+          [carrierIds[1], carrierIds[0]],
+        ]);
+        return { carriedId, detail };
+      };
+      if (viaBlank) {
+        const blank = mapAffinePoint(nodeWorldAffine(s.graph, 'outer'), {
+          x: 550,
+          y: 620,
+        });
+        sample(blank, mode, false);
+        sample(point, mode, true);
+        sample(point, mode === 'Move' ? 'Duplicate' : 'Move', true);
+        sample(blank, mode, false);
+      }
+      const { carriedId, detail } = sample(point, mode, true);
+      const remoteParent = receiverScene.getEffectiveParentId(carriedId);
+      expect(remoteParent).not.toBeNull();
+      sample({ x: point.x + 5, y: point.y }, mode, true);
+      expect(receiverScene.getEffectiveParentId(carriedId)).toBe(remoteParent);
+
+      expect((await drag.finish()).kind).toBe('committed');
+      receiver.update();
+      expect(receiverScene.isEmpty()).toBe(true);
+      receiver.dispose();
+      expect(s.graph.getNode(carriedId)?.parentId).toBe('destination');
+      const landed = nodeWorldAffine(s.graph, detail!);
+      for (const axis of ['a', 'b', 'c', 'd'] as const)
+        expect(landed[axis]).toBeCloseTo(before[axis], 7);
+      expect(s.localScene.isEmpty()).toBe(true);
+    },
+  );
+
+  it('settles a floating subtree at the page root when released over blank canvas', async () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    s.graph.updateComponent('al', 'transform', { rotation: 30 });
+    const start = mapAffinePoint(nodeWorldAffine(s.graph, 'c1'), { x: 50, y: 50 });
+    const drag = startSession(s, 'c1', start);
+    drag.sample({
+      pointerWorld: { x: 700, y: 600 },
+      modifiers: { ...MOVE_MODIFIERS, snapBypass: true },
+    });
+    expect(s.localScene.getEffectiveParentId('c1')).not.toBeNull();
+    expect((await drag.finish()).kind).toBe('committed');
+    expect(s.graph.getNode('c1')?.parentId).toBeNull();
+    expect(s.graph.getNode('c1')?.components.transform).toMatchObject({
+      x: 650,
+      y: 550,
+      rotation: 0,
+    });
+    expect(s.localScene.isEmpty()).toBe(true);
+  });
+
+  it.each([null, 'source'] as const)(
+    'shares the floating basis after dwelling in a rotated frame (source=%s)',
+    (originalParent) => {
+      vi.useFakeTimers();
+      const s = setup({ select: ['r1'] });
+      const publish = vi.fn(s.presence.provider.publishLocalScenePreview);
+      s.presence.provider.publishLocalScenePreview = publish;
+      s.graph.addNode({
+        ...createNode('frame', {
+          transform: { width: 300, height: 300, rotation: 15 },
+        }),
+        id: 'source',
+      });
+      s.graph.addNode({
+        ...createNode('frame', {
+          transform: { x: 500, width: 400, height: 400, rotation: 45 },
+        }),
+        id: 'destination',
+      });
+      s.graph.updateComponent('r1', 'transform', {
+        x: 30,
+        y: 30,
+        width: 60,
+        height: 60,
+      });
+      if (originalParent) s.graph.moveNode('r1', originalParent);
+      const start = mapAffinePoint(nodeWorldAffine(s.graph, 'r1'), {
+        x: 30,
+        y: 30,
+      });
+      const drag = startSession(s, 'r1', start);
+      const receiverPresence = makePresence().provider;
+      receiverPresence.getRemoteCollaborators = () => [
+        {
+          id: 'peer',
+          connectionId: 'peer',
+          userId: 'peer',
+          viewId: 'peer',
+          pageId: 'page-1',
+          cursor: null,
+          selectedNodeIds: [],
+          name: 'Peer',
+          color: 0,
+          scenePreview: publish.mock.lastCall?.[0] ?? undefined,
+          gesture: s.presence.current ?? undefined,
+        },
+      ];
+      const receiverScene = new LocalScene(s.graph);
+      const receiver = new RemoteSceneProjection(
+        s.context.state,
+        receiverPresence,
+        receiverScene,
+        () => {},
+      );
+      const move = (mode: SampledMode, x: number, y: number) => {
+        const sample = inMode(mode, x, y);
+        drag.sample({
+          ...sample,
+          modifiers: { ...sample.modifiers, primary: true, snapBypass: true },
+        });
+        receiver.update();
+      };
+      const compare = (scene: LocalScene, id: string) => {
+        const local = nodeWorldAffine(drawnSceneRead(s.context).graph, id);
+        expect(local.a).toBeCloseTo(Math.SQRT1_2, 7);
+        expect(local.b).toBeCloseTo(Math.SQRT1_2, 7);
+        const remote = nodeWorldAffine(effectiveSceneGraph(s.graph, scene), id);
+        for (const axis of ['a', 'b', 'c', 'd', 'tx', 'ty'] as const) {
+          expect(remote[axis]).toBeCloseTo(local[axis], 7);
+        }
+      };
+      try {
+        move('Move', 700, 200);
+        vi.advanceTimersByTime(300);
+        receiver.update();
+        expect(receiverScene.getEffectiveParentId('r1')).toBe('destination');
+        compare(receiverScene, 'r1');
+        move('Move', 950, 530);
+        compare(receiverScene, 'r1');
+        move('Duplicate', 951, 531);
+        const [copy] = s.selectedIds;
+        expect(copy).toBeDefined();
+        compare(receiverScene, copy!);
+
+        const lateScene = new LocalScene(s.graph);
+        const lateReceiver = new RemoteSceneProjection(
+          s.context.state,
+          receiverPresence,
+          lateScene,
+          () => {},
+        );
+        try {
+          compare(lateScene, copy!);
+        } finally {
+          lateReceiver.dispose();
+        }
+
+        move('Duplicate', 700, 200);
+        vi.advanceTimersByTime(300);
+        receiver.update();
+        const [preview] = publish.mock.lastCall ?? [];
+        expect(preview?.ghosts.map(({ node }) => node.id)).toEqual([copy]);
+        expect(receiverScene.getEffectiveParentId(copy!)).toBe('destination');
+        drag.cancel('pointer-cancel');
+        receiver.update();
+        expect(receiverScene.isEmpty()).toBe(true);
+      } finally {
+        drag.cancel('pointer-cancel');
+        receiver.dispose();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each([
+    { width: 180, force: false, parentId: 'nested' },
+    { width: 75, force: false, parentId: null },
+    { width: 75, force: true, parentId: 'nested' },
+  ])('uses the nested destination and fit rule (width=$width, modifier=$force)', async ({
+    width, force, parentId,
+  }) => {
+    const { drag, graph, context, canvasRect } = setup({
+      autoLayout: true,
+      select: ['c1'],
+    });
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 500, width: 400, height: 250 },
+      }),
+      id: 'outer',
+    });
+    graph.addNode(
+      {
+        ...createNode('frame', {
+          transform: { x: 370, width, height: 140 },
+          children: {
+            flexLayout: {
+              ...DEFAULT_FLEX_LAYOUT,
+              direction: 'vertical',
+              sizing: { horizontal: 'fixed', vertical: 'fixed' },
+            },
+          },
+        }),
+        id: 'nested',
+      },
+      'outer',
+    );
+    // The target extends outside its unclipped wrapper. A rejected nested
+    // frame has no alternate target here.
+    graph.updateComponent('outer', 'children', { clipContent: false });
+    press(drag, 'c1', 50, 50);
+    drag.onPointerMove(
+      pmove(920, 50, { metaKey: force, ctrlKey: force }),
+      { x: 920, y: 50 },
+      canvasRect,
+    );
+    expect(readAutoLayoutInsertion(context)?.parentId ?? null).toBe(parentId);
+    await drag.onPointerUp(pup());
+    expect(graph.getNode('c1')?.parentId).toBe(parentId);
+  });
+
+  it('clears the destination line on return and restores the original reorder preview', async () => {
+    const { drag, graph, context, localScene, canvasRect } = setup({
+      autoLayout: true,
+      select: ['c1'],
+    });
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 500, width: 400, height: 250 },
+        children: {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          },
+        },
+      }),
+      id: 'destination',
+    });
+    press(drag, 'c1', 50, 50);
+    drag.onPointerMove(pmove(550, 50), { x: 550, y: 50 }, canvasRect);
+    expect(readAutoLayoutInsertion(context)?.enteringParent).toBe(true);
+    drag.onPointerMove(pmove(100, 50), { x: 100, y: 50 }, canvasRect);
+    expect(readAutoLayoutInsertion(context)).toBeNull();
+    expect(localScene.getEffectiveChildIds('al')).toEqual(['c2', 'c1', 'c3']);
+    await drag.onPointerUp(pcancel());
+    expect(readAutoLayoutInsertion(context)).toBeNull();
+    expect(graph.getChildIds('al')).toEqual(['c1', 'c2', 'c3']);
+  });
+
+  it.each([
+    'before release',
+    'before action admission',
+    'and is removed before action admission',
+  ] as const)(
+    'rejects a pending Auto Layout drop when its destination departs %s',
+    async (timing) => {
+      const s = setup({
+        autoLayout: true,
+        select: ['external'],
+      });
+      const { graph, context, state } = s;
+      graph.addNode({
+        ...createNode('rect', {
+          transform: { x: 500, y: 0, width: 100, height: 100 },
+        }),
+        id: 'external',
+      });
+      const harness = createStagingHarness(graph, {
+        host: { getActivePageId: () => 'page-1' },
+      });
+      context.staging = harness.staging;
+      const session = startSession(s, 'external', { x: 550, y: 50 });
+      try {
+        session.sample(at(70, 50));
+        expect(readAutoLayoutInsertion(context)?.parentId).toBe('al');
+        const startDeparture = () => {
+          const departure = harness.staging.beginDeparture({
+            pageId: 'page-1',
+            rootIds: ['al'],
+          });
+          expect(readAutoLayoutInsertion(context)).toBeNull();
+          if (timing === 'and is removed before action admission') {
+            graph.removeNode('al');
+            departure.end();
+            expect(harness.staging.isStaged('al')).toBe(false);
+          }
+        };
+        if (timing === 'before release') startDeparture();
+        else {
+          const commit = state.commit;
+          vi.spyOn(state, 'commit').mockImplementationOnce(
+            async (label, action) => {
+              await Promise.resolve();
+              startDeparture();
+              await commit(label, action);
+            },
+          );
+        }
+        await expect(session.finish()).resolves.toEqual({
+          kind: 'failed',
+          reason: 'illegal-destination',
+        });
+        expect(graph.getNode('external')?.parentId).toBeNull();
+      } finally {
+        session.cancel('pointer-cancel');
+        harness.dispose();
+      }
+    },
+  );
 
   it('walks drop targets once when leaving a reordered parent for root', () => {
     const { drag, graph, context, localScene, state, canvasRect } = setup({
@@ -782,13 +2093,20 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
   });
 
   it.each(['lock', 'instance', 'instance-ancestor'] as const)(
-    'suppresses structural slots for %s',
+    'suppresses destination insertion lines for %s',
     (restriction) => {
-      const { drag, graph, context, canvasRect } = setup({
+      const { drag, graph, context, selectedIds, canvasRect } = setup({
         autoLayout: true,
-        select: ['c1'],
+        select: [],
       });
-      press(drag, 'c1', 50, 50);
+      graph.addNode({
+        ...createNode('rect', {
+          transform: { x: 500, y: 0, width: 100, height: 100 },
+        }),
+        id: 'external',
+      });
+      selectedIds.add('external');
+      press(drag, 'external', 550, 50);
       drag.onPointerMove(pmove(70, 50), { x: 70, y: 50 }, canvasRect);
       expect(readAutoLayoutInsertion(context)).not.toBeNull();
       if (restriction === 'lock')
@@ -900,7 +2218,7 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     async ({ point, anchors, flowSlot, structuralIndex, markerX }) => {
       vi.useFakeTimers();
       try {
-        const { drag, graph, context, state, selectedIds, canvasRect } = setup({
+        const { drag, graph, context, localScene, selectedIds, canvasRect } = setup({
           autoLayout: true,
           select: [],
         });
@@ -934,33 +2252,20 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
           id: 'external',
         });
         selectedIds.add('external');
-        const commit = state.commit;
-        const observed = vi.fn(() => {
-          expect(
-            context.localScene.getEffectiveChildEntries('al')[structuralIndex]
-              ?.id,
-          ).toBe('external');
-          return readAutoLayoutInsertion(context);
-        });
-        state.commit = (...args) => {
-          observed();
-          return commit(...args);
-        };
         press(drag, 'external', 520, 50);
         drag.onPointerMove(pmove(point.x, point.y), point, canvasRect);
-        expect(readAutoLayoutInsertion(context)).toBeNull();
+        expect(localScene.getEffectiveParentId('external')).toBeNull();
+        expect(readAutoLayoutInsertion(context)).toMatchObject({
+          parentId: 'al',
+          flowSlot,
+          structuralIndex,
+          enteringParent: true,
+          segment: [
+            { x: markerX, y: 0 },
+            { x: markerX, y: 100 },
+          ],
+        });
         await drag.onPointerUp(pup());
-        expect(observed).toHaveReturnedWith(
-          expect.objectContaining({
-            parentId: 'al',
-            flowSlot,
-            structuralIndex,
-            segment: [
-              { x: markerX, y: 0 },
-              { x: markerX, y: 100 },
-            ],
-          }),
-        );
         expect(graph.getChildIds('al')[structuralIndex]).toBe('external');
         if (anchors)
           expect(graph.getChildIds('al')).toEqual([
@@ -1061,10 +2366,8 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
 
     press(drag, 'c1', 50, 50);
     drag.onPointerMove(pmove(360, 50), { x: 360, y: 50 }, canvasRect);
-    const marker = readAutoLayoutInsertion(context)!;
-    expect(marker).toMatchObject({ flowSlot: 2, structuralIndex: 4 });
+    expect(readAutoLayoutInsertion(context)).toBeNull();
     await drag.onPointerUp(pup());
-    expect(graph.getChildIds('al')[marker.structuralIndex]).toBe('c1');
 
     expect(graph.getChildIds('al')).toEqual([
       'absolute-before',
@@ -1115,6 +2418,50 @@ describe('NodeDragInteraction — reparent on dwell via LocalScene', () => {
   afterEach(() => {
     vi.useRealTimers();
     setInteractionCostRecording(false);
+  });
+
+  it.each([false, true])(
+    'falls back to the containing frame if its child shrinks before release (dwelled=%s)',
+    async (dwelled) => {
+      const s = setup({ withFrame: true, select: ['r1'] });
+      s.graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: { x: 25, y: 25, width: 140, height: 140 },
+          }),
+          id: 'nested',
+        },
+        'f1',
+      );
+      const session = startSession(s, 'r1', { x: 50, y: 50 });
+      session.sample(at(475, 75));
+      if (dwelled) vi.advanceTimersByTime(50);
+      expect(s.localScene.getEffectiveParentId('r1')).toBe(
+        dwelled ? 'nested' : null,
+      );
+
+      s.graph.updateComponent('nested', 'transform', { width: 75 });
+      await session.finish();
+      expect(s.graph.getNode('r1')?.parentId).toBe('f1');
+    },
+  );
+
+  it('does not briefly enter an outdated frame when dwell expires', async () => {
+    const s = setup({ withFrame: true, select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+    session.sample(at(475, 75));
+    s.graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 450, y: 0, width: 300, height: 300 },
+      }),
+      id: 'front',
+    });
+
+    vi.advanceTimersByTime(50);
+    expect(s.localScene.getEffectiveParentId('r1')).toBeNull();
+    vi.advanceTimersByTime(50);
+    expect(s.localScene.getEffectiveParentId('r1')).toBe('front');
+    session.cancel('pointer-cancel');
   });
 
   it('keeps a frame label on its live top edge when dragging it out after nesting', async () => {
@@ -1460,16 +2807,14 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
   });
 
   it('previews the drop order and displaced siblings together before committing that order', async () => {
-    const { drag, presence, graph, canvasRect, localScene, rec } = setup({
+    const { drag, presence, graph, context, canvasRect, localScene, rec } = setup({
       autoLayout: true,
       select: ['c1'],
     });
 
-    // Grab c1 at its center (world 50,50), drag right so its parent-local target
-    // (200) sits past c2's midpoint (160) but before c3's midpoint (270). The
-    // midpoint reorder lands c1 between them → merged order [c2, c1, c3].
+    // Advance 100px to pass the first slot boundary and stop before the second.
     press(drag, 'c1', 50, 50);
-    drag.onPointerMove(pmove(250, 50), { x: 250, y: 50 }, canvasRect);
+    drag.onPointerMove(pmove(150, 50), { x: 150, y: 50 }, canvasRect);
 
     expect(localScene.isReordered('c1')).toBe(true);
     expect(graph.getChildIds('al')).toEqual(['c1', 'c2', 'c3']);
@@ -1477,23 +2822,22 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
     expect(previewOrder).toEqual(['c2', 'c1', 'c3']);
     const ov = presence.current!.overrides;
 
-    // The single presence publish carries the dragged node AND every displaced
-    // sibling — not the dragged node alone.
+    // The carried node and displaced sibling move. The sibling already
+    // occupying its resolved slot keeps its existing body and needs no write.
     expect(ov.has('c1')).toBe(true);
     expect(ov.has('c2')).toBe(true);
-    expect(ov.has('c3')).toBe(true);
+    expect(ov.has('c3')).toBe(false);
 
     // Reflowed flow of the merged order [c2, c1, c3] (gap 10, no padding):
     //   c2 → local x 0, c1 → local x 110, c3 → local x 220.
     // The DISPLACED siblings sit at their resolved flow slots — opening a gap.
     expect(ov.get('c2')!.transform).toMatchObject({ x: 0, y: 0 });
-    expect(ov.get('c3')!.transform).toMatchObject({ x: 220, y: 0 });
+    expect(
+      drawnSceneRead(context).graph.getNode('c3')?.components.transform,
+    ).toMatchObject({ x: 220, y: 0 });
 
-    // The DRAGGED node keeps its cursor-following float (NOT a flow slot): it
-    // floats over the gap its target slot opens. Grab cursor (50,50), node start
-    // world (0,0) → drag delta to (250,50) means target world (200,0); local to
-    // frame at origin = (200,0). It is NOT pinned to its flow slot x=220.
-    expect(ov.get('c1')!.transform!.x).toBe(200);
+    // The dragged node follows the cursor while its target slot starts at x=110.
+    expect(ov.get('c1')!.transform!.x).toBe(100);
     expect(ov.get('c1')!.transform!.y).toBe(0);
 
     // Graph transforms untouched mid-drag.
@@ -3409,6 +4753,169 @@ describe('Move readout while the spatial index is behind the canonical scene', (
 });
 
 describe('cursor-driven drag parenting', () => {
+  it.each([
+    { mode: 'Move', secondX: 60, expected: 'nested' },
+    { mode: 'Move', secondX: 200, expected: 'f1' },
+    { mode: 'Duplicate', secondX: 60, expected: 'nested' },
+    { mode: 'Duplicate', secondX: 200, expected: 'f1' },
+  ] as const)(
+    'lands the whole $mode selection in $expected using its combined size',
+    async ({ mode, secondX, expected }) => {
+      const s = setup({ withFrame: true, second: true, select: ['r1', 'r2'] });
+      s.graph.updateComponent('r1', 'transform', { width: 40, height: 40 });
+      s.graph.updateComponent('r2', 'transform', {
+        x: secondX,
+        width: 40,
+        height: 40,
+      });
+      s.graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: { x: 25, y: 25, width: 130, height: 100 },
+          }),
+          id: 'nested',
+        },
+        'f1',
+      );
+      const session = startSession(s, 'r1', { x: 30, y: 30 }, ['r1', 'r2']);
+      session.sample(inMode(mode, 475, 75));
+      const outcome = await session.finish();
+      expect(outcome.kind).toBe('committed');
+      if (outcome.kind !== 'committed') return;
+      expect(
+        outcome.rootIds.map((id) => s.graph.getNode(id)?.parentId),
+      ).toEqual([expected, expected]);
+    },
+  );
+
+  it.each([
+    { rotation: 0, expected: 'nested' },
+    { rotation: 45, expected: 'f1' },
+  ])(
+    'chooses $expected from the size in a frame rotated $rotation degrees',
+    async ({ rotation, expected }) => {
+      const s = setup({ withFrame: true, select: ['r1'] });
+      s.graph.updateComponent('r1', 'transform', {
+        width: 120,
+        height: 10,
+        rotation: 45,
+      });
+      s.graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: { x: 25, y: 25, width: 100, height: 100, rotation },
+          }),
+          id: 'nested',
+        },
+        'f1',
+      );
+      const session = startSession(s, 'r1', { x: 70, y: 15 });
+      session.sample(at(475, 75));
+      await session.finish();
+      expect(s.graph.getNode('r1')?.parentId).toBe(expected);
+    },
+  );
+
+  it('lets a page-level frame in a section accept an oversized layer', async () => {
+    const s = setup({ withFrame: true, select: ['r1'] });
+    s.graph.addNode({
+      ...createNode('section', {
+        transform: { x: 350, width: 500, height: 350 },
+      }),
+      id: 'section',
+    });
+    s.graph.moveNode('f1', 'section');
+    s.graph.updateComponent('f1', 'transform', { x: 50, width: 75 });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+    session.sample(at(450, 50));
+    await session.finish();
+    expect(s.graph.getNode('r1')?.parentId).toBe('f1');
+  });
+
+  it('uses the size drawn at the start of the drag for a nested destination', async () => {
+    const s = setup({ withFrame: true, select: ['r1'] });
+    s.graph.addNode(
+      {
+        ...createNode('frame', {
+          transform: { x: 25, y: 25, width: 125, height: 125 },
+        }),
+        id: 'nested',
+      },
+      'f1',
+    );
+    s.localScene
+      .forOwner('layout', { role: 'derived-background' })
+      .overrideNode('r1', { transform: { width: 150 } });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+    session.sample(at(475, 75));
+    await session.finish();
+    expect(s.graph.getNode('r1')?.parentId).toBe('f1');
+  });
+
+  it.each([
+    { x: 450, width: 50, expected: 'nested' },
+    { x: 450, width: 120, expected: 'f1' },
+    { x: 520, width: 50, expected: 'f1' },
+  ])(
+    'looks through a group and lands in $expected at x=$x with width=$width',
+    async ({ x, width, expected }) => {
+      const s = setup({ withFrame: true, select: ['r1'] });
+      s.graph.updateComponent('r1', 'transform', { width, height: 50 });
+      s.graph.addNode(
+        {
+          ...createNode('group', { transform: { width: 200, height: 150 } }),
+          id: 'group',
+        },
+        'f1',
+      );
+      s.graph.addNode(
+        {
+          ...createNode('frame', { transform: { width: 100, height: 100 } }),
+          id: 'nested',
+        },
+        'group',
+      );
+      s.graph.addNode(
+        {
+          ...createNode('rect', {
+            transform: { x: 155, width: 45, height: 140 },
+          }),
+          id: 'group-sibling',
+        },
+        'group',
+      );
+      const session = startSession(s, 'r1', { x: 35, y: 35 });
+      session.sample(at(x, 50));
+      await session.finish();
+      expect(s.graph.getNode('r1')?.parentId).toBe(expected);
+    },
+  );
+
+  it('lets a grouped layer move freely within its current group', async () => {
+    const s = setup({ withFrame: true, select: ['r1'] });
+    s.graph.addNode(
+      {
+        ...createNode('group', {
+          transform: { x: 25, y: 25, width: 200, height: 150 },
+        }),
+        id: 'group',
+      },
+      'f1',
+    );
+    s.graph.moveNode('r1', 'group');
+    const session = startSession(s, 'r1', { x: 475, y: 75 });
+    session.sample({
+      pointerWorld: { x: 490, y: 85 },
+      modifiers: { ...MOVE_MODIFIERS, snapBypass: true },
+    });
+    await session.finish();
+    expect(s.graph.getNode('r1')?.parentId).toBe('group');
+    expect(s.graph.getNode('r1')?.components.transform).toMatchObject({
+      x: 25,
+      y: 20,
+    });
+  });
+
   it('enters by the grip cursor even when most of the box stays outside', async () => {
     const s = setup({ withFrame: true, select: ['r1'] });
     s.graph.updateComponent('r1', 'transform', { width: 1000 });
@@ -3768,5 +5275,78 @@ it('publishes a single coherent reorder for Auto Layout siblings', () => {
     expect(publish.mock.calls[0]![0].reorders).toHaveLength(3);
   } finally {
     session.cancel('pointer-cancel');
+  }
+});
+
+it('drops the active guide when a snap target departs and restores it when the target returns', () => {
+  const s = setup();
+  s.graph.addNode({
+    ...createNode('rect', {
+      transform: { x: 200, y: 180, width: 100, height: 100 },
+    }),
+    id: 'target',
+  });
+  const harness = createStagingHarness(s.graph, {
+    host: { getActivePageId: () => 'page-1' },
+  });
+  s.context.staging = harness.staging;
+  const session = startSession(s, 'r1', { x: 50, y: 50 });
+  try {
+    const sources = () =>
+      s.snapGuides.getGuides().filter((x) => x.sourceId === 'target');
+    session.sample(at(239, 52));
+    expect(sources().length).toBeGreaterThan(0);
+    const old = s.graph.getVersion();
+    const departing = harness.staging.beginDeparture({
+      pageId: 'page-1',
+      rootIds: ['target'],
+    });
+    expect(harness.staging.isStaged('target')).toBe(true);
+    expect(s.graph.getVersion()).toBe(old);
+    const staleAtRest = sources();
+    session.sample(at(238, 53));
+    const staleAfterMotion = sources();
+    expect([staleAtRest, staleAfterMotion]).toEqual([[], []]);
+    departing.end();
+    session.sample(at(239, 52));
+    expect(sources().length).toBeGreaterThan(0);
+  } finally {
+    session.cancel('pointer-cancel');
+    harness.dispose();
+  }
+});
+it('drops a projected Hug guide when another owner resizes a layout input', () => {
+  const s = setup({ autoLayout: true, select: ['c1'] });
+  s.graph.removeNode('c3');
+  const layout = s.graph.getNode('al')!.components.children!.flexLayout!;
+  s.graph.updateComponent('al', 'children', {
+    flexLayout: {
+      ...layout,
+      sizing: { horizontal: 'hug', vertical: 'hug' },
+      padding: { ...layout.padding, right: 17 },
+    },
+  });
+  materializeSceneGeometry(s.graph, ['c1', 'c2', 'al']);
+  const drag = startSession(s, 'c1', { x: 50, y: 50 });
+  const remote = s.localScene.forOwner(Symbol('remote resize'));
+  const guides = () =>
+    s.snapGuides
+      .getGuides()
+      .filter(({ axis, sourceId }) => axis === 'x' && sourceId === 'al')
+      .map((g) => g.value);
+  try {
+    drag.sample(at(276, 160));
+    drag.sample(at(166, 165));
+    expect(guides()).toEqual([117]);
+    remote.overrideNode('c1', { appearance: { opacity: 0.9 } });
+    expect(guides()).toEqual([117]);
+    remote.overrideNode('c2', { transform: { width: 130 } });
+    const immediatelyAfterResize = guides();
+    drag.sample(at(196, 165));
+    expect(guides()).toEqual([147]);
+    expect(immediatelyAfterResize).not.toContain(117);
+  } finally {
+    remote.clear();
+    drag.cancel('pointer-cancel');
   }
 });

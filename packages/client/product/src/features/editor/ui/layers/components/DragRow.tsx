@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import { DraggableRow } from '@/shared/components/DraggableRow';
@@ -13,9 +13,6 @@ export interface LayersDragRowProps {
   isDropTarget?: boolean;
   insertLineBefore?: boolean;
   insertLineAfter?: boolean;
-  /** Position in the whole tree — see `LayersRowProps`. Scalars, so memo holds. */
-  posInSet?: number;
-  setSize?: number;
 }
 
 /**
@@ -31,9 +28,9 @@ export const LayersDragRow = memo(function LayersDragRow({
   isDropTarget,
   insertLineBefore,
   insertLineAfter,
-  posInSet,
-  setSize,
 }: LayersDragRowProps) {
+  // One address per layer, so a drop-line change does not re-render the body.
+  const target = useMemo(() => nodeSceneTarget(nodeId), [nodeId]);
   return (
     <DraggableRow
       id={nodeId}
@@ -43,13 +40,11 @@ export const LayersDragRow = memo(function LayersDragRow({
       insertLineAfter={insertLineAfter}
     >
       <LayersRow
-        target={nodeSceneTarget(nodeId)}
+        target={target}
         node={node}
         depth={depth}
         hasChildren={hasChildren}
         isDropTarget={isDropTarget}
-        posInSet={posInSet}
-        setSize={setSize}
       />
     </DraggableRow>
   );

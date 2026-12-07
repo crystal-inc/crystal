@@ -328,11 +328,16 @@ impl LocalAiProcessState {
 
     fn write(&self, frame: &Value) -> Result<(), String> {
         validate_frame(frame)?;
-        let mut encoded = serde_json::to_vec(frame).map_err(|_| "LOCAL_AI_INVALID_FRAME")?;
+        let encoded = serde_json::to_vec(frame).map_err(|_| "LOCAL_AI_INVALID_FRAME")?;
+        let editor_token = if frame["payload"]["kind"] == "editor-response" { frame["payload"]["requestToken"].as_str() } else { None };
+        self.write_encoded(encoded, editor_token)
+    }
+
+    /// One encoded frame (without its newline) onto the helper's stdin.
+    fn write_encoded(&self, mut encoded: Vec<u8>, editor_token: Option<&str>) -> Result<(), String> {
         if encoded.len() > MAX_FRAME_BYTES { return Err("LOCAL_AI_FRAME_TOO_LARGE".into()); }
         encoded.push(b'\n');
         let stdin = lock(&self.inner).stdin.clone().ok_or("LOCAL_AI_UNAVAILABLE")?;
-        let editor_token = if frame["payload"]["kind"] == "editor-response" { frame["payload"]["requestToken"].as_str() } else { None };
         let write_progress = editor_token.and_then(|token| observe_editor(&self.inner, |diagnostics| diagnostics.write_wait(token)));
         let mut stdin = stdin.lock().unwrap_or_else(|error| error.into_inner());
         // Atomic only while holding stdin: no lock inversion with principal replay.
@@ -378,6 +383,26 @@ impl LocalAiProcessState {
     /// One request whose reply is the helper's payload as sent, an `error` and its code included.
     pub async fn request_raw(&self, payload: Value) -> Result<Value, String> {
         self.request_with(payload, true).await
+    }
+
+    /// The editor's answer to `token`, forwarded as the JSON text it sent: a
+    /// whole-document snapshot is never rebuilt as a value tree here.
+    pub async fn editor_response(&self, token: String, library_id: Option<String>, answer: EditorAnswer, json: Vec<u8>) -> Result<Value, String> {
+        self.ensure().await?;
+        let frame = editor_response_frame(&self.request_id(), &token, library_id.as_deref(), answer, &json)?;
+        let request_id = frame.0;
+        let (sender, receiver) = mpsc::channel();
+        lock(&self.inner).pending.insert(request_id.clone(), Pending::Single(sender));
+        if let Err(error) = self.write_encoded(frame.1, Some(&token)) {
+            lock(&self.inner).pending.remove(&request_id);
+            observe_editor(&self.inner, |diagnostics| diagnostics.finish(&token, "write-failed"));
+            return Err(error);
+        }
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            receiver.recv_timeout(Duration::from_secs(120)).map_err(|_| "LOCAL_AI_TIMEOUT".to_owned())
+        }).await.map_err(|_| "LOCAL_AI_UNAVAILABLE".to_owned());
+        observe_editor(&self.inner, |diagnostics| diagnostics.finish(&token, if matches!(&result, Ok(Ok(Ok(_)))) { "replied" } else { "reply-failed" }));
+        result??
     }
 
     async fn request_with(&self, payload: Value, raw: bool) -> Result<Value, String> {
@@ -528,6 +553,43 @@ fn replay_principal(state: &mut Inner, generation: u64) {
 
 impl Drop for LocalAiProcessState {
     fn drop(&mut self) { self.shutdown(); }
+}
+
+/// Which of the editor's two answers the JSON body is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorAnswer {
+    Result,
+    Error,
+}
+
+/// The frame carrying an editor answer, spliced from its JSON text. The text
+/// is checked to be one JSON value (not `null`) without building it.
+pub(crate) fn editor_response_frame(request_id: &str, token: &str, library_id: Option<&str>, answer: EditorAnswer, json: &[u8]) -> Result<(String, Vec<u8>), String> {
+    let invalid = |why: &str| format!("LOCAL_AGENT_INVALID_EDITOR_RESPONSE_{why}");
+    if token.is_empty() || token.len() > 512 || library_id.is_some_and(|id| id.is_empty() || id.len() > 512) {
+        return Err(invalid("ROUTING"));
+    }
+    // Frames are newline-delimited; JSON escapes these inside strings, so a raw one would split the frame.
+    if json.iter().any(|byte| matches!(byte, b'\n' | b'\r')) { return Err(invalid("NEWLINE")); }
+    let text = std::str::from_utf8(json).map_err(|_| invalid("UTF8"))?.trim();
+    if text.is_empty() || text == "null" { return Err(invalid("EMPTY")); }
+    serde_json::from_str::<serde::de::IgnoredAny>(text).map_err(|_| invalid("JSON"))?;
+    let quote = |value: &str| serde_json::to_string(value).unwrap_or_default();
+    let (result, error) = match answer {
+        EditorAnswer::Result => (text, "null"),
+        EditorAnswer::Error => ("null", text),
+    };
+    let library = library_id.map_or(String::new(), |id| format!(",\"libraryId\":{}", quote(id)));
+    let mut frame = Vec::with_capacity(text.len() + 256);
+    frame.extend_from_slice(format!(
+        "{{\"version\":1,\"requestId\":{},\"sequence\":0,\"payload\":{{\"kind\":\"editor-response\",\"requestToken\":{}{library},\"result\":",
+        quote(request_id), quote(token),
+    ).as_bytes());
+    frame.extend_from_slice(result.as_bytes());
+    frame.extend_from_slice(b",\"error\":");
+    frame.extend_from_slice(error.as_bytes());
+    frame.extend_from_slice(b"}}");
+    Ok((request_id.to_owned(), frame))
 }
 
 #[cfg(test)]

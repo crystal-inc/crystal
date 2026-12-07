@@ -28,6 +28,7 @@ import {
 import { TokenEditorPopover } from '@/features/tokens/panel/editor/TokenEditorPopover';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { selectionColorStopId } from '@/features/editor/core/operations/selection-colors/selectionColorStopId';
+import { SelectionColorRows } from './SelectionColorRows';
 
 interface OpenColor {
   readonly entry: SelectionColor;
@@ -84,6 +85,7 @@ function SelectionColorsContent({
     anchor: HTMLElement,
     tab: OpenColor['tab'],
   ) => {
+    if (binding.pending) return;
     binding.cancel();
     setOpen({
       entry,
@@ -104,25 +106,33 @@ function SelectionColorsContent({
     open?.entry.occurrences.some((original) =>
       selectionColorOccurrenceMatches(original, occurrence),
     ) ?? false;
-  const liveEntry = binding.colors.find((entry) =>
-    entry.occurrences.some(isEdited),
-  );
+  const liveEntry = open
+    ? binding.colors.find((entry) => entry.occurrences.some(isEdited))
+    : undefined;
   const colors = open
-    ? [...binding.colorsForPinned(open.entry)]
-    : [...binding.colors];
-  if (open)
-    colors.splice(Math.max(0, open.rowIndex), 0, {
-      ...open.entry,
-      kind: liveEntry?.kind ?? open.entry.kind,
-      boundPath: liveEntry?.boundPath ?? null,
-      paint: open.paint,
-      opacity: open.opacity,
-    });
+    ? binding
+        .colorsForPinned(open.entry)
+        .toSpliced(Math.max(0, open.rowIndex), 0, {
+          ...open.entry,
+          kind: liveEntry?.kind ?? open.entry.kind,
+          boundPath: liveEntry?.boundPath ?? null,
+          paint: open.paint,
+          opacity: open.opacity,
+        })
+    : binding.colors;
   return (
     <Properties.Section label='Selection colors'>
-      <div ref={rows}>
-        <Properties.Stack gap='1'>
-          {colors.map((entry, index) => {
+      <div ref={rows} aria-busy={binding.pending}>
+        <SelectionColorRows
+          colors={colors}
+          pinnedIndex={
+            open
+              ? Math.max(0, Math.min(open.rowIndex, colors.length - 1))
+              : null
+          }
+        >
+          {(entry, index) => {
+            const canEdit = !binding.pending || open?.entry.key === entry.key;
             const label =
               entry.boundPath ??
               (entry.paint.type === 'solid'
@@ -133,6 +143,7 @@ function SelectionColorsContent({
                 ? effectiveSolidOpacity(entry.paint.color, entry.opacity)
                 : entry.opacity;
             const changeOpacity = (value: number) => {
+              if (!canEdit) return;
               if (entry.paint.type !== 'solid' || entry.boundPath !== null)
                 binding.change(entry, entry.paint, value / 100);
               else {
@@ -152,6 +163,7 @@ function SelectionColorsContent({
                 <div
                   role='group'
                   aria-label={`Selection color ${index + 1}`}
+                  aria-disabled={!canEdit || undefined}
                   className='grid min-w-0 grid-cols-[minmax(0,1fr)_64px]'
                 >
                   <InputRow className='min-w-0 mr-2'>
@@ -205,7 +217,9 @@ function SelectionColorsContent({
                       max={100}
                       onChange={changeOpacity}
                       editBinding={{
-                        begin: () => binding.begin(entry),
+                        begin: () => {
+                          if (canEdit) binding.begin(entry);
+                        },
                         write: changeOpacity,
                         end: binding.end,
                         cancel: binding.cancel,
@@ -215,8 +229,8 @@ function SelectionColorsContent({
                 </div>
               </Properties.Field>
             );
-          })}
-        </Properties.Stack>
+          }}
+        </SelectionColorRows>
       </div>
       {open && (
         <EditorColorPickerPopover

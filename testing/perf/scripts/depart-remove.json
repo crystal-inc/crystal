@@ -1,0 +1,10 @@
+{
+  "id": "depart-remove",
+  "scene": "mixed-1506",
+  "fixture": "flex-page",
+  "steps": [
+    { "kind": "depart-remove", "phase": "depart", "rootId": "section-1", "nodesPerPart": 4 },
+    { "kind": "settle", "phase": "depart", "maxFrames": 30 },
+    { "kind": "idle", "phase": "idle", "frames": 30 }
+  ]
+}

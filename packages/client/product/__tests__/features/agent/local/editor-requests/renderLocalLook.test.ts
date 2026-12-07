@@ -18,6 +18,7 @@ import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
 import {
   collectLookImages,
   renderLocalLook,
+  type RenderLookOffThread,
 } from '@/features/agent/local/editor-requests/renderLocalLook';
 import {
   crystalPage,
@@ -1158,4 +1159,29 @@ it('names each program past the program limit of a look as not drawn', async () 
       })),
   );
   expect(LocalAgentRenderResultSchema.safeParse(result).success).toBe(true);
+});
+
+it.each([
+  ['fails', async () => { throw new Error('Worker boot failed'); }],
+  ['is unavailable', async () => ({
+    op: 'render' as const, ok: false as const, reason: 'renderer-unavailable' as const, detail: 'no worker',
+  })],
+])('renders on the canvas thread when the native worker %s, including callers without a signal', async (_case, answer) => {
+  const { rasterizer, rasterize } = fakeRasterizer();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const offThread = vi.fn<RenderLookOffThread>(async (_request, _editor, signal) => {
+    expect(signal.aborted).toBe(false);
+    return answer();
+  });
+  try {
+    const result = await renderLocalLook(request(`<Frame id="r" w={2} h={2} ${RED}/>`, ['r']), {
+      provider: fixedGlyphProvider, rasterizer, images: async () => undefined, fonts: noFonts,
+      renderOffThread: offThread,
+    });
+    if (!result.ok) throw new Error(result.detail);
+    expect(offThread).toHaveBeenCalledOnce();
+    expect(rasterize).toHaveBeenCalledOnce();
+  } finally {
+    warn.mockRestore();
+  }
 });

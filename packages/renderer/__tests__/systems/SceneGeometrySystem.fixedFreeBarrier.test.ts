@@ -255,7 +255,6 @@ describe('fixed FREE parent barrier full-output oracle', () => {
   it('returns to the fast path between independent conservative projection causes', () => {
     const causes = [
       'editing',
-      'tokens',
       'viewport',
       'presence',
       'localScene',
@@ -277,7 +276,6 @@ describe('fixed FREE parent barrier full-output oracle', () => {
         const dirty = drain(a.graph);
         try {
           if (cause === 'editing') a.setEditing('c');
-          if (cause === 'tokens') Object.assign(dirty, { tokens: true });
           if (cause === 'viewport') Object.assign(dirty, { viewport: true });
           if (cause === 'presence') {
             a.setPresence(true);

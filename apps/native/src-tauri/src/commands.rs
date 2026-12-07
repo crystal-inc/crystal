@@ -485,13 +485,52 @@ pub async fn frame_commit(
     log_first_command("frame_commit");
     let bytes = raw_body(&request)?;
     let host = clone_output_host(state.inner(), &request)?;
+    let camera_generation = request.headers().get("x-crystal-camera-generation")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or_default();
     let bytes = tauri::async_runtime::spawn_blocking(move || {
-        host.frame_commit_presented(bytes)
+        host.frame_commit_presented_in_camera_scope(bytes, camera_generation)
             .map_err(|_| "host dead".to_string())
     })
     .await
     .map_err(|_| "host dead".to_string())??;
     Ok(Response::new(bytes))
+}
+
+/// A disposable camera sample for presentation while the renderer is busy.
+/// The ordered commit still owns the canonical camera and every scene change.
+#[tauri::command]
+pub fn offer_camera_presentation(
+    request: Request<'_>,
+    state: State<'_, AppState>,
+    owner: &str,
+    sequence: u64,
+    camera_generation: u32,
+    camera: [f32; 6],
+) -> Result<(), String> {
+    let host = clone_output_host(state.inner(), &request)?;
+    host.set_camera_presentation_pose(canvas_owner(owner)?, sequence, camera_generation, camera);
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn sync_camera_gesture(
+    app: tauri::AppHandle,
+    request: Request<'_>,
+    state: State<'_, AppState>,
+    owner: &str,
+    camera_generation: u32,
+    receipt: Option<crate::platform::macos::camera_gesture::Receipt>,
+) -> Result<(), String> {
+    use tauri::Manager;
+    let host = clone_output_host(state.inner(), &request)?;
+    let owner = canvas_owner(owner)?;
+    if let Some(routes) = app.try_state::<crate::platform::macos::camera_gesture::GestureRoutes>() {
+        routes.sync(&host, owner, camera_generation, receipt);
+    }
+    Ok(())
 }
 
 /// The same Mach host clock that timestamps displayed Metal drawables.
@@ -1023,94 +1062,6 @@ fn frame_pdf_export(outcome: PdfExportOutcome) -> Vec<u8> {
 
 // ── canvas geometry (layer frame only; main-thread hop) ──────────────────────
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum ToolbarGlassRole {
-    Bar,
-    Selection,
-    Auxiliary,
-    TabBlur,
-}
-
-#[derive(Clone, Debug, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ToolbarGlassRect {
-    pub(crate) role: ToolbarGlassRole,
-    pub(crate) x: f64,
-    pub(crate) y: f64,
-    pub(crate) width: f64,
-    pub(crate) height: f64,
-    pub(crate) corner_radius: f64,
-}
-
-fn normalize_toolbar_glass_rects(rects: Vec<ToolbarGlassRect>) -> Vec<ToolbarGlassRect> {
-    let mut bar = None;
-    let mut selection = None;
-    let mut auxiliary = None;
-    let mut tab_blur = None;
-
-    for rect in rects {
-        match rect.role {
-            ToolbarGlassRole::Bar => bar = Some(rect),
-            ToolbarGlassRole::Selection => selection = Some(rect),
-            ToolbarGlassRole::Auxiliary => auxiliary = Some(rect),
-            ToolbarGlassRole::TabBlur => tab_blur = Some(rect),
-        }
-    }
-
-    [bar, selection, auxiliary, tab_blur]
-        .into_iter()
-        .flatten()
-        .collect()
-}
-
-/// Keeps AppKit glass capsules aligned with their HTML controls. The response
-/// waits for the main-thread update so CSS is cleared only after native glass
-/// actually exists.
-#[tauri::command]
-pub async fn set_toolbar_glass_rects(
-    app: tauri::AppHandle,
-    rects: Vec<ToolbarGlassRect>,
-    viewport_h: f64,
-) -> Result<String, String> {
-    log_first_command("set_toolbar_glass_rects");
-    let rects = normalize_toolbar_glass_rects(rects);
-    #[cfg(target_os = "macos")]
-    {
-        let handle = app.clone();
-        let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        app.run_on_main_thread(move || {
-            let result = (|| {
-                let window = handle
-                    .get_webview_window("main")
-                    .ok_or_else(|| "main window unavailable".to_string())?;
-                let app_state = handle.state::<AppState>();
-                let mut state = app_state
-                    .toolbar_glass
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner());
-                Ok(crate::platform::macos::toolbar_glass::update(
-                    &window, &mut state, &rects, viewport_h,
-                )
-                .as_str()
-                .to_string())
-            })();
-            let _ = tx.send(result);
-        })
-        .map_err(|error| error.to_string())?;
-        tauri::async_runtime::spawn_blocking(move || {
-            rx.recv().map_err(|error| error.to_string())?
-        })
-        .await
-        .map_err(|error| error.to_string())?
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (app, rects, viewport_h);
-        Ok("unavailable".to_string())
-    }
-}
-
 /// Tickets address both an output lifetime and one activation within it. The
 /// main output has lifetime zero because its activity survives WebView reloads.
 fn canvas_owner(owner: &str) -> Result<(u64, u64), String> {
@@ -1210,6 +1161,9 @@ pub async fn set_canvas_active(
                 // Admission follows the accepted owner transition. A stale
                 // release must not suspend a replacement's render host either.
                 if let Some(render) = render {
+                    render.set_camera_presentation_owner(
+                        ticket.as_deref().map(canvas_owner).transpose()?,
+                    );
                     let _ = render.set_resource_active(active);
                 }
                 #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -1896,9 +1850,6 @@ mod tests {
             native_profile_trace: Mutex::new(None),
             #[cfg(debug_assertions)]
             native_trace_lifecycle: Arc::new(Mutex::new(())),
-            toolbar_glass: Mutex::new(
-                crate::platform::macos::toolbar_glass::ToolbarGlassState::new(),
-            ),
         });
 
         let acknowledged = spawn_gated_registration(kind, Arc::clone(&state), 1);
@@ -1953,65 +1904,6 @@ mod tests {
     fn register_rgba_waits_for_real_render_thread_ack_and_propagates_host_dead() {
         registration_command_waits_for_real_render_thread_ack_and_propagates_death(
             RegistrationCase::Rgba,
-        );
-    }
-
-    fn toolbar_rect(role: ToolbarGlassRole, x: f64) -> ToolbarGlassRect {
-        ToolbarGlassRect {
-            role,
-            x,
-            y: 2.0,
-            width: 3.0,
-            height: 4.0,
-            corner_radius: 5.0,
-        }
-    }
-
-    #[test]
-    fn toolbar_glass_rect_deserializes_camel_case_role_and_corner_radius() {
-        let rect: ToolbarGlassRect = serde_json::from_str(
-            r#"{"role":"selection","x":1,"y":2,"width":3,"height":4,"cornerRadius":5}"#,
-        )
-        .expect("valid toolbar glass rect");
-
-        assert_eq!(rect.role, ToolbarGlassRole::Selection);
-        assert_eq!(rect.corner_radius, 5.0);
-    }
-
-    #[test]
-    fn tab_blur_rect_deserializes_as_its_own_native_surface_role() {
-        let rect: ToolbarGlassRect = serde_json::from_str(
-            r#"{"role":"tabBlur","x":1,"y":2,"width":138,"height":10,"cornerRadius":0}"#,
-        )
-        .expect("valid tab blur rect");
-
-        assert_eq!(rect.role, ToolbarGlassRole::TabBlur);
-        assert_eq!(rect.height, 10.0);
-        assert_eq!(rect.corner_radius, 0.0);
-    }
-
-    #[test]
-    fn normalize_toolbar_glass_rects_keeps_last_rect_per_role_in_stable_role_order() {
-        let rects = vec![
-            toolbar_rect(ToolbarGlassRole::Auxiliary, 10.0),
-            toolbar_rect(ToolbarGlassRole::Bar, 20.0),
-            toolbar_rect(ToolbarGlassRole::Selection, 30.0),
-            toolbar_rect(ToolbarGlassRole::Bar, 40.0),
-            toolbar_rect(ToolbarGlassRole::TabBlur, 50.0),
-        ];
-
-        let normalized = normalize_toolbar_glass_rects(rects);
-        assert_eq!(
-            normalized
-                .iter()
-                .map(|rect| (rect.role, rect.x))
-                .collect::<Vec<_>>(),
-            vec![
-                (ToolbarGlassRole::Bar, 40.0),
-                (ToolbarGlassRole::Selection, 30.0),
-                (ToolbarGlassRole::Auxiliary, 10.0),
-                (ToolbarGlassRole::TabBlur, 50.0),
-            ]
         );
     }
 

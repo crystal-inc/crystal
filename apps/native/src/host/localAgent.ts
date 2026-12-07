@@ -1,3 +1,4 @@
+import { beginLookDelivery } from './agent-look/lookResponseWire';
 import {
   LOCAL_AGENT_LIMITS,
   LocalAgentDocumentCommitSchema,
@@ -39,7 +40,8 @@ type EditorDiagnosticPhase = 'webview-received' | 'work-stage' | 'handler-aborte
 
 type NativeInvoke = (
   command: string,
-  args?: Record<string, unknown>,
+  args?: Record<string, unknown> | Uint8Array,
+  options?: { headers: Record<string, string> },
 ) => Promise<unknown>;
 type NativeChannel = { onmessage: (value: unknown) => void };
 type ChannelFactory = (onmessage: (value: unknown) => void) => NativeChannel;
@@ -161,6 +163,8 @@ export function createNativeLocalAgentHost(
   const agentParts = createLocalAgentUpdateAssembler();
   /** The one handler answering the helper's editor requests, or none. */
   let editorHandler: EditorRequestHandler | null = null;
+  // The WebView can hot-reload against a dev binary that still uses named args.
+  let usesNamedEditorResponses = false;
   /** Owned in-flight requests only; completed and cancelled tokens retain no state. */
   const editorWork = new Map<
     string,
@@ -199,7 +203,7 @@ export function createNativeLocalAgentHost(
     libraryId: string | undefined,
     op: LocalAgentEditorRequest['op'] | null,
     answer:
-      | { result: LocalAgentEditorResult }
+      | { result: LocalAgentEditorResult; json?: Uint8Array }
       | { error: LocalAgentEditorError },
     routing: { ownerId?: string; action?: string } = {},
     onPosted?: (ok: boolean) => void,
@@ -212,12 +216,38 @@ export function createNativeLocalAgentHost(
       answer: 'result' in answer ? 'result' : answer.error.code,
     });
     devTrace('design-agent.local-editor-response-posting', metadata);
-    void invoke('local_agent_editor_response', {
-      requestToken,
-      ...(libraryId ? { libraryId } : {}),
-      result: 'result' in answer ? answer.result : null,
-      error: 'error' in answer ? answer.error : null,
-    })
+    const command = 'local_agent_editor_response';
+    const post = async () => {
+      if (!usesNamedEditorResponses) {
+        // Raw JSON avoids rebuilding a whole-document value on the app's main thread.
+        const bytes = ('result' in answer ? answer.json : undefined) ??
+          new TextEncoder().encode(JSON.stringify('result' in answer ? answer.result : answer.error));
+        try {
+          await invoke(command, bytes, {
+            headers: {
+              'x-crystal-request-token': requestToken,
+              'x-crystal-answer': 'result' in answer ? 'result' : 'error',
+              ...(libraryId ? { 'x-crystal-library-id': libraryId } : {}),
+            },
+          });
+          return;
+        } catch (error) {
+          // Tauri rejected the bytes before dispatch. Retrying an error from
+          // inside the handler could otherwise post the same answer twice.
+          const legacyError = `invalid args \`requestToken\` for command \`${command}\`: ` +
+            `command ${command} expected a value for key requestToken but the IPC call used a bytes payload`;
+          if (errorDetail(error) !== legacyError) throw error;
+          usesNamedEditorResponses = true;
+        }
+      }
+      await invoke(command, {
+        requestToken,
+        ...(libraryId ? { libraryId } : {}),
+        result: 'result' in answer ? answer.result : null,
+        error: 'error' in answer ? answer.error : null,
+      });
+    };
+    void post()
       .then(() => {
         devTrace('design-agent.local-editor-response-posted', metadata);
         onPosted?.(true);
@@ -348,7 +378,9 @@ export function createNativeLocalAgentHost(
     editorWork.set(requestToken, work);
     pendingEditorRequests.set(ownerKey, (pendingEditorRequests.get(ownerKey) ?? 0) + 1);
     const bounded = AbortSignal.any([signal, work.controller.signal]);
+    const delivery = parsed.data.op === 'render' ? beginLookDelivery(parsed.data) : undefined;
     const clean = () => {
+      delivery?.close();
       observing = false;
       if (editorWork.get(requestToken) === work) {
         if (bounded.aborted) {
@@ -374,14 +406,15 @@ export function createNativeLocalAgentHost(
         handlerAfterMs = elapsed();
         if (bounded.aborted) return;
         // The helper refuses a malformed answer whole: say so here instead.
+        const json = delivery?.bytesFor(result);
         const valid =
           result.op === parsed.data.op &&
-          LocalAgentEditorResultSchema.safeParse(result).success;
+          (json !== undefined || LocalAgentEditorResultSchema.safeParse(result).success);
         if (!valid) report('handler-failed', 'invalid-result');
         else if (result.op === 'render' && !result.ok) report('handler-failed', result.reason);
         answer(
           valid
-            ? { result }
+            ? { result, json }
             : { error: { code: 'failed', detail: 'invalid editor result' } },
         );
       } catch (error) {

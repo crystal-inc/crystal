@@ -141,9 +141,8 @@ pub fn install_canvas_layer(
     let root: Retained<CALayer> = view.layer().expect("content view has no layer");
 
     let scale = view.window().map(|w| w.backingScaleFactor()).unwrap_or(2.0);
-    // At setup the webview is the content view's only subview (toolbar-glass
-    // views are added later, on demand). Falling back to the full bounds keeps a
-    // missing subview from leaving a zero-size canvas.
+    // At setup the webview is the content view's only subview. Falling back to
+    // the full bounds keeps a missing subview from leaving a zero-size canvas.
     let frame = view
         .subviews()
         .firstObject()

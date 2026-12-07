@@ -25,7 +25,7 @@ it('keeps preview HTML ephemeral through native creation, close, and a failed st
     picking: false,
     selection: null,
   };
-  let nativeFailure: Error | undefined;
+  let nativeFailure: Error | undefined = undefined;
   const host: BrowserHost = {
     openExternal: vi.fn(async () => {}),
     create: vi.fn(() => ({

@@ -32,7 +32,6 @@ import {
   persistedProduct,
   openLegacySidePage,
   openLegacySideWorkspace,
-  showSideLayers,
   setupProductCanvasHarness,
 } from './_productCanvasHarness';
 

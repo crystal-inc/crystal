@@ -28,19 +28,27 @@ import { localAgentEditorWork } from './localAgentEditorWork';
 import { renderLocalLook } from './renderLocalLook';
 import { captureLocalPage } from './captureLocalPage';
 import { compileLocalPrograms } from './compileLocalPrograms';
+import { untilAborted } from '../untilAborted';
 import type { BrowserHost, ClientHost } from '@/platform';
 
 export type LocalAgentEditorRequestHandler = (
   request: LocalAgentEditorRequest,
   signal: AbortSignal,
   observer?: LocalAgentEditorWorkObserver,
+  options?: SnapshotRequestOptions,
 ) => Promise<LocalAgentEditorResult>;
+
+interface SnapshotRequestOptions {
+  readonly requestSnapshotOnly: true;
+  readonly pendingAssets?: Promise<void>;
+}
 
 export interface LocalAgentEditorRequestDeps {
   /** The open local document with this id, if any. */
   findDocument(documentId: string): WorkspaceDoc | undefined;
   /** The canvas's canonical text metrics, read per request; `null` until it is ready. */
   provider(): TextLayoutMetricsProvider | null;
+  renderAgentLook?: ClientHost['renderAgentLook'];
   measureAgentGeometry?: ClientHost['measureAgentGeometry'];
   rasterizer(): SceneRasterizerV1;
   /** The host's program compile check, if it has one. */
@@ -64,6 +72,7 @@ export async function handleLocalAgentEditorRequest(
   signal: AbortSignal,
   deps: LocalAgentEditorRequestDeps,
   observer?: LocalAgentEditorWorkObserver,
+  options?: SnapshotRequestOptions,
 ): Promise<LocalAgentEditorResult> {
   const budgetMs =
     request.op === 'geometry'
@@ -87,7 +96,7 @@ export async function handleLocalAgentEditorRequest(
   const bounded = AbortSignal.any([signal, deadline.signal]);
   try {
     return await untilAborted(
-      answer(request, bounded, deps, observer),
+      answer(request, bounded, deps, observer, options),
       bounded,
     );
   } finally {
@@ -95,26 +104,12 @@ export async function handleLocalAgentEditorRequest(
   }
 }
 
-/** `work`, or the signal's reason once it aborts, whichever comes first. */
-function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) {
-    void work.catch(() => undefined);
-    return Promise.reject(signal.reason);
-  }
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason);
-    signal.addEventListener('abort', onAbort, { once: true });
-    work
-      .then(resolve, reject)
-      .finally(() => signal.removeEventListener('abort', onAbort));
-  });
-}
-
 async function answer(
   request: LocalAgentEditorRequest,
   signal: AbortSignal,
   deps: LocalAgentEditorRequestDeps,
-  observer?: LocalAgentEditorWorkObserver,
+  observer: LocalAgentEditorWorkObserver | undefined,
+  options: SnapshotRequestOptions | undefined,
 ): Promise<LocalAgentEditorResult> {
   if (
     request.op === 'browser' ||
@@ -132,6 +127,7 @@ async function answer(
       'the document is not open in the editor',
     );
   signal.throwIfAborted();
+  const requestSnapshotOnly = options?.requestSnapshotOnly ?? false;
   if (request.op === 'capture-page') {
     if (!deps.browser)
       throw new LocalAgentEditorRequestError(
@@ -171,15 +167,10 @@ async function answer(
   if (request.op === 'geometry') {
     const provider = deps.provider();
     const geometryDeps = { provider, fonts: deps.fonts, signal, observer };
-    // At the helper's revision the open canvas holds the request; no text is read.
-    if (request.revision !== undefined) {
-      const live = await measureRevisionGeometry(request, { ...geometryDeps, liveCanvas: deps.canvas?.(doc) });
-      if (live) return live;
-      signal.throwIfAborted();
-    }
-    if (provider && deps.measureAgentGeometry) {
-      // The worker only moves the work off this thread: when it cannot answer,
-      // this thread measures, as it always could.
+    const revisionOnly = !requestSnapshotOnly && request.revision !== undefined && request.crystal.length === 0;
+    if (provider && deps.measureAgentGeometry && !revisionOnly) {
+      // The helper supplies the design at its revision. Let the host measure
+      // that source without synchronously certifying the open canvas first.
       const measured = await deps
         .measureAgentGeometry(
           request, provider,
@@ -195,27 +186,44 @@ async function answer(
       signal.throwIfAborted();
       if (measured) return measured;
     }
-    return measureLocalGeometry(request, { ...geometryDeps, liveCanvas: deps.canvas?.(doc) });
+    if (!requestSnapshotOnly && request.revision !== undefined) {
+      const live = await measureRevisionGeometry(request, { ...geometryDeps, liveCanvas: deps.canvas?.(doc) });
+      if (live) return live;
+      signal.throwIfAborted();
+    }
+    return measureLocalGeometry(request, {
+      ...geometryDeps,
+      liveCanvas: requestSnapshotOnly ? undefined : deps.canvas?.(doc),
+    });
   }
   const reader = getWorkspaceDocumentImageReader(doc);
+  const loadImage = (key: string) => reader ? reader(key) : doc.loadImage(key);
   return renderLocalLook(request, {
-    provider: deps.provider(),
-    rasterizer: deps.rasterizer(),
-    liveCanvas: deps.canvas?.(doc),
+    get provider() { return deps.provider(); },
+    get rasterizer() { return deps.rasterizer(); },
+    renderOffThread: deps.renderAgentLook,
+    get liveCanvas() { return requestSnapshotOnly ? undefined : deps.canvas?.(doc); },
     observer,
     fonts: deps.fonts,
     signal,
-    images: async (key) =>
-      (await (reader ? reader(key) : doc.loadImage(key))) ?? undefined,
+    images: async (key) => {
+      const current = await loadImage(key);
+      if (current || !options?.pendingAssets) return current ?? undefined;
+      // Some producers omit inline bytes. That image may land in a later part
+      // of the current write even though the request already has its reference.
+      await untilAborted(options.pendingAssets, signal);
+      signal.throwIfAborted();
+      return (await loadImage(key)) ?? undefined;
+    },
   });
 }
 
 /** Keep the host's off-thread geometry warm while the editor answers agent requests. */
 export function retainLocalAgentEditorWork(): () => void {
-  return (
-    getClientHost().retainAgentGeometry?.(getActiveTextLayoutMetricsProvider()) ??
-    (() => {})
-  );
+  const host = getClientHost();
+  const geometry = host.retainAgentGeometry?.(getActiveTextLayoutMetricsProvider());
+  const look = host.retainAgentLook?.();
+  return () => { geometry?.(); look?.(); };
 }
 
 /** The editor's handler over its open local documents: canvas metrics, fonts and renderer. */
@@ -226,6 +234,7 @@ export function createLocalAgentEditorRequestHandler(
   const deps: LocalAgentEditorRequestDeps = {
     findDocument,
     provider: getActiveTextLayoutMetricsProvider,
+    renderAgentLook: getClientHost().renderAgentLook,
     measureAgentGeometry: getClientHost().measureAgentGeometry,
     canvas: (doc) => {
       const canvas = mainCanvasSession.read()?.session;
@@ -247,6 +256,6 @@ export function createLocalAgentEditorRequestHandler(
     fonts: editorFontResourceSource,
     browser: getClientHost().browser,
   };
-  return (request, signal, observer) =>
-    handleLocalAgentEditorRequest(request, signal, deps, observer);
+  return (request, signal, observer, options) =>
+    handleLocalAgentEditorRequest(request, signal, deps, observer, options);
 }

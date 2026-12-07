@@ -156,3 +156,49 @@ fn cleaning_the_modifiers_returns_a_followed_animation_to_its_quad() {
     rs.clean_modifiers();
     assert_eq!(differing(&pixels(&mut rs), &at_rest), 0);
 }
+
+#[test]
+fn captured_zoom_respects_drawn_world_strokes_and_scalable_fills() {
+    let mut rs = scene();
+    assert!(rs.set_chrome(&chrome(COMMITTED, None)));
+    pixels(&mut rs);
+    assert!(
+        !rs.screen_capture_camera().2,
+        "a world fill scales with the scene"
+    );
+
+    let clip = rs.animation_clips.get_mut(&1).unwrap();
+    let [x, y, w, h] = clip.bounds;
+    let edge = &mut clip.primitives[0];
+    edge.kind = 2;
+    edge.points = vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+    edge.closed = true;
+    edge.width_css_px = 1.;
+    rs.set_chrome(&chrome(shifted(COMMITTED, 1., 0.), None));
+    pixels(&mut rs);
+    assert!(
+        rs.screen_capture_camera().2,
+        "world outline uses a one-CSS-pixel stroke"
+    );
+
+    rs.set_chrome(&chrome(shifted(COMMITTED, 1000., 0.), None));
+    pixels(&mut rs);
+    assert!(
+        !rs.screen_capture_camera().2,
+        "offscreen strokes do not affect a captured frame"
+    );
+}
+
+#[test]
+fn only_visible_background_dots_require_the_exact_zoom() {
+    let mut rs = scene();
+    for (pattern, dot, fixed) in [
+        (0, 0x777777, true),
+        (0, 0xffffff, false),
+        (1, 0x777777, false),
+    ] {
+        rs.set_background(0xffffff, dot, pattern);
+        pixels(&mut rs);
+        assert_eq!(rs.screen_capture_camera().2, fixed);
+    }
+}

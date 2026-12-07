@@ -109,9 +109,7 @@ import {
   openLegacySideWorkspace,
   showMainLayers,
   showSideLayers,
-  sideViewMenu,
   manageDocumentPages,
-  selectSideView,
   closeActiveSideView,
   openWorkspaceMenu,
   persistedProduct,
@@ -120,8 +118,11 @@ import {
 } from './_productCanvasHarness';
 // Only the explicit legacy-side fixture and any real split actions it follows
 // need Spaces enabled. Keep the release-gated cases tied to actual app policy.
+const spacesPolicy = vi.hoisted(() => ({ enabled: true }));
 vi.mock('@/features/editor/core/editor-tabs/spacesEnabled', () => ({
-  SPACES_ENABLED: true,
+  get SPACES_ENABLED() {
+    return spacesPolicy.enabled;
+  },
 }));
 const { SPACES_ENABLED } = await vi.importActual<
   typeof import('@/features/editor/core/editor-tabs/spacesEnabled')
@@ -5702,6 +5703,102 @@ it.skipIf(!SPACES_ENABLED).each([
     await waitFor(() =>
       expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1),
     );
+  },
+);
+
+// A layout stored while Spaces were on still names a side pane; with Spaces
+// off it must neither open that workspace nor stop Main.
+it(
+  'ignores a stored side pane while Spaces are off and keeps Main editable',
+  async () => {
+    spacesPolicy.enabled = false;
+    try {
+      const main = await WorkspaceTesting.open({
+        workspaceId: 'stored-side-main',
+      });
+      documents.push(main);
+      createEditorSpaceStorage('stored-side-reader').write({
+        version: 1,
+        panes: [
+          {
+            id: 'side',
+            activeViewId: 'saved-view',
+            hidden: false,
+            tabs: [
+              {
+                descriptor: {
+                  viewId: 'saved-view',
+                  paneId: 'side',
+                  resource: {
+                    kind: 'canvas',
+                    key: 'stored-side-other',
+                    workspaceId: 'stored-side-other',
+                  },
+                },
+                title: 'Stored side view',
+                viewState: null,
+              },
+            ],
+          },
+        ],
+        layout: { shares: { main: 2 / 3, side: 1 / 3 }, maximizedPaneId: null },
+        mainViews: [],
+      });
+      const openDocument = vi.fn(async () => {
+        throw new Error('A side workspace must not be opened');
+      });
+      const createClient = vi.fn(() => ({
+        start: async () => {},
+        dispose: async () => {},
+        retryConnection: async () => {},
+      }));
+      const user = userEvent.setup();
+      render(
+        <RouterProvider>
+          <WorkspaceRealtimeScope
+            configuration={{
+              endpoint: 'wss://crystal.test/realtime/workspace',
+              webSocketProtocols: ['crystal-workspace-v2'],
+              openDocument,
+              createClient,
+            }}
+          >
+            <EditorSpaceProvider
+              persistence={{
+                ownerId: 'stored-side-reader',
+                content: {
+                  canvas: (tab) =>
+                    restoreWorkspaceCanvasContent(tab, (request) => (
+                      <WorkspaceCanvas request={request} />
+                    )),
+                },
+              }}
+            >
+              <DocumentEditor doc={main} />
+            </EditorSpaceProvider>
+          </WorkspaceRealtimeScope>
+        </RouterProvider>,
+      );
+      await screen.findByText(`Ready ${main.id}`);
+      expect(document.querySelectorAll('canvas')).toHaveLength(1);
+      expect(
+        screen.queryByRole('region', { name: 'Side canvas pane' }),
+      ).toBeNull();
+      expect(screen.queryByText('Stored side view')).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Shapes' }));
+      await user.pointer({
+        keys: '[MouseLeft]',
+        target: document.querySelector('canvas')!,
+        coords: { clientX: 200, clientY: 180 },
+      });
+      await waitFor(() =>
+        expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1),
+      );
+      expect(openDocument).not.toHaveBeenCalled();
+      expect(createClient).not.toHaveBeenCalled();
+    } finally {
+      spacesPolicy.enabled = true;
+    }
   },
 );
 

@@ -6,6 +6,7 @@
     { "kind": "resize-node", "phase": "cold", "nodeId": "content-0", "width": 8 },
     { "kind": "settle", "phase": "cold", "maxFrames": 30 },
     { "kind": "resize-node", "phase": "warm", "nodeId": "content-0", "width": 2 },
-    { "kind": "settle", "phase": "warm", "maxFrames": 30 }
+    { "kind": "settle", "phase": "warm", "maxFrames": 30 },
+    { "kind": "idle", "phase": "idle", "frames": 30 }
   ]
 }

@@ -18,7 +18,7 @@ import type {
   TokenPathResult,
 } from './types';
 import { TokenDataValidationError } from './validation';
-import { allocateTokenIds } from './identity';
+import { allocateAvailableTokenIds } from './identity';
 import { SET_TOKENS, TOKEN_SET_ID } from './keys';
 import { decodeFlatPersistedTokenRecord, decodePersistedTokenRecord } from './persistedToken';
 import { isTokenSetStatus } from './preparedEntities';
@@ -213,9 +213,9 @@ export function allocateTokenIdentities(
   internals: TokenStoreInternals,
   count: number,
 ): readonly TokenId[] {
-  return allocateTokenIds(
+  return allocateAvailableTokenIds(
     count,
-    internals.ownershipIndex.tokenIds(),
+    (id) => internals.ownershipIndex.getLocations(id).length > 0,
     internals.tokenIdGenerator,
   );
 }

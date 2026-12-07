@@ -147,6 +147,12 @@ export {
   substituteReferences,
 } from './source/references';
 export {
+  diffTokenResolutionEnvironments,
+  type TokenResolutionEnvironment,
+  type TokenResolutionEnvironmentChange,
+  type TokenThemePair,
+} from './resolutionEnvironment';
+export {
   TokenStore,
   type ActiveTokenThemeChange,
   type TokenRecordChange,

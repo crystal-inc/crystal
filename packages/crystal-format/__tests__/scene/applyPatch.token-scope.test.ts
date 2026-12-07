@@ -27,7 +27,7 @@ async function seed(themes = ''): Promise<void> {
 }
 
 describe('authoritative token set grants', () => {
-  it('adds a granted set and new paths while retaining frame boundaries in the same atomic write', async () => {
+  it('adds new sets and paths to any set while retaining frame boundaries in the same atomic write', async () => {
     await seed();
     const result = await applyPatch(doc, [
       { op: 'tokenSet', action: 'add', set: { id: 'new', name: 'New', status: 'enabled', tokens: [] }, index: 2 },
@@ -35,11 +35,11 @@ describe('authoritative token set grants', () => {
       token('core', 'space.small', '2'),
       { op: 'set', id: 'owned', attrs: { h: 180 }, unset: [] },
       { op: 'set', id: 'outside', attrs: { h: 180 }, unset: [] },
-    ], { label: 'Granted mixed edit', authority: { kind: 'agent', scopeRootIds: ['owned'], scopeTokenSets: [{ id: 'new' }, { id: 'brand' }] } });
-    expect(result.rejected.map(item => [item.reason, item.id])).toEqual([['outside-scope', 'core'], ['outside-scope', 'outside']]);
+    ], { label: 'Granted mixed edit', authority: { kind: 'agent', scopeRootIds: ['owned'] } });
+    expect(result.rejected.map(item => [item.reason, item.id])).toEqual([['outside-scope', 'outside']]);
     expect(source('new', 'space.large')).toEqual({ type: 'spacing', source: '32' });
     expect(source('brand', 'space.small')).toEqual({ type: 'spacing', source: '4' });
-    expect(source('core', 'space.small')).toBeUndefined();
+    expect(source('core', 'space.small')).toEqual({ type: 'spacing', source: '2' });
     expect(fromWorkspace(doc).nodes.get('owned')?.attrs.h).toBe(180);
     expect(fromWorkspace(doc).nodes.get('outside')?.attrs.h).toBe(100);
     doc.undo.undo();
