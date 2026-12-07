@@ -14,7 +14,6 @@ afterEach(() => localStorage.clear());
 it('restores chat and Agents visibility for the same document without leaking to another library', () => {
   const owner = createWorkSpacePresentation({
     documentKey: 'library-a:doc',
-    documentId: 'doc',
     listOpen: false,
     chatOpen: false,
     view: { kind: 'new-chat', modelId: null },
@@ -50,7 +49,6 @@ it('restores chat and Agents visibility for the same document without leaking to
 it('remembers an empty new chat, excluding transient delivery errors and prompt recovery', () => {
   const owner = createWorkSpacePresentation({
     documentKey: 'doc',
-    documentId: 'doc',
     listOpen: false,
     chatOpen: true,
     view: { kind: 'chat', sessionId: 'old' },

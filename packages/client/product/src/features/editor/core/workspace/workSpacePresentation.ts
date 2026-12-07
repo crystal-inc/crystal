@@ -13,7 +13,6 @@ export type WorkSpaceView =
 
 export interface WorkSpacePresentation {
   readonly documentKey: string;
-  readonly documentId: string;
   readonly listOpen: boolean;
   readonly chatOpen: boolean;
   readonly view: WorkSpaceView;
